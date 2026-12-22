@@ -111,9 +111,12 @@ export function PickerField({
   value,
   className,
   buttonProps,
+  labelHidden,
   children,
 }: {
   label: string;
+  /** Its label is said by a heading above it: read by screen readers only. */
+  labelHidden?: boolean;
   value: string;
   className: string;
   buttonProps?: Pick<ComponentProps<"button">, "disabled" | "aria-invalid" | "aria-describedby">;
@@ -122,7 +125,7 @@ export function PickerField({
   const id = useId();
   return (
     <div className="min-w-0">
-      <p id={id} className="mb-1.5 text-[13px] font-medium text-muted">
+      <p id={id} className={labelHidden ? "sr-only" : "mb-1.5 text-[13px] font-medium text-muted"}>
         {label}
       </p>
       <PickerPopup
