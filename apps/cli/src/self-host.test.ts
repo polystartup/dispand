@@ -5,8 +5,6 @@ import { expect, test } from "vitest";
 import { AMBIENT, atLeast, readEnv, selfHost, type HostIo } from "./self-host.ts";
 
 const COMPOSE = "name: dispand\nservices: {}\n";
-// The fake Docker's context decides the endpoint, not this machine's.
-delete process.env.DOCKER_HOST;
 
 /** Docker answers as `docker` says (by the command's first words); the port is free unless `portTaken`. */
 function fake(
@@ -24,6 +22,7 @@ function fake(
       if (key) return { out: "", err: "", ...docker[key]! };
       if (cmd.startsWith("docker version")) return { code: 0, out: "29.1.0\n", err: "" };
       if (cmd.startsWith("docker compose version")) return { code: 0, out: "5.8.0\n", err: "" };
+      if (cmd.startsWith("docker context inspect")) return { code: 0, out: "unix:///var/run/docker.sock\n", err: "" };
       return { code: 0, out: "", err: "" };
     },
     ask: answers ? async () => answers.shift() ?? "" : undefined,
@@ -119,6 +118,7 @@ test("a taken port, a missing or stopped Docker, an old Compose: each stops befo
     [fake({ "docker version": { code: 1, err: "Cannot connect to the Docker daemon\n" } }), "Docker isn't running"],
     [fake({ "docker compose version": { code: 0, out: "2.20.0\n" } }), "Docker Compose 2.24.4 or later"],
     [fake({ "docker context inspect": { code: 0, out: "ssh://me@elsewhere\n" } }), "Docker points to ssh://me@elsewhere"],
+    [fake({ "docker context inspect": { code: 1, err: "context not found" } }), "an endpoint it can't name"],
     [fake({ "docker volume ls": { code: 1, err: "permission denied" } }), "can't tell whether Dispand is already there"],
   ];
   for (const [{ io }, message] of cases) {

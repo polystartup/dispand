@@ -136,11 +136,12 @@ async function checkDocker(io: HostIo, platform: string) {
       `This needs Docker Compose ${MIN_COMPOSE} or later (docker compose version). Update Docker Desktop, or on Linux install the docker-compose-plugin package, then run this again.`,
     );
   // Installed elsewhere, the app would not be at this machine's 127.0.0.1, which the browser opens.
-  const endpoint =
-    process.env.DOCKER_HOST ?? (await io.run("docker", ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], { quiet: true })).out.trim();
-  if (endpoint && !/^(unix|npipe):\/\//.test(endpoint))
+  // Docker resolves its own endpoint (DOCKER_CONTEXT, DOCKER_HOST, the current context) in what it inspects.
+  const context = await io.run("docker", ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], { quiet: true });
+  const endpoint = context.out.trim();
+  if (context.code !== 0 || !/^(unix|npipe):\/\//.test(endpoint))
     throw new Stop(
-      `Docker points to ${endpoint}, which may be another machine: this installs on this one. Switch to your local Docker (docker context use default, or unset DOCKER_HOST), then run this again.`,
+      `Docker points to ${endpoint || "an endpoint it can't name"}, which may be another machine: this installs on this one. Switch to your local Docker (docker context use default, or unset DOCKER_HOST), then run this again.`,
     );
   if (platform === "linux" && !atLeast(engine.out.trim(), SAFE_ENGINE))
     io.say(
