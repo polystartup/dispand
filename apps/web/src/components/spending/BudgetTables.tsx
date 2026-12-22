@@ -348,12 +348,12 @@ function SetBudget({ month, timeZone, monthEnd, edit }: { month: MonthReads; tim
   const agents = useQuery(orpc.agents.list.queryOptions());
   const [agentId, setAgentId] = useState("");
   const listed = new Set([...month.byAgent.map((a) => a.agentId), ...month.budgets.map((b) => (b.scope === "agent" ? b.agentId : null))]);
-  // The one picked stays a choice once its saved budget lists it above, so its editor stays open.
-  const choices = (agents.data ?? []).filter((a) => !listed.has(a.id) || a.id === agentId);
-  if (choices.length === 0) return null;
-  const chosen = choices.find((a) => a.id === agentId);
   const key = `set:${agentId}`;
   const mode = edit.mode(key);
+  // While its editor is open, the one picked stays a choice once its saved budget lists it above.
+  const choices = (agents.data ?? []).filter((a) => !listed.has(a.id) || (a.id === agentId && !!mode));
+  if (choices.length === 0) return null;
+  const chosen = choices.find((a) => a.id === agentId);
   return (
     <div className="mt-4 rounded-xl bg-hover px-4 py-3">
       <label htmlFor="spending-set-agent" className="text-[13px] font-medium">

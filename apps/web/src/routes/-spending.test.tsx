@@ -651,6 +651,9 @@ test("Agents and triggers › a manager sets a budget on an agent not listed, fr
   expect(await screen.findByText("Saved.")).toBeTruthy();
   await vi.waitFor(() => expect(fake.spending.month.mock.calls.length).toBeGreaterThan(1));
   expect(screen.getByText("Saved.")).toBeTruthy();
+  // Closed, it leaves the picker: it is listed above now.
+  await user.click(screen.getByRole("button", { name: "Close" }));
+  await vi.waitFor(() => expect(screen.queryByRole("combobox", { name: "Set a budget on another agent" })).toBeNull());
   cleanup();
 
   // No agent spent or has a budget yet: a manager still sets the first one.
