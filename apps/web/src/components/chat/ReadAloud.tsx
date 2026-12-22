@@ -25,8 +25,8 @@ export function ReadAloud() {
     () => typeof window.speechSynthesis !== "undefined",
     () => false,
   );
-  // A conversation's thread reads aloud; a run page's transcript has no speech adapter.
-  const speech = useAuiState((s) => s.thread.capabilities.speech);
+  // An agent's message in a conversation; a run page's transcript has no speech adapter.
+  const speech = useAuiState((s) => s.thread.capabilities.speech && s.message.role === "assistant");
   return supported && speech ? <Reader /> : null;
 }
 

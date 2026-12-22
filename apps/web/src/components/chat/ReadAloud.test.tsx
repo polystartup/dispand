@@ -99,6 +99,7 @@ test("what is read is the message's words: no code, hidden details, addresses or
   expect(text).not.toMatch(/secret|caché|https|\*\*|\/files/);
   expect(spokenText("# Title\n\n- one\n- _two_\n\n> quoted\n\n| a | b |", "")).toBe("Title\n\none\ntwo\n\nquoted\n\n a b");
   expect(spokenText("```\nunclosed code", "Code.")).toBe("Code.");
+  expect(spokenText("Before\n\n  ```ts\n  x()\n  ```\n\n<div>\nhidden words\n</div>\n\nAfter", "Code.")).toBe("Before\n\nCode.\n\nAfter");
 });
 
 test("the language is the message's, else the app's", () => {
@@ -189,5 +190,10 @@ test("in French, the controls speak French", async () => {
 
 test("a run page's transcript, which has no speech adapter, offers no Read aloud", () => {
   render(<Chat speech={false} messages={[said("a1", MARKDOWN)]} />);
+  expect(screen.queryByRole("button", { name: "Read aloud" })).toBeNull();
+});
+
+test("the person's own messages offer no Read aloud", () => {
+  render(<Chat messages={[{ id: "u1", role: "user", content: [{ type: "text", text: "Here is the plan for the delivery." }] }]} />);
   expect(screen.queryByRole("button", { name: "Read aloud" })).toBeNull();
 });

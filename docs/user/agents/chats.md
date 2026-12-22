@@ -1,6 +1,6 @@
 ---
 title: Chat with agents
-description: Talk to any agent, attach files, dictate, have messages read aloud, use slash commands, quote messages, stop a turn, read cards, and learn when a chat completes and how to reopen it.
+description: Talk to any agent, attach files, dictate, listen to replies, use slash commands, quote messages, stop a turn, read cards, and reopen a finished chat.
 sidebar:
   order: 4
 ---

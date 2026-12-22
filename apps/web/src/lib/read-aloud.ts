@@ -13,21 +13,25 @@ import { allowsOnline } from "./voice-choice.ts";
 
 /** The words of a message's Markdown as a person would read them; `code` stands for a code block. */
 export function spokenText(markdown: string, code: string): string {
-  return markdown
-    .replace(/^(```|~~~)[^\n]*\n[\s\S]*?(^\1[^\n]*$|(?![\s\S]))/gm, `\n${code}\n`)
-    .replace(/<details[\s\S]*?<\/details>/gi, "")
-    .replace(/<[^>]+>/g, "")
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/`([^`]*)`/g, "$1")
-    .replace(/https?:\/\/\S+/g, "")
-    .replace(/^[ \t]{0,3}(#{1,6}|>|[-*+]|\d+[.)])[ \t]+/gm, "")
-    .replace(/(\*\*|__|\*|_|~~)(?=\S)([\s\S]*?\S)\1/g, "$2")
-    .replace(/^[ \t]*([-*_][ \t]*){3,}$/gm, "")
-    .replace(/\|/g, " ")
-    .replace(/[ \t]+/g, " ")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  return (
+    markdown
+      .replace(/^[ \t]{0,3}(```|~~~)[^\n]*\n[\s\S]*?(^[ \t]{0,3}\1[^\n]*$|(?![\s\S]))/gm, `\n${code}\n`)
+      .replace(/<details[\s\S]*?<\/details>/gi, "")
+      // An HTML block, which the message shows nothing of (AgentText skips HTML), up to the next blank line.
+      .replace(/^[ \t]{0,3}<[A-Za-z!/][\s\S]*?(?=\n[ \t]*\n|(?![\s\S]))/gm, "")
+      .replace(/<[^>]+>/g, "")
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/`([^`]*)`/g, "$1")
+      .replace(/https?:\/\/\S+/g, "")
+      .replace(/^[ \t]{0,3}(#{1,6}|>|[-*+]|\d+[.)])[ \t]+/gm, "")
+      .replace(/(\*\*|__|\*|_|~~)(?=\S)([\s\S]*?\S)\1/g, "$2")
+      .replace(/^[ \t]*([-*_][ \t]*){3,}$/gm, "")
+      .replace(/\|/g, " ")
+      .replace(/[ \t]+/g, " ")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim()
+  );
 }
 
 const MARKS = {
@@ -110,6 +114,8 @@ export function readAloudAdapter(i18n: I18n): SpeechSynthesisAdapter {
       // A cancel (ours, or another message's start) ends it as "interrupted" or "canceled": not a failure.
       speech.addEventListener("error", (e) => end(e.error === "interrupted" || e.error === "canceled" ? "cancelled" : "error"));
       window.speechSynthesis.cancel();
+      // A reading left paused would hold the new one in the queue.
+      window.speechSynthesis.resume();
       window.speechSynthesis.speak(speech);
       return utterance;
     },
