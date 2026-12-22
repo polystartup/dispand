@@ -19,6 +19,7 @@ vi.mock("@tanstack/react-router", () => ({
     `to ${to.replace("$runId", params?.runId ?? "")}${search ? `?${new URLSearchParams(search).toString()}` : ""}`,
   retainSearchParams: () => () => ({}),
   useNavigate: () => navigate,
+  useRouter: () => undefined,
 }));
 const { AssistantChat } = await import("./AssistantChat.tsx");
 const { createI18n } = await import("../../lib/i18n.ts");
