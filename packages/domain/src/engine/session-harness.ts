@@ -128,7 +128,9 @@ export async function sessionHarness(
   if (!runner || runner.revokedAt || !h.permissionMode) return { problem: RUNNER_REVOKED };
   // Its credential, chosen once (`runners/grants.ts`): a step already placed keeps its placement.
   // A rule's choice says who pays: a metered choice never moves onto a subscription, nor a subscription onto a key.
-  const placement = step.placement ?? (pin?.billing === "workspace" ? WORKSPACE : await placementFor(db, run, { kind: h.kind, runnerId: runner.id }));
+  // A choice made now says its own credential, whatever an earlier read left on the step.
+  const placement =
+    (!matched && step.placement) || (pin?.billing === "workspace" ? WORKSPACE : await placementFor(db, run, { kind: h.kind, runnerId: runner.id }));
   if (pin?.billing === "user" && placement.kind !== "personal") return { problem: stored("engine.fail.noMatch.subscription") };
   const problem = await credentialProblem(db, h.kind, runner, placement);
   if (problem) return { problem };
