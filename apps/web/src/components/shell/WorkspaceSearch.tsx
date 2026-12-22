@@ -261,7 +261,10 @@ function SearchContents({ close, onSelectResult, opener, ...context }: SearchCon
           }}
           className="my-1.5 h-11 min-w-0 flex-1 rounded-lg bg-transparent px-2 text-base text-fg placeholder:text-muted focus-visible:outline-offset-0"
         />
-        <DialogClose aria-label={t("common:actions.close")} className="grid size-9 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover">
+        <DialogClose
+          aria-label={t("common:actions.close")}
+          className="touch-area relative grid size-9 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover"
+        >
           <X size={16} aria-hidden />
         </DialogClose>
       </div>

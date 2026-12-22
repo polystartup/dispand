@@ -219,6 +219,22 @@ html:has([data-fills-screen]) {
   }
 }
 
+/* A control drawn smaller than 44px (the canvas's "+") keeps its look: on a touch screen its hit area grows to 44px
+   around it. It must be positioned. Where another control sits closer than 44px, `--left`, `--right`, `--up` and
+   `--down` (half the area's side by default) stop the area at the middle of the gap (workflow/Canvas.tsx). */
+@utility touch-area {
+  @media (pointer: coarse) {
+    &::after {
+      content: "";
+      position: absolute;
+      left: calc(50% - var(--left, 22px));
+      right: calc(50% - var(--right, 22px));
+      top: calc(50% - var(--up, 22px));
+      bottom: calc(50% - var(--down, 22px));
+    }
+  }
+}
+
 /* React Flow on the shell's tokens, in light and dark. */
 .react-flow {
   --xy-background-color: transparent;

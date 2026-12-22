@@ -36,7 +36,7 @@ export function AddStepMenu({
           // React bubbles clicks through portals too: the card under it mustn't take them as a select.
           onClick={(e) => e.stopPropagation()}
           className={cn(
-            "nodrag nopan pointer-events-auto grid size-6 place-items-center rounded-full bg-surface text-accent shadow-card transition hover:bg-hover",
+            "touch-area nodrag nopan pointer-events-auto relative grid size-6 place-items-center rounded-full bg-surface text-accent shadow-card transition hover:bg-hover",
             className,
           )}
         >

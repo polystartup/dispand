@@ -15,7 +15,7 @@ import {
   type ReactFlowInstance,
 } from "@xyflow/react";
 import { Bot, CircleAlert, Clock, Database, GitBranch, MessageCircle, MousePointerClick, Repeat, X } from "lucide-react";
-import { type RefObject, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import {
   connect,
@@ -173,7 +173,7 @@ function Link({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPo
                 type="button"
                 onClick={data.onRemove}
                 aria-label={t("canvas.removeLink", { from: data.fromName, to: data.toName })}
-                className="pointer-events-auto absolute left-full ml-1 grid size-5 place-items-center rounded-full bg-surface text-danger shadow-card transition hover:bg-hover"
+                className="touch-area pointer-events-auto absolute left-full ml-1 pointer-coarse:ml-8 grid size-5 place-items-center rounded-full bg-surface text-danger shadow-card transition hover:bg-hover"
               >
                 <X size={12} aria-hidden />
               </button>
@@ -191,23 +191,67 @@ const edgeTypes = { link: Link };
 // 0.3 in React Flow 12's legacy units is 11.5%: v13 reads a number as pixels.
 const FIT = { maxZoom: 1, padding: "11.5%" } as const;
 const MIN_ZOOM = 0.4;
+/** On a touch screen a wide graph is panned, not shrunk: text stays readable and the "+" at least 44px apart (layout.ts). */
+const TOUCH_MIN_ZOOM = 0.85;
+const TOUCH_TOP = 24;
 const edgeId = (e: { from: string; to: string }) => `${e.from}->${e.to}`;
+
+const COARSE = "(pointer: coarse)";
+/** Whether the screen is touched: the server's page (and a first render) is the one for a pointer. */
+function useCoarse() {
+  return useSyncExternalStore(
+    (notify) => {
+      const query = matchMedia(COARSE);
+      query.addEventListener("change", notify);
+      return () => query.removeEventListener("change", notify);
+    },
+    () => matchMedia(COARSE).matches,
+    () => false,
+  );
+}
+
+/**
+ * On a touch screen the hit area of each small button (styles.css, `touch-area`) is 44px, but stops
+ * at the middle of the way to the nearest button: closer than 44px, they share the gap.
+ * Set in screen pixels, from where the buttons are now, in the canvas's own units.
+ */
+function useTouchReach(box: RefObject<HTMLDivElement | null>, scene: unknown) {
+  const place = useCallback(() => {
+    if (!box.current || !matchMedia(COARSE).matches) return;
+    const spots = [...box.current.querySelectorAll<HTMLElement>(".touch-area")].map((el) => {
+      const r = el.getBoundingClientRect();
+      return { el, x: r.x + r.width / 2, y: r.y + r.height / 2, zoom: r.width / el.offsetWidth };
+    });
+    for (const p of spots) {
+      const reach = (dx: number, dy: number) => {
+        const near = spots.filter((q) => q !== p && (dx ? Math.abs(q.y - p.y) < 22 && (q.x - p.x) * dx > 0 : Math.abs(q.x - p.x) < 22 && (q.y - p.y) * dy > 0));
+        return `${Math.min(22, ...near.map((q) => Math.hypot(q.x - p.x, q.y - p.y) / 2)) / p.zoom}px`;
+      };
+      p.el.style.setProperty("--left", reach(-1, 0));
+      p.el.style.setProperty("--right", reach(1, 0));
+      p.el.style.setProperty("--up", reach(0, -1));
+      p.el.style.setProperty("--down", reach(0, 1));
+    }
+  }, [box]);
+  useLayoutEffect(() => place(), [place, scene]);
+  return place;
+}
 
 /**
  * Fits the view when the graph's shape changes, not on every edit of a step. While an insert plays,
  * the view eases to where the graph ends up, with the cards, instead of fitting where they start.
  */
 function useFitOnShape(
-  flow: RefObject<ReactFlowInstance<Node<CardData | GroupData>, Edge<LinkData>> | null>,
   box: RefObject<HTMLDivElement | null>,
-  nodes: Node[],
-  edges: Edge[],
-  moving: boolean,
+  { nodes, edges, moving, touch }: { nodes: Node[]; edges: Edge[]; moving: boolean; touch: boolean },
 ) {
+  const flow = useRef<ReactFlowInstance<Node<CardData | GroupData>, Edge<LinkData>> | null>(null);
+  const [ready, setReady] = useState(false);
   const fit = useEffectEvent(() => {
     const el = box.current;
-    if (!moving || !flow.current || !el) {
-      void flow.current?.fitView(FIT);
+    if (!flow.current || !el) return;
+    if (!moving && !touch) {
+      void flow.current.fitView(FIT);
       return;
     }
     const top = nodes.filter((n) => !n.parentId);
@@ -219,11 +263,17 @@ function useFitOnShape(
       width: Math.max(...top.map((n) => n.position.x + (n.width ?? 0))) - x,
       height: Math.max(...top.map((n) => n.position.y + (n.height ?? 0))) - y,
     };
-    const viewport = getViewportForBounds(bounds, el.clientWidth, el.clientHeight, MIN_ZOOM, FIT.maxZoom, FIT.padding);
-    void flow.current.setViewport(viewport, { duration: INSERT.move, ease: decelerate });
+    const viewport = getViewportForBounds(bounds, el.clientWidth, el.clientHeight, touch ? TOUCH_MIN_ZOOM : MIN_ZOOM, FIT.maxZoom, FIT.padding);
+    // A graph too big for the screen at that scale is panned, starting at its trigger.
+    if (touch && viewport.zoom === TOUCH_MIN_ZOOM) viewport.y = TOUCH_TOP - y * viewport.zoom;
+    void flow.current.setViewport(viewport, moving ? { duration: INSERT.move, ease: decelerate } : undefined);
   });
   const shape = `${nodes.map((n) => n.id).join()}|${edges.map((e) => e.id).join()}`;
-  useEffect(() => fit(), [shape]);
+  useEffect(() => fit(), [shape, touch, ready]);
+  return (instance: ReactFlowInstance<Node<CardData | GroupData>, Edge<LinkData>>) => {
+    flow.current = instance;
+    setReady(true);
+  };
 }
 
 /**
@@ -251,6 +301,7 @@ export function Canvas({
 }) {
   const { t } = useTranslation("workflows");
   const describeSchedule = useDescribeSchedule();
+  const touch = useCoarse();
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
   const text = useText();
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -264,7 +315,7 @@ export function Canvas({
     const list = nodesOf(def);
     const names = new Map(list.map((n) => [n.id, n.name || t("untitled")]));
     const trigger = def.trigger.field;
-    const layout = layoutWorkflow(def);
+    const layout = layoutWorkflow(def, touch);
     const condition = (id: string) => def.steps.find((s): s is ConditionStep => s.id === id && s.type === "condition");
     const dataStep = (id: string) => def.steps.find((s): s is DataStep => s.id === id && s.type === "data");
     const loop = (id: string) => def.steps.find((s): s is LoopStep => s.id === id && s.type === "loop");
@@ -344,14 +395,14 @@ export function Canvas({
       },
     }));
     return { nodes, edges };
-  }, [def, agentNames, tableNames, selectedId, issueCounts, onAdd, onChange, selectedEdge, t, describeSchedule]);
+  }, [def, agentNames, tableNames, selectedId, issueCounts, onAdd, onChange, selectedEdge, t, describeSchedule, touch]);
 
   // An inserted step makes room along its link (insert-motion.ts).
   const shown = useInsertMotion(nodes, edges);
 
-  const flow = useRef<ReactFlowInstance<Node<CardData | GroupData>, Edge<LinkData>> | null>(null);
   const box = useRef<HTMLDivElement>(null);
-  useFitOnShape(flow, box, nodes, edges, shown.moving);
+  const onInit = useFitOnShape(box, { nodes, edges, moving: shown.moving, touch });
+  const reach = useTouchReach(box, shown);
 
   return (
     <div ref={box} className="relative h-full">
@@ -360,15 +411,14 @@ export function Canvas({
         edges={shown.edges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
-        onInit={(instance) => {
-          flow.current = instance;
-        }}
+        onInit={onInit}
         onNodeClick={(_, node) => {
           setSelectedEdge(null);
           onSelect(node.id);
         }}
         onEdgeClick={(_, edge) => setSelectedEdge(edge.id)}
         onPaneClick={() => setSelectedEdge(null)}
+        onViewportChange={reach}
         onEdgesDelete={(deleted) => {
           onChange(deleted.reduce((d, e) => disconnect(d, { from: e.source, to: e.target }), def));
           setSelectedEdge(null);
@@ -381,7 +431,7 @@ export function Canvas({
           else onChange(result.def);
         }}
         nodesDraggable={false}
-        fitView
+        fitView={!touch}
         fitViewOptions={FIT}
         minZoom={MIN_ZOOM}
         maxZoom={1.5}
