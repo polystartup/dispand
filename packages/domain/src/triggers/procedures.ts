@@ -16,7 +16,8 @@ import { cronProblem, nextFireAfter } from "../workflows/schedule.ts";
 import { overriddenAfter, refuseOwnDelete, sameValue } from "../plugins/overrides.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import type { AuditAction } from "../audit/model.ts";
-import { pages, user, widgets } from "../db/schema.ts";
+import { pages, user, widgets, workspaces } from "../db/schema.ts";
+import { authorize } from "../workspace/authorize.ts";
 import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
 import { signingSecretAad } from "./signatures.ts";
@@ -199,11 +200,20 @@ async function deliveryView(context: Caller, triggerId: string) {
   }));
 }
 
-/** The person a trigger's Jobs are, by name, and whether it is the caller; null once that person is gone. */
-async function ownerOf({ db, actorId }: Caller, ownerId: string | null) {
+/**
+ * The person a trigger's Jobs are, by name, and whether it is the caller; null once they may no longer open its workspace,
+ * as their Jobs' questions then go to someone else (`addresseeOf`) and a former member is named no more.
+ */
+async function ownerOf({ db, actorId }: Caller, { ownerId, agentId }: Row) {
   if (!ownerId) return null;
-  const [found] = await db.select({ name: user.name }).from(user).where(eq(user.id, ownerId));
-  return found ? { name: found.name, you: ownerId === actorId } : null;
+  const [found] = await db
+    .select({ name: user.name, workspaceId: agents.workspaceId, organizationId: workspaces.organizationId })
+    .from(agents)
+    .innerJoin(workspaces, eq(workspaces.id, agents.workspaceId))
+    .innerJoin(user, eq(user.id, ownerId))
+    .where(eq(agents.id, agentId));
+  if (!found || !(await authorize(db, ownerId, found.organizationId, found.workspaceId))) return null;
+  return { name: found.name, you: ownerId === actorId };
 }
 
 async function view(context: Caller, row: Row) {
@@ -234,7 +244,7 @@ async function view(context: Caller, row: Row) {
     ...(nextFireAt ? { nextFireAt } : {}),
     // Who its Jobs are, so who gets their approval requests first: whoever saved it last (`update`). A chat's or a
     // button's are whoever starts them, so none is named.
-    ...(kind === "manual" ? {} : { owner: await ownerOf(context, row.ownerId) }),
+    ...(kind === "manual" ? {} : { owner: await ownerOf(context, row) }),
     // A budget holds its new Jobs now, read at use (`triggerHold`): its list row says it waits for a budget.
     waitingForBudget: !!(await triggerHold(db, { id: row.id, name: row.name, agentId: row.agentId })),
     lastFires: fires.map((f) => ({
