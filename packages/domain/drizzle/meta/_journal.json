@@ -1569,6 +1569,13 @@
       "when": 1797960060827,
       "tag": "0223_schedule_owner_marks",
       "breakpoints": true
+    },
+    {
+      "idx": 224,
+      "version": "7",
+      "when": 1797960085866,
+      "tag": "0224_model_rule",
+      "breakpoints": true
     }
   ]
 }
