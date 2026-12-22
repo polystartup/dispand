@@ -257,7 +257,7 @@
     "tokensTotal": "{{total}} tokens processed",
     "costTotal": "{{total}} counted toward budgets",
     "tokensNote": "Calls on the workspace's keys and runners' shared plans. Personal subscriptions aren't included.",
-    "costNote": "Estimated API cost plus shared plans' use at list price, as budgets count them. These dates don't change the budgets above.",
+    "costNote": "Estimated API cost plus shared plans' use at list price, as budgets count them. Personal subscriptions aren't included. These dates don't change the budgets above.",
     "noneKept": "None of these days are kept any more.",
     "keptFrom": "Days before {{date}} are no longer kept.",
     "chart": "Use by day, {{from}} to {{to}}",
@@ -275,6 +275,7 @@
     "unpriced_one": "{{count}} call without a price, at the highest rates",
     "unpriced_other": "{{count}} calls without a price, at the highest rates",
     "nothing": "No use in these dates.",
+    "nothingCounted": "Nothing counted toward budgets in these dates. Personal subscriptions aren't included.",
     "reading": "Reading usage…"
   },
   "shares": {

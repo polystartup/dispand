@@ -7,7 +7,7 @@ import { useFormat } from "../../lib/format.ts";
 import { cliLabels } from "../settings/parts.tsx";
 import { rangeOf } from "./days.ts";
 import { PlanLimits } from "./PlanLimits.tsx";
-import { cell, SpendingFold, SpendingTable } from "./Table.tsx";
+import { cell, numberCell, SpendingFold, SpendingTable } from "./Table.tsx";
 
 type Shares = Awaited<ReturnType<typeof api.spending.shares>>;
 type Part = Shares["total"];
@@ -141,9 +141,11 @@ function PartRow({
         {part.unpricedCalls > 0 && <span className="block text-[12px] text-warning">{t("usage.unpriced", { count: part.unpricedCalls })}</span>}
         {part.unvaluedCalls > 0 && <span className="block text-[12px] text-muted">{t("shares.unvalued", { count: part.unvaluedCalls })}</span>}
       </th>
-      <td className={cell}>{part.share === null ? <span className="text-muted">{t("shares.noShare")}</span> : format.number(part.share, PERCENT)}</td>
-      <td className={cell}>{format.number(tokensOf(part), COMPACT)}</td>
-      <td className={cell}>{format.money.spend(part.valueMicros)}</td>
+      <td className={numberCell}>
+        {part.share === null ? <span className="whitespace-normal text-muted">{t("shares.noShare")}</span> : format.number(part.share, PERCENT)}
+      </td>
+      <td className={numberCell}>{format.number(tokensOf(part), COMPACT)}</td>
+      <td className={numberCell}>{format.money.spend(part.valueMicros)}</td>
     </tr>
   );
 }

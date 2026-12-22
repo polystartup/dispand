@@ -2,7 +2,9 @@ import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 
 /** A cell of the Spending page's tables: a long name or model wraps; a table still too wide for a phone scrolls in its own box. */
-export const cell = "px-3 py-2.5 text-left align-top [overflow-wrap:anywhere]";
+export const cell = "px-2 py-2.5 text-left align-top [overflow-wrap:anywhere] sm:px-3";
+/** A number's cell: never broken across lines ("100%", "1.2M"). */
+export const numberCell = "px-2 py-2.5 text-left align-top whitespace-nowrap sm:px-3";
 
 /** A table of the Spending page: every other row on a stripe, with no line between rows. */
 export const table =
@@ -38,7 +40,7 @@ export function SpendingTable({
         <thead>
           <tr>
             {head.map((h) => (
-              <th key={typeof h === "string" ? h : h.hidden} scope="col" className={`${cell} text-[13px] font-medium text-muted`}>
+              <th key={typeof h === "string" ? h : h.hidden} scope="col" className="px-2 py-2.5 text-left align-top text-[13px] font-medium text-muted sm:px-3">
                 {typeof h === "string" ? h : <span className="sr-only">{h.hidden}</span>}
               </th>
             ))}

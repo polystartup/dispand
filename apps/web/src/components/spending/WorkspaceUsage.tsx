@@ -42,6 +42,8 @@ export function WorkspaceUsage({ timeZone }: { timeZone: string }) {
   // The dates of the rows shown: the previous range's until the new one is read, never mixed.
   const { from, to } = read.data ?? asked;
   const all = (read.data?.rows ?? []).filter(counted);
+  // Personal subscriptions' use, left out here: an empty table then says it counted nothing, not that nothing was used.
+  const leftOut = all.length < (read.data?.rows.length ?? 0);
   const providers = [...new Set(all.map(providerOf))].sort((a, b) => a.localeCompare(b));
   const selected = providers.includes(provider) ? provider : "all";
   const rows = all.filter((r) => selected === "all" || providerOf(r) === selected);
@@ -125,7 +127,7 @@ export function WorkspaceUsage({ timeZone }: { timeZone: string }) {
             onGroup={setGroup}
           />
           {group === "model" ? (
-            <ModelRows rows={rows} measure={measure} total={total} />
+            <ModelRows rows={rows} measure={measure} total={total} nothing={leftOut ? t("usage.nothingCounted") : t("usage.nothing")} />
           ) : (
             <DayRows days={days} rows={rows} keptFrom={keptFrom} amount={(r) => r.costMicros} amountHead={t("usage.counted")} />
           )}
@@ -197,7 +199,7 @@ export function Coverage({ from, keptFrom }: { from: Day; keptFrom: Day | null }
 }
 
 /** By model: each harness, model and kind of credential, with its tokens in (cached) and out, its share of the view's total and what it counted. */
-function ModelRows({ rows, measure, total }: { rows: Row[]; measure: (r: Row) => number; total: number }) {
+function ModelRows({ rows, measure, total, nothing }: { rows: Row[]; measure: (r: Row) => number; total: number; nothing: string }) {
   const { t } = useTranslation("spending");
   const format = useFormat();
   const groups = new Map<string, Row>();
@@ -222,7 +224,7 @@ function ModelRows({ rows, measure, total }: { rows: Row[]; measure: (r: Row) =>
     );
   }
   const sorted = [...groups.values()].sort((a, b) => measure(b) - measure(a) || a.model.localeCompare(b.model));
-  if (sorted.length === 0) return <p className="text-[14px] text-muted">{t("usage.nothing")}</p>;
+  if (sorted.length === 0) return <p className="text-[14px] text-muted">{nothing}</p>;
   const compact = (n: number) => format.number(n, COMPACT);
   return (
     <SpendingTable labelledBy="spending-usage-rows" head={[t("byModel.model"), t("byModel.tokens"), t("usage.share"), t("usage.counted")]}>

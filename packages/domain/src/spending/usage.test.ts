@@ -200,6 +200,22 @@ test("workspace usage: by day, harness, model and credential, its parts adding u
   ]);
 });
 
+test("the usage table and the subscription shares agree on the same dates, for a manager and a member", async () => {
+  const { owner, lea, max } = await workspace();
+  for (const context of [owner, max, lea]) {
+    const u = await call(router.spending.usage, RANGE, { context: at(context) });
+    const s = await call(router.spending.shares, RANGE, { context: at(context) });
+    const of = (credentials: string[], key: "valueMicros" | "calls" | "inputTokens" | "outputTokens") =>
+      u.rows.filter((r) => credentials.includes(r.credential)).reduce((a, r) => a + r[key], 0);
+    for (const key of ["valueMicros", "calls", "inputTokens", "outputTokens"] as const) {
+      // Every subscription call is in both; the runners' shared plans also count toward budgets, so they show in the table too.
+      expect(of(["personal", "shared", "unknown"], key)).toBe(s.total[key]);
+      expect(of(["shared"], key)).toBe(s.shared[key]);
+      expect(of(["unknown"], key)).toBe(s.unknown[key]);
+    }
+  }
+});
+
 test("days are the budget time zone's, across a change of daylight saving time", async () => {
   const owner = await ownerContext();
   await call(router.spending.setTimeZone, { timeZone: "Europe/Paris" }, { context: owner });
