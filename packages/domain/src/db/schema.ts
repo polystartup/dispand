@@ -1159,6 +1159,7 @@ export const triggerFires = pgTable(
  * longer use the owner's subscription until the owner saves it again (`runners/grants.ts`). Set with that change (an
  * agent's, under whatever locks its path holds), cleared by the owner's save. Kept off the trigger's row, and with no
  * foreign key to it, so that setting it locks no trigger out of their order (`lockAgents` in `engine/step-rows.ts`).
+ * Its rows are locked after all of those: marks in trigger id order, and an owner's save clears its own last.
  */
 // shortcut: a deleted trigger's mark stays (its id is never reused), sweep them if the table ever grows.
 export const scheduleEdits = pgTable("schedule_edits", {
