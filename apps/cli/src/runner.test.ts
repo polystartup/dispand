@@ -126,8 +126,8 @@ test("the prebuilt Tart image when this release has one, Tart's Ubuntu image whe
 
 test("the image Dispand names: the person sees both and opts in; the same one isn't asked about", async () => {
   const named = "ghcr.io/polystartup/dispand-runner:sha-abcdef1";
-  const install = async (answers: string[], printed: string[]) => {
-    const { io, runs, said } = fake(answers);
+  const install = async (answers: string[], printed: string[], failing?: (args: string[]) => boolean) => {
+    const { io, runs, said } = fake(answers, undefined, failing);
     const run = io.run;
     io.run = async (file, args, options = {}) => {
       if (!args.some((a) => a.includes("docker inspect"))) return run(file, args, options);
@@ -145,6 +145,10 @@ test("the image Dispand names: the person sees both and opts in; the same one is
   expect(yes.asked[1]).toBe(`Dispand names the runner image built from its own commit, ${named}; this runner runs ${own}. Move it there? [y/N] `);
   // Its image before, to go back to if the move fails.
   expect(yes.moves).toEqual([`${named} from ${own}`]);
+  // A failed move still ends with the self-test, never a runner left unchecked.
+  const failed = await install(["", "y", "none"], [named, own], (args) => args.includes("move"));
+  expect(failed.said).toContain("The runner wasn't moved.");
+  expect(failed.said.at(-1)).toMatch(/passed its sandbox self-test on gVisor/);
   // Only a yes moves it: Enter keeps the image this installer brought.
   expect((await install(["", "", "none"], [named, own])).moves).toEqual([]);
   const same = await install(["", "none"], [named, named]);

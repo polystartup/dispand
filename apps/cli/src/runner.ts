@@ -192,7 +192,7 @@ async function setUp(io: Io, tool: Tool, options: Options): Promise<void> {
     if (yes && yes !== "y" && yes !== "yes") throw new Stop("Nothing else was changed.");
     return setUp(io, "multipass", options);
   }
-  const move = (image: string, from: string) => must(io, "Updating the runner", ...exec(["bash", "-c", MOVE, "move", image, from], true), { input: cloudInit });
+  const move = (image: string, from: string) => io.run(...exec(["bash", "-c", MOVE, "move", image, from], true), { input: cloudInit });
 
   // `pair` prints the approval link, shown as is; the one opened is built from `server` and the code alone,
   // so a server can't send the browser elsewhere.
@@ -226,7 +226,8 @@ async function setUp(io: Io, tool: Tool, options: Options): Promise<void> {
       const yes = (await io.ask(`Dispand names the runner image built from its own commit, ${named}; this runner runs ${own}. Move it there? [y/N] `))
         .trim()
         .toLowerCase();
-      if (yes === "y" || yes === "yes") await move(named, own);
+      // A failed move goes on to the key and the self-test below, which decide whether the runner keeps serving.
+      if ((yes === "y" || yes === "yes") && (await move(named, own)) !== 0) io.say("The runner wasn't moved.");
     }
     provider = (await io.ask("Which provider key do its workers use: anthropic, openai, or none for now? [anthropic] ")).trim().toLowerCase() || "anthropic";
     if (provider !== "none") {
