@@ -519,6 +519,8 @@
       "pausesJobs_one": "{{count}} running Job you can see has already spent more: it can pause at its next model call.",
       "pausesJobs_other": "{{count}} running Jobs you can see have already spent more: they can pause at their next model call.",
       "pausesBudget": "It has spent {{spent}} this period: at {{after}}, its work pauses at once until {{date}}.",
+      "deletedForms_one": "{{count}} form on a page starts it, and is deleted with it.",
+      "deletedForms_other": "{{count}} forms on pages start it, and are deleted with it.",
       "deletedBudget": "Its Jobs keep its {{budget}} budget until it resets, {{date}}.",
       "deletedReached_one": "Its {{budget}} budget is reached: its {{count}} paused Job stays paused until {{date}}.",
       "deletedReached_other": "Its {{budget}} budget is reached: its {{count}} paused Jobs stay paused until {{date}}.",

@@ -32,7 +32,9 @@ A trigger keeps its kind for life: to change it, create another trigger. A **Cha
 6. Fill in the settings of the kind, below.
 7. Select **Create trigger**.
 
-To edit a trigger, select it in the list, change it and select **Save**. **Delete trigger** removes it. A trigger that comes from a [plugin](../tools/plugins.md) can be edited but not deleted from here.
+To edit a trigger, select it in the list, change it and select **Save**. A trigger that comes from a [plugin](../tools/plugins.md) can be edited but not deleted from here.
+
+To delete one, select **Delete trigger**. Dispand asks first, and says how many forms on [pages](../data/pages.md) start the trigger, everyone's pages included, and how many of them are on other people's pages, without naming them: those forms are deleted with the trigger. **Cancel** keeps everything. While the trigger is on, **Turn off instead** only switches it off, so it starts nothing and its forms stay. Deleting can't be undone. When an agent proposes deleting a trigger, its approval card counts these forms the same way.
 
 Every member can create and edit triggers. Only managers set the trigger's budget (see [Budgets and spending](budgets.md)).
 

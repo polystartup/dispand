@@ -76,6 +76,7 @@ export const READERS: Record<string, (s: Ids) => unknown[]> = {
   "agents.cliRules": (s) => s.agents.map((id) => ({ id })),
   "triggers.list": eachAgent,
   "triggers.get": (s) => s.triggers.map((id) => ({ id })),
+  "triggers.forms": (s) => s.triggers.map((id) => ({ id })),
   "workflows.list": once,
   "harnesses.list": once,
   "harnesses.limits": once,

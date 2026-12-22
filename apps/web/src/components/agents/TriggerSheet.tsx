@@ -1,7 +1,8 @@
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { DeleteTrigger } from "./DeleteTrigger.tsx";
 import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -44,7 +45,8 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
   const trigger = given ?? created;
   const create = useMutation(orpc.triggers.create.mutationOptions({ onSuccess: (made) => (made.config.kind === "webhook" ? setCreated(made) : done()) }));
   const update = useMutation(orpc.triggers.update.mutationOptions({ onSuccess: done }));
-  const remove = useMutation(orpc.triggers.delete.mutationOptions({ onSuccess: done }));
+  const [deleting, setDeleting] = useState(false);
+  const deleteButton = useRef<HTMLButtonElement>(null);
   // Back to the plugin's value: the sheet closes, and opens again on the trigger as it is then.
   const reset = useMutation(orpc.plugins.resetOverride.mutationOptions({ onSuccess: done }));
   const [name, setName] = useState(trigger?.name ?? "");
@@ -81,8 +83,8 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
   const [oneAtATime, setOneAtATime] = useState(trigger?.concurrency === "one-at-a-time");
   const [enabled, setEnabled] = useState(trigger?.enabled ?? true);
   const [problem, setProblem] = useState<string | null>(null);
-  const busy = create.isPending || update.isPending || remove.isPending;
-  const error = problem ?? create.error?.message ?? update.error?.message ?? remove.error?.message;
+  const busy = create.isPending || update.isPending;
+  const error = problem ?? create.error?.message ?? update.error?.message;
   const overriddenLabels = {
     name: t("sheet.overridden.name"),
     instructions: t("sheet.overridden.instructions"),
@@ -256,12 +258,13 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
               {trigger ? t("sheet.save") : t("sheet.createButton")}
             </SaveButton>
             {trigger && !trigger.plugin && (
-              <Button type="button" variant="ghost" className="text-danger" disabled={busy} onClick={() => remove.mutate({ id: trigger.id })}>
+              <Button ref={deleteButton} type="button" variant="ghost" className="text-danger" disabled={busy} onClick={() => setDeleting(true)}>
                 {t("sheet.delete")}
               </Button>
             )}
           </div>
         </form>
+        {deleting && trigger && <DeleteTrigger trigger={trigger} opener={deleteButton} onCancel={() => setDeleting(false)} onDone={done} />}
       </SheetContent>
     </Sheet>
   );

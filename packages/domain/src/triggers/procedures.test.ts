@@ -5,7 +5,7 @@ import { agents, audit, organizations, runs, triggers, user, workspaces } from "
 import { router } from "../rpc/router.ts";
 import { forced } from "../db/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
-import { runnerWithClis, asCli, harnessIn, ownerContext, secondWorkspace } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, harnessIn, ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
 import type { TriggerConfig } from "./model.ts";
 import { checkConfig, requireAgent } from "./procedures.ts";
 import { deleteTriggers } from "../spending/kept.ts";
@@ -49,6 +49,26 @@ test("creates a manual chat trigger on the owner's agent", async () => {
   expect(await call(router.triggers.list, { agentId: agent.id }, { context })).toEqual([created]);
   await call(router.triggers.delete, { id: created.id }, { context });
   expect(await call(router.triggers.list, { agentId: agent.id }, { context })).toEqual([]);
+});
+
+test("forms counts the trigger's forms on everyone's pages, and those on other people's, for its confirmation", async () => {
+  const { context, agent } = await setup();
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Go", instructions: "Do it.", config: { kind: "manual", placement: "button" } },
+    { context },
+  );
+  expect(await call(router.triggers.forms, { id: trigger.id }, { context })).toEqual({ forms: 0, others: 0 });
+  const mine = await call(router.pages.create, { title: "Mine" }, { context });
+  await call(router.widgets.create, { pageId: mine.id, type: "trigger-form", triggerId: trigger.id }, { context });
+  const bob = await personContext(context, "bob", "member");
+  const his = await call(router.pages.create, { title: "His" }, { context: bob });
+  await call(router.widgets.create, { pageId: his.id, type: "trigger-form", triggerId: trigger.id }, { context: bob });
+  expect(await call(router.triggers.forms, { id: trigger.id }, { context })).toEqual({ forms: 2, others: 1 });
+  expect(await call(router.triggers.forms, { id: trigger.id }, { context: bob })).toEqual({ forms: 2, others: 1 });
+  // Another workspace's request finds no such trigger.
+  const { b } = await secondWorkspace(context);
+  await expect(call(router.triggers.forms, { id: trigger.id }, { context: b })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
 const auditRows = (context: Awaited<ReturnType<typeof setup>>["context"], action: "trigger.created" | "trigger.updated" | "trigger.deleted") =>
