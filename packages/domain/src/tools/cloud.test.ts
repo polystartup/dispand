@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { afterEach, expect, test } from "vitest";
 import type { ChatItem } from "../cloud/model-client.ts";
 import { fakeModel, say, use, type Script } from "../cloud/test-model.ts";
-import { attachments, audit, plugins, questions, tools as toolsTable } from "../db/schema.ts";
+import { attachments, audit, deliverables, plugins, questions, tools as toolsTable } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import { platformToolCaller } from "../platform/cloud.ts";
 import { router } from "../rpc/router.ts";
@@ -41,6 +41,12 @@ async function setup(script: Script[]) {
       description: "List repositories",
       inputSchema: { type: "object", properties: {} },
       call: (args) => (calls.push(["list_repos", args]), text("[]")),
+    },
+    {
+      name: "send_message",
+      description: "Send a message or a draft",
+      inputSchema: { type: "object", properties: { draftId: { type: "string" } } },
+      call: (args) => (calls.push(["send_message", args]), text("sent")),
     },
     {
       name: "get_logo",
@@ -250,6 +256,7 @@ test("a workflow step's cloud session gets its agent's HTTP tools, and none of D
     "request_approval",
     "GitHub_create_repository",
     "GitHub_list_repos",
+    "GitHub_send_message",
     "GitHub_get_logo",
   ]);
 });
@@ -399,4 +406,25 @@ test.each(["allow", "deny"] as const)("a stored run %s controls repeat cloud cal
   expect((await s.pending(another)).payload).toMatchObject({ kind: "permission", toolName: "GitHub create_repository" });
   await s.engine.answer((await s.pending(another)).id, { kind: "permission", decision: "deny" });
   await s.until(another, "succeeded");
+});
+
+test("a cloud Job's send of a deliverable's draft by its id is refused before the tool is called, and recorded", async () => {
+  const s = await setup([use("GitHub_list_repos", {}), say("Done.")]);
+  const runId = await s.start();
+  await s.pending(runId);
+  const { sessionId } = await launchedStep(s.context.db, runId);
+  await s.context.db.insert(deliverables).values({ id: "dl_1", runId, toolId: s.tool.id, draftId: "r-123", account: "office@firm.example" });
+  const called: string[] = [];
+  const installed = {
+    call: async (_tool: unknown, action: string) => (called.push(action), { ok: true, result: { text: "sent", isError: false } }),
+  } as unknown as InstalledTools;
+  const caller = installedToolCaller(s.context.db, s.context.secrets, installed);
+  const signal = new AbortController().signal;
+  const { key } = (await caller.specs(sessionId)).find((t) => t.label === "GitHub send_message")!;
+  const refused = await caller.call(sessionId, key, { draftId: "r-123" }, signal);
+  expect(refused).toEqual({ text: expect.stringContaining("isn't allowed"), isError: true });
+  expect(called).toEqual([]);
+  const [row] = await s.context.db.select().from(audit).where(eq(audit.action, "tool.call"));
+  expect(row).toMatchObject({ result: "refused", details: { action: "send_message", reason: "deliverable" } });
+  expect(await caller.call(sessionId, key, { draftId: "r-999" }, signal)).toEqual({ text: "sent", isError: false });
 });
