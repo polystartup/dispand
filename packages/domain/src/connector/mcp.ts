@@ -18,7 +18,7 @@ import { inScope } from "../db/scope.ts";
 import { user, workspaces } from "../db/schema.ts";
 import { errorKind, logError } from "../log.ts";
 import { message } from "../messages/index.ts";
-import { inSpan, meter, tracer } from "../telemetry/index.ts";
+import { inSpan, meter, recordError, tracer } from "../telemetry/index.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
 import { conversationFor, type ConversationsApp, NoStem } from "./conversations.ts";
 import { connectorTokens, grantOf, type ConnectorGrant, type GrantStores } from "./grants.ts";
@@ -124,6 +124,7 @@ function toolCall(app: ConnectorApp, grant: ConnectorGrant, name: string, work: 
     } catch (err) {
       // The host reads a fixed sentence: never the error's own words, which may name internals.
       counted("failed");
+      recordError(span, errorKind(err));
       logError("connector tool failed", err, { ref: name });
       return { content: [{ type: "text", text: message("connector.failed").message }], isError: true };
     }
