@@ -140,7 +140,8 @@ export async function markScheduledEdits(tx: Tx, agentId: string, editorId: stri
         .from(triggers)
         .where(and(eq(triggers.agentId, agentId), eq(triggers.kind, "schedule"), others(triggers.ownerId))),
     )
-    .onConflictDoNothing();
+    // Rewritten, not skipped, when it is there: the write holds the mark, so an owner's save clearing it waits for this change.
+    .onConflictDoUpdate({ target: scheduleEdits.triggerId, set: { triggerId: sql`excluded.trigger_id` } });
   const running = tx
     .select({ id: workflows.id })
     .from(workflows)
