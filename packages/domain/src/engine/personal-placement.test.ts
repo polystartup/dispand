@@ -1364,7 +1364,7 @@ async function origins(kind: "codex" | "claude-code") {
   };
   const at = "2026-11-11T09:00:00.000Z";
   /** A schedule of the agent saved by `by` (her, unless said). */
-  const schedule = async (by: typeof context = mia as typeof context) =>
+  const schedule = async (by: typeof context = mia) =>
     call(
       router.triggers.create,
       { agentId: agent!.id, name: "Daily", instructions: "Sort.", config: { kind: "schedule", cron: "0 9 * * *", timezone: "UTC" } },
@@ -1451,18 +1451,18 @@ test("someone else's change to her scheduled agent or workflow keeps its runs of
   const edit = (by: typeof context, systemPrompt: string) =>
     call(router.agents.update, { id: agent.id, name: "Clerk", harnessId: o.harness.id, systemPrompt }, { context: by });
   // Her own edit of the agent leaves her schedules hers.
-  await edit(mia as typeof context, "Be brief, Mia says.");
+  await edit(mia, "Be brief, Mia says.");
   expect(await o.placed(await o.fired(daily.id))).toBe("personal");
   expect(await o.placed(await o.nightlyRun())).toBe("personal");
   // Someone else's edit marks both, and her own edit after it doesn't undo that.
   await edit(context, "Be long.");
-  await edit(mia as typeof context, "Be brief again.");
+  await edit(mia, "Be brief again.");
   expect(await o.placed(await o.fired(daily.id))).toBe("workspace");
   expect(await o.placed(await o.nightlyRun())).toBe("workspace");
   // Her saves of each schedule clear its mark.
-  await call(router.triggers.update, { id: daily.id, name: "Daily" }, { context: mia as typeof context });
+  await call(router.triggers.update, { id: daily.id, name: "Daily" }, { context: mia });
   expect(await o.placed(await o.fired(daily.id))).toBe("personal");
-  await call(router.workflows.update, { id: o.scheduled.id, name: "Nightly", def: o.nightly as never }, { context: mia as typeof context });
+  await call(router.workflows.update, { id: o.scheduled.id, name: "Nightly", def: o.nightly as never }, { context: mia });
   expect(await o.placed(await o.nightlyRun())).toBe("personal");
   // Someone else's change to the workflow's steps marks its schedule; a save that changes nothing doesn't, and her
   // unchanged save of their steps makes them hers.
@@ -1471,10 +1471,10 @@ test("someone else's change to her scheduled agent or workflow keeps its runs of
   const longer = { ...o.nightly, steps: [{ ...o.nightly.steps[0]!, prompt: "Write a long note." }] };
   await call(router.workflows.update, { id: o.scheduled.id, name: "Nightly", def: longer as never }, { context });
   expect(await o.placed(await o.nightlyRun())).toBe("workspace");
-  await call(router.workflows.update, { id: o.scheduled.id, name: "Nightly", def: longer as never }, { context: mia as typeof context });
+  await call(router.workflows.update, { id: o.scheduled.id, name: "Nightly", def: longer as never }, { context: mia });
   expect(await o.placed(await o.nightlyRun())).toBe("personal");
   // A run still on the version someone else saved stays off her subscription.
-  await call(router.workflows.update, { id: o.scheduled.id, name: "Nightly", def: o.nightly as never }, { context: mia as typeof context });
+  await call(router.workflows.update, { id: o.scheduled.id, name: "Nightly", def: o.nightly as never }, { context: mia });
   expect(await o.placed(await o.nightlyRun())).toBe("personal");
   const theirs = await context.db.transaction((tx) => o.engine.createRun(tx, o.scheduled.id, { type: "schedule", scheduledFor: "2026-11-12T02:00:00.000Z" }));
   await context.db.update(runs).set({ version: 3 }).where(eq(runs.id, theirs));

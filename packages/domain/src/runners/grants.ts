@@ -7,6 +7,7 @@ import {
   personalGrants,
   runs,
   type RunTrigger,
+  scheduleEdits,
   schedules,
   stepRuns,
   subscriptionEnrollments,
@@ -116,8 +117,9 @@ async function scheduleOwner(db: Db | Tx, run: RunFacts): Promise<string | null>
           .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, schedules.workflowId), eq(workflowVersions.version, run.version)))
           .where(eq(schedules.workflowId, run.workflowId ?? ""))
       : await db
-          .select({ ownerId: triggers.ownerId, othersEdited: triggers.othersEdited })
+          .select({ ownerId: triggers.ownerId, othersEdited: sql<boolean>`${scheduleEdits.triggerId} is not null` })
           .from(triggers)
+          .leftJoin(scheduleEdits, eq(scheduleEdits.triggerId, triggers.id))
           .where(and(eq(triggers.id, run.triggerId ?? ""), eq(triggers.kind, "schedule")));
   return s && !s.othersEdited ? s.ownerId : null;
 }
@@ -129,10 +131,16 @@ async function scheduleOwner(db: Db | Tx, run: RunFacts): Promise<string | null>
  */
 export async function markScheduledEdits(tx: Tx, agentId: string, editorId: string | null) {
   const others = (owner: typeof triggers.ownerId | typeof schedules.ownerId) => (editorId ? sql`${owner} is distinct from ${editorId}` : sql`true`);
+  // A plain read of its triggers, no lock: the caller may hold its runs already (`scheduleEdits`).
   await tx
-    .update(triggers)
-    .set({ othersEdited: true })
-    .where(and(eq(triggers.agentId, agentId), eq(triggers.kind, "schedule"), others(triggers.ownerId)));
+    .insert(scheduleEdits)
+    .select(
+      tx
+        .select({ triggerId: triggers.id })
+        .from(triggers)
+        .where(and(eq(triggers.agentId, agentId), eq(triggers.kind, "schedule"), others(triggers.ownerId))),
+    )
+    .onConflictDoNothing();
   const running = tx
     .select({ id: workflows.id })
     .from(workflows)
