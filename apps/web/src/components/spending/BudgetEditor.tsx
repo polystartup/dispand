@@ -174,7 +174,10 @@ function EditorForm({ subject, name, mode, timeZone, monthEnd, onClose, current 
     },
   });
 
-  const preview = usePreview({ mode, period, cents, current, scope: subject.scope, reset });
+  // The subject's own day and month totals, for a budget it doesn't have yet or another period.
+  const totals = useQuery({ ...orpc.spending.periodTotals.queryOptions({ input: subject }), enabled: mode === "recurring" });
+  const other = period === "none" || (current && current.period === period) ? undefined : (totals.data?.[period] ?? undefined);
+  const preview = usePreview({ mode, period, cents, current, scope: subject.scope, reset, other });
   const changed = mode === "topUp" || (period === "none" ? current !== null : !current || current.period !== period || current.cents !== cents);
   const valid = mode === "topUp" ? (cents ?? 0) > 0 : period === "none" || cents !== null;
   // Once saved, a press would save it again (a top-up adds again): only after a field changes.
@@ -278,7 +281,10 @@ function usePreview({
   current,
   scope,
   reset,
+  other,
 }: {
+  /** The server's total for the chosen period when it isn't the budget's own: its settled spend and its end. */
+  other: { settledMicros: number; end: Date } | undefined;
   mode: EditMode;
   period: Period | "none";
   cents: number | null;
@@ -313,6 +319,15 @@ function usePreview({
       current.spentMicros >= limit
         ? t(`editor.pauses_${period}`, values)
         : t(`editor.left_${period}`, { ...values, left: format.money.spend(limit - current.spentMicros) }),
+    );
+  } else if (other) {
+    // No top-up carries over: a new budget, or another period, starts from its amount alone.
+    const limit = cents! * MICROS_PER_CENT;
+    const values = { spent: format.money.spend(other.settledMicros), limit: format.money.spend(limit), reset: reset(period, other.end) };
+    lines.push(
+      other.settledMicros >= limit
+        ? t(`editor.pauses_${period}`, values)
+        : t(`editor.left_${period}`, { ...values, left: format.money.spend(limit - other.settledMicros) }),
     );
   } else lines.push(t(`editor.newPeriod_${period}`, { reset: reset(period) }));
   lines.push(t(`editor.each_${period}`, { amount: format.money.limit(cents!) }));

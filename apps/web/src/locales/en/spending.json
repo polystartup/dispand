@@ -226,5 +226,54 @@
     "none_workspace": "No monthly budget: only agent and trigger budgets and the limit per Job cap this workspace's spend. Removing it isn't the same as setting it to $0.",
     "none_agent": "No budget: its triggers' budgets, the workspace budget and the limit per Job still cap its work. Removing a budget isn't the same as setting it to $0.",
     "none_trigger": "No budget: its agent's budget, the workspace budget and the limit per Job still cap its work. Removing a budget isn't the same as setting it to $0."
+  },
+  "chart": {
+    "legend": "Series",
+    "day": "Day",
+    "total": "Total {{value}}",
+    "notKept": "Not kept"
+  },
+  "usage": {
+    "title": "Usage",
+    "view": "Show",
+    "tokens": "Tokens",
+    "costs": "Costs",
+    "providerFilter": "Provider",
+    "allProviders": "All providers",
+    "provider": {
+      "anthropic": "Anthropic",
+      "openai": "OpenAI",
+      "unknown": "Unknown provider"
+    },
+    "otherProviders": "Other providers",
+    "rangeFilter": "Dates",
+    "range": {
+      "month": "This month",
+      "7": "Last 7 days",
+      "30": "Last 30 days",
+      "90": "Last 90 days"
+    },
+    "failed": "Couldn't load the usage. Reload to try again.",
+    "tokensTotal": "{{total}} tokens processed",
+    "costTotal": "{{total}} counted toward budgets",
+    "tokensNote": "Calls on the workspace's keys and runners' shared plans. Personal subscriptions aren't included.",
+    "costNote": "Estimated API cost plus shared plans' use at list price, as budgets count them. These dates don't change the budgets above.",
+    "noneKept": "None of these days are kept any more.",
+    "keptFrom": "Days before {{date}} are no longer kept.",
+    "chart": "Use by day, {{from}} to {{to}}",
+    "tokenBreakdown": "Token breakdown",
+    "costBreakdown": "Cost breakdown",
+    "groupBy": "Group by",
+    "byModel": "Model",
+    "byDay": "Day",
+    "day": "Day",
+    "share": "Share",
+    "noShare": "No share",
+    "counted": "Counted",
+    "included": "Shared plan · at list price, not charged",
+    "estimated": "Estimated API cost",
+    "unpriced_one": "{{count}} call without a price, at the highest rates",
+    "unpriced_other": "{{count}} calls without a price, at the highest rates",
+    "nothing": "No use in these dates."
   }
 }
