@@ -343,7 +343,7 @@ export function saveDeliverable(
     let content: DraftContent | undefined;
     let placed: Placed | undefined;
     const checked = await locked(db, deliverableId, async (tx, at) => {
-      if (by.type === "user" && !(await signs(signer, by.userId))) return { ok: false as const, refusal: "notSender" as const };
+      if (by.type === "user" && mailbox && !(await signs(signer, by.userId))) return { ok: false as const, refusal: "notSender" as const };
       const go = await ready(tx, mailbox, at, now).catch(fail);
       if (!go.ok) return go;
       if (go.latest.number !== base) return { ok: false as const, refusal: "changed" as const, latest: go.latest };
@@ -394,7 +394,8 @@ export function sendDeliverable(
     let placed: Placed | undefined;
     let mark = "";
     const checked = await locked(db, deliverableId, async (tx, at) => {
-      if (!(await signs(signer, by.userId))) return { ok: false as const, refusal: "notSender" as const };
+      // A tool removed says so first: there is no mailbox to send from, whoever asks.
+      if (mailbox && !(await signs(signer, by.userId))) return { ok: false as const, refusal: "notSender" as const };
       const go = await ready(tx, mailbox, at, now).catch(fail);
       if (!go.ok) return go;
       if (go.latest.number !== version) return { ok: false as const, refusal: "changed" as const, latest: go.latest };

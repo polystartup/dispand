@@ -304,6 +304,8 @@ test("only the person who signed the mailbox's tool in saves and sends, read at 
   expect(await sendDeliverable({ db: context.db, mailbox: fake.mailbox }, id, me, 1)).toMatchObject({ ok: false, refusal: "notSender" });
   expect(fake.state.calls).not.toContain("update");
   expect(fake.sent).toHaveLength(0);
+  // The tool removed: that is what a person hears, not that they don't sign it.
+  expect(await sendDeliverable({ db: context.db, mailbox: null }, id, me, 1)).toMatchObject({ ok: false, refusal: "noTool" });
   expect(await saveDeliverable(on(null), id, { type: "job", runId: "run_x" }, { base: 1, edit })).toMatchObject({ ok: true });
   expect(await sendDeliverable(on(context.ownerId), id, me, 2)).toMatchObject({ ok: true });
 });
