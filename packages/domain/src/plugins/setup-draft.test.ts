@@ -347,6 +347,12 @@ test("a tool only a workflow uses is added for it", () => {
   expect(preview.items.filter((i) => i.tool === "tools_add_from_catalog")).toEqual([{ tool: "tools_add_from_catalog", input: { catalogId: "gmail" } }]);
 });
 
+test("a workflow step that sets a field twice is a problem naming the field, as the editor refuses it", () => {
+  expect(problemsOf(withWorkflow((w) => ((w.def.steps[1]!.inputs![1] as { fieldId: string }).fieldId = "name")))).toEqual([
+    { path: "workflows.0.def", problem: "“Name” is set twice" },
+  ]);
+});
+
 test("each agent, table, field, tool and action a workflow names that doesn't hold gives its problem, as does a definition the editor refuses", () => {
   const at = "workflows.0.def";
   expect(problemsOf(withWorkflow((w) => (w.def.steps[0]!.agentId = "Clerk")))).toEqual([

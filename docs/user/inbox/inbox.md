@@ -83,7 +83,7 @@ When Stem merges values for a plugin update, the Inbox lists each value. Answer 
 
 - A spending item, about a budget or a limit per Job that was reached, goes to every manager, and the first answer settles it for all ([Budgets and spending](../automate/budgets.md)).
 - A **Setup** item lists steps you still have to do. **Not now** takes it out of the Inbox; the list stays in the conversation.
-- A manager's step a member sent you is an Approval of the parts of their setup only a manager may approve. It shows those changes, not the member's conversation, and with them any change that names one (such as giving the new tool to an agent): review them all. **Approve** adds them and tells the member's agent to carry on.
+- A manager's step a member sent you is an Approval of the parts of their setup only a manager may approve. It shows those changes, not the member's conversation, and with them any change that names one (such as giving the new tool to an agent): review them all. **Allow** adds them and tells the member's agent to carry on.
 - When someone else answers an item of an action that runs on your own Claude or ChatGPT subscription, the action goes on only once you select **Continue with this answer** ([Use your Claude or ChatGPT subscription](../runners/subscriptions.md)).
 
 ## Where a card shows

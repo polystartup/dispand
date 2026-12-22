@@ -76,7 +76,7 @@ test("the skill has an agent that can't run yet drafted on the card, never dropp
   const setup = build[`${PLATFORM_SKILL}/references/setup.md`]!;
   expect(setup).toMatch(/propose such an agent with `agents_draft`/);
   expect(setup).toMatch(/Never say in prose that you left an agent out because it needs a runner/);
-  expect(setup).toMatch(/"Ready, except\s+Developer, which waits for a runner\."/);
+  expect(setup).toMatch(/"The Clerk runs\s+now; Developer waits for a runner\."/);
 });
 
 test("the skill has Stem plan a setup's pages and build them once it is applied", () => {
