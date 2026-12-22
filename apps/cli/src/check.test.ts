@@ -63,7 +63,7 @@ test("the Node.js check: 26 and later pass; older ones say how to update, with t
     found: "Node.js 20.11.1: Dispand needs Node.js 26 or later.",
     fix: "Update Node.js: nvm\u00a0install\u00a026",
   });
-  expect(updateNode("linux", { FNM_DIR: "/x" })).toBe("fnm install 26");
+  expect(updateNode("linux", { FNM_DIR: "/x" })).toBe("fnm install 26 && fnm use 26");
   expect(updateNode("linux", { VOLTA_HOME: "/x" })).toBe("volta install node@26");
   expect(updateNode("linux", { MISE_SHELL: "zsh" })).toBe("mise use -g node@26");
   expect(updateNode("win32", {})).toBe("winget install OpenJS.NodeJS");

@@ -213,3 +213,12 @@ test("self-host's images: here, downloadable, or not reachable (a warning); an o
   expect(flat(old.said)).toContain("Its images can be downloaded");
   expect(old.runs.some((r) => r.cmd.startsWith("docker compose up"))).toBe(true);
 });
+
+test("with an old Compose, a project's data on this machine is still found, in the same list", async () => {
+  const { io, said } = fake({
+    "docker compose version": { code: 0, out: "2.20.0\n" },
+    "docker volume ls": { code: 0, out: "dispand-test_dispand-postgres\n" },
+  });
+  await expect(selfHost(io, options(newDir()))).rejects.toThrow("fix the 2 problems above");
+  expect(flat(said)).toContain("A Compose project named dispand-test already exists");
+});

@@ -7,7 +7,8 @@ export const MIN_NODE = 26;
 /** How to get Node.js MIN_NODE here: the version manager this shell uses, else the system's own way. */
 export function updateNode(platform: string, env: Record<string, string | undefined>): string {
   if (env.NVM_DIR) return `nvm install ${MIN_NODE}`;
-  if (env.FNM_DIR || env.FNM_MULTISHELL_PATH) return `fnm install ${MIN_NODE}`;
+  // fnm installs without switching the shell to it.
+  if (env.FNM_DIR || env.FNM_MULTISHELL_PATH) return `fnm install ${MIN_NODE} && fnm use ${MIN_NODE}`;
   if (env.VOLTA_HOME) return `volta install node@${MIN_NODE}`;
   if (env.MISE_SHELL) return `mise use -g node@${MIN_NODE}`;
   if (platform === "win32") return "winget install OpenJS.NodeJS";

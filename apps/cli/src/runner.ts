@@ -285,9 +285,18 @@ export async function addRunner(io: Io, options: Options) {
   await setUp(io, await pickTool(io, tools, options.platform), options);
 }
 
-async function setUp(io: Io, tool: Tool, options: Options): Promise<void> {
+/** `fallback`: after this machine's own install, whose Docker and gVisor stay, so a stop says so. */
+async function setUp(io: Io, tool: Tool, options: Options, fallback = false): Promise<void> {
   const { server, name, platform, cloudInit, root = false } = options;
-  await preflight(io, "Checking what the runner needs:", checks(io, tool, options));
+  await preflight(
+    io,
+    "Checking what the runner needs:",
+    checks(io, tool, options),
+    fallback
+      ? (problems) =>
+          `Docker and gVisor stay on this machine, and nothing else was changed: fix ${problems === 1 ? "the problem" : `the ${problems} problems`} above, then run this again.`
+      : undefined,
+  );
   if (tool === "host") await prepareHost(io, root);
   else {
     await ensureTool(io, tool, platform, root);
@@ -304,7 +313,7 @@ async function setUp(io: Io, tool: Tool, options: Options): Promise<void> {
     io.say(`${NO_GVISOR} The runner isn't paired: Docker and gVisor stay installed, and its waiting container stays until you remove it (${removal}).`);
     const yes = (await io.ask("Set the runner up in a Multipass VM on this machine instead? [Y/n] ")).trim().toLowerCase();
     if (yes && yes !== "y" && yes !== "yes") throw new Stop("Nothing else was changed.");
-    return setUp(io, "multipass", options);
+    return setUp(io, "multipass", options, true);
   }
   const move = (image: string, from: string) => io.run(...exec(["bash", "-c", MOVE, "move", image, from], true), { input: cloudInit });
 

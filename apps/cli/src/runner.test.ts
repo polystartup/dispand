@@ -400,3 +400,12 @@ test("on this Linux machine: the system, Docker and gVisor to install, an earlie
   expect(list.map((line) => line.trim().split(/\s+/)[0])).toEqual(["Checking", "ok", "ok", "problem", "problem", "install", "install"]);
   expect(flat(list)).toContain("Docker isn't installed: you'll be asked to install it, from Docker's repository.");
 });
+
+test("a Multipass fallback that can't go on says that Docker and gVisor stay on this machine", async () => {
+  // No snap here: Multipass can't be installed, after the host install already ran.
+  const { io, said } = fake(["1", "y", ""], ["docker"], (args) => args.includes("container") || (args[0] === "sh" && args[2] === PROBE), { files: UBUNTU });
+  await expect(addRunner(io, { server: "https://d.example", name: "dispand-runner", platform: "linux", arch: "x64", cloudInit: CLOUD_INIT })).rejects.toThrow(
+    "Docker and gVisor stay on this machine, and nothing else was changed: fix the problem above, then run this again.",
+  );
+  expect(flat(said)).toContain("problem Multipass isn't installed.");
+});

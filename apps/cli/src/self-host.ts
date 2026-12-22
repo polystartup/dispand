@@ -123,13 +123,15 @@ async function writeOnce(io: HostIo, platform: string, path: string, text: strin
 }
 
 /** Docker and Compose, as `install.md` asks for them, on this machine; `usable`: the next checks can ask it. */
-async function dockerChecks(io: HostIo, platform: string): Promise<{ usable: boolean; results: Result[] }> {
+/** `usable`: Docker and Compose can run the project; `daemon`: Docker alone answers on this machine. */
+async function dockerChecks(io: HostIo, platform: string): Promise<{ usable: boolean; daemon: boolean; results: Result[] }> {
   const desktop = platform === "darwin" || platform === "win32";
   const engine = await io.run("docker", ["version", "--format", "{{.Server.Version}}"], { quiet: true });
   if (engine.code === 127) {
     const page = { darwin: "desktop/setup/install/mac-install/", win32: "desktop/setup/install/windows-install/" }[platform] ?? "engine/install/";
     return {
       usable: false,
+      daemon: false,
       results: [
         {
           status: "problem",
@@ -143,6 +145,7 @@ async function dockerChecks(io: HostIo, platform: string): Promise<{ usable: boo
     const why = engine.err.trim().split("\n").at(-1) ?? "";
     return {
       usable: false,
+      daemon: false,
       results: [
         {
           status: "problem",
@@ -184,7 +187,7 @@ async function dockerChecks(io: HostIo, platform: string): Promise<{ usable: boo
           fix: desktop ? "Update Docker Desktop." : "Install or update the docker-compose-plugin package.",
         },
   );
-  return { usable: results.every((result) => result.status !== "problem"), results };
+  return { usable: results.every((result) => result.status !== "problem"), daemon: context.code === 0 && /^(unix|npipe):\/\//.test(endpoint), results };
 }
 
 /** The images `compose.yaml` names, with `${NAME:-default}` as `.env` sets it. */
@@ -241,12 +244,14 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
     project = existing.COMPOSE_PROJECT_NAME!;
   }
   let docker = false;
+  let daemon = false;
   let appRunning = false;
   await preflight(io, "Checking what the server needs:", [
     async () => nodeCheck(process.versions.node, process.platform, process.env),
     async () => {
       const checked = await dockerChecks(io, platform);
       docker = checked.usable;
+      daemon = checked.daemon;
       return checked.results;
     },
     // An install's own compose.yaml, kept as it is, names the images it starts.
@@ -266,7 +271,7 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
           status: "ok",
           found: keeps ? `Dispand is installed in ${dir}: it keeps its port ${port} and project ${project}` : `Dispand is installed in ${dir}`,
         };
-      if (docker) {
+      if (daemon) {
         const label = `label=com.docker.compose.project=${project}`;
         const lists = [
           await io.run("docker", ["volume", "ls", "-q", "--filter", label], { quiet: true }),
@@ -290,8 +295,10 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
         return { status: "problem", found: `${dir} isn't empty and holds no Dispand install.`, fix: "Choose another folder with --dir." };
       return { status: "ok", found: `Installs in ${dir}` };
     },
-    async (): Promise<Result> => {
-      appRunning = existing && docker ? (await services(io, dir)).some((s) => s.Service === "app" && s.State === "running") : false;
+    async (): Promise<Result | undefined> => {
+      // Without Compose, an install's state can't be read: its own port would look taken. Its Compose problem already stops.
+      if (existing && !docker) return undefined;
+      appRunning = existing ? (await services(io, dir)).some((s) => s.Service === "app" && s.State === "running") : false;
       if (appRunning) return { status: "ok", found: `Dispand is running on port ${port}` };
       if (await io.portFree(port)) return { status: "ok", found: `Port ${port} is free` };
       return existing
@@ -307,7 +314,7 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
           };
     },
     async (): Promise<Result | undefined> => {
-      const free = appRunning ? undefined : io.freeBytes(dir);
+      const free = appRunning || (existing && !docker) ? undefined : io.freeBytes(dir);
       if (free === undefined) return undefined;
       const gib = `${(free / 1024 ** 3).toFixed(1)} GiB`;
       return free < MIN_FREE

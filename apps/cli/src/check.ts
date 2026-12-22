@@ -46,7 +46,7 @@ export function stopped(problems: number) {
 }
 
 /** Runs `checks` in order under `title`, each line said as it comes; stops (exit 1) after the last if any found a problem. */
-export async function preflight(out: Out, title: string, checks: Check[]): Promise<void> {
+export async function preflight(out: Out, title: string, checks: Check[], closing = stopped): Promise<void> {
   out.say(title);
   let problems = 0;
   for (const check of checks) {
@@ -56,5 +56,5 @@ export async function preflight(out: Out, title: string, checks: Check[]): Promi
       if (result.status === "problem") problems++;
     }
   }
-  if (problems) throw new Stop(stopped(problems));
+  if (problems) throw new Stop(closing(problems));
 }

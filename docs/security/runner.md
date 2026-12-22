@@ -35,7 +35,9 @@
   no key, password, machine ID or pairing, which `check-tart.sh` checks), else from Tart's Ubuntu image
   by tag; the runner image the script names is a tag, like the manual setup's. After pairing in a VM it shows
   the image Dispand named beside the one the runner runs and moves the runner only if the person
-  types yes (the default keeps it): an older image may lack fixes the installed one has. It takes only an `https://` server address. The approval page it opens is built from that address and the code, never from a
+  types yes (the default keeps it): an older image may lack fixes the installed one has. It takes only an `https://` server address.
+  Before it changes anything, it asks that address for `/runner/build.json` (a GET with no credential, redirects not
+  followed, the body read only on a 200): the one request it makes beside the setup. The approval page it opens is built from that address and the code, never from a
   link the server printed, so a server can't send the browser elsewhere. The provider key is typed
   hidden and goes to the runner on the VM tool's own exec (or `sudo` on this machine), on stdin (never argv), and
   never to Dispand. The package is published to npm from CI with provenance (trusted publishing,
