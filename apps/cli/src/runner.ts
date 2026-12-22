@@ -209,15 +209,16 @@ async function setUp(io: Io, tool: Tool, options: Options): Promise<void> {
 
   // The self-test decides: a runner that passed only on runc, or not at all, is stopped rather than left serving.
   io.say("Waiting for the runner's sandbox self-test.");
+  // One that didn't report within the wait is stopped too: it may be serving on runc.
   const outcome = await selfTest(io, exec);
-  if (!outcome)
-    throw new Stop(`The runner's sandbox self-test didn't report within 10 minutes: ${shown(["docker", "logs", "dispand-runner"])} says what it is doing.`);
   if (outcome !== "sandbox self-test passed on runsc") {
     await io.run(...exec(["docker", "update", "--restart", "no", "dispand-runner"]), { onLine: () => {} });
     await io.run(...exec(["docker", "stop", "dispand-runner"]), { onLine: () => {} });
     throw new Stop(
       [
-        `The runner's ${outcome}. ${NO_GVISOR}`,
+        outcome
+          ? `The runner's ${outcome}. ${NO_GVISOR}`
+          : `The runner's sandbox self-test didn't report within 10 minutes: ${shown(["docker", "logs", "dispand-runner"])} says what it was doing.`,
         `The runner ${name} is paired but stopped: delete it in Dispand${tool === "host" ? ", and choose a Multipass VM when you run this again" : ""}.`,
       ].join("\n"),
     );

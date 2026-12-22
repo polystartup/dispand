@@ -1,4 +1,7 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+
+// The self-test wait polls every 5 s: no real waiting here.
+vi.mock("node:timers/promises", () => ({ setTimeout: async () => {} }));
 import type { Io } from "./io.ts";
 import { Stop } from "./stop.ts";
 import { addRunner, TART_IMAGE, toolsFor } from "./runner.ts";
@@ -204,6 +207,14 @@ test("where gVisor can't run, nothing is paired and a Multipass VM is offered in
   const probe = runs.findIndex((r) => r.args.includes(PROBE));
   expect(runs.slice(0, probe + 1).some((r) => r.args.includes("pair"))).toBe(false);
   expect(runs.find((r) => r.args.includes("pair"))?.file).toBe("multipass");
+});
+
+test("a self-test that never reports stops the runner too", async () => {
+  const { io, runs } = fake(["1", "y", "none"], ["docker", "runsc"], (args) => args.includes("container"), { files: UBUNTU, selfTest: "" });
+  await expect(addRunner(io, { server: "https://d.example", name: "dispand-runner", platform: "linux", arch: "x64", cloudInit: CLOUD_INIT })).rejects.toThrow(
+    /didn't report within 10 minutes.*\n.*paired but stopped/,
+  );
+  expect(runs.slice(-2).map((r) => r.args.slice(0, 2).join(" "))).toEqual(["docker update", "docker stop"]);
 });
 
 test("a self-test that passes only on runc stops the runner and says so", async () => {
