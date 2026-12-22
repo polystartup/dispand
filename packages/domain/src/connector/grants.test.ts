@@ -3,10 +3,8 @@ import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { z } from "zod";
-import { ensureAssistant, findAssistant } from "../agents/builtin.ts";
+import { ensureAssistant } from "../agents/builtin.ts";
 import type { Db } from "../db/client.ts";
-import { toolsOf } from "../platform/call.ts";
 import { currentScope, inScope, setTenancy, shared, SYSTEM } from "../db/scope.ts";
 import {
   audit,
@@ -29,6 +27,8 @@ import { captureTelemetry } from "../telemetry/testing.ts";
 import { endGrant, storedToken } from "./grants.ts";
 import { memoryRateLimits } from "./limits.ts";
 import { type ConnectorApp, handleConnectorMcp } from "./mcp.ts";
+import { toolsOf } from "../platform/call.ts";
+import { z } from "zod";
 
 const APP_URL = "https://dispand.test";
 const MCP = `${APP_URL}/mcp`;
@@ -124,8 +124,9 @@ test("a valid token passes the gate for its grant: Stem's tools and stem_start a
   expect(started.structuredContent).toEqual({ conversation: expect.stringMatching(/^run_/), person: "Pat", workspace: "Acme" });
   // Exactly the tools of the conversation's own Job, each as Stem's harness gives it, with the handle added; and stem_start.
   const conversation = (started.structuredContent as { conversation: string }).conversation;
-  const stem = (await findAssistant(db, "ws"))!;
-  const own = await inScope({ workspaceId: "ws" }, () => toolsOf(db, { runId: conversation, ownerId: "pat", workspaceId: "ws", agentId: stem.agentId }));
+  // Ensured again: the workspace's one Stem.
+  const stem = await ensureAssistant(db, "pat", "harness", "ws");
+  const own = await toolsOf(db, { runId: conversation, ownerId: "pat", workspaceId: "ws", agentId: stem.agentId });
   expect(own.length).toBeGreaterThan(20);
   const listed = (await client.listTools()).tools;
   expect(listed.map((t) => t.name)).toEqual(["stem_start", ...own.map((t) => t.name)]);
