@@ -227,6 +227,8 @@ const createdUpdated = () => ({
   createdAt: timestamp("created_at", { withTimezone: true }),
   updatedAt: timestamp("updated_at", { withTimezone: true }),
 });
+// The plugin stores a token as its hash (`storeTokens: "hashed"`), never in clear.
+const hashedToken = (required: boolean) => ({ token: required ? text("token").notNull().unique() : text("token").unique() });
 // An access token dies with the browser session it was issued in (the host refreshes); a refresh token
 // for `offline_access` outlives it, losing only its session.
 const issued = (onSessionDelete: "cascade" | "set null") => ({
@@ -317,7 +319,7 @@ export const oauthRefreshToken = pgTable(
   "oauth_refresh_token",
   {
     id: text("id").primaryKey(),
-    token: text("token").notNull().unique(), // a hash: the plugin stores no token in clear
+    ...hashedToken(true),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -334,7 +336,7 @@ export const oauthAccessToken = pgTable(
   "oauth_access_token",
   {
     id: text("id").primaryKey(),
-    token: text("token").unique(), // a hash, as above
+    ...hashedToken(false),
     userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
     ...issued("cascade"),
     refreshId: text("refresh_id").references(() => oauthRefreshToken.id, { onDelete: "cascade" }),
