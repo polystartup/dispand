@@ -18,6 +18,7 @@ import { jobSpending } from "./job.ts";
 import { monthReads } from "./reads.ts";
 import { dropWaiting, MAX_IDS, stillHeld, stoppable, whatWaits } from "./waits.ts";
 import { agentSpending, triggerSpending } from "./rows.ts";
+import { type MyUsage, PeriodSubject, type PeriodTotals, type Shares, UsageRange, type WorkspaceUsage } from "./usage.ts";
 import {
   budgetZone,
   type Change,
@@ -132,6 +133,29 @@ const job = memberProcedure.input(z.object({ runId: z.string() })).handler(async
   const cost = await stillReadable(at, input.runId, () => jobSpending(context.db, context.access.workspaceId, input.runId, reader(context), now(context)));
   if (!cost) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
   return cost;
+});
+
+/** The caller's own subscriptions here, their windows and their use by day (`usage.ts`): a person's own only, never a Job's. */
+const mine = memberProcedure
+  .use(notJob)
+  .input(UsageRange)
+  .handler(async (): Promise<MyUsage> => {
+    throw new ORPCError("NOT_IMPLEMENTED");
+  });
+
+/** The workspace's use by day, harness, model and credential (`usage.ts`). */
+const usage = memberProcedure.input(UsageRange).handler(async (): Promise<WorkspaceUsage> => {
+  throw new ORPCError("NOT_IMPLEMENTED");
+});
+
+/** The workspace's subscription use as shares of its value, by person and enrollment (`usage.ts`): named to a manager. */
+const shares = memberProcedure.input(UsageRange).handler(async (): Promise<Shares> => {
+  throw new ORPCError("NOT_IMPLEMENTED");
+});
+
+/** A budget subject's current day and month, to preview a new budget or a change of period (`usage.ts`). */
+const periodTotals = memberProcedure.input(PeriodSubject).handler(async (): Promise<PeriodTotals> => {
+  throw new ORPCError("NOT_IMPLEMENTED");
 });
 
 /** Its cloud harnesses' models with their prices. */
@@ -414,6 +438,10 @@ export const spending = {
   agent,
   trigger,
   waits,
+  mine,
+  usage,
+  shares,
+  periodTotals,
   stopJobs,
   dropItems,
   prices,
