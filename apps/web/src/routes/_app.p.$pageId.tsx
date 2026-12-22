@@ -39,7 +39,7 @@ function Loaded({ page }: { page: LoadedPage }) {
     document.title = `${page.title} · Dispand`;
     return () => void (document.title = "Dispand");
   }, [page.title]);
-  // On a phone the app's top bar holds a built page's menu, beside the search, and its title only while it is renamed.
+  // On a phone the app's top bar holds a built page's menu, beside the search, and the title is a compact line under the bar (the title input, while renamed, covers the bar).
   if (page.built)
     return (
       <BuiltPage
@@ -53,7 +53,11 @@ function Loaded({ page }: { page: LoadedPage }) {
             inputClass="bg-surface text-[16px] font-semibold max-md:fixed max-md:inset-x-0 max-md:top-0 max-md:z-30 max-md:h-12 max-md:rounded-none max-md:px-4"
             menuClass="max-md:fixed max-md:top-0.5 max-md:right-16 max-md:z-20"
           >
-            {(title) => <h1 className="truncate text-[16px] font-semibold max-md:sr-only">{title}</h1>}
+            {(title) => (
+              <h1 className="min-w-0 truncate text-[16px] font-semibold max-md:flex-1 max-md:bg-surface max-md:px-4 max-md:py-1.5 max-md:text-[14px]">
+                {title}
+              </h1>
+            )}
           </PageTitle>
         )}
       />

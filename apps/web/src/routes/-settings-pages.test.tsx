@@ -345,7 +345,10 @@ test("a built page runs as soon as it is opened, alone in its frame, with the ap
     widgets: [],
   });
   show("en", OnePage);
-  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Refunds");
+  const title = await screen.findByRole("heading", { level: 1 });
+  expect(title.textContent).toBe("Refunds");
+  // On a phone the title stays a visible line, not screen-reader-only text.
+  expect(title.className).not.toContain("sr-only");
   expect(document.title).toBe("Refunds · Dispand");
   expect(screen.queryByRole("button", { name: "Add widget" })).toBeNull();
   const frame = await vi.waitFor(() => document.querySelector("iframe") ?? Promise.reject(new Error("no frame yet")));

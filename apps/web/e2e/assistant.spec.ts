@@ -1286,13 +1286,13 @@ test("a generated artifact becomes a page once approved, and only its approved s
   await works(page.frameLocator("iframe"));
   await page.screenshot({ path: testInfo.outputPath("page-built.png"), animations: "disabled" });
 
-  // It fills the screen below the bar and scrolls alone, the app behind it never; on a phone its menu is in the app's bar.
+  // It fills the screen below the bar and scrolls alone, the app behind it never; on a phone its menu is in the app's bar and its title a line under it.
   await expect(page).toHaveTitle("Stock count · Dispand");
   await expect(page.getByRole("heading", { level: 1, name: "Stock count" })).toBeAttached();
-  for (const [width, height, left] of [
-    [1280, 800, 256],
-    [390, 844, 0],
-    [320, 568, 0],
+  for (const [width, height, left, top] of [
+    [1280, 800, 256, 4],
+    [390, 844, 0, 8],
+    [320, 568, 0, 8],
   ] as const) {
     await page.setViewportSize({ width, height });
     await expect
@@ -1300,7 +1300,9 @@ test("a generated artifact becomes a page once approved, and only its approved s
         const box = (await page.locator("iframe").boundingBox())!;
         return [box.x, Math.floor(box.y / 10), box.width, box.y + box.height, await page.evaluate(() => document.documentElement.scrollHeight)];
       })
-      .toEqual([left, 4, width - left, height, height]);
+      .toEqual([left, top, width - left, height, height]);
+    // Not screen-reader-only text: a title a person can see has width.
+    if (width < 768) expect((await page.getByRole("heading", { level: 1, name: "Stock count" }).boundingBox())!.width).toBeGreaterThan(80);
   }
   const menu = page.getByRole("button", { name: "Options for Stock count" });
   expect((await menu.boundingBox())!.y).toBeLessThan(48);
