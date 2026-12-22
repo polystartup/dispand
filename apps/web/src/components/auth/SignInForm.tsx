@@ -5,19 +5,19 @@ import { Field, FormError, SubmitButton } from "./AuthCard.tsx";
 import { ShellPlace, useShellText } from "../shell/ShellPlace.tsx";
 import { authErrorMessage, signIn } from "../../lib/auth-call.ts";
 
-type SignInFormProps = { email?: string; onSuccess: () => Promise<void> | void; invitation?: string };
+type SignInFormProps = { email?: string; onSuccess: () => Promise<void> | void; invitation?: string; returnTo?: string };
 
 /**
  * The sign-in form, or the build's shell's sign-in in its place (`signIn`), which gets the
- * invitation's token and finishes its own navigation. A shell's sign-in that fails shows a
+ * invitation's token and the path to come back to, and finishes its own navigation. A shell's sign-in that fails shows a
  * retryable error, never the form it replaced.
  */
 export function SignInForm(props: SignInFormProps) {
   const { signIn: Place } = shell;
-  return Place ? <ShellSignIn Place={Place} invitation={props.invitation ?? null} /> : <PasswordSignIn {...props} />;
+  return Place ? <ShellSignIn Place={Place} invitation={props.invitation ?? null} returnTo={props.returnTo ?? null} /> : <PasswordSignIn {...props} />;
 }
 
-function ShellSignIn({ Place, invitation }: { Place: NonNullable<typeof shell.signIn>; invitation: string | null }) {
+function ShellSignIn({ Place, invitation, returnTo }: { Place: NonNullable<typeof shell.signIn>; invitation: string | null; returnTo: string | null }) {
   const { t } = useTranslation("auth");
   const text = useShellText();
   return (
@@ -31,7 +31,7 @@ function ShellSignIn({ Place, invitation }: { Place: NonNullable<typeof shell.si
         </div>
       )}
     >
-      <Place invitation={invitation} t={text} />
+      <Place invitation={invitation} returnTo={returnTo} t={text} />
     </ShellPlace>
   );
 }

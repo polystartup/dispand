@@ -58,6 +58,8 @@ export type AccountMenuProps = {
 export type SignInProps = {
   /** The invitation's token on the invitation page's sign-in; null on the sign-in page. */
   invitation: string | null;
+  /** This app's path to come back to once signed in (the consent page of a connection); null where the sign-in finds its own way back. */
+  returnTo: string | null;
   t: ShellText;
 };
 

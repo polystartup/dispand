@@ -1,10 +1,11 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { audit, connectorGrants, oauthAccessToken, oauthClient, oauthRefreshToken } from "../db/schema.ts";
+import { audit, connectorGrants, oauthAccessToken, oauthClient, oauthRefreshToken, organizationMembers, organizations, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
+import { ownerContext, personContext, refusing, secondWorkspace } from "../runners/test-support.ts";
 import { storedToken } from "./grants.ts";
+import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
 import { memoryRateLimits } from "./limits.ts";
 import { handleConnectorMcp } from "./mcp.ts";
 
@@ -16,11 +17,16 @@ type Owner = Awaited<ReturnType<typeof ownerContext>>;
 
 let n = 0;
 /** A grant of `userId` in `workspaceId`, with the tokens the plugin holds after the exchange, the access token issued `usedAt`; `exchanged: false` leaves it pending. */
-async function grant(owner: Owner, id: string, userId: string, opts: { workspaceId?: string; exchanged?: boolean; usedAt?: Date } = {}) {
+async function grant(
+  owner: Owner,
+  id: string,
+  userId: string,
+  opts: { organizationId?: string; workspaceId?: string; exchanged?: boolean; usedAt?: Date } = {},
+) {
   await owner.db.insert(connectorGrants).values({
     id,
     userId,
-    organizationId: owner.organizationId,
+    organizationId: opts.organizationId ?? owner.organizationId,
     workspaceId: opts.workspaceId ?? owner.workspaceId,
     clientId: CLIENT,
     label: "Claude",
@@ -129,4 +135,21 @@ test("a person ends their own connection, in another workspace too; a made-up or
     ["g_pat", "person"],
     ["g_there", "person"],
   ]);
+});
+
+test("a connection in an organization the install refuses is neither listed nor ended from another one", async () => {
+  const owner = await install();
+  await owner.db.insert(organizations).values({ id: "org_b" });
+  await owner.db.insert(workspaces).values({ id: "ws_b", organizationId: "org_b" });
+  await owner.db.insert(organizationMembers).values({ organizationId: "org_b", userId: owner.ownerId, role: "owner" });
+  const here = {
+    ...owner,
+    headers: new Headers({ cookie: owner.headers.get("cookie")!, [ORGANIZATION_HEADER]: owner.organizationId, [WORKSPACE_HEADER]: owner.workspaceId }),
+  };
+  await grant(owner, "g_here", owner.ownerId);
+  await grant(owner, "g_refused", owner.ownerId, { organizationId: "org_b", workspaceId: "ws_b" });
+  expect(listed((await call(router.connectedApps.list, {}, { context: here })).mine)?.sort()).toEqual(["g_here", "g_refused"]);
+  refusing(owner.db, "org_b", { key: "organization.refused", link: "/refused" });
+  expect(listed((await call(router.connectedApps.list, {}, { context: here })).mine)).toEqual(["g_here"]);
+  await expect(call(router.connectedApps.disconnect, { grantId: "g_refused" }, { context: here })).rejects.toMatchObject({ code: "FORBIDDEN" });
 });

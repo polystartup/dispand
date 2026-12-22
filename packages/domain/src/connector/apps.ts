@@ -1,11 +1,12 @@
 import { ORPCError } from "@orpc/server";
 import { and, desc, eq, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
-import { inScope, SYSTEM } from "../db/scope.ts";
+import { inScope, refusalOf, SYSTEM } from "../db/scope.ts";
 import { connectorGrants, oauthAccessToken, user } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
 import { memberProcedure, notJob } from "../rpc/context.ts";
 import { listMine } from "../workspace/authorize.ts";
+import { workspaceRefusal } from "../workspace/gate.ts";
 import { endGrant, holdsRefreshToken, type GrantStores } from "./grants.ts";
 
 // Settings › Connected apps: the AI hosts a person connected, in every workspace they may open, and
@@ -36,7 +37,8 @@ const grantColumns = { grantId: connectorGrants.id, label: connectorGrants.label
 const list = memberProcedure.use(notJob).handler(async ({ context }) => {
   const now = new Date();
   const userId = context.actorId;
-  const places = await inScope({ userId }, () => listMine(context.db, userId));
+  // An organization the install refuses is left out: what lies there can't be read from elsewhere.
+  const places = (await inScope({ userId }, () => listMine(context.db, userId))).filter(({ organizationId }) => !refusalOf(context.db, organizationId));
   const mine: Omit<ConnectedApp, "lastUsedAt">[] = (
     await Promise.all(
       places.map(({ organizationId, workspaceId, name }) =>
@@ -86,6 +88,8 @@ const disconnect = memberProcedure
     const { role, workspaceId } = context.access;
     const managed = placed?.workspaceId === workspaceId && (role === "owner" || role === "manager");
     if (!placed || (!own && !managed)) throw new ORPCError("NOT_FOUND", message("connector.notFound"));
+    const refused = await workspaceRefusal(context.db, placed.workspaceId, "request");
+    if (refused) throw refused;
     const ended = await endGrant(context, input.grantId, own ? "person" : "manager", { type: "user", userId: context.actorId });
     return { ended };
   });
