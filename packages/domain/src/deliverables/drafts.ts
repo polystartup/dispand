@@ -219,6 +219,10 @@ async function settle(tx: Tx, mailbox: Mailbox, at: Placed, now: Date): Promise<
   return true;
 }
 
+/** Whether the mailbox is signed in as the draft's account now. */
+const sameAccount = async (mailbox: Mailbox, at: Placed) =>
+  (await call("account", () => mailbox.account())).toLowerCase() === at.deliverable.account.toLowerCase();
+
 /**
  * Checks, on the deliverable's turn, that a save or a send may go: no write under way, still a draft, its tool still
  * there and signed in as the draft's mailbox; then reads the draft and records any change. Returns the refusal, or
@@ -226,9 +230,10 @@ async function settle(tx: Tx, mailbox: Mailbox, at: Placed, now: Date): Promise<
  */
 async function ready(tx: Tx, mailbox: Mailbox | null, at: Placed, now: Date): Promise<({ ok: false } & Refusal) | { ok: true; latest: Version }> {
   if (!mailbox || !at.deliverable.toolId) return { ok: false, refusal: "noTool" };
+  // The account first: a hold is settled, and a draft found gone, only in the draft's own mailbox.
+  if (!(await sameAccount(mailbox, at))) return { ok: false, refusal: "otherAccount" };
   if (at.deliverable.hold && !(await settle(tx, mailbox, at, now))) return { ok: false, refusal: "held" };
   if (at.deliverable.state !== "draft") return { ok: false, refusal: "notDraft" };
-  if ((await call("account", () => mailbox.account())).toLowerCase() !== at.deliverable.account.toLowerCase()) return { ok: false, refusal: "otherAccount" };
   if (!(await refresh(tx, mailbox, at))) return { ok: false, refusal: "notDraft" };
   return { ok: true, latest: at.latest };
 }
@@ -295,10 +300,10 @@ export async function readDeliverable({ db, mailbox, now = new Date() }: On, del
       let stale: Read["stale"];
       try {
         if (!mailbox || !at.deliverable.toolId) stale = "noTool";
-        else if (at.deliverable.hold && !(await settle(tx, mailbox, at, now))) stale = "held";
-        else if (at.deliverable.state === "draft") {
-          if ((await call("account", () => mailbox.account())).toLowerCase() !== at.deliverable.account.toLowerCase()) stale = "otherAccount";
-          else await refresh(tx, mailbox, at);
+        else if (at.deliverable.hold || at.deliverable.state === "draft") {
+          if (!(await sameAccount(mailbox, at))) stale = "otherAccount";
+          else if (at.deliverable.hold && !(await settle(tx, mailbox, at, now))) stale = "held";
+          else if (at.deliverable.state === "draft") await refresh(tx, mailbox, at);
         }
       } catch (error) {
         const refusal = fail(error).refusal;
@@ -394,13 +399,9 @@ export function sendDeliverable(
     const at = placed!;
     const content = at.latest.content!;
     const recipients = recipientCount(content);
+    let sent: Awaited<ReturnType<Mailbox["send"]>>;
     try {
-      const sent = await call("send", () => mailbox!.send(at.deliverable.draftId, content, at.deliverable.threadId, mark));
-      return await db.transaction(async (tx) => {
-        await tx.update(deliverables).set({ state: "sent", sentAt: sent.at, hold: null }).where(eq(deliverables.id, at.deliverable.id));
-        await audit(tx, at, by, ["sent", { version, recipients }]);
-        return { ok: true as const, sentAt: sent.at };
-      });
+      sent = await call("send", () => mailbox!.send(at.deliverable.draftId, content, at.deliverable.threadId, mark));
     } catch (error) {
       if (error instanceof MailboxError && error.failure === "unknown") {
         await audit(db, at, by, ["sendUnconfirmed", { version, recipients }]);
@@ -410,6 +411,12 @@ export function sendDeliverable(
       await audit(db, at, by, ["sent", { version, recipients, outcome: error instanceof MailboxError ? (error.reason ?? error.failure) : "error" }, "failed"]);
       return fail(error);
     }
+    // Sent: a failure to record it from here keeps the hold, which `settle` closes once it finds the mail sent.
+    return db.transaction(async (tx) => {
+      await tx.update(deliverables).set({ state: "sent", sentAt: sent.at, hold: null }).where(eq(deliverables.id, at.deliverable.id));
+      await audit(tx, at, by, ["sent", { version, recipients }]);
+      return { ok: true as const, sentAt: sent.at };
+    });
   });
 }
 

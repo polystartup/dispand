@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { audit, deliverables, deliverableVersions, tools } from "../db/schema.ts";
 import { jobIdentity, ownerContext } from "../runners/test-support.ts";
 import { stopTelemetry } from "../telemetry/index.ts";
@@ -168,4 +168,29 @@ test("Audit rows and telemetry hold ids, versions and counts: never the mail's c
   expect((await context.db.select().from(deliverableVersions).where(eq(deliverableVersions.deliverableId, id))).map((v) => v.content?.body)).toContain(
     `${SECRET} three.`,
   );
+});
+
+test("a held write is settled only in the draft's own mailbox: signed in as another account, it stays held", async () => {
+  const { context, fake, me, id } = await setup();
+  fake.next("unknown", { on: "send" });
+  expect(await sendDeliverable({ db: context.db, mailbox: fake.mailbox }, id, me, 1)).toMatchObject({ ok: false, refusal: "unconfirmed" });
+  // Another account's mailbox has no such draft: read there, it would look gone.
+  fake.state.account = "someone.else@example.com";
+  const read = await readDeliverable({ db: context.db, mailbox: fake.mailbox, now: later(HOLD_MS + 1000) }, id);
+  expect(read).toMatchObject({ stale: "otherAccount", deliverable: { state: "draft", hold: { kind: "send" } } });
+  expect(fake.state.calls).not.toContain("findSent");
+});
+
+test("a send the mailbox took, whose recording fails, keeps its hold: never offered to be sent again", async () => {
+  const { context, fake, me, id } = await setup();
+  const transaction = context.db.transaction.bind(context.db);
+  let n = 0;
+  const spy = vi.spyOn(context.db, "transaction").mockImplementation(((run: never) => (++n === 2 ? Promise.reject(new Error("db down")) : transaction(run))) as never);
+  await expect(sendDeliverable({ db: context.db, mailbox: fake.mailbox }, id, me, 1)).rejects.toThrow("db down");
+  spy.mockRestore();
+  expect(fake.sent).toHaveLength(1);
+  expect(await sendDeliverable({ db: context.db, mailbox: fake.mailbox }, id, me, 1)).toMatchObject({ ok: false, refusal: "held" });
+  const settled = await readDeliverable({ db: context.db, mailbox: fake.mailbox, now: later(HOLD_MS + 1000) }, id);
+  expect(settled!.deliverable).toMatchObject({ state: "sent", hold: null });
+  expect(fake.sent).toHaveLength(1);
 });

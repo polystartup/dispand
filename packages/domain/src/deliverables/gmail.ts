@@ -11,7 +11,7 @@ const API = "https://gmail.googleapis.com/gmail/v1/users/me";
 /** A call that hasn't answered by then is given up: a write's outcome is then unknown. */
 const TIMEOUT_MS = 30_000;
 
-type Part = { mimeType?: string; filename?: string; headers?: { name: string; value: string }[]; body?: { data?: string; size?: number }; parts?: Part[] };
+type Part = { mimeType?: string; filename?: string; headers?: { name: string; value: string }[]; body?: { data?: string; size?: number; attachmentId?: string }; parts?: Part[] };
 type GmailMessage = { id: string; threadId?: string; internalDate?: string; payload?: Part };
 
 const header = (part: Part | undefined, name: string) => part?.headers?.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value;
@@ -70,12 +70,28 @@ function headerValue(value: string): string {
   return /^[\x20-\x7e]*$/.test(flat) ? flat : `=?UTF-8?B?${Buffer.from(flat, "utf8").toString("base64")}?=`;
 }
 
+/**
+ * An address list as a header: each display name that isn't plain ASCII in its own RFC 2047 word, the address itself
+ * and the commas kept as they are, which an encoded word may not stand for. Hand-written: a MIME composer library
+ * would replace these few lines for a fixed plain-text message.
+ */
+function addressesValue(list: string[]): string {
+  return list
+    .map((each) => {
+      const flat = each.replace(/[\r\n]+/g, " ").trim();
+      const named = /^(.*?)\s*<([^<>]*)>$/.exec(flat);
+      if (!named || /^[\x20-\x7e]*$/.test(flat)) return flat;
+      return `${headerValue(named[1]!.replace(/^"(.*)"$/, "$1"))} <${named[2]}>`;
+    })
+    .join(", ");
+}
+
 /** A plain-text message of `content`, base64url as Gmail takes it raw. */
 export function rawOf(content: DraftContent, mark?: string): string {
   const lines = [
-    ...(content.to.length ? [`To: ${headerValue(content.to.join(", "))}`] : []),
-    ...(content.cc.length ? [`Cc: ${headerValue(content.cc.join(", "))}`] : []),
-    ...(content.bcc.length ? [`Bcc: ${headerValue(content.bcc.join(", "))}`] : []),
+    ...(content.to.length ? [`To: ${addressesValue(content.to)}`] : []),
+    ...(content.cc.length ? [`Cc: ${addressesValue(content.cc)}`] : []),
+    ...(content.bcc.length ? [`Bcc: ${addressesValue(content.bcc)}`] : []),
     `Subject: ${headerValue(content.subject)}`,
     ...(mark ? [`Message-ID: ${headerValue(mark)}`] : []),
     ...(content.reply ? [`In-Reply-To: ${headerValue(content.reply.inReplyTo)}`, `References: ${headerValue(content.reply.references)}`] : []),
@@ -141,7 +157,23 @@ export function gmailMailbox(token: () => Promise<string>, fetcher: typeof fetch
     },
     async read(draftId) {
       const draft = await api<{ id: string; message: GmailMessage }>("GET", `/drafts/${encodeURIComponent(draftId)}?format=full`);
-      return draft ? { revision: draft.message.id, content: contentOf(draft.message) } : null;
+      if (!draft) return null;
+      // A large body comes as an attachment id, not inline: read as empty, a save would replace it with nothing.
+      const stored: Part[] = [];
+      const walk = (part: Part) => {
+        if (!part.filename && part.mimeType?.startsWith("text/") && part.body?.attachmentId && part.body.data === undefined) stored.push(part);
+        for (const child of part.parts ?? []) walk(child);
+      };
+      if (draft.message.payload) walk(draft.message.payload);
+      for (const part of stored) {
+        const body = await api<{ data?: string }>(
+          "GET",
+          `/messages/${encodeURIComponent(draft.message.id)}/attachments/${encodeURIComponent(part.body!.attachmentId!)}`,
+        );
+        if (body?.data === undefined) throw new MailboxError("unreachable");
+        part.body = { ...part.body, data: body.data };
+      }
+      return { revision: draft.message.id, content: contentOf(draft.message) };
     },
     async create(content, threadId) {
       let reply = content.reply;
