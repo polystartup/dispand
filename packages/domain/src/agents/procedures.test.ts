@@ -27,6 +27,7 @@ test("agent create, get, list, update, delete", async () => {
     overridden: [],
     description: "",
     harnessId: harness.id,
+    modelRule: null,
     systemPrompt: "Be brief.",
     bundles: [],
     dataTables: "all",

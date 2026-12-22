@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { agents, harnesses, runners, runs, stepRuns, subscriptionEnrollments } from "../db/schema.ts";
+import { agents, audit, harnesses, runners, runs, stepRuns, subscriptionEnrollments } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { JOB_STEP } from "../engine/job-def.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
@@ -107,4 +107,26 @@ test("a Fixed agent's Jobs are as before: no rule in the snapshot, nothing match
   const step = await job("mia");
   expect(step.matched).toBeNull();
   expect(step.harnessId).toBe(codex.id);
+});
+
+test("an agent saves and clears its rule, refuses an empty one, and its Audit row counts the tags, never names them", async () => {
+  const { context, codex, api } = await setup();
+  const agent = await call(router.agents.create, { name: "Scout", harnessId: codex.id, systemPrompt: "", skillPackageIds: [], toolIds: [] }, { context });
+  const fields = { id: agent.id, name: "Scout", harnessId: codex.id, systemPrompt: "", skillPackageIds: [], toolIds: [] };
+  const tagged = rule({ class: ["frontier", "standard"], billing: ["user"], harness: [api.id] });
+  expect((await call(router.agents.update, { ...fields, modelRule: tagged }, { context })).modelRule).toEqual(tagged);
+  // Left out, it stays.
+  expect((await call(router.agents.update, fields, { context })).modelRule).toEqual(tagged);
+  await expect(call(router.agents.update, { ...fields, modelRule: rule({}) }, { context })).rejects.toThrow();
+  expect((await call(router.agents.update, { ...fields, modelRule: null }, { context })).modelRule).toBeNull();
+  const rows = await context.db
+    .select({ details: audit.details })
+    .from(audit)
+    .where(and(eq(audit.action, "agent.updated"), eq(audit.resourceId, agent.id)));
+  expect(rows.map((r) => r.details)).toEqual([
+    expect.objectContaining({ modelMode: "tags", classTags: 2, providerTags: 0, billingTags: 1, harnessTags: 1 }),
+    expect.not.objectContaining({ modelMode: expect.anything() }),
+    expect.objectContaining({ modelMode: "fixed" }),
+  ]);
+  expect(JSON.stringify(rows)).not.toContain(api.id);
 });
