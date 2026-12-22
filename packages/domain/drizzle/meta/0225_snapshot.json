@@ -1,6 +1,6 @@
 {
-  "id": "867717f3-7045-4ad7-a435-52ddbafe5928",
-  "prevId": "f2259299-e1ba-4670-89f7-20c9a10ee035",
+  "id": "a2a7e029-f134-4607-87e1-e03c5192a891",
+  "prevId": "908b92a3-06ca-4316-a595-8f4fe11551a5",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -727,6 +727,12 @@
         "effort": {
           "name": "effort",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "model_rule": {
+          "name": "model_rule",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
@@ -8185,6 +8191,25 @@
       },
       "isRLSEnabled": false
     },
+    "public.schedule_edits": {
+      "name": "schedule_edits",
+      "schema": "",
+      "columns": {
+        "trigger_id": {
+          "name": "trigger_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.schedule_fires": {
       "name": "schedule_fires",
       "schema": "",
@@ -8339,6 +8364,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "others_edited": {
+          "name": "others_edited",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "timezone": {
           "name": "timezone",
@@ -9874,6 +9906,12 @@
         "harness_id": {
           "name": "harness_id",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "matched": {
+          "name": "matched",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
