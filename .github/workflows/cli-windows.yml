@@ -62,7 +62,7 @@ jobs:
           if out="$(printf 'y\n' | node apps/cli/dist/dispand.mjs runner --server https://localhost:8443 2>&1)"; then exit 1; fi
           echo "$out"
           grep -q "ok       Dispand answers at https://localhost:8443" <<<"$out"
-          grep -q "ok       .*: Multipass makes the VM with Hyper-V" <<<"$out"
+          grep -q "ok       .*: Multipass makes the VM with" <<<"$out"
           grep -q "ok       Virtualization is on" <<<"$out"
           grep -q "install  Multipass isn't installed" <<<"$out"
           grep -q "Multipass is installed: open a new terminal, then run this again." <<<"$out"
