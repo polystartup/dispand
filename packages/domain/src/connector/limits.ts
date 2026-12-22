@@ -35,7 +35,7 @@ function prefix64(address: string): string {
   const [head, tail = ""] = address.split("::");
   const left = head ? head.split(":") : [];
   const right = address.includes("::") && tail ? tail.split(":") : [];
-  const groups = [...left, ...Array<string>(8 - left.length - right.length).fill("0"), ...right];
+  const groups = [...left, ...new Array<string>(8 - left.length - right.length).fill("0"), ...right];
   return `${groups
     .slice(0, 4)
     .map((g) => g.toLowerCase().replace(/^0+(?=.)/, ""))
@@ -70,22 +70,23 @@ export function memoryRateLimits(): BetterAuthRateLimitStorage {
   const counts = new Map<string, { start: number; count: number }>();
   let swept = Date.now();
   return {
-    consume: async (key, rule) => {
-      const now = Date.now();
-      const window = rule.window * 1000;
-      // Forgets, at most once a window, what is past it, so addresses seen once don't pile up.
-      if (now - swept >= window) {
-        swept = now;
-        for (const [k, v] of counts) if (now - v.start >= window) counts.delete(k);
-      }
-      const at = counts.get(key);
-      if (!at || now - at.start >= window) {
-        counts.set(key, { start: now, count: 1 });
-        return { allowed: true, retryAfter: null };
-      }
-      if (at.count >= rule.max) return { allowed: false, retryAfter: Math.ceil((at.start + window - now) / 1000) };
-      at.count++;
-      return { allowed: true, retryAfter: null };
-    },
+    consume: (key, rule) => Promise.resolve(take(key, rule)),
   };
+  function take(key: string, rule: Rule) {
+    const now = Date.now();
+    const window = rule.window * 1000;
+    // Forgets, at most once a window, what is past it, so addresses seen once don't pile up.
+    if (now - swept >= window) {
+      swept = now;
+      for (const [k, v] of counts) if (now - v.start >= window) counts.delete(k);
+    }
+    const at = counts.get(key);
+    if (!at || now - at.start >= window) {
+      counts.set(key, { start: now, count: 1 });
+      return { allowed: true, retryAfter: null };
+    }
+    if (at.count >= rule.max) return { allowed: false, retryAfter: Math.ceil((at.start + window - now) / 1000) };
+    at.count++;
+    return { allowed: true, retryAfter: null };
+  }
 }

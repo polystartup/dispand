@@ -83,7 +83,8 @@ async function signedIn(request: Request, app: ConnectorApp, verifier: OAuthToke
     try {
       return await verifyBearerToken(`Bearer ${token}`, { verifier, expectedResource: resourceUrl(app), resourceMetadataUrl });
     } catch (err) {
-      if (!(err instanceof OAuthError) || err.code !== OAuthErrorCode.InvalidToken) throw err;
+      // Only an unknown or ended token is a sign-in; anything else (the database failing) is an error.
+      if (!(err instanceof OAuthError) || err.toResponseObject().error !== "invalid_token") throw err;
     }
   }
   // Only the reverse proxy's `X-Real-IP` names the caller.
@@ -108,19 +109,30 @@ function connectedHandler(app: ConnectorApp) {
   return handler;
 }
 
+/** A known method's name from the `Mcp-Method` header, never what a caller wrote there. */
+function methodOf(request: Request): string {
+  const given = request.headers.get("mcp-method");
+  if (given === null) return "unstated";
+  return METHODS.has(given) ? given : "other";
+}
+
 /**
  * Answers one request to `/mcp`. Its span and counter carry the method (a known one's name, never
  * what a caller wrote there) and the outcome only. `verifier` checks connector tokens; none is
  * issued yet.
  */
 export function handleConnectorMcp(request: Request, app: ConnectorApp, verifier: OAuthTokenVerifier = NO_TOKENS): Promise<Response> {
-  const given = request.headers.get("mcp-method");
-  const method = given === null ? "unstated" : METHODS.has(given) ? given : "other";
-  return inSpan(traces, "connector.mcp", { "mcp.method.name": method }, errorKind, async (span) => {
+  return inSpan(traces, "connector.mcp", { "mcp.method.name": methodOf(request) }, errorKind, async (span) => {
     const auth = await signedIn(request, app, verifier);
-    const result = auth instanceof Response ? (auth.status === 429 ? "limited" : "sign_in") : "connected";
-    span.setAttribute("dispand.result", result);
-    requests.add(1, { "dispand.result": result });
-    return auth instanceof Response ? auth : connectedHandler(app).fetch(request, { authInfo: auth });
+    const counted = (result: "connected" | "sign_in" | "limited") => {
+      span.setAttribute("dispand.result", result);
+      requests.add(1, { "dispand.result": result });
+    };
+    if (!(auth instanceof Response)) {
+      counted("connected");
+      return connectedHandler(app).fetch(request, { authInfo: auth });
+    }
+    counted(auth.status === 429 ? "limited" : "sign_in");
+    return auth;
   });
 }
