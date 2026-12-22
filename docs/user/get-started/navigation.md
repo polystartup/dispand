@@ -7,6 +7,8 @@ sidebar:
 
 The app has a sidebar on the left and the page you are on beside it. The sidebar holds search, a way to start a conversation, the Inbox, pinned pages and your conversations. Everything else is in the account menu at the bottom of the sidebar. On a narrow screen, such as a phone, the menu button at the top left opens the sidebar.
 
+In the sidebar and the phone header, violet, blue and teal blades spread from the last **d** in Dispand. Look for the **d** and its blades in your browser tab or on your home screen. If a page takes a moment to open, the blades spread and gather above the loading message. They stay still if you turn on reduced motion on your device.
+
 ## The sidebar
 
 From top to bottom:
@@ -17,6 +19,8 @@ From top to bottom:
 4. Your **pinned pages**. See [Pages](../data/pages.md).
 5. **Conversations**.
 6. The account menu, showing your name.
+
+**New conversation** has an outline. When you open the **Inbox**, a pinned page or a conversation, a filled background marks the current item.
 
 ### Search
 

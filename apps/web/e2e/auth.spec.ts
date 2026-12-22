@@ -35,7 +35,12 @@ test("the shell has its pages, the theme survives a reload, and sign-in returns 
 
   await page.getByRole("button", { name: "Account menu" }).click();
   await expect(page.getByRole("menuitem", { name: "Plugins", exact: true })).toHaveAttribute("aria-current", "page");
-  await page.getByRole("menuitem", { name: /^Theme/ }).click();
+  const theme = page.getByRole("menuitem", { name: /^Theme/ });
+  await theme.click();
+  await expect(theme).toHaveAttribute("aria-expanded", "true");
+  const highlighted = await theme.evaluate((item) => getComputedStyle(item).color);
+  await expect(theme.locator("svg").first()).toHaveCSS("color", highlighted);
+  await expect(theme.locator("svg").last()).toHaveCSS("color", highlighted);
   await page.getByRole("menuitemradio", { name: "Dark" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.reload();
@@ -43,6 +48,9 @@ test("the shell has its pages, the theme survives a reload, and sign-in returns 
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 
   await page.getByRole("button", { name: "Account menu" }).click();
+  const language = page.getByRole("menuitem", { name: /^Language/ });
+  await language.focus();
+  await expect(language.locator("svg").first()).toHaveCSS("color", await language.evaluate((item) => getComputedStyle(item).color));
   await page.getByRole("menuitem", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/login$/);
 

@@ -124,8 +124,16 @@ test("members see workspace resources and a single self-hosted workspace has no 
 
 test("mobile search from the drawer dismisses both on navigation", async () => {
   const { user, router } = await open(false);
+  const headerMark = within(screen.getByRole("banner")).getByRole("img", { name: "Dispand" });
   await user.click(screen.getByRole("button", { name: "Open menu" }));
   const drawer = await screen.findByRole("dialog", { name: "Menu" });
+  const drawerMark = within(drawer).getByRole("img", { name: "Dispand" });
+  // Both wordmarks are mounted while the drawer is open. Each burst needs its own gradient.
+  for (const mark of [headerMark, drawerMark]) {
+    const gradient = mark.querySelector("linearGradient")!;
+    expect(document.getElementById(gradient.id)).toBe(gradient);
+    expect(mark.querySelectorAll(`g[fill="url(#${gradient.id})"] path`)).toHaveLength(8);
+  }
   await user.keyboard("{Meta>}k{/Meta}");
   await screen.findByRole("combobox");
   await user.keyboard("{Escape}");

@@ -148,9 +148,11 @@ test("your runs that failed by themselves wait with what you are asked, until yo
   const item = within(failed).getByRole("article", { name: "Failure of Clerk" });
   expect(within(item).getByText("Something broke.")).toBeTruthy();
   expect(screen.queryByText("Nothing waits for you")).toBeNull();
+  expect(document.querySelector("[data-illustration]")).toBeNull();
   await userEvent.click(within(item).getByRole("button", { name: "Acknowledge" }));
   expect(fake.runs.acknowledge.mock.calls[0]![0]).toEqual({ runId: "run_f", earlier: true });
   expect(await screen.findByText("Nothing waits for you")).toBeTruthy();
+  expect(document.querySelector('[data-illustration="inbox"]')).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Failed" })).toBeNull();
 });
 
@@ -287,6 +289,7 @@ test("after an action on a notice, its result is a polite status and focus moves
   expect(await screen.findByText("Its work waits until midnight.")).toBeTruthy();
   const done = await screen.findByRole("heading", { name: "Done" });
   await vi.waitFor(() => expect(document.activeElement).toBe(done));
+  expect(document.querySelector("[data-illustration]")).toBeNull();
 });
 
 test("a notice another manager answered first says by whom, in sight, as it moves to Done", async () => {

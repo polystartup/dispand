@@ -416,6 +416,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
         agentUpdated={open && !!agentUpdated}
         firstMeeting={firstMeeting}
         stem={!!assistantAgentId}
+        stoppedTurn={interrupt.isPending || interrupt.data?.outcome === "requested" ? interrupt.variables?.turnId : undefined}
         whoWillRead={readOnly === undefined && (!runId || isPrivate) && <WhoWillRead harnessId={selection?.harnessId ?? harnessId} />}
         centeredWelcome={!!composerTools || !!assistantAgentId}
         composer={

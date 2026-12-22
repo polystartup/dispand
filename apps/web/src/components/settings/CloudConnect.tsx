@@ -36,11 +36,12 @@ function keyError(t: TFunction<["assistant", "harnesses"]>, key: CloudKey): stri
 export function CloudConnect({
   runId,
   inline,
+  onProviderPick,
   onConnected,
 }: {
   runId?: string;
-  /** The key, its provider and Connect on one line, as the chat's composer. */
   inline?: boolean;
+  onProviderPick?: (kind: CloudKey["kind"]) => void;
   onConnected: (harnessId: string) => Promise<unknown>;
 }) {
   const { t } = useTranslation(["assistant", "harnesses"]);
@@ -88,7 +89,7 @@ export function CloudConnect({
   }
 
   return (
-    <CloudKeyStep inline={inline} onNext={connect} submitLabel={t("connect")} error={error}>
+    <CloudKeyStep inline={inline} onProviderPick={onProviderPick} onNext={connect} submitLabel={t("connect")} error={error}>
       {listed && (
         <PickerField
           label={t("harnesses:cloud.defaultModel")}

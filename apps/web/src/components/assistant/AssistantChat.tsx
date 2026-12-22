@@ -442,7 +442,8 @@ function FirstRun({ agentPicker, onStart }: { agentPicker: ReactNode; onStart: (
   // A member waits for a manager's harness: the page moves on by itself once there is one.
   const harnesses = useQuery({ ...orpc.harnesses.list.queryOptions(), refetchInterval: (q) => (!manages && q.state.data?.length === 0 ? 5000 : false) });
   const ensure = useMutation(orpc.agents.ensureAssistant.mutationOptions({ onMutate: onStart }));
-  const [onRunner, setOnRunner] = useState(false);
+  const [connection, setConnection] = useState<"cloud" | "compatible" | "runner">("cloud");
+  const onRunner = connection === "runner";
   const runners = useQuery({ ...orpc.runners.list.queryOptions({ refetchInterval: 5000 }), enabled: onRunner });
   const exists = !!harnesses.data?.length;
   useEffect(() => {
@@ -477,9 +478,9 @@ function FirstRun({ agentPicker, onStart }: { agentPicker: ReactNode; onStart: (
       <HarnessSheet
         type="cli"
         runners={runners.data ?? []}
-        onClose={() => setOnRunner(false)}
+        onClose={() => setConnection("cloud")}
         onSaved={(saved, created) => {
-          setOnRunner(false);
+          setConnection("cloud");
           if (created) ensure.mutate({ harnessId: saved.id });
         }}
       />
@@ -494,16 +495,20 @@ function FirstRun({ agentPicker, onStart }: { agentPicker: ReactNode; onStart: (
       </div>
     );
   else {
-    greeting = <StemGreeting folded>{t("oneKey")}</StemGreeting>;
+    greeting = <StemGreeting folded>{t(connection === "compatible" ? "compatibleServer" : "oneKey")}</StemGreeting>;
     body = (
       <>
         {/* Its failure is the page's "connected, but Stem didn't start". */}
-        <CloudConnect inline onConnected={(harnessId) => ensure.mutateAsync({ harnessId }).catch(() => undefined)} />
+        <CloudConnect
+          inline
+          onProviderPick={(kind) => setConnection(kind === "openai-compatible" ? "compatible" : "cloud")}
+          onConnected={(harnessId) => ensure.mutateAsync({ harnessId }).catch(() => undefined)}
+        />
         <p className="text-balance text-[13px] text-muted">
           <LockKeyhole size={14} className="mr-1.5 inline align-[-2px]" aria-hidden />
           {t("keyStored")}
         </p>
-        <Button variant="link" onClick={() => setOnRunner(true)}>
+        <Button variant="link" onClick={() => setConnection("runner")}>
           {t("useRunner")}
         </Button>
       </>

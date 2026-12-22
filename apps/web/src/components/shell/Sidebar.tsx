@@ -8,6 +8,7 @@ import { useChangedFrom } from "../../lib/changed-from.ts";
 import { NEW_CONVERSATION, useChatSessions } from "../../lib/chat-sessions-context.ts";
 import type { Language } from "../../lib/i18n.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
+import { DispandWordmark } from "./DispandWordmark.tsx";
 import { InboxRow } from "./NotificationsBell.tsx";
 import { ShellPlace, useShellText } from "./ShellPlace.tsx";
 import { SidebarConversations } from "./SidebarConversations.tsx";
@@ -37,7 +38,7 @@ export function Sidebar({
   return (
     <div className="flex h-full flex-col px-4 pb-3 pt-4">
       <div className="spectrum-header relative mb-5 flex items-center justify-between px-3 pb-3">
-        <span className="text-[1.5625rem] font-bold tracking-[-0.04em] lowercase">Dispand</span>
+        <DispandWordmark className="w-26 md:w-36" />
         <button
           type="button"
           onClick={(event) => onSearch(event.currentTarget)}
@@ -60,7 +61,7 @@ export function Sidebar({
         <Link
           to="/assistant"
           search={{ run: NEW_CONVERSATION }}
-          className={`${row} mb-1 bg-paper shadow-card`}
+          className={`${row} mb-1 inset-ring inset-ring-fg/25`}
           onClick={(event) => {
             // A click that opens another tab leaves this one's draft alone.
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;

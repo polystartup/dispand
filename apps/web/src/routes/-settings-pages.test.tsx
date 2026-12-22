@@ -106,6 +106,7 @@ test("with no page, says what a page is for and makes the first one; Cancel goes
   pages = [];
   const user = show();
   expect(await screen.findByText("No pages yet")).toBeTruthy();
+  expect(document.querySelector('[data-illustration="pages"]')).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "New widget page" }));
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "New widget page" }));

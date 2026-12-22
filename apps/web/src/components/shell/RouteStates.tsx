@@ -1,6 +1,7 @@
 import { Link, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { Bloom } from "./DispandWordmark.tsx";
 
 const panel = "grid min-h-[50dvh] place-items-center px-5 text-center";
 
@@ -34,7 +35,10 @@ export function RoutePending() {
   const { t } = useTranslation("common");
   return (
     <p role="status" className={`${panel} text-[14px] text-muted`}>
-      {t("loading")}
+      <span className="flex flex-col items-center gap-1">
+        <Bloom />
+        {t("loading")}
+      </span>
     </p>
   );
 }

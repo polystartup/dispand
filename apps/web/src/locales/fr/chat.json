@@ -132,6 +132,8 @@
   "downloadFile": "Télécharger {{name}}",
   "workThinking": "Réflexion en cours",
   "workThinkingFor": "Réflexion depuis {{time}}",
+  "workWorking": "Travail en cours",
+  "workWorkingFor": "Travaille depuis {{time}}",
   "workWorkedFor": "A travaillé pendant {{time}}",
   "work_command_one": "{{count}} commande exécutée",
   "work_command_other": "{{count}} commandes exécutées",

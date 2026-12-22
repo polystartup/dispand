@@ -1,6 +1,13 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "./styles/tokens.css";
+@import "./styles/stem.css";
+
+@custom-variant short-auth {
+  @media (height < 47rem) {
+    @slot;
+  }
+}
 
 /* `dark:` on the dark tokens' conditions (styles/tokens.css): the user menu's choice, else the
    system's. Declared here, where the shadcn CLI looks for one before adding its own. */
@@ -150,43 +157,6 @@ body::before {
 /* A built page scrolls in its own frame: the app behind it stays still, with no bounce. */
 html:has([data-fills-screen]) {
   overscroll-behavior: none;
-}
-
-/* Stem's mark (StemGreeting.tsx) stands on the same bar, which stays still: only the leaves move. */
-.stem-mark {
-  width: 8.25rem;
-  border-bottom: 3px solid;
-  border-image: var(--spectrum) 1;
-}
-.stem-mark svg {
-  display: block;
-  width: 5rem;
-  margin-inline: auto;
-  overflow: visible;
-}
-.stem-leaf-left {
-  --folded: rotate(22deg) scale(0.6);
-  transform-origin: 48px 70px;
-}
-.stem-leaf-right {
-  --folded: rotate(-14deg) scale(0.6);
-  transform-origin: 48px 57px;
-}
-.stem-mark[data-state="folded"] g {
-  transform: var(--folded);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .stem-mark[data-state="unfurl"] g {
-    animation: stem-unfurl 1.1s cubic-bezier(0.16, 1, 0.3, 1) 0.15s backwards;
-  }
-  .stem-mark[data-state="unfurl"] .stem-leaf-right {
-    animation-delay: 0.3s;
-  }
-}
-@keyframes stem-unfurl {
-  from {
-    transform: var(--folded);
-  }
 }
 
 /* A save's check draws itself once, from its short stroke, beside "Saved" (ui/save.tsx). Reduced motion: drawn at once (tokens.css). */

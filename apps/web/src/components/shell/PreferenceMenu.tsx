@@ -6,7 +6,7 @@ export function PreferenceMenu({ label, current, Icon, children }: { label: stri
   const name = `${label} (${current})`;
   return (
     <DropdownMenuSub>
-      <DropdownMenuSubTrigger aria-label={name} title={name} textValue={label} className="gap-1">
+      <DropdownMenuSubTrigger aria-label={name} title={name} textValue={label} className="gap-1 text-muted-foreground">
         <Icon aria-hidden />
       </DropdownMenuSubTrigger>
       <DropdownMenuPortal>

@@ -512,6 +512,8 @@ test("first run: the page misses one key, and a pasted Anthropic key connects it
   fake.agents.ensureAssistant.mockResolvedValue(made);
   const { user, queryClient } = mount(undefined, "owner");
   expect(await screen.findByText("One API key and we can start chatting.")).toBeTruthy();
+  expect(document.querySelector('.stem-mark svg[data-stem="static"]')).toBeTruthy();
+  expect(screen.getByText(/Your provider charges for usage\./)).toBeTruthy();
   await user.type(screen.getByLabelText("API key"), "sk-ant-api03-secret");
   await user.click(screen.getByRole("button", { name: "Connect" }));
   // Saved with the values the form's next step starts from, which isn't shown; the budget is left as it is.
@@ -527,12 +529,37 @@ test("first run: the page misses one key, and a pasted Anthropic key connects it
   expect(fake.agents.ensureAssistant.mock.calls[0]![0]).toEqual({ harnessId: "harness_new" });
   expect(fake.spending.setBudget).not.toHaveBeenCalled();
   expect(screen.queryByRole("combobox", { name: "Harness" })).toBeNull();
-  // The chat takes the page over: the leaves open, and the first message is ready to be typed.
+  // When the chat opens, the mark comes to life and the first message is ready to be typed.
   fake.runs.list.mockResolvedValue([]);
   fake.agents.assistant.mockResolvedValue(made);
   await queryClient.invalidateQueries();
   await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Message")));
   expect(document.querySelector(".stem-mark")!.getAttribute("data-state")).toBe("unfurl");
+  expect(document.querySelector('.stem-mark svg[data-stem="idle"]')).toBeTruthy();
+});
+
+test("first run: the OpenAI-compatible address leads to Connect without a key", async () => {
+  fake.agents.assistant.mockResolvedValue(null);
+  fake.harnesses.list.mockResolvedValue([]);
+  fake.harnesses.detect.mockResolvedValue({ models: [{ id: "local", label: "Local" }], model: "local" });
+  fake.harnesses.create.mockResolvedValue(cloudHarness({ id: "harness_new" }));
+  fake.agents.ensureAssistant.mockResolvedValue(made);
+  const { user } = mount(undefined, "owner");
+  await user.click(await screen.findByLabelText("Provider"));
+  await user.click(await screen.findByRole("option", { name: "OpenAI-compatible" }));
+  expect(screen.getByText("Enter your server’s base URL. Add a key if it requires one.")).toBeTruthy();
+  expect(screen.queryByText("One API key and we can start chatting.")).toBeNull();
+  expect(screen.getByLabelText<HTMLInputElement>("API key (optional)").value).toBe("");
+  const connect = screen.getByRole<HTMLButtonElement>("button", { name: "Connect" });
+  expect(connect.disabled).toBe(true);
+  const baseUrl = "https://llm.example.com/v1";
+  await user.type(screen.getByLabelText("Base URL"), baseUrl);
+  await user.tab();
+  expect(document.activeElement).toBe(connect);
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(fake.agents.ensureAssistant).toHaveBeenCalled());
+  expect(fake.harnesses.detect.mock.calls[0]![0]).toEqual({ kind: "openai-compatible", baseUrl });
+  expect(fake.harnesses.create.mock.calls[0]![0]).not.toHaveProperty("apiKey");
 });
 
 test("first run: the chat taking the page over leaves the focus where the person put it", async () => {
@@ -629,7 +656,11 @@ test("first run: a key no default model is found for shows the Model field befor
   const { user } = mount(undefined, "owner");
   await user.type(await screen.findByLabelText("API key"), "sk-ant-api03-secret");
   await user.click(screen.getByRole("button", { name: "Connect" }));
-  await user.click(await screen.findByRole("button", { name: /^Default model/ }));
+  const picker = await screen.findByRole("button", { name: /^Default model/ });
+  picker.focus();
+  await user.tab();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Connect" }));
+  await user.click(picker);
   await user.click(screen.getByRole("button", { name: "GPT X" }));
   await user.keyboard("{Escape}");
   expect(fake.harnesses.create).not.toHaveBeenCalled();

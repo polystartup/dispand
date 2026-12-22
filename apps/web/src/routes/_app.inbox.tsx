@@ -130,9 +130,11 @@ function Inbox() {
       </div>
       {items.error && !items.data && <NotLoaded>{t("inbox.failed")}</NotLoaded>}
       {items.data && waitingNow.length === 0 && failed.length === 0 && (actor || (failures.data && toldList.data && setupList.data)) && (
-        <Empty title={t(actor ? "inbox.agentEmptyTitle" : "inbox.emptyTitle")} text={t(actor ? "inbox.agentEmptyText" : "inbox.emptyText")}>
-          <span />
-        </Empty>
+        <Empty
+          illustration={doneNow.length === 0 ? "inbox" : undefined}
+          title={t(actor ? "inbox.agentEmptyTitle" : "inbox.emptyTitle")}
+          text={t(actor ? "inbox.agentEmptyText" : "inbox.emptyText")}
+        />
       )}
       {!actor && toldList.error && !toldList.data && <NotLoaded>{t("notice.loadFailed")}</NotLoaded>}
       {!actor && setupList.error && !setupList.data && <NotLoaded>{t("setup.loadFailed")}</NotLoaded>}

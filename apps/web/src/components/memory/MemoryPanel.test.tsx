@@ -58,8 +58,17 @@ function show(list: Memories, where: Where = { scope: "workspace" }) {
   );
 }
 
+test("the empty illustration stays out of the way of entries you can restore", async () => {
+  show({ index: "", entries: [], removed: [{ ...mine, removedAt: when }] });
+  expect(await screen.findByText("Nothing kept yet")).toBeTruthy();
+  expect(screen.getByRole("region", { name: "Removed" })).toBeTruthy();
+  expect(document.querySelector("[data-illustration]")).toBeNull();
+});
+
 test("adds an entry", async () => {
   show({ index: "", entries: [], removed: [] });
+  await screen.findByText("Nothing kept yet");
+  expect(document.querySelector('[data-illustration="memory"]')).toBeTruthy();
   fake.memories.write.mockResolvedValue({ id: "mem_3" });
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Add entry" }));

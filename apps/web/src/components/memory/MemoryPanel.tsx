@@ -68,7 +68,7 @@ export function MemoryPanel({ where, selectedId, onDismissLink }: { where: Memor
         </p>
       )}
       {data?.entries.length === 0 && (
-        <Empty title={t("emptyTitle")} text={t("emptyText")}>
+        <Empty illustration={data.removed.length === 0 ? "memory" : undefined} title={t("emptyTitle")} text={t("emptyText")}>
           {add}
         </Empty>
       )}

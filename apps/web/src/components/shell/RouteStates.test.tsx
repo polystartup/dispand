@@ -57,8 +57,10 @@ test("a route that waits shows a loading state", async () => {
   const waiting = new Promise<void>((resolve) => (release = resolve));
   await renderAt("/", (root) => [createRoute({ getParentRoute: () => root, path: "/", beforeLoad: () => waiting, component: () => <p>Loaded</p> })]);
   expect((await screen.findByRole("status")).textContent).toBe("Loading…");
+  expect(screen.getByRole("status").querySelectorAll("svg.bloom path")).toHaveLength(9);
   await act(async () => release());
   expect(await screen.findByText("Loaded")).toBeTruthy();
+  expect(screen.queryByRole("status")).toBeNull();
 });
 
 test("an unknown path shows a page not found with a way back", async () => {

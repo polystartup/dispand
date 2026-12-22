@@ -117,13 +117,19 @@ test("Stem's first send: its greeting stays, faded and out of reach, as the mess
   const rendered = render(view(run([])));
   const user = userEvent.setup();
   const field = screen.getByLabelText("Message");
-  await user.type(field, "Hello{Enter}");
+  expect(document.querySelector('svg[data-stem="idle"]')).toBeTruthy();
+  const starter = screen.getByRole("button", { name: "Set up an agent" });
+  await user.type(field, "Hello");
+  expect(document.querySelector('svg[data-stem="listening"]')).toBeTruthy();
+  expect(starter.closest("[inert]")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Set up an agent" })).toBeNull();
+  await user.keyboard("{Enter}");
   rendered.rerender(view(run([message("m1", "user", "Hello", 1)])));
   const greeting = screen.getByText("Describe your business.").closest("[inert]")!;
   expect(greeting.getAttribute("aria-hidden")).toBe("true");
   expect(document.activeElement).toBe(field);
   // It leaves once the message's fade ends; jsdom has no AnimationEvent, so React listens for the prefixed name there.
-  // Another animation ending (a leaf's, the greeting's own shorter fade) is not that one.
+  // Another animation ending (the mark's, the greeting's own shorter fade) is not that one.
   const animationEnd = (el: Element) => act(() => void el.dispatchEvent(new Event("webkitAnimationEnd", { bubbles: true })));
   animationEnd(greeting.querySelector(".stem-mark")!);
   animationEnd(greeting);
@@ -708,6 +714,7 @@ test("while the agent works, a line counts up from the turn's stored start, and 
       }) as unknown as RunSnapshot;
     const { update } = mount(live());
     // Nothing said yet: the line alone. Its count is for the eyes (hidden from the thread's live region); a word says it started.
+    expect(document.querySelector("svg[data-stem]")).toBeNull();
     expect(screen.getByText("Thinking for 32 s").getAttribute("aria-hidden")).toBe("true");
     expect(screen.getByText("Thinking").className).toContain("sr-only");
     expect(screen.queryByRole("button", worked)).toBeNull();
@@ -731,6 +738,50 @@ test("while the agent works, a line counts up from the turn's stored start, and 
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("only a live Stem reply thinks, shows tool activity and settles on the end time, once", () => {
+  const request = message("m0", "user", "Go", 0);
+  const read = message("m1", "tool", "Read", 5);
+  const reply = { ...message("m2", "assistant", "Done.", 10), endedAt: at(11) };
+  const client = new QueryClient();
+  const view = (turnStatus: "running" | "idle", rows: unknown[], stoppedTurn?: string, status = "running") => {
+    const snap = run([request, ...rows], [], status);
+    Object.assign(snap.steps[0]!, { turnId: "turn", turnStatus, startedAt: at(0) });
+    return (
+      <QueryClientProvider client={client}>
+        <ChatThread stem run={snap} chatStepId="s_chat" canSend onSend={async () => {}} stoppedTurn={stoppedTurn} />
+      </QueryClientProvider>
+    );
+  };
+  const mark = () => document.querySelector("svg[data-stem]");
+  const { rerender, unmount } = render(view("running", []));
+  expect(mark()?.getAttribute("data-stem")).toBe("thinking");
+  expect(screen.getByText("Thinking").className).toContain("sr-only");
+  expect(screen.getByText(/^Thinking for/).getAttribute("aria-hidden")).toBe("true");
+  rerender(view("running", [read]));
+  expect(mark()?.getAttribute("data-stem")).toBe("working");
+  expect(screen.getByText("Working").className).toContain("sr-only");
+  expect(screen.getByText(/^Working for/).getAttribute("aria-hidden")).toBe("true");
+  expect(screen.queryByText(/^Thinking/)).toBeNull();
+  rerender(view("idle", [read, reply]));
+  expect(screen.queryByText(/^Working/)).toBeNull();
+  const done = mark();
+  expect(done?.getAttribute("data-stem")).toBe("done");
+  rerender(view("idle", [read, reply]));
+  expect(mark()).toBe(done);
+  rerender(view("idle", [read, reply], undefined, "waiting"));
+  rerender(view("idle", [read, reply]));
+  expect(mark()).toBeNull();
+  unmount();
+  const history = render(view("idle", [read, reply]));
+  expect(mark()).toBeNull();
+  history.rerender(view("running", [read]));
+  history.rerender(view("idle", [read, reply], "turn"));
+  expect(mark()).toBeNull();
+  history.rerender(view("running", [read]));
+  history.rerender(view("idle", [read, reply], undefined, "failed"));
+  expect(mark()).toBeNull();
 });
 
 test("a call's row opened while the agent works stays open, focused, when the turn ends; untouched work folds away", async () => {

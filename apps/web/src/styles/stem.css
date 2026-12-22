@@ -1,0 +1,189 @@
+/* Use the space above the composer, which can shrink as a draft grows. */
+@custom-variant short-chat {
+  @container chat (height < 25rem) {
+    @slot;
+  }
+}
+
+/* A static mark is sufficient for history, proposals and the agents list. */
+[data-stem] {
+  display: block;
+  flex: none;
+  pointer-events: none;
+}
+.stem-glint {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .stem-mark[data-state="unfurl"] {
+    animation: stem-arrive 560ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  }
+  .stem-body {
+    transform-origin: 128px 144px;
+    transition: transform 265ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .stem-eyes rect {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  [data-stem="idle"] .stem-eyes rect {
+    animation: stem-blink 6.4s ease-in-out infinite;
+  }
+  [data-stem="listening"] .stem-body {
+    transform: translateY(3px) rotate(7deg);
+  }
+  @starting-style {
+    [data-stem="listening"] .stem-body {
+      transform: none;
+    }
+  }
+  [data-stem="listening"] .stem-eyes {
+    transform: translateY(6px);
+  }
+  .stem-glint {
+    animation: stem-scan 2.2s linear infinite;
+  }
+  [data-stem="working"] .stem-glint {
+    animation-duration: 1.45s;
+  }
+  [data-stem="done"] .stem-body {
+    animation: stem-settle 460ms ease-out;
+  }
+  [data-stem="done"] .stem-eyes rect {
+    animation: stem-nod 460ms ease-in-out;
+  }
+}
+
+/* The timer brightens as the reflection crosses it. Keep the low point readable. */
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  [data-stem-status] {
+    background: linear-gradient(105deg, var(--fg) 38%, light-dark(#4726b0, #c0b4ff) 48%, light-dark(#351c90, #fff) 52%, var(--fg) 62%) 100% 0 / 300% 100%;
+    background-clip: text;
+    color: transparent;
+    animation: stem-sheen 2.2s ease-in-out infinite;
+  }
+  [data-stem-status="working"] {
+    animation-duration: 1.45s;
+  }
+}
+@keyframes stem-sheen {
+  0%,
+  78%,
+  100% {
+    opacity: 0.68;
+  }
+  38% {
+    opacity: 1;
+  }
+  75%,
+  100% {
+    background-position: 0 0;
+  }
+}
+
+@keyframes stem-arrive {
+  from {
+    opacity: 0;
+    transform: translate(-10px, 8px) rotate(-12deg) scale(0.85);
+  }
+}
+@keyframes stem-blink {
+  0%,
+  40%,
+  43%,
+  100% {
+    transform: scaleY(1);
+  }
+  41.5% {
+    transform: scaleY(0.1);
+  }
+}
+/* Follow the cut from the left edge to the tip, then down and back along the base. */
+@keyframes stem-scan {
+  0% {
+    opacity: 0;
+    transform: translate(10px, 230px);
+  }
+  9% {
+    opacity: 1;
+    transform: translate(49px, 164px);
+  }
+  35% {
+    transform: translate(193px, 16px);
+  }
+  53% {
+    transform: translate(212px, 151px);
+  }
+  68% {
+    opacity: 0.88;
+    transform: translate(128px, 224px);
+  }
+  81%,
+  100% {
+    opacity: 0;
+    transform: translate(43px, 264px);
+  }
+}
+@keyframes stem-settle {
+  0% {
+    transform: translate(-12px, 6px) scale(0.88);
+  }
+  45% {
+    transform: translateY(-7px) rotate(-4deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes stem-nod {
+  35% {
+    transform: scaleY(0.2);
+  }
+}
+
+/* Bloom (DispandWordmark.tsx), the page loader: each blade leaves the d, tints, and folds back. Still, it is the d's blades in the text colour. */
+.bloom {
+  --body: light-dark(#2c3044, #f1f0fa);
+  --accent: light-dark(#5d5fc6, #b7aaff);
+  --cool: light-dark(#3262b8, #98caff);
+  --glint: light-dark(#288587, #95e4df);
+  fill: var(--fg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bloom path {
+    transform-origin: 6px -6px;
+    animation: bloom-fan 2.1s var(--delay) infinite both;
+  }
+  .bloom path:first-child {
+    fill: var(--body);
+    animation-name: bloom-pivot;
+  }
+}
+@keyframes bloom-fan {
+  0% {
+    transform: translate(44px, -7px) scale(0) rotate(30deg);
+    fill: var(--body);
+    animation-timing-function: cubic-bezier(0.13, 0.74, 0.15, 1);
+  }
+  42% {
+    transform: translate(0, 0) scale(1) rotate(0deg);
+    fill: var(--t);
+    animation-timing-function: cubic-bezier(0.66, 0, 0.29, 1);
+  }
+  85%,
+  100% {
+    transform: translate(44px, -7px) scale(0) rotate(-23deg);
+    fill: var(--body);
+  }
+}
+@keyframes bloom-pivot {
+  0%,
+  100% {
+    transform: translate(44px, -7px) scale(1.45);
+  }
+  38%,
+  55% {
+    transform: none;
+  }
+}

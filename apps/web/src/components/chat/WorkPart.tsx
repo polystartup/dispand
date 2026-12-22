@@ -1,10 +1,11 @@
 import type { ToolCallMessagePartComponent } from "@assistant-ui/react";
 import { ChevronRight, FileText, Globe, Pencil, SquareTerminal, Wrench } from "lucide-react";
 import { Collapsible } from "radix-ui";
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
 import type { CallArg, WorkArgs, WorkStep } from "../../lib/assistant-runtime.ts";
+import { StemMark } from "../assistant/StemMark.tsx";
 
 // A turn's work as the thread shows it: while the agent works, a line counting up with the steps so
 // far under it; once it is done, the same line as a quiet disclosure, collapsed, over the steps.
@@ -148,8 +149,14 @@ function Steps({ steps }: { steps: WorkStep[] }) {
   return <div className="flex min-w-0 flex-col gap-2">{blocks}</div>;
 }
 
+/** Only the live Stem conversation animates. Transcripts and other agents keep the ordinary dot. */
+export const StemTurn = createContext<"running" | "done" | null>(null);
+
 export const WorkPart: ToolCallMessagePartComponent<WorkArgs> = ({ args }) => {
   const { t } = useTranslation("chat");
+  const stem = useContext(StemTurn);
+  const activity = stem === "running" ? (args.steps.at(-1)?.kind === "trace" ? "working" : "thinking") : undefined;
+  const working = activity === "working";
   const format = useFormat();
   const now = useNow(args.live);
   const time = format.duration(new Date(args.from), new Date(args.live ? now : args.to));
@@ -203,10 +210,12 @@ export const WorkPart: ToolCallMessagePartComponent<WorkArgs> = ({ args }) => {
       {/* As high as the line it becomes, so the change of line moves nothing. */}
       {args.live ? (
         <p className="flex min-h-11 items-center gap-2 text-[13px] text-muted">
-          <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-accent motion-safe:animate-pulse" />
+          {activity ? <StemMark state={activity} /> : <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-accent motion-safe:animate-pulse" />}
           {/* The count is for the eyes: in the thread's live region, a changing text would be read out every second. */}
-          <span className="sr-only">{t("workThinking")}</span>
-          <span aria-hidden>{t("workThinkingFor", { time })}</span>
+          <span className="sr-only">{t(working ? "workWorking" : "workThinking")}</span>
+          <span aria-hidden data-stem-status={activity}>
+            {t(working ? "workWorkingFor" : "workThinkingFor", { time })}
+          </span>
         </p>
       ) : (
         <Collapsible.Trigger className="group flex min-h-11 items-center gap-1 rounded text-[13px] text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent">

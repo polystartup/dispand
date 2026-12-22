@@ -57,10 +57,11 @@ import { ArtifactPart } from "./ArtifactPart.tsx";
 import { JobPart } from "./JobPart.tsx";
 import { SetupPart } from "./SetupPart.tsx";
 import { EventPart } from "./EventPart.tsx";
-import { WorkPart } from "./WorkPart.tsx";
+import { StemTurn, WorkPart } from "./WorkPart.tsx";
 import { MessageAttachment } from "./Attachment.tsx";
 import { ConversationPerson, useConversationPerson } from "./reader.ts";
-import { StemGreeting, StemSprout } from "../assistant/StemGreeting.tsx";
+import { StemGreeting } from "../assistant/StemGreeting.tsx";
+import { StemMark } from "../assistant/StemMark.tsx";
 import { ReadAloud } from "./ReadAloud.tsx";
 
 type Question = RunSnapshot["questions"][number];
@@ -334,9 +335,7 @@ function ProposalCard({ question, children, ref }: { question: Question; childre
       <section ref={ref} tabIndex={-1} aria-label={t("proposal")} className="@container flex min-w-0 flex-col gap-3 [overflow-wrap:anywhere] sm:px-2">
         {stem && !answered && (
           <p className="flex items-center gap-2 font-semibold">
-            <span className="size-5">
-              <StemSprout />
-            </span>
+            <StemMark />
             {t("messages:agent.assistant.name")}
           </p>
         )}
@@ -490,17 +489,25 @@ const AgentMessage = () => (
 function TurnEnded() {
   const { t } = useTranslation("chat");
   const format = useFormat();
+  const stem = useContext(StemTurn);
   const ended = useAuiState((s) => s.message.metadata.custom?.endedAt as number | undefined);
   // The day the page read it on: a turn that ended yesterday says its date.
   const [day] = useState(() => new Date().toDateString());
   if (ended === undefined) return null;
   const today = new Date(ended).toDateString() === day;
   return (
-    <time dateTime={new Date(ended).toISOString()} title={format.dateTimeSeconds(ended)} className="mt-1 text-[12px] text-faint">
-      {today
-        ? t("workEnded", { time: format.time(ended) })
-        : t("workEndedOn", { date: format.dateTime(ended, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) })}
-    </time>
+    <>
+      {stem === "done" && (
+        <AuiIf condition={(s) => s.message.isLast && s.message.content.some((part) => part.type === "text" && part.text.length > 0)}>
+          <StemMark state="done" />
+        </AuiIf>
+      )}
+      <time dateTime={new Date(ended).toISOString()} title={format.dateTimeSeconds(ended)} className="mt-1 text-[12px] text-faint">
+        {today
+          ? t("workEnded", { time: format.time(ended) })
+          : t("workEndedOn", { date: format.dateTime(ended, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) })}
+      </time>
+    </>
   );
 }
 
@@ -519,6 +526,7 @@ type Props = {
   children?: ReactNode;
   composer?: ReactNode;
   stem?: boolean;
+  stoppedTurn?: string;
   /** Last in an empty conversation: who will read it. */
   whoWillRead?: ReactNode;
   /** The invitation an empty conversation shows in place of the plain hello. */
@@ -526,7 +534,7 @@ type Props = {
   /** The agent was updated since the reader's last message here. */
   agentUpdated?: boolean;
   centeredWelcome?: boolean;
-  /** The person's first sight of Stem, just started: its mark unfurls. */
+  /** The person's first sight of Stem, just started: its mark arrives. */
   firstMeeting?: boolean;
 };
 
@@ -534,6 +542,49 @@ type Props = {
 function OnSend({ onSend }: { onSend: () => void }) {
   useAuiEvent("composer.send", onSend);
   return null;
+}
+
+function Greeting({ welcome, firstMeeting }: { welcome: string; firstMeeting?: boolean }) {
+  const drafting = useAuiState((s) => !!s.composer.text || !!s.composer.quote || s.composer.attachments.length > 0);
+  return (
+    <StemGreeting state={drafting ? "listening" : "idle"} unfurl={firstMeeting}>
+      {welcome}
+    </StemGreeting>
+  );
+}
+
+/** Keep the starters' exact space as they wrap, so editing the first draft never recenters Stem. */
+function Starters({ disabled }: { disabled: boolean }) {
+  const drafting = useAuiState((s) => !!s.composer.text || !!s.composer.quote);
+  const hidden = disabled || drafting;
+  return (
+    <div inert={hidden} aria-hidden={hidden} className="flex flex-wrap justify-center gap-2 px-4 inert:invisible short-chat:px-0">
+      <ThreadPrimitive.Suggestions>
+        {() => (
+          <SuggestionPrimitive.Trigger
+            send={false}
+            className="min-h-11 rounded-2xl bg-paper px-4 py-2 text-sm font-medium text-fg shadow-card hover:bg-soft focus-visible:outline-2 focus-visible:outline-accent short-chat:px-2"
+          >
+            <SuggestionPrimitive.Title />
+          </SuggestionPrimitive.Trigger>
+        )}
+      </ThreadPrimitive.Suggestions>
+    </div>
+  );
+}
+
+/** Only settle a reply whose turn we saw running. An old end time in a loaded chat stays still. */
+function useStemTurn(step: RunSnapshot["steps"][number] | undefined, stoppedTurn?: string) {
+  const [seen, setSeen] = useState<string | null>(null);
+  if (!step || step.paused || step.status !== "running" || (stoppedTurn && step.turnId === stoppedTurn)) {
+    if (seen) setSeen(null);
+    return null;
+  }
+  if (step.turnStatus === "running") {
+    if (seen !== step.turnId) setSeen(step.turnId);
+    return "running";
+  }
+  return step.turnStatus === "idle" && seen && seen === step.turnId ? "done" : null;
 }
 
 /** The conversation of a run's chat step, on assistant-ui's thread: the owner's and the agent's words, the tools it used, its questions. */
@@ -575,6 +626,7 @@ function ChatThreadView({
   centeredWelcome,
   firstMeeting,
   stem,
+  stoppedTurn,
   whoWillRead,
 }: Props & { runtime: AssistantRuntime }) {
   const { t } = useTranslation("chat");
@@ -583,7 +635,9 @@ function ChatThreadView({
   const removed = run?.run.contentRemovedAt;
   // Nothing said yet, and nothing went wrong: the invitation to start.
   const messages = threadMessages(run, chatStepId);
-  const empty = !!removed || (messages.length === 0 && run?.steps.find((s) => s.id === chatStepId)?.status !== "failed");
+  const step = run?.steps.find((s) => s.id === chatStepId);
+  const empty = !!removed || (messages.length === 0 && step?.status !== "failed");
+  const stemTurn = useStemTurn(stem && run?.run.status === "running" ? step : undefined, stoppedTurn);
   const questions = new Map((run?.questions ?? []).map((q) => [q.id, q]));
   const stacks = proposalStacks(messages, (id) => !!questions.get(id)?.proposalId);
   const root = useRef<HTMLDivElement>(null);
@@ -610,9 +664,10 @@ function ChatThreadView({
               {/* A long draft can exceed the remaining height in landscape. Let the whole thread scroll to Send. */}
               <ThreadPrimitive.Root ref={root} className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
                 <ThreadPrimitive.Viewport
+                  autoScroll={!empty || !welcome}
                   className={
                     centeredWelcome
-                      ? `relative flex min-h-24 flex-1 flex-col overflow-y-auto pt-3 pb-4 focus-visible:-outline-offset-2 ${empty ? "justify-center-safe" : ""}`
+                      ? `relative flex min-h-24 flex-1 flex-col overflow-y-auto pt-3 pb-4 focus-visible:-outline-offset-2 ${empty ? "justify-center-safe" : ""} ${welcome && (empty || leaving) ? "[container:chat/size]" : ""}`
                       : "min-h-0 flex-1 overflow-y-auto px-4 py-6"
                   }
                   // Nothing in an empty conversation takes the focus, and it can be taller than a small widget.
@@ -623,7 +678,7 @@ function ChatThreadView({
                     <div
                       aria-hidden={leaving || undefined}
                       inert={leaving}
-                      className={`flex min-h-36 shrink-0 flex-col items-center justify-center gap-5 px-4 text-center text-muted ${leaving ? "pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 animate-out fade-out-0 fill-mode-forwards duration-110 ease-out" : ""}`}
+                      className={`flex min-h-36 shrink-0 flex-col items-center justify-center gap-5 px-4 text-center text-muted short-chat:gap-3 ${leaving ? "pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 animate-out fade-out-0 fill-mode-forwards duration-110 ease-out" : ""}`}
                     >
                       {!centeredWelcome && <MessageSquare size={28} className="text-accent" aria-hidden />}
                       {removed ? (
@@ -631,29 +686,14 @@ function ChatThreadView({
                           {t("contentRemoved", { when: format.date(removed) })}
                         </p>
                       ) : welcome ? (
-                        <StemGreeting unfurl={firstMeeting}>{welcome}</StemGreeting>
+                        <Greeting firstMeeting={firstMeeting} welcome={welcome} />
                       ) : (
                         <>
                           <p className="text-[16px] font-medium text-fg">{t("sayHello")}</p>
                           <p className="max-w-64 text-[13px]">{t("sayHelloText")}</p>
                         </>
                       )}
-                      {stem && canSend && !removed && !leaving && (
-                        <AuiIf condition={(s) => !s.composer.text && !s.composer.quote}>
-                          <div className="flex flex-wrap justify-center gap-2 px-4">
-                            <ThreadPrimitive.Suggestions>
-                              {() => (
-                                <SuggestionPrimitive.Trigger
-                                  send={false}
-                                  className="min-h-11 rounded-2xl bg-paper px-4 py-2 text-sm font-medium text-fg shadow-card hover:bg-soft focus-visible:outline-2 focus-visible:outline-accent"
-                                >
-                                  <SuggestionPrimitive.Title />
-                                </SuggestionPrimitive.Trigger>
-                              )}
-                            </ThreadPrimitive.Suggestions>
-                          </div>
-                        </AuiIf>
-                      )}
+                      {stem && !removed && <Starters disabled={!canSend || leaving} />}
                       {!removed && whoWillRead}
                     </div>
                   )}
@@ -662,37 +702,30 @@ function ChatThreadView({
                     className={`mx-auto flex w-full max-w-[50rem] shrink-0 flex-col gap-4 ${centeredWelcome ? "px-5 sm:px-6" : ""} ${leaving ? "*:first:animate-in *:first:fade-in-0 *:first:duration-120 *:first:ease-out" : ""}`}
                     onAnimationEnd={(event) => event.target === event.currentTarget.firstElementChild && setGreetingLeaves(false)}
                   >
-                    <ThreadPrimitive.Messages>{threadMessage}</ThreadPrimitive.Messages>
+                    <StemTurn.Provider value={stemTurn}>
+                      <ThreadPrimitive.Messages>{threadMessage}</ThreadPrimitive.Messages>
+                    </StemTurn.Provider>
                   </div>
                   <div className={`mx-auto w-full max-w-[50rem] ${centeredWelcome ? "px-5 sm:px-6" : ""}`}>
                     {run && !removed && !empty && person === undefined && (
-                      <ChatMoved
-                        runId={run.run.id}
-                        messages={run.messages.length}
-                        status={run.steps.find((s) => s.id === chatStepId)?.status}
-                        picked={pickedIn(run.steps.find((s) => s.id === chatStepId))}
-                      />
+                      <ChatMoved runId={run.run.id} messages={run.messages.length} status={step?.status} picked={pickedIn(step)} />
                     )}
                     {!empty && agentUpdated && <ChatLine>{t("agentUpdated")}</ChatLine>}
                     {run && !removed && (
-                      <ChatSpending
-                        runId={run.run.id}
-                        chatStepId={chatStepId}
-                        paused={!!run.steps.find((s) => s.id === chatStepId)?.paused}
-                        messages={run.messages.length}
-                        turn={run.steps.find((s) => s.id === chatStepId)?.turnStatus}
-                      />
+                      <ChatSpending runId={run.run.id} chatStepId={chatStepId} paused={!!step?.paused} messages={run.messages.length} turn={step?.turnStatus} />
                     )}
                     {children}
                   </div>
                 </ThreadPrimitive.Viewport>
-                <ThreadPrimitive.ScrollToBottom
-                  aria-label={t("jump")}
-                  title={t("jump")}
-                  className="mx-auto grid size-11 shrink-0 place-items-center rounded-full bg-surface text-fg shadow-card disabled:hidden"
-                >
-                  <ArrowDown size={18} aria-hidden />
-                </ThreadPrimitive.ScrollToBottom>
+                {!empty && (
+                  <ThreadPrimitive.ScrollToBottom
+                    aria-label={t("jump")}
+                    title={t("jump")}
+                    className="mx-auto grid size-11 shrink-0 place-items-center rounded-full bg-surface text-fg shadow-card disabled:hidden"
+                  >
+                    <ArrowDown size={18} aria-hidden />
+                  </ThreadPrimitive.ScrollToBottom>
+                )}
                 {composer}
                 {stem && welcome && <OnSend onSend={() => setGreetingLeaves(empty)} />}
                 {canDraft && composer && (

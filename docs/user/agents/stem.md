@@ -32,13 +32,19 @@ Stem starts with these settings:
 
 The first time someone opens the workspace, Stem needs a model to run on.
 
-- A **manager** sees "One API key and we can start chatting." with a **Paste API key** field, a provider list and **Connect**. A key that starts with `sk-ant` picks Anthropic. For any other key, pick the provider (**Anthropic**, **OpenAI** or **OpenAI-compatible**) first. Choose **Connect**: Dispand checks the key with the provider, saves it as a harness and starts Stem. The key is encrypted and used for this workspace only. Your provider bills the usage.
+- A **manager** sees "One API key and we can start chatting." Choose **Anthropic** or **OpenAI** and paste the key. A key that starts with `sk-ant` picks Anthropic if you haven't chosen a provider. For **OpenAI-compatible**, enter the server's **Base URL** and add a key only if the server requires one. Choose **Connect** after the last field. Dispand checks the connection, saves a harness and starts Stem. Any key you enter is encrypted and used for this workspace only. Your provider charges for usage.
 - To use Claude Code or Codex instead, choose **Use Claude Code or Codex instead**. It opens the CLI harness form, which needs a runner: see [Add a runner](../runners/add.md).
 - A **member** sees "A workspace manager connects the AI model Stem uses." The page moves on by itself, within a few seconds, once a manager has added one.
 
 If the provider refuses the key, the form says so: check that you copied all of it, or create a new one. If the key works but the provider refuses its calls, check the account's billing or the key's permissions. Other harness types are described in [Harnesses](harnesses.md).
 
 An empty conversation with Stem reads "Describe your business or use case and how you'd like to automate it." Two starters help you begin: **Set up an agent** and **Review my workspace**. Each puts a sentence in the message box for you to send or edit.
+
+## Stem's icon
+
+The dark shard with two bright eyes is Stem. In a new conversation it blinks and tilts toward your draft as you type. While the timer shows **Thinking**, a reflection moves up to the tip, down the right edge and along the base. The timer brightens as the reflection crosses the words, then dims again. When Stem uses a tool, the timer shows **Working** and the reflection moves faster.
+
+A nod beside the time marks the end of a reply you watched. Check the reply or proposal to see what changed. Turn on reduced motion on your device to keep the icon and the timer text still.
 
 ## Proposals
 

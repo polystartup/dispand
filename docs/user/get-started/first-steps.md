@@ -19,7 +19,7 @@ Sign up first and choose a plan: see [Sign up](sign-up.md). After checkout, Disp
 
 You also need one of these:
 
-- An API key from Anthropic or OpenAI (or an OpenAI-compatible server). This is the quickest way: no machine is needed.
+- An API key from Anthropic or OpenAI, or the base URL of an OpenAI-compatible server and a key if it requires one.
 - A Linux machine you control, to run Claude Code or Codex through a runner, plus an Anthropic API key for Claude Code (or an OpenAI key for Codex) that the runner holds as its model key. See [Runners](../runners/index.md).
 
 :::note
@@ -38,11 +38,11 @@ You can also find your way around with [Getting around](navigation.md).
 
 An agent needs a harness to run on. Pick one path.
 
-**With an API key**
+**With a model API**
 
-1. In the Stem chat, paste your key into **Paste API key**.
-2. Check the provider in the list beside the key. A key that starts with `sk-ant` selects Anthropic by itself. For any other key, pick the provider yourself: **Connect** stays off until one is picked. An OpenAI-compatible server also asks for its **Base URL**.
-3. Choose **Connect**. Dispand checks the key with the provider and creates a cloud harness. If it finds no default model for the key, it shows a **Default model** field: pick one and choose **Connect** again. Stem then starts, and the chat opens.
+1. In the Stem chat, choose your provider. For **Anthropic** or **OpenAI**, paste your key into **Paste API key**. If you paste a key starting with `sk-ant` first, Dispand selects Anthropic.
+2. For **OpenAI-compatible**, enter the server's **Base URL**. Fill in **API key (optional)** only if the server requires one.
+3. Choose **Connect**. Dispand checks the connection and creates a cloud harness. If a **Default model** field appears, pick a model and choose **Connect** below it. Stem then starts, and the chat opens.
 
 If the key is refused, Dispand says so: check that you copied all of it, or create a new one. If the provider accepts the key but refuses its calls, check the account's billing or the key's permissions.
 
