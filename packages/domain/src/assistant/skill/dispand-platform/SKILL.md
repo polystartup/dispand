@@ -19,6 +19,8 @@ after it, asks the owner first.
   primitives and events, skills, tools, the Inbox.
 - [references/triggers.md](references/triggers.md): the four kinds of trigger and what each
   fires on.
+- [references/workflows.md](references/workflows.md): reading a workflow and proposing one, or
+  its next version.
 - [references/setup.md](references/setup.md): bundles, what needs a proposal, and how to
   propose a whole setup.
 - [references/pages.md](references/pages.md): making a page, a tool of their own that people of

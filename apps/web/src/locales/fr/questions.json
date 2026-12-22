@@ -285,7 +285,8 @@
       "rows_update": "Modifier des valeurs d’une ligne",
       "rows_delete": "Supprimer des lignes",
       "memory_remove": "Retirer une entrée d’une mémoire : les Jobs suivants n’en partent plus",
-      "pages_build": "Créer une page"
+      "pages_build": "Créer une page",
+      "workflows_save": "Enregistrer un workflow : ses étapes s’exécutent sans rien demander"
     },
     "labelsOf": {
       "tables_create": {
@@ -399,7 +400,8 @@
       "rows_create": { "tableId": "Table", "values": "Valeurs" },
       "rows_update": { "id": "Ligne", "values": "Nouvelles valeurs" },
       "rows_delete": { "ids": "Lignes" },
-      "memory_remove": { "scope": "Mémoire", "tableId": "Table", "path": "Chemin" }
+      "memory_remove": { "scope": "Mémoire", "tableId": "Table", "path": "Chemin" },
+      "workflows_save": { "id": "Workflow", "name": "Nom", "def": "Définition" }
     },
     "labels": {
       "id": "Agent",
@@ -459,7 +461,9 @@
       "rows_delete": "Supprimer ces lignes.",
       "memory_remove": "Retirer l’entrée de mémoire {{path}}.",
       "memory_remove_table": "Retirer l’entrée de mémoire {{path}} de <0/>.",
-      "pages_build": "Créer la page {{title}}. Toute personne de cet espace de travail peut l’ouvrir."
+      "pages_build": "Créer la page {{title}}. Toute personne de cet espace de travail peut l’ouvrir.",
+      "workflows_save": "Créer le workflow {{name}}.",
+      "workflows_save_version": "Enregistrer une nouvelle version du workflow <0/>, nommée {{name}}."
     },
     "was": "Avant :",
     "becomes": "Après :",
@@ -575,6 +579,13 @@
       "agent": "Donne à cet agent des instructions de tiers : chacune de ses modifications vous est d’abord demandée."
     },
     "allTables": "toutes les tables",
+    "workflow": {
+      "starts": "{{step}} lance <0/> à chaque exécution.",
+      "calls": "{{step}} appelle {{action}} de <0/> avec sa connexion, sans demander, à chaque exécution.",
+      "sends": "{{step}} envoie à {{action}} de <0/> :",
+      "from": "ce que {{step}} donne comme {{field}}",
+      "overwrites": "{{step}} remplace des valeurs de lignes de <0/> à chaque exécution, des lignes que personne ne voit ici."
+    },
     "pollsEvery": "Interroge <0/> toutes les {{minutes}} minutes",
     "turnsOn": "Il est activé.",
     "pollSends": "Chaque interrogation appelle {{action}} avec :",

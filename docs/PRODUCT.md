@@ -16,7 +16,9 @@ Status: Prototype
   and triggers a workspace can be set up from. **Stem**, a
   built-in agent at the top of the sidebar, is a chat with an agent that may work on the data
   and configure the workspace. The business it is told on day one goes in the workspace's
-  memory, once its person approves it.
+  memory, once its person approves it. Stem reads a workflow and proposes one, or its next version,
+  as a change its person approves on a card that says what it does with nobody asked: when it runs,
+  the agents it starts, what each Tool step calls and sends, and the rows it overwrites.
 - **For whom:** a business that wants to hand recurring work to AI agents, whatever the
   business: a law firm, a software studio, a shop. An install has one organization with one
   owner, who invites the other people as managers or members; a self-hosted install is

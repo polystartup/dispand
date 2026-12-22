@@ -10,6 +10,9 @@ When Stem asks to set up a workspace, open the conversation or find the Approval
    short overview of what approving does. Under it, **Who gains access** has one line for each permission,
    table, memory and set of tool actions, naming every agent that gets it. For example, if
    Stem proposes new agents, check which tables they can use.
+   A workflow's runs need nobody's approval, so **On approval** lists what each one does: when it
+   runs, the agents it starts, what each Tool step sends and to which tool, and the rows it
+   overwrites.
 2. Open each group to review its changes. A single change appears in full. On a
    small screen, the groups appear below **On approval**.
 3. Choose **Approve** to let the agent make every listed change once. Closing a

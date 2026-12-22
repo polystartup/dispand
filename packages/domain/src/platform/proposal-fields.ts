@@ -73,6 +73,7 @@ export const FIELD_EFFECTS: Record<string, Effect | null> = {
   memory_update: null,
   memory_remove: null,
   pages_build: null,
+  workflows_save: null,
   spending_set_budget: null,
   spending_set_job_limit: null,
   spending_set_price: null,

@@ -26,6 +26,7 @@ const READS = [
   "workspace_review",
   "audit_list",
   "workflows_list",
+  "workflows_get",
   "pages_list",
   "pages_get",
   "tools_list",

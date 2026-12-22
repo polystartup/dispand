@@ -1,3 +1,4 @@
+import type { WorkflowDef } from "@dispand/domain/workflows/model";
 import { Bot, ChevronDown, Coins, Ellipsis, Layers, Play, ScrollText, Send, ShieldCheck, Table2, Trash2 } from "lucide-react";
 import { Collapsible } from "radix-ui";
 import { useState } from "react";
@@ -8,6 +9,7 @@ import { Button } from "../ui/button.tsx";
 import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import { pageOf, PageProposal } from "./PageProposal.tsx";
 import { PluginInstallItem } from "./PluginInstallItem.tsx";
+import { WorkflowEffects } from "./WorkflowEffects.tsx";
 import { accessGroups, grantOf, labelOf, List, Permissions } from "./ProposalPermissions.tsx";
 import {
   ChangeConfig,
@@ -237,7 +239,11 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
   return (
     <>
       {brief ? null : SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} {...at} orTitle />}
-      {kind === "running" && <Starts input={input} before={item.before} {...at} />}
+      {item.tool === "workflows_save" ? (
+        <WorkflowEffects kind={kind} def={input.def as WorkflowDef} {...at} />
+      ) : (
+        kind === "running" && <Starts input={input} before={item.before} {...at} />
+      )}
       {/* Third-party text becomes instructions: every Job of the agents given it asks before each change. */}
       {kind === "instructions" && (
         <p className="mt-1 font-medium">{t(item.tool === "plugins_install" ? "proposal.thirdParty.install" : "proposal.thirdParty.agent")}</p>
