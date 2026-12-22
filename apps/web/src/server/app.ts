@@ -149,7 +149,11 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
   const dataEvents = new DataEvents();
   // Tool calls never reach the app's own addresses in production; development reaches local fakes (e2e).
   // Their OAuth flows too (discovery, registration, token, refresh), through the same fetch.
-  const tools = createMcpConnector({ ...(config.mode === "production" ? { fetch: guardedFetch(ownAddresses()) } : {}), appUrl: config.baseURL });
+  const tools = createMcpConnector({
+    ...(config.mode === "production" ? { fetch: guardedFetch(ownAddresses()) } : {}),
+    appUrl: config.baseURL,
+    ...(config.googleClient ? { providedClient: config.googleClient } : {}),
+  });
   // Tool steps call installed tools through the same connector as Settings → Tools. A cloud
   // Job's session gets Dispand's own tools, called in process (the app is read at call time).
   const app = {} as App;

@@ -254,6 +254,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **An OAuth tool's tokens, client secret and code verifier never leave the server.**
   [`oauth.test.ts`](packages/domain/src/tools/oauth.test.ts): "a redirect to another origin during the token exchange is refused: no code, verifier or secret reaches it",
   "what the server sends back is redacted of the tool's client secret and tokens".
+- **The install's Google OAuth client goes only to Google, for the catalog's Gmail tool, and refreshes use the client that signed in.**
+  [`provided-client.test.ts`](packages/domain/src/tools/provided-client.test.ts): "a Gmail server naming another authorization server never gets the install's client",
+  "a look-alike address, or a custom tool at Google's address, signs in without the install's client",
+  "the install's client %s between sign-in and refresh: the tool asks to re-authorize, and no secret is sent".
 - **A Web Push carries no content**: a sentence saying the item's kind (a question, a decision, a reached budget or limit per Job) and,
   when there is one, the agent or workflow it is for, how many items it announces, and the newest one's id.
   [`sender.test.ts`](packages/domain/src/push/sender.test.ts): "a new approval sends one payload of exactly the sentence, the count and the item's id, no question text".

@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-Dispand reaches Gmail in one of two ways, both from the tool catalog: open the account menu, then **Plugins**, then the **Tools** tab, and click **Browse catalog**. Either way it signs in with a Google Cloud OAuth client that you register in your own Google Cloud project: Dispand ships no Google client of its own. Both ask Google for two scopes only: `gmail.readonly` (search and read) and `gmail.compose` (drafts and sending).
+Dispand reaches Gmail in one of two ways, both from the tool catalog: open the account menu, then **Plugins**, then the **Tools** tab, and click **Browse catalog**. Either way it signs in with a Google Cloud OAuth client that you register in your own Google Cloud project: Dispand ships no Google client of its own. For **Gmail**, the install may provide one instead: see [A client the install provides](#a-client-the-install-provides). Both ask Google for two scopes only: `gmail.readonly` (search and read) and `gmail.compose` (drafts and sending).
 
 :::hosted
 On app.dispand.com, follow the steps below with your own Google client.
@@ -53,10 +53,24 @@ The callback is `https://app.dispand.com/oauth/callback`.
 Then, in Dispand:
 
 1. Open the account menu, then **Plugins**, then the **Tools** tab, click **Browse catalog**, pick **Gmail** and click **Install**. The tool is added but not connected: nothing calls it before you sign in.
-2. Open the tool, click **Enter a client id**, enter the **Client id** and **Client secret**, then click **Connect**. Entering the client is for a manager; any member can click **Connect** afterwards.
+2. Open the tool, click **Enter a client id**, enter the **Client id** and **Client secret**, then click **Connect**. If the tool says it uses the Google client this install provides, you may click **Connect** without entering one. Entering the client is for a manager; any member can click **Connect** afterwards.
 3. Google asks you to pick the account and to allow reading, drafting and sending mail. Accept. Back in Dispand the tool says "Connected." and lists its actions.
 
 Dispand asks Google for offline access, so it receives a refresh token and renews the sign-in itself. The client secret and tokens are stored encrypted and never reach the browser, a runner or an agent. The tool acts as the account that signed in, for the whole workspace.
+
+## A client the install provides
+
+The person who runs your Dispand install may set a Google OAuth client for the **Gmail** tool. The tool's page then says "Uses the Google client this install provides", and **Connect** signs in with it: skip the Google Cloud steps above and the client fields.
+
+- A client you enter (**Enter a client id**) is always used instead. To go back to the provided one, clear the **Client id** field and click **Connect**.
+- Google may refuse your account with the provided client: an app limited to its organization's accounts, or to a list of test users. The tool then says Google refused the sign-in. Enter your own client, as above, and connect again.
+- If the person running Dispand changes or removes the provided client, the tool asks you to re-authorize.
+
+The provided client is used only for the catalog's **Gmail** tool at Google's address, and its secret goes only to Google. A workspace sees that a client is provided, never its secret. Its client id shows in the address of Google's sign-in page, as for every OAuth client.
+
+:::self-hosted
+To provide one, register a **Web application** client as in [Connect through Google's hosted server](#connect-through-googles-hosted-server), then set `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` in `.env`. See [Environment variables](../self-hosting/configuration.md). The client's consent screen decides who may sign in with it.
+:::
 
 ## Connect through a runner
 
@@ -91,6 +105,7 @@ On an agent, add a **Poll** trigger and pick the Gmail tool. The preset fills in
 
 - The tool says "Re-authorize: its sign-in stopped working", or the runner's calls fail after 7 days: your consent screen is **External** in **Testing**. Publish the app, or sign in again each week.
 - "The authorization server of `<host>` supports neither client metadata documents nor registration: enter the client id it gave you." Enter the client ID and secret as in the steps above.
+- "Google refused the sign-in with the client this install provides, or it was cancelled.": enter your own client, as in [A client the install provides](#a-client-the-install-provides). If Google shows its own error page instead, such as "Access blocked", go back to Dispand and do the same.
 - Google blocks the sign-in with an "unverified app" screen: go on through **Advanced** (External apps only).
 
 ## Remove access

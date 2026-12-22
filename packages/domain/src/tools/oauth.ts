@@ -102,7 +102,8 @@ async function finishFlow(
       });
     return { ...back, ok: false };
   };
-  if (params.has("error")) return fail(stored("tools.fail.signInRefused"));
+  // With the install's client, Google may refuse who may use it, or an account type: the way out is the workspace's own client.
+  if (params.has("error")) return fail(stored(pending.provided ? "tools.fail.providedClientRefused" : "tools.fail.signInRefused"));
   try {
     await oauthStep("callback", row.id, () => app.tools.finishAuthorization({ ...toolTarget(row, app.secrets), oauth: store }, pending, params));
   } catch (error) {

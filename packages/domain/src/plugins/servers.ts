@@ -100,5 +100,5 @@ async function addRunnerServer(
     return made!;
   });
   await recordCreated(context.db, input.pluginId, "tool", row.id, `server:${server.name}`);
-  return toolView(context.db, await refreshRunnerActions(context.db, context.hub, row));
+  return toolView(context, await refreshRunnerActions(context.db, context.hub, row));
 }

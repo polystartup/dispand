@@ -143,6 +143,7 @@
       "notConnected": "{{name}} n’est pas encore connecté : connectez-le sur sa page, dans Plugins › Outils.",
       "listFailed": "Impossible de lister les actions de l’outil.",
       "signInRefused": "La connexion a été refusée ou annulée : connectez de nouveau l’outil.",
+      "providedClientRefused": "Google a refusé la connexion avec le client que fournit cette installation, ou elle a été annulée. Si Google n’autorise pas votre compte à l’utiliser, saisissez votre propre client OAuth Google Cloud sur la page de l’outil, puis connectez de nouveau l’outil.",
       "signInUnfinished": "La connexion n’a pas pu être terminée : connectez de nouveau l’outil.",
       "runnerNoActions": "Le runner n’a listé aucune action.",
       "runnerTimeout": "Le runner n’a pas répondu à temps.",

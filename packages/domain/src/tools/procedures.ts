@@ -83,7 +83,7 @@ const RunnerTool = z.object({
 });
 
 /** Saves a runner tool, once its runner reports the server; its actions are then listed by the runner. */
-async function createRunnerTool(context: Pick<InitialContext, "db" | "hub" | "job"> & Admitted, input: z.infer<typeof RunnerTool>) {
+async function createRunnerTool(context: Pick<InitialContext, "db" | "hub" | "job" | "tools"> & Admitted, input: z.infer<typeof RunnerTool>) {
   await requireRunnerTool(context.db, context.access.workspaceId, input.runnerId, input.runnerTool);
   const entry = catalogEntry(input.catalogId);
   const row = await context.db.transaction(async (tx) => {
@@ -106,7 +106,7 @@ async function createRunnerTool(context: Pick<InitialContext, "db" | "hub" | "jo
     await recordToolLife(tx, context, "tool.created", made!);
     return made!;
   });
-  return view(context.db, await refreshRunnerActions(context.db, context.hub, row));
+  return view(context, await refreshRunnerActions(context.db, context.hub, row));
 }
 
 const create = managerProcedure
@@ -277,7 +277,7 @@ const fillSettings = managerProcedure
       await context.engine
         .wakeChat(input.runId, { kind: "event", event: "settings-saved", toolId: row.id, name: row.name }, context.actorId)
         .catch((error: unknown) => logError("setup wake failed", error, { ref: input.runId }));
-    return view(context.db, fresh);
+    return view(context, fresh);
   });
 
 /** Records that a tool was changed, in the change's transaction: who, which tool and what kind of change, never its address. */
@@ -436,11 +436,11 @@ const update = managerProcedure
       })
       .catch((e: unknown) => nameTaken(e, input.name ?? ""));
     if (moved) await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
-    if (row.kind === "runner") return view(context.db, moved ? await refreshRunnerActions(context.db, context.hub, row) : row);
+    if (row.kind === "runner") return view(context, moved ? await refreshRunnerActions(context.db, context.hub, row) : row);
     const changed = moved || (input.headers !== undefined && Object.keys(input.headers).length > 0) || row.auth !== current.auth;
     // An OAuth tool lists its actions once connected.
     const listable = row.auth !== "oauth" || row.oauthStatus === "connected";
-    return view(context.db, changed && listable ? await refreshActions(context.db, context.secrets, context.tools, row) : row);
+    return view(context, changed && listable ? await refreshActions(context.db, context.secrets, context.tools, row) : row);
   });
 
 /**
@@ -605,7 +605,7 @@ const refresh = memberProcedure.input(z.object({ id: z.string() })).handler(asyn
   const row = await refreshAny(context, await find(context.db, context.access.workspaceId, input.id));
   // A new listing ends the grants of what it no longer lists and, under strict permissions, a failed one ends them all: running sessions lose them too.
   await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
-  return view(context.db, row);
+  return view(context, row);
 });
 
 // Agents, skill packages and Tool steps hold a tool: `toolHolder`.
@@ -631,12 +631,12 @@ const list = memberProcedure.handler(async ({ context }) => {
     .from(toolsTable)
     .where(eq(toolsTable.workspaceId, context.access.workspaceId))
     .orderBy(asc(toolsTable.createdAt), asc(toolsTable.id));
-  return views(context.db, rows);
+  return views(context, rows);
 });
 
 const get = memberProcedure
   .input(z.object({ id: z.string() }))
-  .handler(async ({ input, context }) => view(context.db, await find(context.db, context.access.workspaceId, input.id)));
+  .handler(async ({ input, context }) => view(context, await find(context.db, context.access.workspaceId, input.id)));
 
 /** Each action of a tool with whether a poll may read it, and why not. */
 const pollable = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
@@ -694,7 +694,7 @@ const setActionEnabled = memberProcedure
     // Enabling revokes too: its new permission revision makes allows remembered for a run ask and, under strict
     // permissions, every Run of the tool. Unchanged, it narrows again: a retry after a narrowing that failed.
     await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
-    return view(context.db, row);
+    return view(context, row);
   });
 
 export const tools = {

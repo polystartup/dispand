@@ -1,6 +1,6 @@
 import type { PollContinuation } from "../triggers/model.ts";
 import { refusedListing, type ToolAction, type ToolTransport } from "./mcp.ts";
-import type { OAuthRequest } from "./oauth-provider.ts";
+import { GMAIL_URL, type OAuthRequest } from "./oauth-provider.ts";
 
 /** A setting the owner fills in when installing an HTTP entry (`{key}` in its header templates). */
 export type CatalogSetting = { key: string; label: string; help: string };
@@ -170,8 +170,8 @@ export const CATALOG: readonly CatalogEntry[] = [
     id: "gmail",
     name: "Gmail",
     description:
-      "Search and read mail, and draft replies, through Google's hosted Gmail server, for Google Workspace accounts; if it doesn't take yours, use Gmail (on a runner). Signs in with your own Google Cloud OAuth client; its compose scope also allows sending, which asks by default.",
-    url: "https://gmailmcp.googleapis.com/mcp/v1",
+      "Search and read mail, and draft replies, through Google's hosted Gmail server, for Google Workspace accounts; if it doesn't take yours, use Gmail (on a runner). Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client; its compose scope also allows sending, which asks by default.",
+    url: GMAIL_URL,
     transport: "streamable-http",
     headers: [],
     settings: [],

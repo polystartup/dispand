@@ -37,6 +37,7 @@ const tool = {
   auth: "oauth",
   oauthStatus: "authorize",
   enteredClientId: null,
+  providedClient: false,
   actions: [],
   disabled: [],
   actionsError: null,

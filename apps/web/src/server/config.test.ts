@@ -126,3 +126,21 @@ test("DISPAND_SKILLS_DIRECTORY is skills.sh when unset, off when empty, and an h
   for (const bad of ["http://skills.example", "https://user:pass@skills.example", "https://skills.example/?q=1", "skills.example"])
     expect(() => loadServerConfig({ ...full, DISPAND_SKILLS_DIRECTORY: bad }, "production"), bad).toThrow("DISPAND_SKILLS_DIRECTORY");
 });
+
+test("the install's Google OAuth client is optional, both or neither, and empty is unset", () => {
+  expect(loadServerConfig(full, "production").googleClient).toBeUndefined();
+  expect(loadServerConfig({ ...full, GOOGLE_OAUTH_CLIENT_ID: "", GOOGLE_OAUTH_CLIENT_SECRET: "" }, "production").googleClient).toBeUndefined();
+  expect(
+    loadServerConfig({ ...full, GOOGLE_OAUTH_CLIENT_ID: " made-up-id ", GOOGLE_OAUTH_CLIENT_SECRET: "made-up-secret\n" }, "production").googleClient,
+  ).toEqual({
+    client_id: "made-up-id",
+    client_secret: "made-up-secret",
+  });
+  for (const one of [{ GOOGLE_OAUTH_CLIENT_ID: "made-up-id" }, { GOOGLE_OAUTH_CLIENT_SECRET: "made-up-secret" }]) {
+    // The error names the settings, never a value.
+    expect(() => loadServerConfig({ ...full, ...one }, "production")).toThrow(
+      "GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET must be set together, or neither",
+    );
+    expect(() => loadServerConfig({ ...full, ...one }, "production")).not.toThrow(/made-up/);
+  }
+});
