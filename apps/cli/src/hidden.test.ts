@@ -1,7 +1,7 @@
 import { PassThrough } from "node:stream";
 import { expect, test } from "vitest";
 import { hiddenInput } from "./hidden.ts";
-import { Stop } from "./runner.ts";
+import { Stop } from "./stop.ts";
 
 function terminal() {
   const stdin = Object.assign(new PassThrough(), { isTTY: true, modes: [] as boolean[] });
