@@ -61,7 +61,7 @@ const agent = {
   modelRule: null,
 } as unknown as Agent;
 
-function mount(shown: Agent = agent) {
+function mount(shown: Agent | null = agent) {
   fake.harnesses.list.mockResolvedValue([codex, anthropic, openai]);
   fake.harnesses.models.mockResolvedValue([]);
   fake.skills.list.mockResolvedValue([]);
@@ -76,7 +76,7 @@ function mount(shown: Agent = agent) {
   fake.plugins.list.mockResolvedValue([]);
   render(
     <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <AgentEditor agent={shown} />
+      <AgentEditor agent={shown ?? undefined} />
     </QueryClientProvider>,
   );
   return userEvent.setup();
@@ -135,6 +135,19 @@ test("Economy on a user subscription the viewer hasn't connected offers to set i
   expect(screen.getByText("Set up on Codex on xyz")).toBeTruthy();
 });
 
+test("a new agent on Match tags is created without picking a harness: it names the workspace's first", async () => {
+  fake.agents.previewRule.mockResolvedValue({ rows: [row(anthropic, "claude-fable-5-2", "workspace")], connect: [] });
+  fake.agents.create.mockResolvedValue({ id: "agent_new" } as never);
+  const user = mount(null);
+  await user.type(await screen.findByLabelText("Name"), "Writer");
+  await user.click(screen.getByRole("button", { name: "Match tags" }));
+  await user.click(tag("Class", "Frontier"));
+  await screen.findByText("1 match");
+  await user.click(screen.getByRole("button", { name: "Create agent" }));
+  await waitFor(() => expect(fake.agents.create).toHaveBeenCalled());
+  expect(fake.agents.create.mock.calls[0]![0]).toMatchObject({ harnessId: codex.id, modelRule: { class: ["frontier"] } });
+});
+
 test("a harness tag, the reasoning and Clear tags: an all-empty rule can't be saved, and Fixed comes back as it was", async () => {
   fake.agents.previewRule.mockResolvedValue({ rows: [row(codex, null, "user")], connect: [] });
   const user = mount({ ...agent, modelRule: { v: 1, class: [], provider: [], billing: [], harness: [codex.id], effort: null } } as unknown as Agent);
@@ -164,5 +177,18 @@ test("Preview chat says where a conversation started now would stay, or that it 
   await screen.findByText("Waiting for a match");
   await user.click(screen.getByRole("button", { name: "Preview chat" }));
   const dialog = await screen.findByRole("dialog", { name: "Chat with Clerk" });
-  expect(within(dialog).getByText("All matching connections are busy. A conversation started now would wait for a free one.")).toBeTruthy();
+  expect(
+    within(dialog).getByText("No matching connection can take it right now: busy, offline or signed out. A conversation started now would wait until one can."),
+  ).toBeTruthy();
+});
+
+test("a preview that fails says so and tries again, rather than telling the person to change their tags", async () => {
+  fake.agents.previewRule.mockRejectedValueOnce(new Error("down")).mockResolvedValue({ rows: [row(anthropic, "claude-fable-5-2", "workspace")], connect: [] });
+  const user = mount();
+  await user.click(await screen.findByRole("button", { name: "Match tags" }));
+  await user.click(tag("Class", "Frontier"));
+  expect((await screen.findByRole("alert")).textContent).toContain("Couldn't check what these tags match.");
+  expect(screen.queryByText("No matching models. Change a group or remove a tag.")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("1 match")).toBeTruthy();
 });

@@ -102,7 +102,14 @@ export function ModelRuleEditor({
           {t(metered ? (subscribed ? "rule.budgetFallback" : "rule.budgetOnly") : "rule.subscriptionsOnly")}
         </p>
       )}
-      {empty || (!preview.isPending && rows.length === 0 && connect.length === 0) ? (
+      {!empty && preview.isError && !preview.data ? (
+        <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-danger">
+          {t("rule.previewFailed")}
+          <button type="button" className="min-h-11 px-2 font-medium underline" onClick={() => void preview.refetch()}>
+            {t("rule.retry")}
+          </button>
+        </p>
+      ) : empty || (!preview.isPending && rows.length === 0 && connect.length === 0) ? (
         <p role="status" className="text-sm text-warning">
           {t(empty ? "rule.pickTag" : "rule.noMatch")}
         </p>
@@ -142,7 +149,13 @@ export function ModelRuleEditor({
           <button type="button" className="min-h-11 px-2 hover:underline" onClick={() => onChange({ ...EMPTY_RULE, effort: rule.effort })}>
             {t("rule.clear")}
           </button>
-          <Button type="button" variant="ghost" disabled={rows.length === 0} onClick={() => setChat(true)} className="text-[13px] text-accent">
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={rows.length === 0 || preview.isPlaceholderData}
+            onClick={() => setChat(true)}
+            className="text-[13px] text-accent"
+          >
             <MessageCircle />
             {t("rule.previewChat")}
           </Button>
