@@ -1,6 +1,6 @@
 {
-  "id": "f9cc6a83-1d4b-45e3-9010-0aa1015567d9",
-  "prevId": "80635f99-e22b-4037-ade3-0aab7a6644ff",
+  "id": "41bdae21-ad4a-47a9-94c1-ca5ff2b5bc3b",
+  "prevId": "98b4d68c-ee45-4095-81fa-a57668839993",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7472,6 +7472,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "manager": {
+          "name": "manager",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -8213,6 +8219,30 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "enrollment_id": {
+          "name": "enrollment_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "value_micros": {
+          "name": "value_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -8266,12 +8296,30 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "spending_calls_user_id_user_id_fk": {
+          "name": "spending_calls_user_id_user_id_fk",
+          "tableFrom": "spending_calls",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "spending_calls_personal_attribution": {
+          "name": "spending_calls_personal_attribution",
+          "value": "(\"spending_calls\".\"enrollment_id\" is null) or \"spending_calls\".\"personal\""
+        }
+      },
       "isRLSEnabled": false
     },
     "public.spending_limits": {

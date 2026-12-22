@@ -1520,6 +1520,13 @@
       "when": 1797870932211,
       "tag": "0216_setup_manager_steps",
       "breakpoints": true
+    },
+    {
+      "idx": 217,
+      "version": "7",
+      "when": 1797913232620,
+      "tag": "0217_spending_attribution",
+      "breakpoints": true
     }
   ]
 }

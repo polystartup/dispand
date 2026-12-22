@@ -2576,8 +2576,18 @@ export class Engine {
   }
 }
 
-/** A runner's CLI session's step, as its usage is metered; null for a cloud one (`CloudRunner` meters its own calls). */
+/**
+ * A runner's CLI session's step, as its usage is metered; null for a cloud one (`CloudRunner` meters its own calls).
+ * A personal one's calls are its placement's subscriber's and enrollment's: placed once, never switched, so a report
+ * that comes late still names the enrollment that served it, replaced since or not.
+ */
 function cliStep(step: StepRow): CliStep | null {
   if (!step.harness || isCloud(step.harness) || !step.harnessId) return null;
-  return { id: step.id, harnessId: step.harnessId, kind: step.harness.kind, personal: step.placement?.kind === "personal" };
+  const p = step.placement;
+  return {
+    id: step.id,
+    harnessId: step.harnessId,
+    kind: step.harness.kind,
+    ...(p?.kind === "personal" ? { personal: { userId: p.actorId, enrollmentId: p.enrollmentId } } : {}),
+  };
 }

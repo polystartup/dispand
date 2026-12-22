@@ -20,8 +20,8 @@ const PROVIDER: Record<CliKind, CloudKind> = { "claude-code": "anthropic", codex
 
 type CliKind = "claude-code" | "codex";
 
-/** A CLI session's step, as its reports are priced and recorded. `personal`: on its person's own subscription. */
-export type CliStep = { id: string; harnessId: string; kind: CliKind; personal: boolean };
+/** A CLI session's step, as its reports are priced and recorded. `personal`: the subscriber and enrollment it was placed on. */
+export type CliStep = { id: string; harnessId: string; kind: CliKind; personal?: { userId: string; enrollmentId: string } };
 
 /** Records a report in the ledger at `at`: a row per model, flagged as the runner said (an estimate, a plan login). */
 export async function recordReport(tx: Tx, step: CliStep, report: Usage, at: Date): Promise<void> {
@@ -38,7 +38,7 @@ export async function recordReport(tx: Tx, step: CliStep, report: Usage, at: Dat
       ...(m.calls ? { calls: m.calls } : {}),
       ...(report.estimated ? { estimated: true } : {}),
       planLogin: report.login === "plan",
-      personal: step.personal,
+      ...(step.personal ? { personal: step.personal } : {}),
     });
 }
 

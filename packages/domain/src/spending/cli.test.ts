@@ -330,13 +330,55 @@ test("cli › a step on its person's own subscription costs $0, keeps its tokens
   await j.emit({ type: "turn-end", turnId: "first" });
   await j.emit({ type: "turn-start", turnId: "second", interruptible: false });
   expect((await ledger(w.context)).filter((c) => c.stepRunId === j.stepId)).toMatchObject([
-    { outputTokens: 1_000_000, costMicros: 0, personal: true, planLogin: true },
+    // Its person and enrollment, from its placement, and its list-price value beside a cost of 0.
+    {
+      outputTokens: 1_000_000,
+      costMicros: 0,
+      valueMicros: 10_000_000,
+      personal: true,
+      planLogin: true,
+      userId: w.context.ownerId,
+      enrollmentId: "enr_1",
+      provider: "anthropic",
+    },
   ]);
   expect(await settled(w.context)).toBe(1_000_000);
   // No budget row of its own moved, not even its trigger's: every row is the other Job's dollar.
   expect((await w.context.db.select({ micros: spending.settledMicros }).from(spending)).every((r) => r.micros === 1_000_000)).toBe(true);
   expect(w.fake.holds).toEqual([[spent.sessionId, "budget"]]);
   expect((await j.step()).pendingAction).toBeNull();
+});
+
+test("cli › an enrollment replaced halfway keeps its calls: a report that comes late still names the one that served it", async () => {
+  const w = await workspace("codex", 10_000);
+  const place = (stepId: string, enrollmentId: string) =>
+    w.context.db
+      .update(stepRuns)
+      .set({ placement: { kind: "personal", enrollmentId, actorId: w.context.ownerId } })
+      .where(eq(stepRuns.id, stepId));
+  const first = await job(w);
+  await place(first.stepId, "enr_old");
+  await first.emit(usage("gpt-5.6-terra", ONE_DOLLAR, { login: "plan" }));
+  // Replaced: the next Job is placed on the new enrollment, and the first one's late report arrives after.
+  const second = await job(w);
+  await place(second.stepId, "enr_new");
+  await second.emit(usage("gpt-5.6-terra", ONE_DOLLAR, { login: "plan" }));
+  await first.emit(usage("gpt-5.6-terra", ONE_DOLLAR, { login: "plan" }));
+  // A key's call on the same harness names nobody.
+  const keyed = await job(w);
+  await keyed.emit(usage("gpt-5.6-terra", ONE_DOLLAR));
+  const rows = await ledger(w.context);
+  const of = (stepId: string) => rows.filter((r) => r.stepRunId === stepId).map((r) => [r.enrollmentId, r.userId, r.costMicros, r.provider]);
+  expect(of(first.stepId)).toEqual([
+    ["enr_old", w.context.ownerId, 0, "openai"],
+    ["enr_old", w.context.ownerId, 0, "openai"],
+  ]);
+  expect(of(second.stepId)).toEqual([["enr_new", w.context.ownerId, 0, "openai"]]);
+  expect(of(keyed.stepId)).toEqual([[null, null, expect.any(Number), "openai"]]);
+  // Every call keeps its value at list prices, whoever paid: the key's is also what it cost.
+  const key = rows.find((r) => r.stepRunId === keyed.stepId)!;
+  expect(key.valueMicros).toBe(key.costMicros);
+  expect(rows.every((r) => r.valueMicros === key.valueMicros)).toBe(true);
 });
 
 test("cli › a plan login's calls count at list prices, labelled as subscription use", async () => {

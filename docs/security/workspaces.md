@@ -159,6 +159,9 @@
   in a row, a file or an e-mail is not made private by this: it is the workspace's.
   A runner's plan limits (`runners.list`, every member) are its subscription's own totals, as the workspace's spending
   totals are: they name no person, agent or conversation, count any use of that login, in Dispand or not, and are as old as the runner's last report.
+  A call on a person's own subscription records that person and enrollment when it is made (`spending_calls.user_id`,
+  `enrollment_id`), with its value at list prices: never inferred later from today's logins, so a removed or replaced
+  enrollment keeps its calls and older calls stay unknown. A purged person's calls keep their amounts and lose their person.
 - **A workspace has one Stem, its default agent, and what each person does with it is theirs.** The database keeps one per
   workspace (`agents_one_assistant_idx`). It is the workspace's as any agent: every member reads and changes its page and its
   triggers, reads its budget, which only a manager changes, and reads its Jobs in no conversation (its scheduled review's). A person's conversations with it,

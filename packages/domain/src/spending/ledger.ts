@@ -56,8 +56,11 @@ export type Call = {
   price?: Price;
   /** Through a runner's plan login (`spending/cli.ts`): subscription use, counted at the same prices. */
   planLogin?: boolean;
-  /** On a person's own subscription: it keeps its tokens, costs nothing and moves no budget. */
-  personal?: boolean;
+  /**
+   * On a person's own subscription: its subscriber and enrollment, as its step was placed. It keeps its
+   * tokens and its value, costs nothing and moves no budget.
+   */
+  personal?: { userId: string; enrollmentId: string };
 };
 
 /**
@@ -91,7 +94,8 @@ export async function recordCall(db: Db, call: Call): Promise<void> {
       const [agent] = agentId ? await tx.select({ name: agents.name }).from(agents).where(eq(agents.id, agentId)) : [];
       const price = call.price ?? (await priceOf(tx, call.harness, call.model));
       const c = countsOf(call.usage);
-      const cost = call.personal ? 0 : costOf(price, c, call.calls);
+      const value = costOf(price, c, call.calls);
+      const cost = call.personal ? 0 : value;
       await tx.insert(spendingCalls).values({
         id: newId("call"),
         workspaceId: who.workspaceId,
@@ -114,6 +118,10 @@ export async function recordCall(db: Db, call: Call): Promise<void> {
         estimated: !!call.estimated,
         planLogin: !!call.planLogin,
         personal: !!call.personal,
+        userId: call.personal?.userId ?? null,
+        enrollmentId: call.personal?.enrollmentId ?? null,
+        valueMicros: value,
+        provider: call.harness.kind,
       });
       const zone = await lockedZone(tx, who.workspaceId);
       const add = (row: Pick<typeof spending.$inferInsert, "scope" | "agentId" | "triggerId" | "period" | "periodStart" | "periodEnd">) =>

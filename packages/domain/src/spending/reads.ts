@@ -7,7 +7,7 @@ import { add, agentBudgetRows, jobLimitRows, NONE, type Reader, type Spend, spen
 import { workspaceSpending } from "./settings.ts";
 
 // What the workspace spent this month, read from the ledger as it kept each call: by agent, trigger,
-// harness and model, never by person.
+// harness and model, never by person (`usage.ts` reads subscription use by person).
 
 export type { Spend };
 
