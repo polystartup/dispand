@@ -195,13 +195,16 @@ export function replyAs(messages: ChatMessage[]): Turn {
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Calls one of Dispand's own tools as the Job's CLI session would, with the Job's token. */
-async function jobTool(api: Api, token: string, name: string, args: unknown) {
-  const { status } = await api.post(
+/** Calls one of the Job's Dispand tools; whether it did what was asked (a refusal comes back as a result with `isError`). */
+async function jobTool(api: Api, token: string, name: string, args: unknown): Promise<boolean> {
+  const res = await api.post(
     "/mcp/job",
     { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
     { authorization: `Bearer ${token}`, accept: "application/json, text/event-stream", cookie: "" },
   );
-  if (status !== 200) throw new Error(`${name}: HTTP ${status}`);
+  if (res.status !== 200) return false;
+  const { result } = (await res.json()) as { result?: { isError?: boolean } };
+  return !!result && !result.isError;
 }
 
 /** Starts the three buttons' Jobs, then plays every session the runner gets, until the process ends. */
@@ -222,8 +225,9 @@ export async function playRunner(api: Api, demo: Demo) {
       await pause(1500);
       for (const order of ["#1040", "#1041"]) {
         runner.emit(id, { type: "tool", name: "mcp__job__rows_update", status: "started" });
-        await jobTool(api, start.jobToken, "rows_update", { id: demo.orders.get(order), values: { Status: "confirmed" } });
+        const done = await jobTool(api, start.jobToken, "rows_update", { id: demo.orders.get(order), values: { Status: "confirmed" } });
         runner.emit(id, { type: "tool", name: "mcp__job__rows_update", status: "done" });
+        if (!done) return end(`I couldn't confirm ${order}: its row was changed or deleted. (A scripted demo: it doesn't try again.)`);
         await pause(800);
       }
       return end("Confirmed #1040 (Juniper Bakery, 6 bags) and #1041 (Corner Books Café, 4 bags).");
@@ -243,10 +247,12 @@ export async function playRunner(api: Api, demo: Demo) {
       runner.emit(id, { type: "tool", name: `mcp__${server}__send_invoice`, status: "started" });
       await pause(1000);
       runner.emit(id, { type: "tool", name: `mcp__${server}__send_invoice`, status: "done" });
-      await jobTool(api, start.jobToken, "rows_update", { id: demo.orders.get(INVOICE.order), values: { Status: "invoiced" } });
+      if (!(await jobTool(api, start.jobToken, "rows_update", { id: demo.orders.get(INVOICE.order), values: { Status: "invoiced" } })))
+        return end(`I couldn't mark ${INVOICE.order} Invoiced: its row was changed or deleted. (A scripted demo: no e-mail left this computer.)`);
       return end(`Invoice for ${INVOICE.order} sent, and the order is marked Invoiced. (A scripted demo: no e-mail left this computer.)`);
     }
-    // A chat with the Order desk, or anything else: the honest answer, then the turn ends.
+    // Anything else: the honest answer. A Job (not a chat) ends with it, or it would stay open.
+    if (!start.interactive) return end(SCRIPTED_ONLY);
     runner.emit(id, { type: "turn-start", turnId: `t_${id}`, interruptible: false });
     say(SCRIPTED_ONLY);
     runner.emit(id, { type: "turn-end", turnId: `t_${id}` });
