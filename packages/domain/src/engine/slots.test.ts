@@ -13,7 +13,7 @@ import { captureTelemetry } from "../telemetry/testing.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { Engine } from "./engine.ts";
 import { RUN_ENDED } from "./errors.ts";
-import { take } from "./slots.ts";
+import { REFUSES_NONE, take } from "./slots.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { JOB_STEP } from "./job-def.ts";
 
@@ -726,7 +726,7 @@ test("a step closed meanwhile takes no slot", async () => {
   const a = await job();
   await engine.stopRun(a);
   const stopped = await step(a);
-  expect(await context.db.transaction((tx) => take(tx, { id: stopped.id, harnessId: harness.id }, "person", null, { kind: "deliver" }))).toBe("queued");
+  expect(await context.db.transaction((tx) => take(tx, { id: stopped.id, harnessId: harness.id }, "person", REFUSES_NONE, { kind: "deliver" }))).toBe("queued");
   expect(await step(a)).toMatchObject({ status: "failed", working: false, queuedAt: null });
   expect(await working()).toBe(0);
 });

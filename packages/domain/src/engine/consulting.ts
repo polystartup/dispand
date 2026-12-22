@@ -14,7 +14,7 @@ import { recordInteractions } from "./interactions.ts";
 import { consultOutputs } from "./job-def.ts";
 import { refusedRun } from "./roots.ts";
 import { type firstHop, REFUSED_TEXT } from "./routing.ts";
-import { refusedOf, type Refused } from "./slots.ts";
+import { REFUSES_NONE, refusedOf, type Refused } from "./slots.ts";
 import { markSteered, takesSteering } from "./steering.ts";
 import { lockAgents, lockRoot, lockRun, lockRuns, rootGoingLocked } from "./step-rows.ts";
 import { isRunBound, type Out, type QuestionRow, questionView, runBound, type RunRow, type StepRow } from "./views.ts";
@@ -441,7 +441,7 @@ export class Consulting {
           .where(eq(questions.id, id));
         if (asked) {
           const { runId } = runBound(asked);
-          await rootGoingLocked(tx, runId, null);
+          await rootGoingLocked(tx, runId, REFUSES_NONE);
           if (asked.payload.kind === "consult") await lockAgents(tx, and(eq(agents.id, asked.payload.agentId), eq(agents.workspaceId, workspaceId)), "share");
           await lockRun(tx, runId);
         }
