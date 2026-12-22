@@ -1940,26 +1940,6 @@ test("a chat message is carried by the resume even if the session reported somet
   expect(adapter.starts[1]!.start.prompt).toContain("The owner wrote: Make it small.");
 });
 
-test("a chat message sent while the runner's 'not running' resumes the session goes after the resumed start", async () => {
-  const { adapter, engine, emit, workflow } = await setup(chatThenStep);
-  const runId = await engine.startRun(workflow.id);
-  const chatSession = adapter.starts[0]!.start.sessionId;
-  await startDelivered(engine, chatSession);
-  await emit(chatSession, { type: "cli-session", cliSessionId: "cli_1" });
-  // What the runner sees, in order.
-  const order: string[] = [];
-  const { start, send } = adapter;
-  adapter.start = (h, st) => (order.push("start"), start.call(adapter, h, st));
-  adapter.send = (id, text) => (order.push(text), send.call(adapter, id, text));
-  const resumed = emit(chatSession, SESSION_NOT_RUNNING);
-  await engine.sendChat(runId, "Still there?");
-  await resumed;
-  // Never written to the lost session before its resume: in the resume prompt, or sent after it.
-  await vi.waitFor(() => expect(order[0]).toBe("start"));
-  const carried = adapter.starts[1]!.start.prompt.includes("The owner wrote: Still there?");
-  if (!carried) await vi.waitFor(() => expect(order).toEqual(["start", "Still there?"]));
-});
-
 /**
  * A chat on the CLI adapter (protocol 43): its writes recorded, the next input (or, with `start`, the next
  * start) held by `holdNext` until released, its session's start taken and its CLI session reported.
@@ -2005,6 +1985,35 @@ async function numberedChat() {
   const row = async () => (await s.context.db.select().from(stepRuns).where(eq(stepRuns.sessionId, sessionId)))[0]!;
   return { ...s, engine, sent, starts, emit, runId, sessionId, holdNext, row };
 }
+
+// On a numbered session, as every runner's is: the fake adapter's unnumbered sessions never hear "not running" from a real runner.
+test("a chat message sent while the runner's 'not running' resumes the session goes after the resumed start", async () => {
+  const s = await numberedChat();
+  // The resume held until the message's pass has had the session's write turn: the order that wrote it to the lost session once.
+  const resumes = (s.engine as unknown as { resumes: { resume(step: unknown, lost?: boolean): Promise<void> } }).resumes;
+  const resume = resumes.resume.bind(resumes);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  resumes.resume = async (step, lost) => (await gate, resume(step, lost));
+  // The message's pass, seen asked for and over.
+  const delivery = (s.engine as unknown as { delivery: { ask(stepId: string): void; senders: Map<string, unknown> } }).delivery;
+  const ask = delivery.ask.bind(delivery);
+  let asked = false;
+  delivery.ask = (stepId) => ((asked = true), ask(stepId));
+  await s.emit(SESSION_NOT_RUNNING);
+  await s.engine.sendChat(s.runId, "Still there?");
+  await vi.waitFor(() => expect(asked && delivery.senders.size === 0).toBe(true));
+  expect(s.sent.filter((m) => m.type === "session.send")).toEqual([]);
+  release();
+  await vi.waitFor(() => expect(s.starts()).toHaveLength(2));
+  const resumed = s.starts()[1]!;
+  expect(s.sent.slice(0, s.sent.indexOf(resumed)).filter((m) => m.type === "session.send")).toEqual([]);
+  // In the resume's prompt, or sent after it.
+  if (!resumed.start.prompt.includes("The owner wrote: Still there?")) {
+    await s.emit({ type: "received", n: resumed.n });
+    await vi.waitFor(() => expect(s.sent.filter((m) => m.type === "session.send").map((m) => m.text)).toEqual(["Still there?"]));
+  }
+});
 
 test.each(["a hand-over", "another reconcile"] as const)(
   "a lost session that a reconcile and %s resume at once gets one new number and one start",
