@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title><!-- title --></title>
+    <style>
+      /* The app's colors, light and dark; no font is loaded (no resource domain), so the system's. */
+      :root {
+        color-scheme: light;
+        --bg: #ffffff;
+        --fg: #242630;
+        --muted: #41485c;
+        --soft: #e9eef6;
+        --line: #dce0eb;
+        --primary: #242a39;
+        --on-primary: #ffffff;
+        --accent: #30456d;
+        --danger: #941c3c;
+      }
+      [data-theme="dark"] {
+        color-scheme: dark;
+        --bg: #282b3c;
+        --fg: #f7f6fe;
+        --muted: #c7c9dc;
+        --soft: #33374b;
+        --line: #43485e;
+        --primary: #e0e9fa;
+        --on-primary: #151928;
+        --accent: #d1cdf8;
+        --danger: #ffacbb;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          14px/1.5 system-ui,
+          -apple-system,
+          "Segoe UI",
+          sans-serif;
+        overflow-wrap: anywhere;
+      }
+      main {
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 17px;
+        line-height: 1.3;
+      }
+      h2 {
+        margin: 0 0 4px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--muted);
+      }
+      ul {
+        margin: 0;
+        padding-left: 18px;
+      }
+      .muted {
+        color: var(--muted);
+      }
+      .box {
+        background: var(--soft);
+        border-radius: 12px;
+        padding: 10px 12px;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+      button {
+        font: inherit;
+        border-radius: 999px;
+        padding: 6px 14px;
+        border: 1px solid var(--line);
+        background: var(--bg);
+        color: var(--fg);
+        cursor: pointer;
+      }
+      button.primary {
+        background: var(--primary);
+        color: var(--on-primary);
+        border-color: var(--primary);
+      }
+      button:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="view" aria-live="polite"><p class="muted">Loading…</p></main>
+    <!-- script -->
+  </body>
+</html>
