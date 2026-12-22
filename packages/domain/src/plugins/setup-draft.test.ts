@@ -388,12 +388,13 @@ test("a community skill adds its repository and installs it before its agent, an
   ];
   const preview = ok(previewDraft(d, harnessOf));
   const added = preview.items.findIndex((i) => i.tool === "marketplaces_add");
-  // One repository: added once, its skills installed together, before any agent.
+  // One repository, added once; an install per set of skills an agent takes, so Research gets none of Intake's: before any agent.
   expect(preview.items.filter((i) => i.tool === "marketplaces_add" || i.tool === "plugins_install")).toEqual([
     { tool: "marketplaces_add", input: { url: "acme/legal-skills", kind: "git" } },
-    { tool: "plugins_install", input: expect.objectContaining({ marketplaceId: { $item: added }, entryName: "legal-skills", skills: ["case-law", "intake"] }) },
+    { tool: "plugins_install", input: expect.objectContaining({ marketplaceId: { $item: added }, entryName: "legal-skills", skills: ["case-law"] }) },
+    { tool: "plugins_install", input: expect.objectContaining({ marketplaceId: { $item: added }, entryName: "legal-skills", skills: ["intake", "case-law"] }) },
   ]);
-  expect(added + 1).toBeLessThan(preview.items.findIndex((i) => i.tool === "agents_create"));
+  expect(added + 2).toBeLessThan(preview.items.findIndex((i) => i.tool === "agents_create"));
   expect(preview.thirdParty).toEqual([
     { agent: "Intake", repository: "Acme/legal-skills", skill: "intake" },
     { agent: "Intake", repository: "acme/legal-skills", skill: "case-law" },
@@ -401,7 +402,12 @@ test("a community skill adds its repository and installs it before its agent, an
   ]);
   // The card's classes for the two: what the repository's address tells, and what the install gives.
   const community = preview.items.filter((i) => i.tool === "marketplaces_add" || i.tool === "plugins_install");
-  expect(consequencesOf(community).map((c) => c.kind)).toEqual(["information", "access"]);
+  expect(consequencesOf(community).map((c) => c.kind)).toEqual(["information", "access", "access"]);
+  // Two agents taking the same skills share one install.
+  const same = withDraft((d) => {
+    for (const a of d.agents) (a as { communitySkills?: unknown[] }).communitySkills = [{ repository: "acme/legal-skills", skill: "case-law" }];
+  });
+  expect(ok(previewDraft(same, harnessOf)).items.filter((i) => i.tool === "plugins_install")).toHaveLength(1);
   expect(preview.consequences).toEqual(expect.arrayContaining(["information", "access"]));
   expect(ok(previewDraft(draft, harnessOf)).thirdParty).toEqual([]);
 });

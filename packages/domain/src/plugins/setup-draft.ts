@@ -341,15 +341,26 @@ function draftItems(draft: SetupDraft, harnessOf: (agent: DraftAgent) => string)
   // Each repository is added, then its skills installed: nothing is read from it before deploy. The install's
   // entry is the repository's own (a skill repository's one entry has its name). shortcut: no reviewed token, so
   // this install isn't one a Job may make: deploying the draft reads the entry and pins it, as plugins_preview does.
-  const skillsOf = new Map<string, { repository: string; skills: string[] }>();
-  for (const { repository, skill } of ordered.flatMap((a) => a.communitySkills)) {
-    const at = skillsOf.get(repository.toLowerCase()) ?? { repository, skills: [] };
-    if (!at.skills.includes(skill)) at.skills.push(skill);
-    skillsOf.set(repository.toLowerCase(), at);
+  // An install is one skill package and an agent gets packages whole: one install per repository and set of
+  // skills an agent takes from it, so no agent follows another's skills. Each repository is added once.
+  const installs = new Map<string, { repository: string; skills: string[] }>();
+  for (const a of ordered) {
+    const byRepo = new Map<string, { repository: string; skills: string[] }>();
+    for (const { repository, skill } of a.communitySkills) {
+      const at = byRepo.get(repository.toLowerCase()) ?? { repository, skills: [] };
+      at.skills.push(skill);
+      byRepo.set(repository.toLowerCase(), at);
+    }
+    for (const [key, at] of byRepo) installs.set(JSON.stringify([key, [...at.skills].sort()]), at);
   }
-  for (const { repository, skills } of skillsOf.values()) {
-    const marketplaceId = ref();
-    items.push({ tool: "marketplaces_add", input: { url: repository } });
+  const marketplaceOf = new Map<string, Ref>();
+  for (const { repository, skills } of installs.values()) {
+    let marketplaceId = marketplaceOf.get(repository.toLowerCase());
+    if (!marketplaceId) {
+      marketplaceId = ref();
+      marketplaceOf.set(repository.toLowerCase(), marketplaceId);
+      items.push({ tool: "marketplaces_add", input: { url: repository } });
+    }
     items.push({ tool: "plugins_install", input: { marketplaceId, entryName: repository.split("/")[1]!, skills } });
   }
 

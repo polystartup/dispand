@@ -37,7 +37,12 @@ auto-update for the marketplace.
 5. Stem proposes the setup. Read its card and approve it, or tell Stem what to change
    ([Review a proposal](../workspace/review-a-proposal.md)).
 
-Nothing in your workspace changes until you approve the proposal. If Stem finds a problem in
+An agent in the draft may use community skills, named by their GitHub repository. Stem installs
+those first, each with an approval of its own: adding the repository, then installing its skills.
+It leaves out a skill the skill directory doesn't list, and says so. An agent given a community
+skill follows instructions from outside your workspace, so it asks you before each change it makes.
+
+Nothing in your workspace changes until you approve a proposal. If Stem finds a problem in
 the draft, give the problem to your assistant: it fixes the draft and gives it to you again.
 
 :::note
