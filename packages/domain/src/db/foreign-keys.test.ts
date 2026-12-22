@@ -72,6 +72,7 @@ const LISTED: Record<string, [Kind, string]> = {
   "runner_pair_requests.runner_id → runners": ["written", "approvePairing: the runner it creates in the approver's workspace"],
   "subscription_challenges.runner_id → runners": ["checked", "startEnrollment: a runner of the caller's workspace"],
   "subscription_enrollments.runner_id → runners": ["checked", "confirmEnrollment: the challenge's runner and workspace"],
+  "subscription_limits.enrollment_id → subscription_enrollments": ["written", "RunnerHub.personalLimits: the workspace copied from the enrollment it names"],
   "personal_grants.runner_id → runners": ["written", "issueGrant: the step's runner, its enrollment's"],
   "personal_grants.step_run_id → step_runs": ["written", "issueGrant: the step, its run's workspace"],
   "runs.agent_id → agents": ["written", "Engine.createJob: the agent's workspace"],
