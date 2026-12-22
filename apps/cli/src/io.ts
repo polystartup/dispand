@@ -9,8 +9,11 @@ import type { Out, Status } from "./check.ts";
 import { hiddenInput } from "./hidden.ts";
 
 export type Io = Out & {
-  /** Runs a command; `input` goes to its stdin; `onLine` sees its output as it comes (else it is shown). */
-  run(file: string, args: string[], options?: { input?: string; onLine?: (line: string) => void }): Promise<number>;
+  /**
+   * Runs a command; `input` goes to its stdin; `onLine` sees its output as it comes (else it is shown);
+   * past `timeout` milliseconds it is killed and fails.
+   */
+  run(file: string, args: string[], options?: { input?: string; onLine?: (line: string) => void; timeout?: number }): Promise<number>;
   /** Starts a command that outlives this one (the VM). */
   start(file: string, args: string[]): void;
   has(file: string): Promise<boolean>;
@@ -28,6 +31,11 @@ export type Io = Out & {
 
 /** A command of `npx dispand`, in its own file: `main.ts` lists them. */
 export type Run = (args: string[], io: Io) => Promise<void>;
+
+/** The command that says whether a program is on PATH, on this system: Windows has no `sh`. */
+export function lookupCommand(system: string, file: string): [string, string[]] {
+  return system === "win32" ? ["where", ["/q", file]] : ["sh", ["-c", 'command -v "$1" >/dev/null', "sh", file]];
+}
 
 /** The command that opens a URL in the default browser, on this system. */
 export function opener(system: string, url: string): [string, string[]] {
@@ -59,7 +67,10 @@ export function freeBytes(path: string) {
 export const io: Io = {
   run: (file, args, options = {}) =>
     new Promise((resolve, reject) => {
-      const child = spawn(file, args, { stdio: [options.input === undefined ? "inherit" : "pipe", options.onLine ? "pipe" : "inherit", "inherit"] });
+      const child = spawn(file, args, {
+        stdio: [options.input === undefined ? "inherit" : "pipe", options.onLine ? "pipe" : "inherit", "inherit"],
+        timeout: options.timeout,
+      });
       if (options.input !== undefined) child.stdin!.end(options.input);
       if (options.onLine) {
         const onLine = options.onLine;
@@ -70,7 +81,8 @@ export const io: Io = {
   start: (file, args) => spawn(file, args, { detached: true, stdio: "ignore" }).unref(),
   has: (file) =>
     new Promise((resolve) => {
-      spawn("sh", ["-c", 'command -v "$1" >/dev/null', "sh", file], { stdio: "ignore" }).on("close", (code) => resolve(code === 0));
+      const [lookup, args] = lookupCommand(platform(), file);
+      spawn(lookup, args, { stdio: "ignore" }).on("close", (code) => resolve(code === 0));
     }),
   read: (path) => {
     try {

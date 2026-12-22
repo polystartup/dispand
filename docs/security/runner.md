@@ -19,8 +19,8 @@
   other. The runner keeps the image tag only when it names `ghcr.io/polystartup/dispand-runner`, and
   runs nothing from it: it only says when its own container runs another image.
 - **`npx dispand runner` runs the setup script it was released with, and the key never goes through
-  Dispand.** It runs on the person's Mac or Linux machine with their rights: it makes a local VM (Tart or
-  Multipass, installed with Homebrew or snap only after they say yes) and runs in it, as root, the
+  Dispand.** It runs on the person's Mac, Linux machine or Windows PC with their rights: it makes a local VM (Tart or
+  Multipass, installed with Homebrew, snap or winget only after they say yes) and runs in it, as root, the
   `cloud-init.sh` bundled into that release of the package, never a script fetched at run time. On
   Linux it can instead run that script on the machine itself (`apps/cli/src/linux.ts`): only on a
   system it was tried on, only after listing what will be installed or changed and getting a yes,

@@ -7,6 +7,8 @@ export const MIN_NODE = 26;
 /** How to get Node.js MIN_NODE here: the version manager this shell uses, else the system's own way. */
 export function updateNode(platform: string, env: Record<string, string | undefined>): string {
   if (env.NVM_DIR) return `nvm install ${MIN_NODE}`;
+  // nvm for Windows, which needs `use` too; `;` chains commands in PowerShell.
+  if (env.NVM_HOME) return "nvm install lts; nvm use lts";
   // `fnm install` alone doesn't switch the shell to it; one command, so it runs in PowerShell too.
   if (env.FNM_DIR || env.FNM_MULTISHELL_PATH) return `fnm use --install-if-missing ${MIN_NODE}`;
   if (env.VOLTA_HOME) return `volta install node@${MIN_NODE}`;

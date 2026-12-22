@@ -44,7 +44,8 @@ test("a fresh install: the files, secrets made here and never shown, the stack w
 
   const envText = readFileSync(join(dir, ".env"), "utf8");
   const env = readEnv(envText);
-  expect(statSync(join(dir, ".env")).mode & 0o777).toBe(0o600);
+  // Windows has no POSIX modes (Node reports 0o666 there): the check runs where they exist.
+  if (process.platform !== "win32") expect(statSync(join(dir, ".env")).mode & 0o777).toBe(0o600);
   expect(env).toMatchObject({ COMPOSE_PROJECT_NAME: "dispand-test", DISPAND_PORT: "3080", DISPAND_HOST: "127.0.0.1" });
   expect(env.DISPAND_SECRET_KEY).toMatch(/^[A-Za-z0-9+/]{43}=$/);
   expect(env.DISPAND_AUTH_SECRET).toMatch(/^[A-Za-z0-9+/]{43}=$/);

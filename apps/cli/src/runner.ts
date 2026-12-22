@@ -9,13 +9,14 @@ export const TART_IMAGE = "ghcr.io/cirruslabs/ubuntu:latest";
 
 import { parseArgs } from "node:util";
 import { arch, availableParallelism, homedir, platform, totalmem } from "node:os";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { command, preflight, type Check, type Result } from "./check.ts";
 import type { Io, Run } from "./io.ts";
 import { nodeCheck } from "./node.ts";
 import { Stop } from "./stop.ts";
 import { asRoot, hostChecks, prepareHost } from "./linux.ts";
+import { windowsChecks } from "./windows.ts";
 
 /** `host`: this Linux machine itself, its own Docker with gVisor. */
 export type Tool = "tart" | "multipass" | "host";
@@ -40,6 +41,8 @@ const IMAGES = `docker exec dispand-runner sh -c 'cat "$HOME/.config/dispand-run
 export function toolsFor(platform: string, arch: string): Tool[] {
   if (platform === "darwin") return arch === "arm64" ? ["tart", "multipass"] : ["multipass"];
   if (platform === "linux") return ["host", "multipass"];
+  // Windows: no WSL2 target (docs/user/runners/add-a-runner-on-windows.md says why).
+  if (platform === "win32") return ["multipass"];
   return [];
 }
 
@@ -47,13 +50,17 @@ export function toolsFor(platform: string, arch: string): Tool[] {
 const INSTALL: Record<Exclude<Tool, "host">, { with: Record<string, [manager: string, ...string[]]>; page: string; label: string }> = {
   tart: { with: { darwin: ["brew", "install", "cirruslabs/cli/tart"] }, page: "https://tart.run", label: "Tart" },
   multipass: {
-    with: { darwin: ["brew", "install", "--cask", "multipass"], linux: ["snap", "install", "multipass"] },
+    with: {
+      darwin: ["brew", "install", "--cask", "multipass"],
+      linux: ["snap", "install", "multipass"],
+      win32: ["winget", "install", "--exact", "--id", "Canonical.Multipass", "--source", "winget", "--accept-package-agreements", "--accept-source-agreements"],
+    },
     page: "https://canonical.com/multipass/install",
     label: "Multipass",
   },
 };
 
-const MACHINE: Record<string, string> = { darwin: "Mac", linux: "machine" };
+const MACHINE: Record<string, string> = { darwin: "Mac", linux: "machine", win32: "PC" };
 
 function choice(tool: Tool, platform: string) {
   return tool === "host" ? "This machine, in Docker with gVisor" : `A ${INSTALL[tool].label} VM on this ${MACHINE[platform]}`;
@@ -86,29 +93,48 @@ async function pickTool(io: Io, tools: Tool[], platform: string): Promise<Tool> 
   return tool;
 }
 
-/** How the tool installs here, as the person runs it (Homebrew as them, snap as root); undefined when it can't. */
+/** How the tool installs here, as the person runs it; undefined when it can't. */
 async function installer(io: Io, tool: Exclude<Tool, "host">, platform: string, root: boolean): Promise<[string, string[]] | undefined> {
   const [manager, ...args] = INSTALL[tool].with[platform] ?? [""];
   if (!manager || !(await io.has(manager))) return undefined;
-  return manager === "brew" ? [manager, args] : asRoot([manager, ...args], root);
+  // Homebrew and winget (which asks Windows for an administrator itself) run as the person; snap as root.
+  return manager === "snap" ? asRoot([manager, ...args], root) : [manager, args];
 }
 
-/** Installs the tool after asking, when `toolCheck` found it missing. */
+/** Installs the tool after asking, when the checks found it missing; then waits for Multipass's daemon. */
 async function ensureTool(io: Io, tool: Exclude<Tool, "host">, platform: string, root: boolean) {
-  if (await io.has(tool)) return;
-  const { page, label } = INSTALL[tool];
-  const [file, command] = (await installer(io, tool, platform, root))!;
-  const yes = (await io.ask(`${label} isn't installed. Install it (${[file, ...command].join(" ")})? [Y/n] `)).trim().toLowerCase();
-  if (yes && yes !== "y" && yes !== "yes") throw new Stop(`Install ${label} (${page}), then run this again.`);
-  await must(io, `Installing ${label}`, file, command);
-  // Multipass's daemon is still starting just after its install: until it answers, every command fails.
+  if (!(await io.has(tool))) {
+    const { page, label } = INSTALL[tool];
+    const [file, command] = (await installer(io, tool, platform, root))!;
+    const yes = (await io.ask(`${label} isn't installed. Install it (${[file, ...command].join(" ")})? [Y/n] `)).trim().toLowerCase();
+    if (yes && yes !== "y" && yes !== "yes") throw new Stop(`Install ${label} (${page}), then run this again.`);
+    await must(io, `Installing ${label}`, file, command);
+    // A new install's folder reaches PATH in new terminals only (winget's, on Windows).
+    if (!(await io.has(tool))) throw new Stop(`${label} is installed: open a new terminal, then run this again.`);
+  }
+  // Multipass's daemon is still starting for a while after its install (in the new terminal too, on
+  // Windows): until it answers, every command fails. One that can't start (no virtualization) leaves
+  // its client waiting forever, so each try has a time limit, for 2 minutes in all.
   if (tool === "multipass") {
-    for (let tries = 0; (await io.run("multipass", ["list"], { onLine: () => {} })) !== 0; tries++) {
-      if (tries === 60) throw new Stop("Multipass is installed but doesn't answer after 2 minutes (its error is above): run this again in a moment.");
-      await sleep(2000);
+    const end = Date.now() + 120_000;
+    while ((await io.run("multipass", ["list"], { onLine: () => {}, timeout: 10_000 })) !== 0) {
+      if (Date.now() >= end) throw new Stop(platform === "win32" ? NO_DAEMON_WINDOWS : NO_DAEMON);
+      await sleep(5000);
     }
   }
 }
+
+const NO_DAEMON = "Multipass is installed but still doesn't answer after 2 minutes (its error, if any, is above): run this again in a moment.";
+
+/** Said on Windows, where a Multipass that never answers is most often a PC without virtualization. */
+const NO_DAEMON_WINDOWS = [
+  "Multipass is installed but still doesn't answer after 2 minutes: virtualization seems off or unavailable on this PC.",
+  'To check: open Task Manager, Performance, CPU, and look for "Virtualization: Enabled". Multipass also needs Hyper-V',
+  "(Windows Pro, Enterprise or Education: Turn Windows features on or off, Hyper-V) or VirtualBox (Windows Home).",
+  "If virtualization is disabled, turn it on in the PC's firmware settings (UEFI or BIOS, often called Intel VT-x or AMD-V),",
+  "restart, then run this again. A PC that can't run VMs can't run a runner: use another machine, or a cloud VM",
+  "(deploy/runner/README.md in the Dispand repository).",
+].join("\n");
 
 /** The tool's commands for this VM: what says it exists, and how to remove it. */
 const VM: Record<Exclude<Tool, "host">, { exists: (name: string) => string[]; remove: (name: string) => string }> = {
@@ -126,6 +152,7 @@ const HOST_MEMORY = 4 * 1024 ** 3;
 /** Where the tool keeps its VMs' disks on each system. */
 function vmDisks(tool: Exclude<Tool, "host">, platform: string, env: NodeJS.ProcessEnv): string {
   if (tool === "tart") return env.TART_HOME || join(homedir(), ".tart");
+  if (platform === "win32") return win32.join(env.ProgramData || "C:\\ProgramData", "Multipass");
   return platform === "darwin" ? "/var/root/Library/Application Support/multipassd" : "/var/snap/multipass";
 }
 
@@ -167,6 +194,7 @@ function checks(io: Io, tool: Tool, options: Options): Check[] {
   const machine = `this ${MACHINE[platform] ?? "machine"}`;
   return [
     ...common,
+    ...(platform === "win32" ? windowsChecks(io, process.env) : []),
     async (): Promise<Result> => {
       if (await io.has(tool)) return { status: "ok", found: `${label} is installed` };
       const install = await installer(io, tool, platform, root);
@@ -281,7 +309,9 @@ type Options = {
 export async function addRunner(io: Io, options: Options) {
   const tools = toolsFor(options.platform, options.arch);
   if (!tools.length)
-    throw new Stop("For now this sets up a runner on a Mac or on Linux. On other machines, follow deploy/runner/README.md in the Dispand repository.");
+    throw new Stop(
+      "For now this sets up a runner on a Mac, on Linux or on Windows. On other machines, follow deploy/runner/README.md in the Dispand repository.",
+    );
   await setUp(io, await pickTool(io, tools, options.platform), options);
 }
 
@@ -364,11 +394,15 @@ async function setUp(io: Io, tool: Tool, options: Options, fallback = false): Pr
     await must(io, "Restarting the runner", ...exec(["docker", "restart", "dispand-runner"]), { onLine: () => {} });
   } catch (err) {
     if (!(err instanceof Stop)) throw err;
+    // The key's line is for a POSIX shell: on Windows, the VM's own (`multipass shell`).
+    const keyCommand = ["docker", "exec", "-i", "dispand-runner", "dispand-runner", "model-key", provider === "openai" ? provider : "anthropic"];
     throw new Stop(
       [
         err.message,
         `The runner ${name} is paired. To finish, set its key and restart it:`,
-        `  (printf 'Key: '; read -rs KEY; echo; printf '%s\\n' "$KEY" | ${shown(["docker", "exec", "-i", "dispand-runner", "dispand-runner", "model-key", provider === "openai" ? provider : "anthropic"], true)})`,
+        ...(platform === "win32" ? [`  multipass shell ${name}`, "  then, in the VM:"] : []),
+        `  (printf 'Key: '; read -rs KEY; echo; printf '%s\\n' "$KEY" | ${platform === "win32" ? ["sudo", ...keyCommand].join(" ") : shown(keyCommand, true)})`,
+        ...(platform === "win32" ? ["  exit"] : []),
         `  ${shown(["docker", "restart", "dispand-runner"])}`,
       ].join("\n"),
     );

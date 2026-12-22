@@ -21,17 +21,19 @@ sign-in link instead of opening the browser. It checks Node.js, and that Node's 
 npx dispand runner
 ```
 
-adds a runner on this Mac or Linux machine: a VM, or on Linux the machine's own Docker, that runs
+adds a runner on this Mac, Linux machine or Windows PC: a VM, or on Linux the machine's own Docker, that runs
 Dispand's agents in its gVisor sandbox. Once it knows where the runner goes, it checks that your
 Dispand answers at its address (its `/runner/build.json`, the one request it makes) and is a Dispand,
-then for a VM: the tool, an existing VM of that name, and the machine's memory, CPUs and free disk
+then for a VM: on Windows the edition (Windows Home needs VirtualBox) and whether virtualization is on
+(read with Windows PowerShell), the tool, an existing VM of that name, and the machine's memory, CPUs and free disk
 against what the VM gets (8 GiB, 4 CPUs, a disk that grows up to 40 GiB; warnings only); for this
 machine: its system, an earlier runner service, `daemon.json`, Docker and gVisor. It:
 
 1. picks where it goes: on a Mac, [Tart](https://tart.run) on Apple silicon (recommended) or
    [Multipass](https://canonical.com/multipass), installed with Homebrew if missing; on Linux, this
    machine (Docker with gVisor, recommended: it lists what it will install or change, and asks before
-   anything runs as root) or Multipass, installed with snap if missing;
+   anything runs as root) or Multipass, installed with snap if missing; on Windows, Multipass, installed
+   with winget if missing (then in a new terminal, which finds it);
 2. makes an Ubuntu VM (or uses this machine) and runs the runner's
    [`cloud-init.sh`](../../deploy/runner/cloud-init.sh) there (Docker, gVisor and the runner container). With Tart, the VM is the runner's own image,
    with all of it already in it ([`deploy/runner/images`](../../deploy/runner/images/README.md#the-tart-image-macs-with-apple-silicon),
@@ -49,9 +51,10 @@ Options: `--server <your Dispand's address>` (`https://`; else it asks), `--name
 after the approval stops, the runner stays paired and it prints the commands that finish it. It needs Node.js 26 or later.
 
 It then waits for the runner's sandbox self-test, which must pass on gVisor. On Linux, see
-[Add a runner on Linux](../../docs/user/runners/add-a-runner-on-linux.md) for the systems it runs on.
+[Add a runner on Linux](../../docs/user/runners/add-a-runner-on-linux.md) for the systems it runs on, and
+[Add a runner on Windows](../../docs/user/runners/add-a-runner-on-windows.md) for why it has no WSL2 target.
 
-On Windows or a cloud, follow [`deploy/runner/README.md`](../../deploy/runner/README.md) for now.
+On a cloud, follow [`deploy/runner/README.md`](../../deploy/runner/README.md) for now.
 
 ```sh
 npx dispand self-host
