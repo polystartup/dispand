@@ -22,7 +22,8 @@
     "pages": "Pages",
     "help": "Aide",
     "people": "Personnes",
-    "system": "Système"
+    "system": "Système",
+    "connectedApps": "Applications connectées"
   },
   "inbox": {
     "label": "Boîte de réception",

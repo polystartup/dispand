@@ -27,6 +27,9 @@ Status: Prototype
   requests), each firing a bounded Job, and coordinate through business data, events and
   memory.
 - **Product rules** (owner decisions, cheap to change):
+  - Nobody connects an AI app (Claude, Claude Code) to a workspace before they can also disconnect it. A person
+    sees the apps they connected in **Connected apps** and disconnects one at once; a manager sees and ends the
+    workspace's other connections. A connection also ends after 30 days unused and when its person loses access.
   - A schedule that falls due while Dispand is down fires **once** when it is back, for the
     latest missed time, never once per missed time.
   - A schedule follows its timezone's clock across **DST changes**: a time it names (02:30)

@@ -186,5 +186,21 @@
       "count_other": "La dernière interrogation de {{count}} déclencheurs a échoué.",
       "trigger": "{{trigger}} · {{agent}}"
     }
+  },
+  "connectedApps": {
+    "title": "Applications connectées",
+    "subtitle": "Les applications d’IA qui agissent comme votre Stem, comme Claude.",
+    "emptyTitle": "Aucune application connectée",
+    "emptyText": "Connectez Dispand depuis les réglages de connecteurs de votre application d’IA : elle s’affiche alors ici, et vous pouvez la déconnecter à tout moment.",
+    "row": "{{client}} : {{workspace}}, connectée le {{connected}}, {{used}}",
+    "otherRow": "{{person}}, {{client}} : connectée le {{connected}}, {{used}}",
+    "lastUsed": "utilisée le {{date}}",
+    "notUsed": "pas encore utilisée",
+    "others": "Connexions des autres personnes",
+    "disconnect": "Déconnecter",
+    "disconnectNamed": "Déconnecter {{client}} ({{who}})",
+    "confirm": "Déconnecter {{client}} ?",
+    "effect": "Elle perd l’accès immédiatement. Les changements déjà faits restent.",
+    "loadFailed": "Les applications connectées n’ont pas pu se charger. Rechargez la page."
   }
 }

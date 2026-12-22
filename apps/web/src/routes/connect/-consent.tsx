@@ -137,6 +137,7 @@ function Consent({ handle, view, onLost }: Readonly<{ handle: string; view: Extr
             {t("connect.connect")}
           </button>
         </div>
+        <p className="text-center text-sm text-muted">{t("connect.footer")}</p>
       </form>
     </AuthCard>
   );

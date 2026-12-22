@@ -960,5 +960,8 @@
         "trigger_other": "The budget of a trigger of {{agent}} is holding its work, and {{count}} items wait in all."
       }
     }
+  },
+  "connector": {
+    "notFound": "This connection doesn't exist, or isn't yours to end."
   }
 }

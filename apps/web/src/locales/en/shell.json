@@ -22,7 +22,8 @@
     "pages": "Pages",
     "help": "Help",
     "people": "People",
-    "system": "System"
+    "system": "System",
+    "connectedApps": "Connected apps"
   },
   "inbox": {
     "label": "Inbox",

@@ -36,6 +36,7 @@ import { Route as RunnerPairCollectRouteImport } from "./routes/runner/pair-coll
 import { Route as RunnerUpdateRouteImport } from "./routes/runner/update";
 import { Route as DotwellKnownOauthProtectedResourceMcpRouteImport } from "./routes/[.]well-known/oauth-protected-resource/mcp";
 import { Route as AppPPageIdRouteImport } from "./routes/_app.p.$pageId";
+import { Route as AppSettingsConnectedAppsRouteImport } from "./routes/_app.settings.connected-apps";
 import { Route as AppSettingsMemoryRouteImport } from "./routes/_app.settings.memory";
 import { Route as AppSettingsPagesRouteImport } from "./routes/_app.settings.pages";
 import { Route as AppSettingsPeopleRouteImport } from "./routes/_app.settings.people";
@@ -200,6 +201,11 @@ const DotwellKnownOauthProtectedResourceMcpRoute = DotwellKnownOauthProtectedRes
 const AppPPageIdRoute = AppPPageIdRouteImport.update({
   id: "/p/$pageId",
   path: "/p/$pageId",
+  getParentRoute: () => AppRoute,
+} as any);
+const AppSettingsConnectedAppsRoute = AppSettingsConnectedAppsRouteImport.update({
+  id: "/settings/connected-apps",
+  path: "/settings/connected-apps",
   getParentRoute: () => AppRoute,
 } as any);
 const AppSettingsMemoryRoute = AppSettingsMemoryRouteImport.update({
@@ -385,6 +391,7 @@ export interface FileRoutesByFullPath {
   "/mcp/": typeof McpIndexRoute;
   "/.well-known/oauth-protected-resource/mcp": typeof DotwellKnownOauthProtectedResourceMcpRoute;
   "/p/$pageId": typeof AppPPageIdRoute;
+  "/settings/connected-apps": typeof AppSettingsConnectedAppsRoute;
   "/settings/memory": typeof AppSettingsMemoryRoute;
   "/settings/pages": typeof AppSettingsPagesRoute;
   "/settings/people": typeof AppSettingsPeopleRoute;
@@ -444,6 +451,7 @@ export interface FileRoutesByTo {
   "/mcp": typeof McpIndexRoute;
   "/.well-known/oauth-protected-resource/mcp": typeof DotwellKnownOauthProtectedResourceMcpRoute;
   "/p/$pageId": typeof AppPPageIdRoute;
+  "/settings/connected-apps": typeof AppSettingsConnectedAppsRoute;
   "/settings/memory": typeof AppSettingsMemoryRoute;
   "/settings/pages": typeof AppSettingsPagesRoute;
   "/settings/people": typeof AppSettingsPeopleRoute;
@@ -505,6 +513,7 @@ export interface FileRoutesById {
   "/mcp/": typeof McpIndexRoute;
   "/.well-known/oauth-protected-resource/mcp": typeof DotwellKnownOauthProtectedResourceMcpRoute;
   "/_app/p/$pageId": typeof AppPPageIdRoute;
+  "/_app/settings/connected-apps": typeof AppSettingsConnectedAppsRoute;
   "/_app/settings/memory": typeof AppSettingsMemoryRoute;
   "/_app/settings/pages": typeof AppSettingsPagesRoute;
   "/_app/settings/people": typeof AppSettingsPeopleRoute;
@@ -566,6 +575,7 @@ export interface FileRouteTypes {
     | "/mcp/"
     | "/.well-known/oauth-protected-resource/mcp"
     | "/p/$pageId"
+    | "/settings/connected-apps"
     | "/settings/memory"
     | "/settings/pages"
     | "/settings/people"
@@ -625,6 +635,7 @@ export interface FileRouteTypes {
     | "/mcp"
     | "/.well-known/oauth-protected-resource/mcp"
     | "/p/$pageId"
+    | "/settings/connected-apps"
     | "/settings/memory"
     | "/settings/pages"
     | "/settings/people"
@@ -685,6 +696,7 @@ export interface FileRouteTypes {
     | "/mcp/"
     | "/.well-known/oauth-protected-resource/mcp"
     | "/_app/p/$pageId"
+    | "/_app/settings/connected-apps"
     | "/_app/settings/memory"
     | "/_app/settings/pages"
     | "/_app/settings/people"
@@ -940,6 +952,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof AppPPageIdRouteImport;
       parentRoute: typeof AppRoute;
     };
+    "/_app/settings/connected-apps": {
+      id: "/_app/settings/connected-apps";
+      path: "/settings/connected-apps";
+      fullPath: "/settings/connected-apps";
+      preLoaderRoute: typeof AppSettingsConnectedAppsRouteImport;
+      parentRoute: typeof AppRoute;
+    };
     "/_app/settings/memory": {
       id: "/_app/settings/memory";
       path: "/settings/memory";
@@ -1170,6 +1189,7 @@ interface AppRouteChildren {
   AppWorkRoute: typeof AppWorkRoute;
   AppIndexRoute: typeof AppIndexRoute;
   AppPPageIdRoute: typeof AppPPageIdRoute;
+  AppSettingsConnectedAppsRoute: typeof AppSettingsConnectedAppsRoute;
   AppSettingsMemoryRoute: typeof AppSettingsMemoryRoute;
   AppSettingsPagesRoute: typeof AppSettingsPagesRoute;
   AppSettingsPeopleRoute: typeof AppSettingsPeopleRoute;
@@ -1203,6 +1223,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppWorkRoute: AppWorkRoute,
   AppIndexRoute: AppIndexRoute,
   AppPPageIdRoute: AppPPageIdRoute,
+  AppSettingsConnectedAppsRoute: AppSettingsConnectedAppsRoute,
   AppSettingsMemoryRoute: AppSettingsMemoryRoute,
   AppSettingsPagesRoute: AppSettingsPagesRoute,
   AppSettingsPeopleRoute: AppSettingsPeopleRoute,

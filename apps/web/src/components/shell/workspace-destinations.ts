@@ -22,6 +22,7 @@ export const workspaceDestinations = [
   { to: "/settings/harnesses", label: "nav.harnesses", aliases: [{ to: "/settings/harnesses/runners", label: "nav.runners" }] },
   { to: "/settings/people", label: "nav.people", managerOnly: true, aliases: [] },
   { to: "/settings/spending", label: "nav.spending", aliases: [] },
+  { to: "/settings/connected-apps", label: "nav.connectedApps", aliases: [] },
   { to: "/settings/system", label: "nav.system", managerOnly: true, aliases: [] },
 ] as const satisfies readonly (Destination & { managerOnly?: boolean; aliases: readonly Destination[] })[];
 

@@ -310,6 +310,11 @@
   issue the code inside `connecting` so it carries the grant, deletes the consent record the plugin keeps, and the
   browser follows the URL it answers. The span `connector.connect` and the counter `dispand.connector.grants_made`
   record the press; `/connect` requests make no HTTP span, as their URLs carry the request and its handle.
+- **Connected apps** (`packages/domain/src/connector/apps.ts`, `connectedApps.list` and `.disconnect`): the person's
+  open grants in each workspace they may open, and for a manager the current workspace's others, each listed only
+  while it holds a live refresh token. "Last used" is the newest access token's time: a host gets one only when it
+  calls, so no call writes. Disconnect is the person's for their own grant anywhere, and a manager's for the current
+  workspace's; it ends the grant through `endGrant` (`person` or `manager`).
 - **Health** (`GET /api/health`, `src/server/health.ts`): 200 once the app started and the
   database answers and, in a process whose scheduler runs, while a tick completed in the last 5
   minutes (`Scheduler.sinceTick`: a failed tick, one of whose claims failed included, doesn't count, the poll walks a tick began don't

@@ -1,0 +1,65 @@
+---
+title: Connected apps
+description: Connect Claude or Claude Code to a Dispand workspace, see what you connected, and disconnect it at once.
+sidebar:
+  order: 6
+---
+
+A connected app is an AI app, such as Claude or Claude Code, that you allowed to act in one
+Dispand workspace as you. You connect it from the app; Dispand asks you to sign in and to choose
+the workspace. **Connected apps** lists what you connected, and disconnects it at once.
+
+:::note
+For now, a connected app can only check who it acts for and in which workspace. Stem's tools
+come to connected apps in a later version.
+:::
+
+## Connect an app
+
+Dispand's address for AI apps is your Dispand address followed by `/mcp`, for example
+`https://dispand.example.com/mcp`.
+
+- In Claude Code, run `claude mcp add --transport http dispand https://dispand.example.com/mcp`,
+  then `/mcp` in a session, and choose **Authenticate** for `dispand`.
+- In Claude, add a custom connector with that address, then press **Connect**.
+
+:::self-hosted
+Claude connects from Anthropic's servers, so it needs your Dispand reachable from the internet
+over HTTPS. Claude Code connects from your computer, so an address only that computer reaches
+works too.
+:::
+
+Your browser opens Dispand's connection page. Sign in if Dispand asks you to, then check what it
+shows:
+
+- **Which app.** Claude and Claude Code are named. Any other app is named by its web address, and
+  the name it gives itself only appears in quotes.
+- **Where it sends you back.** An app that sends you back to a program on this computer says so:
+  any program there can claim to be that app.
+- **Workspace.** Only the workspaces you may open are offered. A workspace with no AI model yet
+  can't be connected: a manager adds the model first.
+
+Press **Connect** only if you just started connecting in the app yourself. If someone sent you
+the page, press **Cancel**. Connect Claude only for yourself: attached as a channel connector in
+Claude Tag, everyone in that channel would act as you.
+
+The connection request lasts an hour, in the browser that opened it. A page that says "You're all
+set" or "This connection request can't be used" means: go back to the app and connect again.
+
+## See and disconnect your apps
+
+Open the account menu, then **Connected apps**. Each line says the app, the workspace, when you connected
+it and when it was last used. An app you connected in several workspaces has one line for each.
+
+Press **Disconnect** and confirm. The app loses access at once: its next call is refused, and the
+app asks you to connect again. Changes it already made stay. The [Audit](audit.md) log records the
+disconnection.
+
+Dispand also ends a connection by itself when the app hasn't used it for 30 days, and when you
+lose access to its workspace.
+
+## Other people's connections
+
+Managers and the owner also see **Other people's connections** in the workspace: each person's
+apps there, with the same dates. A manager can disconnect any of them, for example when someone
+leaves a project. The person sees it gone from their list.

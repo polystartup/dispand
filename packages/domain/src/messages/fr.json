@@ -960,5 +960,8 @@
         "trigger_other": "Le budget d’un déclencheur de {{agent}} retient son travail, et {{count}} éléments attendent en tout."
       }
     }
+  },
+  "connector": {
+    "notFound": "Cette connexion n’existe pas, ou ce n’est pas à vous d’y mettre fin."
   }
 }
