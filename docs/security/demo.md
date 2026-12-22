@@ -25,7 +25,8 @@ must never happen, and what keeps it so:
   With Node's own proxy support on (`NODE_USE_ENV_PROXY=1` or `--use-env-proxy`), Node would send
   the demo's calls to itself, sign-in included, to the proxy, and that can't be turned off from
   inside the process: the demo then refuses to start, before any request (`proxied`, tested in
-  `apps/cli/src/try.test.ts`).
+  `apps/cli/src/try.test.ts`). Proxy support turned on in a Node configuration file isn't
+  detected, on purpose: all a proxy would see is a throwaway password for a server it can't reach.
 - **It never touches the person's own Dispand.** It drops `DISPAND_*`, `BETTER_AUTH_*`, `OTEL_*`,
   provider keys (`ANTHROPIC_*`, `OPENAI_*`, `CLAUDE_*`, `CODEX_*`, `*_API_KEY`), `DATABASE_URL`,
   `PORT` and `HOST` from its environment before its server loads (`scrub`, tested in
