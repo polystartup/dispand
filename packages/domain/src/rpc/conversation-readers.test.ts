@@ -51,6 +51,7 @@ const OTHERS: Record<string, string[]> = {
       "auth.status",
       "auth.me",
       "profile.get",
+      "connectedApps.list",
       "agents.people",
       "runners.setup",
       "runners.pairing",
@@ -73,6 +74,7 @@ const CHANGES = new Set(
     "retype editFiles upload hold authorize installFromCatalog addFromCatalog fillSettings tickSetupStep postponeSetup sendSetupStep setPollable setActionEnabled invite acceptInvitation",
     "registerInvitation revokeInvitation removePerson setCheckpoint setFilesLimit setStrictPermissions assign unassign removeMember archiveMember",
     "restoreMember transferOwnership setRetention deleteWorkspace stopJobs dropItems setBudget setJobLimit setTimeZone setPrice topUp approvePairing refusePairing replaceUrl setSignature",
+    "disconnect",
   ].flatMap((line) => line.split(" ")),
 );
 
