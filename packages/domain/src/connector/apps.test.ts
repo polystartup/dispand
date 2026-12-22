@@ -36,9 +36,10 @@ async function grant(
   const at = opts.usedAt ?? new Date();
   const issued = { clientId: CLIENT, userId, referenceId: id, scopes: ["offline_access"], createdAt: at };
   await owner.db.insert(oauthRefreshToken).values({ id: `r-${id}`, token: `refresh-${id}`, expiresAt: new Date(Date.now() + 30 * 24 * HOUR), ...issued });
+  const hashed = storedToken(token);
   await owner.db.insert(oauthAccessToken).values({
     id: `a-${id}`,
-    token: storedToken(token),
+    token: hashed,
     refreshId: `r-${id}`,
     expiresAt: new Date(Date.now() + HOUR),
     resources: [`${APP_URL}/mcp`],
