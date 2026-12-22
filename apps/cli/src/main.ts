@@ -11,10 +11,18 @@ const USAGE = `Usage: npx dispand <command>\n\n${Object.values(COMMANDS)
   .map(([, usage]) => `  ${usage}`)
   .join("\n")}`;
 
-const [name, ...args] = process.argv.slice(2);
-if (name === "--help" || name === "-h" || (name && !Object.hasOwn(COMMANDS, name))) {
+const argv = process.argv.slice(2);
+if (argv.includes("--help") || argv.includes("-h")) {
   console.log(USAGE);
-  process.exit(name?.startsWith("-") ? 0 : 2);
+  process.exit(0);
+}
+// Options alone (`npx dispand --server …`) go to the command chosen from the menu.
+const options = argv[0]?.startsWith("-");
+const name = options ? undefined : argv[0];
+const args = options ? argv : argv.slice(1);
+if (name && !Object.hasOwn(COMMANDS, name)) {
+  console.log(USAGE);
+  process.exit(2);
 }
 try {
   let chosen = name;
