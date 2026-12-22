@@ -32,11 +32,12 @@ await build({
 for (const file of ["LICENSE", "NOTICE"]) copyFileSync(`../../${file}`, `dist/${file}`);
 
 // The web app with the demo shell (`apps/web/src/shell/try.tsx`), production mode compiled in.
-const vite = spawnSync("pnpm", ["run", "build", "--outDir", "dist/try", "--emptyOutDir"], {
+// Vite's own script, run by this Node: no shell, on Windows too.
+const viteBin = `${dirname(createRequire(`${process.cwd()}/${web}/package.json`).resolve("vite/package.json"))}/bin/vite.js`;
+const vite = spawnSync(process.execPath, [viteBin, "build", "--outDir", "dist/try", "--emptyOutDir"], {
   cwd: web,
   stdio: "inherit",
   env: { ...process.env, DISPAND_WEB_SHELL: "src/shell/try.tsx", NODE_ENV: "production" },
-  shell: process.platform === "win32",
 });
 if (vite.status !== 0) throw new Error("the demo's web build failed");
 

@@ -6,7 +6,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import console from "node:console";
 import process from "node:process";
 import { setTimeout } from "node:timers";
@@ -52,7 +52,10 @@ const env = {
 
 const started = Date.now();
 const seconds = () => `${((Date.now() - started) / 1000).toFixed(1)} s`;
-const npx = (stdio) => spawn("npx", ["--yes", "--package", tarball, "dispand", "try", "--no-open"], { cwd, env, shell: windows, detached: !windows, stdio });
+const args = ["--yes", "--package", tarball, "dispand", "try", "--no-open"];
+// On Windows `npx` is a `.cmd` script, which needs a shell: npm's own script, run by this Node, doesn't.
+const npxCli = join(dirname(process.execPath), "node_modules", "npm", "bin", "npx-cli.js");
+const npx = (stdio) => (windows ? spawn(process.execPath, [npxCli, ...args], { cwd, env, stdio }) : spawn("npx", args, { cwd, env, detached: true, stdio }));
 // Ctrl-C signals the terminal's whole process group: npx and the demo under it. Windows has no
 // signal to send another process, so its stop is a kill of the tree, and the next start sweeps.
 const stop = (proc) => (windows ? spawn("taskkill", ["/pid", String(proc.pid), "/t", "/f"]) : process.kill(-proc.pid, "SIGINT"));
