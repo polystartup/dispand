@@ -8,7 +8,7 @@ here, and by whether it takes that party further than this page says.
 
 **Reaches:** the pages and static files (the runner's installer among them), sign-in, the procedures that need no session (first-run setup and its
 status, a password reset with the setup code, a new account's preview and sign-up through an invitation), runner pairing
-(`POST /runner/pair` and `/runner/pair-collect`), the OAuth callback and client metadata, the health check, and `/mcp`
+(`POST /runner/pair` and `/runner/pair-collect`), webhook URLs (`POST /hooks/<secret>`), the OAuth callback and client metadata, the health check, and `/mcp`
 with its protected resource metadata, which answer anyone without a connector token only with the 401 that starts
 sign-in.
 
@@ -23,6 +23,27 @@ minute against the caller's address (an IPv6 /64), with no budget shared across 
 outbound range of a vendor whose hosts call `/mcp` (Anthropic's, kept in `connector/limits.ts`); past it, a 429.
 Every customer of that vendor calls from its range, so any of them can use that range's budget up, and the vendor's
 other customers then get the 429 until the minute ends; nothing else of Dispand is slowed.
+
+## Whoever holds a webhook URL
+
+A service a member wired to a Webhook trigger, or anyone the URL leaked to (a ticket, a log, a proxy).
+
+**Reaches:** the trigger's agent, through that trigger only: each delivery starts one Job that runs the trigger's instructions
+with the body (up to 256 KiB) in a data block, as a polled item ([agents.md](agents.md)). **Assume they can steer that Job**,
+as "Authors of what agents read" below say, within what its agent was given. They choose nothing else: the URL names the
+trigger, so the agent, its instructions, tools, harness and permissions are the trigger's, and no header reaches the agent.
+The Job runs as work nobody started by hand: for the person who last saved the trigger, on the workspace's credentials,
+never on a personal subscription.
+
+**What Dispand does:** the URL's secret is 32 random bytes, kept only as its SHA-256 and compared in constant time; it is
+never logged, traced (the request makes no HTTP span; its own span names the route `/hooks/:secret`) or shown again, and a
+person replaces it at once if it leaks. Only a person makes it, from the trigger's settings: no agent's tool reaches it. An
+unknown, wrong, replaced or disabled URL gets the same empty 404 and stores nothing. Before the body is read, an address
+(`X-Real-IP`, an IPv6 /64 as one) gets 120 requests a minute (counted per server process); the body is capped at 256 KiB
+before it is parsed and must be text. A trigger keeps at most 100 deliveries waiting (past it, 429), starts at most its
+hourly cap of Jobs and stops at its budgets, the agent's and the workspace's, so a flood fills neither the database nor the
+bill. A repeated delivery (the same `X-GitHub-Delivery` or `Idempotency-Key`) starts no second Job, across server
+replicas; without either, each delivery is a new event, so whoever holds the URL can start Jobs up to those limits. Every delivery to a known trigger has its Audit row (ids, size, result) and telemetry.
 
 ## A signed-in person outside the workspace
 

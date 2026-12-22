@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, eventFires, fields, plugins, pollItems, polls, tables, triggerFires, triggers as triggersTable } from "../db/schema.ts";
@@ -8,7 +8,7 @@ import { deleteTriggers } from "../spending/kept.ts";
 import { lockFires } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
 import { message, stored } from "../messages/index.ts";
-import { memberProcedure, type Admitted, type InitialContext } from "../rpc/context.ts";
+import { memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
 import { readableIds } from "../workspace/access.ts";
 import { tableScope } from "../platform/rights.ts";
 import { pollProblem } from "../tools/pollable.ts";
@@ -17,6 +17,7 @@ import { overriddenAfter, refuseOwnDelete, sameValue } from "../plugins/override
 import { calledBy, recordAudit } from "../audit/record.ts";
 import type { AuditAction } from "../audit/model.ts";
 import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
+import { replaceWebhookSecret } from "./webhooks.ts";
 
 /** The workspace's triggers: a trigger is its agent's. */
 const inWorkspace = (db: Db | Tx, workspaceId: string) =>
@@ -164,6 +165,38 @@ async function pollView(context: Caller, triggerId: string) {
   }));
 }
 
+/**
+ * A webhook trigger's latest deliveries: when, how big, the key it was recognised by, and what each did. Never the body
+ * or a header: its Job's page shows what the agent was told, to whoever may open it. A Job is told none.
+ */
+async function deliveryView(context: Caller, triggerId: string) {
+  if (context.job) return [];
+  const items = await context.db
+    .select({
+      itemId: pollItems.itemId,
+      at: pollItems.firstSeen,
+      status: pollItems.status,
+      runId: pollItems.runId,
+      message: pollItems.message,
+      // Its content is JSON until retention empties it (`removePollContent`).
+      bytes: sql<number | null>`case when ${pollItems.contentRemovedAt} is null then octet_length((${pollItems.content}::jsonb)->>'body') end`,
+    })
+    .from(pollItems)
+    .where(eq(pollItems.triggerId, triggerId))
+    .orderBy(desc(pollItems.firstSeen), desc(pollItems.id))
+    .limit(20);
+  const open = await opens(context, items);
+  return items.map((i) => ({
+    itemId: i.itemId,
+    at: i.at,
+    status: i.status,
+    // Once retention removed its body, its size is no longer known.
+    ...(i.bytes === null ? {} : { bytes: Number(i.bytes) }),
+    ...(i.runId && open.has(i.runId) ? { runId: i.runId } : {}),
+    ...(i.message ? { message: i.message } : {}),
+  }));
+}
+
 async function view(context: Caller, row: Row) {
   const { db } = context;
   const events =
@@ -200,6 +233,8 @@ async function view(context: Caller, row: Row) {
     })),
     // A poll trigger's latest polls: what each found, and what each new item did.
     lastPolls: row.kind === "poll" ? await pollView(context, row.id) : [],
+    // A webhook trigger's URL: when it was made (never the URL: it is shown once), and its latest deliveries.
+    ...(row.kind === "webhook" ? { webhookUrlAt: row.webhookUrlAt, lastDeliveries: await deliveryView(context, row.id) } : {}),
     // A primitive trigger's latest events: what each did.
     lastEvents: events.map((f) => ({
       eventId: f.eventId,
@@ -384,4 +419,28 @@ const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({
   return view(context, await find(context.db, context.access.workspaceId, input.id));
 });
 
-export const triggers = { create, update, delete: remove, list, get };
+/**
+ * Makes a webhook trigger's URL, or replaces it: the old one stops answering in the same write. Returns its path once;
+ * only its hash is kept. A person's only, from the trigger's settings: never a Job's, so no agent ever holds a URL.
+ */
+const replaceUrl = memberProcedure
+  .use(notJob)
+  .input(z.object({ id: z.string() }))
+  .handler(async ({ input, context }) => {
+    const now = (context.now ?? (() => new Date()))();
+    const secret = await context.db.transaction(async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(triggersTable)
+        .where(and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId)))
+        .for("update");
+      if (!row) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
+      if (row.kind !== "webhook") throw new ORPCError("BAD_REQUEST", message("triggers.notWebhook"));
+      const made = await replaceWebhookSecret(tx, row.id, now);
+      await recordTrigger(tx, context, "trigger.urlReplaced", row);
+      return made;
+    });
+    return { path: `/hooks/${secret}` };
+  });
+
+export const triggers = { create, update, delete: remove, list, get, replaceUrl };

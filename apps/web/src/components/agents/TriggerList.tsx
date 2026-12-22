@@ -29,6 +29,7 @@ export function TriggerList({ agentId }: { agentId: string }) {
       if (c.tableId === "job") return t(tr.enabled ? "jobTrigger.summary" : "jobTrigger.summaryPaused");
       return t(tr.enabled ? "triggers.summary.tableChange" : "triggers.summary.tableChangePaused");
     }
+    if (c.kind === "webhook") return t(tr.enabled ? "triggers.summary.webhook" : "triggers.summary.webhookPaused");
     if (c.kind === "poll") return tr.enabled ? t("triggers.summary.poll", { action: c.action }) : t("triggers.summary.pollPaused");
     if (!tr.enabled) return t("triggers.summary.schedulePaused");
     return tr.nextFireAt ? t("triggers.summary.scheduleNext", { when: at(tr.nextFireAt, c.timezone), timezone: c.timezone }) : t("triggers.summary.schedule");

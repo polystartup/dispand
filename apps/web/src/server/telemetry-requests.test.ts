@@ -7,6 +7,7 @@ test("a password reset link, pairing, the runner socket, OAuth callbacks, health
     "/runner/pair",
     "/runner/pair?code=x",
     "/runner/pair-collect",
+    "/hooks/Jq3bWm0x5wqfQhY1yXnP2rT8kLz4vA6sE9dG7cB0uIo",
     "/pair?code=ABCD-EFGH",
     "/runner/ws",
     "/oauth/callback?code=x&state=y",

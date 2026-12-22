@@ -440,7 +440,8 @@
       "noFields": "Un Job n’a pas de champs.",
       "argumentsTooLarge": "Les arguments dépassent 16 Kio.",
       "pollSource": "Une interrogation nomme un serveur ou une entrée du catalogue, pas les deux."
-    }
+    },
+    "notWebhook": "Seul un déclencheur Webhook a une URL."
   },
   "workflows": {
     "notFound": "Ce workflow n’existe pas.",

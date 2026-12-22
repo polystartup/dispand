@@ -48,7 +48,7 @@ const shownCode = (code: string) => `${code.slice(0, 4)}-${code.slice(4)}`;
  * What requests from one client share a limit by: the IPv4 address (an IPv4-mapped IPv6 one too), or
  * the IPv6 /64, which one connection is commonly given whole. Anything else, as is.
  */
-function addressKey(address: string): string {
+export function addressKey(address: string): string {
   const ip = address.split("%")[0]!;
   if (isIPv4(ip)) return ip;
   if (!isIPv6(ip)) return address;

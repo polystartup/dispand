@@ -1,0 +1,197 @@
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { and, count, eq, sql } from "drizzle-orm";
+import { recordAudit } from "../audit/record.ts";
+import type { Db, Tx } from "../db/client.ts";
+import { inScope, SYSTEM } from "../db/scope.ts";
+import { agents, pollItems, triggers, workspaces } from "../db/schema.ts";
+import { newId } from "../ids.ts";
+import { errorCode, errorKind } from "../log.ts";
+import { emitLog, inSpan, meter, tracer } from "../telemetry/index.ts";
+
+// Webhook triggers: another service calls `/hooks/<secret>`, and the trigger's agent gets a Job told
+// what was sent. A delivery is stored as one of the trigger's items (`poll_items`), and the scheduler
+// starts its Job as it starts a poll's deferred items: under the trigger's rate cap, one at a time and
+// budgets, claimed `FOR UPDATE SKIP LOCKED`, so a request never creates a Job and two replicas never
+// start one twice. The URL's secret is kept only as its SHA-256.
+
+/** A delivery's body, at most: a polled item's limit. Past it, refused unread. */
+export const MAX_WEBHOOK_BODY_BYTES = 256 * 1024;
+/** Deliveries of one trigger waiting for their Job, at most: past it, refused, so a flood can't fill the database. */
+export const MAX_WAITING_DELIVERIES = 100;
+
+/**
+ * How long a delivery may wait for the trigger's other deliveries, here and on other replicas, before `busy`: well
+ * under the 10 seconds GitHub gives an answer, and GitHub never retries. Several events of one action arrive together.
+ */
+export const DELIVERY_WAIT_MS = 3000;
+/** Deliveries of one trigger waiting their turn in this process, at most: past it, `busy` at once. */
+export const MAX_IN_LINE = 50;
+
+const counts = meter("triggers");
+
+// Each trigger's deliveries in this process, in line: one at a time in the database, so the others wait here without a
+// connection, and one URL never holds more than one of the pool's connections waiting for its lock.
+const lines = new Map<string, { tail: Promise<void>; n: number }>();
+
+/** Runs `work` once the trigger's earlier deliveries here are done, or the wait is up, with the deadline for its lock (0: none). */
+async function inLine<T>(triggerId: string, deadline: number, work: (deadline: number) => Promise<T>): Promise<T> {
+  const line = lines.get(triggerId) ?? { tail: Promise.resolve(), n: 0 };
+  if (line.n >= MAX_IN_LINE) return work(0);
+  lines.set(triggerId, line);
+  line.n++;
+  const before = line.tail;
+  let done!: () => void;
+  line.tail = new Promise<void>((resolve) => (done = resolve));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([before, new Promise<void>((resolve) => (timer = setTimeout(resolve, Math.max(0, deadline - Date.now()))))]);
+    return await work(deadline);
+  } finally {
+    clearTimeout(timer);
+    done();
+    if (--line.n === 0) lines.delete(triggerId);
+  }
+}
+
+/**
+ * Takes the trigger's lock for this transaction, waiting until `deadline` at most for another replica's delivery to
+ * commit. False when the wait ran out (`lock_timeout`): the savepoint rolls back and the transaction goes on to record it.
+ */
+async function lockTrigger(tx: Tx, triggerId: string, deadline: number): Promise<boolean> {
+  const key = `dispand:webhook:${triggerId}`;
+  // What is left of the wait now, after the connection and the trigger's row were had.
+  const waitMs = deadline - Date.now();
+  if (waitMs < 1) {
+    const held = await tx.execute(sql`select pg_try_advisory_xact_lock(hashtext(${key})) as "held"`);
+    return !!(held as unknown as { rows: { held: boolean }[] }).rows[0]?.held;
+  }
+  try {
+    await tx.transaction(async (sp) => {
+      await sp.execute(sql`select set_config('lock_timeout', ${`${Math.ceil(waitMs)}ms`}, true)`);
+      await sp.execute(sql`select pg_advisory_xact_lock(hashtext(${key}))`);
+    });
+  } catch (err) {
+    if (errorCode(err) !== "55P03") throw err;
+    return false;
+  }
+  await tx.execute(sql`select set_config('lock_timeout', '0', true)`);
+  return true;
+}
+
+/** What a delivery came to: stored for a Job, a repeat of a stored one, or refused. Only `stored` and `duplicate` are answered as accepted. */
+export type DeliveryResult = "stored" | "duplicate" | "not-found" | "full" | "busy";
+
+const sha256 = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
+
+/** Counted and logged: ids, the result and the size, never the secret, the key or the body. */
+export function countDelivery(result: DeliveryResult | "too-large" | "not-text" | "limited", bytes = 0, triggerId?: string) {
+  counts.counter("dispand.webhook.deliveries").add(1, { "dispand.result": result });
+  if (bytes) counts.histogram("dispand.webhook.bytes").record(bytes);
+  emitLog("triggers", "info", "webhook delivery", { "dispand.result": result, ...(triggerId ? { "dispand.trigger.id": triggerId } : {}) });
+}
+
+/**
+ * A new URL secret for a webhook trigger, the old one ending in the same write: returned once, to be shown once, and
+ * kept only as its hash. The caller checks who may, and records it.
+ */
+export async function replaceWebhookSecret(tx: Tx, triggerId: string, now: Date): Promise<string> {
+  const secret = randomBytes(32).toString("base64url");
+  await tx
+    .update(triggers)
+    .set({ webhookSecretHash: sha256(secret), webhookUrlAt: now })
+    .where(eq(triggers.id, triggerId));
+  return secret;
+}
+
+/** Whether a URL secret is shaped as `replaceWebhookSecret` makes them: anything else is unknown at once. */
+const webhookSecretShape = (secret: string) => /^[A-Za-z0-9_-]{43}$/.test(secret);
+
+export type Delivery = {
+  /** The secret from the URL's path. */
+  secret: string;
+  /** The body as sent, UTF-8, at most `MAX_WEBHOOK_BODY_BYTES`. */
+  body: string;
+  bytes: number;
+  contentType: string;
+  /** The sender's id of the event (`X-GitHub-Delivery`, `Idempotency-Key`), if it gave one. */
+  key: string | null;
+};
+
+/**
+ * Stores a delivery for the trigger its URL names, once. The trigger is found under SYSTEM by the secret's hash, then
+ * written in its workspace's scope. An unknown secret, or a trigger that is off or not a webhook any more, is
+ * `not-found`, and nothing is stored. Only the sender's id says "the same event": a repeat of it stores nothing
+ * (`duplicate`). Without one, each delivery is a new event under a random key, since a sender that always sends the
+ * same body (a deploy hook, a ping) must start a Job each time. Past `MAX_WAITING_DELIVERIES` waiting, `full`. Deliveries of one
+ * trigger sent together wait their turn up to `DELIVERY_WAIT_MS`, then `busy`. Every result but `not-found` has its Audit row.
+ */
+export function receiveDelivery(db: Db, delivery: Delivery, now = new Date()): Promise<{ result: DeliveryResult; triggerId?: string }> {
+  // The route as a template: the path holds the secret, and no span records it (`telemetry-requests.mjs` ignores `/hooks/`).
+  return inSpan(tracer("triggers"), "webhook.receive", { "http.route": "/hooks/:secret" }, errorKind, async (span) => {
+    const received = await store(db, delivery, now);
+    span.setAttribute("dispand.result", received.result);
+    if (received.triggerId) span.setAttribute("dispand.trigger.id", received.triggerId);
+    if (received.result === "not-found") countDelivery("not-found", delivery.bytes);
+    return received;
+  });
+}
+
+async function store(db: Db, delivery: Delivery, now: Date): Promise<{ result: DeliveryResult; triggerId?: string }> {
+  if (!webhookSecretShape(delivery.secret)) return { result: "not-found" };
+  const hash = sha256(delivery.secret);
+  const [found] = await inScope(SYSTEM, () =>
+    db
+      .select({ id: triggers.id, hash: triggers.webhookSecretHash, workspaceId: agents.workspaceId, organizationId: workspaces.organizationId })
+      .from(triggers)
+      .innerJoin(agents, eq(agents.id, triggers.agentId))
+      .innerJoin(workspaces, eq(workspaces.id, agents.workspaceId))
+      .where(eq(triggers.webhookSecretHash, hash)),
+  );
+  // The lookup is by hash; the comparison itself takes the same time whatever the stored value.
+  if (!found?.hash || !timingSafeEqual(Buffer.from(found.hash), Buffer.from(hash))) return { result: "not-found" };
+  const itemId = delivery.key ? `key:${delivery.key}` : `new:${randomBytes(16).toString("base64url")}`;
+  const scope = { organizationId: found.organizationId, workspaceId: found.workspaceId };
+  const deadline = Date.now() + DELIVERY_WAIT_MS;
+  const result = await inLine(found.id, deadline, (until) =>
+    inScope(scope, () =>
+      db.transaction(async (tx): Promise<DeliveryResult> => {
+        // Read again under its lock: turned off, replaced or changed since the lookup, it receives nothing.
+        const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, found.id)).for("key share");
+        if (!trigger || !trigger.enabled || trigger.kind !== "webhook" || trigger.webhookSecretHash !== hash) return "not-found";
+        const record = (status: Exclude<DeliveryResult, "not-found">) =>
+          recordAudit(tx, {
+            workspaceId: found.workspaceId,
+            ownerId: trigger.ownerId,
+            actor: { type: "agent", agentId: trigger.agentId },
+            action: "webhook.received",
+            resource: { type: "trigger", id: trigger.id },
+            result: status === "stored" || status === "duplicate" ? "ok" : "refused",
+            details: { triggerId: trigger.id, agentId: trigger.agentId, status, bytes: delivery.bytes },
+          }).then(() => status);
+        // Counted and written under one lock per trigger, waited for briefly, so deliveries sent together are all stored.
+        if (!(await lockTrigger(tx, trigger.id, until))) return record("busy");
+        const [waiting] = await tx
+          .select({ n: count() })
+          .from(pollItems)
+          .where(and(eq(pollItems.triggerId, trigger.id), eq(pollItems.status, "deferred")));
+        if ((waiting?.n ?? 0) >= MAX_WAITING_DELIVERIES) return record("full");
+        const stored = await tx
+          .insert(pollItems)
+          .values({
+            id: newId("item"),
+            ownerId: trigger.ownerId,
+            triggerId: trigger.id,
+            itemId,
+            content: JSON.stringify({ contentType: delivery.contentType, body: delivery.body }),
+            firstSeen: now,
+            status: "deferred",
+          })
+          .onConflictDoNothing({ target: [pollItems.triggerId, pollItems.itemId] })
+          .returning({ id: pollItems.id });
+        return record(stored.length ? "stored" : "duplicate");
+      }),
+    ),
+  );
+  countDelivery(result, delivery.bytes, found.id);
+  return { result, triggerId: found.id };
+}

@@ -44,6 +44,9 @@ export const METRICS = {
   // A request to share a conversation or to stop (`workflows/sharing.ts`): what it asked, and whether it changed anything.
   "dispand.conversation.sharings": ["dispand.share.asked", "dispand.result"],
   "dispand.polls": ["dispand.tool.kind", "dispand.result"],
+  // A call to a webhook URL (`triggers/webhooks.ts`), by what it came to, and its body's size in bytes.
+  "dispand.webhook.deliveries": ["dispand.result"],
+  "dispand.webhook.bytes": [],
   "dispand.poll.items": ["dispand.tool.kind"],
   // A poll item handed back for another Job after its Job failed transiently (`engine/poll-retry.ts`).
   "dispand.poll.items_retried": [],

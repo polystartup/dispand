@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { AgentSnapshot } from "../db/schema.ts";
 import { JOB, type TriggerConfig } from "../triggers/model.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
-import { consultOutputs, eventOutputs, jobDef, jobOutputs, pollOutputs } from "./job-def.ts";
+import { consultOutputs, eventOutputs, jobDef, jobOutputs, pollOutputs, webhookOutputs } from "./job-def.ts";
 import { asData, dataRule, dataTag } from "@dispand/runner-protocol";
 import { othersValues, PLATFORM_VALUES, renderPrompt } from "./prompt-data.ts";
 
@@ -88,6 +88,12 @@ const firings: {
         },
       }),
       outputs: (c) => pollOutputs({ itemId: c("item_id"), content: c("item") }),
+    },
+  ],
+  webhook: [
+    {
+      def: jobDef({ agent, trigger: { id: "t", name: "Go", instructions: "Triage {{trigger.body}}.", config: { kind: "webhook" } } }),
+      outputs: (c) => webhookOutputs({ itemId: c("delivery_id"), content: JSON.stringify({ contentType: c("content_type"), body: c("body") }) }),
     },
   ],
   consult: [

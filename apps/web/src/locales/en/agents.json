@@ -219,7 +219,9 @@
       "schedule": "Schedule",
       "schedulePaused": "Schedule · Paused",
       "scheduleNext": "Schedule · Next: {{when}} ({{timezone}})",
-      "waitingForBudget": "Waiting for a budget"
+      "waitingForBudget": "Waiting for a budget",
+      "webhook": "Webhook",
+      "webhookPaused": "Webhook · Paused"
     },
     "fire": {
       "started": "started",

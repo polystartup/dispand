@@ -1083,6 +1083,8 @@ export const NOT_TOOLS: string[] = [
   "auth.resetPassword",
   "auth.status",
   "auth.me",
+  // A webhook trigger's URL: made and shown to a person only, so no agent ever holds one.
+  "triggers.replaceUrl",
   // A person's own profile: written by them, never by an agent.
   "profile.get",
   "profile.update",

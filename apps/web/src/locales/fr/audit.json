@@ -105,7 +105,8 @@
     "trigger": {
       "created": "Déclencheur créé",
       "updated": "Déclencheur modifié",
-      "deleted": "Déclencheur supprimé"
+      "deleted": "Déclencheur supprimé",
+      "urlReplaced": "URL de webhook remplacée"
     },
     "page": {
       "renamed": "Page renommée",
@@ -164,6 +165,9 @@
       "resumed": "Le travail en pause a repris",
       "jobLimitReached": "Job arrivé à sa limite par Job",
       "jobLimitAnswered": "Limite par Job répondue"
+    },
+    "webhook": {
+      "received": "Livraison de webhook reçue"
     }
   },
   "resource": {
@@ -316,6 +320,7 @@
     "platform": "Appels d’outils Dispand",
     "tool": "Actions d’outils",
     "poll": "Interrogations",
+    "webhook": "Livraisons de webhook",
     "event": "Changements de lignes",
     "memory": "Écritures en mémoire",
     "agent": "Agents",

@@ -99,6 +99,8 @@ export const TriggerConfig = z.discriminatedUnion("kind", [
     interval: z.number().int().min(60).max(86_400).default(300),
     continuation: PollContinuation.optional(),
   }),
+  /** Fired by a call to its URL (`triggers/webhooks.ts`): one Job per delivery, told what was sent. Its URL is made by a person, never in its config. */
+  z.object({ kind: z.literal("webhook") }),
 ]);
 export type TriggerConfig = z.infer<typeof TriggerConfig>;
 
@@ -108,6 +110,9 @@ export function canonicalJson(value: unknown): string {
     typeof v === "object" && v !== null && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v,
   );
 }
+
+/** Whether a trigger's fires are items (`poll_items`): a poll's, or a webhook's deliveries. */
+export const takesItems = (kind: string): boolean => kind === "poll" || kind === "webhook";
 
 /** `one-at-a-time`: a schedule firing while a Job of the trigger is active is skipped. */
 export const Concurrency = z.enum(["parallel", "one-at-a-time"]);
@@ -119,7 +124,7 @@ export const TriggerFields = z.object({
   /** Added to the Job's prompt for this trigger. */
   instructions: StorableText(100_000).default(""),
   concurrency: Concurrency.default("parallel"),
-  /** A primitive or poll trigger's most Jobs in an hour; past it, events and items wait their turn. */
+  /** A primitive, poll or webhook trigger's most Jobs in an hour; past it, events and items wait their turn. */
   rateCap: RateCap.default(60),
   config: TriggerConfig,
 });

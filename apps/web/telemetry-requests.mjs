@@ -6,12 +6,13 @@ import { URL } from "node:url";
 
 /**
  * Paths whose requests make no span: a credential in their URL (a reset link's token) or body (a
- * runner's pairing secret, polled every 2 s), a pairing code in the approval page's link, an upgrade
+ * runner's pairing secret, polled every 2 s) or path (a webhook's secret: its own span names the route), a pairing code in the approval page's link, an upgrade
  * that may never end, or noise.
  */
 const IGNORED = [
   /^\/api\/auth\/reset-password\//,
   /^\/runner\/pair(-collect)?(\/|$)/,
+  /^\/hooks\//,
   /^\/pair$/,
   /^\/runner\/ws(\/|$)/,
   /^\/oauth\/callback(\/|$)/,

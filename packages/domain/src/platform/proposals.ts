@@ -1100,7 +1100,7 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
 /** What approving a proposal does that its person must see before opening any item, by kind. */
 export type ConsequenceKind = "access" | "instructions" | "information" | "running" | "costs" | "loss";
 type Input = Record<string, unknown>;
-const AUTO_STARTS = new Set(["schedule", "poll", "primitive"]);
+const AUTO_STARTS = new Set(["schedule", "poll", "primitive", "webhook"]);
 const starts = (config: unknown) => AUTO_STARTS.has(String((config as { kind?: unknown } | null)?.kind));
 /** An agent's Jobs ask other agents or members on their own: information leaves it. */
 const asksOthers = (input: Input) =>
