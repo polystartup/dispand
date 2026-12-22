@@ -1,18 +1,19 @@
 ---
 title: Dispand documentation
-description: Dispand turns Claude Code, Codex and model APIs into a team of agents that run your recurring work. Start here, hosted or self-hosted.
+description: Dispand runs your recurring work with agents, keeps a record of each Job and pauses at your budgets. Start here, hosted or self-hosted.
 sidebar:
   order: 1
   label: Welcome
 ---
 
-Dispand is an open-source workspace (Apache-2.0) for running a business's recurring work with agents. It turns Claude Code, Codex and model APIs into a team of agents that you direct from one place.
+Dispand is an open-source workspace (Apache-2.0) for running a business's recurring work with agents. It turns Claude Code, Codex and model APIs into agents that start on their own, keep a record of their work and pause at the budgets you set.
 
-- **Agents** do the work. Each agent is a system prompt on a harness: a model API, or Claude Code or Codex on a machine you control.
-- **Triggers** start them: a chat, a button, a schedule, a change in a table, or a poll of a tool such as Gmail.
-- **Stem**, the built-in assistant, helps you set the workspace up. It proposes changes and you approve them.
-- **The Inbox** is where agents ask you questions, ask for approval before acting, and propose changes.
-- **Tables, files, memory and pages** hold what the agents work on and learn.
+- **Jobs run on their own.** [Triggers](automate/triggers.md) start an agent when a table row changes, on a schedule, from a webhook or a poll of a tool such as Gmail, from a chat or from a button. Agents can [consult each other](agents/asking.md).
+- **Each Job keeps its record.** Its [page](automate/jobs.md) shows the steps, the transcript, what or who started it and what it cost. Managers also get the [Audit](workspace/audit.md) page, which lists what Jobs and people did, tool actions included.
+- **Budgets pause the work.** A workspace budget, agent and trigger budgets and a limit per Job pause work when one is reached. Nothing is lost. See [Budgets and spending](automate/budgets.md).
+- **You approve changes.** **Stem**, the built-in assistant, proposes setups, and a person approves them ([Stem](agents/stem.md)). A connected tool's actions ask for your Approval in the [Inbox](inbox/inbox.md) until you set them to run, except the ones that start as read-only or safe ([Tool permissions](inbox/permissions.md)).
+
+An agent is a system prompt on a harness: a model API, or Claude Code or Codex on a machine you control. Tables, files, memory and pages hold what agents work on and learn.
 
 Dispand comes in two editions that run the same app:
 
