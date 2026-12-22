@@ -83,7 +83,8 @@ export async function sessionHarness(
     if ("problem" in got) return got;
     matched = got.matched;
   }
-  const pin = rule ? (step.matched ?? matched) : undefined;
+  // A pin outlives the rule: a workflow step whose agent went back to Fixed meanwhile keeps what was chosen for it.
+  const pin = step.chatSelection ? undefined : (step.matched ?? matched);
   const agent = !baseAgent
     ? baseAgent
     : pin

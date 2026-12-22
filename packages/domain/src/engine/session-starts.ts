@@ -210,12 +210,12 @@ export class SessionStarts {
         .for("update");
       if (!open) return [];
       // Its credential is chosen once, when it is authorized, queued or not (`runners/grants.ts`).
-      if (!open.placement) await tx.update(stepRuns).set({ placement }).where(eq(stepRuns.id, step.id));
-      // Its rule's choice too, once: a start that read no pin and finds one now goes no further (`models/resolve.ts`).
+      // Its rule's choice too, once, with the credential it says (a placement left by another read goes with it): a start
+      // that read no pin and finds one now goes no further (`models/resolve.ts`).
       if (matched) {
         if (open.matched) return [];
-        await tx.update(stepRuns).set({ matched }).where(eq(stepRuns.id, step.id));
-      }
+        await tx.update(stepRuns).set({ matched, placement }).where(eq(stepRuns.id, step.id));
+      } else if (!open.placement) await tx.update(stepRuns).set({ placement }).where(eq(stepRuns.id, step.id));
       // Its root paused at a checkpoint: it starts once the root goes on (`goOn`).
       if (!(await rootGoing(tx, run.id, this.refused, step.id))) {
         await this.host.hold(tx, step.id, { kind: "start" }, held);

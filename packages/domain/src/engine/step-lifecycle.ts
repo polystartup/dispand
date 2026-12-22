@@ -312,6 +312,7 @@ export async function reopen(
   let harness = step.harness;
   let sameHarness = true;
   let placement = step.placement;
+  let matched = step.matched;
   let moved: string | null = null;
   if (continueChat || forceFresh) {
     const node = nodesOf(def).find((n) => n.id === step.nodeId)!;
@@ -325,6 +326,8 @@ export async function reopen(
     }
     harness = current.harness;
     placement = current.placement;
+    // A rule's first choice is kept with the placement it says (`models/resolve.ts`).
+    matched = current.matched ?? matched;
     sameHarness = harness.id === step.harness?.id && harness.kind === step.harness.kind && (isCloud(harness) || harness.runnerId === step.runnerId);
   } else {
     // Its harness was moved to another runner: it continues there, fresh, whatever became of the old one.
@@ -376,7 +379,7 @@ export async function reopen(
   await forgetInputs(tx, step.id);
   const [chat] = await tx
     .update(stepRuns)
-    .set({ ...NEW_SESSION, ...next, placement, ...(forceFresh ? { nativePlugins: null } : {}), error: null, outputs: null, finishedAt: null })
+    .set({ ...NEW_SESSION, ...next, placement, matched, ...(forceFresh ? { nativePlugins: null } : {}), error: null, outputs: null, finishedAt: null })
     .where(eq(stepRuns.id, step.id))
     .returning();
   // A failed workflow's steps after the chat that never started (closed by the stop or failure)
