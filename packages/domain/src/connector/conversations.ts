@@ -1,4 +1,4 @@
-import { and, desc, eq, exists, isNotNull, lt, max, not, or, sql } from "drizzle-orm";
+import { and, desc, eq, exists, gt, isNull, lt, max, not, or, sql } from "drizzle-orm";
 import { findAssistant } from "../agents/builtin.ts";
 import type { Db } from "../db/client.ts";
 import { inRunScope, inScope, SYSTEM } from "../db/scope.ts";
@@ -90,35 +90,50 @@ async function open(app: ConversationsApp, grant: ConnectorGrant): Promise<strin
 /**
  * The hourly pass: ends every open connector conversation whose grant ended, or with no call for 30 days and no
  * Approval waiting in it. One whose person lost the workspace ends with the others they leave (`Engine.endLeft`).
+ * Under SYSTEM it reads the grants' ids only: a run's trigger holds what started it, so each grant's conversations are
+ * read in its person's scope.
  */
 export async function sweepConversations(app: ConversationsApp, now: Date): Promise<void> {
-  const idle = and(
-    lt(lastCallAt, new Date(now.getTime() - IDLE_END_MS)),
-    not(
-      exists(
-        app.db
-          .select({ id: questions.id })
-          .from(questions)
-          .where(and(eq(questions.runId, runs.id), eq(questions.status, "pending"))),
-      ),
-    ),
-  );
-  const grantEnded = exists(
+  const since = new Date(now.getTime() - IDLE_END_MS);
+  // An ended grant's conversations end at the next pass; one ended longer ago than that has none left.
+  const grants = await inScope(SYSTEM, () =>
     app.db
-      .select({ id: connectorGrants.id })
+      .select({
+        id: connectorGrants.id,
+        userId: connectorGrants.userId,
+        organizationId: connectorGrants.organizationId,
+        workspaceId: connectorGrants.workspaceId,
+        endedAt: connectorGrants.endedAt,
+      })
       .from(connectorGrants)
-      .where(and(sql`${connectorGrants.id} = ${runs.trigger}->>'grantId'`, isNotNull(connectorGrants.endedAt))),
+      .where(or(isNull(connectorGrants.endedAt), gt(connectorGrants.endedAt, since))),
   );
-  const due = await inScope(SYSTEM, () =>
-    app.db
-      .select({ id: runs.id })
-      .from(runs)
-      .where(and(sql`${runs.trigger}->>'type' = 'connector'`, activeRun, or(grantEnded, idle))),
-  );
-  for (const { id } of due) {
-    await inRunScope(app.db, id, () => app.engine.endConnectorConversation(id)).catch((err: unknown) =>
-      logError("connector.conversation end failed", err, { ref: id }),
+  for (const grant of grants) {
+    const idle = and(
+      lt(lastCallAt, since),
+      not(
+        exists(
+          app.db
+            .select({ id: questions.id })
+            .from(questions)
+            .where(and(eq(questions.runId, runs.id), eq(questions.status, "pending"))),
+        ),
+      ),
     );
-    opened.add(1, { "dispand.result": "ended" });
+    const due = await inScope({ userId: grant.userId, organizationId: grant.organizationId, workspaceId: grant.workspaceId }, () =>
+      app.db
+        .select({ id: runs.id })
+        .from(runs)
+        .where(and(ofGrant(grant.id), eq(runs.ownerId, grant.userId), activeRun, grant.endedAt ? undefined : idle)),
+    ).catch((err: unknown) => {
+      logError("connector.conversation sweep failed", err, { ref: grant.id });
+      return [];
+    });
+    for (const { id } of due) {
+      await inRunScope(app.db, id, () => app.engine.endConnectorConversation(id)).catch((err: unknown) =>
+        logError("connector.conversation end failed", err, { ref: id }),
+      );
+      opened.add(1, { "dispand.result": "ended" });
+    }
   }
 }
