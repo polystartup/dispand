@@ -1,5 +1,6 @@
 import { TOOL_TEXTS } from "@dispand/runner-protocol";
 import { stored, storedSentence } from "../messages/index.ts";
+import { sendsDeliverable } from "../deliverables/drafts.ts";
 import { inArray } from "drizzle-orm";
 import { recordToolCall } from "../audit/tool-call.ts";
 import type { ToolCaller } from "../cloud/runner.ts";
@@ -64,6 +65,10 @@ export function installedToolCaller(db: Db, secrets: SecretBox, installed: Insta
       const refused = await workspaceRefusal(db, tool.workspaceId, "job_call");
       if (refused) return { text: refused.message, isError: true };
       if (typeof args !== "object" || args === null || Array.isArray(args)) return { text: "The arguments must be an object.", isError: true };
+      if (await sendsDeliverable(db, tool.workspaceId, actionName, args)) {
+        if (jobId) await recordToolCall(db, { ownerId: jobOwnerId ?? null, runId: jobId, agentId }, tool, actionName, "deliverable");
+        return { text: storedSentence(stored("tools.sendsDeliverable")), isError: true };
+      }
       const called =
         mark === toolMark(secrets, tool)
           ? await installed.call(tool, actionName, args as Record<string, unknown>, signal)

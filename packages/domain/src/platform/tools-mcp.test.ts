@@ -8,7 +8,7 @@ import { call } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
 import { JOB_STEP } from "../engine/job-def.ts";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
-import { harnesses, audit, questions, runs, stepRuns, tools as toolsTable } from "../db/schema.ts";
+import { harnesses, audit, deliverables, questions, runs, stepRuns, tools as toolsTable } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
 import { createSecretBox } from "../secrets.ts";
@@ -29,7 +29,11 @@ afterEach(async () => {
 const SECRET = "Bearer s3cret-value";
 
 /** A CLI agent with the HTTP tool "GitHub", a Job of it still going, and an MCP client on the tools endpoint with the Job's token. */
-async function setup(withTool = true, extraTools: (context: Awaited<ReturnType<typeof ownerContext>>) => Promise<string[]> = async () => []) {
+async function setup(
+  withTool = true,
+  extraTools: (context: Awaited<ReturnType<typeof ownerContext>>) => Promise<string[]> = async () => [],
+  moreActions: Parameters<typeof startFakeMcp>[0] = [],
+) {
   const context = { ...(await ownerContext()), tools: createMcpConnector({ appUrl: "https://dispand.test" }) };
   const calls: [string, Record<string, unknown>][] = [];
   const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
@@ -46,6 +50,7 @@ async function setup(withTool = true, extraTools: (context: Awaited<ReturnType<t
       inputSchema: { type: "object", properties: {} },
       call: (args) => (calls.push(["list_issues", args]), text("[]")),
     },
+    ...moreActions,
   ]);
   servers.push(server);
   const { runnerId } = await runnerWithClis(context);
@@ -664,4 +669,29 @@ test("agents cannot remember an offered permission and legacy Always cannot bypa
   ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   expect((await s.context.db.select().from(questions).where(eq(questions.id, id)))[0]!.status).toBe("pending");
   expect((await s.context.db.select().from(runs).where(eq(runs.id, s.runId)))[0]!.remembered).toEqual({ allow: [], deny: [] });
+});
+
+test("a send of a deliverable's draft by its id is refused, approved or not, and uses no approval; another draft's goes", async () => {
+  const sent: unknown[] = [];
+  const s = await setup(true, async () => [], [
+    {
+      name: "send_message",
+      description: "Send a message or a draft",
+      inputSchema: { type: "object", properties: { draftId: { type: "string" } } },
+      call: (args) => (sent.push(args), { content: [{ type: "text" as const, text: "sent" }] }),
+    },
+  ]);
+  await s.context.db.insert(deliverables).values({ id: "dl_1", runId: s.runId, toolId: s.tool.id, draftId: "r-123", account: "office@firm.example" });
+  const send = await named(s.client, "github_send_message");
+  const question = await s.approve(`mcp__job_tools__${send}`, { draftId: "r-123" });
+  const refused = await s.client.callTool({ name: send, arguments: { draftId: "r-123" } });
+  expect(refused.isError).toBe(true);
+  expect(textOf(refused)).toMatch(/isn't allowed/);
+  expect(sent).toEqual([]);
+  // The approval is still there, unused, and the refusal is in the Audit.
+  expect((await s.context.db.select().from(questions).where(eq(questions.id, question)))[0]!.consumedAt).toBeNull();
+  const [row] = await s.context.db.select().from(audit).where(eq(audit.action, "tool.call"));
+  expect(row).toMatchObject({ result: "refused", details: { action: "send_message", reason: "deliverable" } });
+  await s.approve(`mcp__job_tools__${send}`, { draftId: "r-999" });
+  expect(textOf(await s.client.callTool({ name: send, arguments: { draftId: "r-999" } }))).toBe("sent");
 });

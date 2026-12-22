@@ -171,7 +171,8 @@
       "notManager": "Send it to a person who manages the workspace: {{managers}}.",
       "needsSetup": "It needs what the setup's own proposal makes: approve and apply that first, then send it.",
       "over": "This conversation is over."
-    }
+    },
+    "sendsDeliverable": "Sending this draft isn't allowed: it waits for a person's review in Dispand, and they send it from there."
   },
   "plugins": {
     "draft": {

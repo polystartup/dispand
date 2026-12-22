@@ -34,7 +34,10 @@
   mailbox is called: while its answer is missing (a timeout, a lost connection, a restart) every save and send waits,
   an agent's included, until it can no longer land (`HOLD_MS`); then what the mailbox shows settles it: a send found
   in the sent mail by the `Message-ID` Dispand gave it was sent, else the draft as read is recorded and a send needs a
-  new confirmation. A send is never retried. **Out of scope:** an edit made in the mail app between the check and the
+  new confirmation. A send is never retried. An agent never sends one: a call of a tool's own action that would send a
+  deliverable's draft by its id (`send_message` with its `draftId`, any action named for sending with a draft id of
+  one of the workspace's deliverables) is refused before any approval is used, whichever tool it goes through, and
+  recorded (`tool.call`, `refused`, reason `deliverable`), since its approval binds the id, not a version. **Out of scope:** an edit made in the mail app between the check and the
   write, which Gmail can't refuse (it has no precondition): a save replaces it, a send sends the confirmed version
   instead. Versions keep the mail's content, removed with the run's content (`retention/runs.ts`); Audit rows
   (`deliverable.*`) and telemetry hold ids, version numbers, a recipient count and kinds, never an address, a

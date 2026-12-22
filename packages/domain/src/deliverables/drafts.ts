@@ -431,3 +431,15 @@ export async function deliverableOfDraft(db: Db | Tx, workspaceId: string, draft
     .where(and(eq(deliverables.draftId, draftId), eq(runs.workspaceId, workspaceId)));
   return row?.deliverable ?? null;
 }
+
+/**
+ * Whether a call of a mail tool's own action would send a deliverable's draft by its id: refused, whichever tool it
+ * goes through, since its Approval binds the id and the draft sent would be whatever the mailbox holds then, not a
+ * version a person confirmed. A deliverable is sent by a person, from Dispand.
+ */
+export async function sendsDeliverable(db: Db | Tx, workspaceId: string, action: string, args: unknown): Promise<boolean> {
+  if (!/send/i.test(action) || typeof args !== "object" || args === null) return false;
+  const { draftId, draft_id: snake } = args as { draftId?: unknown; draft_id?: unknown };
+  const id = typeof draftId === "string" ? draftId : typeof snake === "string" ? snake : null;
+  return id !== null && (await deliverableOfDraft(db, workspaceId, id)) !== null;
+}

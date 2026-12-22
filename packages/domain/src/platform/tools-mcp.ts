@@ -1,5 +1,6 @@
 import { TOOL_TEXTS } from "@dispand/runner-protocol";
-import { storedSentence } from "../messages/index.ts";
+import { stored, storedSentence } from "../messages/index.ts";
+import { sendsDeliverable } from "../deliverables/drafts.ts";
 import { createMcpHandler, Server } from "@modelcontextprotocol/server";
 import { recordToolCall } from "../audit/tool-call.ts";
 import { keepJobFiles } from "../data/files.ts";
@@ -61,6 +62,11 @@ function toolsHandler(app: PlatformApp) {
           // Whether it asks and where it goes, from that one read: the call is refused if the tool moved since (`sameTool`).
           const tool = item.row;
           const args = call.params.arguments ?? {};
+          // Before any approval is used: a deliverable's draft is sent by a person, from Dispand.
+          if (await sendsDeliverable(app.db, job.workspaceId, item.action, args)) {
+            await recordToolCall(app.db, job, tool, item.action, "deliverable");
+            return text(storedSentence(stored("tools.sendsDeliverable")), true);
+          }
           // The name the session's CLI asked the owner about: this server's tool, which stands for this tool and action only.
           if (item.ask && !(await takeApproval(app.db, job, askedName(item.name), args, toolMark(app.secrets, tool)))) {
             await recordToolCall(app.db, job, tool, item.action, "not-approved");

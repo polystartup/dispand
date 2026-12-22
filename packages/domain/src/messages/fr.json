@@ -171,7 +171,8 @@
       "notManager": "Envoyez-la à un responsable de l’espace de travail : {{managers}}.",
       "needsSetup": "Elle a besoin de ce que fait la proposition de la configuration : approuvez-la et appliquez-la d’abord, puis envoyez-la.",
       "over": "Cette conversation est terminée."
-    }
+    },
+    "sendsDeliverable": "L'envoi de ce brouillon n'est pas autorisé : il attend la relecture d'une personne dans Dispand, qui l'envoie de là."
   },
   "plugins": {
     "draft": {

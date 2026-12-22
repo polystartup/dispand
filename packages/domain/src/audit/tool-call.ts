@@ -12,10 +12,12 @@ export function recordToolCall(
   job: { ownerId: string | null; runId: string; agentId?: string | null },
   tool: { id: string; name: string; workspaceId: string },
   action: string,
-  outcome: { ok: true; result: Pick<ToolResult, "isError"> } | { ok: false } | "not-approved",
+  outcome: { ok: true; result: Pick<ToolResult, "isError"> } | { ok: false } | "not-approved" | "deliverable",
 ): Promise<void> {
-  const result = outcome === "not-approved" ? "refused" : outcome.ok && !outcome.result.isError ? "ok" : "failed";
-  const reason = outcome === "not-approved" ? "not-approved" : !outcome.ok ? "call-failed" : outcome.result.isError ? "tool-error" : undefined;
+  const refused = outcome === "not-approved" || outcome === "deliverable";
+  const result = refused ? "refused" : outcome.ok && !outcome.result.isError ? "ok" : "failed";
+  // `deliverable`: a send of a deliverable's draft by id (`sendsDeliverable`).
+  const reason = refused ? outcome : !outcome.ok ? "call-failed" : outcome.result.isError ? "tool-error" : undefined;
   return recordAuditAfter(db, {
     workspaceId: tool.workspaceId,
     ownerId: job.ownerId,
