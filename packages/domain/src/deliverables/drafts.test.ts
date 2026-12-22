@@ -185,7 +185,9 @@ test("a send the mailbox took, whose recording fails, keeps its hold: never offe
   const { context, fake, me, id } = await setup();
   const transaction = context.db.transaction.bind(context.db);
   let n = 0;
-  const spy = vi.spyOn(context.db, "transaction").mockImplementation(((run: never) => (++n === 2 ? Promise.reject(new Error("db down")) : transaction(run))) as never);
+  const spy = vi
+    .spyOn(context.db, "transaction")
+    .mockImplementation(((run: never) => (++n === 2 ? Promise.reject(new Error("db down")) : transaction(run))) as never);
   await expect(sendDeliverable({ db: context.db, mailbox: fake.mailbox }, id, me, 1)).rejects.toThrow("db down");
   spy.mockRestore();
   expect(fake.sent).toHaveLength(1);

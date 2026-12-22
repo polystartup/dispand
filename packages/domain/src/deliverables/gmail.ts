@@ -11,7 +11,13 @@ const API = "https://gmail.googleapis.com/gmail/v1/users/me";
 /** A call that hasn't answered by then is given up: a write's outcome is then unknown. */
 const TIMEOUT_MS = 30_000;
 
-type Part = { mimeType?: string; filename?: string; headers?: { name: string; value: string }[]; body?: { data?: string; size?: number; attachmentId?: string }; parts?: Part[] };
+type Part = {
+  mimeType?: string;
+  filename?: string;
+  headers?: { name: string; value: string }[];
+  body?: { data?: string; size?: number; attachmentId?: string };
+  parts?: Part[];
+};
 type GmailMessage = { id: string; threadId?: string; internalDate?: string; payload?: Part };
 
 const header = (part: Part | undefined, name: string) => part?.headers?.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value;
