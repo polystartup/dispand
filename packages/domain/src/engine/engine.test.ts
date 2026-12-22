@@ -1995,16 +1995,21 @@ test("a chat message sent while the runner's 'not running' resumes the session g
   let release!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));
   resumes.resume = async (step, lost) => (await gate, resume(step, lost));
+  // The message's pass, seen asked for and over.
+  const delivery = (s.engine as unknown as { delivery: { ask(stepId: string): void; senders: Map<string, unknown> } }).delivery;
+  const ask = delivery.ask.bind(delivery);
+  let asked = false;
+  delivery.ask = (stepId) => ((asked = true), ask(stepId));
   await s.emit(SESSION_NOT_RUNNING);
   await s.engine.sendChat(s.runId, "Still there?");
-  await new Promise((resolve) => setTimeout(resolve, 200));
+  await vi.waitFor(() => expect(asked && delivery.senders.size === 0).toBe(true));
   expect(s.sent.filter((m) => m.type === "session.send")).toEqual([]);
   release();
   await vi.waitFor(() => expect(s.starts()).toHaveLength(2));
   const resumed = s.starts()[1]!;
   expect(s.sent.slice(0, s.sent.indexOf(resumed)).filter((m) => m.type === "session.send")).toEqual([]);
   // In the resume's prompt, or sent after it.
-  if (!resumed.start.prompt.includes("Still there?")) {
+  if (!resumed.start.prompt.includes("The owner wrote: Still there?")) {
     await s.emit({ type: "received", n: resumed.n });
     await vi.waitFor(() => expect(s.sent.filter((m) => m.type === "session.send").map((m) => m.text)).toEqual(["Still there?"]));
   }
