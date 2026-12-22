@@ -108,15 +108,18 @@ test("a display name that isn't ASCII is encoded alone: each address and the com
   const raw = Buffer.from(rawOf({ ...content, to: ["José Núñez <jose@example.com>", '"Ana, Lé" <ana@example.com>', "bob@example.com"] }), "base64url").toString("utf8");
   const to = raw.split("\r\n").find((line) => line.startsWith("To: "))!;
   expect(to).toMatch(/^To: =\?UTF-8\?B\?[^?]+\?= <jose@example\.com>, =\?UTF-8\?B\?[^?]+\?= <ana@example\.com>, bob@example\.com$/);
-  expect(contentOf(parsed(rawOf({ ...content, to: ["José Núñez <jose@example.com>"] }))).to).toEqual(["José Núñez <jose@example.com>"]);
+  expect(contentOf(parsed(rawOf({ ...content, to: ["José Núñez <jose@example.com>", "Ana, Lé <ana@example.com>"] }))).to).toEqual([
+    "José Núñez <jose@example.com>",
+    "Ana, Lé <ana@example.com>",
+  ]);
 });
 
-test("a body Gmail keeps apart, by an attachment id, is fetched: never read as empty", async () => {
+test.each([{ data: "" }, {}])("a body Gmail keeps apart, by an attachment id, is fetched: never read as empty (%o)", async (given) => {
   const urls: string[] = [];
   const fakeGmail = (async (url: string | URL) => {
     urls.push(String(url));
     if (String(url).includes("/attachments/")) return Response.json({ data: Buffer.from("A long reply.").toString("base64url") });
-    return Response.json({ id: "d1", message: { id: "m3", payload: { mimeType: "text/plain", headers: [{ name: "Subject", value: "Hi" }], body: { attachmentId: "att1", size: 900_000 } } } });
+    return Response.json({ id: "d1", message: { id: "m3", payload: { mimeType: "text/plain", headers: [{ name: "Subject", value: "Hi" }], body: { attachmentId: "att1", ...given, size: 900_000 } } } });
   }) as typeof fetch;
   const read = await gmailMailbox(async () => "TOKEN", fakeGmail).read("d1");
   expect(read?.content.body).toBe("A long reply.");

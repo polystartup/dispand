@@ -33,7 +33,18 @@ export function addresses(value: string | undefined): string[] {
     } else current += ch;
   }
   out.push(current);
-  return out.map((a) => a.trim()).filter(Boolean);
+  // A name with a comma, decoded from an encoded word, has no quotes left: a piece with no address joins the next.
+  const merged: string[] = [];
+  let pending = "";
+  for (const piece of out.map((a) => a.trim()).filter(Boolean)) {
+    if (!piece.includes("@")) pending = pending ? `${pending}, ${piece}` : piece;
+    else {
+      merged.push(pending ? `${pending}, ${piece}` : piece);
+      pending = "";
+    }
+  }
+  if (pending) merged.push(pending);
+  return merged;
 }
 
 const decode = (data: string | undefined) => (data ? Buffer.from(data, "base64url").toString("utf8") : "");
@@ -161,7 +172,7 @@ export function gmailMailbox(token: () => Promise<string>, fetcher: typeof fetch
       // A large body comes as an attachment id, not inline: read as empty, a save would replace it with nothing.
       const stored: Part[] = [];
       const walk = (part: Part) => {
-        if (!part.filename && part.mimeType?.startsWith("text/") && part.body?.attachmentId && part.body.data === undefined) stored.push(part);
+        if (!part.filename && part.mimeType?.startsWith("text/") && part.body?.attachmentId && !part.body.data) stored.push(part);
         for (const child of part.parts ?? []) walk(child);
       };
       if (draft.message.payload) walk(draft.message.payload);
