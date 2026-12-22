@@ -299,6 +299,8 @@
     "unknown": "Not attributed",
     "unknownNote": "Personal use whose person wasn't recorded",
     "signedOut": "No longer signed in",
-    "noShare": "No priced use"
+    "noShare": "No priced use",
+    "unvalued_one": "{{count}} call recorded without a value",
+    "unvalued_other": "{{count}} calls recorded without a value"
   }
 }

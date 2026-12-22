@@ -146,6 +146,7 @@ const part = (dollars: number, share: number | null, over: Partial<Shares["total
   valueMicros: dollars * 1_000_000,
   share,
   unpricedCalls: 0,
+  unvaluedCalls: 0,
   ...over,
 });
 const sharesOf = (over: Partial<Shares> = {}): Shares => ({
@@ -965,7 +966,7 @@ test("Subscription usage › the total, each person expanding to their subscript
         },
         { ...part(17, 17 / 57), userId: "user_noah", name: "Noah", me: false, enrollments: [] },
       ],
-      former: part(0, null, { calls: 2, inputTokens: 1000, unpricedCalls: 2 }),
+      former: part(0, null, { calls: 3, inputTokens: 1000, unpricedCalls: 2, unvaluedCalls: 1 }),
       shared: part(8, 8 / 57),
       unknown: part(8, 8 / 57),
     }),
@@ -977,7 +978,7 @@ test("Subscription usage › the total, each person expanding to their subscript
     ["All subscriptions1 call without a price, at the highest rates", "100%", "5.2M", "$57.00"],
     ["Ada (you)", "42.1%", "1.2M", "$24.00"],
     ["Noah", "29.8%", "1.2M", "$17.00"],
-    ["People no longer here2 calls without a price, at the highest rates", "No priced use", "1K", "$0.00"],
+    ["People no longer here2 calls without a price, at the highest rates1 call recorded without a value", "No priced use", "1K", "$0.00"],
     ["Runners' shared plansA runner's own login: nobody's personal use", "14%", "1.2M", "$8.00"],
     ["Not attributedPersonal use whose person wasn't recorded", "14%", "1.2M", "$8.00"],
   ]);

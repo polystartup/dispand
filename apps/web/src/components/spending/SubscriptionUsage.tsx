@@ -123,6 +123,7 @@ function PartRow({ name, note, part, strong, indent }: { name: React.ReactNode; 
         {name}
         {note && <span className="block text-[12px] text-muted">{note}</span>}
         {part.unpricedCalls > 0 && <span className="block text-[12px] text-warning">{t("usage.unpriced", { count: part.unpricedCalls })}</span>}
+        {part.unvaluedCalls > 0 && <span className="block text-[12px] text-muted">{t("shares.unvalued", { count: part.unvaluedCalls })}</span>}
       </th>
       <td className={cell}>{part.share === null ? <span className="text-muted">{t("shares.noShare")}</span> : format.number(part.share, PERCENT)}</td>
       <td className={cell}>{format.number(tokensOf(part), COMPACT)}</td>

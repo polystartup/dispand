@@ -299,6 +299,8 @@
     "unknown": "Non attribué",
     "unknownNote": "Utilisation personnelle dont la personne n’a pas été enregistrée",
     "signedOut": "Plus connecté",
-    "noShare": "Aucune utilisation tarifée"
+    "noShare": "Aucune utilisation tarifée",
+    "unvalued_one": "{{count}} appel enregistré sans valeur",
+    "unvalued_other": "{{count}} appels enregistrés sans valeur"
   }
 }
