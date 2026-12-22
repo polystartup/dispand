@@ -223,6 +223,8 @@
     "toppedUp": "Topped up. Nothing else holds its work.",
     "stillHeld": "Saved, but a limit still holds some of its work. See what waits.",
     "changed": "This budget changed meanwhile. Check it and try again.",
-    "failed": "Couldn't save the budget. Try again."
+    "failed": "Couldn't save the budget. Try again.",
+    "readFailed": "Couldn't read this budget. Close and try again.",
+    "savedOnly": "Saved."
   }
 }

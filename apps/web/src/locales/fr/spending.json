@@ -223,6 +223,8 @@
     "toppedUp": "Ajouté. Rien d'autre ne retient son travail.",
     "stillHeld": "Enregistré, mais une limite retient encore une partie de son travail. Voir ce qui attend.",
     "changed": "Ce budget a changé entre-temps. Vérifiez-le et réessayez.",
-    "failed": "Impossible d'enregistrer le budget. Réessayez."
+    "failed": "Impossible d'enregistrer le budget. Réessayez.",
+    "readFailed": "Impossible de lire ce budget. Fermez et réessayez.",
+    "savedOnly": "Enregistré."
   }
 }

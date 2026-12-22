@@ -486,10 +486,12 @@ test("Pause alert › a reached budget comes first, named, with what waits, a to
     seen: { period: "day", cents: 300, end: dayEnd },
   });
   expect(fake.spending.setBudget).not.toHaveBeenCalled();
+  // Saved once: it can't add the same amount again until a field changes.
+  expect(within(alert).getByRole<HTMLButtonElement>("button", { name: "Top up" }).disabled).toBe(true);
 
-  // The recurring budget is its own action, with its own editor.
+  // The recurring budget is its own action, with its own editor, which starts from the recurring amount, not the top-up's.
   await user.click(within(alert).getByRole("button", { name: "Edit recurring budget" }));
-  expect(await within(alert).findByRole("textbox", { name: "Amount per day" })).toBeTruthy();
+  expect((await within(alert).findByRole<HTMLInputElement>("textbox", { name: "Amount per day" })).value).toBe("3");
   expect(within(alert).queryByRole("textbox", { name: "Add for today" })).toBeNull();
 });
 

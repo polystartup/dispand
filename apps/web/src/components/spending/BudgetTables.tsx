@@ -92,7 +92,8 @@ export function PauseAlerts({
   const triggerName = useTriggerName();
   const state = useBudgetState(timeZone);
   const ofLimit = useOfLimit();
-  const reached = budgets.filter((b) => b.reached && b.limitMicros !== null);
+  // An alert whose editor is open stays until it is closed, to say what its save did once the budget lets go.
+  const reached = budgets.filter((b) => (b.reached && b.limitMicros !== null) || edit.mode(`alert:${keyOf(b)}`));
   if (reached.length === 0) return null;
   const subject = (row: BudgetRow) => (row.scope === "workspace" ? t("budgets.workspace") : row.scope === "agent" ? row.name : triggerName(row));
   return (

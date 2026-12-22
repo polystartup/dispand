@@ -23,7 +23,7 @@ const MICROS_PER_CENT = 10_000;
 type Current = { period: Period; cents: number; limitMicros: number; spentMicros: number; resetsAt: Date; reached: boolean } | null;
 
 /** Its subject's budget as its own read says now; undefined until read. */
-function useCurrent(subject: WaitsSubject): { current: Current } | undefined {
+function useCurrent(subject: WaitsSubject): { current: Current } | "failed" | undefined {
   const workspace = useQuery({ ...orpc.spending.workspace.queryOptions(), enabled: subject.scope === "workspace" });
   const agent = useQuery({
     ...orpc.spending.agent.queryOptions({ input: { agentId: subject.scope === "agent" ? subject.agentId : "" } }),
@@ -33,6 +33,8 @@ function useCurrent(subject: WaitsSubject): { current: Current } | undefined {
     ...orpc.spending.trigger.queryOptions({ input: { triggerId: subject.scope === "trigger" ? subject.triggerId : "" } }),
     enabled: subject.scope === "trigger",
   });
+  const query = subject.scope === "workspace" ? workspace : subject.scope === "agent" ? agent : trigger;
+  if (!query.data && query.isError) return "failed";
   if (subject.scope === "workspace") {
     const w = workspace.data;
     if (!w) return undefined;
@@ -68,7 +70,16 @@ function useCurrent(subject: WaitsSubject): { current: Current } | undefined {
 }
 
 /** Whether its own budget or another limit still holds its subject's work, read again once saved. */
-async function stillHeld(subject: WaitsSubject): Promise<boolean> {
+async function stillHeld(subject: WaitsSubject): Promise<boolean | null> {
+  // The change is saved by then: a failed read leaves only whether anything holds the work unsaid.
+  try {
+    return await held(subject);
+  } catch {
+    return null;
+  }
+}
+
+async function held(subject: WaitsSubject): Promise<boolean> {
   if (subject.scope === "workspace") return (await api.spending.workspace()).month.reached;
   const r = subject.scope === "agent" ? await api.spending.agent({ agentId: subject.agentId }) : await api.spending.trigger({ triggerId: subject.triggerId });
   return !!r.budget?.reached || r.others.some((o) => o.reached);
@@ -96,8 +107,15 @@ export function BudgetEditor(props: Props) {
   const { t } = useTranslation("spending");
   const read = useCurrent(props.subject);
   if (!read) return <p className="text-[13px] text-muted">{t("editor.reading")}</p>;
+  if (read === "failed")
+    return (
+      <p role="alert" className="mt-2 text-[13px] text-danger">
+        {t("editor.readFailed")}
+      </p>
+    );
   if (props.mode === "topUp" && !read.current) return <p className="text-[13px] text-muted">{t("editor.noBudget")}</p>;
-  return <EditorForm {...props} current={read.current} />;
+  // Its own form per mode: a top-up never starts from a recurring amount, nor the reverse.
+  return <EditorForm key={props.mode} {...props} current={read.current} />;
 }
 
 /** The editor's fields, preview and save, starting from the budget as read when it opened; `current` stays the latest read. */
@@ -130,7 +148,7 @@ function EditorForm({ subject, name, mode, timeZone, monthEnd, onClose, current 
   const save = useMutation({
     mutationKey: orpc.spending.setBudget.mutationKey(),
     networkMode: "always",
-    mutationFn: async (): Promise<boolean> => {
+    mutationFn: async (): Promise<boolean | null> => {
       if (mode === "topUp") {
         const { stillWaits } = await api.spending.topUp({
           subject,
@@ -148,44 +166,16 @@ function EditorForm({ subject, name, mode, timeZone, monthEnd, onClose, current 
     },
     onMutate: () => setSaid(""),
     onSuccess: (held) => {
-      setSaid(held ? t("editor.stillHeld") : mode === "topUp" ? t("editor.toppedUp") : t("editor.saved"));
+      setSaid(held ? t("editor.stillHeld") : held === null ? t("editor.savedOnly") : mode === "topUp" ? t("editor.toppedUp") : t("editor.saved"));
       void invalidatePaths(queryClient, ["spending", "questions", "triggers"]);
     },
   });
 
-  // What the change does, in words, before it is saved.
-  const preview = (() => {
-    if (cents === null && period !== "none") return null;
-    if (mode === "topUp") {
-      const limit = current!.limitMicros + cents! * MICROS_PER_CENT;
-      return [
-        t(`editor.topUpPreview_${current!.period}`, {
-          limit: format.money.spend(limit),
-          left: format.money.spend(Math.max(0, limit - current!.spentMicros)),
-          reset: reset(current!.period, current!.resetsAt),
-        }),
-        t(`editor.recurringStays_${current!.period}`, { amount: format.money.limit(current!.cents) }),
-      ];
-    }
-    if (period === "none") return [workspace ? t("editor.noneWorkspace") : t("editor.none")];
-    const lines: string[] = [];
-    if (cents === 0) lines.push(t("editor.zero"));
-    if (current && current.period === period) {
-      // Its top-ups this period stay on top of the new amount.
-      const limit = current.limitMicros - current.cents * MICROS_PER_CENT + cents! * MICROS_PER_CENT;
-      const values = { spent: format.money.spend(current.spentMicros), limit: format.money.spend(limit), reset: reset(period, current.resetsAt) };
-      lines.push(
-        current.spentMicros >= limit
-          ? t(`editor.pauses_${period}`, values)
-          : t(`editor.left_${period}`, { ...values, left: format.money.spend(limit - current.spentMicros) }),
-      );
-    } else lines.push(t(`editor.newPeriod_${period}`, { reset: reset(period) }));
-    lines.push(t(`editor.each_${period}`, { amount: format.money.limit(cents!) }));
-    return lines;
-  })();
+  const preview = usePreview({ mode, period, cents, current, workspace, reset });
   const changed = mode === "topUp" || (period === "none" ? current !== null : !current || current.period !== period || current.cents !== cents);
   const valid = mode === "topUp" ? (cents ?? 0) > 0 : period === "none" || cents !== null;
-  const canSave = valid && changed && !save.isPending;
+  // Once saved, a press would save it again (a top-up adds again): only after a field changes.
+  const canSave = valid && changed && !save.isPending && !save.isSuccess;
   const enter = (e: KeyboardEvent) => {
     if (e.key === "Enter") {
       e.preventDefault();
@@ -222,7 +212,10 @@ function EditorForm({ subject, name, mode, timeZone, monthEnd, onClose, current 
             { value: "month", label: t("workspace.perMonth") },
             { value: "none", label: t("editor.noBudgetChoice") },
           ]}
-          onChange={setPeriod}
+          onChange={(v) => {
+            save.reset();
+            setPeriod(v);
+          }}
         />
       )}
       {(mode === "topUp" || period !== "none") && (
@@ -230,8 +223,18 @@ function EditorForm({ subject, name, mode, timeZone, monthEnd, onClose, current 
           <label htmlFor={`${id}-amount`} className="text-[13px] font-medium">
             {mode === "topUp" ? t(`editor.topUpLabel_${current!.period}`) : t(`editor.amount_${period as Period}`)}
           </label>
-          {/* eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the editor the person just opened */}
-          <MoneyInput id={`${id}-amount`} value={text} onChange={setText} onKeyDown={enter} aria-invalid={cents === null} autoFocus />
+          <MoneyInput
+            id={`${id}-amount`}
+            value={text}
+            onChange={(v) => {
+              save.reset();
+              setText(v);
+            }}
+            onKeyDown={enter}
+            aria-invalid={cents === null}
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the editor the person just opened
+            autoFocus
+          />
           {cents === null && <p className="text-[13px] text-danger">{t("workspace.invalidAmount", { max: format.money.limit(MAX_CENTS) })}</p>}
         </div>
       )}
@@ -260,6 +263,53 @@ function EditorForm({ subject, name, mode, timeZone, monthEnd, onClose, current 
       )}
     </div>
   );
+}
+
+/** What a change does, in words, before it is saved: from this period's own total, or what counts when the period changes. */
+function usePreview({
+  mode,
+  period,
+  cents,
+  current,
+  workspace,
+  reset,
+}: {
+  mode: EditMode;
+  period: Period | "none";
+  cents: number | null;
+  current: Current;
+  workspace: boolean;
+  reset: (p: Period, at?: Date) => string;
+}): string[] | null {
+  const { t } = useTranslation("spending");
+  const format = useFormat();
+  if (cents === null && period !== "none") return null;
+  if (mode === "topUp") {
+    const limit = current!.limitMicros + cents! * MICROS_PER_CENT;
+    return [
+      t(`editor.topUpPreview_${current!.period}`, {
+        limit: format.money.spend(limit),
+        left: format.money.spend(Math.max(0, limit - current!.spentMicros)),
+        reset: reset(current!.period, current!.resetsAt),
+      }),
+      t(`editor.recurringStays_${current!.period}`, { amount: format.money.limit(current!.cents) }),
+    ];
+  }
+  if (period === "none") return [workspace ? t("editor.noneWorkspace") : t("editor.none")];
+  const lines: string[] = [];
+  if (cents === 0) lines.push(t("editor.zero"));
+  if (current && current.period === period) {
+    // Its top-ups this period stay on top of the new amount.
+    const limit = current.limitMicros - current.cents * MICROS_PER_CENT + cents! * MICROS_PER_CENT;
+    const values = { spent: format.money.spend(current.spentMicros), limit: format.money.spend(limit), reset: reset(period, current.resetsAt) };
+    lines.push(
+      current.spentMicros >= limit
+        ? t(`editor.pauses_${period}`, values)
+        : t(`editor.left_${period}`, { ...values, left: format.money.spend(limit - current.spentMicros) }),
+    );
+  } else lines.push(t(`editor.newPeriod_${period}`, { reset: reset(period) }));
+  lines.push(t(`editor.each_${period}`, { amount: format.money.limit(cents!) }));
+  return lines;
 }
 
 /**
