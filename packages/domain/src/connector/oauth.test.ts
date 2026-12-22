@@ -162,6 +162,46 @@ test("a JSON body, a repeated field or a token with a scheme is refused before t
   expect(await endOf(app, "g1")).toEqual({ endedAt: null, endReason: null });
 });
 
+test("the plugin resumes a signed authorization at consent only, never from a sign-in", async () => {
+  const [provider] = connectorPlugins({ appUrl: APP_URL });
+  const hooks = (provider as { hooks: { before: { matcher: (ctx: unknown) => unknown }[]; after: unknown[] } }).hooks;
+  expect(hooks.after).toEqual([]);
+  const body = { oauth_query: "client_id=x&sig=y" };
+  for (const path of ["/sign-in/email", "/sign-in/social", "/oauth2/token", "/oauth2/revoke", "/update-user"]) {
+    expect(
+      hooks.before.some((hook) => hook.matcher({ path, body })),
+      path,
+    ).toBe(false);
+  }
+  expect(hooks.before.some((hook) => hook.matcher({ path: "/oauth2/consent", body }))).toBeTruthy();
+  // A sign-in carrying one is an ordinary sign-in: the query isn't even checked.
+  const app = await install();
+  const res = await app.http(
+    new Request(`${API}/sign-in/email`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: APP_URL },
+      body: JSON.stringify({ email: "ada@example.com", password: "wrong password", ...body }),
+    }),
+  );
+  expect(await res.text()).not.toContain("invalid_signature");
+});
+
+test("two refreshes of one token at once leave the grant open with a working token, or ended as a reuse", async () => {
+  const app = await install();
+  const { refresh_token } = await connect(app, "g1");
+  const answers = await Promise.all([refresh(app, refresh_token), refresh(app, refresh_token)]);
+  const grant = await endOf(app, "g1");
+  if (grant?.endedAt) {
+    expect(grant.endReason).toBe("reuse");
+    return;
+  }
+  const won = answers.find((r) => r.ok);
+  expect(won).toBeDefined();
+  const next = (await won!.json()) as { refresh_token: string; access_token: string };
+  expect((await stemStart(app, next.access_token)).status).toBe(200);
+  expect((await refresh(app, next.refresh_token)).status).toBe(200);
+});
+
 test("a rotated-out refresh token within the minute gets the same pair; a reuse after it ends every grant of that person and client", async () => {
   const app = await install();
   const a = await connect(app, "ga");
@@ -262,6 +302,19 @@ test("of the plugin's paths, only the token and revocation endpoints answer over
       );
       expect(res.status, `${method} ${path}`).toBe(404);
     }
+  }
+  // However the path is spelled, Better Auth's router never gets a plugin path the gate let pass.
+  for (const variant of [
+    "//oauth2/get-clients",
+    "/oauth2/get-clients/",
+    "/%6fauth2/get-clients",
+    "/OAUTH2/get-clients",
+    "/oauth2//get-clients",
+    "/./oauth2/get-clients",
+    "/oauth2/get-clients%2F",
+  ]) {
+    const res = await app.http(new Request(`${API}${variant}`, { headers: { cookie: app.headers.get("cookie")! } }));
+    expect(res.status, variant).toBe(404);
   }
   expect([...SERVED].sort()).toEqual(["/oauth2/revoke", "/oauth2/token"]);
 });

@@ -63,7 +63,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "tokens never reach spans, logs or metrics; the counters carry the known label and the reason only".
 - **The authorization server answers over HTTP only at its token and revocation endpoints, for a stored client, and
   says only what it does**: every other path of the OAuth provider plugin is refused before Better Auth sees it (a path
-  a plugin upgrade adds included), a JSON body, a repeated field or a token with a scheme is refused, and a `client_id` nobody consented to is refused before the
+  a plugin upgrade adds, and every spelling of one, included), a JSON body, a repeated field or a token with a scheme is refused, and a `client_id` nobody consented to is refused before the
   plugin looks it up, so no anonymous request fetches a client's document. Its metadata lists public clients
   (`none`), `authorization_code` and `refresh_token`, `offline_access` and S256 only: no introspection, UserInfo, ID
   token, `openid` or `private_key_jwt`. A client's document is fetched only for a signed-in person or a stored
@@ -72,6 +72,8 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   its grant.
   [`connector/oauth.test.ts`](packages/domain/src/connector/oauth.test.ts): "of the plugin's paths, only the token and revocation endpoints answer over HTTP",
   "a JSON body, a repeated field or a token with a scheme is refused before the plugin reads it",
+  "the plugin resumes a signed authorization at consent only, never from a sign-in",
+  "two refreshes of one token at once leave the grant open with a working token, or ended as a reuse",
   "the authorization server's metadata lists exactly what hosts may use",
   "a client document is fetched only for a signed-in person, and never from the install's own host",
   "a rotated-out refresh token within the minute gets the same pair; a reuse after it ends every grant of that person and client" and

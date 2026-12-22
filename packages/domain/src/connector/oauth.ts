@@ -56,12 +56,23 @@ async function endFamily(stores: GrantStores, userId: string, clientId: string) 
   for (const { id } of open) await endGrant(stores, id, "reuse", { type: "scheduler" });
 }
 
+/** Whether a grant has not ended. */
+async function grantOpen(stores: GrantStores, grantId: string) {
+  const [open] = await inScope(SYSTEM, () =>
+    stores.db
+      .select({ id: connectorGrants.id })
+      .from(connectorGrants)
+      .where(and(eq(connectorGrants.id, grantId), isNull(connectorGrants.endedAt))),
+  );
+  return !!open;
+}
+
 const refused = () => new Response(null, { status: 404 });
 
 /**
  * Better Auth's handler for `/api/auth/*`, with the plugin's paths gated and its token changes
  * glued to the grants. The token and revocation endpoints take form-encoded bodies only (RFC 6749
- * §3.2, RFC 7009 §2.1).
+ * section 3.2, RFC 7009 section 2.1).
  */
 export function connectorAuthHandler(handler: (request: Request) => Promise<Response>, stores: GrantStores) {
   return async (request: Request): Promise<Response> => {
@@ -80,7 +91,7 @@ export function connectorAuthHandler(handler: (request: Request) => Promise<Resp
         return answer(Response.json({ error: "invalid_request", error_description: "form-encoded body required" }, { status: 400 }));
       }
       const form = new URLSearchParams(await request.text());
-      // What the plugin reads is what the glue reads: each field once (RFC 6749 §3.1), a token bare (no
+      // What the plugin reads is what the glue reads: each field once (RFC 6749 section 3.1), a token bare (no
       // scheme, no space), and the client in the body only, as a public client sends it.
       const keys = [...form.keys()];
       if (new Set(keys).size !== keys.length || /\s/.test(form.get("token") ?? "") || /\s/.test(form.get("refresh_token") ?? "")) {
@@ -99,8 +110,10 @@ export function connectorAuthHandler(handler: (request: Request) => Promise<Resp
       const response = await handler(new Request(request.url, { method: "POST", headers, body: form.toString() }));
       if (before?.userId) {
         const [after] = await stores.authDb.select({ revoked: oauthRefreshToken.revoked }).from(oauthRefreshToken).where(eq(oauthRefreshToken.id, before.id));
-        // The plugin deletes a family only for a revoked token presented again; a row gone otherwise was a grant ended meanwhile.
-        if (!after && before.revoked) await endFamily(stores, before.userId, before.clientId);
+        // A row gone was deleted by the plugin with its whole family when it was a revoked token presented again,
+        // or when its grant is still open (the loser of two concurrent rotations); otherwise it went with its grant.
+        if (!after && (before.revoked || (before.referenceId && (await grantOpen(stores, before.referenceId)))))
+          await endFamily(stores, before.userId, before.clientId);
         else if (after && endpoint === "revoke" && response.ok && !before.revoked && after.revoked && before.referenceId) {
           await endGrant(stores, before.referenceId, "client", { type: "scheduler" });
         }

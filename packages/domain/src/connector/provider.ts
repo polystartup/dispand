@@ -44,26 +44,38 @@ export type ProviderOptions = {
 /** The plugins `createAuth` adds for connected mode. */
 export function connectorPlugins({ appUrl, fetchClientDocument = fetchClientMetadataResource }: ProviderOptions) {
   const resource = new URL("/mcp", appUrl).href;
+  const provider = oauthProvider({
+    // Consent is Dispand's own page; a visitor signs in there first.
+    loginPage: "/login",
+    consentPage: "/connect",
+    postLogin: { page: "/connect", shouldRedirect: () => false, consentReferenceId: () => connecting.getStore()?.grantId },
+    clientPrivileges: () => false,
+    allowDynamicClientRegistration: false,
+    allowUnauthenticatedClientRegistration: false,
+    grantTypes: ["authorization_code", "refresh_token"],
+    scopes: ["offline_access"],
+    advertisedMetadata: { scopes_supported: ["offline_access"], claims_supported: [], token_endpoint_auth_methods_supported: ["none"] },
+    disableJwtPlugin: true,
+    resources: [resource],
+    clientRegistrationDefaultResources: [resource],
+    prefix: { opaqueAccessToken: ACCESS_PREFIX, refreshToken: REFRESH_PREFIX },
+    accessTokenExpiresIn: ACCESS_TTL_S,
+    refreshTokenReuseInterval: REFRESH_REUSE_S,
+    codeExpiresIn: CODE_TTL_S,
+  });
   return [
-    oauthProvider({
-      // Consent is Dispand's own page; a visitor signs in there first.
-      loginPage: "/sign-in",
-      consentPage: "/connect",
-      postLogin: { page: "/connect", shouldRedirect: () => false, consentReferenceId: () => connecting.getStore()?.grantId },
-      clientPrivileges: () => false,
-      allowDynamicClientRegistration: false,
-      allowUnauthenticatedClientRegistration: false,
-      grantTypes: ["authorization_code", "refresh_token"],
-      scopes: ["offline_access"],
-      advertisedMetadata: { scopes_supported: ["offline_access"], claims_supported: [], token_endpoint_auth_methods_supported: ["none"] },
-      disableJwtPlugin: true,
-      resources: [resource],
-      clientRegistrationDefaultResources: [resource],
-      prefix: { opaqueAccessToken: ACCESS_PREFIX, refreshToken: REFRESH_PREFIX },
-      accessTokenExpiresIn: ACCESS_TTL_S,
-      refreshTokenReuseInterval: REFRESH_REUSE_S,
-      codeExpiresIn: CODE_TTL_S,
-    }),
+    // The plugin resumes a signed authorization from any route whose body carries `oauth_query` (its before
+    // hook) and after any sign-in (its after hook). Dispand reads that query at its consent only.
+    {
+      ...provider,
+      hooks: {
+        before: provider.hooks.before.map((hook) => ({
+          ...hook,
+          matcher: (ctx: Parameters<typeof hook.matcher>[0]) => ctx.path === "/oauth2/consent" && !!(hook.matcher(ctx) as unknown),
+        })),
+        after: [],
+      },
+    },
     cimd({
       fetchClientMetadataResource: fetchClientDocument,
       metadataProfile: "mcp-2026-07-28",

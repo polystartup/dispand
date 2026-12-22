@@ -293,7 +293,7 @@
   and the rotated-out one presented again within a minute gets the same new pair. Presented after that, the plugin
   deletes every token of that client and person, and the glue ends each of their open grants (`reuse`); a refresh
   token the client revokes ends its grant (`client`). An hourly pass (`sweepGrants`) ends a grant past a code's
-  lifetime with no live refresh token: `never-exchanged` if it never had one, else `expired`. A client's document is
+  lifetime with no live refresh token: `never-exchanged` if it never had one, else `expired`. (A grant whose tokens the plugin deleted for a reuse, should the glue not have run, ends there as `never-exchanged`.) The plugin's hooks would resume a signed authorization from any route whose body carries `oauth_query`, and after any sign-in: Dispand keeps the first for its consent only and drops the second. A client's document is
   fetched for a signed-in person or a client already stored, never from the install's own host, through the
   plugin's Node transport (no private address, no redirect). The span `connector.oauth` and the counter
   `dispand.connector.oauth_requests` carry the endpoint and the outcome.
