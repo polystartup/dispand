@@ -131,3 +131,52 @@ test("request_approval asks the person in their Inbox, for the conversation's pr
   ]);
   expect((await s.db.select({ status: proposals.status }).from(proposals).where(eq(proposals.id, proposalId)))[0]!.status).toBe("draft");
 });
+
+test("approved in the Inbox, Dispand makes the proposal in the conversation, once; answer_status says what was made", async () => {
+  const s = await connected();
+  const proposed = await s.tool("propose", {
+    outcome: "Track leads",
+    difference: "A table for them.",
+    items: [{ tool: "tables_create", input: { name: "Leads" } }],
+  });
+  const { conversation } = proposed.structuredContent!;
+  const proposalId = (proposed.structuredContent!.result as { proposalId: string }).proposalId;
+  const asked = await s.tool("request_approval", { message: "Create the Leads table?", proposal: proposalId, conversation });
+  const { approval } = asked.structuredContent!.result as { approval: string };
+  expect((await s.tool("answer_status", { approval })).structuredContent!.result).toMatchObject({ status: "waiting" });
+  await call(router.questions.answer, { questionId: approval, answer: { kind: "permission", decision: "allow", message: "Go ahead" } }, { context: s });
+  expect(await s.db.select({ name: tables.name }).from(tables).where(eq(tables.name, "Leads"))).toEqual([{ name: "Leads" }]);
+  // Asked again, nothing is made twice.
+  const status = (await s.tool("answer_status", { approval, conversation })).structuredContent!.result;
+  expect(status).toMatchObject({
+    status: "approved",
+    reason: "Go ahead",
+    applied: { items: [expect.objectContaining({ tool: "tables_create", outcome: "made before" })] },
+  });
+  expect(await s.db.select({ name: tables.name }).from(tables).where(eq(tables.name, "Leads"))).toHaveLength(1);
+});
+
+test("declined, nothing is made and the reason comes back; another connection's Approval is not found", async () => {
+  const s = await connected();
+  const proposed = await s.tool("propose", {
+    outcome: "Track leads",
+    difference: "A table for them.",
+    items: [{ tool: "tables_create", input: { name: "Leads" } }],
+  });
+  const { conversation } = proposed.structuredContent!;
+  const proposalId = (proposed.structuredContent!.result as { proposalId: string }).proposalId;
+  const { approval } = (await s.tool("request_approval", { message: "Create it?", proposal: proposalId, conversation })).structuredContent!.result as {
+    approval: string;
+  };
+  await call(router.questions.answer, { questionId: approval, answer: { kind: "permission", decision: "deny", message: "Not now" } }, { context: s });
+  expect((await s.tool("answer_status", { approval })).structuredContent!.result).toMatchObject({ status: "declined", reason: "Not now" });
+  expect(await s.db.select().from(tables).where(eq(tables.name, "Leads"))).toEqual([]);
+  // The same person's other connection doesn't reach it.
+  await s.db
+    .update(runs)
+    .set({ trigger: { type: "connector", grantId: "g_other" } })
+    .where(eq(runs.id, conversation));
+  const other = await s.tool("answer_status", { approval });
+  expect(other.isError).toBe(true);
+  expect(other.structuredContent!.error).toMatch(/^Not found/);
+});

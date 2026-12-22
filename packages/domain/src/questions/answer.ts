@@ -110,6 +110,9 @@ export async function answerItem(app: PlatformApp, { userId, workspaceId }: Answ
     // Loaded here, not imported: the tools import the router, which imports this module's procedure.
     const { applyManagerStep } = await import("../platform/manager-steps.ts");
     await applyManagerStep(app, q.id);
+    // An Approval a connected app asked: no session waits to apply it, so Dispand does (`connector/approvals.ts`).
+    const { applyApproved } = await import("../connector/approvals.ts");
+    await applyApproved(app, q.id);
   }
 }
 

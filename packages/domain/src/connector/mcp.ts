@@ -27,7 +27,7 @@ import { inSpan, meter, recordError, tracer } from "../telemetry/index.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
 import { conversationFor, type ConversationsApp, NoStem } from "./conversations.ts";
 import { connectorTokens, grantOf, type ConnectorGrant, type GrantStores } from "./grants.ts";
-import { requestApproval } from "./approvals.ts";
+import { answerStatus, requestApproval } from "./approvals.ts";
 import { callRefused, signInRefused } from "./limits.ts";
 
 // Dispand's MCP server for AI hosts (`/mcp`): stateless, on MCP 2026-07-28 and, for hosts that
@@ -230,6 +230,21 @@ async function serverFor(app: ConnectorApp, grant: ConnectorGrant | undefined): 
           const handle = await conversationOf(conversation, false);
           if (typeof handle !== "string") return handle;
           return answered(handle, await requestApproval(app, grant, handle, args));
+        }),
+    );
+  if (stem)
+    server.registerTool(
+      "answer_status",
+      {
+        description:
+          "Whether an Approval you asked with request_approval still waits, or its answer and the person's reason. Once approved, Dispand makes what its proposal lists: this says what was made.",
+        inputSchema: z.strictObject({ approval: z.string().max(64).describe("The id request_approval gave you"), conversation: CONVERSATION }),
+      },
+      ({ approval, conversation }) =>
+        toolCall(app, grant, "answer_status", async () => {
+          const handle = await conversationOf(conversation, false);
+          if (typeof handle !== "string") return handle;
+          return answered(handle, await answerStatus(app, grant, approval));
         }),
     );
   return server;
