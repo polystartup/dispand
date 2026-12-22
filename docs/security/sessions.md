@@ -78,12 +78,15 @@
   A conversation that moves to another runner is sent there whole, and its copy on the former one stays.
   Its sharing dialog names every runner it ran on, one removed since too, and the next one when that is another (`workflows/conversation-runners.ts`). Nobody shares before
   they were told. A workflow's chat that had already moved before this was kept misses the runners it left then.
-- **A personal subscription is spent only by its subscriber's own attended actions, checked at
-  each use, and never enters a worker** (`apps/runner/src/subscriptions/`,
+- **A personal subscription is spent only on its subscriber's own work, checked at each use, and
+  never enters a worker** (`apps/runner/src/subscriptions/`,
   `packages/domain/src/runners/grants.ts`). It must never happen that a subscription credential
   (login, refresh token, bearer, setup token, account id) reaches a worker, its environment, mounts or retained
-  storage; that a model request goes out without a live grant checked at use; that unattended
-  work spends a subscription; or that an action switches implicitly to another credential. What
+  storage; that a model request goes out without a live grant checked at use; that someone else's
+  work, or work its subscriber didn't start themselves, spends a subscription (their own work: a Job or chat they
+  start by hand, a workflow run they start themselves, not a page's code or a Job, recorded on the run as it is
+  made, and a consult whose every Job up its chain is theirs, the first one started by hand, read
+  again at each use); or that an action switches implicitly to another credential. What
   keeps it so: the person signs the CLI in on the supervisor, over SSH or the console, into a
   store only the supervisor reads (`dispand-runner sign-in`: Codex's own login, or a Claude
   `setup-token` token read from stdin or the environment, never argv); Dispand's web service never relays
@@ -91,10 +94,10 @@
   Dispand and confirms its one-time challenge on that runner (`dispand-runner enroll`), binding
   person, workspace, runner and provider identity (for Claude Code, a digest of the sign-in's own
   random id: a setup token can't read its account, so a new sign-in is a new identity); a changed
-  identity ends it. Only a Job the
-  enrolled person started by hand on that runner is placed on their subscription, chosen once and
-  never switched; schedules, triggers, events, polls, consults and workflows use the workspace's
-  credential, and an action that can't use its subscription any more pauses, mid-turn too (its
+  identity ends it. Only the enrolled
+  person's own work on that runner (as above) is placed on their subscription, chosen once and
+  never switched; schedules, triggers, events, polls, pages, other people's work, and the consults
+  and workflow runs that aren't the person's own use the workspace's credential, and an action that can't use its subscription any more pauses, mid-turn too (its
   grant ended: it goes on only on a fresh grant, every check passing again), never moving to
   another credential. Each personal action
   gets a short grant and a fresh worker whose only model route is its grant's relay on the

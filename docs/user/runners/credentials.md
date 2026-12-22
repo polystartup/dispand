@@ -11,8 +11,8 @@ A CLI harness needs a credential to reach the model provider. Which one it uses 
 
 | Work | Container runner | Bare install |
 | --- | --- | --- |
-| Jobs started by a schedule, a table change, a poll, a page or a consult, workflow runs, other people's Jobs, and your own if you have not enrolled a subscription | The runner's **model key** for the CLI's provider | The machine's own CLI login |
-| Jobs and chats you start by hand, with your subscription enrolled | Your personal subscription (gVisor only): see [Use your Claude or ChatGPT subscription](subscriptions.md) | Not available |
+| Jobs started by a schedule, a table change, a poll or a page, and the consults under them, workflow runs started by a page or a Job, other people's work, and your own if you have not enrolled a subscription | The runner's **model key** for the CLI's provider | The machine's own CLI login |
+| With your subscription enrolled: the Jobs and chats you start by hand, the workflow runs you start yourself, and the consults of a chain of your own Jobs whose first one you started by hand | Your personal subscription (gVisor only): see [Use your Claude or ChatGPT subscription](subscriptions.md) | No subscription: the machine's own CLI login, as in the row above |
 
 The model key's provider depends on the CLI: Claude Code uses `anthropic`, Codex uses `openai`.
 
@@ -43,11 +43,11 @@ Each conversation runs in its own worker. The supervisor adds the key itself, on
 
 A step that needs a model key the runner does not have fails with this message, naming the runner and provider:
 
-> `<runner>` has no `<provider>` model key, which every run there needs except the Jobs a subscriber starts on their own subscription: set it with `dispand-runner model-key <provider>` on that runner.
+> `<runner>` has no `<provider>` model key, which every run there needs except a subscriber's own work, run on their subscription: set it with `dispand-runner model-key <provider>` on that runner.
 
 Run the command above on that runner, then restart it.
 
-If someone enrolled their subscription on a runner that has no model key for the CLI, Dispand tells you the CLI runs only its subscriber's own Jobs. Set the model key to let the rest of the workspace use it.
+If someone enrolled their subscription on a runner that has no model key for the CLI, Dispand tells you the CLI runs only its subscriber's own work. Set the model key to let the rest of the workspace use it.
 
 ## Bare install: the machine's logins
 

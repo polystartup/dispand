@@ -119,13 +119,15 @@
   their own); `liveEnrollments` also checks the person's access and the runner at each read.
   `runners.subscriptions` shows a workspace's enrollments (runner, harness, whether it is the
   caller's), never the digest, and the stored CLI inventory drops `subscriptions`. A Job's page names the
-  subscriber of its personal steps (`spending.job`): only that person's own attended Jobs use
-  their subscription, so it is the Job's person, whom its readers already see. Placement
+  subscriber of its personal steps (`spending.job`): only that person's own work uses their
+  subscription, so it is the run's person, whom its readers already see. Placement
   (`runners/grants.ts`): when a step is authorized (started or queued) it is placed once, in
-  `step_runs.placement`: the run's person's own attended Job (started by hand) on a runner where
-  they hold a live enrollment for that CLI runs on their subscription, with its actor and
-  enrollment kept; everything else (schedules, triggers, events, polls, consults, workflow runs,
-  no person) on the workspace's credential, and a CLI whose login is an enrolled subscription
+  `step_runs.placement`: the run's person's own work (`ownActor`) on a runner where they hold a
+  live enrollment for that CLI runs on their subscription, with its actor and enrollment kept:
+  a Job or chat they started by hand, a workflow run they started themselves
+  (`trigger.own`, written as the run is made; never a page's code or a Job) and a consult whose
+  every Job up its chain is theirs, the first one started by hand. Everything else (schedules,
+  triggers, events, polls, pages, other people's work, no person) runs on the workspace's credential, and a CLI whose login is an enrolled subscription
   serves no workspace-credential step without a workspace model key (`engine.fail.personalOnly`).
   A container runner (`clis.sandboxed`) signs its workers in to no CLI: without the model key for
   the harness's provider it serves no workspace-credential step either, and the step fails naming

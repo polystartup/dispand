@@ -1,11 +1,12 @@
 import { call } from "@orpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import {
   agents,
   attachments,
   audit,
   harnesses,
+  type JobCause,
   messages,
   personalGrants,
   questions,
@@ -13,6 +14,7 @@ import {
   runs,
   stepRuns,
   subscriptionEnrollments,
+  triggers,
   workspaceMembers,
   type RunTrigger,
 } from "../db/schema.ts";
@@ -88,7 +90,7 @@ async function setup(limit = 2) {
   return { context, mia, runnerId, harness, adapter, engine, job, step, startOf, finish, enroll, paused };
 }
 
-test("the subscriber's own attended Job gets a grant on her enrollment, with a short ttl, and it ends with the action", async () => {
+test("the subscriber's own Job started by hand gets a grant on her enrollment, with a short ttl, and it ends with the action", async () => {
   const { context, runnerId, job, step, startOf, finish } = await setup();
   const ended: string[] = [];
   onTestFinished(onGrantEnd((_runner, grantId) => ended.push(grantId)));
@@ -109,9 +111,9 @@ test("the subscriber's own attended Job gets a grant on her enrollment, with a s
   expect(ended).toEqual([grant!.id]);
 });
 
-test("an unattended run, a run with a missing actor and a run whose actor lost access never get a grant", async () => {
+test("a schedule's run, a run with a missing actor and a run whose actor lost access never get a grant", async () => {
   const { context, job, step, startOf, finish, paused } = await setup(1);
-  // Unattended: a schedule's Job of the subscriber herself runs on no subscription; with no workspace key it can't run at all.
+  // A schedule's Job of the subscriber herself runs on no subscription; with no workspace key it can't run at all.
   const scheduled = await job("mia", { type: "schedule", scheduledFor: "2026-11-11T09:00:00.000Z" });
   expect(startOf(scheduled)).toBeUndefined();
   expect(await step(scheduled)).toMatchObject({ status: "failed", placement: null });
@@ -186,7 +188,7 @@ test("the per-request check denies after revocation, and the runner is told the 
   expect(await checkGrant(context.db, runnerId, b.id)).toBeNull();
 });
 
-test("a runner with an enrollment and no workspace key is ready for its subscriber's attended run, and not for anyone else's or an unattended one", async () => {
+test("a runner with an enrollment and no workspace key is ready for its subscriber's own run, and not for anyone else's or a schedule's", async () => {
   const { context, runnerId, job, step, startOf } = await setup();
   expect(startOf(await job("mia"))?.grant).toBeDefined();
   for (const runId of [await job(context.ownerId), await job("mia", { type: "schedule", scheduledFor: "2026-11-11T09:00:00.000Z" })]) {
@@ -704,7 +706,7 @@ test("an answer her worker took in a finished turn stays settled, even when its 
   ).toEqual([]);
 });
 
-test("a Claude Code subscription places its subscriber's own attended Job personally, as Codex's does", async () => {
+test("a Claude Code subscription places its subscriber's own Job started by hand personally, as Codex's does", async () => {
   const { context, harness, job, step, startOf } = await setup();
   await context.db.update(harnesses).set({ kind: "claude-code" }).where(eq(harnesses.id, harness.id));
   await context.db.update(subscriptionEnrollments).set({ harness: "claude-code" });
@@ -1310,4 +1312,110 @@ test("a workspace-credential step says so, and pauses nothing", async () => {
   const view = (await call(router.runs.get, { runId }, { context })).steps.find((x) => x.nodeId === JOB_STEP);
   expect(view).toMatchObject({ credential: "workspace" });
   expect(view).not.toHaveProperty("paused");
+});
+
+/**
+ * Every kind of origin of her work, on each CLI: where its step is placed. Personal: it starts on a grant of her
+ * enrollment. Anything else asks for the workspace's credential, which this runner doesn't have: the step fails.
+ */
+async function origins(kind: "codex" | "claude-code") {
+  const s = await setup(20);
+  const { context, mia, engine } = s;
+  if (kind === "claude-code") {
+    await context.db.update(harnesses).set({ kind }).where(eq(harnesses.id, s.harness.id));
+    await context.db.update(subscriptionEnrollments).set({ harness: kind });
+  }
+  const [agent] = await context.db.select({ id: agents.id }).from(agents);
+  const workflow = await call(router.workflows.create, { name: "Ship" }, { context });
+  const def = {
+    trigger: { type: "manual", field: { id: "n_go", key: "go", type: "button", label: "Go" } },
+    steps: [{ id: "n_note", key: "note", type: "agent", name: "Note", agentId: agent!.id, prompt: "Write a note." }],
+    edges: [{ from: "n_go", to: "n_note" }],
+  };
+  await call(router.workflows.update, { id: workflow.id, name: "Ship", def: def as never }, { context });
+  const [trigger] = await context.db.select({ id: triggers.id }).from(triggers);
+  const created = async (input: Parameters<Engine["createJob"]>[1]) => {
+    const runId = await context.db.transaction((tx) => engine.createJob(tx, input));
+    await engine.continueRun(runId);
+    return runId;
+  };
+  const rootOf = async (runId: string) => (await context.db.select({ rootId: runs.rootId }).from(runs).where(eq(runs.id, runId)))[0]!.rootId!;
+  /** A Job of `agent` consulted by `asker`, for `ownerId`, as `openConsult` makes it. */
+  const consult = async (asker: string, ownerId = "mia") =>
+    created({
+      ownerId,
+      agentId: agent!.id,
+      cause: { kind: "consult", questionId: newId("q"), jobId: asker, depth: 1 },
+      firing: { type: "consult", questionId: "q", outputs: {} },
+      rootId: await rootOf(asker),
+    });
+  const asJob = (runId: string) => ({ ...mia, engine, job: { runId, ownerId: "mia", workspaceId: context.workspaceId, agentId: agent!.id } });
+  const start = async (extra: object = {}) => (await call(router.runs.start, { workflowId: workflow.id }, { context: { ...mia, engine, ...extra } })).runId;
+  const pick = (cause: JobCause, firing: RunTrigger) => created({ ownerId: "mia", agentId: agent!.id, triggerId: trigger!.id, cause, firing });
+  /** Its one step on the harness, once it went as far as it could. */
+  const placed = async (runId: string) => {
+    await engine.idle();
+    const [row] = await context.db
+      .select()
+      .from(stepRuns)
+      .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.harnessId)));
+    if (row?.placement?.kind === "personal" && row.placement.actorId === "mia" && s.startOf(runId)?.grant) return "personal";
+    return row?.error?.includes("engine.fail.personalOnly") ? "workspace" : `unexpected: ${row?.status} ${row?.error}`;
+  };
+  return { ...s, workflow, trigger: trigger!, agent: agent!, created, consult, asJob, start, pick, placed };
+}
+
+describe.each(["codex", "claude-code"] as const)("%s: whose own work runs on her subscription", (kind) => {
+  test("each origin is placed by whose work it is and who started it", async () => {
+    const o = await origins(kind);
+    const hers = await o.job("mia");
+    const schedule = await o.job("mia", { type: "schedule", scheduledFor: "2026-11-11T09:00:00.000Z" });
+    const page = await o.pick({ kind: "page", pageId: "page_x", depth: 0 }, { type: "manual" });
+    const event = await o.pick({ kind: "event", eventId: "ev_1", jobId: hers, rootJobId: hers, depth: 1 }, { type: "event", eventId: "ev_1", outputs: {} });
+    const poll = await o.pick(
+      { kind: "poll", triggerId: o.trigger.id, itemId: "m1", depth: 0 },
+      { type: "poll", triggerId: o.trigger.id, itemId: "m1", toolId: "t", action: "a", outputs: {} },
+    );
+    const somebody = await o.job(o.context.ownerId);
+    const table: [string, string, string][] = [
+      ["her Job started by hand", hers, "personal"],
+      ["a workflow run she started", await o.start(), "personal"],
+      ["a workflow run a page's code started for her", await o.start({ fromPage: "page_x" }), "workspace"],
+      ["a workflow run her Job started", await o.start({ job: o.asJob(hers).job }), "workspace"],
+      ["her consult under her Job", await o.consult(hers), "personal"],
+      ["her consult two levels under her Job", await o.consult(await o.consult(hers)), "personal"],
+      ["her consult under her schedule's Job", await o.consult(schedule), "workspace"],
+      ["her consult under a page's Job", await o.consult(page), "workspace"],
+      ["her consult under an event's Job", await o.consult(event), "workspace"],
+      ["her consult under a poll's Job", await o.consult(poll), "workspace"],
+      ["her consult under someone else's Job", await o.consult(somebody), "workspace"],
+      ["someone else's consult under her Job", await o.consult(hers, o.context.ownerId), "workspace"],
+      ["her schedule's Job", schedule, "workspace"],
+      ["an event's Job", event, "workspace"],
+      ["a poll's Job", poll, "workspace"],
+      ["a page's Job", page, "workspace"],
+      ["someone else's Job", somebody, "workspace"],
+    ];
+    const seen = [];
+    for (const [origin, runId] of table) seen.push([origin, runId, await o.placed(runId)]);
+    expect(seen).toEqual(table);
+  });
+
+  test("a workflow run made before its start was recorded stays on the workspace credential", async () => {
+    const o = await origins(kind);
+    const runId = await o.context.db.transaction((tx) => o.engine.createRun(tx, o.workflow.id, { type: "manual" }, "mia"));
+    await o.engine.continueRun(runId);
+    expect(await o.placed(runId)).toBe("workspace");
+  });
+});
+
+test("a consult's grant is denied at the next request once its chain is no longer all hers", async () => {
+  const o = await origins("codex");
+  const hers = await o.job("mia");
+  const asked = await o.consult(hers);
+  const { grant } = o.startOf(asked)!;
+  expect(await checkGrant(o.context.db, o.runnerId, grant!.id)).toBe(GRANT_TTL_MS);
+  // Her Job, the chain's first, is no longer hers (its person deleted): read live, the consult's next request is denied.
+  await o.context.db.update(runs).set({ ownerId: null }).where(eq(runs.id, hers));
+  expect(await checkGrant(o.context.db, o.runnerId, grant!.id)).toBeNull();
 });

@@ -459,11 +459,17 @@ export class Engine {
 
   /**
    * Starts a run of the workflow's current version, as `startedBy` (the workflow's creator by default), and returns its id.
-   * From a page, `auditCall` writes its `page.used` row in the run's transaction.
+   * From a page, `auditCall` writes its `page.used` row in the run's transaction. `own`: its person started it themselves.
    */
-  async startRun(workflowId: string, startedBy?: string, chatSelection?: ChatSelection, auditCall?: (tx: Tx, runId: string) => Promise<void>): Promise<string> {
+  async startRun(
+    workflowId: string,
+    startedBy?: string,
+    chatSelection?: ChatSelection,
+    auditCall?: (tx: Tx, runId: string) => Promise<void>,
+    own = false,
+  ): Promise<string> {
     const runId = await this.db.transaction(async (tx) => {
-      const id = await this.createRun(tx, workflowId, { type: "manual" }, startedBy, chatSelection);
+      const id = await this.createRun(tx, workflowId, own ? { type: "manual", own } : { type: "manual" }, startedBy, chatSelection);
       await auditCall?.(tx, id);
       return id;
     });

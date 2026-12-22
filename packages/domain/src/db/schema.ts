@@ -474,9 +474,12 @@ export const RUN_SOURCES = ["workflow", "agent"] as const;
 export type RunSource = (typeof RUN_SOURCES)[number];
 export const RUN_STATUSES = ["running", "waiting", "succeeded", "failed"] as const;
 export type RunStatus = (typeof RUN_STATUSES)[number];
-/** What started a run: the owner (from a browser, in its `timezone`), or a schedule's fire for `scheduledFor` (ISO 8601, UTC). */
+/**
+ * What started a run: the owner (from a browser, in its `timezone`), or a schedule's fire for `scheduledFor` (ISO 8601, UTC).
+ * A workflow run its person started themselves, not a page's code or a Job, has `own` (`runners/grants.ts`).
+ */
 export type RunTrigger =
-  | { type: "manual"; timezone?: string }
+  | { type: "manual"; timezone?: string; own?: true }
   | { type: "schedule"; scheduledFor: string }
   /** A primitive trigger's event, with what the trigger node gives the Job: the change. */
   | { type: "event"; eventId: string; outputs: Record<string, string> }

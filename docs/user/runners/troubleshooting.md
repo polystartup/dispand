@@ -67,9 +67,9 @@ Dispand shows `this runner image starts no session, CLI or tool until its sandbo
 
 ## The model key is missing
 
-`<runner> has no <provider> model key, which every run there needs except the Jobs a subscriber starts on their own subscription: set it with dispand-runner model-key <provider> on that runner.` Run it, then restart the runner: see [Model keys and machine logins](credentials.md).
+`<runner> has no <provider> model key, which every run there needs except a subscriber's own work, run on their subscription: set it with dispand-runner model-key <provider> on that runner.` Run it, then restart the runner: see [Model keys and machine logins](credentials.md).
 
-`The CLI on <runner> runs only its subscriber's own Jobs: …` means a subscription is enrolled there and no model key exists. Set the key for the other work.
+`The CLI on <runner> runs only its subscriber's own work: …` means a subscription is enrolled there and no model key exists. Set the key for the other work.
 
 ## A CLI is too old or missing
 

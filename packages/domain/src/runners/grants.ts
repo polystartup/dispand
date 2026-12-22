@@ -2,14 +2,14 @@ import { MAX_GRANT_TTL_MS, type Grant } from "@dispand/runner-protocol";
 import { and, eq, inArray, type SQL } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import type { Paused } from "../db/jsonb.ts";
-import { personalGrants, runs, stepRuns, subscriptionEnrollments, workspaces, type Placement } from "../db/schema.ts";
+import { type JobCause, personalGrants, runs, type RunTrigger, stepRuns, subscriptionEnrollments, workspaces, type Placement } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import { liveEnrollments } from "./enrollments.ts";
 
 // Personal placement: which credential a step's session runs on, and the grants that let a runner
 // spend its subscriber's own subscription for one action. We decided the enrolled subscriber's own
-// attended actions on that runner use their subscription, and everything else the workspace's
+// work on that runner uses their subscription (`ownActor`), and everything else the workspace's
 // credential, chosen once when the action is authorized, never switched. The action keeps its actor
 // and enrollment; every use (dispatch, a resume, a message, an answer, each relayed request) checks
 // both again, read live. A check that fails pauses the action; nothing falls back to another credential.
@@ -38,15 +38,33 @@ export type GrantEnd = "superseded" | "paused" | "ended" | "turn-end" | "revoked
 
 const counts = meter("runners");
 
-type RunFacts = { source: string; cause: { kind: string } | null; trigger: { type: string }; ownerId: string | null; workspaceId: string };
+type RunFacts = { source: string; cause: JobCause | null; trigger: RunTrigger; ownerId: string | null; workspaceId: string };
+
+/** A Job its person started by hand (a chat's included): never a schedule, a trigger, an event, a poll, a consult or a page's code. */
+const byHand = (run: RunFacts) => run.source === "agent" && run.cause?.kind === "user" && run.trigger.type === "manual";
 
 /**
- * The person whose own attended action this run is: a Job they started by hand. A schedule, a
- * trigger, an event, a poll, a consult, a page's code, a workflow run (its owner is the workflow's creator) and a
- * Job with no person act for no one here, so they never run on a subscription.
+ * The person whose own work this run's action on CLI `kind` (one of `OPEN`) is, read now; null for anyone else's and
+ * for no one's: a Job they started by hand, a workflow run they started themselves (not a page's code or a Job,
+ * recorded as the run was made), and a consult whose every Job up its chain is theirs and whose first one they
+ * started by hand. Never a schedule's, a trigger's, an event's, a poll's or a page's work.
  */
-export function attendedActor(run: RunFacts): string | null {
-  return run.source === "agent" && run.cause?.kind === "user" && run.trigger.type === "manual" ? run.ownerId : null;
+export async function ownActor(db: Db | Tx, run: RunFacts, kind: string): Promise<string | null> {
+  const person = run.ownerId;
+  if (!personalSwitch.on || !OPEN.has(kind) || !person) return null;
+  if (byHand(run)) return person;
+  if (run.source === "workflow") return run.trigger.type === "manual" && run.trigger.own ? person : null;
+  let at = run;
+  // Each consult's asker was made before it: the walk ends.
+  while (at.cause?.kind === "consult") {
+    const [asker] = await db
+      .select({ source: runs.source, cause: runs.cause, trigger: runs.trigger, ownerId: runs.ownerId, workspaceId: runs.workspaceId })
+      .from(runs)
+      .where(eq(runs.id, at.cause.jobId));
+    if (asker?.ownerId !== person) return null;
+    at = asker;
+  }
+  return at !== run && byHand(at) ? person : null;
 }
 
 async function placeOf(db: Db | Tx, workspaceId: string) {
@@ -56,8 +74,8 @@ async function placeOf(db: Db | Tx, workspaceId: string) {
 
 /** The credential a run's action on this CLI harness gets when it is authorized (decision above). */
 export async function placementFor(db: Db | Tx, run: RunFacts, harness: { kind: string; runnerId: string }): Promise<Placement> {
-  const actorId = attendedActor(run);
-  const place = personalSwitch.on && actorId && OPEN.has(harness.kind) ? await placeOf(db, run.workspaceId) : null;
+  const actorId = await ownActor(db, run, harness.kind);
+  const place = actorId ? await placeOf(db, run.workspaceId) : null;
   if (!place || !actorId) return WORKSPACE;
   const [held] = await liveEnrollments(
     db,
@@ -112,7 +130,7 @@ export async function checkPlacement(db: Db | Tx, stepRunId: string): Promise<Ch
   const { enrollmentId, actorId } = row.placement;
   if (!personalSwitch.on || !OPEN.has(row.harness?.kind ?? "")) return { kind: "paused", reason: "off" };
   if (!(ACTIVE as readonly string[]).includes(row.status)) return { kind: "paused", reason: "ended" };
-  if (attendedActor(row.run) !== actorId) return { kind: "paused", reason: "actor" };
+  if ((await ownActor(db, row.run, row.harness!.kind)) !== actorId) return { kind: "paused", reason: "actor" };
   const [enrollment] = await db
     .select({ runnerId: subscriptionEnrollments.runnerId, harness: subscriptionEnrollments.harness, userId: subscriptionEnrollments.userId })
     .from(subscriptionEnrollments)

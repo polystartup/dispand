@@ -166,6 +166,8 @@ test("an agent used by a run still going cannot be deleted, even once the workfl
   expect(await call(router.runs.list, { workflowId: wf.id }, { context })).toEqual([
     {
       ...got.run,
+      // The list keeps a trigger's type only (`own` stays on the run).
+      trigger: { type: "manual" },
       workflowName: "Ship",
       startedBy: null,
       queued: false,

@@ -335,8 +335,12 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`claude-code.test.ts`](apps/runner/src/claude-code.test.ts): "a package that doesn't match the lockfile's integrity hash is never installed".
 - **A worker's only route is its supervisor.**
   [`egress.test.ts`](apps/runner/test/sandbox/egress.test.ts): "reaches no metadata, host, supervisor or other worker address, by any form or name; a public host, and the model forwarder".
-- **A personal subscription is spent only by its subscriber's own attended actions, and never enters a worker.**
-  [`personal-placement.test.ts`](packages/domain/src/engine/personal-placement.test.ts): "an unattended run, a run with a missing actor and a run whose actor lost access never get a grant";
+- **A personal subscription is spent only on its subscriber's own work, and never enters a worker.** Their own work: a Job
+  or chat they start by hand, a workflow run they start themselves (not a page's code or a Job) and a consult whose
+  every Job up its chain is theirs, the first one started by hand.
+  [`personal-placement.test.ts`](packages/domain/src/engine/personal-placement.test.ts): "a schedule's run, a run with a missing actor and a run whose actor lost access never get a grant";
+  "each origin is placed by whose work it is and who started it";
+  "a consult's grant is denied at the next request once its chain is no longer all hers";
   [`supervisor.test.ts`](apps/runner/src/subscriptions/supervisor.test.ts): "the subscription logins are never among a worker's mounts".
 - **A session's tool calls reach Dispand without the tokens Dispand gave the session.** A call's arguments are
   conversation content; the runner masks its session's tokens (its Job's, its grant's relay's) and its own in them

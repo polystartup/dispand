@@ -373,15 +373,16 @@ tool's page.
   (without the variable, the challenge a pairing's approval carried, else read from stdin; never on the command line): confirms
   the enrollment Dispand started for you. It reaches the running runner through a socket in the
   same supervisor-only folder, which sends the challenge with the identity signed in now and
-  prints what Dispand bound. From then on, the Jobs you start by hand with that CLI's harness on this
-  runner run on your subscription, each in a fresh gVisor worker whose only model route is the
+  prints what Dispand bound. From then on, your own work with that CLI's harness on this runner (the
+  Jobs and chats you start by hand, the workflow runs you start yourself, and the consults of a chain
+  of your own Jobs whose first one you started by hand) runs on your subscription, each in a fresh gVisor worker whose only model route is the
   supervisor's relay for that action's grant; Dispand checks the grant, your enrollment and your
   workspace access before each model request. Codex's worker holds no credential; Claude Code's
   holds only its grant's token as its OAuth variable and the relay as its base URL, which makes
   it send subscription-mode requests, and the relay swaps the subscription's token in. The relay
   sends only Codex's `POST /responses` and Claude Code's `POST /v1/messages`, and refuses the rest
-  (Claude Code's `HEAD /api/hello` too) without ending the turn. Schedules, triggers, other people's Jobs and the
-  other unattended work never do: they use the runner's model key, and fail without one, naming
+  (Claude Code's `HEAD /api/hello` too) without ending the turn. Schedules, triggers, other people's work, a page's
+  starts and the workflow runs a Job starts never do: they use the runner's model key, and fail without one, naming
 `dispand-runner model-key`.
 
 ## Development
