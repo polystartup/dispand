@@ -1,7 +1,7 @@
 # The draft's format
 
-A draft is one JSON object: the business it is for, then its tables, tools, agents and
-triggers, each named by its `name` and naming the others by theirs. Each name resolves inside
+A draft is one JSON object: the business it is for, then its tables, tools, agents, triggers
+and workflows, each named by its `name` and naming the others by theirs. Each name resolves inside
 the draft, or is a catalog entry as `catalog:<id>` ([tool-catalog.md](tool-catalog.md)). A draft
 holds at most 64 KiB as JSON, and the changes Stem maps it to at most 60
 items and 64 KiB: they repeat what the draft names, so keep a draft well under its own
@@ -493,6 +493,904 @@ Its JSON Schema:
           "name",
           "agent",
           "config"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "workflows": {
+      "default": [],
+      "maxItems": 60,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "def": {
+            "type": "object",
+            "properties": {
+              "trigger": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "const": "manual"
+                      },
+                      "field": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                              },
+                              "key": {
+                                "type": "string",
+                                "pattern": "^[a-z0-9_]{1,64}$"
+                              },
+                              "type": {
+                                "type": "string",
+                                "const": "button"
+                              },
+                              "label": {
+                                "type": "string",
+                                "maxLength": 100
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "key",
+                              "type",
+                              "label"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                              },
+                              "key": {
+                                "type": "string",
+                                "pattern": "^[a-z0-9_]{1,64}$"
+                              },
+                              "type": {
+                                "type": "string",
+                                "const": "chat"
+                              },
+                              "label": {
+                                "type": "string",
+                                "maxLength": 100
+                              },
+                              "agentId": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100,
+                                "description": "One of the draft's agents, by name"
+                              },
+                              "prompt": {
+                                "type": "string",
+                                "maxLength": 100000
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "key",
+                              "type",
+                              "label",
+                              "agentId",
+                              "prompt"
+                            ]
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "field"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "const": "schedule"
+                      },
+                      "field": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                          },
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[a-z0-9_]{1,64}$"
+                          },
+                          "type": {
+                            "type": "string",
+                            "const": "schedule"
+                          },
+                          "label": {
+                            "type": "string",
+                            "maxLength": 100
+                          },
+                          "cron": {
+                            "type": "string",
+                            "maxLength": 100
+                          },
+                          "timezone": {
+                            "type": "string",
+                            "maxLength": 64
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "key",
+                          "type",
+                          "label",
+                          "cron",
+                          "timezone"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "field"
+                    ]
+                  }
+                ]
+              },
+              "steps": {
+                "maxItems": 50,
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                        },
+                        "key": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_]{1,64}$"
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "agent"
+                        },
+                        "name": {
+                          "type": "string",
+                          "maxLength": 100
+                        },
+                        "agentId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100,
+                          "description": "One of the draft's agents, by name"
+                        },
+                        "prompt": {
+                          "type": "string",
+                          "maxLength": 100000
+                        },
+                        "loopId": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "key",
+                        "type",
+                        "name",
+                        "agentId",
+                        "prompt"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                        },
+                        "key": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_]{1,64}$"
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "condition"
+                        },
+                        "name": {
+                          "type": "string",
+                          "maxLength": 100
+                        },
+                        "value": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "const": "output"
+                                },
+                                "nodeId": {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "maxLength": 200,
+                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "nodeId",
+                                "name"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "op": {
+                          "type": "string",
+                          "enum": [
+                            "equals",
+                            "not_equals",
+                            "contains",
+                            "not_contains",
+                            "is_empty",
+                            "is_not_empty",
+                            "greater_than",
+                            "less_than"
+                          ]
+                        },
+                        "operand": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "loopId": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "key",
+                        "type",
+                        "name",
+                        "value",
+                        "op",
+                        "operand"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                        },
+                        "key": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_]{1,64}$"
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "loop"
+                        },
+                        "name": {
+                          "type": "string",
+                          "maxLength": 100
+                        },
+                        "list": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "const": "output"
+                                },
+                                "nodeId": {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "maxLength": 200,
+                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "nodeId",
+                                "name"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "maxIterations": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100
+                        },
+                        "loopId": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "key",
+                        "type",
+                        "name",
+                        "list",
+                        "maxIterations"
+                      ]
+                    },
+                    {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                            },
+                            "key": {
+                              "type": "string",
+                              "pattern": "^[a-z0-9_]{1,64}$"
+                            },
+                            "type": {
+                              "type": "string",
+                              "const": "data"
+                            },
+                            "name": {
+                              "type": "string",
+                              "maxLength": 100
+                            },
+                            "tableId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 100,
+                              "description": "One of the draft's tables, by name"
+                            },
+                            "loopId": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                            },
+                            "action": {
+                              "type": "string",
+                              "const": "create-row"
+                            },
+                            "inputs": {
+                              "maxItems": 200,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "fieldId": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 100,
+                                    "description": "A field of the step's table, by name"
+                                  },
+                                  "source": {
+                                    "oneOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "type": {
+                                            "type": "string",
+                                            "const": "value"
+                                          },
+                                          "value": {
+                                            "type": "string",
+                                            "maxLength": 10000
+                                          }
+                                        },
+                                        "required": [
+                                          "type",
+                                          "value"
+                                        ]
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "type": {
+                                            "type": "string",
+                                            "const": "output"
+                                          },
+                                          "nodeId": {
+                                            "type": "string",
+                                            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                                          },
+                                          "name": {
+                                            "type": "string",
+                                            "maxLength": 200,
+                                            "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+                                          }
+                                        },
+                                        "required": [
+                                          "type",
+                                          "nodeId",
+                                          "name"
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "fieldId",
+                                  "source"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "key",
+                            "type",
+                            "name",
+                            "tableId",
+                            "action",
+                            "inputs"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                            },
+                            "key": {
+                              "type": "string",
+                              "pattern": "^[a-z0-9_]{1,64}$"
+                            },
+                            "type": {
+                              "type": "string",
+                              "const": "data"
+                            },
+                            "name": {
+                              "type": "string",
+                              "maxLength": 100
+                            },
+                            "tableId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 100,
+                              "description": "One of the draft's tables, by name"
+                            },
+                            "loopId": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                            },
+                            "action": {
+                              "type": "string",
+                              "const": "update-row"
+                            },
+                            "rowId": {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "type": {
+                                      "type": "string",
+                                      "const": "value"
+                                    },
+                                    "value": {
+                                      "type": "string",
+                                      "maxLength": 10000
+                                    }
+                                  },
+                                  "required": [
+                                    "type",
+                                    "value"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "type": {
+                                      "type": "string",
+                                      "const": "output"
+                                    },
+                                    "nodeId": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                                    },
+                                    "name": {
+                                      "type": "string",
+                                      "maxLength": 200,
+                                      "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+                                    }
+                                  },
+                                  "required": [
+                                    "type",
+                                    "nodeId",
+                                    "name"
+                                  ]
+                                }
+                              ]
+                            },
+                            "inputs": {
+                              "maxItems": 200,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "fieldId": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 100,
+                                    "description": "A field of the step's table, by name"
+                                  },
+                                  "source": {
+                                    "oneOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "type": {
+                                            "type": "string",
+                                            "const": "value"
+                                          },
+                                          "value": {
+                                            "type": "string",
+                                            "maxLength": 10000
+                                          }
+                                        },
+                                        "required": [
+                                          "type",
+                                          "value"
+                                        ]
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "type": {
+                                            "type": "string",
+                                            "const": "output"
+                                          },
+                                          "nodeId": {
+                                            "type": "string",
+                                            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                                          },
+                                          "name": {
+                                            "type": "string",
+                                            "maxLength": 200,
+                                            "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+                                          }
+                                        },
+                                        "required": [
+                                          "type",
+                                          "nodeId",
+                                          "name"
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "fieldId",
+                                  "source"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "key",
+                            "type",
+                            "name",
+                            "tableId",
+                            "action",
+                            "rowId",
+                            "inputs"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                            },
+                            "key": {
+                              "type": "string",
+                              "pattern": "^[a-z0-9_]{1,64}$"
+                            },
+                            "type": {
+                              "type": "string",
+                              "const": "data"
+                            },
+                            "name": {
+                              "type": "string",
+                              "maxLength": 100
+                            },
+                            "tableId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 100,
+                              "description": "One of the draft's tables, by name"
+                            },
+                            "loopId": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                            },
+                            "action": {
+                              "type": "string",
+                              "const": "find-rows"
+                            },
+                            "filters": {
+                              "maxItems": 20,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "fieldId": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 100,
+                                    "description": "A field of the step's table, by name"
+                                  },
+                                  "op": {
+                                    "type": "string",
+                                    "enum": [
+                                      "contains",
+                                      "not-contains",
+                                      "is",
+                                      "is-not",
+                                      "empty",
+                                      "not-empty",
+                                      "=",
+                                      "!=",
+                                      "<",
+                                      "<=",
+                                      ">",
+                                      ">=",
+                                      "checked",
+                                      "unchecked",
+                                      "before",
+                                      "after"
+                                    ]
+                                  },
+                                  "value": {
+                                    "oneOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "type": {
+                                            "type": "string",
+                                            "const": "value"
+                                          },
+                                          "value": {
+                                            "type": "string",
+                                            "maxLength": 10000
+                                          }
+                                        },
+                                        "required": [
+                                          "type",
+                                          "value"
+                                        ]
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "type": {
+                                            "type": "string",
+                                            "const": "output"
+                                          },
+                                          "nodeId": {
+                                            "type": "string",
+                                            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                                          },
+                                          "name": {
+                                            "type": "string",
+                                            "maxLength": 200,
+                                            "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+                                          }
+                                        },
+                                        "required": [
+                                          "type",
+                                          "nodeId",
+                                          "name"
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "fieldId",
+                                  "op"
+                                ]
+                              }
+                            },
+                            "limit": {
+                              "default": 20,
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 100
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "key",
+                            "type",
+                            "name",
+                            "tableId",
+                            "action",
+                            "filters"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                        },
+                        "key": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_]{1,64}$"
+                        },
+                        "type": {
+                          "type": "string",
+                          "const": "tool"
+                        },
+                        "name": {
+                          "type": "string",
+                          "maxLength": 100
+                        },
+                        "toolId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100,
+                          "description": "One of the draft's tools by name, or catalog:<id>"
+                        },
+                        "action": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "inputs": {
+                          "maxItems": 100,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "param": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              },
+                              "source": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "const": "value"
+                                      },
+                                      "value": {
+                                        "type": "string",
+                                        "maxLength": 10000
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "value"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "const": "output"
+                                      },
+                                      "nodeId": {
+                                        "type": "string",
+                                        "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                                      },
+                                      "name": {
+                                        "type": "string",
+                                        "maxLength": 200,
+                                        "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "nodeId",
+                                      "name"
+                                    ]
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "param",
+                              "source"
+                            ]
+                          }
+                        },
+                        "loopId": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "key",
+                        "type",
+                        "name",
+                        "toolId",
+                        "action",
+                        "inputs"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "edges": {
+                "maxItems": 200,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                    },
+                    "to": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                    },
+                    "branch": {
+                      "type": "string",
+                      "enum": [
+                        "then",
+                        "else"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "trigger",
+              "steps",
+              "edges"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "def"
         ],
         "additionalProperties": false
       }

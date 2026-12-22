@@ -6,8 +6,8 @@ sidebar:
   label: Draft with your assistant
 ---
 
-Dispand's plugin teaches your AI assistant to draft a setup: the tables, agents, triggers and
-tools that run a kind of recurring work. You describe the work in your assistant, then paste
+Dispand's plugin teaches your AI assistant to draft a setup: the tables, agents, triggers,
+workflows and tools that run a kind of recurring work. You describe the work in your assistant, then paste
 the draft to Stem in your workspace, which proposes it for you to approve.
 
 The plugin is skills only. Your assistant contacts no Dispand server and calls no Dispand tool,

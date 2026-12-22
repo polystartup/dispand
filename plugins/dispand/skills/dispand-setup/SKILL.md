@@ -1,6 +1,6 @@
 ---
 name: dispand-setup
-description: Draft a Dispand setup (the tables, agents, triggers and tools that run a business's recurring work) for the person to paste into Stem, Dispand's built-in assistant. Use it when someone wants Dispand's agents to do a kind of work for their business, or asks how Dispand would do it.
+description: Draft a Dispand setup (the tables, agents, triggers, workflows and tools that run a business's recurring work) for the person to paste into Stem, Dispand's built-in assistant. Use it when someone wants Dispand's agents to do a kind of work for their business, or asks how Dispand would do it.
 ---
 
 # Drafting a Dispand setup
@@ -17,12 +17,16 @@ tool and no Dispand server to call: never call one, and never say you will.
 
 1. Ask what the business does and which work it wants done, until you know the tables its
    data needs, the agents that do the work and what starts each of them. Read
-   [references/concepts.md](references/concepts.md) for what each of these is.
+   [references/concepts.md](references/concepts.md) for what each of these is, and
+   [references/workflows.md](references/workflows.md) for work that chains steps.
 2. Write the draft as one JSON object, exactly as
    [references/draft-format.md](references/draft-format.md) describes, with names where ids
    would go. An agent uses a ready-made tool from
    [references/tool-catalog.md](references/tool-catalog.md) as `catalog:<id>`, and any other MCP
-   server by its URL in the draft's `tools`.
+   server by its URL in the draft's `tools`. In a workflow's `def`, each `agentId`,
+   `tableId`, `fieldId` and `toolId` holds a name too: an agent's, a table's, a field's of
+   the step's table (its Name field included), a tool's or `catalog:<id>`. A Tool step calls an
+   action the catalog lists: a server by URL has none until it is added, so leave its steps out.
 3. Leave out tool permissions, budgets, memory and rows: Stem proposes those once the
    setup is in.
 4. Show the person what the setup will do, in their words, and change the draft as they ask.

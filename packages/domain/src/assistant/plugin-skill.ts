@@ -13,11 +13,11 @@ import { PLATFORM_SKILL_SOURCE, STEM_NAME, withoutStemOnly } from "./skill.ts";
 export const PLUGIN_SKILL = "dispand-setup";
 
 /** The platform skill's references the plugin ships, without what only Stem may read. */
-const SHARED_REFERENCES = ["concepts.md"];
+const SHARED_REFERENCES = ["concepts.md", "workflows.md"];
 
 const SKILL = `---
 name: ${PLUGIN_SKILL}
-description: Draft a Dispand setup (the tables, agents, triggers and tools that run a business's recurring work) for the person to paste into ${STEM_NAME}, Dispand's built-in assistant. Use it when someone wants Dispand's agents to do a kind of work for their business, or asks how Dispand would do it.
+description: Draft a Dispand setup (the tables, agents, triggers, workflows and tools that run a business's recurring work) for the person to paste into ${STEM_NAME}, Dispand's built-in assistant. Use it when someone wants Dispand's agents to do a kind of work for their business, or asks how Dispand would do it.
 ---
 
 # Drafting a Dispand setup
@@ -34,12 +34,16 @@ tool and no Dispand server to call: never call one, and never say you will.
 
 1. Ask what the business does and which work it wants done, until you know the tables its
    data needs, the agents that do the work and what starts each of them. Read
-   [references/concepts.md](references/concepts.md) for what each of these is.
+   [references/concepts.md](references/concepts.md) for what each of these is, and
+   [references/workflows.md](references/workflows.md) for work that chains steps.
 2. Write the draft as one JSON object, exactly as
    [references/draft-format.md](references/draft-format.md) describes, with names where ids
    would go. An agent uses a ready-made tool from
    [references/tool-catalog.md](references/tool-catalog.md) as \`catalog:<id>\`, and any other MCP
-   server by its URL in the draft's \`tools\`.
+   server by its URL in the draft's \`tools\`. In a workflow's \`def\`, each \`agentId\`,
+   \`tableId\`, \`fieldId\` and \`toolId\` holds a name too: an agent's, a table's, a field's of
+   the step's table (its Name field included), a tool's or \`catalog:<id>\`. A Tool step calls an
+   action the catalog lists: a server by URL has none until it is added, so leave its steps out.
 3. Leave out tool permissions, budgets, memory and rows: ${STEM_NAME} proposes those once the
    setup is in.
 4. Show the person what the setup will do, in their words, and change the draft as they ask.
@@ -60,8 +64,8 @@ function draftFormat(): string {
   const schema = z.toJSONSchema(SetupDraft, { io: "input", unrepresentable: "any" });
   return `# The draft's format
 
-A draft is one JSON object: the business it is for, then its tables, tools, agents and
-triggers, each named by its \`name\` and naming the others by theirs. Each name resolves inside
+A draft is one JSON object: the business it is for, then its tables, tools, agents, triggers
+and workflows, each named by its \`name\` and naming the others by theirs. Each name resolves inside
 the draft, or is a catalog entry as \`catalog:<id>\` ([tool-catalog.md](tool-catalog.md)). A draft
 holds at most ${MAX_BYTES / 1024} KiB as JSON, and the changes ${STEM_NAME} maps it to at most ${MAX_ITEMS}
 items and ${MAX_BYTES / 1024} KiB: they repeat what the draft names, so keep a draft well under its own

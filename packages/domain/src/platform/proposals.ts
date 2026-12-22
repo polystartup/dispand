@@ -144,8 +144,8 @@ function mapRefs(value: unknown, to: (ref: unknown) => unknown): unknown {
   return value;
 }
 
-/** What a reference stands for while its item is parsed: no text an agent could write. */
-const placeholderOf = (nonce: string, ref: ItemRef) => `${nonce}${String(ref.$item)}${ref.$field ? `.${ref.$field}` : ""}`;
+/** What a reference stands for while its item is parsed: no text an agent could write, and an id's characters only (a node's `fieldId` takes no dot). */
+const placeholderOf = (nonce: string, ref: ItemRef) => `${nonce}${String(ref.$item)}${ref.$field ? `_${ref.$field}` : ""}`;
 
 /** `value` with each of these strings put back as the reference it stood for. */
 function restoreRefs(value: unknown, placeholders: Map<string, ItemRef>): unknown {

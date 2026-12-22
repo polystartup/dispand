@@ -2,9 +2,9 @@
 
 A workflow is a graph the owner draws in the editor: one trigger field, then steps linked by
 edges. Unlike a trigger, which starts one agent's Job, a workflow chains steps, and each run
-goes through them with nobody asked at any step. `workflows_list` gives the workflows,
+goes through them with nobody asked at any step.<!-- stem-only --> `workflows_list` gives the workflows,
 `workflows_get` one whole: its `def` (`trigger`, `steps`, `edges`), its schedule and latest
-scheduled runs.
+scheduled runs.<!-- /stem-only -->
 
 ## Its definition
 
@@ -25,6 +25,7 @@ step's `source` is `{ "type": "value", "value": "…" }` or
 `{ "type": "output", "nodeId": "…", "name": "…" }`. Edges go `{ "from", "to" }`, with
 `"branch": "then"` or `"else"` out of a condition, never back to an earlier node.
 
+<!-- stem-only -->
 ## Saving one
 
 `workflows_save` is a proposal item: without `id` it creates a workflow, with an `id` it saves
@@ -35,3 +36,4 @@ those: name them with `{ "$item": n }`. The card tells the person what it does w
 asked: when it runs, the agents it starts, what each Tool step calls and sends, and the rows
 an update-row overwrites. Keep Tool steps to the actions the person expects to run unasked,
 and say why in your message.
+<!-- /stem-only -->

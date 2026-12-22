@@ -11,11 +11,13 @@ import { catalogEntry } from "../tools/catalog.ts";
 import { tools } from "../tools/procedures.ts";
 import { INTERACTION } from "../triggers/model.ts";
 import { triggers } from "../triggers/procedures.ts";
+import { AgentStep, ConditionStep, DataFilter, DataInput, DataStep, LoopStep, ToolStep, Trigger, TriggerField, WorkflowDef } from "../workflows/model.ts";
+import { definitionProblem, SaveInput } from "../workflows/procedures.ts";
 import { AgentFrontmatter, PrimitiveDefinition, TriggerDefinition } from "./definitions.ts";
 
 // A setup drafted outside a workspace (by the person's AI from the plugin's skill, pasted to Stem
 // or sent once they connect): the same definitions a plugin holds (`definitions.ts`), plus the
-// business name and the MCP servers its agents use by URL. Everything here is pure: it reads no
+// business name, the MCP servers its agents use by URL and its workflows. Everything here is pure: it reads no
 // database and fetches nothing, so its checks don't depend on the workspace it lands in.
 // `previewDraft` checks a draft and maps it to the items Stem would propose for it,
 // in `setupItems`' order, with `{ "$item": n }` where an id goes.
@@ -28,6 +30,39 @@ const DraftAgent = AgentFrontmatter.omit({ skills: true }).extend({ systemPrompt
 
 const list = <T extends z.ZodType>(item: T) => z.array(item).max(MAX_ITEMS).default([]);
 
+// A workflow as the editor saves it (`WorkflowDef`), with names where its ids go: an agent's, a
+// table's, a field's of that table (its Name field too), a tool's or `catalog:<id>`.
+const Named = (what: string) => StorableText(100).trim().min(1).describe(what);
+const [ButtonField, ChatField] = TriggerField.options;
+const [ManualTrigger, ScheduleTrigger] = Trigger.options;
+const DraftInput = DataInput.extend({ fieldId: Named("A field of the step's table, by name") });
+const DraftFilter = DataFilter.extend({ fieldId: Named("A field of the step's table, by name") });
+const [CreateRow, UpdateRow, FindRows] = DataStep.options;
+const table = { tableId: Named("One of the draft's tables, by name") };
+const agent = { agentId: Named("One of the draft's agents, by name") };
+const DraftWorkflowDef = WorkflowDef.extend({
+  trigger: z.discriminatedUnion("type", [
+    ManualTrigger.extend({ field: z.discriminatedUnion("type", [ButtonField, ChatField.extend(agent)]) }),
+    ScheduleTrigger,
+  ]),
+  steps: z
+    .array(
+      z.discriminatedUnion("type", [
+        AgentStep.extend(agent),
+        ConditionStep,
+        LoopStep,
+        z.discriminatedUnion("action", [
+          CreateRow.extend({ ...table, inputs: z.array(DraftInput).max(200) }),
+          UpdateRow.extend({ ...table, inputs: z.array(DraftInput).max(200) }),
+          FindRows.extend({ ...table, filters: z.array(DraftFilter).max(20) }),
+        ]),
+        ToolStep.extend({ toolId: Named("One of the draft's tools by name, or catalog:<id>") }),
+      ]),
+    )
+    .max(50),
+});
+const DraftWorkflow = z.object({ name: SaveInput.shape.name, def: DraftWorkflowDef }).strict();
+
 export const SetupDraft = z
   .object({
     /** The business or use case: what Stem's proposal names as its `plugin`. */
@@ -37,6 +72,7 @@ export const SetupDraft = z
     tools: list(DraftTool),
     agents: list(DraftAgent),
     triggers: list(TriggerDefinition),
+    workflows: list(DraftWorkflow),
   })
   .strict();
 
@@ -66,6 +102,7 @@ const INPUTS: Record<string, z.ZodType> = {
   tools_add_from_catalog: tools.addFromCatalog["~orpc"].inputSchema!,
   agents_create: agents.create["~orpc"].inputSchema!,
   triggers_create: triggers.create["~orpc"].inputSchema!,
+  workflows_save: SaveInput,
 };
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -170,6 +207,39 @@ function draftProblems(draft: SetupDraft): DraftProblem[] {
       }
     }
   });
+  draft.workflows.forEach((w, i) => {
+    const at = `workflows.${i}.def`;
+    // The editor's own check, on the definition as drafted: names stand where its ids go.
+    const problem = definitionProblem(w.def as unknown as WorkflowDef);
+    if (problem) add(at, english(problem.key, problem.values));
+    const agentProblem = (path: string, name: string) => {
+      if (!has(draft.agents, name)) add(path, `“${name}” isn't one of the draft's agents`);
+    };
+    const { field } = w.def.trigger;
+    if (field.type === "chat") agentProblem(`${at}.trigger.field.agentId`, field.agentId);
+    w.def.steps.forEach((s, j) => {
+      const path = `${at}.steps.${j}`;
+      if (s.type === "agent") agentProblem(`${path}.agentId`, s.agentId);
+      if (s.type === "data") {
+        const written = table(s.tableId);
+        if (!written) return add(`${path}.tableId`, `“${s.tableId}” isn't one of the draft's tables`);
+        const [key, named] = s.action === "find-rows" ? (["filters", s.filters] as const) : (["inputs", s.inputs] as const);
+        named.forEach((f, k) => {
+          if (!same(f.fieldId, "Name") && !has(written.fields, f.fieldId))
+            add(`${path}.${key}.${k}.fieldId`, `“${f.fieldId}” isn't a field of “${written.name}”`);
+        });
+      }
+      if (s.type === "tool") {
+        used.add(s.toolId.toLowerCase());
+        const problem = toolProblem(draft, s.toolId);
+        if (problem) return add(`${path}.toolId`, problem);
+        // As a poll: a server added by URL has no actions to pick until it is added.
+        const entry = s.toolId.startsWith("catalog:") ? catalogEntry(s.toolId.slice("catalog:".length)) : undefined;
+        if (entry?.kind !== "http") add(`${path}.toolId`, "A tool the setup adds by URL lists its actions only once it is added: add this step afterwards");
+        else if (!entry.actions.some((a) => a.name === s.action)) add(`${path}.action`, `“${s.action}” isn't one of the actions of “${s.toolId}”`);
+      }
+    });
+  });
   draft.tools.forEach((t, i) => {
     // An agent's `catalog:<id>` is always the catalog's entry.
     if (t.name.toLowerCase().startsWith("catalog:")) add(`tools.${i}.name`, "A tool by URL isn't named catalog:…: rename it");
@@ -183,7 +253,7 @@ type Ref = string | { $item: number };
 /**
  * The items Stem would propose for a checked draft, in `setupItems`' order: every table, every
  * field, what makes a table primitive, the tools the agents use, the agents (each after those it
- * consults), then the triggers. `harnessOf` gives each agent's harness.
+ * consults), then the triggers and the workflows. `harnessOf` gives each agent's harness.
  */
 function draftItems(draft: SetupDraft, harnessOf: (agent: DraftAgent) => string): { items: ProposalItem[] } | { problems: DraftProblem[] } {
   const items: ProposalItem[] = [];
@@ -231,7 +301,8 @@ function draftItems(draft: SetupDraft, harnessOf: (agent: DraftAgent) => string)
 
   const toolOf = new Map<string, Ref>();
   const pollTools = draft.triggers.flatMap((t) => (t.config.kind === "poll" && t.config.catalog !== undefined ? [`catalog:${t.config.catalog}`] : []));
-  for (const name of [...ordered.flatMap((a) => a.tools), ...pollTools]) {
+  const workflowTools = draft.workflows.flatMap((w) => w.def.steps.flatMap((s) => (s.type === "tool" ? [s.toolId] : [])));
+  for (const name of [...ordered.flatMap((a) => a.tools), ...pollTools, ...workflowTools]) {
     if (toolOf.has(name.toLowerCase())) continue;
     toolOf.set(name.toLowerCase(), ref());
     if (name.startsWith("catalog:")) items.push({ tool: "tools_add_from_catalog", input: { catalogId: name.slice("catalog:".length) } });
@@ -281,6 +352,24 @@ function draftItems(draft: SetupDraft, harnessOf: (agent: DraftAgent) => string)
     items.push({ tool: "triggers_create", input: { agentId: agentOf.get(t.agent.toLowerCase())!, name, instructions, concurrency, rateCap, config } });
   }
 
+  // A table's Name field is made with the table: its item stands for it with `$field`.
+  const fieldRef = (table: string, field: string) =>
+    same(field, "Name") ? { ...(tableNamed(table) as { $item: number }), $field: "Name" } : fieldOf.get(fieldKey(table, field))!;
+  for (const w of draft.workflows) {
+    const agentRef = (name: string) => agentOf.get(name.toLowerCase())!;
+    const { trigger } = w.def;
+    const steps = w.def.steps.map((s) => {
+      if (s.type === "agent") return { ...s, agentId: agentRef(s.agentId) };
+      if (s.type === "tool") return { ...s, toolId: toolOf.get(s.toolId.toLowerCase())! };
+      if (s.type !== "data") return s;
+      const named = <F extends { fieldId: string }>(f: F) => ({ ...f, fieldId: fieldRef(s.tableId, f.fieldId) });
+      const tableId = tableNamed(s.tableId);
+      return s.action === "find-rows" ? { ...s, tableId, filters: s.filters.map(named) } : { ...s, tableId, inputs: s.inputs.map(named) };
+    });
+    const field = trigger.field.type === "chat" ? { ...trigger.field, agentId: agentRef(trigger.field.agentId) } : trigger.field;
+    items.push({ tool: "workflows_save", input: { name: w.name, def: { ...w.def, trigger: { ...trigger, field }, steps } } });
+  }
+
   // Parsed as each tool takes it, references standing for ids, as a proposal's items are.
   const problems: DraftProblem[] = [];
   for (const [i, item] of items.entries()) {
@@ -290,7 +379,7 @@ function draftItems(draft: SetupDraft, harnessOf: (agent: DraftAgent) => string)
   }
   if (problems.length) return { problems };
   // As `createProposal` refuses them.
-  if (!items.length) return { problems: [{ path: "draft", problem: "It makes nothing: draft at least one table, agent or trigger" }] };
+  if (!items.length) return { problems: [{ path: "draft", problem: "It makes nothing: draft at least one table, agent, trigger or workflow" }] };
   if (items.length > MAX_ITEMS)
     return { problems: [{ path: "draft", problem: `It makes ${items.length} items: a setup makes at most ${MAX_ITEMS}. Split it` }] };
   const bytes = Buffer.byteLength(JSON.stringify(items));
