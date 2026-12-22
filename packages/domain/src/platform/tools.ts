@@ -1090,6 +1090,9 @@ export const NOT_TOOLS: string[] = [
   // A person's own profile: written by them, never by an agent.
   "profile.get",
   "profile.update",
+  // The AI apps a person connected, and ending one: theirs or a manager's to see and end, never an agent's.
+  "connectedApps.list",
+  "connectedApps.disconnect",
   // The members an agent may be set to ask: the agent page's picker, never a Job's read.
   "agents.people",
   // Runners and their pairing, harnesses and their keys.
