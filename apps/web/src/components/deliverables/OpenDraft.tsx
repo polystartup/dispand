@@ -176,7 +176,7 @@ function Loaded({ d, agent, retry }: { d: Draft; agent: string; retry: () => voi
           {keyOf(save.error) === "deliverables.changed" && ` ${t("kept")}`}
         </p>
       )}
-      {savedAs !== null && !dirty && (
+      {savedAs !== null && !dirty && d.state === "draft" && (
         <p role="status" className="text-muted">
           {t("savedAs", { version: savedAs })}
         </p>
