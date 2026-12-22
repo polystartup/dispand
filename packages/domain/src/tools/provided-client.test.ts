@@ -262,7 +262,7 @@ test("a Gmail server naming another authorization server never gets the install'
   const s = await setup();
   s.google.state.names = "https://evil.example";
   await expect(call(router.tools.authorize, { id: s.id }, { context: s.ctx })).rejects.toThrow(/supports neither client metadata documents nor registration/);
-  const toEvil = s.google.seen.filter((r) => r.url.startsWith("https://evil.example"));
+  const toEvil = s.google.seen.filter((r) => new URL(r.url).origin === "https://evil.example");
   expect(toEvil.length).toBeGreaterThan(0);
   expect(JSON.stringify(s.google.seen)).not.toContain(OPERATOR.client_id);
   expect(carried(s.google, OPERATOR.client_secret)).toEqual([]);
