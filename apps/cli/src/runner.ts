@@ -217,7 +217,8 @@ async function setUp(io: Io, tool: Tool, options: Options): Promise<void> {
       ["docker", "stop", "dispand-runner"],
     ];
     let stopped = true;
-    for (const command of halt) stopped = stopped && (await io.run(...exec(command), { onLine: () => {} })) === 0;
+    // Each is tried, whatever the one before did.
+    for (const command of halt) stopped = (await io.run(...exec(command), { onLine: () => {} })) === 0 && stopped;
     throw new Stop(
       [
         outcome
@@ -225,7 +226,7 @@ async function setUp(io: Io, tool: Tool, options: Options): Promise<void> {
           : `The runner's sandbox self-test didn't report within 10 minutes: ${shown(["docker", "logs", "dispand-runner"])} says what it was doing.`,
         stopped
           ? `The runner ${name} is paired but stopped: delete it in Dispand${tool === "host" ? ", and choose a Multipass VM when you run this again" : ""}.`
-          : `The runner ${name} is paired and still running, as stopping it failed: stop it now (${halt.map((command) => shown(command)).join(" && ")}), then delete it in Dispand.`,
+          : `The runner ${name} is paired and still running, as stopping it failed: stop it now (${halt.map((command) => shown(command)).join("; ")}), then delete it in Dispand.`,
       ].join("\n"),
     );
   }
