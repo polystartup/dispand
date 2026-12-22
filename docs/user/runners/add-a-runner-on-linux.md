@@ -16,7 +16,10 @@ later, and a manager of the workspace to approve the runner.
 4. Your browser opens the approval page. Check that the code matches the one in the
    terminal and that the machine is yours, then choose **Approve**. If you don't manage
    the workspace, send the link to someone who does. Without a browser on this machine
-   (over SSH, for example), open the link the terminal shows on another device.
+   (over SSH, for example), open the link the terminal shows on another device. In a
+   Multipass VM, if your Dispand names another runner image than the one the runner runs,
+   the command shows both and asks whether to move the runner there. Type `y` to move it,
+   or press Enter to keep it.
 5. Back in the terminal, choose the provider your agents use (`anthropic` or `openai`)
    and type its API key. The key stays hidden while you type, and Ctrl-U clears it. It
    goes to the runner, not to Dispand. Type `none` to set it later, or to use your own

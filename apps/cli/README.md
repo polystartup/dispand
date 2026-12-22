@@ -23,9 +23,14 @@ Dispand's agents in its gVisor sandbox. It:
    machine (Docker with gVisor, recommended: it lists what it will install or change, and asks before
    anything runs as root) or Multipass, installed with snap if missing;
 2. makes an Ubuntu VM (or uses this machine) and runs the runner's
-   [`cloud-init.sh`](../../deploy/runner/cloud-init.sh) there (Docker, gVisor and the runner container);
+   [`cloud-init.sh`](../../deploy/runner/cloud-init.sh) there (Docker, gVisor and the runner container). With Tart, the VM is the runner's own image,
+   with all of it already in it ([`deploy/runner/images`](../../deploy/runner/images/README.md#the-tart-image-macs-with-apple-silicon),
+   by digest, the one built with this release), and Tart's Ubuntu image when that can't be had;
 3. pairs the runner: it opens Dispand's approval page in your browser, where a manager of the
-   workspace checks the code and the machine and approves it;
+   workspace checks the code and the machine and approves it. In a VM, it then offers to move the runner to
+   the runner image Dispand names (only a `y` moves it). If making the runner again on that image
+   fails, it goes back to its image; a runner that starts there and then stops is out of its reach:
+   Dispand shows it offline, and its card's commands move it again;
 4. asks for the provider key its workers use (Anthropic or OpenAI, typed hidden: Ctrl-U clears what you typed), hands it to the
    runner directly, never through Dispand, and restarts the runner.
 

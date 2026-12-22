@@ -1,10 +1,10 @@
 // `dispand runner`: a runner in a local VM, or on this Linux machine itself. It makes the VM (or asks
 // before changing this machine), runs `deploy/runner/cloud-init.sh` there (Docker, gVisor, the runner
-// container), pairs it (the person approves it in Dispand, in the browser it opens), hands it the
-// provider key its workers use, typed hidden and sent over the VM's own exec, never through Dispand,
-// and waits for its sandbox self-test.
+// container), pairs it (the person approves it in Dispand, in the browser it opens), moves it to the
+// runner image Dispand names, hands it the provider key its workers use, typed hidden and sent over the
+// VM's own exec, never through Dispand, and waits for its sandbox self-test.
 
-/** The ARM64 Ubuntu image Tart clones, with its guest agent (`tart exec`). */
+/** The ARM64 Ubuntu image Tart clones when there is no prebuilt runner image, with its guest agent (`tart exec`). */
 export const TART_IMAGE = "ghcr.io/cirruslabs/ubuntu:latest";
 
 import { parseArgs } from "node:util";
@@ -19,6 +19,19 @@ export type Tool = "tart" | "multipass" | "host";
 
 /** Saves the script from stdin, then runs it: run straight from stdin, a command in it that reads stdin would eat the rest. */
 const SAVE_AND_RUN = 'f="$(mktemp)" && cat > "$f" && bash "$f"; s=$?; rm -f "$f"; exit $s';
+
+/**
+ * Moves the runner container to the image `$1`, as its card's update does: cloud-init.sh (on stdin) recreates it
+ * on the same volume, so its pairing stays. If that fails, it makes it again on its image before, `$2`.
+ */
+const MOVE = [
+  'f="$(mktemp)" && cat > "$f" && echo "Moving the runner to $1." && docker pull -q "$1" >/dev/null || exit 1',
+  "docker stop -t 30 dispand-runner >/dev/null; docker rm -f dispand-runner >/dev/null",
+  'DISPAND_RUNNER_IMAGE="$1" bash "$f" >/dev/null && s=0 || { s=1; echo "Back to $2."; docker rm -f dispand-runner >/dev/null 2>&1; DISPAND_RUNNER_IMAGE="$2" bash "$f" >/dev/null; }',
+  'rm -f "$f"; exit $s',
+].join("\n");
+/** Prints the image Dispand named at pairing (an empty line if none), then the one the container runs. */
+const IMAGES = `docker exec dispand-runner sh -c 'cat "$HOME/.config/dispand-runner/image"' 2>/dev/null || echo; docker inspect -f '{{.Config.Image}}' dispand-runner`;
 
 /** Where a runner can go on this machine, best first: Tart only on Apple silicon. */
 export function toolsFor(platform: string, arch: string): Tool[] {
@@ -51,6 +64,13 @@ function inVm(tool: Tool, name: string, command: string[], stdin = false, root =
 
 async function must(io: Io, what: string, file: string, args: string[], options?: Parameters<Io["run"]>[2]) {
   if ((await io.run(file, args, options)) !== 0) throw new Stop(`${what} failed (${file} ${args[0]}).`);
+}
+
+/** A command's output lines, for reading what it prints. */
+async function lines(io: Io, file: string, args: string[]): Promise<string[]> {
+  const out: string[] = [];
+  await must(io, "Reading the runner image", file, args, { onLine: (line) => void out.push(line) });
+  return out;
 }
 
 async function pickTool(io: Io, tools: Tool[], platform: string): Promise<Tool> {
@@ -89,13 +109,17 @@ const VM: Record<Exclude<Tool, "host">, { exists: (name: string) => string[]; re
   multipass: { exists: (name) => ["info", name], remove: (name) => `multipass delete --purge ${name}` },
 };
 
-async function makeVm(io: Io, tool: Exclude<Tool, "host">, name: string) {
+async function makeVm(io: Io, tool: Exclude<Tool, "host">, name: string, prebuilt: string) {
   // A VM of this name, from an earlier try, would make the tool fail with no hint of what to do.
   if ((await io.run(tool, VM[tool].exists(name), { onLine: () => {} })) === 0)
     throw new Stop(`A VM named ${name} already exists. Remove it (${VM[tool].remove(name)}) or choose another name with --name.`);
   io.say(`Making the VM ${name}: a few minutes the first time.`);
   if (tool === "tart") {
-    await must(io, "Getting the Ubuntu image", "tart", ["clone", TART_IMAGE, name]);
+    // The runner's own image, Docker and the runner already in it; Tart's Ubuntu image when it can't be had.
+    if (!prebuilt || (await io.run("tart", ["clone", prebuilt, name])) !== 0) {
+      if (prebuilt) io.say("The prebuilt runner image couldn't be had: installing on Ubuntu instead, a few minutes more.");
+      await must(io, "Getting the Ubuntu image", "tart", ["clone", TART_IMAGE, name]);
+    }
     await must(io, "Sizing the VM", "tart", ["set", name, "--cpu", "4", "--memory", "8192", "--disk-size", "40"]);
     io.start("tart", ["run", name, "--no-graphics"]);
     await must(io, "Starting the VM", "tart", ["ip", name, "--wait", "180"], { onLine: () => {} });
@@ -133,12 +157,13 @@ async function selfTest(io: Io, exec: Exec) {
 }
 
 type Exec = (command: string[], stdin?: boolean) => [string, string[]];
-type Options = { server: string; name: string; platform: string; arch: string; cloudInit: string; root?: boolean };
+type Options = { server: string; name: string; platform: string; arch: string; cloudInit: string; prebuilt?: string; root?: boolean };
 
 /**
  * `server`: the Dispand the runner joins (its address, as the browser opens it). `cloudInit`: the
  * `deploy/runner/cloud-init.sh` this installer was released with, run in the VM (or on this machine) as is.
- * `root`: this process already runs as root (no `sudo` on this machine).
+ * `root`: this process already runs as root (no `sudo` on this machine). `prebuilt`: the Tart image of the
+ * runner VM this installer was released with, by digest (`deploy/runner/images/build-tart.sh`), or "".
  */
 export async function addRunner(io: Io, options: Options) {
   const tools = toolsFor(options.platform, options.arch);
@@ -152,7 +177,7 @@ async function setUp(io: Io, tool: Tool, options: Options): Promise<void> {
   if (tool === "host") await prepareHost(io, root);
   else {
     await ensureTool(io, tool, platform, root);
-    await makeVm(io, tool, name);
+    await makeVm(io, tool, name, tool === "tart" ? (options.prebuilt ?? "") : "");
   }
   const exec: Exec = (command, stdin = false) => inVm(tool, name, command, stdin, root);
   const where = tool === "host" ? "on this machine" : "in the VM";
@@ -167,6 +192,7 @@ async function setUp(io: Io, tool: Tool, options: Options): Promise<void> {
     if (yes && yes !== "y" && yes !== "yes") throw new Stop("Nothing else was changed.");
     return setUp(io, "multipass", options);
   }
+  const move = (image: string, from: string) => io.run(...exec(["bash", "-c", MOVE, "move", image, from], true), { input: cloudInit });
 
   // `pair` prints the approval link, shown as is; the one opened is built from `server` and the code alone,
   // so a server can't send the browser elsewhere.
@@ -192,6 +218,17 @@ async function setUp(io: Io, tool: Tool, options: Options): Promise<void> {
   const shown = (command: string[], stdin = false) => exec(command, stdin).flat().join(" ");
   let provider = "anthropic";
   try {
+    // The runner image built from Dispand's own commit, which its card asks for: the server's word, so the person
+    // opts in (an older image would lack fixes this one has). Not on this machine, where the container may be one
+    // found here, with its own options: its card updates it.
+    const [named = "", own = ""] = tool === "host" ? [] : await lines(io, ...exec(["sh", "-c", IMAGES]));
+    if (named && named !== own) {
+      const yes = (await io.ask(`Dispand names the runner image built from its own commit, ${named}; this runner runs ${own}. Move it there? [y/N] `))
+        .trim()
+        .toLowerCase();
+      // A failed move goes on to the key and the self-test below, which decide whether the runner keeps serving.
+      if ((yes === "y" || yes === "yes") && (await move(named, own)) !== 0) io.say("The runner wasn't moved.");
+    }
     provider = (await io.ask("Which provider key do its workers use: anthropic, openai, or none for now? [anthropic] ")).trim().toLowerCase() || "anthropic";
     if (provider !== "none") {
       if (provider !== "anthropic" && provider !== "openai") throw new Stop(`No provider ${provider}.`);
@@ -242,6 +279,8 @@ async function setUp(io: Io, tool: Tool, options: Options): Promise<void> {
 
 /** `deploy/runner/cloud-init.sh` as this release has it, put in by `build.ts`. */
 declare const CLOUD_INIT: string;
+/** The runner's Tart image this release was built with, by digest, or "" (put in by `build.ts`). */
+declare const TART_RUNNER_IMAGE: string;
 
 /** `npx dispand runner [--server <address>] [--name <VM name>]`. */
 export const run: Run = async (args, io) => {
@@ -252,5 +291,13 @@ export const run: Run = async (args, io) => {
   const server = URL.canParse(typed) && new URL(typed).protocol === "https:" ? new URL(typed).origin : undefined;
   if (!server) throw new Stop(`${typed || "No address"} isn't a Dispand address: it starts with https://.`);
   const root = process.getuid?.() === 0;
-  await addRunner(io, { server, name: values.name ?? "dispand-runner", platform: platform(), arch: arch(), cloudInit: CLOUD_INIT, root });
+  await addRunner(io, {
+    server,
+    name: values.name ?? "dispand-runner",
+    platform: platform(),
+    arch: arch(),
+    cloudInit: CLOUD_INIT,
+    prebuilt: TART_RUNNER_IMAGE,
+    root,
+  });
 };

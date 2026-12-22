@@ -30,9 +30,12 @@
   container: a paired one stops the command. That container then gets the host's Docker socket,
   root on that machine, as with the Docker Compose target. The runner is paired only after gVisor
   started a container there, and the command succeeds only when the runner's own sandbox self-test
-  passed on `runsc`; otherwise it stops the runner and says so, or, when stopping it fails, gives the commands that stop it. The images it starts
-  from are tags, not digests (Tart's Ubuntu image, the runner image the script names), like the manual
-  setup's. It takes only an `https://` server address. The approval page it opens is built from that address and the code, never from a
+  passed on `runsc`; otherwise it stops the runner and says so, or, when stopping it fails, gives the commands that stop it. With Tart it starts
+  from the runner's Tart image of that release, by digest (built by CI with signed provenance; it holds
+  no key, password, machine ID or pairing, which `check-tart.sh` checks), else from Tart's Ubuntu image
+  by tag; the runner image the script names is a tag, like the manual setup's. After pairing in a VM it shows
+  the image Dispand named beside the one the runner runs and moves the runner only if the person
+  types yes (the default keeps it): an older image may lack fixes the installed one has. It takes only an `https://` server address. The approval page it opens is built from that address and the code, never from a
   link the server printed, so a server can't send the browser elsewhere. The provider key is typed
   hidden and goes to the runner on the VM tool's own exec (or `sudo` on this machine), on stdin (never argv), and
   never to Dispand. The package is published to npm from CI with provenance (trusted publishing,

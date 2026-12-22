@@ -11,6 +11,8 @@ const CLOUD_INIT = "#!/usr/bin/env bash\necho cloud-init\n";
 const PROBE = 'docker run --rm --runtime=runsc --entrypoint true "$(docker inspect -f "{{.Config.Image}}" dispand-runner)"';
 const UBUNTU = { "/etc/os-release": 'PRETTY_NAME="Ubuntu 24.04.5 LTS"\nID=ubuntu\nVERSION_ID="24.04"\n' };
 
+const isPair = (args: string[]) => args.includes("pair");
+
 /** Records what the flow runs and asks; `answers` in order; no VM exists yet, every other command succeeds, `pair` prints the link and the self-test passes on `selfTest`. */
 function fake(
   answers: string[],
@@ -25,7 +27,7 @@ function fake(
   const io: Io = {
     run: async (file, args, options = {}) => {
       runs.push({ file, args, ...(options.input === undefined ? {} : { input: options.input }) });
-      if (args.includes("pair")) {
+      if (isPair(args)) {
         // The server's printed link may name any host: the one opened is built from --server.
         options.onLine?.("To pair this runner, open https://elsewhere.example/pair?code=ABCD-EFGH");
         options.onLine?.("and approve it. https://elsewhere.example/pair?code=ABCD-EFGH");
@@ -65,6 +67,7 @@ test("a Tart runner: the VM, the install, the pairing link opened once, and the 
     `tart exec -i box sudo bash -c f="$(mktemp)" && cat > "$f" && bash "$f"; s=$?; rm -f "$f"; exit $s`,
     `tart exec box sudo sh -c ${PROBE}`,
     "tart exec box sudo docker exec dispand-runner dispand-runner pair --server https://dispand.example --root /var/lib/dispand-runner/work",
+    expect.stringMatching(/^tart exec box sudo sh -c docker exec dispand-runner sh -c 'cat /),
     "tart exec -i box sudo docker exec -i dispand-runner dispand-runner model-key anthropic",
     "tart exec box sudo docker restart dispand-runner",
     "tart exec box sudo docker inspect -f {{.State.StartedAt}} dispand-runner",
@@ -86,7 +89,7 @@ test("Multipass, installed with Homebrew when missing, and no key for now", asyn
     "multipass list",
     "multipass info box",
     "multipass launch 24.04 --name",
-    ...Array(6).fill("multipass exec box --"),
+    ...Array(7).fill("multipass exec box --"),
   ]);
   expect(runs.some((r) => r.args.includes("model-key"))).toBe(false);
 });
@@ -102,6 +105,67 @@ test("just after its install, it waits for Multipass's daemon before making the 
     "multipass list",
     "multipass info box",
   ]);
+});
+
+test("the prebuilt Tart image when this release has one, Tart's Ubuntu image when it can't be had", async () => {
+  const prebuilt = "ghcr.io/polystartup/dispand-runner-vm@sha256:abc";
+  const clones = async (failing: boolean) => {
+    const { io, runs, said } = fake(["", "none"], undefined, (args) => failing && args.includes(prebuilt));
+    await addRunner(io, { server: "https://d.example", name: "box", platform: "darwin", arch: "arm64", cloudInit: CLOUD_INIT, prebuilt });
+    return { clones: runs.filter((r) => r.args[0] === "clone").map((r) => r.args[1]), said };
+  };
+  expect((await clones(false)).clones).toEqual([prebuilt]);
+  const fallback = await clones(true);
+  expect(fallback.clones).toEqual([prebuilt, TART_IMAGE]);
+  expect(fallback.said.join("\n")).toContain("installing on Ubuntu instead");
+  // Multipass never takes it.
+  const { io, runs } = fake(["2", "none"]);
+  await addRunner(io, { server: "https://d.example", name: "box", platform: "darwin", arch: "arm64", cloudInit: CLOUD_INIT, prebuilt });
+  expect(JSON.stringify(runs)).not.toContain(prebuilt);
+});
+
+test("the image Dispand names: the person sees both and opts in; the same one isn't asked about", async () => {
+  const named = "ghcr.io/polystartup/dispand-runner:sha-abcdef1";
+  const install = async (answers: string[], printed: string[], failing?: (args: string[]) => boolean) => {
+    const { io, runs, said } = fake(answers, undefined, failing);
+    const run = io.run;
+    io.run = async (file, args, options = {}) => {
+      if (!args.some((a) => a.includes("docker inspect"))) return run(file, args, options);
+      printed.forEach((line) => options.onLine?.(line));
+      return 0;
+    };
+    const asked: string[] = [];
+    const ask = io.ask;
+    io.ask = async (q) => (asked.push(q), ask(q));
+    await addRunner(io, { server: "https://d.example", name: "box", platform: "darwin", arch: "arm64", cloudInit: CLOUD_INIT });
+    return { moves: runs.filter((r) => r.args.includes("move")).map((r) => r.args.slice(-2).join(" from ")), asked, said };
+  };
+  const own = "ghcr.io/polystartup/dispand-runner:sha-1234567";
+  const yes = await install(["", "y", "none"], [named, own]);
+  expect(yes.asked[1]).toBe(`Dispand names the runner image built from its own commit, ${named}; this runner runs ${own}. Move it there? [y/N] `);
+  // Its image before, to go back to if the move fails.
+  expect(yes.moves).toEqual([`${named} from ${own}`]);
+  // A failed move still ends with the self-test, never a runner left unchecked.
+  const failed = await install(["", "y", "none"], [named, own], (args) => args.includes("move"));
+  expect(failed.said).toContain("The runner wasn't moved.");
+  expect(failed.said.at(-1)).toMatch(/passed its sandbox self-test on gVisor/);
+  // Only a yes moves it: Enter keeps the image this installer brought.
+  expect((await install(["", "", "none"], [named, own])).moves).toEqual([]);
+  const same = await install(["", "none"], [named, named]);
+  expect(same.moves).toEqual([]);
+  expect(same.asked).toHaveLength(2);
+  // A runner that kept no image (one from elsewhere): nothing to ask.
+  expect((await install(["", "none"], ["", named])).asked).toHaveLength(2);
+});
+
+test("on this Linux machine, no move: the container may be one found here, with its own options", async () => {
+  const { io, runs } = fake(["1", "y", "none"], ["docker", "runsc"], (args) => args.includes("container"), { files: UBUNTU });
+  const asked: string[] = [];
+  const ask = io.ask;
+  io.ask = async (q) => (asked.push(q), ask(q));
+  await addRunner(io, { server: "https://d.example", name: "dispand-runner", platform: "linux", arch: "x64", cloudInit: CLOUD_INIT, root: true });
+  expect(JSON.stringify(runs)).not.toContain("dispand-runner/image");
+  expect(asked.some((q) => q.includes("Move it there"))).toBe(false);
 });
 
 test("a missing tool without Homebrew, a declined install or a failed step stops with what to do", async () => {

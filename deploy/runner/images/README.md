@@ -38,3 +38,36 @@ Without a cloud-init source, the VM doesn't set itself up. Once it is up
 
 CI boots `runner.qcow2` under QEMU on every change (`boot-check.sh`): `runsc` is registered,
 the supervisor waits for pairing, and SSH refuses passwords.
+
+## The Tart image (Macs with Apple silicon)
+
+`npx dispand runner` makes a Tart VM from `ghcr.io/polystartup/dispand-runner-vm`: Tart's ARM64
+Ubuntu image with `../cloud-init.sh` already run in it up to the runner's container, so Docker,
+gVisor, the runner image and the worker image it names are in it. The installer clones it, runs
+`cloud-init.sh` again (it only makes the container), pairs, then offers to move the runner to the
+image its Dispand names. An installer release clones its own release's image, by digest; when that image
+can't be had, it installs on Tart's plain Ubuntu image instead.
+
+`runner-images.yml` builds it after the runner images, on GitHub's Linux ARM64 runners, and
+pushes it with the runner image's tags (`latest` and `sha-<commit>` from `main`, `<version>` and
+`sha-<commit>` for a release), with signed build provenance (`gh attestation verify
+oci://ghcr.io/polystartup/dispand-runner-vm:<tag> -R polystartup/dispand`); untagged versions are
+deleted. No VM is booted to build it, so no virtualization is needed:
+
+- `build-tart.sh <runner image> <out dir>` (root, Linux ARM64; `oras`, `python3-lz4`) unpacks the
+  base image's disk, runs `cloud-init.sh` in a chroot with the build's own Docker daemon (pull
+  only), then removes what each VM must make its own: SSH host keys, the machine ID, cloud-init's
+  state (it runs again at first boot), the random seed, Docker's engine ID, logs. It locks the
+  base image's `admin` password and adds `sshd.conf`. It ends with `check-tart.sh`, then writes the
+  disk in Tart's compressed parts (`tart-oci.py`).
+- `check-tart.sh <disk.img>` checks that disk: the runner's software is in it, and no host key,
+  machine ID, password, SSH key, pairing or shell history is.
+- `push-tart.sh <dir> <repository>:<tag>[,<tag>...]` pushes those files the way `tart push` lays
+  them out. CI runs it in a job of its own, the only one with the token that publishes: the build
+  runs package scripts as root, with no publishing rights.
+
+Pull requests that change these files build the image and check its disk
+(`deploy-runner-images.yml`), without pushing it. To try one on a Mac, push it to a local
+registry (`docker run -d -p 5000:5000 registry:2`, `push-tart.sh <dir>
+localhost:5000/dispand-runner-vm:test --plain-http` on the registry's host) and `tart clone --insecure
+<host>:5000/dispand-runner-vm:test dispand-test-vm`.

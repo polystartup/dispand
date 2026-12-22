@@ -25,10 +25,12 @@ await build({
   format: "esm",
   target: "node26",
   banner: { js: "#!/usr/bin/env node" },
-  // The runner's install script this release runs in the VM: it never fetches another one.
+  // The runner's install script this release runs in the VM: it never fetches another one. And the runner's
+  // Tart image it clones, by digest (DISPAND_TART_IMAGE, given by the release): none, it installs on Ubuntu.
   // The server's Compose project `self-host` writes: the reference one, never a copy kept by hand.
   define: {
     CLOUD_INIT: JSON.stringify(readFileSync("../../deploy/runner/cloud-init.sh", "utf8")),
+    TART_RUNNER_IMAGE: JSON.stringify(process.env.DISPAND_TART_IMAGE ?? ""),
     COMPOSE_YAML: JSON.stringify(readFileSync("../../deploy/compose.yaml", "utf8")),
   },
   logLevel: "warning",
