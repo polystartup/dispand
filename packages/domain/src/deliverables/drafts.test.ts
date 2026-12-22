@@ -196,3 +196,28 @@ test("a send the mailbox took, whose recording fails, keeps its hold: never offe
   expect(settled!.deliverable).toMatchObject({ state: "sent", hold: null });
   expect(fake.sent).toHaveLength(1);
 });
+
+test("what a save or send refuses before writing: no change, a refused write, a formatted draft, an unknown id, content removed", async () => {
+  const { context, fake, me, id, draftId } = await setup();
+  const on = { db: context.db, mailbox: fake.mailbox, signer: async () => context.ownerId };
+  expect(await saveDeliverable(on, id, me, { base: 1, edit: draft })).toMatchObject({ ok: false, refusal: "unchanged" });
+  // The mailbox refuses the write: nothing recorded as saved, the turn released.
+  fake.next("refused", { reason: "invalid", on: "update" });
+  expect(await saveDeliverable(on, id, me, { base: 1, edit: { ...draft, body: "Refused." } })).toMatchObject({
+    ok: false,
+    refusal: "refused",
+    reason: "invalid",
+  });
+  expect((await readDeliverable(on, id))!.deliverable.hold).toBeNull();
+  expect(await saveDeliverable(on, "dl_none", me, { base: 1, edit: draft })).toMatchObject({ ok: false, refusal: "notDraft" });
+  expect(await sendDeliverable(on, "dl_none", me, 1)).toMatchObject({ ok: false, refusal: "notDraft" });
+  // Formatted in the mail app: read-only here.
+  fake.drafts.set(draftId, { revision: "m_html", content: { ...fake.drafts.get(draftId)!.content, html: true } });
+  expect(await saveDeliverable(on, id, me, { base: 2, edit: { ...draft, body: "x" } })).toMatchObject({ ok: false, refusal: "notEditable" });
+  expect(await sendDeliverable(on, id, me, 2)).toMatchObject({ ok: false, refusal: "notEditable" });
+  // Past the content period, a version keeps no content: nothing to save over or send.
+  await context.db.update(deliverableVersions).set({ content: null }).where(eq(deliverableVersions.deliverableId, id));
+  expect(await sendDeliverable(on, id, me, 2)).toMatchObject({ ok: false, refusal: "removed" });
+  expect(await saveDeliverable(on, id, me, { base: 2, edit: draft })).toMatchObject({ ok: false, refusal: "removed" });
+  expect(fake.sent).toHaveLength(0);
+});

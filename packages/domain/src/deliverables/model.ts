@@ -29,7 +29,7 @@ export const DraftEdit = DraftContent.pick({ to: true, cc: true, bcc: true, subj
 export type DraftEdit = z.infer<typeof DraftEdit>;
 
 /** The content's hash, what a version is compared by alongside its revision: key order and surrounding space aside. */
-export const contentHash = (content: DraftContent) => canonicalHash({ ...content, body: content.body.replace(/\s+$/, "") });
+export const contentHash = (content: DraftContent) => canonicalHash({ ...content, body: content.body.trimEnd() });
 
 /** `edit` over what the person can't change of `base`: a reply stays a reply. */
 export const edited = (edit: DraftEdit, base: DraftContent | null): DraftContent => ({

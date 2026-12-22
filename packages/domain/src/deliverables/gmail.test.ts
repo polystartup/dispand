@@ -133,3 +133,67 @@ test.each([{ data: "" }, {}])("a body Gmail keeps apart, by an attachment id, is
   expect(read?.content.body).toBe("A long reply.");
   expect(urls.at(-1)).toBe("https://gmail.googleapis.com/gmail/v1/users/me/messages/m3/attachments/att1");
 });
+
+test("a reply is threaded under its thread's last message; an update replaces the draft; a sent message is found by its mark", async () => {
+  const requests: { method: string; url: string; body: unknown }[] = [];
+  const answers: Record<string, () => Response> = {
+    "GET /threads/t1": () =>
+      Response.json({
+        messages: [
+          { id: "x1", payload: { headers: [{ name: "Message-ID", value: "<first@mail>" }] } },
+          {
+            id: "x2",
+            payload: {
+              headers: [
+                { name: "Message-ID", value: "<last@mail>" },
+                { name: "References", value: "<first@mail>" },
+              ],
+            },
+          },
+        ],
+      }),
+    "POST /drafts": () => Response.json({ id: "d2", message: { id: "m1" } }),
+    "PUT /drafts/d2": () => Response.json({ id: "d2", message: { id: "m2" } }),
+    "GET /messages": () => Response.json({ messages: [{ id: "s1" }] }),
+    "GET /messages/s1": () => Response.json({ id: "s1", internalDate: "1767000000000" }),
+  };
+  const fakeGmail = (async (url: string | URL, init?: RequestInit) => {
+    const path = new URL(String(url)).pathname.replace("/gmail/v1/users/me", "");
+    const method = init?.method ?? "GET";
+    requests.push({ method, url: String(url), body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    return (answers[`${method} ${path}`] ?? (() => new Response("", { status: 404 })))();
+  }) as typeof fetch;
+  const gmail = gmailMailbox(async () => "TOKEN", fakeGmail);
+  const { reply: _, ...fresh } = content;
+
+  const made = await gmail.create(fresh, "t1");
+  expect(made).toMatchObject({ draftId: "d2", revision: "m1", content: { reply: { inReplyTo: "<last@mail>", references: "<first@mail> <last@mail>" } } });
+  expect(requests.at(-1)).toMatchObject({ method: "POST", body: { message: { threadId: "t1" } } });
+  expect(await gmail.update("d2", made.content, "t1")).toEqual({ revision: "m2" });
+  expect(requests.at(-1)).toMatchObject({ method: "PUT", body: { id: "d2", message: { threadId: "t1" } } });
+
+  expect(await gmail.findSent("<mark@example.com>")).toEqual({ messageId: "s1", at: new Date(1767000000000) });
+  expect(decodeURIComponent(requests.at(-2)!.url)).toContain("q=rfc822msgid:<mark@example.com>");
+  answers["GET /messages"] = () => Response.json({});
+  expect(await gmail.findSent("<other@example.com>")).toBeNull();
+  expect(await gmail.sentFromDraft("d2", { revision: "m2", content })).toBeNull();
+});
+
+test.each([
+  [403, false, new MailboxError("signIn")],
+  [404, true, new MailboxError("refused", "gone")],
+  [429, true, new MailboxError("refused", "quota")],
+  [413, true, new MailboxError("refused", "tooLarge")],
+  [500, false, new MailboxError("unreachable")],
+])("Gmail's %i on a %s write is told by its kind alone", async (status, write, expected) => {
+  const gmail = gmailMailbox(async () => "TOKEN", (async () => new Response("SECRET words", { status })) as typeof fetch);
+  const call = write ? gmail.update("d1", content, null) : gmail.read("d1");
+  await expect(call).rejects.toEqual(expected);
+});
+
+test("an answer that isn't JSON leaves a write's outcome unknown and a read unreachable", async () => {
+  const gmail = gmailMailbox(async () => "TOKEN", (async () => new Response("<html>", { status: 200 })) as typeof fetch);
+  await expect(gmail.update("d1", content, null)).rejects.toEqual(new MailboxError("unknown"));
+  await expect(gmail.read("d1")).rejects.toEqual(new MailboxError("unreachable"));
+  await expect(gmail.account()).rejects.toEqual(new MailboxError("unreachable"));
+});

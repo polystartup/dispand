@@ -39,10 +39,14 @@ export function addresses(value: string | undefined): string[] {
     } else current += ch;
   }
   out.push(current);
-  // A name with a comma, decoded from an encoded word, has no quotes left: a piece with no address joins the next.
+  return joinNameless(out.map((a) => a.trim()).filter(Boolean));
+}
+
+/** A name with a comma, decoded from an encoded word, has no quotes left: a piece with no address joins the next. */
+function joinNameless(pieces: string[]): string[] {
   const merged: string[] = [];
   let pending = "";
-  for (const piece of out.map((a) => a.trim()).filter(Boolean)) {
+  for (const piece of pieces) {
     if (!piece.includes("@")) pending = pending ? `${pending}, ${piece}` : piece;
     else {
       merged.push(pending ? `${pending}, ${piece}` : piece);
@@ -96,9 +100,13 @@ function addressesValue(list: string[]): string {
   return list
     .map((each) => {
       const flat = each.replace(/[\r\n]+/g, " ").trim();
-      const named = /^(.*?)\s*<([^<>]*)>$/.exec(flat);
-      if (!named || /^[\x20-\x7e]*$/.test(flat)) return flat;
-      return `${headerValue(named[1]!.replace(/^"(.*)"$/, "$1"))} <${named[2]}>`;
+      const open = flat.lastIndexOf("<");
+      if (open < 0 || !flat.endsWith(">") || /^[\x20-\x7e]*$/.test(flat)) return flat;
+      const name = flat
+        .slice(0, open)
+        .trim()
+        .replace(/^"(.*)"$/, "$1");
+      return `${headerValue(name)} ${flat.slice(open)}`;
     })
     .join(", ");
 }
