@@ -198,7 +198,12 @@ function Route({ row }: { row: Row }) {
       </span>
       <span className="order-3 basis-full text-xs text-muted sm:order-none sm:basis-auto sm:text-sm sm:text-fg">
         {row.harnessName}
-        <small className="ml-1 text-xs text-muted sm:ml-0 sm:block">{t(row.billing === "user" ? "rule.yourSubscription" : "rule.workspaceBudget")}</small>
+        <small className="ml-1 text-xs text-muted sm:ml-0 sm:block">
+          <span aria-hidden className="sm:hidden">
+            ·{" "}
+          </span>
+          {t(row.billing === "user" ? "rule.yourSubscription" : "rule.workspaceBudget")}
+        </small>
       </span>
       <span className={"ml-auto flex items-center justify-end gap-1.5 text-[13px] font-medium " + (row.blocked ? "text-warning" : "text-success")}>
         {row.blocked ? (
