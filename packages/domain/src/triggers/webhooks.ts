@@ -9,6 +9,7 @@ import { errorCode, errorKind } from "../log.ts";
 import { SecretError, type SecretBox } from "../secrets.ts";
 import { type SignatureHeaders, signingSecretAad, stripeEventId, verifySignature } from "./signatures.ts";
 import { emitLog, inSpan, meter, tracer } from "../telemetry/index.ts";
+import { organizationRefusal } from "../workspace/gate.ts";
 
 // Webhook triggers: another service calls `/hooks/<secret>`, and the trigger's agent gets a Job told
 // what was sent. A delivery is stored as one of the trigger's items (`poll_items`), and the scheduler
@@ -81,7 +82,7 @@ async function lockTrigger(tx: Tx, triggerId: string, deadline: number): Promise
 }
 
 /** What a delivery came to: stored for a Job, a repeat of a stored one, or refused. Only `stored` and `duplicate` are answered as accepted. */
-export type DeliveryResult = "stored" | "duplicate" | "not-found" | "full" | "busy" | "bad-signature";
+export type DeliveryResult = "stored" | "duplicate" | "not-found" | "full" | "busy" | "bad-signature" | "refused";
 
 const sha256 = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 
@@ -130,7 +131,9 @@ export type Delivery = {
  * (`duplicate`). Without one, each delivery is a new event under a random key, since a sender that always sends the
  * same body (a deploy hook, a ping) must start a Job each time. A trigger with a signature check (`signatures.ts`) refuses an
  * unsigned or wrongly signed delivery (`bad-signature`), answered as an unknown URL. Past `MAX_WAITING_DELIVERIES` waiting, `full`. Deliveries of one
- * trigger sent together wait their turn up to `DELIVERY_WAIT_MS`, then `busy`. Every result but `not-found` has its Audit row.
+ * trigger sent together wait their turn up to `DELIVERY_WAIT_MS`, then `busy`. While the install refuses the trigger's organization
+ * (`workspace/gate.ts`), a delivery it would take is `refused` before anything is stored, for the sender to retry later. Every result but `not-found`
+ * and `refused` has its Audit row.
  */
 export function receiveDelivery(db: Db, secrets: SecretBox, delivery: Delivery, now = new Date()): Promise<{ result: DeliveryResult; triggerId?: string }> {
   // The route as a template: the path holds the secret, and no span records it (`telemetry-requests.mjs` ignores `/hooks/`).
@@ -164,7 +167,7 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
         // Read again under its lock: turned off, replaced or changed since the lookup, it receives nothing.
         const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, found.id)).for("key share");
         if (!trigger || !trigger.enabled || trigger.kind !== "webhook" || trigger.webhookSecretHash !== hash) return "not-found";
-        const record = (status: Exclude<DeliveryResult, "not-found">) =>
+        const record = (status: Exclude<DeliveryResult, "not-found" | "refused">) =>
           recordAudit(tx, {
             workspaceId: found.workspaceId,
             ownerId: trigger.ownerId,
@@ -175,11 +178,13 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
             details: { triggerId: trigger.id, agentId: trigger.agentId, status, bytes: delivery.bytes },
           }).then(() => status);
         // A trigger that checks signatures receives only signed deliveries: a forged one is refused before it is counted.
-        if (
-          trigger.webhookSignature &&
-          !signed(secrets, { id: trigger.id, preset: trigger.webhookSignature, sealed: trigger.webhookSigningSecretSealed }, delivery, now)
-        )
-          return record("bad-signature");
+        const forged =
+          !!trigger.webhookSignature &&
+          !signed(secrets, { id: trigger.id, preset: trigger.webhookSignature, sealed: trigger.webhookSigningSecretSealed }, delivery, now);
+        // The organization gate, as for its Jobs: while it refuses, nothing is stored or audited, and only a delivery the
+        // trigger would take hears so.
+        if (organizationRefusal(db, found.organizationId, "request")) return forged ? "bad-signature" : "refused";
+        if (forged) return record("bad-signature");
         // Counted and written under one lock per trigger, waited for briefly, so deliveries sent together are all stored.
         if (!(await lockTrigger(tx, trigger.id, until))) return record("busy");
         // Stripe's own event id, read only once its signature is checked, marks its repeats.

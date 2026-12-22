@@ -35,14 +35,14 @@ function utf8(raw: Buffer): string | null {
   }
 }
 
-/** Every answer but 202 and 429 carries nothing a caller could tell one refusal from another by. */
+/** Every answer but 202, 429 and 503 carries nothing a caller could tell one refusal from another by. */
 const answer = (status: number, headers: Record<string, string> = {}) => new Response(null, { status, headers: { "cache-control": "no-store", ...headers } });
 
 /**
  * `POST /hooks/<secret>`: a delivery to a webhook trigger. Public by design: the secret in the path is the key. Limited
  * per address before anything is read, the body capped before it is parsed, then stored for the scheduler to start its
  * Job (`receiveDelivery`). 202 once stored or already stored; an unknown, wrong or disabled URL, or a missing or wrong
- * signature, is 404, all alike.
+ * signature, is 404, all alike; 503 while the install refuses the trigger's organization, for the sender to retry.
  */
 export async function handleWebhook(request: Request, db: Db, secrets: SecretBox, secret: string): Promise<Response> {
   // The address the reverse proxy saw, the only client address this app reads.
@@ -79,5 +79,6 @@ export async function handleWebhook(request: Request, db: Db, secrets: SecretBox
   });
   if (result === "stored" || result === "duplicate") return answer(202);
   if (result === "full" || result === "busy") return answer(429, { "retry-after": "60" });
+  if (result === "refused") return answer(503, { "retry-after": "3600" });
   return answer(404);
 }
