@@ -68,7 +68,9 @@ export function claudeEventLimits(info: SDKRateLimitInfo): PlanLimits | null {
       info.resetsAt === undefined ? undefined : at(info.resetsAt * 1000),
       kind.model,
     );
-  return w ? { windows: [w], reached: info.status === "rejected" } : null;
+  const reached = info.status === "rejected";
+  // A refusal without its figure still says so: the other windows keep their last word.
+  return w ? { windows: [w], reached } : kind && reached ? { windows: [], reached } : null;
 }
 
 /** Codex's plan windows, from `account/rateLimits/read` or `account/rateLimits/updated`. Named by their length, never by which slot they came in. */

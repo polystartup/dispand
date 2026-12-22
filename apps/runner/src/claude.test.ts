@@ -2782,12 +2782,14 @@ test("claude › a personal session's plan limits come from its rate-limit event
   } as SDKMessage;
   const overage = { type: "rate_limit_event", rate_limit_info: { status: "allowed", rateLimitType: "overage", utilization: 0.9 } } as SDKMessage;
   const week = { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "seven_day", utilization: 1.03 } } as SDKMessage;
+  const refused = { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour" } } as SDKMessage;
   const fake = fakeQuery(async function* ({ next }) {
     await next();
     yield init;
     yield fiveHour;
     yield overage;
     yield week;
+    yield refused;
     yield* threeCalls;
     await next();
   });
@@ -2801,6 +2803,8 @@ test("claude › a personal session's plan limits come from its rate-limit event
   expect(planLimits.mock.calls).toEqual([
     [{ windows: [{ minutes: 300, usedPercent: 42, resetsAt: 1_766_000_000_000 }], reached: false }],
     [{ windows: [{ minutes: 10080, usedPercent: 100 }], reached: true }],
+    // A refusal without its figure still says so.
+    [{ windows: [], reached: true }],
   ]);
 });
 
