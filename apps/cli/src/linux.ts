@@ -62,8 +62,14 @@ export async function prepareHost(io: Io, root: boolean) {
   if (!root && (await io.run("sudo", ["-v"])) !== 0) throw new Stop("sudo didn't let this run as root: nothing was changed.");
 
   // A runner already here is never replaced: one that waits to be paired is paired, one that is paired stops this.
-  const quiet = (command: string[]) => io.run(...asRoot(command, root), { onLine: () => {} });
-  if (docker && (await quiet(["docker", "container", "inspect", "dispand-runner"])) === 0) {
+  const quiet = (command: string[], onLine = (_line: string) => {}) => io.run(...asRoot(command, root), { onLine });
+  let running = "";
+  if (docker && (await quiet(["docker", "container", "inspect", "-f", "{{.State.Running}}", "dispand-runner"], (line) => (running = line.trim()))) === 0) {
+    // A stopped one (a failed self-test stops it) can't say whether it is paired.
+    if (running !== "true")
+      throw new Stop(
+        `A dispand-runner container is on this machine, stopped: nothing was changed. Remove it (${asRoot(["docker", "rm", "-f", "dispand-runner"], root).flat().join(" ")}, then the volume dispand-runner, and delete it in Dispand if it was paired), then run this again.`,
+      );
     const config = '[ -e "${XDG_CONFIG_HOME:-$HOME/.config}/dispand-runner/config.json" ]';
     if ((await quiet(["docker", "exec", "dispand-runner", "sh", "-c", config])) === 0)
       throw new Stop(

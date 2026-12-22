@@ -13,8 +13,7 @@ function fake(
   answers: string[],
   installed = ["tart", "multipass", "brew"],
   failing = (_args: string[]) => false,
-  files: Record<string, string> = {},
-  selfTest = "runsc",
+  { files = {}, selfTest = "runsc", stopped = false }: { files?: Record<string, string>; selfTest?: string; stopped?: boolean } = {},
 ) {
   const runs: { file: string; args: string[]; input?: string }[] = [];
   const opened: string[] = [];
@@ -29,6 +28,7 @@ function fake(
         options.onLine?.("and approve it. https://elsewhere.example/pair?code=ABCD-EFGH");
       }
       if (args.includes("{{.State.StartedAt}}")) options.onLine?.("2026-12-22T10:00:00Z");
+      if (args.includes("{{.State.Running}}")) options.onLine?.(stopped ? "false" : "true");
       if (args.some((arg) => arg.includes("docker logs"))) options.onLine?.(`dispand-runner: sandbox self-test passed on ${selfTest}`);
       return args[0] === "get" || args[0] === "info" || failing(args) ? 1 : 0;
     },
@@ -129,8 +129,7 @@ test("a key step that fails after the approval says the runner is paired, and ho
 test("this Linux machine: it says what changes, asks, then installs with sudo, pairs, and the self-test on gVisor decides", async () => {
   const daemon = { "/etc/docker/daemon.json": '{"log-driver":"local"}' };
   const { io, runs, said } = fake(["1", "y", "anthropic", "sk-SENTINEL"], ["docker"], (args) => args.includes("inspect") && args.includes("container"), {
-    ...UBUNTU,
-    ...daemon,
+    files: { ...UBUNTU, ...daemon },
   });
   await addRunner(io, { server: "https://dispand.example", name: "dispand-runner", platform: "linux", arch: "arm64", cloudInit: CLOUD_INIT });
   expect(said.join("\n")).toContain("add gVisor's runtime to /etc/docker/daemon.json, keeping all its settings (a copy is saved next to it first)");
@@ -138,7 +137,7 @@ test("this Linux machine: it says what changes, asks, then installs with sudo, p
   expect(said.join("\n")).not.toContain("install Docker");
   expect(runs.map((r) => [r.file, ...r.args].join(" ")).slice(0, 5)).toEqual([
     "sudo -v",
-    "sudo docker container inspect dispand-runner",
+    "sudo docker container inspect -f {{.State.Running}} dispand-runner",
     `sudo bash -c f="$(mktemp)" && cat > "$f" && bash "$f"; s=$?; rm -f "$f"; exit $s`,
     `sudo sh -c ${PROBE}`,
     "sudo docker exec dispand-runner dispand-runner pair --server https://dispand.example --root /var/lib/dispand-runner/work",
@@ -150,41 +149,43 @@ test("this Linux machine: it says what changes, asks, then installs with sudo, p
 });
 
 test("this Linux machine as root runs without sudo", async () => {
-  const { io, runs } = fake(["1", "yes", "none"], ["docker", "runsc"], (args) => args.includes("container"), UBUNTU);
+  const { io, runs } = fake(["1", "yes", "none"], ["docker", "runsc"], (args) => args.includes("container"), { files: UBUNTU });
   await addRunner(io, { server: "https://d.example", name: "dispand-runner", platform: "linux", arch: "x64", cloudInit: CLOUD_INIT, root: true });
   expect(runs.some((r) => r.file === "sudo")).toBe(false);
-  expect(runs[0]).toEqual({ file: "docker", args: ["container", "inspect", "dispand-runner"] });
+  expect(runs[0]).toEqual({ file: "docker", args: ["container", "inspect", "-f", "{{.State.Running}}", "dispand-runner"] });
 });
 
 test("a refusal, an untested system, a broken daemon.json or a paired runner change nothing", async () => {
   const options = { server: "https://d.example", name: "dispand-runner", platform: "linux", arch: "x64", cloudInit: CLOUD_INIT };
-  const refused = fake(["1", ""], ["docker"], () => false, UBUNTU);
+  const refused = fake(["1", ""], ["docker"], () => false, { files: UBUNTU });
   await expect(addRunner(refused.io, options)).rejects.toThrow("Nothing was changed.");
   expect(refused.runs).toEqual([]);
 
-  const fedora = fake(["1"], [], () => false, { "/etc/os-release": 'NAME="Fedora Linux"\nID=fedora\nVERSION_ID=39\nPRETTY_NAME="Fedora Linux 39"' });
+  const fedora = fake(["1"], [], () => false, { files: { "/etc/os-release": 'NAME="Fedora Linux"\nID=fedora\nVERSION_ID=39\nPRETTY_NAME="Fedora Linux 39"' } });
   await expect(addRunner(fedora.io, options)).rejects.toThrow(
     /not on Fedora Linux 39\. Choose a Multipass VM, or set the runner up by hand: https:\/\/github\.com\/.*#other-systems/,
   );
   expect(fedora.runs).toEqual([]);
 
-  const broken = fake(["1"], ["docker"], () => false, { ...UBUNTU, "/etc/docker/daemon.json": "{" });
+  const broken = fake(["1"], ["docker"], () => false, { files: { ...UBUNTU, "/etc/docker/daemon.json": "{" } });
   await expect(addRunner(broken.io, options)).rejects.toThrow(/isn't valid JSON/);
   expect(broken.runs).toEqual([]);
 
   // The container exists and its config.json too: paired, so it is left as it is.
-  const paired = fake(["1", "y"], ["docker"], () => false, UBUNTU);
+  const paired = fake(["1", "y"], ["docker"], () => false, { files: UBUNTU });
   await expect(addRunner(paired.io, options)).rejects.toThrow(/already installed and paired on this machine.*nothing was changed/);
   expect(paired.runs.map((r) => r.args[0])).toEqual(["-v", "docker", "docker"]);
+
+  // A stopped one can't say whether it is paired: left as it is too.
+  const stopped = fake(["1", "y"], ["docker"], () => false, { files: UBUNTU, stopped: true });
+  await expect(addRunner(stopped.io, options)).rejects.toThrow(/container is on this machine, stopped: nothing was changed/);
+  expect(stopped.runs).toHaveLength(2);
 });
 
 test("a runner waiting to be paired is kept: the install runs again (changing nothing) and pairs it", async () => {
-  const { io, runs, said } = fake(
-    ["1", "y", "none"],
-    ["docker", "runsc"],
-    (args) => args.includes("exec") && args.includes("sh") && !args.includes("pair"),
-    UBUNTU,
-  );
+  const { io, runs, said } = fake(["1", "y", "none"], ["docker", "runsc"], (args) => args.includes("exec") && args.includes("sh") && !args.includes("pair"), {
+    files: UBUNTU,
+  });
   await addRunner(io, { server: "https://d.example", name: "dispand-runner", platform: "linux", arch: "x64", cloudInit: CLOUD_INIT });
   expect(said).toContain("A runner waiting to be paired is already on this machine: it is kept, and paired.");
   expect(runs.some((r) => r.args.includes("rm"))).toBe(false);
@@ -196,7 +197,7 @@ test("where gVisor can't run, nothing is paired and a Multipass VM is offered in
     ["1", "y", "", "none"],
     ["docker", "multipass"],
     (args) => args.includes("container") || (args[0] === "sh" && args[2] === PROBE),
-    UBUNTU,
+    { files: UBUNTU },
   );
   await addRunner(io, { server: "https://d.example", name: "dispand-runner", platform: "linux", arch: "x64", cloudInit: CLOUD_INIT });
   expect(said.join("\n")).toContain("gVisor can't run here");
@@ -206,7 +207,7 @@ test("where gVisor can't run, nothing is paired and a Multipass VM is offered in
 });
 
 test("a self-test that passes only on runc stops the runner and says so", async () => {
-  const { io, runs } = fake(["1", "y", "none"], ["docker", "runsc"], (args) => args.includes("container"), UBUNTU, "runc");
+  const { io, runs } = fake(["1", "y", "none"], ["docker", "runsc"], (args) => args.includes("container"), { files: UBUNTU, selfTest: "runc" });
   await expect(addRunner(io, { server: "https://d.example", name: "dispand-runner", platform: "linux", arch: "x64", cloudInit: CLOUD_INIT })).rejects.toThrow(
     /sandbox self-test passed on runc\. gVisor can't run here.*\n.*paired but stopped: delete it in Dispand, and choose a Multipass VM/,
   );
