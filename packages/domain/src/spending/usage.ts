@@ -313,11 +313,17 @@ const credentialOf = sql<Credential>`case when ${spendingCalls.personal} and ${s
  */
 export async function workspaceUsage(db: Db | Tx, workspaceId: string, everyone: boolean, range: UsageRange, now: Date): Promise<WorkspaceUsage> {
   const { cover, at, day, byDay } = await coverage(db, workspaceId, range, now);
+  // A CLI harness is one runner's, which has one enrollment per CLI: to a reader who doesn't read everyone, a person's
+  // use by harness would be that person's. Theirs (personal and unknown) is grouped and ordered without it.
+  const masked = (column: typeof spendingCalls.harnessId | typeof harnesses.name) =>
+    everyone ? column : sql<string | null>`case when ${spendingCalls.personal} then null else ${column} end`;
+  const harnessId = masked(spendingCalls.harnessId);
+  const harnessName = masked(harnesses.name);
   const grouped = await db
     .select({
       day,
-      harnessId: spendingCalls.harnessId,
-      harnessName: harnesses.name,
+      harnessId,
+      harnessName,
       provider: spendingCalls.provider,
       model: spendingCalls.model,
       credential: credentialOf,
@@ -328,34 +334,25 @@ export async function workspaceUsage(db: Db | Tx, workspaceId: string, everyone:
     .from(spendingCalls)
     .leftJoin(harnesses, eq(harnesses.id, spendingCalls.harnessId))
     .where(at)
-    .groupBy(byDay, spendingCalls.harnessId, harnesses.name, spendingCalls.provider, spendingCalls.model, credentialOf)
-    .orderBy(byDay, spendingCalls.model, spendingCalls.harnessId, credentialOf);
-  const rows: UsageRow[] = [];
-  for (const r of grouped) {
-    const { unvaluedCalls: _, ...part } = partOf(r);
-    // A CLI harness is one runner's, which has one enrollment per CLI: to a reader who doesn't read everyone, a
-    // person's use by harness would be that person's. Theirs comes without it, one row per day, provider and model.
-    const hidden = !everyone && (r.credential === "personal" || r.credential === "unknown");
-    const row: UsageRow = {
-      day: r.day,
-      harnessId: hidden ? null : r.harnessId,
-      harnessName: hidden ? null : r.harnessName,
-      provider: r.provider,
-      model: r.model,
-      credential: r.credential,
-      costMicros: Number(r.costMicros),
-      estimatedCalls: Number(r.estimatedCalls),
-      ...part,
-    };
-    const same =
-      hidden &&
-      rows.find((o) => o.harnessId === null && o.day === row.day && o.provider === row.provider && o.model === row.model && o.credential === row.credential);
-    if (!same) rows.push(row);
-    else
-      for (const k of ["calls", "inputTokens", "cachedTokens", "outputTokens", "costMicros", "valueMicros", "unpricedCalls", "estimatedCalls"] as const)
-        same[k] += row[k];
-  }
-  return { ...cover, rows };
+    .groupBy(byDay, harnessId, harnessName, spendingCalls.provider, spendingCalls.model, credentialOf)
+    .orderBy(byDay, spendingCalls.model, harnessId, credentialOf);
+  return {
+    ...cover,
+    rows: grouped.map((r) => {
+      const { unvaluedCalls: _, ...part } = partOf(r);
+      return {
+        day: r.day,
+        harnessId: r.harnessId,
+        harnessName: r.harnessName,
+        provider: r.provider,
+        model: r.model,
+        credential: r.credential,
+        costMicros: Number(r.costMicros),
+        estimatedCalls: Number(r.estimatedCalls),
+        ...part,
+      };
+    }),
+  };
 }
 
 /**
