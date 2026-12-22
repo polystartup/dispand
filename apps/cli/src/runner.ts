@@ -77,7 +77,7 @@ async function ensureTool(io: Io, tool: Exclude<Tool, "host">, platform: string,
   // Multipass's daemon is still starting just after its install: until it answers, every command fails.
   if (tool === "multipass") {
     for (let tries = 0; (await io.run("multipass", ["list"], { onLine: () => {} })) !== 0; tries++) {
-      if (tries === 60) throw new Stop("Multipass is installed but its daemon didn't start within 2 minutes: run this again in a moment.");
+      if (tries === 60) throw new Stop("Multipass is installed but doesn't answer after 2 minutes (its error is above): run this again in a moment.");
       await sleep(2000);
     }
   }

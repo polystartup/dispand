@@ -24,16 +24,21 @@ jobs:
       - run: pnpm install --frozen-lockfile --filter ./apps/cli
       - run: pnpm --filter ./apps/cli run build
       - run: sudo apt-get update && sudo apt-get install -y expect
+      # Multipass's socket belongs to the sudo group, which the person who runs this on a desktop is in
+      # and this VM's user isn't.
+      - run: sudo usermod -aG sudo "$USER"
       - name: A Multipass VM, up to pairing
         run: |
-          expect -c '
-            set timeout 2400
-            spawn node apps/cli/dist/dispand.mjs runner --server https://dispand.invalid
-            expect {
-              -ex "Choose 1-2 \[1\]: " { send "2\r"; exp_continue }
-              -re {Install it \(sudo snap install multipass\)\? \[Y/n\] } { send "y\r"; exp_continue }
-              eof
-            }' | tee "$RUNNER_TEMP/out.txt"
+          cat >"$RUNNER_TEMP/run.exp" <<'EXP'
+          set timeout 2400
+          spawn node apps/cli/dist/dispand.mjs runner --server https://dispand.invalid
+          expect {
+            -ex "Choose 1-2 \[1\]: " { send "2\r"; exp_continue }
+            -re {Install it \(sudo snap install multipass\)\? \[Y/n\] } { send "y\r"; exp_continue }
+            eof
+          }
+          EXP
+          sg sudo -c "expect -f '$RUNNER_TEMP/run.exp'" | tee "$RUNNER_TEMP/out.txt"
           grep -q "Installing Docker, gVisor and the runner in the VM." "$RUNNER_TEMP/out.txt"
           ! grep -q "gVisor can't run here" "$RUNNER_TEMP/out.txt"
           grep -q "Pairing failed (multipass exec)." "$RUNNER_TEMP/out.txt"
