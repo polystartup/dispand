@@ -343,6 +343,8 @@ export function saveDeliverable(
       if (!editable(go.latest.content)) return { ok: false as const, refusal: "notEditable" as const };
       content = edited(edit, go.latest.content);
       const hash = contentHash(content);
+      // two hashes of the mail's content, neither a secret (a Semgrep timing-attack false positive)
+      // nosemgrep
       if (go.latest.hash === hash) return { ok: false as const, refusal: "unchanged" as const };
       await hold(tx, at, { kind: "save", version: base, hash, content, by }, now);
       placed = at;

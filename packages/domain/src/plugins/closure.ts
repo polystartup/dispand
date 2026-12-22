@@ -55,6 +55,8 @@ export const REFERENCES: Record<string, "part" | "history" | "content" | "needs"
   "agent_tools.agent_id": "part",
   "agent_tools.tool_id": "needs",
   "attachments.table_id": "content",
+  // A tool removed leaves its deliverables read-only, from the versions kept.
+  "deliverables.tool_id": "history",
   "event_fires.trigger_id": "history",
   "fields.references_table_id": "needs",
   "fields.table_id": "part",

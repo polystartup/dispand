@@ -91,6 +91,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "caller",
   ],
+  // Whose run a deliverable's creation is recorded for: the Job's own person.
+  [
+    "deliverables/drafts.ts",
+    "createDeliverable",
+    'await audit(tx, { deliverable: deliverable!, workspaceId: job.workspaceId, ownerId: job.ownerId }, { type: "job", runId: job.runId }, [ "created", { version: 1, }, ]);',
+    1,
+    "identity",
+  ],
   // Who the agent's new table came from.
   [
     "platform/rights.ts",
