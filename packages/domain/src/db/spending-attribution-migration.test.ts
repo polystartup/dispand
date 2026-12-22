@@ -22,6 +22,8 @@ test("an older call keeps what was recorded: its amount as its value, a personal
     ["plan", "h_cli", 200, true, false],
     ["own", "h_cli", 0, true, true],
     ["gone", "h_deleted", 100, false, false],
+    // Its step has since moved to another harness: which kind served it isn't told.
+    ["moved", "h_before", 50, false, false],
   ] as const)
     await db.execute(
       sql`insert into spending_calls (id, workspace_id, at, run_id, step_run_id, harness_id, model, input_tokens, cache_read_tokens, cache_write_tokens, cache_write_1h_tokens, output_tokens, cost_micros, plan_login, personal)
@@ -41,6 +43,7 @@ test("an older call keeps what was recorded: its amount as its value, a personal
   expect(rows).toEqual([
     { id: "gone", value: 100, provider: null, user: null, enrollment: null },
     { id: "key", value: 300, provider: "openai", user: null, enrollment: null },
+    { id: "moved", value: 50, provider: null, user: null, enrollment: null },
     { id: "own", value: null, provider: "openai", user: null, enrollment: null },
     { id: "plan", value: 200, provider: "openai", user: null, enrollment: null },
   ]);
