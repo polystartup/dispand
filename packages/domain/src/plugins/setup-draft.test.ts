@@ -381,35 +381,49 @@ test("each agent, table, field, tool and action a workflow names that doesn't ho
 
 test("a community skill adds its repository and installs it before its agent, and its agent follows third-party instructions", () => {
   const d = structuredClone(draft) as typeof draft & { agents: { communitySkills?: { repository: string; skill: string }[] }[] };
-  d.agents[1]!.communitySkills = [{ repository: "acme/legal-skills", skill: "case-law" }];
+  const both = [
+    { repository: "acme/legal-skills", skill: "case-law" },
+    { repository: "acme/legal-skills", skill: "intake" },
+  ];
+  d.agents[1]!.communitySkills = both;
+  // Spelled in another case and order: the same repository and skills.
   d.agents[0]!.communitySkills = [
     { repository: "Acme/legal-skills", skill: "intake" },
     { repository: "acme/legal-skills", skill: "case-law" },
   ];
   const preview = ok(previewDraft(d, harnessOf));
   const added = preview.items.findIndex((i) => i.tool === "marketplaces_add");
-  // One repository, added once; an install per set of skills an agent takes, so Research gets none of Intake's: before any agent.
-  expect(preview.items.filter((i) => i.tool === "marketplaces_add" || i.tool === "plugins_install")).toEqual([
+  // One repository: added once, its skills installed once, before any agent.
+  const community = preview.items.filter((i) => i.tool === "marketplaces_add" || i.tool === "plugins_install");
+  expect(community).toEqual([
     { tool: "marketplaces_add", input: { url: "acme/legal-skills", kind: "git" } },
-    { tool: "plugins_install", input: expect.objectContaining({ marketplaceId: { $item: added }, entryName: "legal-skills", skills: ["case-law"] }) },
-    { tool: "plugins_install", input: expect.objectContaining({ marketplaceId: { $item: added }, entryName: "legal-skills", skills: ["intake", "case-law"] }) },
+    { tool: "plugins_install", input: expect.objectContaining({ marketplaceId: { $item: added }, entryName: "legal-skills", skills: ["case-law", "intake"] }) },
   ]);
-  expect(added + 2).toBeLessThan(preview.items.findIndex((i) => i.tool === "agents_create"));
+  expect(added + 1).toBeLessThan(preview.items.findIndex((i) => i.tool === "agents_create"));
   expect(preview.thirdParty).toEqual([
     { agent: "Intake", repository: "Acme/legal-skills", skill: "intake" },
     { agent: "Intake", repository: "acme/legal-skills", skill: "case-law" },
     { agent: "Research", repository: "acme/legal-skills", skill: "case-law" },
+    { agent: "Research", repository: "acme/legal-skills", skill: "intake" },
   ]);
   // The card's classes for the two: what the repository's address tells, and what the install gives.
-  const community = preview.items.filter((i) => i.tool === "marketplaces_add" || i.tool === "plugins_install");
-  expect(consequencesOf(community).map((c) => c.kind)).toEqual(["information", "access", "access"]);
-  // Two agents taking the same skills share one install.
-  const same = withDraft((d) => {
-    for (const a of d.agents) (a as { communitySkills?: unknown[] }).communitySkills = [{ repository: "acme/legal-skills", skill: "case-law" }];
-  });
-  expect(ok(previewDraft(same, harnessOf)).items.filter((i) => i.tool === "plugins_install")).toHaveLength(1);
+  expect(consequencesOf(community).map((c) => c.kind)).toEqual(["information", "access"]);
   expect(preview.consequences).toEqual(expect.arrayContaining(["information", "access"]));
   expect(ok(previewDraft(draft, harnessOf)).thirdParty).toEqual([]);
+});
+
+test("agents taking different skills from one repository are a problem: it installs once, for both", () => {
+  const d = withDraft((d) => {
+    (d.agents[0] as { communitySkills?: unknown[] }).communitySkills = [{ repository: "acme/legal-skills", skill: "intake" }];
+    (d.agents[1] as { communitySkills?: unknown[] }).communitySkills = [{ repository: "Acme/legal-skills", skill: "case-law" }];
+  });
+  expect(problemsOf(d)).toEqual([
+    {
+      path: "agents.1.communitySkills",
+      problem:
+        "“Research” and “Intake” take different skills from acme/legal-skills, installed once for both: give them the same skills from it (intake), or leave it out of one",
+    },
+  ]);
 });
 
 test("a community skill named out of shape, or twice for one agent, is a problem", () => {
