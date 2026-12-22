@@ -44,7 +44,7 @@ export function showJob(app: PlatformApp, job: JobIdentity, input: z.infer<typeo
         const result: JobRef = { kind: "job", runId: shown.id };
         const [message] = await tx
           .insert(messages)
-          .values({ id: newId("msg"), ownerId: job.ownerId, runId: job.runId, stepRunId: step!.id, role: "tool", text: "jobs_show", result })
+          .values({ id: newId("msg"), ownerId: job.ownerId, runId: job.runId, stepRunId: step?.id ?? null, role: "tool", text: "jobs_show", result })
           .returning();
         return message!;
       });

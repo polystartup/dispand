@@ -70,7 +70,7 @@ test("jobs_show writes the Job's id only, published to the open chat, and its Au
   const [message] = await context.db.select().from(messages).where(eq(messages.runId, job.runId));
   expect(message).toMatchObject({ role: "tool", text: "jobs_show", result: reference });
   // In the Job's session step, the one the chat shows.
-  const [step] = await context.db.select({ sessionId: stepRuns.sessionId }).from(stepRuns).where(eq(stepRuns.id, message!.stepRunId));
+  const [step] = await context.db.select({ sessionId: stepRuns.sessionId }).from(stepRuns).where(eq(stepRuns.id, message!.stepRunId!));
   expect(step!.sessionId).not.toBeNull();
   expect(seen).toContainEqual({ type: "message", message: expect.objectContaining({ id: message!.id, result: reference }) });
   expect((await call(router.runs.get, { runId: job.runId }, { context })).messages).toContainEqual(expect.objectContaining({ result: reference }));

@@ -1,8 +1,8 @@
-import { and, count, eq, inArray, isNotNull, isNull, ne, notExists, notInArray, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, ne, notExists, notInArray, sql } from "drizzle-orm";
 import type { Tx } from "../db/client.ts";
 import { z } from "zod";
 import { recordAudit, type calledBy } from "../audit/record.ts";
-import { proposals, setupSteps, stepRuns } from "../db/schema.ts";
+import { proposals, setupSteps } from "../db/schema.ts";
 import { lockRun, oweSetupWake } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
@@ -10,6 +10,7 @@ import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
 import { addSetupCard, type AskedStep, holdsBack, type Readiness, setupReadiness } from "./readiness.ts";
 import { setupAsksAgain } from "./setup-inbox.ts";
+import { isConversation } from "./manager-items.ts";
 import { managerNames, managersOf } from "./proposals.ts";
 import { english } from "../messages/index.ts";
 
@@ -102,12 +103,7 @@ export function askSteps(app: PlatformApp, job: JobIdentity, input: AskSteps): P
     }
     const refused = await app.db.transaction(async (tx) => {
       await lockRun(tx, job.runId);
-      const [step] = await tx
-        .select({ start: stepRuns.start })
-        .from(stepRuns)
-        .where(and(eq(stepRuns.runId, job.runId), isNotNull(stepRuns.sessionId)))
-        .limit(1);
-      if (!step?.start?.interactive) return "Only a conversation lists steps for its person: this Job has no chat";
+      if (!(await isConversation(tx, job.runId))) return "Only a conversation lists steps for its person: this Job has no chat";
       const [waiting] = await tx
         .select({ id: proposals.id })
         .from(proposals)
