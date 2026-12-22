@@ -227,7 +227,11 @@ whose `plugin` is its `business`. Tools by URL are `tools_add`, catalog entries
 `tools_add_from_catalog`; pick each agent's harness from `harnesses_limits`. Each workflow is a
 `workflows_save` item after the agents, tables and tools it names: its `def` names them where ids
 go, so put each one's id or `{ "$item": n }` there (a new table's Name field is
-`{ "$item": n, "$field": "Name" }`, `n` the table's item). What can't be made
+`{ "$item": n, "$field": "Name" }`, `n` the table's item). An agent's `communitySkills` (each a repository and
+a skill's name) are installed as [community skills](#community-skills) are, first: `skills_search`
+for each, `marketplaces_add` for its repository on its own, then `plugins_preview` and the install
+with its reviewed token; the setup's proposal puts each `packageId` in its agents'
+`skillPackageIds`. One the search doesn't give you, leave out of the setup and tell them why. What can't be made
 as drafted (a refused item, an entry that runs on a runner), tell them in a few words so their
 assistant can fix the draft, and propose the rest. The card shows what approving it would do.
 

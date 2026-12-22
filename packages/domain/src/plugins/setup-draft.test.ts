@@ -378,3 +378,67 @@ test("each agent, table, field, tool and action a workflow names that doesn't ho
   expect(problemsOf(withWorkflow((w) => w.def.edges.push({ from: "u", to: "gone" })))).toEqual([{ path: at, problem: expect.any(String) }]);
   expect(problemsOf(withWorkflow((w) => w.def.edges.push({ from: "u", to: "a" })))).toEqual([{ path: at, problem: expect.any(String) }]);
 });
+
+test("a community skill adds its repository and installs it before its agent, and its agent follows third-party instructions", () => {
+  const d = structuredClone(draft) as typeof draft & { agents: { communitySkills?: { repository: string; skill: string }[] }[] };
+  const both = [
+    { repository: "acme/legal-skills", skill: "case-law" },
+    { repository: "acme/legal-skills", skill: "intake" },
+  ];
+  d.agents[1]!.communitySkills = both;
+  // Spelled in another case and order: the same repository and skills.
+  d.agents[0]!.communitySkills = [
+    { repository: "Acme/legal-skills", skill: "intake" },
+    { repository: "acme/legal-skills", skill: "case-law" },
+  ];
+  const preview = ok(previewDraft(d, harnessOf));
+  const added = preview.items.findIndex((i) => i.tool === "marketplaces_add");
+  // One repository: added once, its skills installed once, before any agent.
+  const community = preview.items.filter((i) => i.tool === "marketplaces_add" || i.tool === "plugins_install");
+  expect(community).toEqual([
+    { tool: "marketplaces_add", input: { url: "acme/legal-skills", kind: "git" } },
+    { tool: "plugins_install", input: expect.objectContaining({ marketplaceId: { $item: added }, entryName: "legal-skills", skills: ["case-law", "intake"] }) },
+  ]);
+  expect(added + 1).toBeLessThan(preview.items.findIndex((i) => i.tool === "agents_create"));
+  expect(preview.thirdParty).toEqual([
+    { agent: "Intake", repository: "Acme/legal-skills", skill: "intake" },
+    { agent: "Intake", repository: "acme/legal-skills", skill: "case-law" },
+    { agent: "Research", repository: "acme/legal-skills", skill: "case-law" },
+    { agent: "Research", repository: "acme/legal-skills", skill: "intake" },
+  ]);
+  // The card's classes for the two: what the repository's address tells, and what the install gives.
+  expect(consequencesOf(community).map((c) => c.kind)).toEqual(["information", "access"]);
+  expect(preview.consequences).toEqual(expect.arrayContaining(["information", "access"]));
+  expect(ok(previewDraft(draft, harnessOf)).thirdParty).toEqual([]);
+});
+
+test("agents taking different skills from one repository are a problem: it installs once, for both", () => {
+  const d = withDraft((d) => {
+    (d.agents[0] as { communitySkills?: unknown[] }).communitySkills = [{ repository: "acme/legal-skills", skill: "intake" }];
+    (d.agents[1] as { communitySkills?: unknown[] }).communitySkills = [{ repository: "Acme/legal-skills", skill: "case-law" }];
+  });
+  expect(problemsOf(d)).toEqual([
+    {
+      path: "agents.1.communitySkills",
+      problem:
+        "“Research” and “Intake” take different skills from acme/legal-skills, installed once for both: give them the same skills from it (intake), or leave it out of one",
+    },
+  ]);
+});
+
+test("a community skill named out of shape, or twice for one agent, is a problem", () => {
+  const named = (skills: unknown[]) => withDraft((d) => ((d.agents[1] as { communitySkills?: unknown[] }).communitySkills = skills));
+  for (const repository of ["acme", "https://github.com/acme/legal", "acme/legal.git", "acme/legal/skills", "../legal"])
+    expect(problemsOf(named([{ repository, skill: "case-law" }])).map((p) => p.path)).toEqual(["agents.1.communitySkills.0.repository"]);
+  for (const skill of ["Case Law", "../x", ""])
+    expect(problemsOf(named([{ repository: "acme/legal", skill }])).map((p) => p.path)).toEqual(["agents.1.communitySkills.0.skill"]);
+  expect(problemsOf(named([{ repository: "acme/legal", skill: "x", url: "https://evil.example" }])).map((p) => p.path)).toEqual(["agents.1.communitySkills.0"]);
+  expect(
+    problemsOf(
+      named([
+        { repository: "acme/legal", skill: "case-law" },
+        { repository: "ACME/legal", skill: "case-law" },
+      ]),
+    ),
+  ).toEqual([{ path: "agents.1.communitySkills.1", problem: "“Research” already has case-law from ACME/legal" }]);
+});

@@ -13,7 +13,11 @@ import { INTERACTION } from "../triggers/model.ts";
 import { triggers } from "../triggers/procedures.ts";
 import { AgentStep, ConditionStep, DataFilter, DataInput, DataStep, LoopStep, ToolStep, Trigger, TriggerField, WorkflowDef } from "../workflows/model.ts";
 import { definitionProblem, SaveInput } from "../workflows/procedures.ts";
+import { SKILL_NAME } from "../skills/package.ts";
 import { AgentFrontmatter, PrimitiveDefinition, TriggerDefinition } from "./definitions.ts";
+import { marketplaces } from "./marketplace-procedures.ts";
+import { plugins } from "./procedures.ts";
+import { GITHUB_REPO } from "./skills-directory.ts";
 
 // A setup drafted outside a workspace (by the person's AI from the plugin's skill, pasted to Stem
 // or sent once they connect): the same definitions a plugin holds (`definitions.ts`), plus the
@@ -25,8 +29,21 @@ import { AgentFrontmatter, PrimitiveDefinition, TriggerDefinition } from "./defi
 /** An MCP server outside the catalog, as Stem proposes one (`tools_add`): a name, its address, its transport. */
 const DraftTool = tools.add["~orpc"].inputSchema!;
 
-/** An agent as a plugin defines it, its prompt a field, with no skills (a draft holds no files). */
-const DraftAgent = AgentFrontmatter.omit({ skills: true }).extend({ systemPrompt: AgentFields.shape.systemPrompt }).strict();
+/** A skill from the community, as the person or their AI names it: its GitHub repository and the skill's name there. */
+const CommunitySkill = z
+  .object({
+    repository: z.string().regex(GITHUB_REPO).describe("The skill's GitHub repository, as owner/repo"),
+    skill: z.string().regex(SKILL_NAME).describe("The skill's name in that repository"),
+  })
+  .strict();
+
+/**
+ * An agent as a plugin defines it, its prompt a field, with no skills of its own (a draft holds no files):
+ * community skills by repository and name instead, read only once the setup is deployed.
+ */
+const DraftAgent = AgentFrontmatter.omit({ skills: true })
+  .extend({ systemPrompt: AgentFields.shape.systemPrompt, communitySkills: z.array(CommunitySkill).max(20).default([]) })
+  .strict();
 
 const list = <T extends z.ZodType>(item: T) => z.array(item).max(MAX_ITEMS).default([]);
 
@@ -91,6 +108,8 @@ export type DraftPreview =
       items: ProposalItem[];
       /** What approving those items would do, by the card's classes (`consequencesOf`), each once. */
       consequences: ConsequenceKind[];
+      /** The agents that would follow third-party instructions (their community skills), and so ask before each change they make. */
+      thirdParty: { agent: string; repository: string; skill: string }[];
     };
 
 /** The input schema of each tool a draft's items call. */
@@ -102,6 +121,8 @@ const INPUTS: Record<string, z.ZodType> = {
   tools_add_from_catalog: tools.addFromCatalog["~orpc"].inputSchema!,
   agents_create: agents.create["~orpc"].inputSchema!,
   triggers_create: triggers.create["~orpc"].inputSchema!,
+  marketplaces_add: marketplaces.add["~orpc"].inputSchema!,
+  plugins_install: plugins.install["~orpc"].inputSchema!,
   workflows_save: SaveInput,
 };
 
@@ -176,10 +197,31 @@ function draftProblems(draft: SetupDraft): DraftProblem[] {
       a.tables.forEach((name, j) => {
         if (!table(name)) add(`${at}.tables.${j}`, `“${name}” isn't one of the draft's tables`);
       });
+    a.communitySkills.forEach((c, j) => {
+      if (a.communitySkills.findIndex((o) => same(o.repository, c.repository) && o.skill === c.skill) < j)
+        add(`${at}.communitySkills.${j}`, `“${a.name}” already has ${c.skill} from ${c.repository}`);
+    });
     a.consults.forEach((c, j) => {
       if (same(c.agent, a.name)) add(`${at}.consults.${j}`, "An agent can't consult itself");
       else if (!has(draft.agents, c.agent)) add(`${at}.consults.${j}`, `“${c.agent}” isn't one of the draft's agents`);
     });
+  });
+
+  // A repository's skills install as one package, which an agent gets whole: agents taking skills from one take the same.
+  const skillSets = new Map<string, { agent: string; skills: string }>();
+  draft.agents.forEach((a, i) => {
+    const taken = new Map<string, string[]>();
+    for (const c of a.communitySkills) taken.set(c.repository.toLowerCase(), [...(taken.get(c.repository.toLowerCase()) ?? []), c.skill]);
+    for (const [repository, skills] of taken) {
+      const set = [...new Set(skills)].sort((a, b) => a.localeCompare(b)).join(", ");
+      const first = skillSets.get(repository);
+      if (!first) skillSets.set(repository, { agent: a.name, skills: set });
+      else if (first.skills !== set)
+        add(
+          `agents.${i}.communitySkills`,
+          `“${a.name}” and “${first.agent}” take different skills from ${repository}, installed once for both: give them the same skills from it (${first.skills}), or leave it out of one`,
+        );
+    }
   });
 
   draft.triggers.forEach((t, i) => {
@@ -253,7 +295,8 @@ type Ref = string | { $item: number };
 /**
  * The items Stem would propose for a checked draft, in `setupItems`' order: every table, every
  * field, what makes a table primitive, the tools the agents use, the agents (each after those it
- * consults), then the triggers and the workflows. `harnessOf` gives each agent's harness.
+ * consults), then the triggers and the workflows. The repositories of agents' community
+ * skills are added and their skills installed before the agents. `harnessOf` gives each agent's harness.
  */
 function draftItems(draft: SetupDraft, harnessOf: (agent: DraftAgent) => string): { items: ProposalItem[] } | { problems: DraftProblem[] } {
   const items: ProposalItem[] = [];
@@ -310,6 +353,25 @@ function draftItems(draft: SetupDraft, harnessOf: (agent: DraftAgent) => string)
       const { url, transport, name: toolName } = draft.tools.find((t) => same(t.name, name))!;
       items.push({ tool: "tools_add", input: { name: toolName, url, transport } });
     }
+  }
+
+  // Each repository is added, then its skills installed: nothing is read from it before deploy. The install's
+  // entry is the repository's own (a skill repository's one entry has its name). shortcut: no reviewed token, so
+  // this install isn't one a Job may make: deploying the draft reads the entry and pins it, as plugins_preview does.
+  // One install per repository (a workspace installs an entry once), its skills one package: every agent taking
+  // skills from it takes them all (`draftProblems`). Its first spelling names the repository and its entry.
+  const installs = new Map<string, { repository: string; skills: string[] }>();
+  for (const { repository, skill } of ordered.flatMap((a) => a.communitySkills)) {
+    const at = installs.get(repository.toLowerCase()) ?? { repository, skills: [] };
+    if (!at.skills.includes(skill)) at.skills.push(skill);
+    installs.set(repository.toLowerCase(), at);
+  }
+  for (const { repository, skills } of installs.values()) {
+    const marketplaceId = ref();
+    items.push(
+      { tool: "marketplaces_add", input: { url: repository } },
+      { tool: "plugins_install", input: { marketplaceId, entryName: repository.split("/")[1]!, skills } },
+    );
   }
 
   const agentOf = new Map<string, Ref>();
@@ -409,5 +471,6 @@ export function previewDraft(input: unknown, harnessOf: (agent: DraftAgent) => s
   const mapped = draftItems(draft, harnessOf);
   if ("problems" in mapped) return mapped;
   const consequences = [...new Set(consequencesOf(mapped.items).map((c) => c.kind))].filter((k): k is ConsequenceKind => k !== "unclassified");
-  return { draft, plugin: draft.business, items: mapped.items, consequences };
+  const thirdParty = draft.agents.flatMap((a) => a.communitySkills.map((c) => ({ agent: a.name, ...c })));
+  return { draft, plugin: draft.business, items: mapped.items, consequences, thirdParty };
 }

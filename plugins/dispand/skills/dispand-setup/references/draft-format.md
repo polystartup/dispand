@@ -271,6 +271,31 @@ Its JSON Schema:
           "systemPrompt": {
             "type": "string",
             "maxLength": 100000
+          },
+          "communitySkills": {
+            "default": [],
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "repository": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\\/(?!.*\\.git$)[A-Za-z0-9][A-Za-z0-9._-]{0,99}$",
+                  "description": "The skill's GitHub repository, as owner/repo"
+                },
+                "skill": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+                  "description": "The skill's name in that repository"
+                }
+              },
+              "required": [
+                "repository",
+                "skill"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [

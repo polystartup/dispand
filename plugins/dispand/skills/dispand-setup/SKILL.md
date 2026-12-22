@@ -27,6 +27,10 @@ tool and no Dispand server to call: never call one, and never say you will.
    `tableId`, `fieldId` and `toolId` holds a name too: an agent's, a table's, a field's of
    the step's table (its Name field included), a tool's or `catalog:<id>`. A Tool step calls an
    action the catalog lists: a server by URL has none until it is added, so leave its steps out.
+   An agent may also follow community skills, in its `communitySkills`: each a GitHub
+   repository as `owner/repo` and a skill's name in it, as the person names them. Nothing looks
+   them up or reads them before the setup is in, so tell the person so, and that an agent given
+   one follows third-party instructions and asks them before each change it makes.
 3. Leave out tool permissions, budgets, memory and rows: Stem proposes those once the
    setup is in.
 4. Show the person what the setup will do, in their words, and change the draft as they ask.
