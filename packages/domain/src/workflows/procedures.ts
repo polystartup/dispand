@@ -225,11 +225,14 @@ async function save(
     // Deleted meanwhile (an autosave racing the delete): nothing more is saved.
     if (current!.archivedAt) throw new ORPCError("NOT_FOUND", message("workflows.notFound"));
     const [stored] = await tx
-      .select({ def: workflowVersions.def })
+      .select({ def: workflowVersions.def, ownerId: workflowVersions.ownerId })
       .from(workflowVersions)
       .where(and(eq(workflowVersions.workflowId, workflow.id), eq(workflowVersions.version, current!.currentVersion)));
     let version = current!.currentVersion;
-    if (canonical(stored!.def) !== canonical(input.def)) {
+    // The schedule's owner saving steps someone else saved makes them theirs: a version of their own (`runners/grants.ts`).
+    const [schedule] = await tx.select({ ownerId: schedules.ownerId }).from(schedules).where(eq(schedules.workflowId, workflow.id));
+    const adopted = schedule?.ownerId === context.actorId && stored!.ownerId !== context.actorId;
+    if (adopted || canonical(stored!.def) !== canonical(input.def)) {
       version += 1;
       await tx.insert(workflowVersions).values({ workflowId: workflow.id, version, ownerId: context.actorId, def: input.def });
     }
