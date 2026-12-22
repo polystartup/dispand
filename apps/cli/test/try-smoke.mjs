@@ -130,8 +130,10 @@ if (windows) {
 }
 if (readdirSync(home).length) throw new Error(`written to the home directory: ${readdirSync(home).join(", ")}`);
 if (readdirSync(cwd).length) throw new Error(`written to the working directory: ${readdirSync(cwd).join(", ")}`);
-const [armed, ...reached] = existsSync(guardLog) ? readFileSync(guardLog, "utf8").trim().split("\n") : [];
-if (armed !== "armed") throw new Error("the no-network guard never ran in the demo");
+const lines = existsSync(guardLog) ? readFileSync(guardLog, "utf8").trim().split("\n") : [];
+// One `armed` line per demo started (two on Windows).
+const reached = lines.filter((line) => line !== "armed");
+if (lines.length - reached.length !== (windows ? 2 : 1)) throw new Error("the no-network guard didn't run in every demo started");
 if (reached.length) throw new Error(`the demo reached past this computer:\n${reached.join("\n")}`);
 rmSync(root, { recursive: true, force: true });
 console.log("[smoke] passed");

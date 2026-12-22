@@ -61,10 +61,15 @@ export const run: Run = async (args, io) => {
   sweep(tmpdir());
   const dir = mkdtempSync(join(tmpdir(), PREFIX));
   writeFileSync(join(dir, OWNER_FILE), String(process.pid));
-  // Every way out removes it: Ctrl-C and SIGTERM go through the server's own stop, which exits.
+  // Every way out removes it.
   process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
-  // The stop gives open pages up to 5 s: say it has begun.
-  for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => io.say("Stopping the demo and deleting its data…"));
+  // Ctrl-C ends it at once, before the server's graceful stop (registered later) can wait on its
+  // Jobs or open pages: its database is in memory and its files are deleted anyway.
+  for (const signal of ["SIGINT", "SIGTERM"] as const)
+    process.once(signal, () => {
+      io.say("Stopping the demo and deleting its data…");
+      process.exit(0);
+    });
   io.say("Starting a demo of Dispand on this computer: a made-up coffee roaster, with scripted agents.");
   const started = Date.now();
   const server = (await import(new URL("./try/server/server.mjs", import.meta.url).href)) as typeof import("./try/server.ts");
