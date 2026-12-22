@@ -82,11 +82,25 @@ test("Multipass, installed with Homebrew when missing, and no key for now", asyn
   await addRunner(io, { server: "https://dispand.example", name: "box", platform: "darwin", arch: "arm64", cloudInit: CLOUD_INIT });
   expect(runs.map((r) => [r.file, ...r.args].slice(0, 4).join(" "))).toEqual([
     "brew install --cask multipass",
+    "multipass list",
     "multipass info box",
     "multipass launch 24.04 --name",
     ...Array(6).fill("multipass exec box --"),
   ]);
   expect(runs.some((r) => r.args.includes("model-key"))).toBe(false);
+});
+
+test("just after its install, it waits for Multipass's daemon before making the VM", async () => {
+  let starting = 2;
+  const { io, runs } = fake(["2", "", "none"], ["tart", "brew"], (args) => args[0] === "list" && starting-- > 0);
+  await addRunner(io, { server: "https://dispand.example", name: "box", platform: "darwin", arch: "arm64", cloudInit: CLOUD_INIT });
+  expect(runs.slice(0, 5).map((r) => [r.file, ...r.args].slice(0, 3).join(" "))).toEqual([
+    "brew install --cask",
+    "multipass list",
+    "multipass list",
+    "multipass list",
+    "multipass info box",
+  ]);
 });
 
 test("a missing tool without Homebrew, a declined install or a failed step stops with what to do", async () => {

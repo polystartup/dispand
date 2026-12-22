@@ -39,7 +39,7 @@ export async function prepareHost(io: Io, root: boolean) {
   let registered = false;
   if (daemon !== undefined) {
     try {
-      registered = !!JSON.parse(daemon)?.runtimes?.runsc;
+      registered = !!(JSON.parse(daemon) as { runtimes?: Record<string, unknown> } | null)?.runtimes?.runsc;
     } catch {
       throw new Stop(`${DAEMON_JSON} isn't valid JSON, so gVisor's runtime can't be added to it: fix it, then run this again. Nothing was changed.`);
     }

@@ -74,6 +74,13 @@ async function ensureTool(io: Io, tool: Exclude<Tool, "host">, platform: string,
   const yes = (await io.ask(`${label} isn't installed. Install it (${shown})? [Y/n] `)).trim().toLowerCase();
   if (yes && yes !== "y" && yes !== "yes") throw new Stop(`Install ${label} (${page}), then run this again.`);
   await must(io, `Installing ${label}`, file, command);
+  // Multipass's daemon is still starting just after its install: until it answers, every command fails.
+  if (tool === "multipass") {
+    for (let tries = 0; (await io.run("multipass", ["list"], { onLine: () => {} })) !== 0; tries++) {
+      if (tries === 60) throw new Stop("Multipass is installed but its daemon didn't start within 2 minutes: run this again in a moment.");
+      await sleep(2000);
+    }
+  }
 }
 
 /** The tool's commands for this VM: what says it exists, and how to remove it. */
