@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "../test/jsdom-shims.ts";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { createQueryClient } from "../lib/query-client.ts";
@@ -114,11 +114,35 @@ const monthOf = (over: Partial<Month> = {}): Month => ({
   ...over,
 });
 
+type Usage = Awaited<ReturnType<typeof fake.spending.usage>>;
+type UsageRow = Usage["rows"][number];
+/** A usage row: Anthropic on a key, 1M tokens in (400K cached) and 200K out, $2 counted. */
+const usageRow = (over: Partial<UsageRow> = {}): UsageRow => ({
+  day: "2026-12-21",
+  harnessId: "h_anthropic",
+  harnessName: "Anthropic",
+  provider: "anthropic",
+  model: "claude-x",
+  credential: "key",
+  calls: 10,
+  inputTokens: 1_000_000,
+  cachedTokens: 400_000,
+  outputTokens: 200_000,
+  costMicros: 2_000_000,
+  valueMicros: 2_000_000,
+  unpricedCalls: 0,
+  estimatedCalls: 0,
+  ...over,
+});
+const usageOf = (over: Partial<Usage> = {}): Usage => ({ timeZone: "UTC", from: "2026-12-01", to: "2026-12-22", keptFrom: "2026-12-01", rows: [], ...over });
+
 /** The page, opened by a person with `role` in the workspace, with this month's reads and the prices. */
 function open(spending: Spending, role: "owner" | "manager" | "member" = "owner", { month = monthOf(), prices = [] }: { month?: Month; prices?: Prices } = {}) {
   fake.spending.workspace.mockResolvedValue(spending);
   fake.spending.month.mockResolvedValue(month);
   fake.spending.prices.mockResolvedValue(prices);
+  if (!fake.spending.usage.getMockImplementation()) fake.spending.usage.mockResolvedValue(usageOf());
+  if (!fake.spending.periodTotals.getMockImplementation()) fake.spending.periodTotals.mockRejectedValue(new Error("not read"));
   const Page = Route.options.component as () => React.JSX.Element;
   render(
     <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role }]} w="w">
@@ -456,14 +480,19 @@ test("Budget editor › $0 with this period's top-up still left says what is lef
   expect(screen.getByText(/^No budget: its triggers' budgets, the workspace budget/)).toBeTruthy();
 });
 
-test("Budget editor › a period change with no matching total says what counts, never a number from another period", async () => {
+test("Budget editor › a period change previews from the server's total for that period, or says what counts without one", async () => {
   const user = userEvent.setup();
   fake.spending.agent.mockResolvedValue(agentRead(3));
+  fake.spending.periodTotals.mockResolvedValue({
+    day: { period: "day", start: new Date("2026-12-04T00:00:00Z"), end: dayEnd, settledMicros: 3_000_000 },
+    month: { period: "month", start: new Date("2026-12-01T00:00:00Z"), end: monthEnd, settledMicros: 8_000_000 },
+  });
   open(spendingOf(), "owner", { month: monthOf({ budgets: [workspaceRow, agentRow({ spend: spend(3) })] }) });
   await user.click(await screen.findByRole("button", { name: "Edit Mail triage's budget" }));
   await user.click(await screen.findByRole("radio", { name: "Per month" }));
-  expect(screen.getByText("What it already spent this month counts toward it. It resets on January 1.")).toBeTruthy();
-  expect(screen.queryByText(/would be left/)).toBeNull();
+  // The month's own total, $8, never the day's $3 times anything.
+  expect(await screen.findByText("$8.00 spent this month: $2.00 would be left of $10.00 until it resets on January 1.")).toBeTruthy();
+  expect(fake.spending.periodTotals.mock.calls[0]![0]).toEqual({ scope: "agent", agentId: "agent_mail" });
   // Another limit still holds its work once saved: said.
   fake.spending.agent.mockResolvedValue(
     agentRead(3, { period: "month", cents: 1000, resetsAt: monthEnd }, [
@@ -473,6 +502,123 @@ test("Budget editor › a period change with no matching total says what counts,
   await user.click(screen.getByRole("button", { name: "Save budget" }));
   expect(await screen.findByText("Saved, but a limit still holds some of its work. See what waits.")).toBeTruthy();
   expect(fake.spending.setBudget.mock.calls[0]![0]).toEqual({ scope: "agent", agentId: "agent_mail", budget: { period: "month", cents: 1000 } });
+  cleanup();
+
+  // Without the total, it says what counts and gives no number.
+  fake.spending.periodTotals.mockReset();
+  fake.spending.periodTotals.mockRejectedValue(new Error("down"));
+  fake.spending.agent.mockResolvedValue(agentRead(3));
+  open(spendingOf(), "owner", { month: monthOf({ budgets: [workspaceRow, agentRow({ spend: spend(3) })] }) });
+  await user.click(await screen.findByRole("button", { name: "Edit Mail triage's budget" }));
+  await user.click(await screen.findByRole("radio", { name: "Per month" }));
+  expect(await screen.findByText("What it already spent this month counts toward it. It resets on January 1.")).toBeTruthy();
+  expect(screen.queryByText(/would be left/)).toBeNull();
+});
+
+/** The Usage section. */
+const usage = async () => (await screen.findByRole("heading", { name: "Usage" })).closest("section")!;
+
+test("Usage › tokens or what budgets counted, personal subscriptions left out, by model with cached input and output", async () => {
+  const user = userEvent.setup();
+  fake.spending.usage.mockResolvedValue(
+    usageOf({
+      rows: [
+        usageRow(),
+        usageRow({
+          day: "2026-12-20",
+          harnessId: "h_cli",
+          harnessName: "Codex on studio",
+          provider: "openai",
+          model: "gpt-x",
+          credential: "shared",
+          costMicros: 1_000_000,
+          unpricedCalls: 2,
+        }),
+        // A person's own subscription: never in the workspace's usage.
+        usageRow({ credential: "personal", costMicros: 0, inputTokens: 9_000_000 }),
+        usageRow({ credential: "unknown", costMicros: 0, inputTokens: 9_000_000 }),
+      ],
+    }),
+  );
+  open(spendingOf({ timeZone: "UTC" }), "member");
+  const u = await usage();
+  expect(await within(u).findByText("2.4M tokens processed")).toBeTruthy();
+  expect(within(u).getByText(/Personal subscriptions aren't included\./)).toBeTruthy();
+  expect(await tableRows("Token breakdown")).toEqual([
+    ["Anthropic · claude-xEstimated API cost", "1M (400K) / 200K", "50%", "$2.00"],
+    ["Codex on studio · gpt-xShared plan · at list price, not charged2 calls without a price, at the highest rates", "1M (400K) / 200K", "50%", "$1.00"],
+  ]);
+  await user.click(within(u).getByRole("radio", { name: "Costs" }));
+  expect(within(u).getByText("$3.00 counted toward budgets")).toBeTruthy();
+  expect(within(u).getByText(/These dates don't change the budgets above\./)).toBeTruthy();
+  expect((await tableRows("Cost breakdown")).map((r) => r[2])).toEqual(["66.7%", "33.3%"]);
+  // The workspace budget above stays this month's.
+  expect(within(await summary()).getByText("Nothing spent yet this month.")).toBeTruthy();
+});
+
+test("Usage › days no longer kept say so, never 0, in the rows and the chart's readout", async () => {
+  const user = userEvent.setup();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-22T14:30:00Z"));
+  try {
+    fake.spending.usage.mockResolvedValue(
+      usageOf({ from: "2026-12-16", to: "2026-12-22", keptFrom: "2026-12-21", rows: [usageRow(), usageRow({ day: "2026-12-22" })] }),
+    );
+    open(spendingOf({ timeZone: "UTC" }));
+    const u = await usage();
+    await within(u).findByText("2.4M tokens processed");
+    expect(fake.spending.usage.mock.calls[0]![0]).toEqual({ from: "2026-12-01", to: "2026-12-22" });
+    expect(within(u).getByText("Days before Dec 21 are no longer kept.")).toBeTruthy();
+    await user.click(within(u).getByRole("radio", { name: "Day" }));
+    const days = await tableRows("Token breakdown");
+    expect(days.slice(0, 3)).toEqual([
+      ["Tue, Dec 22", "1.2M", "$2.00"],
+      ["Mon, Dec 21", "1.2M", "$2.00"],
+      ["Sun, Dec 20", "Not kept"],
+    ]);
+    const readout = u.querySelector("[data-slot='chart-readout']")!;
+    expect(readout.textContent).toBe("Dec 22Anthropic 1.2MTotal 1.2M");
+    const slider = within(u).getByRole("slider", { name: "Day" });
+    // jsdom moves no range input on arrow keys: the browser test presses them.
+    fireEvent.change(slider, { target: { value: "4" } });
+    expect(readout.textContent).toBe("Dec 20Not kept");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("Usage › the provider and date filters read again and change the rows only", async () => {
+  const user = userEvent.setup();
+  fake.spending.usage.mockResolvedValue(
+    usageOf({
+      rows: [
+        usageRow(),
+        usageRow({ provider: "openai", harnessId: "h_o", harnessName: "OpenAI", model: "gpt-x" }),
+        // A deleted harness's calls: their provider is unknown, and can be picked.
+        usageRow({ provider: null, harnessId: "h_gone", harnessName: "Deleted harness", model: "m" }),
+      ],
+    }),
+  );
+  open(spendingOf({ timeZone: "UTC" }));
+  const u = await usage();
+  expect(await within(u).findByText("3.6M tokens processed")).toBeTruthy();
+  await user.click(within(u).getByRole("combobox", { name: "Provider" }));
+  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["All providers", "Anthropic", "OpenAI", "Unknown provider"]);
+  await user.click(await screen.findByRole("option", { name: "OpenAI" }));
+  expect(await within(u).findByText("1.2M tokens processed")).toBeTruthy();
+  expect((await tableRows("Token breakdown")).map((r) => r[0])).toEqual(["OpenAI · gpt-xEstimated API cost"]);
+  await user.click(within(u).getByRole("combobox", { name: "Dates" }));
+  await user.click(await screen.findByRole("option", { name: "Last 90 days" }));
+  await vi.waitFor(() => expect(fake.spending.usage).toHaveBeenCalledTimes(2));
+  const { from, to } = fake.spending.usage.mock.calls[1]![0];
+  expect((Date.parse(to) - Date.parse(from)) / 86_400_000).toBe(89);
+});
+
+test("Usage › a failed read is said, and the rest of the page stays", async () => {
+  fake.spending.usage.mockRejectedValue(new Error("down"));
+  open(spendingOf());
+  expect((await within(await usage()).findByRole("alert")).textContent).toBe("Couldn't load the usage. Reload to try again.");
+  expect(await summary()).toBeTruthy();
 });
 
 test("Pause alert › a reached budget comes first, named, with what waits, a top-up and its recurring budget apart", async () => {

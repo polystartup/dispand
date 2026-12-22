@@ -8,6 +8,7 @@ import { PlanLimits } from "../components/spending/PlanLimits.tsx";
 import { Prices } from "../components/spending/Prices.tsx";
 import { ThisWorkspace, TimeZoneAsk } from "../components/spending/ThisWorkspace.tsx";
 import { WorkspaceBudget } from "../components/spending/WorkspaceBudget.tsx";
+import { WorkspaceUsage } from "../components/spending/WorkspaceUsage.tsx";
 import { orpc } from "../lib/api.ts";
 import { useWorkspaces } from "../lib/workspace.tsx";
 
@@ -41,6 +42,7 @@ function Spending() {
             <PauseAlerts budgets={month.data.budgets} timeZone={spending.data.timeZone} monthEnd={spending.data.month.end} manages={manages} edit={edit} />
           )}
           <WorkspaceBudget spending={spending.data} month={month.data} prices={prices.data ?? []} manages={manages} edit={edit} />
+          <WorkspaceUsage timeZone={spending.data.timeZone} />
           {((month.error && !month.data) || (prices.error && !prices.data)) && (
             <p role="alert" className="text-[14px] text-danger">
               {t("partFailed")}
