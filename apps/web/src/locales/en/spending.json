@@ -274,6 +274,7 @@
     "estimated": "Estimated API cost",
     "unpriced_one": "{{count}} call without a price, at the highest rates",
     "unpriced_other": "{{count}} calls without a price, at the highest rates",
-    "nothing": "No use in these dates."
+    "nothing": "No use in these dates.",
+    "reading": "Reading usage…"
   }
 }

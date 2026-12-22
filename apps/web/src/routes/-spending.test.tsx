@@ -580,7 +580,7 @@ test("Usage › days no longer kept say so, never 0, in the rows and the chart's
     expect(readout.textContent).toBe("Dec 22Anthropic 1.2MTotal 1.2M");
     const slider = within(u).getByRole("slider", { name: "Day" });
     // jsdom moves no range input on arrow keys: the browser test presses them.
-    fireEvent.change(slider, { target: { value: "19" } });
+    fireEvent.change(slider, { target: { value: "4" } });
     expect(readout.textContent).toBe("Dec 20Not kept");
   } finally {
     vi.useRealTimers();
@@ -590,12 +590,20 @@ test("Usage › days no longer kept say so, never 0, in the rows and the chart's
 test("Usage › the provider and date filters read again and change the rows only", async () => {
   const user = userEvent.setup();
   fake.spending.usage.mockResolvedValue(
-    usageOf({ rows: [usageRow(), usageRow({ provider: "openai", harnessId: "h_o", harnessName: "OpenAI", model: "gpt-x" })] }),
+    usageOf({
+      rows: [
+        usageRow(),
+        usageRow({ provider: "openai", harnessId: "h_o", harnessName: "OpenAI", model: "gpt-x" }),
+        // A deleted harness's calls: their provider is unknown, and can be picked.
+        usageRow({ provider: null, harnessId: "h_gone", harnessName: "Deleted harness", model: "m" }),
+      ],
+    }),
   );
   open(spendingOf({ timeZone: "UTC" }));
   const u = await usage();
-  expect(await within(u).findByText("2.4M tokens processed")).toBeTruthy();
+  expect(await within(u).findByText("3.6M tokens processed")).toBeTruthy();
   await user.click(within(u).getByRole("combobox", { name: "Provider" }));
+  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["All providers", "Anthropic", "OpenAI", "Unknown provider"]);
   await user.click(await screen.findByRole("option", { name: "OpenAI" }));
   expect(await within(u).findByText("1.2M tokens processed")).toBeTruthy();
   expect((await tableRows("Token breakdown")).map((r) => r[0])).toEqual(["OpenAI · gpt-xEstimated API cost"]);

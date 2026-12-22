@@ -16,6 +16,8 @@ export type View = "tokens" | "cost";
 /** Its slot in the chart's colours, by provider and never by rank: a filter never repaints the others. */
 const PROVIDER_SLOT: Record<string, number> = { anthropic: 0, openai: 1 };
 const slotOf = (provider: string | null) => PROVIDER_SLOT[provider ?? ""] ?? MAX_SERIES - 1;
+/** A provider as a filter value: a deleted harness's calls have none, and Select reserves "". */
+const providerOf = (r: Row) => r.provider ?? "unknown";
 
 /** The workspace's calls that count toward its budgets: its keys and runners' shared plans. A person's own subscription never shows here. */
 const counted = (r: Row) => r.credential === "key" || r.credential === "shared";
@@ -35,15 +37,18 @@ export function WorkspaceUsage({ timeZone }: { timeZone: string }) {
   const [provider, setProvider] = useState("all");
   const [range, setRange] = useState<Range>("month");
   const [group, setGroup] = useState<"model" | "day">("model");
-  const { from, to } = rangeOf(range, timeZone);
-  const read = useQuery({ ...orpc.spending.usage.queryOptions({ input: { from, to } }), placeholderData: keepPreviousData });
+  const asked = rangeOf(range, timeZone);
+  const read = useQuery({ ...orpc.spending.usage.queryOptions({ input: asked }), placeholderData: keepPreviousData });
+  // The dates of the rows shown: the previous range's until the new one is read, never mixed.
+  const { from, to } = read.data ?? asked;
   const all = (read.data?.rows ?? []).filter(counted);
-  const providers = [...new Set(all.map((r) => r.provider ?? ""))].sort();
-  const rows = all.filter((r) => provider === "all" || (r.provider ?? "") === provider);
+  const providers = [...new Set(all.map(providerOf))].sort();
+  const selected = providers.includes(provider) ? provider : "all";
+  const rows = all.filter((r) => selected === "all" || providerOf(r) === selected);
   const measure = (r: Row) => (view === "tokens" ? tokensOf(r) : r.costMicros);
   const shown = (n: number) => (view === "tokens" ? format.number(n, { notation: "compact", maximumFractionDigits: 2 }) : format.money.spend(n));
-  const providerName = (p: string) => (p ? t(`usage.provider.${p}`, { defaultValue: p }) : t("usage.provider.unknown"));
-  const series: Series[] = [...new Map(rows.map((r) => [slotOf(r.provider), r.provider ?? ""])).entries()]
+  const providerName = (p: string) => t(`usage.provider.${p}`, { defaultValue: p });
+  const series: Series[] = [...new Map(rows.map((r) => [slotOf(r.provider), providerOf(r)])).entries()]
     .sort(([a], [b]) => a - b)
     .map(([slot, p]) => ({
       key: String(slot),
@@ -53,7 +58,7 @@ export function WorkspaceUsage({ timeZone }: { timeZone: string }) {
   const byDay = new Map<string, number>();
   for (const r of rows) byDay.set(`${r.day}/${slotOf(r.provider)}`, (byDay.get(`${r.day}/${slotOf(r.provider)}`) ?? 0) + measure(r));
   const total = rows.reduce((n, r) => n + measure(r), 0);
-  const keptFrom = read.data ? read.data.keptFrom : from;
+  const keptFrom = read.data?.keptFrom ?? null;
   const days = daysOf(from, to);
 
   return (
@@ -69,14 +74,14 @@ export function WorkspaceUsage({ timeZone }: { timeZone: string }) {
           onChange={setView}
         />
         <div className="flex flex-col gap-2 sm:flex-row">
-          <Select value={provider} onValueChange={setProvider}>
+          <Select value={selected} onValueChange={setProvider}>
             <SelectTrigger aria-label={t("usage.providerFilter")} className="w-full sm:w-44">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">{t("usage.allProviders")}</SelectItem>
               {providers.map((p) => (
-                <SelectItem key={p || "unknown"} value={p}>
+                <SelectItem key={p} value={p}>
                   {providerName(p)}
                 </SelectItem>
               ))}
@@ -100,6 +105,8 @@ export function WorkspaceUsage({ timeZone }: { timeZone: string }) {
         <p role="alert" className="text-[14px] text-danger">
           {t("usage.failed")}
         </p>
+      ) : !read.data ? (
+        <p className="text-[14px] text-muted">{t("usage.reading")}</p>
       ) : (
         <>
           <p className="text-[20px] font-medium" data-slot="usage-total">
