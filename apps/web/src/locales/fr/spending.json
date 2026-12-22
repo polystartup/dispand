@@ -155,8 +155,8 @@
     }
   },
   "planLimits": {
-    "title": "Limites des forfaits",
-    "text": "La part de chaque fenêtre d'utilisation des abonnements Claude ou ChatGPT que vos harnais CLI ont consommée, telle que leur runner l'a vue en dernier. Quand une fenêtre est épuisée, la CLI refuse le travail jusqu'à sa remise à zéro.",
+    "title": "Limites des forfaits partagés",
+    "text": "La part de chaque fenêtre d’utilisation déjà consommée sur l’abonnement Claude ou ChatGPT propre à chaque runner, telle que le runner l’a vue en dernier. Quand une fenêtre est épuisée, la CLI refuse le travail jusqu’à sa réinitialisation. Les limites de vos propres abonnements sont dans Votre utilisation.",
     "account": "{{cli}} sur {{runner}}",
     "usedBy": "Utilisé par {{names}}",
     "reached": "Limite atteinte : la CLI refuse le travail sur ce forfait jusqu'à la remise à zéro d'une fenêtre.",
@@ -276,5 +276,31 @@
     "unpriced_other": "{{count}} appels sans prix, aux tarifs les plus élevés",
     "nothing": "Aucune utilisation à ces dates.",
     "reading": "Lecture de l’utilisation…"
+  },
+  "shares": {
+    "title": "Utilisation des abonnements",
+    "brief": "{{tokens}} tokens · {{value}} au prix catalogue",
+    "failedBrief": "Chargement impossible",
+    "failed": "Impossible de charger l’utilisation des abonnements. Rechargez pour réessayer.",
+    "reading": "Lecture de l’utilisation des abonnements…",
+    "none": "Aucun travail sur des abonnements Claude ou ChatGPT ce mois-ci.",
+    "text": "Le travail de ce mois sur les abonnements Claude et ChatGPT dans cet espace de travail, au prix catalogue. Rien n’en est facturé, et seuls les forfaits partagés comptent dans le budget. Chaque part est une fraction de la valeur totale ; sélectionnez un nom pour voir ses abonnements.",
+    "table": "Utilisation des abonnements par personne",
+    "usedBy": "Utilisé par",
+    "share": "Part",
+    "tokens": "Tokens",
+    "value": "Valeur",
+    "total": "Tous les abonnements",
+    "you": "{{name}} (vous)",
+    "others": "Autres personnes",
+    "former": "Personnes parties",
+    "shared": "Forfaits partagés des runners",
+    "sharedNote": "La connexion propre d’un runner : l’utilisation personnelle de personne",
+    "unknown": "Non attribué",
+    "unknownNote": "Utilisation personnelle dont la personne n’a pas été enregistrée",
+    "signedOut": "Plus connecté",
+    "noShare": "Aucune utilisation tarifée",
+    "unvalued_one": "{{count}} appel enregistré sans valeur",
+    "unvalued_other": "{{count}} appels enregistrés sans valeur"
   }
 }

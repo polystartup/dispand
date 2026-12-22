@@ -136,12 +136,41 @@ const usageRow = (over: Partial<UsageRow> = {}): UsageRow => ({
 });
 const usageOf = (over: Partial<Usage> = {}): Usage => ({ timeZone: "UTC", from: "2026-12-01", to: "2026-12-22", keptFrom: "2026-12-01", rows: [], ...over });
 
+type Shares = Awaited<ReturnType<typeof fake.spending.shares>>;
+/** A share of the subscriptions' value: 1M tokens in, 200K out, worth `dollars` at list price. */
+const part = (dollars: number, share: number | null, over: Partial<Shares["total"]> = {}): Shares["total"] => ({
+  calls: dollars > 0 ? 4 : 0,
+  inputTokens: dollars > 0 ? 1_000_000 : 0,
+  cachedTokens: 0,
+  outputTokens: dollars > 0 ? 200_000 : 0,
+  valueMicros: dollars * 1_000_000,
+  share,
+  unpricedCalls: 0,
+  unvaluedCalls: 0,
+  ...over,
+});
+const sharesOf = (over: Partial<Shares> = {}): Shares => ({
+  timeZone: "UTC",
+  from: "2026-12-01",
+  to: "2026-12-22",
+  keptFrom: "2026-12-01",
+  total: part(0, null),
+  named: true,
+  people: [],
+  others: null,
+  former: null,
+  shared: part(0, null),
+  unknown: part(0, null),
+  ...over,
+});
+
 /** The page, opened by a person with `role` in the workspace, with this month's reads and the prices. */
 function open(spending: Spending, role: "owner" | "manager" | "member" = "owner", { month = monthOf(), prices = [] }: { month?: Month; prices?: Prices } = {}) {
   fake.spending.workspace.mockResolvedValue(spending);
   fake.spending.month.mockResolvedValue(month);
   fake.spending.prices.mockResolvedValue(prices);
   if (!fake.spending.usage.getMockImplementation()) fake.spending.usage.mockResolvedValue(usageOf());
+  if (!fake.spending.shares.getMockImplementation()) fake.spending.shares.mockResolvedValue(sharesOf());
   if (!fake.spending.periodTotals.getMockImplementation()) fake.spending.periodTotals.mockRejectedValue(new Error("not read"));
   const Page = Route.options.component as () => React.JSX.Element;
   render(
@@ -887,7 +916,7 @@ test("Spending tables › a failed read of the month or the prices is said, and 
   expect(screen.getByRole("heading", { name: SETTINGS })).toBeTruthy();
 });
 
-test("Plan limits › each runner's CLI plan, the harnesses on it, each window's use and reset; none without a report", async () => {
+test("Shared plan limits › each runner's CLI plan, the harnesses on it, each window's use and reset; none without a report", async () => {
   const { runnerRow, cliHarness } = await import("../test/fixtures.ts");
   const now = Date.now();
   fake.runners.list.mockResolvedValue([
@@ -910,11 +939,76 @@ test("Plan limits › each runner's CLI plan, the harnesses on it, each window's
   expect(await tableRows("Codex on Workstation")).toEqual([["Weekly", "92%", "in 3 hours"]]);
 });
 
-test("Plan limits › no section when no runner reported a plan", async () => {
+test("Shared plan limits › none when no runner reported a plan", async () => {
   const { runnerRow } = await import("../test/fixtures.ts");
   fake.runners.list.mockResolvedValue([runnerRow()]);
   open(spendingOf());
   await screen.findByRole("heading", { name: SETTINGS });
   await vi.waitFor(() => expect(fake.runners.list).toHaveBeenCalled());
-  expect(screen.queryByRole("heading", { name: "Plan limits" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Shared plan limits" })).toBeNull();
+});
+
+test("Subscription usage › the total, each person expanding to their subscriptions, then others, former people, shared and unattributed use", async () => {
+  const user = userEvent.setup();
+  fake.spending.shares.mockResolvedValue(
+    sharesOf({
+      total: part(57, 1, { inputTokens: 5_000_000, unpricedCalls: 1 }),
+      people: [
+        {
+          ...part(24, 24 / 57),
+          userId: "user_ada",
+          name: "Ada",
+          me: true,
+          enrollments: [
+            { ...part(16, 16 / 57), enrollmentId: "e1", harness: "claude-code", runnerName: "Workstation", live: true },
+            { ...part(8, 8 / 57), enrollmentId: "e2", harness: "claude-code", runnerName: "Laptop", live: false },
+          ],
+        },
+        { ...part(17, 17 / 57), userId: "user_noah", name: "Noah", me: false, enrollments: [] },
+      ],
+      former: part(0, null, { calls: 3, inputTokens: 1000, unpricedCalls: 2, unvaluedCalls: 1 }),
+      shared: part(8, 8 / 57),
+      unknown: part(8, 8 / 57),
+    }),
+  );
+  open(spendingOf({ timeZone: "UTC" }));
+  expect(await screen.findByText("5.2M tokens · $57.00 at list price")).toBeTruthy();
+  expect(fake.spending.shares.mock.calls[0]![0]).toEqual({ from: expect.stringMatching(/-01$/), to: expect.any(String) });
+  expect(await tableRows("Subscription usage by person")).toEqual([
+    ["All subscriptions1 call without a price, at the highest rates", "100%", "5.2M", "$57.00"],
+    ["Ada (you)", "42.1%", "1.2M", "$24.00"],
+    ["Noah", "29.8%", "1.2M", "$17.00"],
+    ["People no longer here2 calls without a price, at the highest rates1 call recorded without a value", "No priced use", "1K", "$0.00"],
+    ["Runners' shared plansA runner's own login: nobody's personal use", "14%", "1.2M", "$8.00"],
+    ["Not attributedPersonal use whose person wasn't recorded", "14%", "1.2M", "$8.00"],
+  ]);
+  await user.click(screen.getByRole("button", { name: "Ada (you)" }));
+  expect(screen.getByRole("button", { name: "Ada (you)" }).getAttribute("aria-expanded")).toBe("true");
+  expect((await tableRows("Subscription usage by person")).slice(1, 4).map((r) => r.slice(0, 2))).toEqual([
+    ["Ada (you)", "42.1%"],
+    ["Claude Code on Workstation", "28.1%"],
+    ["Claude Code on LaptopNo longer signed in", "14%"],
+  ]);
+});
+
+test("Subscription usage › a member reads their own row and everyone else's as one; no use says so, never 0%", async () => {
+  fake.spending.shares.mockResolvedValue(
+    sharesOf({
+      named: false,
+      total: part(20, 1),
+      people: [{ ...part(5, 0.25), userId: "user_me", name: "Mia", me: true, enrollments: [] }],
+      others: part(15, 0.75),
+    }),
+  );
+  open(spendingOf({ timeZone: "UTC" }), "member");
+  expect((await tableRows("Subscription usage by person")).map((r) => r[0])).toEqual([
+    "All subscriptions",
+    "Mia (you)",
+    "Other people",
+    "Runners' shared plansA runner's own login: nobody's personal use",
+  ]);
+  cleanup();
+  fake.spending.shares.mockResolvedValue(sharesOf());
+  open(spendingOf({ timeZone: "UTC" }));
+  expect(await screen.findByText("No work on Claude or ChatGPT subscriptions this month.")).toBeTruthy();
 });

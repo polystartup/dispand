@@ -4,10 +4,10 @@ import { useTranslation } from "react-i18next";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { useEditing } from "../components/spending/BudgetEditor.tsx";
 import { AgentsAndTriggers, JobLimits, PauseAlerts } from "../components/spending/BudgetTables.tsx";
-import { PlanLimits } from "../components/spending/PlanLimits.tsx";
 import { Prices } from "../components/spending/Prices.tsx";
 import { ThisWorkspace, TimeZoneAsk } from "../components/spending/ThisWorkspace.tsx";
 import { WorkspaceBudget } from "../components/spending/WorkspaceBudget.tsx";
+import { SubscriptionUsage } from "../components/spending/SubscriptionUsage.tsx";
 import { WorkspaceUsage } from "../components/spending/WorkspaceUsage.tsx";
 import { orpc } from "../lib/api.ts";
 import { useWorkspaces } from "../lib/workspace.tsx";
@@ -51,7 +51,7 @@ function Spending() {
           {month.data && (
             <AgentsAndTriggers month={month.data} timeZone={spending.data.timeZone} monthEnd={spending.data.month.end} manages={manages} edit={edit} />
           )}
-          <PlanLimits />
+          <SubscriptionUsage timeZone={spending.data.timeZone} />
           <ThisWorkspace spending={spending.data} manages={manages} jobLimits={month.data && <JobLimits limits={month.data.jobLimits} />} />
           {prices.data && <Prices prices={prices.data} manages={manages} />}
         </div>

@@ -155,8 +155,8 @@
     }
   },
   "planLimits": {
-    "title": "Plan limits",
-    "text": "How much of each Claude or ChatGPT subscription's usage windows your CLI harnesses have used, as their runner last saw it. When a window is used up, the CLI refuses work until it resets.",
+    "title": "Shared plan limits",
+    "text": "How much of each runner's own Claude or ChatGPT subscription its usage windows have used, as the runner last saw it. When a window is used up, the CLI refuses work until it resets. Your own subscriptions' limits are on Your usage.",
     "account": "{{cli}} on {{runner}}",
     "usedBy": "Used by {{names}}",
     "reached": "Limit reached: the CLI refuses work on this plan until a window resets.",
@@ -276,5 +276,31 @@
     "unpriced_other": "{{count}} calls without a price, at the highest rates",
     "nothing": "No use in these dates.",
     "reading": "Reading usage…"
+  },
+  "shares": {
+    "title": "Subscription usage",
+    "brief": "{{tokens}} tokens · {{value}} at list price",
+    "failedBrief": "Couldn't load",
+    "failed": "Couldn't load the subscription usage. Reload to try again.",
+    "reading": "Reading subscription usage…",
+    "none": "No work on Claude or ChatGPT subscriptions this month.",
+    "text": "This month's work on Claude and ChatGPT subscriptions in this workspace, at list price. None of it is charged, and only shared plans count toward the budget. Each share is a part of the total value; select a name to see its subscriptions.",
+    "table": "Subscription usage by person",
+    "usedBy": "Used by",
+    "share": "Share",
+    "tokens": "Tokens",
+    "value": "Value",
+    "total": "All subscriptions",
+    "you": "{{name}} (you)",
+    "others": "Other people",
+    "former": "People no longer here",
+    "shared": "Runners' shared plans",
+    "sharedNote": "A runner's own login: nobody's personal use",
+    "unknown": "Not attributed",
+    "unknownNote": "Personal use whose person wasn't recorded",
+    "signedOut": "No longer signed in",
+    "noShare": "No priced use",
+    "unvalued_one": "{{count}} call recorded without a value",
+    "unvalued_other": "{{count}} calls recorded without a value"
   }
 }
