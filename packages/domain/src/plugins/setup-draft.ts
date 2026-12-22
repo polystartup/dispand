@@ -213,7 +213,7 @@ function draftProblems(draft: SetupDraft): DraftProblem[] {
     const taken = new Map<string, string[]>();
     for (const c of a.communitySkills) taken.set(c.repository.toLowerCase(), [...(taken.get(c.repository.toLowerCase()) ?? []), c.skill]);
     for (const [repository, skills] of taken) {
-      const set = [...new Set(skills)].sort().join(", ");
+      const set = [...new Set(skills)].sort((a, b) => a.localeCompare(b)).join(", ");
       const first = skillSets.get(repository);
       if (!first) skillSets.set(repository, { agent: a.name, skills: set });
       else if (first.skills !== set)
@@ -368,8 +368,10 @@ function draftItems(draft: SetupDraft, harnessOf: (agent: DraftAgent) => string)
   }
   for (const { repository, skills } of installs.values()) {
     const marketplaceId = ref();
-    items.push({ tool: "marketplaces_add", input: { url: repository } });
-    items.push({ tool: "plugins_install", input: { marketplaceId, entryName: repository.split("/")[1]!, skills } });
+    items.push(
+      { tool: "marketplaces_add", input: { url: repository } },
+      { tool: "plugins_install", input: { marketplaceId, entryName: repository.split("/")[1]!, skills } },
+    );
   }
 
   const agentOf = new Map<string, Ref>();
