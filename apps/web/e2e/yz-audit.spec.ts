@@ -1,7 +1,7 @@
 import { expect as baseExpect, test } from "@playwright/test";
 import { startFakeMcp, type FakeMcp } from "../../../packages/domain/src/tools/test-server.ts";
 import { AUDIT_SENTINELS, auditRows, type AuditRow } from "./audit.ts";
-import { startFakeModel, type ChatMessage, type FakeModel, type Turn } from "./fake-model.ts";
+import { startFakeModel, type ChatMessage, type FakeModel, type Turn } from "@dispand/fakes/model";
 import { FakeRunner } from "./fake-runner.ts";
 import { hydrated } from "./hydrated.ts";
 import { openApp } from "./session.ts";

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect as baseExpect, test } from "@playwright/test";
-import { lastResult, startFakeModel, type FakeModel } from "./fake-model.ts";
+import { lastResult, startFakeModel, type FakeModel } from "@dispand/fakes/model";
 import { hydrated } from "./hydrated.ts";
 import { openApp } from "./session.ts";
 import { rpc } from "./fixtures.ts";

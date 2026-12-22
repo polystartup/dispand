@@ -39,9 +39,10 @@ export function lastResult<T = unknown>(messages: ChatMessage[]): T {
 /**
  * A scripted OpenAI-compatible model, over HTTP for the app's own process: it lists `model`, and
  * answers each chat completions request with the next step, streamed in the chunks of
- * `packages/domain/src/cloud/fixtures/chat-tool-use.sse` and `chat-end.sse`. Past its script, a 500.
+ * `packages/domain/src/cloud/fixtures/chat-tool-use.sse` and `chat-end.sse`. Past its script, `otherwise`
+ * answers, or else a 400. It listens on 127.0.0.1 only.
  */
-export async function startFakeModel(model: string): Promise<FakeModel> {
+export async function startFakeModel(model: string, otherwise?: Step): Promise<FakeModel> {
   const steps: Step[] = [];
   const requests: ChatMessage[][] = [];
   let n = 0;
@@ -54,7 +55,7 @@ export async function startFakeModel(model: string): Promise<FakeModel> {
           res.writeHead(200, { "content-type": "application/json" });
           return res.end(JSON.stringify({ data: [{ id: model }] }));
         }
-        const step = req.method === "POST" && req.url === "/v1/chat/completions" ? steps.shift() : undefined;
+        const step = req.method === "POST" && req.url === "/v1/chat/completions" ? (steps.shift() ?? otherwise) : undefined;
         if (!step) {
           // A client error: the runner retries a 5xx (`retryDelay`), and no turn will come.
           res.writeHead(400, { "content-type": "application/json" });

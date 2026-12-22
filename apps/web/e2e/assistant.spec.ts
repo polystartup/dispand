@@ -3,7 +3,7 @@ import { networkInterfaces } from "node:os";
 import { expect as baseExpect, test, type Locator, type Page } from "@playwright/test";
 import { startFakeMcp, type FakeMcp } from "../../../packages/domain/src/tools/test-server.ts";
 import { axeViolations } from "./axe.ts";
-import { lastResult, startFakeModel, type FakeModel } from "./fake-model.ts";
+import { lastResult, startFakeModel, type FakeModel } from "@dispand/fakes/model";
 import { FakeRunner } from "./fake-runner.ts";
 import { hydrated } from "./hydrated.ts";
 

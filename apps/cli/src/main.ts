@@ -4,6 +4,7 @@ import { Stop } from "./stop.ts";
 
 // prettier-ignore
 const COMMANDS: Record<string, [menu: string, usage: string, load: () => Promise<{ run: Run }>]> = {
+  try: ["A demo, on this computer", "try [--no-open]  Open a disposable demo workspace in the browser: a made-up business, scripted agents, nothing to set up.", () => import("./try.ts")],
   runner: ["A runner on this Mac", "runner [--server <your Dispand's address>] [--name <VM name>]  Add a runner: a VM on this Mac (Tart or Multipass) that runs Dispand's agents.", () => import("./runner.ts")],
 };
 

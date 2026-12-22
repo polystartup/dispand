@@ -1,6 +1,6 @@
 import { expect as baseExpect, test } from "@playwright/test";
 import { axeViolations } from "./axe.ts";
-import { startFakeModel } from "./fake-model.ts";
+import { startFakeModel } from "@dispand/fakes/model";
 import { rpc } from "./fixtures.ts";
 import { openApp } from "./session.ts";
 
