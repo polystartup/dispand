@@ -84,7 +84,10 @@ const disconnect = memberProcedure
         .from(connectorGrants)
         .where(eq(connectorGrants.id, input.grantId)),
     );
-    const own = placed?.userId === context.actorId;
+    // Their own only where they still belong: a former member's grant ends with their access, not by id.
+    const own =
+      placed?.userId === context.actorId &&
+      (await inScope({ userId: context.actorId }, () => listMine(context.db, context.actorId))).some((p) => p.workspaceId === placed.workspaceId);
     const { role, workspaceId } = context.access;
     const managed = placed?.workspaceId === workspaceId && (role === "owner" || role === "manager");
     if (!placed || (!own && !managed)) throw new ORPCError("NOT_FOUND", message("connector.notFound"));

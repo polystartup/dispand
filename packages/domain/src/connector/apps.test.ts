@@ -130,6 +130,9 @@ test("a person ends their own connection, in another workspace too; a made-up or
   await expect(call(router.connectedApps.disconnect, { grantId: "g_pat" }, { context: pat })).resolves.toEqual({ ended: false });
   await expect(call(router.connectedApps.disconnect, { grantId: "g_there" }, { context: a })).resolves.toEqual({ ended: true });
   await expect(call(router.connectedApps.disconnect, { grantId: "g_nobody" }, { context: a })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  // A grant left in a workspace they no longer belong to is not theirs to end by id.
+  await grant(owner, "g_left", "pat", { workspaceId: b.workspaceId });
+  await expect(call(router.connectedApps.disconnect, { grantId: "g_left" }, { context: pat })).rejects.toMatchObject({ code: "NOT_FOUND" });
   const rows = await owner.db.select({ id: audit.resourceId, details: audit.details }).from(audit).where(eq(audit.action, "connector.revoked"));
   expect(rows.map((r) => [r.id, (r.details as { reason: string }).reason]).sort()).toEqual([
     ["g_pat", "person"],
