@@ -1,4 +1,5 @@
 import { homedir } from "node:os";
+import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 
 // The self-test wait polls every 5 s: no real waiting here.
@@ -397,7 +398,8 @@ test("an address that answers but isn't a Dispand is a problem", async () => {
 });
 
 test("on this Linux machine: the system, Docker and gVisor to install, an earlier runner service, all in the list", async () => {
-  const service = `${homedir()}/.config/systemd/user/dispand-runner.service`;
+  // As `linux.ts` builds it, so the test runs on Windows too.
+  const service = join(homedir(), ".config/systemd/user/dispand-runner.service");
   const { io, said, runs } = fake(["1"], [], () => false, {
     files: { "/etc/os-release": 'PRETTY_NAME="Arch Linux"\nID=arch\n', [service]: "[Unit]" },
   });
