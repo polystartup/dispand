@@ -1092,6 +1092,8 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
       : []
     ).map((a) => [a.id, a.code]),
   );
+  // The tables it changes, as they are now, until it is decided: once made, they hold its changes already.
+  const now = person && (row.status === "draft" || row.status === "asked") ? await tablesOf(db, workspaceId, row.items) : null;
   // A manager's step is asked in the member's name: the card says whose, to a reader who isn't them.
   const [asker] =
     typeof reader === "string" && ownerId && ownerId !== readerId && (await heldByStep(db, proposalId))
@@ -1107,11 +1109,67 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
     difference: row.difference,
     groups: row.groups,
     ...view,
+    ...(now ? { tables: now.tables, names: { ...view.names, ...now.names } } : {}),
     items: view.items.map((item) => {
       const code = codes.get(pageOf(item)[0] ?? "");
       return code === undefined ? item : { ...item, code };
     }),
   };
+}
+
+/** The writes whose table the card draws over its fields as they are now, by the key of the table or the field they name. */
+const TABLE_WRITES: Record<string, { table: string } | { field: string }> = {
+  tables_rename: { table: "id" },
+  fields_create: { table: "tableId" },
+  fields_reorder: { table: "tableId" },
+  fields_update: { field: "id" },
+  fields_retype: { field: "id" },
+  fields_delete: { field: "id" },
+};
+
+/** The existing tables whose fields the items change, with their fields in order, and the names of those tables and of the ones their fields point at. */
+async function tablesOf(db: Db, workspaceId: string, items: ProposalItem[]) {
+  const named = (kind: "table" | "field") =>
+    items.flatMap((item) => {
+      const key = (TABLE_WRITES[item.tool] as Record<string, string> | undefined)?.[kind];
+      return key ? strings((item.input as Input | null)?.[key]) : [];
+    });
+  const owning = db
+    .select({ id: fields.tableId })
+    .from(fields)
+    .where(inArray(fields.id, named("field")));
+  const rows = await db
+    .select({
+      tableId: fields.tableId,
+      id: fields.id,
+      name: fields.name,
+      type: fields.type,
+      choices: fields.choices,
+      referencesTableId: fields.referencesTableId,
+    })
+    .from(fields)
+    .innerJoin(tables, eq(tables.id, fields.tableId))
+    .where(and(eq(tables.workspaceId, workspaceId), or(inArray(fields.tableId, named("table")), inArray(fields.tableId, owning))))
+    .orderBy(asc(fields.position));
+  const byTable: Record<string, Omit<(typeof rows)[number], "tableId">[]> = {};
+  for (const { tableId, ...field } of rows) (byTable[tableId] ??= []).push(field);
+  const called = await db
+    .select({ id: tables.id, name: tables.name, plugin: plugins.name })
+    .from(tables)
+    .leftJoin(plugins, eq(plugins.id, tables.pluginId))
+    .where(
+      and(
+        eq(tables.workspaceId, workspaceId),
+        inArray(
+          tables.id,
+          rows.flatMap((f) => [f.tableId, ...strings(f.referencesTableId)]),
+        ),
+      ),
+    );
+  const names: Record<string, ProposalName> = Object.fromEntries(
+    called.map((t) => [t.id, { kind: "table", name: t.name, ...(t.plugin ? { detail: { text: t.plugin } } : {}) }]),
+  );
+  return { tables: byTable, names };
 }
 
 /** What approving a proposal does that its person must see before opening any item, by kind. */

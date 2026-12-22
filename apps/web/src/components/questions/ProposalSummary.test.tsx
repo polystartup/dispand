@@ -64,9 +64,18 @@ test("a proposal leads with its outcome, and states what approving does before a
   expect(screen.getByText("Who gains access")).toBeTruthy();
   expect(screen.getByText("Runs without asking: send_email", { exact: false })).toBeTruthy();
   expect(screen.getByText("Requests")).toBeTruthy();
-  expect(screen.getByText("What starts running, and when")).toBeTruthy();
-  expect(screen.getByText("Every Monday at 09:00")).toBeTruthy();
-  expect(screen.getByText("What will be lost")).toBeTruthy();
+  // A schedule is said once, in its own section, after the groups and before what approving does.
+  const schedule = screen.getByRole("button", { name: /Every Monday at 09:00/ });
+  expect(schedule.textContent).toContain("Monday · the new “On-call”");
+  expect(screen.queryByText("What starts running, and when")).toBeNull();
+  const before = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(before(document.querySelector("[data-groups]")!, schedule)).toBe(true);
+  expect(before(schedule, document.querySelector("[data-consequences]")!)).toBe(true);
+  fireEvent.click(schedule);
+  expect(within(screen.getByRole("list", { name: "Monday" })).getByText("2.")).toBeTruthy();
+  // What is lost stays in view; who gains access is folded.
+  expect(screen.getByText("What will be lost").closest("details")).toBeNull();
+  expect(screen.getByText("Who gains access").closest("details")!.open).toBe(false);
   expect(screen.getByText(/Delete the trigger/)).toBeTruthy();
   expect(screen.queryByText("Who receives information")).toBeNull();
   // The items themselves wait in their groups, numbered as in the proposal.
@@ -80,7 +89,7 @@ test("a proposal leads with its outcome, and states what approving does before a
 
 test("without groups, the changes wait in one; a group naming something not yours opens", () => {
   render(<ProposalSummary proposal={{ ...routing, groups: null }} />);
-  expect(screen.getByRole("button", { name: "Review 3 changes" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /^Review 2 changes/ })).toBeTruthy();
   cleanup();
   render(<ProposalSummary proposal={{ ...routing, names: { ...routing.names, trigger_1: undefined! } }} />);
   expect(screen.getByRole("list", { name: "Support keeps the rest" })).toBeTruthy();
@@ -210,7 +219,7 @@ test("each kind says what matters for it: recipients, what is lost for good, cos
   );
   expect(screen.getByText(/recorded in the plugin/)).toBeTruthy();
   // The rights, apart from the overview above them.
-  const rights = within(document.querySelector("[data-consequences] dl") as HTMLElement);
+  const rights = within(document.querySelector("[data-consequences] details dl") as HTMLElement);
   expect(rights.getByText("every table")).toBeTruthy();
   expect(rights.getByText("work on data")).toBeTruthy();
   expect(rights.getByText("change tables and fields and make proposals")).toBeTruthy();
@@ -396,12 +405,12 @@ test("the overview says in plain words who can do what, with no item numbers", (
   const block = document.querySelector("[data-consequences]")!.textContent;
   expect(block).not.toMatch(/item \d/);
   expect(block).toContain("A change to the new table “Ventures”");
-  expect(block).toContain("Create a trigger that starts Jobs of the new agent “SEO”.");
+  expect(document.querySelector("[data-schedules]")!.textContent).toContain("Weekly · the new agent “SEO”");
 });
 
 test("the rights are grouped by what they give, each line naming every agent given it", () => {
   render(<ProposalSummary proposal={factory} />);
-  const rights = within(document.querySelector("[data-consequences] dl") as HTMLElement);
+  const rights = within(document.querySelector("[data-consequences] details dl") as HTMLElement);
   // One line for the permission, not one block per agent.
   const data = rights.getByText("work on data", { selector: "span.font-medium" }).parentElement!;
   expect(data.textContent).toContain("Lead (new), SEO (new), Engineer (new), and Clerk");
@@ -501,7 +510,7 @@ test("an agent made and then narrowed by a later item shows both rights: the fir
   );
   const overview = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
   expect(overview.map((line) => line.textContent)).toEqual(["1 new agent can work on data in every table."]);
-  const rights = within(document.querySelector("[data-consequences] dl") as HTMLElement);
+  const rights = within(document.querySelector("[data-consequences] details dl") as HTMLElement);
   expect(rights.getByText("every table").closest("li")!.textContent).toContain("Scout (new)");
   // The later item names the agent by what it makes.
   expect(rights.getByText(/Ventures/).closest("li")!.textContent).toContain("the new agent “Scout”");
@@ -527,7 +536,7 @@ test("tables of the same name are told apart by their detail, in the rights and 
   // Two agents, two tables: never one line for "Orders", nor two overview sentences that read alike.
   const overview = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
   expect(overview.map((line) => line.textContent)).toEqual(["1 new agent can work on data in Orders (A).", "1 new agent can work on data in Orders (B)."]);
-  const rights = document.querySelector("[data-consequences] dl")!;
+  const rights = document.querySelector("[data-consequences] details dl")!;
   expect(rights.textContent).toContain("Orders (A)");
   expect(rights.textContent).toContain("Orders (B)");
 });
@@ -565,7 +574,7 @@ test("two new agents with one name keep their item numbers where one is given ri
   const block = document.querySelector("[data-consequences]")!.textContent;
   expect(block).toContain("Clerk (new, item 1)");
   expect(block).toContain("Clerk (new, item 2)");
-  expect(block).toContain("the new agent “Clerk” (item 2)");
+  expect(document.querySelector("[data-schedules]")!.textContent).toContain("the new agent “Clerk” (item 2)");
 });
 
 test("a plugin's setup is counted in the overview as access, though no agent's rights say it", () => {

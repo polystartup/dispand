@@ -200,6 +200,37 @@ test("a trigger's change shows its fields as they are now beside what they becom
   expect(view2!.before).toBeUndefined();
 });
 
+test("the card gets the fields of the tables it changes as they are now, until it is decided", async () => {
+  const s = await setup();
+  const db = s.context.db;
+  await db.insert(tablesTable).values([
+    { id: "tbl_people", ownerId: s.context.ownerId, workspaceId: s.context.workspaceId, name: "People" },
+    { id: "tbl_firms", ownerId: s.context.ownerId, workspaceId: s.context.workspaceId, name: "Firms" },
+  ]);
+  await db.insert(fieldsTable).values([
+    { id: "fld_firm", tableId: "tbl_people", name: "Firm", type: "reference", referencesTableId: "tbl_firms", position: 1 },
+    { id: "fld_name", tableId: "tbl_people", name: "Name", type: "text", position: 0 },
+    { id: "fld_firm_name", tableId: "tbl_firms", name: "Name", type: "text", position: 0 },
+  ]);
+  // Named by a field of it alone.
+  const id = s.idOf(await s.propose([{ tool: "fields_update", input: { id: "fld_firm", name: "Company" } }]));
+  const view = await proposalView(db, s.context.ownerId, id);
+  expect(view!.tables).toEqual({
+    tbl_people: [
+      { id: "fld_name", name: "Name", type: "text", choices: [], referencesTableId: null },
+      { id: "fld_firm", name: "Firm", type: "reference", choices: [], referencesTableId: "tbl_firms" },
+    ],
+  });
+  expect(view!.names).toMatchObject({ tbl_people: { kind: "table", name: "People" }, tbl_firms: { kind: "table", name: "Firms" } });
+  await s.settle(id, "approved");
+  expect((await proposalView(db, s.context.ownerId, id))?.tables).toBeUndefined();
+  // Read in its workspace alone.
+  const other = s.idOf(await s.propose([{ tool: "fields_create", input: { tableId: "tbl_people", name: "Phone", type: "text" } }]));
+  await db.insert(workspaces).values({ id: "ws_other", organizationId: s.context.organizationId, name: "Other" });
+  await db.update(tablesTable).set({ workspaceId: "ws_other" }).where(eq(tablesTable.id, "tbl_people"));
+  expect(await proposalView(db, s.context.ownerId, other)).toMatchObject({ tables: {}, names: {} });
+});
+
 const NEEDS = /needs the owner's approval/;
 
 test.each([undefined, ["send_email"]])("agent setup shows and writes the approved unasked actions, even if defaults change: %j", async (unasked) => {

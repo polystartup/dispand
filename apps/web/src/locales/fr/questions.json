@@ -531,6 +531,7 @@
     "coversOne": "Approuver permet à l’agent de faire exactement cette modification, une fois.",
     "consequences": {
       "title": "À l’approbation",
+      "details": "Accès et autres détails",
       "access": "Qui obtient un accès",
       "instructions": "Qui suit des instructions de tiers",
       "information": "Qui reçoit des informations",
@@ -594,8 +595,43 @@
     "pollSends": "Chaque interrogation appelle {{action}} avec :",
     "reviewAll_one": "Voir {{count}} modification",
     "reviewAll_other": "Voir les {{count}} modifications",
-    "groupCount_one": "{{count}} modification",
-    "groupCount_other": "{{count}} modifications",
+    "groupHolds": {
+      "newTables_one": "{{count}} nouvelle table",
+      "newTables_other": "{{count}} nouvelles tables",
+      "changedTables_one": "{{count}} table modifiée",
+      "changedTables_other": "{{count}} tables modifiées",
+      "newAgents_one": "{{count}} nouvel agent",
+      "newAgents_other": "{{count}} nouveaux agents",
+      "otherChanges_one": "{{count}} autre modification",
+      "otherChanges_other": "{{count}} autres modifications"
+    },
+    "schedules": {
+      "title": "Planifications",
+      "changed": "Modifiée",
+      "off": "Désactivée"
+    },
+    "structure": {
+      "new": "Nouvelle table",
+      "existing": "Table existante",
+      "fields_one": "{{count}} champ",
+      "fields_other": "{{count}} champs",
+      "changes_one": "{{count}} champ change",
+      "changes_other": "{{count}} champs changent",
+      "was": "était « <0/> »",
+      "reordered": "Nouvel ordre des champs",
+      "added": "Nouveau",
+      "renamed": "Renommé",
+      "retyped": "Nouveau type",
+      "rechoiced": "Nouveaux choix",
+      "deleted": "Supprimé",
+      "choices_one": "{{count}} choix",
+      "choices_other": "{{count}} choix",
+      "rowsOf": "Lignes de <0/>",
+      "more_one": "+{{count}} autre",
+      "more_other": "+{{count}} autres",
+      "unchanged": "Inchangés",
+      "less": "Voir moins"
+    },
     "page": {
       "title": "Nouvelle page : {{title}}",
       "changeTitle": "Nouvelle version de la page {{title}}",

@@ -531,6 +531,7 @@
     "coversOne": "Approving lets the agent make exactly this change, once.",
     "consequences": {
       "title": "On approval",
+      "details": "Access and other details",
       "access": "Who gains access",
       "instructions": "Who follows third-party instructions",
       "information": "Who receives information",
@@ -594,8 +595,43 @@
     "pollSends": "Each poll calls {{action}} with:",
     "reviewAll_one": "Review {{count}} change",
     "reviewAll_other": "Review {{count}} changes",
-    "groupCount_one": "{{count}} change",
-    "groupCount_other": "{{count}} changes",
+    "groupHolds": {
+      "newTables_one": "{{count}} new table",
+      "newTables_other": "{{count}} new tables",
+      "changedTables_one": "{{count}} changed table",
+      "changedTables_other": "{{count}} changed tables",
+      "newAgents_one": "{{count}} new agent",
+      "newAgents_other": "{{count}} new agents",
+      "otherChanges_one": "{{count}} other change",
+      "otherChanges_other": "{{count}} other changes"
+    },
+    "schedules": {
+      "title": "Schedules",
+      "changed": "Changed",
+      "off": "Off"
+    },
+    "structure": {
+      "new": "New table",
+      "existing": "Existing table",
+      "fields_one": "{{count}} field",
+      "fields_other": "{{count}} fields",
+      "changes_one": "{{count}} field changes",
+      "changes_other": "{{count}} fields change",
+      "was": "was “<0/>”",
+      "reordered": "New field order",
+      "added": "New",
+      "renamed": "Renamed",
+      "retyped": "New type",
+      "rechoiced": "New choices",
+      "deleted": "Deleted",
+      "choices_one": "{{count}} choice",
+      "choices_other": "{{count}} choices",
+      "rowsOf": "Rows of <0/>",
+      "more_one": "+{{count}} more",
+      "more_other": "+{{count}} more",
+      "unchanged": "Unchanged",
+      "less": "Show less"
+    },
     "page": {
       "title": "New page: {{title}}",
       "changeTitle": "New version of the page {{title}}",
