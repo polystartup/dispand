@@ -134,6 +134,7 @@
     "triggerGone": "Ce déclencheur n’est plus disponible.",
     "triggerFailed": "Impossible de charger ce déclencheur.",
     "triggerJobsFailed": "Impossible de charger les Jobs de ce déclencheur.",
+    "runReaders": "Tout le monde dans cet espace de travail peut lire l’exécution qu’il lance.",
     "triggerDisabled": "Ce déclencheur est désactivé."
   },
   "lastRun": {

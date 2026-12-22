@@ -231,6 +231,12 @@
     "last": "Last: {{when}}, {{status}}",
     "lastMessage": "Last: {{when}}, {{status}}: {{message}}"
   },
+  "recipient": {
+    "new": "Its Jobs will be yours: you receive their approval requests first.",
+    "yours": "Its Jobs are yours: you receive their approval requests first.",
+    "theirs": "Its Jobs are {{name}}'s: they receive their approval requests first. Once you save, its future Jobs are yours, and their approval requests come to you.",
+    "nobody": "Once you save, its future Jobs are yours, and their approval requests come to you first."
+  },
   "deleteTrigger": {
     "title": "Delete {{name}}?",
     "text": "This can't be undone.",

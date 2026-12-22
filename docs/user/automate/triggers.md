@@ -38,6 +38,8 @@ To delete one, select **Delete trigger**. Dispand asks first, and says how many 
 
 Every member can create and edit triggers. Only managers set the trigger's budget (see [Budgets and spending](budgets.md)).
 
+For a trigger that starts by itself (any kind but **Chat** and **Button**), the sheet says above **Save** whose its Jobs are, so who receives their approval requests first. When they are someone else's, it says that once you save, its future Jobs are yours and their approval requests come to you. **Turn off instead**, when deleting, saves the trigger too. Jobs already started stay whose they were.
+
 :::note
 Any member can chat with any agent: if the agent has no enabled **Chat** trigger, Dispand creates one named "Chat" when someone starts a conversation. See [Chat with agents](../agents/chats.md).
 :::

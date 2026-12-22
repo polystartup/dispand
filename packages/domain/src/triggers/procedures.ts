@@ -16,7 +16,7 @@ import { cronProblem, nextFireAfter } from "../workflows/schedule.ts";
 import { overriddenAfter, refuseOwnDelete, sameValue } from "../plugins/overrides.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import type { AuditAction } from "../audit/model.ts";
-import { pages, widgets } from "../db/schema.ts";
+import { pages, user, widgets } from "../db/schema.ts";
 import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
 import { signingSecretAad } from "./signatures.ts";
@@ -199,6 +199,13 @@ async function deliveryView(context: Caller, triggerId: string) {
   }));
 }
 
+/** The person a trigger's Jobs are, by name, and whether it is the caller; null once that person is gone. */
+async function ownerOf({ db, actorId }: Caller, ownerId: string | null) {
+  if (!ownerId) return null;
+  const [found] = await db.select({ name: user.name }).from(user).where(eq(user.id, ownerId));
+  return found ? { name: found.name, you: ownerId === actorId } : null;
+}
+
 async function view(context: Caller, row: Row) {
   const { db } = context;
   const events =
@@ -225,6 +232,9 @@ async function view(context: Caller, row: Row) {
     rateCap,
     config,
     ...(nextFireAt ? { nextFireAt } : {}),
+    // Who its Jobs are, so who gets their approval requests first: whoever saved it last (`update`). A chat's or a
+    // button's are whoever starts them, so none is named.
+    ...(kind === "manual" ? {} : { owner: await ownerOf(context, row.ownerId) }),
     // A budget holds its new Jobs now, read at use (`triggerHold`): its list row says it waits for a budget.
     waitingForBudget: !!(await triggerHold(db, { id: row.id, name: row.name, agentId: row.agentId })),
     lastFires: fires.map((f) => ({

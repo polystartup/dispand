@@ -2,7 +2,7 @@ import type { WorkflowDef } from "@dispand/domain/workflows/model";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Play } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useChatSelection } from "../../lib/chat-sessions.tsx";
 import { Trans, useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -117,15 +117,22 @@ export function StartButton({
     onSuccess: ({ runId }) => onRunStarted(runId),
   });
   const status = run?.run.status;
+  const hint = useId();
   return (
     <div className="flex flex-1 flex-col justify-center gap-3 px-5 pb-5">
       {disabled ? (
         <p className="text-[14px] text-muted">{t("widget.triggerDisabled")}</p>
       ) : (
-        <Button className="self-start" disabled={starting.isPending} onClick={() => starting.mutate()}>
-          <Play aria-hidden />
-          {label}
-        </Button>
+        <div className="flex flex-col gap-1.5">
+          <Button className="self-start" disabled={starting.isPending} onClick={() => starting.mutate()} aria-describedby={hint}>
+            <Play aria-hidden />
+            {label}
+          </Button>
+          {/* The page is its person's alone, the run isn't: a run a button starts is in no conversation, so the workspace reads it (`readableRun`). */}
+          <p id={hint} className="text-[12px] text-faint">
+            {t("widget.runReaders")}
+          </p>
+        </div>
       )}
       {starting.error && (
         <p role="alert" className="text-[13px] text-danger">

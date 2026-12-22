@@ -647,3 +647,24 @@ test("TriggerSheet sets a webhook's signature check without submitting the sheet
   await again.user.click(screen.getByRole("button", { name: "Remove check" }));
   expect(fake.triggers.setSignature.mock.calls[1]![0]).toEqual({ id: expect.any(String), preset: null });
 });
+
+test("TriggerSheet › an automatic trigger says whose its Jobs are, and that saving makes them yours; a button says nothing", async () => {
+  const weekly = { kind: "schedule", enabled: true, config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } } as const;
+  mount(triggerRow({ ...weekly, owner: { name: "Ada", you: false } } as never));
+  expect(
+    screen.getByText(
+      "Its Jobs are Ada's: they receive their approval requests first. Once you save, its future Jobs are yours, and their approval requests come to you.",
+    ),
+  ).toBeTruthy();
+  cleanup();
+  mount(triggerRow({ ...weekly, owner: { name: "Me", you: true } } as never));
+  expect(screen.getByText("Its Jobs are yours: you receive their approval requests first.")).toBeTruthy();
+  cleanup();
+  mount(triggerRow({ ...weekly, owner: null } as never));
+  expect(screen.getByText("Once you save, its future Jobs are yours, and their approval requests come to you first.")).toBeTruthy();
+  cleanup();
+  const { user } = mount();
+  expect(screen.queryByText(/approval requests/)).toBeNull();
+  await user.click(screen.getByRole("radio", { name: "Schedule" }));
+  expect(screen.getByText("Its Jobs will be yours: you receive their approval requests first.")).toBeTruthy();
+});

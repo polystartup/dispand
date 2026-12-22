@@ -134,6 +134,7 @@
     "triggerGone": "This trigger is no longer available.",
     "triggerFailed": "Could not load this trigger.",
     "triggerJobsFailed": "Could not load this trigger's Jobs.",
+    "runReaders": "Everyone in this workspace can read the run it starts.",
     "triggerDisabled": "This trigger is disabled."
   },
   "lastRun": {
