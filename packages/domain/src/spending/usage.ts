@@ -182,8 +182,16 @@ async function coverage(db: Db | Tx, workspaceId: string, range: UsageRange, now
         where ${workspaces.id} = ${workspaceId}))) at time zone ${timeZone}) + interval '1 day', 'YYYY-MM-DD') as "keptFrom"`);
   const [row] = (result as unknown as { rows: { start: Date | string; end: Date | string; days: number | string; keptFrom: string }[] }).rows;
   if (Number(row!.days) > MAX_RANGE_DAYS) throw new ORPCError("BAD_REQUEST", message("spending.range.tooLong", { days: String(MAX_RANGE_DAYS) }));
-  const at = and(eq(spendingCalls.workspaceId, workspaceId), gte(spendingCalls.at, new Date(row!.start)), lt(spendingCalls.at, new Date(row!.end)));
   const day = sql<string>`to_char(${spendingCalls.at} at time zone ${timeZone}, 'YYYY-MM-DD')`;
+  // The instants a day ago either side, for the index, then each call's own local day: a zone whose midnight repeats
+  // (a change of daylight saving time at midnight) has no one instant a day starts at.
+  const DAY_MS = 86_400_000;
+  const at = and(
+    eq(spendingCalls.workspaceId, workspaceId),
+    gte(spendingCalls.at, new Date(new Date(row!.start).getTime() - DAY_MS)),
+    lt(spendingCalls.at, new Date(new Date(row!.end).getTime() + DAY_MS)),
+    sql`${day} between ${range.from} and ${range.to}`,
+  );
   // Grouped and ordered by its position, the first column: its time zone is a parameter, which Postgres won't match across clauses.
   return { cover: { timeZone, from: range.from, to: range.to, keptFrom: row!.keptFrom } satisfies Coverage, at, day, byDay: sql`1` };
 }
@@ -375,7 +383,9 @@ export async function subscriptionShares(
     ids.length ? (await db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, ids))).map((u) => [u.id, u.name]) : [],
   );
   const present = new Set<string>();
-  for (const id of ids) if ((await authorize(db, id, place.organizationId, place.workspaceId)) !== null) present.add(id);
+  // Only whom the reader may be told by name: everyone else's use is one part, whether they left or not.
+  for (const id of ids)
+    if ((reader.everyone || id === reader.userId) && (await authorize(db, id, place.organizationId, place.workspaceId)) !== null) present.add(id);
   const live = await enrollmentsOf(db, place);
 
   const people: Omit<PersonShare, "share">[] = [];

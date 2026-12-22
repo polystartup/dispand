@@ -209,6 +209,19 @@ test("days are the budget time zone's, across a change of daylight saving time",
   ]);
 });
 
+test("a day whose midnight repeats starts at its first one", async () => {
+  const owner = await ownerContext();
+  await call(router.spending.setTimeZone, { timeZone: "America/Havana" }, { context: owner });
+  // Havana turns its clocks back at 1:00 to midnight on 1 November: 04:30 UTC is 00:30 that day, the first time.
+  await owner.db
+    .insert(spendingCalls)
+    .values([call$(owner, { value: 1, at: new Date("2026-11-01T03:59:00Z") }), call$(owner, { value: 2, at: new Date("2026-11-01T04:30:00Z") })]);
+  const context = { ...owner, now: () => new Date("2026-11-10T00:00:00Z") };
+  const days = async (d: string) => (await call(router.spending.usage, { from: d, to: d }, { context })).rows.map((r) => [r.day, r.valueMicros]);
+  expect(await days("2026-10-31")).toEqual([["2026-10-31", 1]]);
+  expect(await days("2026-11-01")).toEqual([["2026-11-01", 2]]);
+});
+
 test("days before retention are unavailable, the day it cuts into included", async () => {
   const owner = await ownerContext();
   await owner.db.update(organizations).set({ auditRetentionDays: 10 }).where(eq(organizations.id, owner.organizationId));
