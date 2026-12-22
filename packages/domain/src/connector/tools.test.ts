@@ -7,7 +7,8 @@ import { audit, connectorGrants, oauthAccessToken, oauthClient, oauthRefreshToke
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
-import { storedToken } from "./grants.ts";
+import { requestApproval } from "./approvals.ts";
+import { type ConnectorGrant, storedToken } from "./grants.ts";
 import { memoryRateLimits } from "./limits.ts";
 import { type ConnectorApp, handleConnectorMcp } from "./mcp.ts";
 
@@ -129,7 +130,26 @@ test("request_approval asks the person in their Inbox, for the conversation's pr
     "expired",
     "expired",
   ]);
-  expect((await s.db.select({ status: proposals.status }).from(proposals).where(eq(proposals.id, proposalId)))[0]!.status).toBe("draft");
+  expect((await s.db.select({ status: proposals.status }).from(proposals).where(eq(proposals.id, proposalId)))[0]!.status).toBe("draft"); // The app reads it as expired, and can't ask in that conversation any more.
+  expect((await s.tool("answer_status", { approval })).structuredContent!.result).toMatchObject({ status: "expired" });
+  const grant: ConnectorGrant = { grantId: "g1", userId: s.ownerId, organizationId: s.organizationId, workspaceId: s.workspaceId, role: "owner" };
+  expect(await requestApproval(s.app, grant, conversation, { message: "Again?" })).toEqual({
+    ok: false,
+    error: "This conversation is over: start a new one with stem_start.",
+  });
+});
+
+test("an Approval asked in words: empty words are refused; approved with no reason, nothing is applied", async () => {
+  const s = await connected();
+  const started = await s.tool("tables_list", {});
+  const { conversation } = started.structuredContent!;
+  expect((await s.tool("request_approval", { message: " ", conversation })).isError).toBe(true);
+  const { approval } = (await s.tool("request_approval", { message: "Email the client?", conversation })).structuredContent!.result as { approval: string };
+  await call(router.questions.answer, { questionId: approval, answer: { kind: "permission", decision: "allow" } }, { context: s });
+  const status = (await s.tool("answer_status", { approval, conversation })).structuredContent!.result as Record<string, unknown>;
+  expect(status).toMatchObject({ status: "approved" });
+  expect(status).not.toHaveProperty("reason");
+  expect(status).not.toHaveProperty("applied");
 });
 
 test("approved in the Inbox, Dispand makes the proposal in the conversation, once; answer_status says what was made", async () => {
