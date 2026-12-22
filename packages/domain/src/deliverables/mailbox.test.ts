@@ -76,3 +76,22 @@ test("a token another authorization server issued never goes to Gmail's API", as
   await expect(opened.mailbox.account()).rejects.toEqual(new MailboxError("signIn"));
   expect(calls).toEqual([]);
 });
+
+test("a sign-in that can't be refreshed asks to sign in again; a refresh that fails is unreachable", async () => {
+  const { ctx, calls, fakeGmail, tool } = await setup();
+  const id = await tool();
+  const { ReauthorizeError } = await import("../tools/oauth-provider.ts");
+  const { ToolError } = await import("../tools/errors.ts");
+  const failing = (error: unknown) => ({ ...ctx, tools: { ...ctx.tools, accessToken: async () => Promise.reject(error) } });
+  const none = { ...ctx, tools: { ...ctx.tools, accessToken: async () => null } };
+  await expect((await toolMailbox(failing(new ReauthorizeError("tools.fail.reauthorize")), id, fakeGmail))!.mailbox.account()).rejects.toEqual(
+    new MailboxError("signIn"),
+  );
+  await expect((await toolMailbox(failing(new ToolError("tools.fail.renewFailed")), id, fakeGmail))!.mailbox.account()).rejects.toEqual(
+    new MailboxError("unreachable"),
+  );
+  await expect((await toolMailbox(none, id, fakeGmail))!.mailbox.account()).rejects.toEqual(new MailboxError("signIn"));
+  expect(calls).toEqual([]);
+  // A connector that can't give tokens opens no mailbox.
+  expect(await toolMailbox({ ...ctx, tools: { ...ctx.tools, accessToken: undefined } }, id, fakeGmail)).toBeNull();
+});
