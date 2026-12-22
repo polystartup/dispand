@@ -9,6 +9,7 @@ import { errorCode, errorKind } from "../log.ts";
 import { SecretError, type SecretBox } from "../secrets.ts";
 import { type SignatureHeaders, signingSecretAad, stripeEventId, verifySignature } from "./signatures.ts";
 import { emitLog, inSpan, meter, tracer } from "../telemetry/index.ts";
+import { organizationRefusal } from "../workspace/gate.ts";
 
 // Webhook triggers: another service calls `/hooks/<secret>`, and the trigger's agent gets a Job told
 // what was sent. A delivery is stored as one of the trigger's items (`poll_items`), and the scheduler
@@ -81,7 +82,7 @@ async function lockTrigger(tx: Tx, triggerId: string, deadline: number): Promise
 }
 
 /** What a delivery came to: stored for a Job, a repeat of a stored one, or refused. Only `stored` and `duplicate` are answered as accepted. */
-export type DeliveryResult = "stored" | "duplicate" | "not-found" | "full" | "busy" | "bad-signature";
+export type DeliveryResult = "stored" | "duplicate" | "not-found" | "full" | "busy" | "bad-signature" | "refused";
 
 const sha256 = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 
@@ -130,7 +131,9 @@ export type Delivery = {
  * (`duplicate`). Without one, each delivery is a new event under a random key, since a sender that always sends the
  * same body (a deploy hook, a ping) must start a Job each time. A trigger with a signature check (`signatures.ts`) refuses an
  * unsigned or wrongly signed delivery (`bad-signature`), answered as an unknown URL. Past `MAX_WAITING_DELIVERIES` waiting, `full`. Deliveries of one
- * trigger sent together wait their turn up to `DELIVERY_WAIT_MS`, then `busy`. Every result but `not-found` has its Audit row.
+ * trigger sent together wait their turn up to `DELIVERY_WAIT_MS`, then `busy`. While the install refuses the trigger's organization
+ * (`workspace/gate.ts`), `refused` before anything is stored, for the sender to retry later. Every result but `not-found`
+ * and `refused` has its Audit row.
  */
 export function receiveDelivery(db: Db, secrets: SecretBox, delivery: Delivery, now = new Date()): Promise<{ result: DeliveryResult; triggerId?: string }> {
   // The route as a template: the path holds the secret, and no span records it (`telemetry-requests.mjs` ignores `/hooks/`).
@@ -138,7 +141,7 @@ export function receiveDelivery(db: Db, secrets: SecretBox, delivery: Delivery, 
     const received = await store(db, secrets, delivery, now);
     span.setAttribute("dispand.result", received.result);
     if (received.triggerId) span.setAttribute("dispand.trigger.id", received.triggerId);
-    if (received.result === "not-found") countDelivery("not-found", delivery.bytes);
+    if (received.result === "not-found" || received.result === "refused") countDelivery(received.result, delivery.bytes, received.triggerId);
     return received;
   });
 }
@@ -156,6 +159,8 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
   );
   // The lookup is by hash; the comparison itself takes the same time whatever the stored value.
   if (!found?.hash || !timingSafeEqual(Buffer.from(found.hash), Buffer.from(hash))) return { result: "not-found" };
+  // The organization gate, as for its Jobs: nothing is stored or audited while the install refuses the organization.
+  if (organizationRefusal(db, found.organizationId, "request")) return { result: "refused", triggerId: found.id };
   const scope = { organizationId: found.organizationId, workspaceId: found.workspaceId };
   const deadline = Date.now() + DELIVERY_WAIT_MS;
   const result = await inLine(found.id, deadline, (until) =>

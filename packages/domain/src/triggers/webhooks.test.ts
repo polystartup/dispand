@@ -7,7 +7,7 @@ import { Engine } from "../engine/engine.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
-import { asCli, ownerContext, runnerWithClis } from "../runners/test-support.ts";
+import { asCli, ownerContext, refusing, runnerWithClis } from "../runners/test-support.ts";
 import { MAX_IN_LINE, MAX_WAITING_DELIVERIES, receiveDelivery } from "./webhooks.ts";
 import type { SignatureHeaders } from "./signatures.ts";
 
@@ -87,6 +87,17 @@ test("webhooks › an unknown, malformed, replaced or disabled URL is not found,
   // Only the hash is kept.
   const [row] = await s.context.db.select({ hash: triggers.webhookSecretHash }).from(triggers).where(eq(triggers.id, s.trigger.id));
   expect(row!.hash).toMatch(/^[0-9a-f]{64}$/);
+});
+
+test("webhooks › while the install refuses its organization, a delivery is refused before anything is stored or audited", async () => {
+  const s = await setup();
+  const lift = refusing(s.context.db, s.context.organizationId, { key: "organization.refused", link: "https://example.com/billing" });
+  expect(await s.send("{}", "guid-1")).toEqual({ result: "refused", triggerId: s.trigger.id });
+  expect(await s.context.db.select().from(pollItems).where(eq(pollItems.triggerId, s.trigger.id))).toEqual([]);
+  expect(await s.context.db.select().from(audit).where(eq(audit.action, "webhook.received"))).toEqual([]);
+  // Once it may be used again, the sender's retry is stored.
+  lift();
+  expect((await s.send("{}", "guid-1")).result).toBe("stored");
 });
 
 test("webhooks › past the waiting limit a delivery is refused; past the hour's cap they wait their turn", async () => {

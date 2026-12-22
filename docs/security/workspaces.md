@@ -4,7 +4,8 @@
   (the organization gate, `docs/ARCHITECTURE.md`): it is checked only once the caller is admitted
   there, so a non-member still gets NOT_FOUND, never the organization's id or the refusal's link.
   Admitted, a Job's token gets the refusal for its tool listings and calls, and a runner's token
-  for its chat file downloads.
+  for its chat file downloads. A webhook URL, admitted by its secret, gets a bare 503: nothing is
+  stored or audited, and the answer holds no word of the refusal.
 - **What spans workspaces reads ids, kinds, statuses, times and hashes, never content.** Work
   under SYSTEM (`db/scope.ts`) finds which workspace or run something belongs to, by such columns
   only, and writes nothing; what else it needs is read in that workspace's or run's scope. A
