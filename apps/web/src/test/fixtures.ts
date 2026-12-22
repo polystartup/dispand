@@ -10,6 +10,7 @@ export const agentRow = (given: Partial<Outputs["agents"]["list"][number]> = {})
   name: "Clerk",
   description: "",
   harnessId: "harness_1",
+  modelRule: null,
   systemPrompt: "",
   plugin: null,
   overridden: [],

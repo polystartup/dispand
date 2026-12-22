@@ -246,6 +246,12 @@ export const AuditDetails = z
     // What an edit of an agent, a harness, a skill, a tool or a plugin changed, for who reads the Audit.
     /** An agent's instructions, a harness's own or a chat trigger's. */
     instructions: changed,
+    /** An agent's model choice, saved: Fixed or Match tags, and how many tags each group holds (never which, but for its counts). */
+    modelMode: z.enum(["fixed", "tags"]),
+    classTags: n,
+    providerTags: n,
+    billingTags: n,
+    harnessTags: n,
     /** What an agent was given or had taken (skills, tools, native plugins, tables, rights, whom it consults), or the tools a skill requires. */
     access: changed,
     /** Which actions run without asking: of the tool `toolId`, of a tool for every agent, of a CLI (`harnessKind`), or a harness's permission mode. */
