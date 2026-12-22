@@ -104,7 +104,8 @@ export const io: Io = {
   get: async (url) => {
     // A redirect is answered as is, never followed: nothing goes to a host the person didn't type.
     const response = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(10_000) });
-    return { status: response.status, body: await response.text() };
+    // Only a 200 may be the build manifest: no other body is read.
+    return { status: response.status, body: response.status === 200 ? await response.text() : "" };
   },
   freeBytes,
 };

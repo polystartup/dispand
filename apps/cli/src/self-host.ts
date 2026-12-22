@@ -249,7 +249,9 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
       docker = checked.usable;
       return checked.results;
     },
-    async () => (docker ? imagesCheck(io, composeYaml, existing) : undefined),
+    // An install's own compose.yaml, kept as it is, names the images it starts.
+    async () =>
+      docker ? imagesCheck(io, existsSync(join(dir, "compose.yaml")) ? readFileSync(join(dir, "compose.yaml"), "utf8") : composeYaml, existing) : undefined,
     async (): Promise<Result> => {
       if (missing.length)
         return {
