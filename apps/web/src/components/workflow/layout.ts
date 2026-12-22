@@ -53,6 +53,7 @@ function place(sizes: Map<string, { w: number; h: number }>, edges: Edge[], rank
  */
 export function layoutWorkflow(def: WorkflowDef, touch = false): Layout {
   const ranksep = touch ? RANK_SEP.touch : RANK_SEP.pointer;
+  const footer = touch ? FOOTER.touch : FOOTER.pointer;
   const nodes = nodesOf(def);
   const groups: Layout["groups"] = {};
   const bodies = new Map<string, ReturnType<typeof place>>();
@@ -66,10 +67,10 @@ export function layoutWorkflow(def: WorkflowDef, touch = false): Layout {
     const body = nodes.filter((b) => b.loopId === n.id);
     const inside = place(new Map(body.map((b) => [b.id, CARD])), def.edges, ranksep);
     bodies.set(n.id, inside);
-    sizes.set(n.id, {
-      w: body.length === 0 ? CARD.w + 2 * GROUP.pad : inside.w + 2 * GROUP.pad,
-      h: body.length === 0 ? GROUP.emptyH : GROUP.header + inside.h + (touch ? FOOTER.touch : FOOTER.pointer),
-    });
+    sizes.set(
+      n.id,
+      body.length === 0 ? { w: CARD.w + 2 * GROUP.pad, h: GROUP.emptyH } : { w: inside.w + 2 * GROUP.pad, h: GROUP.header + inside.h + footer },
+    );
   }
   const top = place(sizes, def.edges, ranksep);
   const out: Layout["nodes"] = {};
