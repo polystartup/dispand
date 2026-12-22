@@ -35,11 +35,11 @@
   an agent's included, until it can no longer land (`HOLD_MS`); then what the mailbox shows settles it: a send found
   in the sent mail by the `Message-ID` Dispand gave it was sent, else the draft as read is recorded and a send needs a
   new confirmation. A send is never retried. An agent never sends one: a call of a tool's own action that would send a
-  deliverable's draft by its id (`send_message` with its `draftId`, any action named for sending with a draft id of
+  deliverable's draft by its id (`send_message` with its `draftId`, any action named for sending with a draft id, `draftId` or `draft_id`, of
   one of the workspace's deliverables) is refused before any approval is used, whichever tool it goes through, and
   recorded (`tool.call`, `refused`, reason `deliverable`), since its approval binds the id, not a version. **Out of scope:** an edit made in the mail app between the check and the
   write, which Gmail can't refuse (it has no precondition): a save replaces it, a send sends the confirmed version
-  instead. Versions keep the mail's content, removed with the run's content (`retention/runs.ts`); Audit rows
+  instead. Also out of scope: the same mailbox connected in another workspace, whose Jobs can't see this one's deliverables, so a send there by the draft's id isn't refused (the match is per workspace); and a runner's mail tool that runs its own send unasked, which the server never sees. Versions keep the mail's content, removed with the run's content (`retention/runs.ts`); Audit rows
   (`deliverable.*`) and telemetry hold ids, version numbers, a recipient count and kinds, never an address, a
   subject or a body, nor the mailbox's words on a refusal.
 - **A page open since before someone else's save neither drops nor misdirects a tool's credentials.**

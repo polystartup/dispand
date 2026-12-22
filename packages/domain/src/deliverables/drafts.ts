@@ -439,7 +439,8 @@ export async function deliverableOfDraft(db: Db | Tx, workspaceId: string, draft
  */
 export async function sendsDeliverable(db: Db | Tx, workspaceId: string, action: string, args: unknown): Promise<boolean> {
   if (!/send/i.test(action) || typeof args !== "object" || args === null) return false;
+  // Every spelling given: a server may read either, whichever the other names.
   const { draftId, draft_id: snake } = args as { draftId?: unknown; draft_id?: unknown };
-  const id = typeof draftId === "string" ? draftId : typeof snake === "string" ? snake : null;
-  return id !== null && (await deliverableOfDraft(db, workspaceId, id)) !== null;
+  for (const id of [draftId, snake]) if (typeof id === "string" && (await deliverableOfDraft(db, workspaceId, id))) return true;
+  return false;
 }

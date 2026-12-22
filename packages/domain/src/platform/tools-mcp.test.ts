@@ -692,6 +692,10 @@ test("a send of a deliverable's draft by its id is refused, approved or not, and
   expect((await s.context.db.select().from(questions).where(eq(questions.id, question)))[0]!.consumedAt).toBeNull();
   const [row] = await s.context.db.select().from(audit).where(eq(audit.action, "tool.call"));
   expect(row).toMatchObject({ result: "refused", details: { action: "send_message", reason: "deliverable" } });
+  // Both spellings are read: another draft's id under one doesn't let the deliverable's through under the other.
+  const both = await s.client.callTool({ name: send, arguments: { draftId: "r-999", draft_id: "r-123" } });
+  expect(both.isError).toBe(true);
+  expect(sent).toEqual([]);
   await s.approve(`mcp__job_tools__${send}`, { draftId: "r-999" });
   expect(textOf(await s.client.callTool({ name: send, arguments: { draftId: "r-999" } }))).toBe("sent");
 });
