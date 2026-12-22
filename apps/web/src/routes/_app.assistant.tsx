@@ -4,7 +4,12 @@ import { AssistantChat } from "../components/assistant/AssistantChat.tsx";
 
 export const Route = createFileRoute("/_app/assistant")({
   component: Assistant,
-  validateSearch: z.object({ run: z.string().max(100).optional(), agent: z.string().max(100).optional(), trigger: z.string().max(100).optional() }),
+  validateSearch: z.object({
+    run: z.string().max(100).optional(),
+    agent: z.string().max(100).optional(),
+    trigger: z.string().max(100).optional(),
+    draft: z.string().max(100).optional(),
+  }),
 });
 
 function Assistant() {

@@ -22,6 +22,7 @@ import enMemory from "../locales/en/memory.json";
 import enAudit from "../locales/en/audit.json";
 import enDashboard from "../locales/en/dashboard.json";
 import enSpending from "../locales/en/spending.json";
+import enDeliverables from "../locales/en/deliverables.json";
 import frAssistant from "../locales/fr/assistant.json";
 import frChat from "../locales/fr/chat.json";
 import frQuestions from "../locales/fr/questions.json";
@@ -42,6 +43,7 @@ import frMemory from "../locales/fr/memory.json";
 import frAudit from "../locales/fr/audit.json";
 import frDashboard from "../locales/fr/dashboard.json";
 import frSpending from "../locales/fr/spending.json";
+import frDeliverables from "../locales/fr/deliverables.json";
 
 // The page's strings, one namespace per area, in English and French (`locales/<language>/`), and
 // the `messages` namespace: what the server and the page share (`packages/domain/src/messages/`),
@@ -87,6 +89,7 @@ export const resources = {
     audit: enAudit,
     dashboard: enDashboard,
     spending: enSpending,
+    deliverables: enDeliverables,
     assistant: enAssistant,
     chat: enChat,
     questions: enQuestions,
@@ -110,6 +113,7 @@ export const resources = {
     audit: frAudit,
     dashboard: frDashboard,
     spending: frSpending,
+    deliverables: frDeliverables,
     assistant: frAssistant,
     chat: frChat,
     questions: frQuestions,

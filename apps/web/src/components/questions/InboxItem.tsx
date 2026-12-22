@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { type api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { ConsentPrompt } from "./ConsentPrompt.tsx";
+import { DraftReviewItem } from "./DraftReviewItem.tsx";
 import { PluginUpdateItem } from "./PluginUpdateItem.tsx";
 import { RecordedProposalScope } from "./RecordedProposalScope.tsx";
 import { type About, approvalWords, checkpointInput, checkpointKind, QuestionForm } from "./QuestionForm.tsx";
@@ -58,6 +59,29 @@ function useInboxText() {
     return answer.confirmed ? t("answer.confirmed") : answer.feedback ? t("answer.notConfirmedWith", { feedback: answer.feedback }) : t("answer.notConfirmed");
   };
   return { askedText, answerLine };
+}
+
+/** Why a Question reached the reader when it wasn't the agent's pick. */
+function Escalation({ item, from }: { item: InboxEntry; from: string }) {
+  const { t } = useTranslation("questions");
+  const escalation = item.escalation!;
+  return (
+    <div className="mb-3 space-y-1 text-[13px]">
+      <p className="font-medium">{t("escalation.asksYou", { agent: from })}</p>
+      {/* Why it reached you when it wasn't the agent's pick. */}
+      {escalation.previous || escalation.left ? (
+        <p className="text-faint">
+          {t(escalation.left === "timeout" ? "escalation.timedOut" : "escalation.previous", {
+            name: escalation.previous ?? t("escalation.formerMember"),
+          })}
+        </p>
+      ) : escalation.reason === "noFit" ? (
+        <p className="text-faint">{t("escalation.noFit")}</p>
+      ) : escalation.reason === "creator" ? (
+        <p className="text-faint">{t("escalation.creator")}</p>
+      ) : null}
+    </div>
+  );
 }
 
 /** One Question or Approval of the Inbox: answerable while it waits, then shown with its answer, who gave it and when. */
@@ -134,23 +158,7 @@ export function InboxItem({
           </Link>
         )}
       </p>
-      {item.escalation && open && (
-        <div className="mb-3 space-y-1 text-[13px]">
-          <p className="font-medium">{t("escalation.asksYou", { agent: from })}</p>
-          {/* Why it reached you when it wasn't the agent's pick. */}
-          {item.escalation.previous || item.escalation.left ? (
-            <p className="text-faint">
-              {t(item.escalation.left === "timeout" ? "escalation.timedOut" : "escalation.previous", {
-                name: item.escalation.previous ?? t("escalation.formerMember"),
-              })}
-            </p>
-          ) : item.escalation.reason === "noFit" ? (
-            <p className="text-faint">{t("escalation.noFit")}</p>
-          ) : item.escalation.reason === "creator" ? (
-            <p className="text-faint">{t("escalation.creator")}</p>
-          ) : null}
-        </div>
-      )}
+      {item.escalation && open && <Escalation item={item} from={from} />}
       {open && conflict ? (
         <p role="status" className="text-[14px] text-muted">
           {t("answeredElsewhere")}
@@ -168,6 +176,8 @@ export function InboxItem({
             </p>
           )}
         </div>
+      ) : open && item.draftReview ? (
+        <DraftReviewItem item={item} />
       ) : open ? (
         <QuestionForm
           question={item}

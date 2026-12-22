@@ -24,6 +24,8 @@ If Google's hosted server doesn't accept your account, use the runner entry.
 
 When you give the tool to an agent, these actions run without asking: search, read and create drafts. Everything else asks first, **including sending**. The `gmail.compose` scope does allow sending, so a person can still set a send action to run without asking on the agent's page. Keep it on ask unless you want an agent to send mail by itself. See [Tool permissions](../inbox/permissions.md).
 
+An agent can also prepare a reply as a draft for you to review, edit and send from Dispand: see [Review and send an agent's mail draft](../inbox/review-a-mail-draft.md).
+
 ## Set up the Google Cloud project
 
 1. In the [Google Cloud console](https://console.cloud.google.com/), create a project or pick one. With a Workspace account, create it inside your Workspace organization: only then can its consent screen be **Internal**.

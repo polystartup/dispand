@@ -47,6 +47,10 @@ When it is offered, a group named **Remember this decision** lets you choose how
 
 One Approval allows exactly the call shown, once. If the agent asks again with other arguments, it asks again.
 
+### A mail draft's review request
+
+An agent that prepared a reply draft in Gmail can ask you to review it. The item reads "Review a reply draft:" and the subject, and **Open draft** opens the draft where you read, edit, review and send it. See [Review and send an agent's mail draft](review-a-mail-draft.md).
+
 ### An agent's own request
 
 An agent can ask for approval in its own words. The card shows the agent's text and an **Approve** button instead of **Allow**. The agent waits for you however long it takes, and this request asks in every permission mode.

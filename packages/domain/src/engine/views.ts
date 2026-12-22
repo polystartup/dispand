@@ -189,6 +189,8 @@ export function questionView(q: QuestionRow, step?: Pick<StepRow, "status" | "pe
     proposalId,
     rootId,
     ...(replied ? { replied } : {}),
+    // A review request of a mail draft (`deliverables/reviews.ts`): answered from the draft, never by the generic form.
+    ...(q.deliverableVersionId ? { draftReview: true as const } : {}),
     ...(recovery ? { recovery } : {}),
     ...(q.consent ? { consent: q.consent.state === "awaiting" && step && !going(step) ? ("ended" as const) : q.consent.state } : {}),
     // Who may answer it now (null: no person, as a consult).

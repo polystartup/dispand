@@ -3,8 +3,10 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { ChevronLeft } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { z } from "zod";
 import { WhoReads } from "../components/assistant/Sharing.tsx";
 import { JobAudit } from "../components/audit/AuditList.tsx";
+import { RunDrafts } from "../components/deliverables/DraftCard.tsx";
 import { RunConsults } from "../components/runs/RunConsults.tsx";
 import { JobSpend } from "../components/runs/JobSpend.tsx";
 import { RunFailure } from "../components/runs/RunFailure.tsx";
@@ -20,7 +22,11 @@ import { POLL_MS, useRun } from "../lib/run-watch.ts";
 import { useStored } from "@/lib/message";
 import { useWorkspaces } from "../lib/workspace.tsx";
 
-export const Route = createFileRoute("/_app/settings/workflows/runs/$runId")({ component: RunPage });
+// `draft`: a mail draft of the run to show open (the Inbox's "Open draft").
+export const Route = createFileRoute("/_app/settings/workflows/runs/$runId")({
+  component: RunPage,
+  validateSearch: z.object({ draft: z.string().max(100).optional() }),
+});
 
 type Run = NonNullable<ReturnType<typeof useRun>>["run"];
 
@@ -57,6 +63,8 @@ function RunPage() {
   const stored = useStored();
   const format = useFormat();
   const { runId } = Route.useParams();
+  // Read from the address, as the chat does (`ChatSessionHost`).
+  const draft = new URLSearchParams(location.search).get("draft") ?? undefined;
   const check = useQuery({
     ...orpc.runs.access.queryOptions({ input: { runId } }),
     retry: false,
@@ -183,6 +191,8 @@ function RunPage() {
         )}
       </header>
       {run.source === "agent" && <RunConsults runId={run.id} live={!run.finishedAt} />}
+      {/* A trigger's Job has no conversation: its drafts sit above the steps, outside the folded transcript. */}
+      <RunDrafts run={state} openId={draft} />
       <RunSteps
         state={state}
         def={def}

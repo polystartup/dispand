@@ -87,6 +87,9 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   // What the Inbox item's actions close or change, and the runs it names.
   // A setup card counts the conversation's waiting Questions.
   "questions.answer": ["questions", "runs.conversations", "tools.setupReadiness"],
+  // A mail draft's decision or send closes its review request, which the Inbox lists.
+  "deliverables.answerReview": ["deliverables", "questions"],
+  "deliverables.send": ["deliverables", "questions"],
   "questions.consent": ["questions", "runs.conversations"],
   "questions.letGoOn": ["questions", "runs"],
   "questions.stopJobLimit": ["questions", "runs"],
@@ -142,6 +145,10 @@ const staleOnFailure: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "questions.consent": ["runs.conversations"],
   "questions.letGoOn": ["questions", "runs"],
   "questions.stopJobLimit": ["questions", "runs"],
+  // A draft that changed since it was read (another person, the agent, Gmail): shown as it is now, the person's edits kept in the browser.
+  "deliverables.save": ["deliverables"],
+  "deliverables.send": ["deliverables", "questions"],
+  "deliverables.answerReview": ["deliverables", "questions"],
 };
 
 /** The queries to read again after the mutation with this key; oRPC's keys are `[[namespace, procedure], { type: "mutation" }]`. */
