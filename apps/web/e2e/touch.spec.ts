@@ -106,7 +106,7 @@ for (const width of [320, 390]) {
       await rpc(page, "runs/start", { workflowId: workflow.id });
       const { start } = await runner.waitFor("session.start");
       const tone = {
-        question: `Which tone for ${width}?`,
+        question: `What size at ${width}px?`,
         header: "Tone",
         options: [{ label: "Formal", description: "Reads like a letter" }, { label: "Casual" }],
         multiSelect: false,
