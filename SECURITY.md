@@ -52,6 +52,11 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`connector/mcp.test.ts`](packages/domain/src/connector/mcp.test.ts): "without a valid connector token, every method, tool name and bearer gets the 401 pointing to the metadata, and nothing else",
   "a connector-shaped token nobody issued gets the same 401, and the default verifier knows none" and
   "past its bucket, a caller without a token gets a 429 with Retry-After; an address's limit stays apart from a vendor's range".
+- **Dispand's views in an AI host open no channel to the model**: they declare no capability and register no app
+  tool, never write the model's context or send it a message, render only the tool's result as text (never the input
+  the host forwards), take host messages only from their parent, and load, connect to and frame no outside domain.
+  [`connector-view.spec.ts`](apps/web/e2e/connector-view.spec.ts) (end to end): "a view renders only the host's result, as text, follows the theme and sends nothing but its link";
+  [`connector/view.test.ts`](packages/domain/src/connector/view.test.ts): "a view's resource lists no connect, resource, frame or base domain, and the origin Claude gives the install's /mcp".
 - **A page loads from, and connects to, the app's own origin only.**
   [`page-security.test.ts`](apps/web/src/server/page-security.test.ts): "a page keeps what it loads and where it sends to its own origin".
 - **An agent's text is shown formatted, and loads nothing.**

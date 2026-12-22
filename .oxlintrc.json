@@ -133,6 +133,12 @@
     // Plain JavaScript has no compiler to catch an undefined name. The service worker runs where `self` is global.
     { "files": ["**/*.js", "**/*.mjs", "**/*.cjs"], "rules": { "no-undef": "error" } },
     { "files": ["apps/web/public/sw.js"], "globals": { "self": "readonly" } },
+    // The MCP Apps views' shell runs in a host's frame, after the MCP Apps client and the view's script inlined before it (`connector/view.ts`).
+    {
+      "files": ["packages/domain/src/connector/view/*.js"],
+      "env": { "browser": true },
+      "globals": { "App": "readonly", "PostMessageTransport": "readonly", "render": "readonly" }
+    },
     // OpenTelemetry's SDK is known to one module only (`packages/domain/src/telemetry/`), which
     // owns redaction: nothing reaches an exporter without going through it.
     {

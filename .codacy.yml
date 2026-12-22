@@ -12,3 +12,8 @@ engines:
   tsqllint:
     exclude_paths:
       - "packages/*/drizzle/**"
+  # Opengrep (Codacy's Semgrep patterns). Browser tests stand in for hosts: a frame of no origin (a sandboxed `srcdoc`) is posted to with
+  # "*", and the stand-in checks each message's window instead of its origin, as MCP Apps hosts do.
+  opengrep:
+    exclude_paths:
+      - "apps/web/e2e/connector-view.spec.ts"
