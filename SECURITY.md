@@ -400,11 +400,13 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **A worker's only route is its supervisor.**
   [`egress.test.ts`](apps/runner/test/sandbox/egress.test.ts): "reaches no metadata, host, supervisor or other worker address, by any form or name; a public host, and the model forwarder".
 - **A personal subscription is spent only on its subscriber's own work, and never enters a worker.** Their own work: a Job
-  or chat they start by hand, a workflow run they start themselves (not a page's code or a Job) and a consult whose
-  every Job up its chain is theirs, the first one started by hand.
-  [`personal-placement.test.ts`](packages/domain/src/engine/personal-placement.test.ts): "a schedule's run, a run with a missing actor and a run whose actor lost access never get a grant";
+  or chat they start by hand, a workflow run they start themselves (not a page's code or a Job), a consult whose
+  every Job up its chain is theirs, the first one started by hand, and the Jobs and runs of a schedule they own while
+  no one else changed its agent or workflow since they last saved it (marked with that change, cleared only by their save).
+  [`personal-placement.test.ts`](packages/domain/src/engine/personal-placement.test.ts): "a schedule's run from no schedule of hers, a run with a missing actor and a run whose actor lost access never get a grant";
   "each origin is placed by whose work it is and who started it";
   "a consult's grant is denied at the next request once its chain is no longer all hers";
+  "someone else's change to her scheduled agent or workflow keeps its runs off her subscription until she saves it again";
   [`supervisor.test.ts`](apps/runner/src/subscriptions/supervisor.test.ts): "the subscription logins are never among a worker's mounts".
 - **A personal subscription's plan limits are kept only for its active enrollment, and never mix with the machine's.**
   [`hub.test.ts`](packages/domain/src/runners/hub.test.ts): "a personal subscription's plan limits are kept for its active enrollment alone, apart from the runner's, and go with it";

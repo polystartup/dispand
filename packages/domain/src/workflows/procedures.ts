@@ -240,6 +240,11 @@ async function save(
       .returning();
     // The schedule starts its runs as the workflow's creator.
     await syncSchedule(tx, workflow.ownerId, workflow.id, input.def, now);
+    // Its owner's save clears the mark; another person's change of what it runs sets it (`runners/grants.ts`).
+    await tx
+      .update(schedules)
+      .set({ othersEdited: sql`${schedules.ownerId} is distinct from ${context.actorId}` })
+      .where(and(eq(schedules.workflowId, workflow.id), version !== current!.currentVersion ? undefined : eq(schedules.ownerId, context.actorId)));
     return row!;
   });
   // As `get` gives it: the editor keeps the saved workflow as its cached `get`.

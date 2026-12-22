@@ -1089,6 +1089,9 @@ export const triggers = pgTable(
       .references(() => agents.id, { onDelete: "cascade" }),
     kind: text("kind", { enum: TRIGGER_KINDS }).notNull(),
     enabled: boolean("enabled").notNull().default(true),
+    // Someone other than its owner changed what it runs since the owner last saved it: its Jobs or runs no longer use the
+    // owner's subscription until the owner saves it again (`runners/grants.ts`). Set with that change, cleared by the owner's save.
+    othersEdited: boolean("others_edited").notNull().default(false),
     name: text("name").notNull(),
     // Added to the Job's prompt for this trigger.
     instructions: text("instructions").notNull().default(""),
@@ -1163,6 +1166,9 @@ export const schedules = pgTable(
       .references(() => workflows.id, { onDelete: "cascade" }),
     ownerId: text("owner_id").references(() => user.id, { onDelete: "set null" }),
     cron: text("cron").notNull(),
+    // Someone other than its owner changed what it runs since the owner last saved it: its Jobs or runs no longer use the
+    // owner's subscription until the owner saves it again (`runners/grants.ts`). Set with that change, cleared by the owner's save.
+    othersEdited: boolean("others_edited").notNull().default(false),
     timezone: text("timezone").notNull(),
     enabled: boolean("enabled").notNull().default(true),
     nextFireAt: timestamp("next_fire_at", { withTimezone: true }).notNull(),

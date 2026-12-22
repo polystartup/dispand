@@ -111,9 +111,9 @@ test("the subscriber's own Job started by hand gets a grant on her enrollment, w
   expect(ended).toEqual([grant!.id]);
 });
 
-test("a schedule's run, a run with a missing actor and a run whose actor lost access never get a grant", async () => {
+test("a schedule's run from no schedule of hers, a run with a missing actor and a run whose actor lost access never get a grant", async () => {
   const { context, job, step, startOf, finish, paused } = await setup(1);
-  // A schedule's Job of the subscriber herself runs on no subscription; with no workspace key it can't run at all.
+  // A Job marked as a schedule's, from a trigger that is no schedule of hers, runs on no subscription; with no workspace key it can't run at all.
   const scheduled = await job("mia", { type: "schedule", scheduledFor: "2026-11-11T09:00:00.000Z" });
   expect(startOf(scheduled)).toBeUndefined();
   expect(await step(scheduled)).toMatchObject({ status: "failed", placement: null });
@@ -188,7 +188,7 @@ test("the per-request check denies after revocation, and the runner is told the 
   expect(await checkGrant(context.db, runnerId, b.id)).toBeNull();
 });
 
-test("a runner with an enrollment and no workspace key is ready for its subscriber's own run, and not for anyone else's or a schedule's", async () => {
+test("a runner with an enrollment and no workspace key is ready for its subscriber's own run, and not for anyone else's or a schedule's that isn't hers", async () => {
   const { context, runnerId, job, step, startOf } = await setup();
   expect(startOf(await job("mia"))?.grant).toBeDefined();
   for (const runId of [await job(context.ownerId), await job("mia", { type: "schedule", scheduledFor: "2026-11-11T09:00:00.000Z" })]) {
@@ -1362,14 +1362,46 @@ async function origins(kind: "codex" | "claude-code") {
     if (row?.placement?.kind === "personal" && row.placement.actorId === "mia" && s.startOf(runId)?.grant) return "personal";
     return row?.error?.includes("engine.fail.personalOnly") ? "workspace" : `unexpected: ${row?.status} ${row?.error}`;
   };
-  return { ...s, workflow, trigger: trigger!, agent: agent!, created, consult, asJob, start, pick, placed };
+  const at = "2026-11-11T09:00:00.000Z";
+  /** A schedule of the agent saved by `by` (her, unless said). */
+  const schedule = async (by: typeof context = mia as typeof context) =>
+    call(
+      router.triggers.create,
+      { agentId: agent!.id, name: "Daily", instructions: "Sort.", config: { kind: "schedule", cron: "0 9 * * *", timezone: "UTC" } },
+      { context: by },
+    );
+  /** A Job its schedule fired, for the schedule's owner, as the scheduler makes it. */
+  const fired = async (triggerId: string) => {
+    const [t] = await context.db.select({ ownerId: triggers.ownerId }).from(triggers).where(eq(triggers.id, triggerId));
+    return created({
+      ownerId: t!.ownerId,
+      agentId: agent!.id,
+      triggerId,
+      cause: { kind: "schedule", scheduledFor: at, depth: 0 },
+      firing: { type: "schedule", scheduledFor: at },
+    });
+  };
+  /** Her workflow on a schedule, with one step of the agent: its id, and a run its schedule fires. */
+  const scheduled = await call(router.workflows.create, { name: "Nightly" }, { context: mia });
+  const nightly = {
+    trigger: { type: "schedule", field: { id: "n_at", key: "at", type: "schedule", label: "At", cron: "0 2 * * *", timezone: "UTC" } },
+    steps: [{ id: "n_note", key: "note", type: "agent", name: "Note", agentId: agent!.id, prompt: "Write a note." }],
+    edges: [{ from: "n_at", to: "n_note" }],
+  };
+  await call(router.workflows.update, { id: scheduled.id, name: "Nightly", def: nightly as never }, { context: mia });
+  const nightlyRun = async () => {
+    const runId = await context.db.transaction((tx) => engine.createRun(tx, scheduled.id, { type: "schedule", scheduledFor: at }));
+    await engine.continueRun(runId);
+    return runId;
+  };
+  return { ...s, workflow, trigger: trigger!, agent: agent!, created, consult, asJob, start, pick, placed, schedule, fired, scheduled, nightly, nightlyRun };
 }
 
 describe.each(["codex", "claude-code"] as const)("%s: whose own work runs on her subscription", (kind) => {
   test("each origin is placed by whose work it is and who started it", async () => {
     const o = await origins(kind);
     const hers = await o.job("mia");
-    const schedule = await o.job("mia", { type: "schedule", scheduledFor: "2026-11-11T09:00:00.000Z" });
+    const schedule = await o.fired((await o.schedule()).id);
     const page = await o.pick({ kind: "page", pageId: "page_x", depth: 0 }, { type: "manual" });
     const event = await o.pick({ kind: "event", eventId: "ev_1", jobId: hers, rootJobId: hers, depth: 1 }, { type: "event", eventId: "ev_1", outputs: {} });
     const poll = await o.pick(
@@ -1390,7 +1422,10 @@ describe.each(["codex", "claude-code"] as const)("%s: whose own work runs on her
       ["her consult under a poll's Job", await o.consult(poll), "workspace"],
       ["her consult under someone else's Job", await o.consult(somebody), "workspace"],
       ["someone else's consult under her Job", await o.consult(hers, o.context.ownerId), "workspace"],
-      ["her schedule's Job", schedule, "workspace"],
+      ["her schedule's Job", schedule, "personal"],
+      ["her workflow schedule's run", await o.nightlyRun(), "personal"],
+      ["someone else's schedule's Job", await o.fired((await o.schedule(o.context)).id), "workspace"],
+      ["a manual trigger's Job marked as a schedule's", await o.job("mia", { type: "schedule", scheduledFor: "2026-11-11T09:00:00.000Z" }), "workspace"],
       ["an event's Job", event, "workspace"],
       ["a poll's Job", poll, "workspace"],
       ["a page's Job", page, "workspace"],
@@ -1407,6 +1442,34 @@ describe.each(["codex", "claude-code"] as const)("%s: whose own work runs on her
     await o.engine.continueRun(runId);
     expect(await o.placed(runId)).toBe("workspace");
   });
+});
+
+test("someone else's change to her scheduled agent or workflow keeps its runs off her subscription until she saves it again", async () => {
+  const o = await origins("codex");
+  const { context, mia, agent } = o;
+  const daily = await o.schedule();
+  const edit = (by: typeof context, systemPrompt: string) =>
+    call(router.agents.update, { id: agent.id, name: "Clerk", harnessId: o.harness.id, systemPrompt }, { context: by });
+  // Her own edit of the agent leaves her schedules hers.
+  await edit(mia as typeof context, "Be brief, Mia says.");
+  expect(await o.placed(await o.fired(daily.id))).toBe("personal");
+  expect(await o.placed(await o.nightlyRun())).toBe("personal");
+  // Someone else's edit marks both, and her own edit after it doesn't undo that.
+  await edit(context, "Be long.");
+  await edit(mia as typeof context, "Be brief again.");
+  expect(await o.placed(await o.fired(daily.id))).toBe("workspace");
+  expect(await o.placed(await o.nightlyRun())).toBe("workspace");
+  // Her saves of each schedule clear its mark.
+  await call(router.triggers.update, { id: daily.id, name: "Daily" }, { context: mia as typeof context });
+  expect(await o.placed(await o.fired(daily.id))).toBe("personal");
+  await call(router.workflows.update, { id: o.scheduled.id, name: "Nightly", def: o.nightly as never }, { context: mia as typeof context });
+  expect(await o.placed(await o.nightlyRun())).toBe("personal");
+  // Someone else's change to the workflow's steps marks its schedule; a save that changes nothing doesn't.
+  await call(router.workflows.update, { id: o.scheduled.id, name: "Nightly", def: o.nightly as never }, { context });
+  expect(await o.placed(await o.nightlyRun())).toBe("personal");
+  const longer = { ...o.nightly, steps: [{ ...o.nightly.steps[0]!, prompt: "Write a long note." }] };
+  await call(router.workflows.update, { id: o.scheduled.id, name: "Nightly", def: longer as never }, { context });
+  expect(await o.placed(await o.nightlyRun())).toBe("workspace");
 });
 
 test("a consult's grant is denied at the next request once its chain is no longer all hers", async () => {

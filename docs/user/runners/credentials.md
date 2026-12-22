@@ -11,8 +11,8 @@ A CLI harness needs a credential to reach the model provider. Which one it uses 
 
 | Work | Container runner | Bare install |
 | --- | --- | --- |
-| Jobs started by a schedule, a table change, a poll or a page, and the consults under them, workflow runs started by a page or a Job, other people's work, and your own if you have not enrolled a subscription | The runner's **model key** for the CLI's provider | The machine's own CLI login |
-| With your subscription enrolled: the Jobs and chats you start by hand, the workflow runs you start yourself, and the consults of a chain of your own Jobs whose first one you started by hand | Your personal subscription (gVisor only): see [Use your Claude or ChatGPT subscription](subscriptions.md) | No subscription: the machine's own CLI login, as in the row above |
+| Jobs started by a table change, a poll or a page, the consults under them and under any schedule's Jobs, workflow runs started by a page or a Job, other people's work, your schedules someone else changed since you saved them, and your own if you have not enrolled a subscription | The runner's **model key** for the CLI's provider | The machine's own CLI login |
+| With your subscription enrolled: the Jobs and chats you start by hand, the workflow runs you start yourself, the consults of a chain of your own Jobs whose first one you started by hand, and the Jobs and runs of your own schedules | Your personal subscription (gVisor only): see [Use your Claude or ChatGPT subscription](subscriptions.md) | No subscription: the machine's own CLI login, as in the row above |
 
 The model key's provider depends on the CLI: Claude Code uses `anthropic`, Codex uses `openai`.
 
