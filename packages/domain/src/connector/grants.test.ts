@@ -243,11 +243,11 @@ test("a grant ends in its own place whatever its caller's: the hourly pass's, an
   // A transaction keeps the scope it began in: where each one of the end begins is what a separate login would use.
   const begun: unknown[] = [];
   const transaction = db.transaction.bind(db);
-  const watched = Object.assign(Object.create(db) as Db, {
-    transaction: ((work: never, config?: never) => {
+  const watched: Db = Object.assign(Object.create(db) as Db, {
+    transaction: (work: never, config?: never) => {
       begun.push(currentScope());
       return transaction(work, config);
-    }) as Db["transaction"],
+    },
   });
   const stores = { db: watched, authDb: watched };
   const place = { userId: "pat", organizationId: "org", workspaceId: "ws" };
@@ -262,6 +262,9 @@ test("a grant ends in its own place whatever its caller's: the hourly pass's, an
     expect(await (caller ? inScope(caller, end) : end())).toBe(true);
     expect(await ended(db, id)).toBe("manager");
   }
+  expect(begun).toHaveLength(3);
+  // A grant that isn't there ends nothing, and begins no transaction.
+  expect(await endGrant(stores, "g_none", "manager", by)).toBe(false);
   expect(begun).toHaveLength(3);
   expect(begun.every((scope) => JSON.stringify(scope) === JSON.stringify(place))).toBe(true);
 });
