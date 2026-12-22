@@ -59,6 +59,7 @@ type RunFacts = {
   workspaceId: string;
   triggerId: string | null;
   workflowId: string | null;
+  version: number;
 };
 
 /** A Job its person started by hand (a chat's included): never a schedule, a trigger, an event, a poll, a consult or a page's code. */
@@ -89,6 +90,7 @@ export async function ownActor(db: Db | Tx, run: RunFacts, kind: string): Promis
         workspaceId: runs.workspaceId,
         triggerId: runs.triggerId,
         workflowId: runs.workflowId,
+        version: runs.version,
       })
       .from(runs)
       .where(eq(runs.id, at.cause.jobId));
@@ -98,13 +100,20 @@ export async function ownActor(db: Db | Tx, run: RunFacts, kind: string): Promis
   return at !== run && byHand(at) ? person : null;
 }
 
-/** Who owns the schedule that made this run, read now: null once it is gone, or while it is marked as changed by someone else. */
+/**
+ * Who owns the schedule that made this run, read now: null once it is gone, while it is marked as changed by someone
+ * else, or for a workflow run whose own version (a run keeps the one it started on) someone else saved.
+ */
 async function scheduleOwner(db: Db | Tx, run: RunFacts): Promise<string | null> {
   const [s] =
     run.source === "workflow"
       ? await db
-          .select({ ownerId: schedules.ownerId, othersEdited: schedules.othersEdited })
+          .select({
+            ownerId: schedules.ownerId,
+            othersEdited: sql<boolean>`${schedules.othersEdited} or ${workflowVersions.ownerId} is distinct from ${schedules.ownerId}`,
+          })
           .from(schedules)
+          .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, schedules.workflowId), eq(workflowVersions.version, run.version)))
           .where(eq(schedules.workflowId, run.workflowId ?? ""))
       : await db
           .select({ ownerId: triggers.ownerId, othersEdited: triggers.othersEdited })
@@ -197,6 +206,7 @@ export async function checkPlacement(db: Db | Tx, stepRunId: string): Promise<Ch
         workspaceId: runs.workspaceId,
         triggerId: runs.triggerId,
         workflowId: runs.workflowId,
+        version: runs.version,
       },
     })
     .from(stepRuns)

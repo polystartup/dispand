@@ -99,7 +99,9 @@
   person's own work on that runner (as above) is placed on their subscription, chosen once and
   never switched; other people's schedules, a schedule someone else changed (`others_edited`, set in the
   transaction of any change of its agent, `recordAgentUpdated`, or of its workflow by someone else, and cleared only
-  by its owner's save), triggers, events, polls, pages, other people's work, and the consults
+  by its owner's save; a workflow run also needs its own version saved by the owner; schedules that existed before
+  this check start unmarked, as we chose that existing schedules move to their owner's subscription), triggers,
+  events, polls, pages, other people's work, and the consults
   and workflow runs that aren't the person's own use the workspace's credential, and an action that can't use its subscription any more pauses, mid-turn too (its
   grant ended: it goes on only on a fresh grant, every check passing again), never moving to
   another credential. Each call its action makes is recorded with that subscriber and enrollment, and the plan
