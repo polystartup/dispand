@@ -122,6 +122,9 @@ try {
     60_000,
   );
   console.log(`[smoke] #1042 Invoiced after ${seconds()}`);
+  // Every Job the demo started ends: the scripted ones say what they did, none is left open.
+  await until("every Job to succeed", async () => (await rpc("runs/list", {})).every((run) => run.status === "succeeded"), 60_000);
+  console.log(`[smoke] every Job succeeded after ${seconds()}`);
 } finally {
   stop(child);
 }

@@ -60,7 +60,7 @@ export function scrub(env: NodeJS.ProcessEnv): void {
  * the proxy, and it can't be turned off from inside.
  */
 export function proxied(env: NodeJS.ProcessEnv, execArgv: string[]): boolean {
-  return env.NODE_USE_ENV_PROXY === "1" || [...execArgv, ...(env.NODE_OPTIONS ?? "").split(/\s+/)].includes("--use-env-proxy");
+  return env.NODE_USE_ENV_PROXY === "1" || execArgv.includes("--use-env-proxy") || (env.NODE_OPTIONS ?? "").includes("--use-env-proxy");
 }
 
 /** `npx dispand try [--no-open]`. */
@@ -68,7 +68,7 @@ export const run: Run = async (args, io) => {
   const { values } = parseArgs({ args, options: { "no-open": { type: "boolean" } } });
   if (proxied(process.env, process.execArgv))
     throw new Stop(
-      "The demo talks to itself on this computer, and Node would send that through your proxy. Run it without Node's proxy: NODE_USE_ENV_PROXY= npx dispand try",
+      "The demo talks to itself on this computer, and Node would send that through your proxy. Run it with Node's proxy support off: without NODE_USE_ENV_PROXY=1, and without --use-env-proxy in NODE_OPTIONS.",
     );
   scrub(process.env);
   sweep(tmpdir());

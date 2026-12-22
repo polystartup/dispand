@@ -203,7 +203,9 @@ async function jobTool(api: Api, token: string, name: string, args: unknown): Pr
     { authorization: `Bearer ${token}`, accept: "application/json, text/event-stream", cookie: "" },
   );
   if (res.status !== 200) return false;
-  const { result } = (await res.json()) as { result?: { isError?: boolean } };
+  // The reply is JSON, or one server-sent event (`data: {…}`) holding it.
+  const text = await res.res.text();
+  const { result } = JSON.parse(/^data: (.*)$/m.exec(text)?.[1] ?? text) as { result?: { isError?: boolean } };
   return !!result && !result.isError;
 }
 

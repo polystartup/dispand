@@ -53,5 +53,6 @@ test("proxied sees Node's proxy support however it is turned on", () => {
   expect(proxied({ HTTP_PROXY: "http://proxy.example.com" }, [])).toBe(false);
   expect(proxied({ NODE_USE_ENV_PROXY: "1" }, [])).toBe(true);
   expect(proxied({ NODE_OPTIONS: "--max-old-space-size=4096 --use-env-proxy" }, [])).toBe(true);
+  expect(proxied({ NODE_OPTIONS: '--require ./a.js "--use-env-proxy"' }, [])).toBe(true);
   expect(proxied({}, ["--use-env-proxy"])).toBe(true);
 });
