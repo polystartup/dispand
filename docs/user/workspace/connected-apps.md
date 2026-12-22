@@ -58,6 +58,10 @@ disconnection.
 Dispand also ends a connection by itself when the app hasn't used it for 30 days, and when you
 lose access to its workspace.
 
+While your organization can't be used (for example, until its plan is paid), its workspaces aren't
+offered on the connection page, and its connections are hidden here: they can't act, and they come
+back when the organization can be used again.
+
 ## Other people's connections
 
 Managers and the owner also see **Other people's connections** in the workspace: each person's
