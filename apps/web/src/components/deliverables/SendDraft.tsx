@@ -8,10 +8,14 @@ import { useFormat } from "../../lib/format.ts";
 import type { Draft } from "./OpenDraft.tsx";
 
 /** "Send…": the confirmation lists the version, the account and every recipient, and the review state; nothing leaves before "Send email". */
-export function SendDraft({ d, latest, disabled }: { d: Draft; latest: Draft["versions"][number]; disabled: boolean }) {
+export function SendDraft({ d, latest: current, disabled }: { d: Draft; latest: Draft["versions"][number]; disabled: boolean }) {
   const { t } = useTranslation("deliverables");
   const format = useFormat();
   const [open, setOpen] = useState(false);
+  // The version the person is confirming: pinned when the confirmation opens, so a newer one that arrives meanwhile is never sent unseen.
+  const [pinned, setPinned] = useState(current);
+  const latest = open ? pinned : current;
+  const changed = open && current.version !== pinned.version;
   const send = useMutation(orpc.deliverables.send.mutationOptions({ onSuccess: () => setOpen(false) }));
   const content = latest.content!;
   const name = (by: { type: string; userId?: string } | null | undefined) =>
@@ -36,7 +40,10 @@ export function SendDraft({ d, latest, disabled }: { d: Draft; latest: Draft["ve
       onOpenChange={(o) => {
         // What is on its way can't be taken back by closing.
         if (send.isPending) return;
-        if (o) send.reset();
+        if (o) {
+          send.reset();
+          setPinned(current);
+        }
         setOpen(o);
       }}
     >
@@ -52,13 +59,18 @@ export function SendDraft({ d, latest, disabled }: { d: Draft; latest: Draft["ve
           {to.map((g) =>
             g.list.map((address) => (
               <li key={`${g.label}-${address}`} className="break-all">
-                <span className="mr-2 text-[13px] text-muted">{g.label}</span>
+                <span className="mr-2 inline-block w-8 text-[13px] text-muted">{g.label}</span>
                 {address}
               </li>
             )),
           )}
         </ul>
         <p className="text-[14px]">{state}</p>
+        {changed && (
+          <p role="alert" className="text-[14px] text-danger">
+            {t("changedSince")}
+          </p>
+        )}
         {send.error && (
           <p role="alert" className="text-[14px] text-danger">
             {send.error.message}
@@ -70,7 +82,7 @@ export function SendDraft({ d, latest, disabled }: { d: Draft; latest: Draft["ve
               {t("keepEditing")}
             </Button>
           </DialogClose>
-          <Button disabled={send.isPending} onClick={() => send.mutate({ id: d.id, version: latest.version })}>
+          <Button disabled={send.isPending || changed} onClick={() => send.mutate({ id: d.id, version: latest.version })}>
             {send.isPending ? t("sending") : t("sendEmail")}
           </Button>
         </div>

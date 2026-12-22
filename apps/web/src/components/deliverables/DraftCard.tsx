@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,8 @@ export function RunDrafts({ run, openId }: { run: RunSnapshot | null; openId?: s
     queryKey: [...orpc.deliverables.ofRun.queryKey({ input: { runId } }), signal],
     enabled: !!run,
     retry: false,
+    // The cards stay (and the open ones keep their edits) while the run's news is read.
+    placeholderData: keepPreviousData,
   });
   const agents = useQuery({ ...orpc.agents.list.queryOptions(), enabled: !!drafts.data?.length });
   if (!drafts.data?.length) return null;
@@ -46,14 +48,13 @@ function useStateLine(d: Summary): string {
   if (d.state === "sent") return t("stateSent", { time: d.sentAt ? format.time(d.sentAt) : "" });
   if (d.state === "sentElsewhere") return t("stateSentElsewhere", { time: d.sentAt ? format.time(d.sentAt) : "" });
   if (d.state === "gone") return t("stateGone");
-  const version = d.version;
-  if (d.review?.state === "open") return t("stateRequested", { version });
-  if (d.review?.state === "changes") return t("stateChanges", { version });
+  if (d.review?.state === "open") return t("stateRequested", { version: d.review.version });
+  if (d.review?.state === "changes") return t("stateChanges", { version: d.review.version });
   if (d.review?.state === "reviewed") {
     const name = people.data?.find((p) => p.id === userId)?.name;
-    return name ? t("stateReviewed", { name, version }) : t("stateReviewedUnnamed", { version });
+    return name ? t("stateReviewed", { name, version: d.review.version }) : t("stateReviewedUnnamed", { version: d.review.version });
   }
-  return t("stateDraft", { version });
+  return t("stateDraft", { version: d.version });
 }
 
 function DraftCard({ draft, agent, defaultOpen }: { draft: Summary; agent: string; defaultOpen: boolean }) {
@@ -81,7 +82,7 @@ function DraftCard({ draft, agent, defaultOpen }: { draft: Summary; agent: strin
   return (
     <article aria-label={t("card", { subject: title })} className="rounded-3xl bg-paper p-4 shadow-card sm:p-6">
       <h3 className="break-words text-[15px] font-semibold">{title}</h3>
-      {draft.firstLines && <p className="mt-1 line-clamp-3 whitespace-pre-line break-words text-[14px] text-muted">{draft.firstLines}</p>}
+      {draft.firstLines && <p className="mt-1 line-clamp-3 break-words text-[14px] text-muted">{draft.firstLines}</p>}
       <p className="mt-2 text-[13px] text-muted">{line}</p>
       <div className="mt-3">
         <Button ref={opener} variant="secondary" aria-expanded={open} aria-controls={detail} onClick={() => setOpen((o) => !o)}>

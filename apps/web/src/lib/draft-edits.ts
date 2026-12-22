@@ -2,8 +2,9 @@
 export type DraftFields = { to: string; cc: string; bcc: string; subject: string; body: string };
 
 type Stored = { base: number; fields: DraftFields; at: number };
-const key = (id: string, base: number) => `dispand:draft-edits:${id}:${base}`;
-const prefix = (id: string) => `dispand:draft-edits:${id}:`;
+const ALL = "dispand:draft-edits:";
+const prefix = (id: string) => `${ALL}${id}:`;
+const key = (id: string, base: number) => `${prefix(id)}${base}`;
 
 /** The recipients of one field, as the person wrote them. */
 export const parseRecipients = (text: string) =>
@@ -59,14 +60,19 @@ export function keepEdits(id: string, base: number, fields: DraftFields): void {
   }
 }
 
-/** Forgets what was kept for the draft: saved or discarded. */
-export function dropEdits(id: string): void {
+const forget = (start: string) => {
   try {
     for (let i = localStorage.length - 1; i >= 0; i--) {
       const name = localStorage.key(i);
-      if (name?.startsWith(prefix(id))) localStorage.removeItem(name);
+      if (name?.startsWith(start)) localStorage.removeItem(name);
     }
   } catch {
     // Nothing kept, nothing to forget.
   }
-}
+};
+
+/** Forgets what was kept for the draft: saved or discarded. */
+export const dropEdits = (id: string) => forget(prefix(id));
+
+/** Forgets every draft's kept edits, at sign-out: the next person to use this browser must not read them. */
+export const dropAllEdits = () => forget(ALL);

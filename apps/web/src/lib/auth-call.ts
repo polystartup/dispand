@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 import type { Auth } from "@dispand/domain";
 import { inferAdditionalFields } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
+import { dropAllEdits } from "./draft-edits.ts";
 import type { Language } from "./i18n.ts";
 import { announceSessionChange } from "./sign-out-channel.ts";
 import { forgetVoiceChoices } from "./voice-choice.ts";
@@ -51,6 +52,8 @@ export const signOut = async (lastWorkspaceId?: string) => {
   await authCall(() => authClient.signOut(lastWorkspaceId ? { fetchOptions: { headers: { "x-last-workspace": lastWorkspaceId } } } : undefined));
   // The next person on this browser is asked again before a speech service hears or reads for them.
   forgetVoiceChoices();
+  // Unsaved mail edits are the signed-out person's: the next one on this browser must not read them.
+  dropAllEdits();
   announceSessionChange("signed-out");
 };
 

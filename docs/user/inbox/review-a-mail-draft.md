@@ -24,7 +24,7 @@ Only the person who signed the Gmail tool in can edit and send. Everyone else wh
 
 Select **Save** to save your edits to Gmail as a new version. Saving answers no review request. **Discard my edits** goes back to the latest version.
 
-Your unsaved edits stay in this browser, for this draft, until you save or discard them. Nothing unsaved reaches the server. Open the draft again in the same browser and they are restored, with "Unsaved edits from" the time you last typed. On another browser or device they aren't there.
+Your unsaved edits stay in this browser, for this draft, until you save or discard them, or sign out, which removes them. Nothing unsaved reaches the server. Open the draft again in the same browser and they are restored, with "Unsaved edits from" the time you last typed. On another browser or device they aren't there.
 
 If the draft changed since you opened it (the agent, another person or Gmail saved a newer version), Dispand says so and keeps your edits. Choose **Use my edits** to save them as the next version, or **Use version** and its number to discard them. Nothing is replaced silently.
 

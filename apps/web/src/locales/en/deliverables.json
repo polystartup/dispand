@@ -69,6 +69,7 @@
   "sendChanges": "Changes requested by {{name}} at {{time}}",
   "sendNotReviewed": "Not reviewed",
   "sendNotReviewedGmail": "Not reviewed since it changed in Gmail",
+  "changedSince": "This draft changed since you confirmed. Nothing was sent.",
   "sendEmail": "Send email",
   "sending": "Sending…",
   "keepEditing": "Keep editing",

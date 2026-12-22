@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,11 @@ const keyOf = (error: unknown) => (error as { data?: { key?: string } } | null)?
 export function OpenDraft({ id, agent }: { id: string; agent: string }) {
   const { t } = useTranslation("deliverables");
   const draft = useQuery({ ...orpc.deliverables.get.queryOptions({ input: { id } }), retry: false });
+  // Reading Gmail may have recorded a change (a version, a send): the card's summary is read again.
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (draft.dataUpdatedAt) void queryClient.invalidateQueries({ queryKey: orpc.deliverables.ofRun.key() });
+  }, [draft.dataUpdatedAt, queryClient]);
   if (draft.error && !draft.data)
     return (
       <p role="alert" className="text-[14px] text-muted">
@@ -56,25 +61,22 @@ function Loaded({ d, agent, retry }: { d: Draft; agent: string; retry: () => voi
   });
   const name = (userId: string | null | undefined) => (userId ? (d.names[userId] ?? t("someone")) : t("someone"));
 
-  const shown = edit?.fields ?? (content ? fieldsOf(content) : null);
-  const dirty = edit !== null;
+  // What the person typed counts as an edit only while it differs from the version it started from: typing a comma
+  // after an address is no edit yet, and the field keeps it.
+  const dirty = edit !== null && !!content && !sameAs(edit.fields, d.versions.find((v) => v.version === edit.base)?.content ?? content);
+  const shown = edit && (dirty || edit.base === latest.version) ? edit.fields : content ? fieldsOf(content) : null;
   // The draft moved on while the person was editing an older version.
-  const behind = edit !== null && edit.base < latest.version;
+  const behind = dirty && edit.base < latest.version;
   const waits = d.stale !== undefined;
 
   const change = (field: keyof DraftFields, value: string) => {
     if (!content || !shown) return;
-    const base = edit?.base ?? latest.version;
+    const base = dirty ? edit.base : latest.version;
     const next = { ...shown, [field]: value };
-    const from = d.versions.find((v) => v.version === base)?.content ?? content;
     setSavedAs(null);
-    if (sameAs(next, from)) {
-      dropEdits(d.id);
-      setEdit(null);
-    } else {
-      keepEdits(d.id, base, next);
-      setEdit({ base, fields: next });
-    }
+    setEdit({ base, fields: next });
+    if (sameAs(next, d.versions.find((v) => v.version === base)?.content ?? content)) dropEdits(d.id);
+    else keepEdits(d.id, base, next);
   };
   const discard = () => {
     dropEdits(d.id);
@@ -111,7 +113,7 @@ function Loaded({ d, agent, retry }: { d: Draft; agent: string; retry: () => voi
     <div className="flex flex-col gap-4 rounded-2xl bg-soft p-4 text-[14px]">
       <Header d={d} latest={latest} dirty={dirty} />
       <Notices d={d} latest={latest} retry={retry} />
-      {restored !== null && edit && (
+      {restored !== null && dirty && (
         <p role="status" className="text-muted">
           {t("restored", { time: format.time(restored) })}
         </p>

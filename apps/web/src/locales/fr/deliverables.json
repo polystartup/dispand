@@ -69,6 +69,7 @@
   "sendChanges": "Modifications demandées par {{name}} à {{time}}",
   "sendNotReviewed": "Non relu",
   "sendNotReviewedGmail": "Non relu depuis sa modification dans Gmail",
+  "changedSince": "Ce brouillon a changé depuis votre confirmation. Rien n'a été envoyé.",
   "sendEmail": "Envoyer l'e-mail",
   "sending": "Envoi…",
   "keepEditing": "Continuer à modifier",

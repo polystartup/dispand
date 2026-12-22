@@ -5,6 +5,8 @@ import { createI18n } from "./i18n.ts";
 
 const client = vi.hoisted(() => ({ signOut: vi.fn(), signIn: { email: vi.fn() }, changePassword: vi.fn() }));
 vi.mock("better-auth/react", () => ({ createAuthClient: () => client }));
+const dropAllEdits = vi.hoisted(() => vi.fn());
+vi.mock("./draft-edits.ts", () => ({ dropAllEdits }));
 const { AuthCallError, authCall, authErrorMessage, changePassword, signIn, signOut } = await import("./auth-call.ts");
 
 test("authCall returns the data when the call succeeds", async () => {
@@ -41,6 +43,15 @@ test("signOut names the workspace the person leaves from in a header, for the se
   await signOut();
   expect(client.signOut).toHaveBeenLastCalledWith(undefined);
   client.signOut.mockReset();
+});
+
+test("signOut forgets the unsaved mail edits this browser kept, once the session has ended", async () => {
+  client.signOut.mockResolvedValueOnce({ data: {}, error: null });
+  await signOut();
+  expect(dropAllEdits).toHaveBeenCalledOnce();
+  client.signOut.mockResolvedValueOnce({ data: null, error: { status: 500 } });
+  await expect(signOut()).rejects.toBeInstanceOf(AuthCallError);
+  expect(dropAllEdits).toHaveBeenCalledOnce();
 });
 
 test("signOut tells the other tabs once the session has ended, and not when it hasn't", async () => {

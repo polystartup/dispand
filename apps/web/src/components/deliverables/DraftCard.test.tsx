@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
@@ -385,4 +385,43 @@ test("a refused save shows Gmail's words and keeps the edits", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByRole("alert")).toHaveProperty("textContent", "Gmail refused it. Nothing changed.");
   expect(localStorage.length).toBe(1);
+});
+
+test("a comma typed after an address stays in the field, and the card says which version was reviewed", async () => {
+  rows({ review: { questionId: "q1", version: 1, state: "reviewed", answeredBy: null }, version: 2 });
+  fake.deliverables.get.mockResolvedValue(draft());
+  mount();
+  expect(await screen.findByText("Reviewed · Version 1")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Open" }));
+  const to = (await screen.findByLabelText("To")) as HTMLInputElement;
+  await userEvent.type(to, ", ");
+  expect(to.value).toBe("client@example.com, ");
+  // Not yet an edit: nothing to save, nothing kept.
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  await userEvent.type(to, "ops@example.com");
+  expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
+});
+
+test("a version that arrives while the confirmation is open is never the one sent", async () => {
+  rows({});
+  fake.deliverables.get.mockResolvedValue(draft());
+  fake.deliverables.send.mockResolvedValue({ sentAt: new Date() });
+  mount("dlv_1");
+  await userEvent.click(await screen.findByRole("button", { name: "Send…" }));
+  const dialog = await screen.findByRole("dialog");
+  fake.deliverables.get.mockResolvedValue(
+    draft({
+      versions: [
+        { version: 2, madeBy: "job", userId: null, createdAt: new Date("2026-12-05T10:44:00Z"), content: content({ to: ["other@example.com"] }) },
+        { version: 1, madeBy: "job", userId: null, createdAt: new Date("2026-12-05T10:31:00Z"), content: content() },
+      ],
+    }),
+  );
+  focusManager.setFocused(false);
+  focusManager.setFocused(true);
+  expect(await within(dialog).findByText("This draft changed since you confirmed. Nothing was sent.")).toBeTruthy();
+  // It still lists what was confirmed, and sends nothing.
+  expect(within(dialog).getByText("client@example.com")).toBeTruthy();
+  expect((within(dialog).getByRole("button", { name: "Send email" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(fake.deliverables.send).not.toHaveBeenCalled();
 });

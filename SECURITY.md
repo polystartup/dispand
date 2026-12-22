@@ -337,6 +337,8 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   the draft's latest version, and only from the draft.**
   [`reviews.test.ts`](packages/domain/src/deliverables/reviews.test.ts): "reviews › the agent drafts, saves and asks; its person answers on the latest version only, and the Job reads the decision and feedback",
   "reviews › only the tool's signer saves and sends; a send closes the open request as sent, and only its addressee answers one".
+- **A draft's unsaved edits stay in the signer's browser, never on the server, and sign-out removes them.**
+  [`auth-call.test.ts`](apps/web/src/lib/auth-call.test.ts): "signOut forgets the unsaved mail edits this browser kept, once the session has ended".
 - **A Web Push carries no content**: a sentence saying the item's kind (a question, a decision, a reached budget or limit per Job) and,
   when there is one, the agent or workflow it is for, how many items it announces, and the newest one's id.
   [`sender.test.ts`](packages/domain/src/push/sender.test.ts): "a new approval sends one payload of exactly the sentence, the count and the item's id, no question text".
