@@ -46,7 +46,7 @@ jobs:
           NO_COLOR: "1"
         run: |
           # A stand-in Dispand at https://localhost:8443, with its build manifest only.
-          temp="$(cygpath "$RUNNER_TEMP")"
+          temp="$(cygpath -m "$RUNNER_TEMP")"
           openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=localhost \
             -addext subjectAltName=DNS:localhost -keyout "$temp/key.pem" -out "$temp/cert.pem"
           mkdir -p "$temp/www/runner" && printf '{"buildId":"%064d"}' 0 >"$temp/www/runner/build.json"
