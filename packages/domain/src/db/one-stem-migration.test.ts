@@ -567,6 +567,7 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
       "questions": -3,
       "runner_pair_requests": 0,
       "runs": -2,
+      "schedule_edits": 0,
       "setup_steps": 0,
       "spending_limits": -4,
       "step_runs": -2,
