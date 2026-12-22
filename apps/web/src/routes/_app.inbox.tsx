@@ -115,7 +115,7 @@ function Inbox() {
         <label className="flex max-w-full items-center gap-3 text-sm [&>span]:shrink-0">
           <span className="text-muted">{t("inbox.actor")}</span>
           <select
-            className="min-h-11 min-w-0 max-w-48 rounded-xl bg-soft px-3 font-medium"
+            className="h-11 min-w-0 max-w-48 rounded-xl bg-soft px-3 font-medium"
             value={actor ?? ""}
             onChange={(e) => void navigate({ search: e.target.value ? { actor: e.target.value } : {} })}
           >

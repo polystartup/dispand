@@ -24,7 +24,7 @@ export type OneColumn = {
   }) => ReactNode;
 };
 type Filter = { column: Column; query: string } | null;
-const row = "flex min-h-9 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-hover aria-pressed:bg-hover disabled:opacity-60";
+const row = "flex min-h-11 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-hover aria-pressed:bg-hover disabled:opacity-60";
 const match = (text: string, query: string) => text.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
 
 /** A harness's mark: its provider or CLI, with a cloud or terminal badge. */
@@ -79,7 +79,7 @@ function PickerColumn({
   }, [searching, setFilter]);
   return (
     <section ref={container} aria-label={title ?? t(`picker.columns.${column}`)} className={`min-w-0 p-1.5 ${className}`}>
-      <div className="mb-1 flex h-9 items-center">
+      <div className="mb-1 flex h-11 items-center">
         {searching ? (
           <>
             <input
@@ -173,7 +173,7 @@ function AgentChoices({ picker, query }: { picker: AgentPickerOptions; query: st
               type="button"
               aria-expanded={expanded}
               disabled={!!query}
-              className="flex min-h-8 w-full items-center gap-1 px-1 text-left text-xs font-medium text-muted"
+              className="flex min-h-11 w-full items-center gap-1 px-1 text-left text-xs font-medium text-muted"
               onClick={() =>
                 setCollapsed((previous) => {
                   const next = new Set(previous);
@@ -301,7 +301,7 @@ function CustomModelField({
               onApply();
             }
           }}
-          className="h-8 min-h-8 min-w-0 flex-1"
+          className="min-w-0 flex-1"
         />
       </label>
       <button type="button" disabled={disabled} className="rounded px-2 py-1 font-medium text-fg hover:bg-hover" onClick={onApply}>

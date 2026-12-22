@@ -13,7 +13,7 @@ function AllRuns() {
       <PageHeader title={t("list.title")} subtitle={t("list.subtitle")} />
       <WorkflowsTabs />
       <p className="mb-4 text-[14px]">
-        <Link to="/work" className="text-accent hover:underline">
+        <Link to="/work" className="inline-flex min-h-11 items-center text-accent hover:underline">
           {t("runs:work.link")}
         </Link>
       </p>

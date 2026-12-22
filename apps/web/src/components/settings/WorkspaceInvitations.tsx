@@ -103,7 +103,7 @@ function CreateInvitation(props: InviteProps) {
   );
 }
 
-const selectClass = "min-h-11 w-full rounded-md border border-input bg-surface px-3 text-sm";
+const selectClass = "h-11 w-full rounded-md border border-input bg-surface px-3 text-sm";
 const roleOf = (value: string): Role => (value === "manager" ? "manager" : "member");
 
 function InviteForm({ scope, names, choices, pending, onCreated }: InviteProps) {

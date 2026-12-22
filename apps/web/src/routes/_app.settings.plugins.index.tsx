@@ -289,7 +289,7 @@ function FromLink({ id, host }: { id: string; host: string | undefined }) {
           <select
             value={current.workspaceId}
             onChange={(e) => void navigate({ search: (prev) => ({ ...prev, w: e.target.value }) })}
-            className="min-h-11 rounded-lg border border-input bg-surface px-2 text-[14px] text-fg"
+            className="h-11 rounded-lg border border-input bg-surface px-2 text-[14px] text-fg"
           >
             {workspaces.map((x) => (
               <option key={x.workspaceId} value={x.workspaceId}>

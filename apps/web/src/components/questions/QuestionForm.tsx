@@ -185,13 +185,13 @@ function Choice({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, { kin
           <fieldset key={i} className="flex flex-col gap-2">
             <legend className="mb-1 text-[15px] font-medium">{q.question}</legend>
             {q.options.map((o) => (
-              <label key={o.label} className="flex cursor-pointer items-start gap-2.5 rounded-lg px-2 py-1.5 transition hover:bg-hover">
+              <label key={o.label} className="flex cursor-pointer items-start gap-2.5 rounded-lg px-2 py-3 transition hover:bg-hover">
                 <input
                   type={type}
                   name={name}
                   checked={p.labels.includes(o.label)}
                   onChange={() => toggle(o.label)}
-                  className="mt-1 size-4 accent-[var(--color-accent)]"
+                  className="mt-0.5 size-4 accent-[var(--color-accent)]"
                 />
                 <span>
                   <span className="block text-[14px]">{o.label}</span>
@@ -199,21 +199,23 @@ function Choice({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, { kin
                 </span>
               </label>
             ))}
-            <div className="flex items-center gap-2.5 rounded-lg px-2 py-1.5">
-              <input
-                type={type}
-                name={name}
-                aria-label={t("other")}
-                checked={p.other}
-                onChange={() => update(i, q.multiSelect ? { other: !p.other } : { other: true, labels: [] })}
-                className="size-4 accent-[var(--color-accent)]"
-              />
+            <div className="flex items-center gap-1 rounded-lg pr-2">
+              {/* The choice is a 44px label of its own: a touch in the text field is a touch in the field. */}
+              <label className="grid size-11 shrink-0 cursor-pointer place-items-center">
+                <input
+                  type={type}
+                  name={name}
+                  aria-label={t("other")}
+                  checked={p.other}
+                  onChange={() => update(i, q.multiSelect ? { other: !p.other } : { other: true, labels: [] })}
+                  className="size-4 accent-[var(--color-accent)]"
+                />
+              </label>
               <Input
                 aria-label={t("otherFor", { question: q.question })}
                 placeholder={t("otherPlaceholder")}
                 value={p.text}
                 onChange={(e) => update(i, { text: e.target.value, other: true, ...(q.multiSelect ? {} : { labels: [] }) })}
-                className="h-8"
               />
             </div>
           </fieldset>
