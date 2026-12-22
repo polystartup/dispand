@@ -13,12 +13,30 @@ export const dataResourceTabs = [
 
 export const workspaceDestinations = [
   { to: "/work", label: "nav.work", aliases: [] },
-  { to: "/settings/agents", label: "nav.agents", aliases: [] },
+  {
+    to: "/settings/agents",
+    label: "nav.agents",
+    aliases: [
+      { to: "/settings/agents", label: "nav.agentTriggers" },
+      { to: "/settings/agents", label: "nav.agentJobs" },
+    ],
+  },
   { to: "/settings/data", label: "nav.data", aliases: dataResourceTabs },
-  { to: "/settings/workflows", label: "nav.workflows", aliases: [{ to: "/settings/workflows", label: "nav.triggers" }] },
+  {
+    to: "/settings/workflows",
+    label: "nav.workflows",
+    aliases: [
+      { to: "/settings/workflows", label: "nav.workflowStarts" },
+      { to: "/settings/workflows/runs", label: "nav.runs" },
+    ],
+  },
   { to: "/settings/pages", label: "nav.pages", aliases: [] },
   { to: "/audit", label: "nav.audit", managerOnly: true, aliases: [] },
-  { to: "/settings/plugins", label: "nav.plugins", aliases: pluginResourceTabs },
+  {
+    to: "/settings/plugins",
+    label: "nav.plugins",
+    aliases: [{ to: "/settings/plugins", label: "nav.discover" }, { to: "/settings/plugins/installed", label: "nav.installed" }, ...pluginResourceTabs],
+  },
   { to: "/settings/harnesses", label: "nav.harnesses", aliases: [{ to: "/settings/harnesses/runners", label: "nav.runners" }] },
   { to: "/settings/people", label: "nav.people", managerOnly: true, aliases: [] },
   { to: "/settings/spending", label: "nav.spending", aliases: [] },

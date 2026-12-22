@@ -20,7 +20,7 @@ From top to bottom:
 
 ### Search
 
-Search covers the whole workspace. Results are grouped as Pages, Agents, Settings, Memory, Plugins, Tools, Skills, Harnesses, Runners, People, Data structures, **Your conversations** and **Conversations shared by others**. The Settings group holds the account menu entries described below, their tabs, and **Help**. People results show for managers only. Pick a result to open it.
+Search covers the whole workspace. Results are grouped as Pages, Agents, Workflows, **Go to**, Memory, Plugins, Tools, Skills, Harnesses, Runners, People, Data structures, **Your conversations** and **Conversations shared by others**. Pages, Agents, Workflows and the others list records by name, the workflows you may open included. People results show for managers only. **Go to** lists destinations: the **Inbox**, **Help**, the account menu entries described below and their tabs and parts: **Runs** and **Workflow starts** under Workflows, **Discover** and **Installed** under Plugins, **Agent triggers** and **Agent Jobs** under Agents. A tab or part shows the entry it belongs to beneath its name. **Agent triggers** and **Agent Jobs** open the agent list: they are tabs of each agent. Pick a result to open it.
 
 ### Inbox
 

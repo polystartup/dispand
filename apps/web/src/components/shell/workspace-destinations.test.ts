@@ -27,7 +27,12 @@ test("Connected apps shows only to someone with a connection", () => {
 
 test("resource aliases point to actionable routes inside their family", () => {
   const destinations = visibleWorkspaceDestinations(false);
-  expect(destinations.find((d) => d.to === "/settings/plugins")?.aliases.map((a) => a.to)).toEqual(["/settings/tools", "/settings/skills"]);
+  expect(destinations.find((d) => d.to === "/settings/plugins")?.aliases.map((a) => a.to)).toEqual([
+    "/settings/plugins",
+    "/settings/plugins/installed",
+    "/settings/tools",
+    "/settings/skills",
+  ]);
   expect(destinations.find((d) => d.to === "/settings/data")?.aliases.map((a) => a.to)).toContain("/settings/memory");
   expect(destinations.find((d) => d.to === "/settings/harnesses")?.aliases.map((a) => a.to)).toEqual(["/settings/harnesses/runners"]);
 });

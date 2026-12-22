@@ -20,6 +20,7 @@ const { WorkspaceSearch } = await import("./WorkspaceSearch.tsx");
 const empty: Outputs["search"]["resources"] = {
   pages: [],
   agents: [],
+  workflows: [],
   memories: [],
   plugins: [],
   tools: [],
@@ -56,7 +57,7 @@ test("filters live, respects visibility, and opens a workspace page from the key
   expect(await screen.findByText("No matches for “Audit”.")).toBeTruthy();
   await user.clear(box);
   await user.type(box, "Spending");
-  expect(screen.getByRole("group", { name: "Settings" })).toBeTruthy();
+  expect(screen.getByRole("group", { name: "Go to" })).toBeTruthy();
   await user.keyboard("{Enter}");
   expect(onOpenChange).toHaveBeenCalledWith(false);
   expect(navigate).toHaveBeenCalledWith({ to: "/settings/spending" });
@@ -128,7 +129,7 @@ test("keeps French aliases and matching resource and conversation groups in menu
   expect(screen.getAllByRole("group").map((group) => group.getAttribute("aria-label"))).toEqual([
     "Pages",
     "Agents",
-    "Paramètres",
+    "Aller à",
     "Vos conversations",
     "Conversations partagées par d’autres",
   ]);
@@ -137,7 +138,7 @@ test("keeps French aliases and matching resource and conversation groups in menu
   const [peers] = within(screen.getByRole("group", { name: "Conversations partagées par d’autres" })).getAllByRole("option");
   expect(peers!.textContent).toContain("Alex · Bea · ");
   expect(peers!.textContent).not.toContain("Partagée");
-  await user.click(screen.getByRole("option", { name: "Outils" }));
+  await user.click(screen.getByRole("option", { name: "Outils, Plugins" }));
   expect(navigate).toHaveBeenCalledWith({ to: "/settings/tools" });
 });
 
@@ -145,7 +146,7 @@ test("retries a failed provider while keeping navigation results", async () => {
   const { user, box } = open();
   fake.search.resources.mockRejectedValueOnce(new Error("network")).mockResolvedValue({ ...empty, tools: [{ id: "t", name: "Skills QA" }] });
   await user.type(box, "Skills");
-  expect(screen.getByRole("option", { name: "Skills" })).toBeTruthy();
+  expect(screen.getByRole("option", { name: "Skills, Plugins" })).toBeTruthy();
   await user.click(await screen.findByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("option", { name: "Skills QA" })).toBeTruthy();
 });
@@ -205,4 +206,30 @@ test("an uncached offline search waits for the connection before saying there ar
   } finally {
     onlineManager.setOnline(true);
   }
+});
+
+test("every static result opens the page its label names, a tab or a part showing the destination it is in", async () => {
+  const { user, box } = open();
+  const go = async (query: string, name: string, to: string) => {
+    await user.clear(box);
+    await user.type(box, query);
+    await user.click(await screen.findByRole("option", { name }));
+    expect(navigate).toHaveBeenLastCalledWith({ to });
+  };
+  await go("Inbox", "Inbox", "/inbox");
+  await go("Pages", "Pages", "/settings/pages");
+  await go("Runs", "Runs, Workflows", "/settings/workflows/runs");
+  await go("Installed", "Installed, Plugins", "/settings/plugins/installed");
+  await go("Agent triggers", "Agent triggers, Agents", "/settings/agents");
+  await go("Workflow starts", "Workflow starts, Workflows", "/settings/workflows");
+  expect(screen.queryByRole("group", { name: "Pages" })).toBeNull();
+});
+
+test("a workflow is found by name and opens its editor", async () => {
+  const { user, box } = open();
+  fake.search.resources.mockResolvedValue({ ...empty, workflows: [{ id: "wf", name: "Refund approvals" }] });
+  await user.type(box, "refund");
+  const group = await screen.findByRole("group", { name: "Workflows" });
+  await user.click(within(group).getByRole("option", { name: "Refund approvals" }));
+  expect(navigate).toHaveBeenCalledWith({ to: "/settings/workflows/$id", params: { id: "wf" } });
 });
