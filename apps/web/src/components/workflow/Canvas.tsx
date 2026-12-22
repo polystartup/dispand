@@ -274,7 +274,11 @@ function useFitOnShape(
     const viewport = getViewportForBounds(bounds, el.clientWidth, el.clientHeight, touch ? TOUCH_MIN_ZOOM : MIN_ZOOM, FIT.maxZoom, FIT.padding);
     // A graph too big for the screen at that scale starts at its trigger, and is panned from there.
     if (touch && viewport.zoom === TOUCH_MIN_ZOOM) {
-      if (panned.current) return;
+      // Where it was panned is kept, unless an edit left the graph out of view.
+      const now = flow.current.getViewport();
+      const seen = { x: -now.x / now.zoom, y: -now.y / now.zoom, w: el.clientWidth / now.zoom, h: el.clientHeight / now.zoom };
+      const inView = bounds.x < seen.x + seen.w && bounds.x + bounds.width > seen.x && bounds.y < seen.y + seen.h && bounds.y + bounds.height > seen.y;
+      if (panned.current && inView) return;
       panned.current = true;
       viewport.y = TOUCH_TOP - y * viewport.zoom;
     }

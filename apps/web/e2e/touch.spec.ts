@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { addStep, defaultWorkflowDef } from "../../../packages/domain/src/workflows/model.ts";
 import { rpc, writer } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
 import { openApp } from "./session.ts";
@@ -59,6 +60,22 @@ for (const width of [320, 390]) {
 
       await page.getByRole("button", { name: "Search workspace" }).click();
       await expect(page.getByRole("dialog", { name: "Search workspace" })).toBeVisible();
+      await touchable(page);
+    });
+
+    test("the workflow editor: a loop with steps in it, and what follows it", async ({ page }) => {
+      await openApp(page);
+      const agent = await writer(page);
+      const workflow = await rpc<{ id: string }>(page, "workflows/create", { name: `Touch loop ${width}` });
+      let def = defaultWorkflowDef("n_start");
+      def = addStep(def, { after: "n_start" }, "n_loop", "loop");
+      def = addStep(def, { loop: "n_loop" }, "n_a", "agent");
+      def = addStep(def, { after: "n_loop" }, "n_after", "agent");
+      def = { ...def, steps: def.steps.map((step) => (step.type === "agent" ? { ...step, agentId: agent.id, prompt: "Go." } : step)) };
+      await rpc(page, "workflows/update", { id: workflow.id, name: `Touch loop ${width}`, def });
+      await page.goto(`/settings/workflows/${workflow.id}`);
+      await hydrated(page);
+      await expect(page.getByRole("button", { name: /^Add a step/ })).toHaveCount(6);
       await touchable(page);
     });
   });

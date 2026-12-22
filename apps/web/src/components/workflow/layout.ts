@@ -5,8 +5,10 @@ import { nodesOf, type Edge, type WorkflowDef } from "@dispand/domain/workflows/
 export const CARD = { w: 256, h: 64 };
 /** The room between a card and the next, and on a touch screen: the card's "+" and its link's must be 44px apart. */
 const RANK_SEP = { pointer: 72, touch: 168 };
+/** A loop's room under its last card on a touch screen: the card's "+" sits clear of the loop's link handle. */
+const FOOTER = { pointer: 40, touch: 64 };
 /** A loop's box around its body: the room kept around the cards, and the title above them. */
-export const GROUP = { pad: 24, header: 56, footer: 40, emptyH: 96 };
+export const GROUP = { pad: 24, header: 56, emptyH: 96 };
 
 type Box = { x: number; y: number; w: number; h: number };
 
@@ -66,7 +68,7 @@ export function layoutWorkflow(def: WorkflowDef, touch = false): Layout {
     bodies.set(n.id, inside);
     sizes.set(n.id, {
       w: body.length === 0 ? CARD.w + 2 * GROUP.pad : inside.w + 2 * GROUP.pad,
-      h: body.length === 0 ? GROUP.emptyH : GROUP.header + inside.h + GROUP.footer,
+      h: body.length === 0 ? GROUP.emptyH : GROUP.header + inside.h + (touch ? FOOTER.touch : FOOTER.pointer),
     });
   }
   const top = place(sizes, def.edges, ranksep);

@@ -104,7 +104,7 @@ export const coveredHandles = (page: Page) =>
       .filter((el) => {
         const r = el.getBoundingClientRect();
         const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        return r.width > 0 && r.top >= 0 && r.bottom <= innerHeight && !at?.closest(".react-flow__handle");
+        return r.width > 0 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth && !at?.closest(".react-flow__handle");
       })
       .map((el) => el.getAttribute("data-nodeid") + " " + el.getAttribute("data-handleid")),
   );
