@@ -6,6 +6,7 @@ import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
 import { createI18n } from "../../lib/i18n.ts";
 import { QuestionForm } from "./QuestionForm.tsx";
+import type { ProposalView } from "./ProposalItems.tsx";
 
 afterEach(cleanup);
 
@@ -58,6 +59,24 @@ test("permission shows the tool and offers Always allow only when it can", async
   cleanup();
   setup({ kind: "permission", toolName: "Bash", input: "ls", canAlwaysAllow: false });
   expect(screen.queryByRole("button", { name: "Always allow" })).toBeNull();
+});
+
+test("an approval with no words of its own says who asks and never a tool's name, and Approve answers it", async () => {
+  const payload: QuestionPayload = { kind: "permission", toolName: "request_approval", input: { proposal: "prop_1" }, canAlwaysAllow: false };
+  const proposal: ProposalView = { id: "prop_1", status: "asked", from: "Lea", setup: "Mail desk", items: [], names: {} };
+  const onAnswer = vi.fn<(a: Answer) => void>();
+  render(<QuestionForm question={{ payload, proposalId: "prop_1", proposal }} onAnswer={onAnswer} />);
+  expect(screen.getByText(/Lea asks you to approve what their “Mail desk” setup needs from a manager/)).toBeTruthy();
+  expect(screen.queryByText(/request_approval/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+  await userEvent.setup().click(screen.getByRole("button", { name: "Approve" }));
+  expect(onAnswer).toHaveBeenCalledWith({ kind: "permission", decision: "allow" });
+});
+
+test("a plugin update's Approval, outside its own card, says so in words", () => {
+  setup({ kind: "permission", toolName: "plugin_update", input: { pluginId: "plugin_1" }, canAlwaysAllow: false });
+  expect(screen.getByText("A plugin has an update waiting for your answer.")).toBeTruthy();
+  expect(screen.queryByText(/plugin_update/)).toBeNull();
 });
 
 test("confirm-outputs: Go ahead confirms, Not yet returns confirmed false with feedback", async () => {

@@ -57,6 +57,10 @@ export type ProposalView = {
       /** Set on the card (`namesAt`), never by the server: a field's name now, when an item reads it under another. */ now?: string;
     }
   >;
+  /** The person whose conversation made it, when the reader is someone else (a manager's step asked in a member's name). */
+  from?: string | null;
+  /** The business name of that setup, with it. */
+  setup?: string | null;
   /** The generated plugin ("Generated: <business name>") that records what the items create. */
   plugin?: string | null;
   /** The agent's words: the outcome of the request, and the difference approving makes (null on older proposals). */

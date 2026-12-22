@@ -634,3 +634,19 @@ test("a workflow's card says when it runs, the agents it starts, what each Tool 
   expect(card.textContent).toContain("what Open requests gives as rows");
   expect(card.textContent).toContain("Mark overwrites values of rows of Requests on every run, rows nobody sees here.");
 });
+
+test("a manager's step says whose setup it is, and without a setup's name, only whose", () => {
+  const step: ProposalView = { id: "prop_step", status: "asked", from: "Lea", setup: "Mail desk", items: [], names: {} };
+  render(<ProposalSummary proposal={step} />);
+  expect(
+    screen.getByText(
+      /^Lea asks you to approve what their “Mail desk” setup needs from a manager\. Approving lets Dispand make exactly these changes, once each/,
+    ),
+  ).toBeTruthy();
+  cleanup();
+  render(<ProposalSummary proposal={{ ...step, setup: null }} />);
+  expect(screen.getByText(/^Lea asks you to approve what their setup needs from a manager\./)).toBeTruthy();
+  cleanup();
+  render(<ProposalSummary proposal={{ ...step, from: null }} />);
+  expect(screen.getByText(/^The agent asks you to approve these changes/)).toBeTruthy();
+});

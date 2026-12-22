@@ -73,6 +73,7 @@
   "dontAskAgain": "Don't ask again",
   "alwaysAllow": "Always allow",
   "approve": "Approve",
+  "pluginUpdateAsks": "A plugin has an update waiting for your answer.",
   "checkpoint": {
     "agents": "Agents: {{agents}}",
     "goOn": "Go on",
@@ -171,6 +172,8 @@
     "contentRemoved": "Retention removed this change’s content.",
     "decline": "Decline",
     "intro": "The agent asks you to approve these changes. Approving lets it make exactly these, once each.",
+    "introFrom": "{{name}} asks you to approve what their setup needs from a manager. Approving lets Dispand make exactly these changes, once each, and tells their agent to carry on.",
+    "introFromSetup": "{{name}} asks you to approve what their “{{plugin}}” setup needs from a manager. Approving lets Dispand make exactly these changes, once each, and tells their agent to carry on.",
     "says": "The agent says:",
     "notForYou": "This asks for a proposal to be approved. Only the person it was sent to can read and answer it.",
     "forManagers": "Only someone who manages this workspace can approve a change of what it may spend. Ask one of them to make the change, or decline it.",

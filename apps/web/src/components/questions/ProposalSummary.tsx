@@ -59,7 +59,11 @@ export function ProposalSummary({ proposal }: { proposal: ProposalView }) {
           {proposal.difference && <p className="max-w-[65ch] text-base">{proposal.difference}</p>}
         </div>
       ) : (
-        <p className="text-[15px]">{t("proposal.intro")}</p>
+        <p className="text-[15px]">
+          {proposal.from
+            ? t(proposal.setup ? "proposal.introFromSetup" : "proposal.introFrom", { name: proposal.from, plugin: proposal.setup })
+            : t("proposal.intro")}
+        </p>
       )}
       {notMine && <p className="text-[13px] font-medium text-danger">{t("proposal.forManagers")}</p>}
       {single && <ProposalItems proposal={proposal} />}
