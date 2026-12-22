@@ -17,7 +17,7 @@ const workspace: Workspace = { organizationId: "org", workspaceId: "ws", role: "
 vi.mock("../../lib/workspace.tsx", () => ({ useWorkspaces: () => ({ current: workspace, workspaces: [workspace] }) }));
 // The shell's own account entries (a hosted shell has some) are destinations too.
 vi.mock("#web-shell", async (original) => ({
-  default: { ...((await original()) as { default: object }).default, searchEntries: () => [{ label: "Billing", href: "/billing" }] },
+  default: { ...(await original<{ default: object }>()).default, searchEntries: () => [{ label: "Billing", href: "/billing" }] },
 }));
 const { WorkspaceSearch } = await import("./WorkspaceSearch.tsx");
 
@@ -72,7 +72,7 @@ test("a field-only match opens its table at that exact field", async () => {
   fake.search.resources.mockResolvedValue({ ...empty, fields: [{ id: "f", name: "Postal code", tableId: "t", tableName: "Addresses" }] });
   await user.type(box, "Postal");
   const fields = await screen.findByRole("group", { name: "Data structures" });
-  await user.click(within(fields).getByRole("option", { name: "Postal code, Addresses" }));
+  await user.click(within(fields).getByRole("option", { name: "Postal code Addresses" }));
   expect(navigate).toHaveBeenCalledWith({ to: "/settings/data/$tableId", params: { tableId: "t" }, search: { field: "f" } });
 });
 
@@ -142,7 +142,7 @@ test("keeps French aliases and matching resource and conversation groups in menu
   const [peers] = within(screen.getByRole("group", { name: "Conversations partagées par d’autres" })).getAllByRole("option");
   expect(peers!.textContent).toContain("Alex · Bea · ");
   expect(peers!.textContent).not.toContain("Partagée");
-  await user.click(screen.getByRole("option", { name: "Outils, Plugins" }));
+  await user.click(screen.getByRole("option", { name: "Outils Plugins" }));
   expect(navigate).toHaveBeenCalledWith({ to: "/settings/tools" });
 });
 
@@ -150,7 +150,7 @@ test("retries a failed provider while keeping navigation results", async () => {
   const { user, box } = open();
   fake.search.resources.mockRejectedValueOnce(new Error("network")).mockResolvedValue({ ...empty, tools: [{ id: "t", name: "Skills QA" }] });
   await user.type(box, "Skills");
-  expect(screen.getByRole("option", { name: "Skills, Plugins" })).toBeTruthy();
+  expect(screen.getByRole("option", { name: "Skills Plugins" })).toBeTruthy();
   await user.click(await screen.findByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("option", { name: "Skills QA" })).toBeTruthy();
 });
@@ -222,10 +222,10 @@ test("every static result opens the page its label names, a tab or a part showin
   };
   await go("Inbox", "Inbox", "/inbox");
   await go("Pages", "Pages", "/settings/pages");
-  await go("Runs", "Runs, Workflows", "/settings/workflows/runs");
-  await go("Installed", "Installed, Plugins", "/settings/plugins/installed");
-  await go("Agent triggers", "Agent triggers, Agents", "/settings/agents");
-  await go("Workflow starts", "Workflow starts, Workflows", "/settings/workflows");
+  await go("Runs", "Runs Workflows", "/settings/workflows/runs");
+  await go("Installed", "Installed Plugins", "/settings/plugins/installed");
+  await go("Agent triggers", "Agent triggers Agents", "/settings/agents");
+  await go("Workflow starts", "Workflow starts Workflows", "/settings/workflows");
   expect(screen.queryByRole("group", { name: "Pages" })).toBeNull();
 });
 

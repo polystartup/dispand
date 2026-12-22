@@ -291,14 +291,13 @@ function SearchContents({ close, onSelectResult, opener, ...context }: SearchCon
                         key={hit.key}
                         id={optionId(i)}
                         role="option"
-                        aria-label={hit.detail ? `${hit.label}, ${hit.detail}` : hit.label}
                         aria-selected={active === i}
                         onMouseDown={(event) => event.preventDefault()}
                         onClick={() => choose(hit)}
                         className="flex min-h-11 w-full text-left cursor-pointer items-center justify-between gap-3 rounded-lg px-3 text-sm hover:bg-hover aria-selected:bg-active"
                       >
                         <span className="min-w-0">
-                          <span className="block truncate">{hit.label}</span>
+                          <span className="block truncate">{hit.label}</span>{" "}
                           {hit.detail && <span className="block truncate text-xs text-muted">{hit.detail}</span>}
                         </span>
                         {active === i && <ArrowUpRight size={14} aria-hidden className="shrink-0 text-muted" />}
