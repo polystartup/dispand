@@ -307,5 +307,12 @@ export const run: Run = async (args, io: Io) => {
   // Compose's own rule for project names.
   if (!/^[a-z0-9][a-z0-9_-]*$/.test(project)) throw new Stop(`${project} isn't a Compose project name: lowercase letters, digits, - and _.`);
   const dir = resolve(values.dir ?? join(homedir(), ".dispand", "server"));
-  await selfHost(hostIo(Boolean(process.stdin.isTTY), io.ask, io.open), { dir, port, project, platform: platform(), composeYaml: COMPOSE_YAML });
+  await selfHost(
+    hostIo(
+      Boolean(process.stdin.isTTY),
+      (question) => io.ask(question),
+      (url) => io.open(url),
+    ),
+    { dir, port, project, platform: platform(), composeYaml: COMPOSE_YAML },
+  );
 };
