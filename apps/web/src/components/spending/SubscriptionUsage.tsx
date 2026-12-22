@@ -13,7 +13,7 @@ type Shares = Awaited<ReturnType<typeof api.spending.shares>>;
 type Part = Shares["total"];
 
 const PERCENT = { style: "percent", maximumFractionDigits: 1 } as const;
-const COMPACT = { notation: "compact", maximumFractionDigits: 2 } as const;
+const COMPACT = { notation: "compact", maximumFractionDigits: 1 } as const;
 const tokensOf = (p: Part) => p.inputTokens + p.outputTokens;
 
 /**
@@ -98,6 +98,7 @@ function PersonRows({ person, open, toggle }: { person: Shares["people"][number]
           </button>
         }
         part={person}
+        middle
       />
       {open &&
         person.enrollments.map((e) => (
@@ -114,11 +115,26 @@ function PersonRows({ person, open, toggle }: { person: Shares["people"][number]
 }
 
 /** One row: its share of the value, tokens and value. A share with no priced use is said, never 0%. */
-function PartRow({ name, note, part, strong, indent }: { name: React.ReactNode; note?: string; part: Part; strong?: boolean; indent?: boolean }) {
+function PartRow({
+  name,
+  note,
+  part,
+  strong,
+  indent,
+  middle,
+}: {
+  name: React.ReactNode;
+  note?: string;
+  part: Part;
+  strong?: boolean;
+  indent?: boolean;
+  /** Its name is a button, taller than a line: the figures sit level with its words. */
+  middle?: boolean;
+}) {
   const { t } = useTranslation("spending");
   const format = useFormat();
   return (
-    <tr className={strong ? "font-medium" : undefined}>
+    <tr className={`${strong ? "font-medium" : ""} ${middle ? "[&>*]:align-middle" : ""}`}>
       <th scope="row" className={`${cell} ${strong ? "" : "font-normal"} ${indent ? "pl-9" : ""}`}>
         {name}
         {note && <span className="block text-[12px] text-muted">{note}</span>}
