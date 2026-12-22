@@ -61,6 +61,7 @@ import { WorkPart } from "./WorkPart.tsx";
 import { MessageAttachment } from "./Attachment.tsx";
 import { ConversationPerson, useConversationPerson } from "./reader.ts";
 import { StemGreeting, StemSprout } from "../assistant/StemGreeting.tsx";
+import { ReadAloud } from "./ReadAloud.tsx";
 
 type Question = RunSnapshot["questions"][number];
 
@@ -366,12 +367,12 @@ function ProposalDecisions({ busy, onAnswer }: { busy: boolean; onAnswer: (value
   );
 }
 
-/** Copy only text messages: tool traces and questions have their own controls. */
+/** Copy and read aloud only text messages: tool traces and questions have their own controls. */
 function MessageActions() {
   const { t } = useTranslation("chat");
   return (
     <AuiIf condition={(s) => s.message.content.some((part) => part.type === "text" && part.text.length > 0)}>
-      <ActionBarPrimitive.Root className="mt-1 flex">
+      <ActionBarPrimitive.Root className="mt-1 flex flex-wrap">
         <ActionBarPrimitive.Copy
           aria-label={t("copyMessage")}
           title={t("copyMessage")}
@@ -385,6 +386,7 @@ function MessageActions() {
             </span>
           </AuiIf>
         </ActionBarPrimitive.Copy>
+        <ReadAloud />
       </ActionBarPrimitive.Root>
     </AuiIf>
   );
@@ -477,7 +479,7 @@ const AgentMessage = () => (
         }
       }}
     </MessagePrimitive.GroupedParts>
-    <div className="flex items-center gap-1">
+    <div className="flex flex-wrap items-center gap-1">
       <MessageActions />
       <TurnEnded />
     </div>

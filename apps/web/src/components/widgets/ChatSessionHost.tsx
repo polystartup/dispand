@@ -5,6 +5,7 @@ import { WhoWillRead } from "../assistant/Sharing.tsx";
 import { ChatComposer } from "../chat/Composer.tsx";
 import { QueuedMessages } from "../chat/QueuedMessages.tsx";
 import { MessageNotSentError, type AppendMessage, type QuoteInfo } from "@assistant-ui/react";
+import { useStopReadingBehind } from "../../lib/read-aloud.ts";
 import { heldAttachments, heldIdOf, type QueueActions, textOf, useRunThread } from "../../lib/assistant-runtime.ts";
 import { nodesOf, type WorkflowDef } from "@dispand/domain/workflows/model";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -391,6 +392,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     suggestions: assistantAgentId ? starters(t) : [],
   });
   const { composer } = runtime.thread;
+  useStopReadingBehind(active, runtime);
   useEffect(() => {
     if (!active || runId || !pickerAgentId) return;
     const draft = sessions.takeDraft(assistantAgentId ? undefined : pickerAgentId);

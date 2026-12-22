@@ -10,7 +10,10 @@ import {
   useExternalStoreRuntime,
 } from "@assistant-ui/react";
 import { JOB_SERVER_NAME } from "@dispand/runner-protocol";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { randomId } from "./random-id.ts";
+import { readAloudAdapter } from "./read-aloud.ts";
 import type { RunSnapshot } from "./run-state.ts";
 
 // The one place Dispand's runs meet assistant-ui. Dispand keeps its own messages, questions and
@@ -430,6 +433,9 @@ export function useRunThread(options: {
   suggestions?: ThreadSuggestion[];
   queue?: QueueActions;
 }) {
+  // Read-aloud of a message, in the app's language of the moment it is read.
+  const { i18n } = useTranslation();
+  const [speech] = useState(() => readAloudAdapter(i18n));
   const isRunning = options.run?.steps.find((step) => step.id === options.chatStepId)?.turnStatus === "running";
   return useExternalStoreRuntime({
     messages: threadMessages(options.run, options.chatStepId),
@@ -440,7 +446,7 @@ export function useRunThread(options: {
     isSendDisabled: !options.canSend,
     onNew: options.onSend,
     queue: queueOf(options.run, options.chatStepId, isRunning, options.queue),
-    ...(options.attachments ? { adapters: { attachments: options.attachments } } : {}),
+    adapters: { attachments: options.attachments, speech },
   });
 }
 

@@ -454,7 +454,9 @@
               // A queue item's `prompt` stays required until assistant-ui removes it: written, never read.
               { "from": "package", "package": "@assistant-ui/core", "name": "QueueItemState" },
               // Experimental, so marked deprecated, with no stable replacement yet.
-              { "from": "package", "package": "@assistant-ui/react", "name": ["unstable_useSlashCommandAdapter", "unstable_useTriggerPopoverRootContext"] }
+              { "from": "package", "package": "@assistant-ui/react", "name": ["unstable_useSlashCommandAdapter", "unstable_useTriggerPopoverRootContext"] },
+              // Read-aloud: a message's speech state and controls (experimental since 2024-09-01).
+              { "from": "package", "package": "@assistant-ui/core", "name": ["speech", "speak", "stopSpeaking"] }
             ]
           }
         ]
