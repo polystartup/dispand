@@ -357,5 +357,21 @@
       "download": "Speech recognition couldn't be downloaded to this device. Try again later.",
       "other": "Dictation stopped unexpectedly. Press Dictate to try again."
     }
+  },
+  "readAloud": {
+    "start": "Read aloud",
+    "pause": "Pause reading",
+    "resume": "Resume reading",
+    "stop": "Stop reading",
+    "code": "Code block skipped.",
+    "otherLanguage": "No voice for this message's language on this device: another voice reads it.",
+    "noVoice": "This device has no voice to read aloud with.",
+    "askTitle": "Read with {{maker}}'s online voice?",
+    "askTitle_unknown": "Read with this browser's online voice?",
+    "askBody": "The only voice for this message's language here is online: its text goes to {{maker}} to be read aloud. Your choice is kept on this device until you sign out.",
+    "askBody_unknown": "The only voice for this message's language here is online: its text leaves this device to be read aloud. Your choice is kept on this device until you sign out.",
+    "useOnline": "Read with {{maker}}'s voice",
+    "useOnline_unknown": "Read with the online voice",
+    "notNow": "Not now"
   }
 }

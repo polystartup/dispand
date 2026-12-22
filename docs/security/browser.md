@@ -26,7 +26,10 @@
   is used and turns on per device (`lib/voice-choice.ts`, forgotten at sign-out). The microphone is asked for only by
   the browser, on a press. No audio, and no dictated text until it is sent, is stored, logged, put in telemetry or in
   Audit. Dispand sends no `Permissions-Policy` header, so the microphone and on-device recognition keep their default,
-  the app's own origin. **Accepted:** what the person agreed to send to their browser maker's service is under that
+  the app's own origin. Read-aloud (`components/chat/ReadAloud.tsx`, `lib/read-aloud.ts`) reads one agent message on a
+  press with the browser's speech synthesis, with a voice of the device (`localService`); a voice that sends the text
+  to its maker (Chrome's "Google …", Edge's "Online") reads only after the person said yes on that device, forgotten at
+  sign-out like dictation's. **Accepted:** what the person agreed to send to their browser maker's service is under that
   maker's terms.
 - **In Chromium, a page connects to web addresses only: an artifact's frame can't use WebRTC.** Every page
   carries `Connection-Allowlist: (response-origin "https://*:*/*" "http://*:*/*"); redirects=allow`, which a

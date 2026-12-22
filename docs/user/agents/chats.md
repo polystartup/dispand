@@ -1,6 +1,6 @@
 ---
 title: Chat with agents
-description: Talk to any agent, attach files, dictate, use slash commands, quote messages, stop a turn, read cards, and learn when a chat completes and how to reopen it.
+description: Talk to any agent, attach files, dictate, listen to replies, use slash commands, quote messages, stop a turn, read cards, and reopen a finished chat.
 sidebar:
   order: 4
 ---
@@ -51,6 +51,12 @@ Your browser turns speech into text, not Dispand, which never receives the audio
 - Elsewhere, your browser sends your voice to its maker's service (Google for Chrome, Microsoft for Edge, Apple for Safari and every browser on iPhone and iPad, the phone's own service on Android). The first time on a device, Dispand asks before using it. Your answer is kept on that device until you sign out; while it listens, **Don't use … service** takes it back.
 
 The button isn't shown in a browser that can't recognize speech, such as Firefox on Android. If your browser blocks the microphone, allow it in the site's settings and click **Dictate** again.
+
+### Read a message aloud
+
+Under an agent's message, click the speaker (**Read aloud**). Your browser reads that message, and only that one: nothing is read by itself. While it reads, the same button is **Stop reading**, and **Pause reading** and **Resume reading** sit beside it. Starting another message stops the first; leaving the conversation stops it too.
+
+It reads the message's words: code blocks are replaced by "Code block skipped", and link addresses, images and anything the message doesn't show, such as HTML, are left out. Cards such as approvals and questions are not read. The voice speaks the message's language, French or English. Dispand picks one of your device's own voices, so the text stays on it. Where the only voice for that language is online (Chrome's "Google …" voices, Edge's "Online" voices), Dispand first asks whether the text may go to that company; your answer is kept on the device until you sign out. Without any voice for the language, another voice of the device reads it, and a line under the message says so.
 
 ### Quote a message
 

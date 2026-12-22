@@ -357,5 +357,21 @@
       "download": "La reconnaissance vocale n'a pas pu être téléchargée sur cet appareil. Réessayez plus tard.",
       "other": "La dictée s'est arrêtée de façon inattendue. Appuyez sur Dicter pour réessayer."
     }
+  },
+  "readAloud": {
+    "start": "Lire à voix haute",
+    "pause": "Mettre la lecture en pause",
+    "resume": "Reprendre la lecture",
+    "stop": "Arrêter la lecture",
+    "code": "Bloc de code ignoré.",
+    "otherLanguage": "Aucune voix pour la langue de ce message sur cet appareil : une autre voix le lit.",
+    "noVoice": "Cet appareil n'a aucune voix pour lire à voix haute.",
+    "askTitle": "Lire avec la voix en ligne de {{maker}} ?",
+    "askTitle_unknown": "Lire avec la voix en ligne de ce navigateur ?",
+    "askBody": "La seule voix pour la langue de ce message est en ligne ici : son texte part chez {{maker}} pour être lu. Votre choix est gardé sur cet appareil jusqu'à votre déconnexion.",
+    "askBody_unknown": "La seule voix pour la langue de ce message est en ligne ici : son texte quitte cet appareil pour être lu. Votre choix est gardé sur cet appareil jusqu'à votre déconnexion.",
+    "useOnline": "Lire avec la voix de {{maker}}",
+    "useOnline_unknown": "Lire avec la voix en ligne",
+    "notNow": "Pas maintenant"
   }
 }
