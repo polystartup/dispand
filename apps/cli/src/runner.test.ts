@@ -237,7 +237,7 @@ test("a runner that can't be stopped after a failed self-test says so, with the 
     selfTest: "runc",
   });
   await expect(addRunner(io, { server: "https://d.example", name: "dispand-runner", platform: "linux", arch: "x64", cloudInit: CLOUD_INIT })).rejects.toThrow(
-    /still running, as stopping it failed: stop it now \(.*docker update --restart no dispand-runner; .*docker stop dispand-runner\)/,
+    /may still run, as stopping it for good failed: stop it now \(.*docker update --restart no dispand-runner; .*docker stop dispand-runner\)/,
   );
   expect(runs.slice(-2).map((r) => r.args.slice(0, 2).join(" "))).toEqual(["docker update", "docker stop"]);
 });

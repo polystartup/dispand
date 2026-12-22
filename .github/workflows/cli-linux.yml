@@ -40,5 +40,5 @@ jobs:
           EXP
           sg sudo -c "expect -f '$RUNNER_TEMP/run.exp'" | tee "$RUNNER_TEMP/out.txt"
           grep -q "Installing Docker, gVisor and the runner in the VM." "$RUNNER_TEMP/out.txt"
-          ! grep -q "gVisor can't run here" "$RUNNER_TEMP/out.txt"
+          if grep -q "gVisor can't run here" "$RUNNER_TEMP/out.txt"; then exit 1; fi
           grep -q "Pairing failed (multipass exec)." "$RUNNER_TEMP/out.txt"

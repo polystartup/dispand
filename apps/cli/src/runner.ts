@@ -233,7 +233,7 @@ async function setUp(io: Io, tool: Tool, options: Options): Promise<void> {
           : `The runner's sandbox self-test didn't report within 10 minutes: ${shown(["docker", "logs", "dispand-runner"])} says what it was doing.`,
         stopped
           ? `The runner ${name} is paired but stopped: delete it in Dispand${tool === "host" ? ", and choose a Multipass VM when you run this again" : ""}.`
-          : `The runner ${name} is paired and still running, as stopping it failed: stop it now (${halt.map((command) => shown(command)).join("; ")}), then delete it in Dispand.`,
+          : `The runner ${name} may still run, as stopping it for good failed: stop it now (${halt.map((command) => shown(command)).join("; ")}), then delete it in Dispand.`,
       ].join("\n"),
     );
   }

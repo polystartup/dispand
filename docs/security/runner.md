@@ -30,7 +30,7 @@
   container: a paired one stops the command. That container then gets the host's Docker socket,
   root on that machine, as with the Docker Compose target. The runner is paired only after gVisor
   started a container there, and the command succeeds only when the runner's own sandbox self-test
-  passed on `runsc`; otherwise it stops the runner and says so, never leaving it on `runc`. The images it starts
+  passed on `runsc`; otherwise it stops the runner and says so, or, when stopping it fails, gives the commands that stop it. The images it starts
   from are tags, not digests (Tart's Ubuntu image, the runner image the script names), like the manual
   setup's. It takes only an `https://` server address. The approval page it opens is built from that address and the code, never from a
   link the server printed, so a server can't send the browser elsewhere. The provider key is typed

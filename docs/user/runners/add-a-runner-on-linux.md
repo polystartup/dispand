@@ -54,7 +54,8 @@ rootless Docker, Docker Desktop and a Docker that labels containers for SELinux 
 The command never replaces a runner. If this machine already has a paired runner, the
 command stops and changes nothing. If a `dispand-runner` container waits to be paired
 (an earlier run stopped before the approval, for example), the command keeps it and
-pairs it. If a run stops halfway, run the command again: it picks up where it stopped.
+pairs it. If a run stops before the approval, run the command again: it picks up where it
+stopped. After the approval, finish with the commands it prints (see [After a stop](#after-a-stop)).
 
 ### When gVisor can't run here
 
@@ -72,7 +73,8 @@ choose a Multipass VM.
 ## Other systems
 
 On a system the command doesn't run on, set the runner up by hand: install Docker and
-gVisor as [Docker Compose](docker-compose.md#install-gvisor) shows, then follow that page.
+gVisor as [Docker Compose](docker-compose.md#install-gvisor) shows, then follow that page. Where
+gVisor's packages don't fit your system, choose a Multipass VM instead.
 
 ## After a stop
 
