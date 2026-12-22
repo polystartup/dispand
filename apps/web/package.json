@@ -34,7 +34,7 @@
   },
   "dependencies": {
     "@assistant-ui/react": "0.15.40",
-    "@assistant-ui/react-markdown": "0.14.26",
+    "@assistant-ui/react-markdown": "0.14.27",
     "@dagrejs/dagre": "^3.1.5",
     "@dispand/domain": "workspace:*",
     "@electric-sql/pglite": "^0.5.17",
