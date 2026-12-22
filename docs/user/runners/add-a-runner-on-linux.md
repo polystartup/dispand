@@ -12,6 +12,11 @@ later, and a manager of the workspace to approve the runner.
 2. Choose where the runner goes:
    - **This machine, in Docker with gVisor** (recommended). See [On this machine](#on-this-machine).
    - **A Multipass VM on this machine**. If Multipass is missing, the command offers to install it with `sudo snap install multipass`.
+
+   Before it changes anything, the command checks that your Dispand answers at that address,
+   then for this machine its system, an earlier runner and Docker's settings file, and for a
+   VM the memory, CPUs and free disk it gets (8 GB, 4 CPUs, a disk that grows up to 40 GB).
+   It lists the results. A problem stops it, with what to do; a warning doesn't.
 3. Wait while the command installs the runner. The first time takes a few minutes.
 4. Your browser opens the approval page. Check that the code matches the one in the
    terminal and that the machine is yours, then choose **Approve**. If you don't manage

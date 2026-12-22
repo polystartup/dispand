@@ -8,7 +8,8 @@ sidebar:
 ---
 
 `npx dispand try` opens a demo of Dispand in your browser, signed in, with nothing to set up. It
-needs Node.js 26 or later, and nothing else: no Docker, no account, no API key.
+needs Node.js 26 or later, and nothing else: no Docker, no account, no API key. It checks your
+Node.js first, and says how to update it when it is older.
 
 ```sh
 npx dispand try

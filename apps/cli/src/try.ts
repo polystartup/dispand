@@ -4,7 +4,9 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { preflight } from "./check.ts";
 import type { Run } from "./io.ts";
+import { nodeCheck } from "./node.ts";
 import { Stop } from "./stop.ts";
 
 const PREFIX = "dispand-try-";
@@ -66,10 +68,18 @@ export function proxied(env: NodeJS.ProcessEnv, execArgv: string[]): boolean {
 /** `npx dispand try [--no-open]`. */
 export const run: Run = async (args, io) => {
   const { values } = parseArgs({ args, options: { "no-open": { type: "boolean" } } });
-  if (proxied(process.env, process.execArgv))
-    throw new Stop(
-      "The demo talks to itself on this computer, and Node would send that through your proxy. Run it with Node's proxy support off: without NODE_USE_ENV_PROXY=1, and without --use-env-proxy in NODE_OPTIONS.",
-    );
+  // Nothing here leaves this computer: the demo needs no network.
+  await preflight(io, "Checking what the demo needs:", [
+    async () => nodeCheck(process.versions.node, process.platform, process.env),
+    async () =>
+      proxied(process.env, process.execArgv)
+        ? {
+            status: "problem",
+            found: "Node.js sends HTTP through your proxy, and the demo talks to itself on this computer.",
+            fix: "Run it with Node's proxy support off: without NODE_USE_ENV_PROXY=1, and without --use-env-proxy in NODE_OPTIONS.",
+          }
+        : undefined,
+  ]);
   scrub(process.env);
   sweep(tmpdir());
   const dir = mkdtempSync(join(tmpdir(), PREFIX));

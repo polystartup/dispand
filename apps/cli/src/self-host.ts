@@ -4,12 +4,14 @@
 // opens the owner's sign-up page. An install already there is started or opened, never rewritten.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, linkSync, openSync, mkdirSync, readdirSync, readFileSync, rmSync, statfsSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, linkSync, openSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir, platform, userInfo } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import type { Io, Run } from "./io.ts";
+import { command, preflight, type Out, type Result } from "./check.ts";
+import { freeBytes, type Io, type Run } from "./io.ts";
+import { nodeCheck } from "./node.ts";
 import { Stop } from "./stop.ts";
 
 const DOCS = "https://github.com/polystartup/dispand/blob/main/docs/user/self-hosting";
@@ -17,7 +19,7 @@ const DOCS = "https://github.com/polystartup/dispand/blob/main/docs/user/self-ho
 const MIN_COMPOSE = "2.24.4";
 /** Before it, neighbor hosts could reach a port published on the loopback (install.md). */
 const SAFE_ENGINE = "28.3.3";
-/** The two images and the first data, with room to spare. */
+/** The two images unpacked (the app's 1.24 GB, PostgreSQL's 0.68 GB in December 2026) and the first data. */
 const MIN_FREE = 2 * 1024 ** 3;
 /** How long the server gets to pass its own health check (`/api/health`, every 30 s). */
 const WAIT_SECONDS = 300;
@@ -45,14 +47,13 @@ services:
 `;
 
 /** What the flow does outside its own files: real ones in `hostIo`, fakes in tests. */
-export type HostIo = {
+export type HostIo = Out & {
   /** Runs a command; `quiet`: its output is returned instead of shown. A missing command is code 127. */
   run(file: string, args: string[], options?: { cwd?: string; quiet?: boolean }): Promise<{ code: number; out: string; err: string }>;
   /** Undefined when nobody answers (no terminal): the defaults hold. */
   ask: ((question: string) => Promise<string>) | undefined;
   /** False when no browser could be started. */
   open(url: string): Promise<boolean>;
-  say(text: string): void;
   portFree(port: number): Promise<boolean>;
   /** Bytes free where `path` (or its closest existing parent) lives; undefined when unknown. */
   freeBytes(path: string): number | undefined;
@@ -121,35 +122,103 @@ async function writeOnce(io: HostIo, platform: string, path: string, text: strin
   }
 }
 
-async function checkDocker(io: HostIo, platform: string) {
+/** Docker and Compose, as `install.md` asks for them, on this machine; `usable`: the next checks can ask it. */
+/** `usable`: Docker and Compose can run the project; `daemon`: Docker alone answers on this machine. */
+async function dockerChecks(io: HostIo, platform: string): Promise<{ usable: boolean; daemon: boolean; results: Result[] }> {
+  const desktop = platform === "darwin" || platform === "win32";
   const engine = await io.run("docker", ["version", "--format", "{{.Server.Version}}"], { quiet: true });
-  if (engine.code === 127)
-    throw new Stop(
-      "Docker isn't installed. Install Docker Desktop (macOS, Windows) or Docker Engine (Linux), https://docs.docker.com/get-started/get-docker/, then run this again.",
-    );
+  if (engine.code === 127) {
+    const page = { darwin: "desktop/setup/install/mac-install/", win32: "desktop/setup/install/windows-install/" }[platform] ?? "engine/install/";
+    return {
+      usable: false,
+      daemon: false,
+      results: [
+        {
+          status: "problem",
+          found: "Docker isn't installed.",
+          fix: `Install ${desktop ? "Docker Desktop" : "Docker Engine"}: https://docs.docker.com/${page}`,
+        },
+      ],
+    };
+  }
   if (engine.code !== 0) {
     const why = engine.err.trim().split("\n").at(-1) ?? "";
-    throw new Stop(
-      `Docker isn't running, or doesn't let you in${why ? ` (${why})` : ""}. Start Docker Desktop, or on Linux the Docker service (sudo systemctl start docker) and check that your account may use it (docker version), then run this again.`,
-    );
+    return {
+      usable: false,
+      daemon: false,
+      results: [
+        {
+          status: "problem",
+          found: `Docker is installed but isn't running, or doesn't let you in${why ? ` (${why})` : ""}.`,
+          fix: desktop
+            ? "Start Docker Desktop."
+            : `Start it (${command("sudo systemctl start docker")}), and check that your account may use it (${command("docker version")}).`,
+        },
+      ],
+    };
   }
-  const compose = await io.run("docker", ["compose", "version", "--short"], { quiet: true });
-  if (compose.code !== 0 || !atLeast(compose.out.trim(), MIN_COMPOSE))
-    throw new Stop(
-      `This needs Docker Compose ${MIN_COMPOSE} or later (docker compose version). Update Docker Desktop, or on Linux install the docker-compose-plugin package, then run this again.`,
-    );
+  const version = engine.out.trim();
+  const results: Result[] = [];
   // Installed elsewhere, the app would not be at this machine's 127.0.0.1, which the browser opens.
   // Docker resolves its own endpoint (DOCKER_CONTEXT, DOCKER_HOST, the current context) in what it inspects.
   const context = await io.run("docker", ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], { quiet: true });
   const endpoint = context.out.trim();
   if (context.code !== 0 || !/^(unix|npipe):\/\//.test(endpoint))
-    throw new Stop(
-      `Docker points to ${endpoint || "an endpoint it can't name"}, which may be another machine: this installs on this one. Switch to your local Docker (docker context use default, and unset DOCKER_CONTEXT and DOCKER_HOST if you set them), then run this again.`,
-    );
-  if (platform === "linux" && !atLeast(engine.out.trim(), SAFE_ENGINE))
-    io.say(
-      `Warning: Docker Engine ${engine.out.trim()} may let other hosts on your network reach a port kept on this machine. Update it to ${SAFE_ENGINE} or later.`,
-    );
+    results.push({
+      status: "problem",
+      found: `Docker points to ${endpoint || "an endpoint it can't name"}, which may be another machine: this installs on this one.`,
+      fix: `Switch to your local Docker: ${command("docker context use default")}, and unset DOCKER_CONTEXT and DOCKER_HOST if you set them.`,
+    });
+  else if (platform === "linux" && !atLeast(version, SAFE_ENGINE))
+    results.push({
+      status: "warning",
+      found: `Docker Engine ${version} may let other hosts on your network reach a port kept on this machine.`,
+      fix: `Update it to ${SAFE_ENGINE} or later.`,
+    });
+  else results.push({ status: "ok", found: `Docker ${version}, on this machine` });
+  const compose = await io.run("docker", ["compose", "version", "--short"], { quiet: true });
+  const composeVersion = compose.code === 0 ? compose.out.trim() : "";
+  results.push(
+    atLeast(composeVersion || "0", MIN_COMPOSE)
+      ? { status: "ok", found: `Docker Compose ${composeVersion}` }
+      : {
+          status: "problem",
+          found: `${composeVersion ? `Docker Compose ${composeVersion}` : "Docker Compose isn't installed"}: this needs ${MIN_COMPOSE} or later.`,
+          fix: desktop ? "Update Docker Desktop." : "Install or update the docker-compose-plugin package.",
+        },
+  );
+  return { usable: results.every((result) => result.status !== "problem"), daemon: context.code === 0 && /^(unix|npipe):\/\//.test(endpoint), results };
+}
+
+/** The images `compose.yaml` names, with `${NAME:-default}` as `.env` sets it. */
+export function images(composeYaml: string, env: Record<string, string> = {}) {
+  return [...composeYaml.matchAll(/^\s*image:\s*(\S+)/gm)].map((m) =>
+    m[1]!.replace(/\$\{(\w+):-([^}]*)\}/g, (_, name: string, fallback: string) => env[name] || fallback),
+  );
+}
+
+/**
+ * Each image is already here, or its registry has it (`docker manifest inspect`: no download). A warning when not:
+ * this asks from here, and Docker may pull through a proxy or mirror of its own.
+ */
+async function imagesCheck(io: HostIo, composeYaml: string, env?: Record<string, string>): Promise<Result> {
+  const missing: string[] = [];
+  let toDownload = 0;
+  for (const image of images(composeYaml, env)) {
+    if ((await io.run("docker", ["image", "inspect", "--format", "{{.Id}}", image], { quiet: true })).code === 0) continue;
+    toDownload++;
+    if ((await io.run("docker", ["manifest", "inspect", image], { quiet: true })).code !== 0) missing.push(image);
+  }
+  const named = (list: string[]) => list.map((image) => image.replace(/@sha256:\w+$/, "")).join(" and ");
+  if (missing.length) {
+    const registries = [...new Set(missing.map((image) => (/^[^/]+\.[^/]+\//.test(image) ? image.split("/")[0]! : "Docker Hub")))];
+    return {
+      status: "warning",
+      found: `${named(missing)} may not download: ${registries.join(" and ")} didn't answer here.`,
+      fix: `If starting fails, check that this machine reaches ${registries.join(" and ")}, and Docker's proxy settings if you use one.`,
+    };
+  }
+  return { status: "ok", found: toDownload ? "Its images can be downloaded (about 0.4 GB)" : "Its images are already here" };
 }
 
 /** The project's services with their state, as Compose lists them (one JSON per line, or one array). */
@@ -165,61 +234,98 @@ async function services(io: HostIo, dir: string) {
 export async function selfHost(io: HostIo, options: SelfHostOptions) {
   const { dir, platform, composeYaml } = options;
   let { port, project } = options;
-  await checkDocker(io, platform);
 
   const envPath = join(dir, ".env");
   const existing = existsSync(envPath) ? readEnv(readFileSync(envPath, "utf8")) : undefined;
-  if (existing) {
-    const missing = [...SECRETS, "DISPAND_PORT", "COMPOSE_PROJECT_NAME"].filter((name) => !existing[name]);
-    if (missing.length)
-      throw new Stop(
-        `${envPath} lacks ${missing.join(", ")}. This never makes new secrets for an install that may hold data: restore your copy of that file, then run this again.`,
-      );
-    if (Number(existing.DISPAND_PORT) !== port || existing.COMPOSE_PROJECT_NAME !== project)
-      io.say(`Dispand is already installed in ${dir}: it keeps its port ${existing.DISPAND_PORT} and project ${existing.COMPOSE_PROJECT_NAME}.`);
+  const missing = existing ? [...SECRETS, "DISPAND_PORT", "COMPOSE_PROJECT_NAME"].filter((name) => !existing[name]) : [];
+  const keeps = existing && !missing.length && (Number(existing.DISPAND_PORT) !== port || existing.COMPOSE_PROJECT_NAME !== project);
+  if (existing && !missing.length) {
     port = Number(existing.DISPAND_PORT);
     project = existing.COMPOSE_PROJECT_NAME!;
-  } else {
-    const label = `label=com.docker.compose.project=${project}`;
-    const lists = [
-      await io.run("docker", ["volume", "ls", "-q", "--filter", label], { quiet: true }),
-      await io.run("docker", ["ps", "-aq", "--filter", label], { quiet: true }),
-    ];
-    // Unread, a project's data would look absent and get new secrets.
-    if (lists.some((list) => list.code !== 0))
-      throw new Stop(
-        "Docker couldn't list its volumes and containers, so this can't tell whether Dispand is already there. Check docker volume ls, then run this again.",
-      );
-    const found = lists.flatMap((list) => list.out.split("\n")).filter((line) => line.trim());
-    if (found.length)
-      throw new Stop(
-        [
-          `A Compose project named ${project} already exists on this machine (containers or data volumes), and ${dir} holds no secrets for it.`,
-          "This never gives existing data new secrets, and never deletes it. If it is your Dispand, start it from its own folder,",
-          `or put its .env back in ${dir} and run this again. To install another Dispand beside it, choose --project <name> and --port <port>.`,
-        ].join("\n"),
-      );
-    if (existsSync(dir) && readdirSync(dir).some((file) => !STAGED.test(file)))
-      throw new Stop(`${dir} isn't empty and holds no Dispand install: choose another folder with --dir.`);
   }
+  let docker = false;
+  let daemon = false;
+  let appRunning = false;
+  await preflight(io, "Checking what the server needs:", [
+    async () => nodeCheck(process.versions.node, process.platform, process.env),
+    async () => {
+      const checked = await dockerChecks(io, platform);
+      docker = checked.usable;
+      daemon = checked.daemon;
+      return checked.results;
+    },
+    // An install's own compose.yaml, kept as it is, names the images it starts.
+    async () =>
+      docker
+        ? imagesCheck(io, existing && existsSync(join(dir, "compose.yaml")) ? readFileSync(join(dir, "compose.yaml"), "utf8") : composeYaml, existing)
+        : undefined,
+    async (): Promise<Result> => {
+      if (missing.length)
+        return {
+          status: "problem",
+          found: `${envPath} lacks ${missing.join(", ")}. This never makes new secrets for an install that may hold data.`,
+          fix: "Restore your copy of that file.",
+        };
+      if (existing)
+        return {
+          status: "ok",
+          found: keeps ? `Dispand is installed in ${dir}: it keeps its port ${port} and project ${project}` : `Dispand is installed in ${dir}`,
+        };
+      if (daemon) {
+        const label = `label=com.docker.compose.project=${project}`;
+        const lists = [
+          await io.run("docker", ["volume", "ls", "-q", "--filter", label], { quiet: true }),
+          await io.run("docker", ["ps", "-aq", "--filter", label], { quiet: true }),
+        ];
+        // Unread, a project's data would look absent and get new secrets.
+        if (lists.some((list) => list.code !== 0))
+          return {
+            status: "problem",
+            found: "Docker couldn't list its volumes and containers, so this can't tell whether Dispand is already there.",
+            fix: `Check ${command("docker volume ls")}.`,
+          };
+        if (lists.flatMap((list) => list.out.split("\n")).some((line) => line.trim()))
+          return {
+            status: "problem",
+            found: `A Compose project named ${project} already exists on this machine (containers or data volumes), and ${dir} holds no secrets for it. This never gives existing data new secrets, and never deletes it.`,
+            fix: `If it is your Dispand, start it from its own folder, or put its .env back in ${dir}. To install another Dispand beside it, choose ${command("--project <name>")} and ${command("--port <port>")}.`,
+          };
+      }
+      if (existsSync(dir) && readdirSync(dir).some((file) => !STAGED.test(file)))
+        return { status: "problem", found: `${dir} isn't empty and holds no Dispand install.`, fix: "Choose another folder with --dir." };
+      return { status: "ok", found: `Installs in ${dir}` };
+    },
+    async (): Promise<Result | undefined> => {
+      // Without Compose, an install's state can't be read: its own port would look taken. Its Compose problem already stops.
+      if (existing && !docker) return undefined;
+      appRunning = existing ? (await services(io, dir)).some((s) => s.Service === "app" && s.State === "running") : false;
+      if (appRunning) return { status: "ok", found: `Dispand is running on port ${port}` };
+      if (await io.portFree(port)) return { status: "ok", found: `Port ${port} is free` };
+      return existing
+        ? {
+            status: "problem",
+            found: `Port ${port}, which this install uses, is taken by another program.`,
+            fix: `Stop that program, or change DISPAND_PORT in ${envPath}.`,
+          }
+        : {
+            status: "problem",
+            found: `Port ${port} is taken by another program.`,
+            fix: `Choose another with --port, for example ${command(`--port ${port === 3080 ? 3090 : 3080}`)}.`,
+          };
+    },
+    async (): Promise<Result | undefined> => {
+      const free = appRunning || (existing && !docker) ? undefined : io.freeBytes(dir);
+      if (free === undefined) return undefined;
+      const gib = `${(free / 1024 ** 3).toFixed(1)} GiB`;
+      return free < MIN_FREE
+        ? { status: "problem", found: `${gib} free on the disk of ${dir}: Dispand needs 2 GiB to start.`, fix: "Free some space." }
+        : { status: "ok", found: `${gib} free on the disk of ${dir}` };
+    },
+  ]);
 
-  const appRunning = existing ? (await services(io, dir)).some((s) => s.Service === "app" && s.State === "running") : false;
-  if (!appRunning) {
-    if (!(await io.portFree(port)))
-      throw new Stop(
-        existing
-          ? `Port ${port}, which this install uses, is taken by another program. Stop that program, or change DISPAND_PORT in ${envPath}, then run this again.`
-          : `Port ${port} on this machine is taken by another program. Choose another with --port, for example --port ${port === 3080 ? 3090 : 3080}.`,
-      );
-    const free = io.freeBytes(dir);
-    if (free !== undefined && free < MIN_FREE)
-      throw new Stop(
-        `Only ${(free / 1024 ** 3).toFixed(1)} GiB is free on the disk of ${dir}; Dispand needs 2 GiB to start. Free some space, then run this again.`,
-      );
-    if (existing && io.ask) {
-      const yes = (await io.ask(`Dispand is installed in ${dir} but isn't running. Start it? [Y/n] `)).trim().toLowerCase();
-      if (yes && yes !== "y" && yes !== "yes") throw new Stop(`Nothing changed. Start it later with: cd "${dir}" && docker compose up -d`);
-    }
+  if (existing && !appRunning && io.ask) {
+    const yes = (await io.ask(`Dispand is installed in ${dir} but isn't running. Start it? [Y/n] `)).trim().toLowerCase();
+    if (yes && yes !== "y" && yes !== "yes") throw new Stop(`Nothing changed. Start it later with: cd "${dir}" && docker compose up -d`);
   }
 
   if (!existing) {
@@ -282,23 +388,7 @@ async function portFree(port: number) {
   });
 }
 
-function freeBytes(path: string) {
-  let at = path;
-  while (!existsSync(at) && dirname(at) !== at) at = dirname(at);
-  try {
-    const stats = statfsSync(at);
-    return stats.bavail * stats.bsize;
-  } catch {
-    return undefined;
-  }
-}
-
-const hostIo = (
-  interactive: boolean,
-  ask: (question: string) => Promise<string>,
-  open: (url: string) => Promise<boolean>,
-  isAmbient: (name: string) => boolean,
-): HostIo => ({
+const hostIo = (interactive: boolean, io: Io, isAmbient: (name: string) => boolean): HostIo => ({
   run: (file, args, { cwd, quiet } = {}) =>
     new Promise((resolve) => {
       const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !isAmbient(name)));
@@ -310,9 +400,13 @@ const hostIo = (
       child.on("error", (error: NodeJS.ErrnoException) => resolve({ code: error.code === "ENOENT" ? 127 : 1, out: "", err: "" }));
       child.on("close", (code) => resolve({ code: code ?? 1, out, err }));
     }),
-  ask: interactive ? ask : undefined,
-  open,
-  say: (text) => console.log(text),
+  ask: interactive ? (question) => io.ask(question) : undefined,
+  open: (url) => io.open(url),
+  say: (text) => io.say(text),
+  get width() {
+    return io.width;
+  },
+  paint: io.paint,
   portFree,
   freeBytes,
 });
@@ -329,13 +423,11 @@ export const run: Run = async (args, io: Io) => {
   // Compose's own rule for project names.
   if (!/^[a-z0-9][a-z0-9_-]*$/.test(project)) throw new Stop(`${project} isn't a Compose project name: lowercase letters, digits, - and _.`);
   const dir = resolve(values.dir ?? join(homedir(), ".dispand", "server"));
-  await selfHost(
-    hostIo(
-      Boolean(process.stdin.isTTY),
-      (question) => io.ask(question),
-      (url) => io.open(url),
-      ambient(COMPOSE_YAML + OVERRIDE),
-    ),
-    { dir, port, project, platform: platform(), composeYaml: COMPOSE_YAML },
-  );
+  await selfHost(hostIo(Boolean(process.stdin.isTTY), io, ambient(COMPOSE_YAML + OVERRIDE)), {
+    dir,
+    port,
+    project,
+    platform: platform(),
+    composeYaml: COMPOSE_YAML,
+  });
 };

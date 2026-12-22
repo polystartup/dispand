@@ -12,6 +12,12 @@ workspace to approve the runner.
 2. Choose where the runner goes. On a Mac with Apple silicon, a Tart VM is recommended;
    Multipass also works. If the tool is missing, the command offers to install it with
    Homebrew.
+
+   Before it changes anything, the command checks that your Dispand answers at that address,
+   the tool, whether a VM of that name exists, and your Mac's memory, CPUs and free disk
+   against what the VM gets: 8 GB of memory, 4 CPUs, and a disk that grows up to 40 GB.
+   It lists the results. A problem stops it, with what to do; a warning, such as tight
+   memory, doesn't.
 3. Wait while the command makes the VM and installs the runner in it. With Tart, the
    command downloads a ready-made runner VM, about 3.5 GB the first time: Docker, gVisor
    and the runner are already in it. If that image can't be downloaded, it installs

@@ -24,7 +24,7 @@
       "ignoreBinaries": ["codex"]
     },
     "apps/cli": {
-      "entry": ["src/main.ts", "src/try/server.ts", "test/*.mjs"]
+      "entry": ["src/bin.ts", "src/main.ts", "src/try/server.ts", "test/*.mjs"]
     },
     "packages/domain": {
       "entry": ["src/connector/view/*.js"]

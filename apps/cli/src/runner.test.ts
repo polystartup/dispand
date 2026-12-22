@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { expect, test, vi } from "vitest";
 
 // The self-test wait polls every 5 s: no real waiting here.
@@ -18,7 +19,13 @@ function fake(
   answers: string[],
   installed = ["tart", "multipass", "brew"],
   failing = (_args: string[]) => false,
-  { files = {}, selfTest = "runsc", stopped = false }: { files?: Record<string, string>; selfTest?: string; stopped?: boolean } = {},
+  {
+    files = {},
+    selfTest = "runsc",
+    stopped = false,
+    server = async () => ({ status: 200, body: JSON.stringify({ buildId: "a".repeat(64) }) }),
+    free = 100 * 1024 ** 3,
+  }: { files?: Record<string, string>; selfTest?: string; stopped?: boolean; server?: Io["get"]; free?: number } = {},
 ) {
   const runs: { file: string; args: string[]; input?: string }[] = [];
   const opened: string[] = [];
@@ -45,6 +52,8 @@ function fake(
     askHidden: async () => answers.shift() ?? "",
     open: async (url) => (opened.push(url), true),
     say: (text) => void said.push(text),
+    get: server,
+    freeBytes: () => free,
   };
   return { io, runs, opened, said, started };
 }
@@ -87,7 +96,6 @@ test("Multipass, installed with Homebrew when missing, and no key for now", asyn
   expect(runs.map((r) => [r.file, ...r.args].slice(0, 4).join(" "))).toEqual([
     "brew install --cask multipass",
     "multipass list",
-    "multipass info box",
     "multipass launch 24.04 --name",
     ...Array(7).fill("multipass exec box --"),
   ]);
@@ -103,7 +111,7 @@ test("just after its install, it waits for Multipass's daemon before making the 
     "multipass list",
     "multipass list",
     "multipass list",
-    "multipass info box",
+    "multipass launch 24.04",
   ]);
 });
 
@@ -169,9 +177,12 @@ test("on this Linux machine, no move: the container may be one found here, with 
 });
 
 test("a missing tool without Homebrew, a declined install or a failed step stops with what to do", async () => {
-  await expect(addRunner(fake([""], []).io, { server: "https://d", name: "b", platform: "darwin", arch: "x64", cloudInit: CLOUD_INIT })).rejects.toThrow(
-    /canonical\.com\/multipass/,
+  const bare = fake([""], []);
+  await expect(addRunner(bare.io, { server: "https://d", name: "b", platform: "darwin", arch: "x64", cloudInit: CLOUD_INIT })).rejects.toThrow(
+    "Nothing was changed: fix the problem above, then run this again.",
   );
+  expect(bare.said.join("\n")).toMatch(/problem {2}Multipass isn't installed\.\n +Install it: https:\/\/canonical\.com\/multipass/);
+  expect(bare.runs).toEqual([]);
   await expect(
     addRunner(fake(["n"], ["brew"]).io, { server: "https://d", name: "b", platform: "darwin", arch: "x64", cloudInit: CLOUD_INIT }),
   ).rejects.toBeInstanceOf(Stop);
@@ -188,9 +199,13 @@ test("a missing tool without Homebrew, a declined install or a failed step stops
 test("an existing VM of that name stops before anything is made, with how to remove it", async () => {
   const { io, runs } = fake([]);
   io.run = async (file, args) => (runs.push({ file, args }), 0);
+  const { said } = { said: [] as string[] };
+  io.say = (text) => void said.push(text);
   await expect(addRunner(io, { server: "https://d", name: "box", platform: "darwin", arch: "x64", cloudInit: CLOUD_INIT })).rejects.toThrow(
-    "A VM named box already exists. Remove it (multipass delete --purge box) or choose another name with --name.",
+    "Nothing was changed",
   );
+  expect(said.join("\n")).toContain("A VM named box already exists.");
+  expect(said.join("\n").replace(/\s+/g, " ")).toContain("Remove it (multipass delete --purge box), or choose another name with --name.");
   expect(runs).toHaveLength(1);
 });
 
@@ -246,13 +261,15 @@ test("a refusal, an untested system, a broken daemon.json or a paired runner cha
   expect(refused.runs).toEqual([]);
 
   const fedora = fake(["1"], [], () => false, { files: { "/etc/os-release": 'NAME="Fedora Linux"\nID=fedora\nVERSION_ID=39\nPRETTY_NAME="Fedora Linux 39"' } });
-  await expect(addRunner(fedora.io, options)).rejects.toThrow(
-    /not on Fedora Linux 39\. Choose a Multipass VM, or set the runner up by hand: https:\/\/github\.com\/.*#other-systems/,
+  await expect(addRunner(fedora.io, options)).rejects.toThrow("Nothing was changed");
+  expect(fedora.said.join(" ").replace(/\s+/g, " ")).toMatch(
+    /problem Fedora Linux 39: this runs on .*Choose a Multipass VM, or set the runner up by hand: https:\/\/github\.com\/\S*#other-systems/,
   );
   expect(fedora.runs).toEqual([]);
 
   const broken = fake(["1"], ["docker"], () => false, { files: { ...UBUNTU, "/etc/docker/daemon.json": "{" } });
-  await expect(addRunner(broken.io, options)).rejects.toThrow(/isn't valid JSON/);
+  await expect(addRunner(broken.io, options)).rejects.toThrow("Nothing was changed");
+  expect(broken.said.join("\n")).toContain("isn't valid JSON");
   expect(broken.runs).toEqual([]);
 
   // The container exists and its config.json too: paired, so it is left as it is.
@@ -333,4 +350,62 @@ test("a self-test that passes only on runc stops the runner and says so", async 
     /sandbox self-test passed on runc\. gVisor can't run here.*\n.*paired but stopped: delete it in Dispand, and choose a Multipass VM/,
   );
   expect(runs.slice(-2).map((r) => r.args.slice(0, 2).join(" "))).toEqual(["docker update", "docker stop"]);
+});
+
+const flat = (said: string[]) => said.join(" ").replace(/\s+/g, " ");
+
+test("all the runner's checks run before anything changes, every problem and warning said together, in order", async () => {
+  const unreachable = Object.assign(new TypeError("fetch failed"), { cause: { code: "ENOTFOUND" } });
+  const { io, runs, said } = fake(["2"], [], () => false, { server: async () => Promise.reject(unreachable), free: 10 * 1024 ** 3 });
+  const options = { server: "https://d.example", name: "box", platform: "darwin", arch: "arm64", cloudInit: CLOUD_INIT, memory: 8 * 1024 ** 3, cpus: 2 };
+  await expect(addRunner(io, options)).rejects.toThrow("Nothing was changed: fix the 2 problems above, then run this again.");
+  expect(runs).toEqual([]);
+  const list = said.slice(said.indexOf("Checking what the runner needs:"));
+  expect(list.map((line) => line.trim().split(/\s+/)[0])).toEqual(["Checking", "ok", "problem", "problem", "warning", "warning", "warning"]);
+  const text = flat(list);
+  expect(text).toContain("Nothing answers at https://d.example (no such name).");
+  expect(text).toContain("Multipass isn't installed. Install it: https://canonical.com/multipass/install");
+  expect(text).toContain("8 GiB of memory: the VM takes 8 GiB, which leaves less than 4 GiB to this Mac.");
+  expect(text).toContain("2 CPUs: the VM is given 4.");
+  expect(text).toContain("10 GiB free on disk: the VM's disk grows up to 40 GiB as agents work.");
+});
+
+test("a runner on a roomy machine: the list is all ok, a tool it can install says so, and it goes on without asking more", async () => {
+  const { io, said, runs } = fake(["", "", "none"], ["brew"], () => false, {});
+  await addRunner(io, { server: "https://d.example", name: "box", platform: "darwin", arch: "arm64", cloudInit: CLOUD_INIT, memory: 32 * 1024 ** 3, cpus: 10 });
+  const list = said.slice(said.indexOf("Checking what the runner needs:"), said.indexOf("Checking what the runner needs:") + 7);
+  expect(list.map((line) => line.trim().split(/\s+/)[0])).toEqual(["Checking", "ok", "ok", "install", "ok", "ok", "ok"]);
+  expect(flat(list)).toContain("Tart isn't installed: you'll be asked to install it (brew install cirruslabs/cli/tart).");
+  expect(runs[0]).toEqual({ file: "brew", args: ["install", "cirruslabs/cli/tart"] });
+});
+
+test("an address that answers but isn't a Dispand is a problem", async () => {
+  const { io, said } = fake(["1"], ["tart"], () => false, { server: async () => ({ status: 200, body: "<html>" }) });
+  await expect(
+    addRunner(io, { server: "https://d.example", name: "box", platform: "darwin", arch: "arm64", cloudInit: CLOUD_INIT, memory: 32 * 1024 ** 3, cpus: 8 }),
+  ).rejects.toThrow("fix the problem above");
+  expect(flat(said)).toContain("problem https://d.example answers, but isn't a Dispand server (HTTP 200).");
+});
+
+test("on this Linux machine: the system, Docker and gVisor to install, an earlier runner service, all in the list", async () => {
+  const service = `${homedir()}/.config/systemd/user/dispand-runner.service`;
+  const { io, said, runs } = fake(["1"], [], () => false, {
+    files: { "/etc/os-release": 'PRETTY_NAME="Arch Linux"\nID=arch\n', [service]: "[Unit]" },
+  });
+  await expect(addRunner(io, { server: "https://d.example", name: "box", platform: "linux", arch: "x64", cloudInit: CLOUD_INIT })).rejects.toThrow(
+    "fix the 2 problems above",
+  );
+  expect(runs).toEqual([]);
+  const list = said.slice(said.indexOf("Checking what the runner needs:"));
+  expect(list.map((line) => line.trim().split(/\s+/)[0])).toEqual(["Checking", "ok", "ok", "problem", "problem", "install", "install"]);
+  expect(flat(list)).toContain("Docker isn't installed: you'll be asked to install it, from Docker's repository.");
+});
+
+test("a Multipass fallback that can't go on says that Docker and gVisor stay on this machine", async () => {
+  // No snap here: Multipass can't be installed, after the host install already ran.
+  const { io, said } = fake(["1", "y", ""], ["docker"], (args) => args.includes("container") || (args[0] === "sh" && args[2] === PROBE), { files: UBUNTU });
+  await expect(addRunner(io, { server: "https://d.example", name: "dispand-runner", platform: "linux", arch: "x64", cloudInit: CLOUD_INIT })).rejects.toThrow(
+    "Docker and gVisor stay on this machine, and nothing else was changed: fix the problem above, then run this again.",
+  );
+  expect(flat(said)).toContain("problem Multipass isn't installed.");
 });

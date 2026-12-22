@@ -4,6 +4,7 @@
 // own settings are kept: `runsc install` adds its runtime to `daemon.json`, after a copy of it.
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { Check } from "./check.ts";
 import type { Io } from "./io.ts";
 import { Stop } from "./stop.ts";
 
@@ -22,38 +23,69 @@ export function osRelease(text: string): Record<string, string> {
   return Object.fromEntries([...text.matchAll(/^(\w+)=(["']?)(.*)\2$/gm)].map(([, key, , value]) => [key!, value!]));
 }
 
-/** Before the install on this machine: the system is one we tried, no runner is paired here, and the person agreed to what changes. */
+/** `daemon.json`'s gVisor runtime: whether it is there, or undefined when the file isn't valid JSON. */
+function registered(daemon: string | undefined): boolean | undefined {
+  if (daemon === undefined) return false;
+  try {
+    return !!(JSON.parse(daemon) as { runtimes?: Record<string, unknown> } | null)?.runtimes?.runsc;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What this machine must be before the runner goes on it; Docker and gVisor, when missing, are installed once the person agrees. */
+export function hostChecks(io: Io): Check[] {
+  return [
+    async () => {
+      const os = osRelease(io.read("/etc/os-release") ?? "");
+      const name = os.PRETTY_NAME ?? "A system without /etc/os-release";
+      if (TRIED[os.ID ?? ""]?.includes(os.VERSION_ID ?? "")) return { status: "ok", found: `${name}, a system this was tried on` };
+      const tried = Object.entries(TRIED).flatMap(([id, versions]) => versions.map((version) => `${id} ${version}`));
+      return {
+        status: "problem",
+        found: `${name}: this runs on ${tried.join(", ")}, the systems it was tried on.`,
+        fix: `Choose a Multipass VM, or set the runner up by hand: ${DOCS}#other-systems`,
+      };
+    },
+    // The bare install, a systemd user unit, already serves from this machine.
+    async () =>
+      io.read(join(homedir(), ".config/systemd/user/dispand-runner.service")) === undefined
+        ? undefined
+        : {
+            status: "problem",
+            found: "A runner is already installed on this machine (the dispand-runner service).",
+            fix: "Keep it, or choose a Multipass VM.",
+          },
+    async () =>
+      registered(io.read(DAEMON_JSON)) === undefined
+        ? { status: "problem", found: `${DAEMON_JSON} isn't valid JSON, so gVisor's runtime can't be added to it.`, fix: "Fix that file." }
+        : undefined,
+    async () =>
+      (await io.has("docker"))
+        ? { status: "ok", found: "Docker is installed" }
+        : { status: "install", found: "Docker isn't installed: you'll be asked to install it, from Docker's repository." },
+    async () =>
+      (await io.has("runsc"))
+        ? { status: "ok", found: "gVisor is installed" }
+        : { status: "install", found: "gVisor isn't installed: you'll be asked to install it." },
+  ];
+}
+
+/** Before the install on this machine, once `hostChecks` passed: the person agrees to what changes, and no runner is paired here. */
 export async function prepareHost(io: Io, root: boolean) {
   const os = osRelease(io.read("/etc/os-release") ?? "");
-  if (!TRIED[os.ID ?? ""]?.includes(os.VERSION_ID ?? "")) {
-    const tried = Object.entries(TRIED).flatMap(([id, versions]) => versions.map((version) => `${id} ${version}`));
-    throw new Stop(
-      `This runs on ${tried.join(", ")}, the systems it was tried on, not on ${os.PRETTY_NAME ?? "a system without /etc/os-release"}. Choose a Multipass VM, or set the runner up by hand: ${DOCS}#other-systems`,
-    );
-  }
-  // The bare install, a systemd user unit, already serves from this machine.
-  if (io.read(join(homedir(), ".config/systemd/user/dispand-runner.service")) !== undefined)
-    throw new Stop("A runner is already installed on this machine (the dispand-runner service): nothing was changed.");
-
   const daemon = io.read(DAEMON_JSON);
-  let registered = false;
-  if (daemon !== undefined) {
-    try {
-      registered = !!(JSON.parse(daemon) as { runtimes?: Record<string, unknown> } | null)?.runtimes?.runsc;
-    } catch {
-      throw new Stop(`${DAEMON_JSON} isn't valid JSON, so gVisor's runtime can't be added to it: fix it, then run this again. Nothing was changed.`);
-    }
-  }
+  const isRegistered = registered(daemon) === true;
   const docker = await io.has("docker");
   const fedora = os.ID === "fedora";
   const steps = [
     !docker && "install Docker, from Docker's repository",
     !(await io.has("runsc")) && `install gVisor (runsc, ${fedora ? "from its release, checksum checked" : "from gVisor's repository"})`,
-    !registered &&
+    !isRegistered &&
       (daemon === undefined
         ? `write ${DAEMON_JSON} with gVisor's runtime`
         : `add gVisor's runtime to ${DAEMON_JSON}, keeping all its settings (a copy is saved next to it first)`),
-    !registered && docker && "reload Docker's settings: Docker doesn't restart, and running containers keep running",
+    !isRegistered && docker && "reload Docker's settings: Docker doesn't restart, and running containers keep running",
     "start the runner's container, dispand-runner (one already here is kept), which gets Docker's socket (root on this machine): keep other workloads off this machine",
   ].filter(Boolean);
   io.say(`This puts the runner on this machine. As root (${root ? "you are" : "with sudo"}), it will:\n${steps.map((step) => `  - ${step}`).join("\n")}`);

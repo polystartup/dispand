@@ -2,7 +2,8 @@ name: CLI on Linux
 
 # `npx dispand runner`'s Multipass target on a GitHub-hosted Linux VM (amd64, with KVM), on a real
 # terminal: Multipass installed with snap after a yes, the VM made, cloud-init.sh run in it and gVisor
-# starting a container there, up to pairing, which needs a Dispand (none here). This machine's own
+# starting a container there, up to pairing, which needs a Dispand: a stand-in on this VM serves the
+# build manifest the CLI's checks ask for, and nothing in the Multipass VM reaches it. This machine's own
 # target is deploy-runner.yml's cloud-init.sh run.
 on:
   pull_request:
@@ -27,11 +28,29 @@ jobs:
       # Multipass's socket belongs to the sudo group, which the person who runs this on a desktop is in
       # and this VM's user isn't.
       - run: sudo usermod -aG sudo "$USER"
+      - name: A stand-in Dispand at https://localhost:8443, with its build manifest only
+        run: |
+          cd "$RUNNER_TEMP"
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=localhost \
+            -addext subjectAltName=DNS:localhost -keyout key.pem -out cert.pem
+          mkdir -p www/runner && printf '{"buildId":"%064d"}' 0 >www/runner/build.json
+          nohup python3 -c 'import http.server, ssl, functools
+          handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory="www")
+          server = http.server.HTTPServer(("127.0.0.1", 8443), handler)
+          context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+          context.load_cert_chain("cert.pem", "key.pem")
+          server.socket = context.wrap_socket(server.socket, server_side=True)
+          server.serve_forever()' >stand-in.log 2>&1 &
+          curl -fsS --retry 10 --retry-connrefused --cacert cert.pem https://localhost:8443/runner/build.json
       - name: A Multipass VM, up to pairing
+        env:
+          NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/cert.pem
+          # Plain labels on expect's terminal, for the greps below.
+          NO_COLOR: "1"
         run: |
           cat >"$RUNNER_TEMP/run.exp" <<'EXP'
           set timeout 2400
-          spawn node apps/cli/dist/dispand.mjs runner --server https://dispand.invalid
+          spawn node apps/cli/dist/dispand.mjs runner --server https://localhost:8443
           expect {
             -ex "Choose 1-2 \[1\]: " { send "2\r"; exp_continue }
             -re {Install it \(sudo snap install multipass\)\? \[Y/n\] } { send "y\r"; exp_continue }
@@ -39,6 +58,9 @@ jobs:
           }
           EXP
           sg sudo -c "expect -f '$RUNNER_TEMP/run.exp'" | tee "$RUNNER_TEMP/out.txt"
+          # The checks ran first: the address answered as a Dispand, and Multipass was to be installed.
+          grep -q "ok       Dispand answers at https://localhost:8443" "$RUNNER_TEMP/out.txt"
+          grep -q "install  Multipass isn't installed" "$RUNNER_TEMP/out.txt"
           grep -q "Installing Docker, gVisor and the runner in the VM." "$RUNNER_TEMP/out.txt"
           if grep -q "gVisor can't run here" "$RUNNER_TEMP/out.txt"; then exit 1; fi
           grep -q "Pairing failed (multipass exec)." "$RUNNER_TEMP/out.txt"

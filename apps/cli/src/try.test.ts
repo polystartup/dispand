@@ -2,7 +2,8 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { proxied, scrub, sweep } from "./try.ts";
+import type { Io } from "./io.ts";
+import { proxied, run, scrub, sweep } from "./try.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -55,4 +56,18 @@ test("proxied sees Node's proxy support however it is turned on", () => {
   expect(proxied({ NODE_OPTIONS: "--max-old-space-size=4096 --use-env-proxy" }, [])).toBe(true);
   expect(proxied({ NODE_OPTIONS: '--require ./a.js "--use-env-proxy"' }, [])).toBe(true);
   expect(proxied({}, ["--use-env-proxy"])).toBe(true);
+});
+
+test("with Node's proxy support on, the demo's list says so and stops before anything is made", async () => {
+  const said: string[] = [];
+  const before = process.env.NODE_USE_ENV_PROXY;
+  process.env.NODE_USE_ENV_PROXY = "1";
+  try {
+    await expect(run([], { say: (text: string) => void said.push(text) } as Io)).rejects.toThrow("Nothing was changed: fix the problem above");
+  } finally {
+    if (before === undefined) delete process.env.NODE_USE_ENV_PROXY;
+    else process.env.NODE_USE_ENV_PROXY = before;
+  }
+  expect(said.map((line) => line.trim().split(/\s+/)[0])).toEqual(["Checking", "ok", "problem"]);
+  expect(said.join(" ").replace(/\s+/g, " ")).toContain("without NODE_USE_ENV_PROXY=1, and without --use-env-proxy in NODE_OPTIONS.");
 });
