@@ -86,13 +86,7 @@ export async function sessionHarness(
   }
   // A pin outlives the rule: a workflow step whose agent went back to Fixed meanwhile keeps what was chosen for it.
   const pin = step.chatSelection ? undefined : (step.matched ?? matched);
-  const agent = !baseAgent
-    ? baseAgent
-    : pin
-      ? { ...baseAgent, harnessId: pin.harnessId, model: pin.model ?? undefined, effort: pin.effort ?? undefined }
-      : step.chatSelection
-        ? { ...baseAgent, ...step.chatSelection }
-        : baseAgent;
+  const agent = baseAgent && chosenFor(baseAgent, pin, step.chatSelection);
   // The agent's harness as read here takes the slot and runs the session; a step handed a slot
   // keeps the harness it queued on, wherever its agent went since.
   const harnessId = step.working && step.harnessId ? step.harnessId : agent?.harnessId;
@@ -146,4 +140,10 @@ export async function sessionHarness(
     ...(effort ? { effort } : {}),
   } as CliHarness;
   return { systemPrompt: agent.systemPrompt, h, harness, runnerRow: runner, placement, ...(matched ? { matched } : {}) };
+}
+
+/** The agent as this step runs it: on its rule's pin, else on the person's choice for the conversation, else as it is. */
+function chosenFor<A extends { harnessId: string }>(agent: A, pin: Matched | undefined, selection: StepRow["chatSelection"]) {
+  if (pin) return { ...agent, harnessId: pin.harnessId, model: pin.model ?? undefined, effort: pin.effort ?? undefined };
+  return selection ? { ...agent, ...selection } : agent;
 }

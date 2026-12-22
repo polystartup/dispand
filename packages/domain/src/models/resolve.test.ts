@@ -43,7 +43,7 @@ async function setup() {
   const engine = new Engine(context.db, adapter, undefined, undefined, undefined, context.secrets);
   onTestFinished(() => engine.stop());
   const setRule = (r: ModelRule | null) => context.db.update(agents).set({ modelRule: r }).where(eq(agents.id, agent.id));
-  const job = async (ownerId: string) => {
+  const job = async (ownerId: string | null) => {
     const cause = { kind: "user" as const, depth: 0 };
     const runId = await context.db.transaction((tx) =>
       engine.createJob(tx, { ownerId, agentId: agent.id, triggerId: trigger.id, cause, firing: { type: "manual" } }),
@@ -86,6 +86,17 @@ test("a subscription-only rule waits for its busy subscription, never takes the 
   const owners = await job(context.ownerId);
   expect(owners.status).toBe("failed");
   expect(owners.error).toContain("engine.fail.noMatch.subscription");
+});
+
+test("a subscription that must be signed in again is passed over for the key, and work with no requester never matches a subscription-only rule", async () => {
+  const { context, api, setRule, job } = await setup();
+  await context.db.update(subscriptionEnrollments).set({ signInNeeded: true }).where(eq(subscriptionEnrollments.id, "enr_1"));
+  await setRule(rule({ provider: ["openai"] }));
+  expect((await job("mia")).matched).toMatchObject({ harnessId: api.id, billing: "workspace" });
+  await setRule(rule({ billing: ["user"] }));
+  const nobody = await job(null);
+  expect(nobody.status).toBe("failed");
+  expect(nobody.error).toContain("engine.fail.noMatch.noRequester");
 });
 
 test("a step keeps its choice once made: a Job holds the rule it started with, and a new rule fails only new Jobs", async () => {

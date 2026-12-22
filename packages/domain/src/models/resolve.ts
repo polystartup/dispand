@@ -32,6 +32,53 @@ export async function resolveRule(
   rule: ModelRule,
   { toolIds, online }: { toolIds: string[]; online: (runnerId: string) => boolean },
 ): Promise<{ matched: Matched } | { problem: string }> {
+  const facts = await factsOf(db, run, step, rule, { toolIds, online });
+  const candidates = matches(rule, facts);
+  const chosen = candidates.find((c) => !c.blocked) ?? candidates[0];
+  if (!chosen) {
+    const why = await noMatchReason(db, run, rule);
+    resolved.add(1, { "dispand.result": "no_match" });
+    spanEvent("models.rule", { "dispand.step.id": step.id, "dispand.result": "no_match" });
+    emitLog("models", "info", "model rule matched nothing", { "dispand.step.id": step.id, "dispand.reason": why, "dispand.count": facts.length });
+    return { problem: stored(`engine.fail.noMatch.${why}`) };
+  }
+  resolved.add(1, {
+    "dispand.result": outcome(chosen),
+    "dispand.billing.kind": chosen.billing,
+    "dispand.model.class": classOf(chosen.model ?? "") ?? "none",
+  });
+  spanEvent("models.rule", { "dispand.step.id": step.id, "dispand.harness.id": chosen.harnessId, "dispand.result": chosen.blocked ?? "chosen" });
+  emitLog("models", "info", "model rule chose", {
+    "dispand.step.id": step.id,
+    "dispand.harness.id": chosen.harnessId,
+    "dispand.billing.kind": chosen.billing,
+    "dispand.count": candidates.length,
+  });
+  return { matched: { harnessId: chosen.harnessId, model: chosen.model, effort: rule.effort, billing: chosen.billing } };
+}
+
+/** How the choice went, for its counter: taken now, waiting for its harness, or held by a budget. */
+function outcome(chosen: Candidate): "chosen" | "waiting" | "held" {
+  if (!chosen.blocked) return "chosen";
+  return chosen.blocked === "budget" ? "held" : "waiting";
+}
+
+/** Why nothing matched, as the person can fix it. */
+async function noMatchReason(db: Db | Tx, run: RunRow, rule: ModelRule): Promise<"other" | "subscription" | "noRequester"> {
+  if (rule.billing.length !== 1 || rule.billing[0] !== "user") return "other";
+  // A subscription-only rule matches nothing for work with no requester of its own (`ownActor`), whatever is enrolled.
+  const asker = (await ownActor(db, run, "claude-code")) ?? (await ownActor(db, run, "codex"));
+  return asker ? "subscription" : "noRequester";
+}
+
+/** The workspace's harnesses that pass what a Fixed choice passes, each as the match needs it, read now. */
+async function factsOf(
+  db: Db | Tx,
+  run: RunRow,
+  step: Pick<StepRow, "id">,
+  rule: ModelRule,
+  { toolIds, online }: { toolIds: string[]; online: (runnerId: string) => boolean },
+): Promise<HarnessFacts[]> {
   const rows = await db
     .select({ h: harnesses, runner: runners })
     .from(harnesses)
@@ -55,18 +102,6 @@ export async function resolveRule(
     if (h.type !== "cloud" && (!runner || !h.permissionMode)) continue;
     if (bound.some((t) => t.runnerId !== h.runnerId)) continue;
     if (rule.effort && h.kind === "openai-compatible") continue;
-    const [working] = await db
-      .select({ n: count() })
-      .from(stepRuns)
-      .where(and(eq(stepRuns.harnessId, h.id), eq(stepRuns.working, true)));
-    const placement = runner ? await placementFor(db, run, { kind: h.kind, runnerId: runner.id }) : null;
-    const [enrolled] =
-      placement?.kind === "personal"
-        ? await db
-            .select({ signInNeeded: subscriptionEnrollments.signInNeeded })
-            .from(subscriptionEnrollments)
-            .where(eq(subscriptionEnrollments.id, placement.enrollmentId))
-        : [];
     facts.push({
       id: h.id,
       name: h.name,
@@ -74,36 +109,32 @@ export async function resolveRule(
       bypass: h.permissionMode === "bypassPermissions",
       model: h.model,
       online: !runner || online(runner.id),
-      free: (working?.n ?? 0) < h.maxWorking,
+      free: (await workingOn(db, h.id)) < h.maxWorking,
       // A cloud harness is the workspace's own credential; a CLI's needs its runner's model key for its provider.
       key: !runner || !(await credentialProblem(db, h.kind, runner, { kind: "workspace" })),
       held,
-      enrollment: enrolled ? (enrolled.signInNeeded ? "signIn" : "ok") : null,
+      enrollment: runner ? await enrollmentOf(db, run, h.kind, runner.id) : null,
     });
   }
-  const candidates = matches(rule, facts);
-  const chosen = candidates.find((c) => !c.blocked) ?? candidates[0];
-  if (!chosen) {
-    resolved.add(1, { "dispand.result": "no_match" });
-    const subscriptionOnly = rule.billing.length === 1 && rule.billing[0] === "user";
-    // A subscription-only rule matches nothing for work with no requester of its own (`ownActor`), whatever is enrolled.
-    const asker = subscriptionOnly && ((await ownActor(db, run, "claude-code")) ?? (await ownActor(db, run, "codex")));
-    const why = !subscriptionOnly ? "other" : asker ? "subscription" : "noRequester";
-    spanEvent("models.rule", { "dispand.step.id": step.id, "dispand.result": "no_match" });
-    emitLog("models", "info", "model rule matched nothing", { "dispand.step.id": step.id, "dispand.reason": why, "dispand.count": rows.length });
-    return { problem: stored(`engine.fail.noMatch.${why}`) };
-  }
-  resolved.add(1, {
-    "dispand.result": chosen.blocked ? (chosen.blocked === "budget" ? "held" : "waiting") : "chosen",
-    "dispand.billing.kind": chosen.billing,
-    "dispand.model.class": classOf(chosen.model ?? "") ?? "none",
-  });
-  spanEvent("models.rule", { "dispand.step.id": step.id, "dispand.harness.id": chosen.harnessId, "dispand.result": chosen.blocked ?? "chosen" });
-  emitLog("models", "info", "model rule chose", {
-    "dispand.step.id": step.id,
-    "dispand.harness.id": chosen.harnessId,
-    "dispand.billing.kind": chosen.billing,
-    "dispand.count": candidates.length,
-  });
-  return { matched: { harnessId: chosen.harnessId, model: chosen.model, effort: rule.effort, billing: chosen.billing } };
+  return facts;
+}
+
+async function workingOn(db: Db | Tx, harnessId: string): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(stepRuns)
+    .where(and(eq(stepRuns.harnessId, harnessId), eq(stepRuns.working, true)));
+  return row?.n ?? 0;
+}
+
+/** The requester's live enrollment on this runner's CLI (`placementFor`, so only their own work's): usable, to sign in again, or none. */
+async function enrollmentOf(db: Db | Tx, run: RunRow, kind: string, runnerId: string): Promise<HarnessFacts["enrollment"]> {
+  const placement = await placementFor(db, run, { kind, runnerId });
+  if (placement.kind !== "personal") return null;
+  const [enrolled] = await db
+    .select({ signInNeeded: subscriptionEnrollments.signInNeeded })
+    .from(subscriptionEnrollments)
+    .where(eq(subscriptionEnrollments.id, placement.enrollmentId));
+  if (!enrolled) return null;
+  return enrolled.signInNeeded ? "signIn" : "ok";
 }
