@@ -1,19 +1,17 @@
 import { ORPCError } from "@orpc/server";
-import { Answer, type QuestionPayload, storable, TEXT } from "@dispand/runner-protocol";
+import { Answer } from "@dispand/runner-protocol";
 import { and, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, questions as questionsTable, runs, spending, stepRuns, triggers, user, workflows, workflowVersions } from "../db/schema.ts";
+import { agents, questions as questionsTable, runs, stepRuns, triggers, user, workflows, workflowVersions } from "../db/schema.ts";
 import { recordAudit } from "../audit/record.ts";
-import { answerText } from "../engine/answers.ts";
 import { attentionKey, failureItemsOf } from "../jobs/failures.ts";
-import { EngineError, passOn } from "../engine/errors.ts";
 import { awaitsConsentOf, isRunBound, questionView } from "../engine/views.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { consultsAbove } from "../jobs/consults.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { setupsWaiting } from "../platform/setup-inbox.ts";
-import { acknowledgeNotice, alreadyAnswered, answererOf, closeRelieved, hiddenSource, isFor, isNotice, muteNotice, noticeView } from "../spending/items.ts";
+import { acknowledgeNotice, alreadyAnswered, answererOf, closeRelieved, hiddenSource, isNotice, muteNotice, noticeView } from "../spending/items.ts";
 import { itemReads } from "../spending/item-reads.ts";
 import { activeRun } from "../engine/discovery.ts";
 import { qualifies } from "../engine/routing.ts";
@@ -28,21 +26,8 @@ import { inStreamScope, untilRefused, managerProcedure, memberProcedure, notJob 
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
 import { type Access, authorize, hasRole } from "../workspace/authorize.ts";
 import { awaitingPersonalConsent } from "./consent.ts";
+import { answerItem, inbox, ofWorkspace } from "./answer.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
-
-/** Questions of the workspace's runs, and its items about spending, which hang on its spending rows instead (`spending/items.ts`). */
-const ofWorkspace = (db: Db | Tx, workspaceId: string) =>
-  or(
-    inArray(questionsTable.runId, db.select({ id: runs.id }).from(runs).where(eq(runs.workspaceId, workspaceId))),
-    inArray(questionsTable.spendingId, db.select({ id: spending.id }).from(spending).where(eq(spending.workspaceId, workspaceId))),
-  );
-
-/**
- * A person's Inbox items in a workspace: every Question and Approval addressed to them, and, while they manage it, every
- * notice about its spending (`isFor`); never a consult, which an agent's Job answers (`engine/consults.ts`).
- */
-const inbox = (db: Db | Tx, userId: string, workspaceId: string) =>
-  and(isFor(db, userId, workspaceId), ne(questionsTable.kind, "consult"), ofWorkspace(db, workspaceId));
 
 /**
  * Another person's answers to the caller's own personal actions, waiting for their consent
@@ -116,36 +101,6 @@ async function pendingCount(context: Parameters<typeof checkListed>[0] & Pick<Ru
   const failed = await failureItemsOf({ db: context.db, job: context.job, ownerId: context.actorId }, context.access.workspaceId);
   const setups = await setupsWaiting(context, context.actorId, context.access);
   return { count: row!.n + failed + setups.length };
-}
-
-/**
- * Throws BAD_REQUEST when the answer doesn't fit the question; returns what to deliver (a listed
- * label exactly as listed, free text trimmed). Free-text "Other" is any string, so a label the question doesn't list can't be told
- * from it: it reaches the agent as the owner's own words.
- */
-export function check(payload: QuestionPayload, answer: Answer): Answer {
-  if (payload.kind !== answer.kind) throw new ORPCError("BAD_REQUEST", message("questions.answer.mismatch"));
-  let delivered = answer;
-  if (payload.kind === "choice" && answer.kind === "choice") {
-    const answers: Record<string, string | string[]> = {};
-    const asked = payload.questions.map((q) => q.question);
-    if (Object.keys(answer.answers).some((k) => !asked.includes(k))) throw new ORPCError("BAD_REQUEST", message("questions.answer.notAsked"));
-    for (const q of payload.questions) {
-      const given = answer.answers[q.question];
-      const labels = new Set(q.options.map((o) => o.label));
-      // A listed label stays exactly as listed (the runner matches labels exactly); only free text is trimmed.
-      const picks = (Array.isArray(given) ? given : given === undefined ? [] : [given]).map((p) => (labels.has(p) ? p : p.trim()));
-      if (picks.length === 0 || picks.some((p) => p === "")) throw new ORPCError("BAD_REQUEST", message("questions.answer.missing", { question: q.question }));
-      if (!q.multiSelect && picks.length > 1) throw new ORPCError("BAD_REQUEST", message("questions.answer.oneOnly", { question: q.question }));
-      if (new Set(picks).size !== picks.length) throw new ORPCError("BAD_REQUEST", message("questions.answer.duplicate", { question: q.question }));
-      answers[q.question] = Array.isArray(given) ? picks : picks[0]!;
-    }
-    delivered = { kind: "choice", answers };
-  }
-  if (payload.kind === "permission" && answer.kind === "permission" && answer.decision === "allow-always" && !payload.canAlwaysAllow) {
-    throw new ORPCError("BAD_REQUEST", message("questions.answer.notForGood"));
-  }
-  return delivered;
 }
 
 /** The most done items the Inbox lists (every open one is listed). */
@@ -406,40 +361,12 @@ const stream = memberProcedure.handler(async function* ({ context, signal }) {
   }
 });
 
-const answer = memberProcedure.input(z.object({ questionId: z.string(), answer: Answer })).handler(async ({ input, context }) => {
-  const [q] = await context.db
-    .select()
-    .from(questionsTable)
-    .where(and(eq(questionsTable.id, input.questionId), inbox(context.db, context.actorId, context.access.workspaceId)));
-  // A notice is acknowledged (`acknowledge`), never answered: it has no run to deliver to.
-  if (!q || !isRunBound(q)) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
-  // Before anything reads its payload: a closed question takes no answer, and an escalation answers only to whom it
-  // goes now, checked at use (`Engine.checkEscalation`), as listing it is.
-  if (!q.route && q.status !== "pending") throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
-  if (q.route && (q.status !== "pending" || (await context.engine.checkEscalation(q.id, { type: "user", userId: context.actorId })) !== context.actorId)) {
-    // Answered (here, or by a request just before) only for an addressee who still holds its hop, as the history lists it.
-    const [now] = await context.db.select().from(questionsTable).where(eq(questionsTable.id, q.id));
-    const answered =
-      now?.status !== "pending" && now?.addresseeId === context.actorId && isRunBound(now) && (await context.db.transaction((tx) => qualifies(tx, now)));
-    throw answered ? new ORPCError("CONFLICT", message("questions.answer.notPending")) : new ORPCError("NOT_FOUND", message("questions.notFound"));
-  }
-  const delivered = check(q.payload, input.answer);
-  // An orphaned question's answer goes as a message (its words, with a prefix), and any question
-  // can become orphaned before delivery: the message must fit the protocol too, or it would be lost.
-  const asMessage = answerText({ payload: q.payload, answer: delivered });
-  if (asMessage.length > TEXT || !storable(asMessage)) {
-    throw new ORPCError("BAD_REQUEST", message("questions.answer.tooLong", { max: TEXT - 100 }));
-  }
-  // The engine's pending → answered update is the atomic step: a second answer finds nothing pending.
-  await context.engine.answer(q.id, delivered, { type: "user", userId: context.actorId }).catch((err: unknown) => {
-    // The engine's errors on this path all carry their message's key (`data`).
-    if (err instanceof EngineError && err.code === "INVALID") throw new ORPCError("BAD_REQUEST", passOn(err));
-    if (err instanceof EngineError && err.code === "NOT_PENDING") throw new ORPCError("CONFLICT", passOn(err));
-    // A question that is no longer the caller's: re-addressed, or an escalation moved on (checked at use by the engine, as it records the answer).
-    if (err instanceof EngineError && err.code === "NOT_FOUND") throw new ORPCError("NOT_FOUND", passOn(err));
-    throw err;
-  });
-});
+/** The Inbox's answer, through the one answer path (`questions/answer.ts`). */
+const answer = memberProcedure
+  .input(z.object({ questionId: z.string(), answer: Answer }))
+  .handler(({ input, context }) =>
+    answerItem({ db: context.db, engine: context.engine, userId: context.actorId, workspaceId: context.access.workspaceId }, input.questionId, input.answer),
+  );
 
 /**
  * A personal action's subscriber consents to continue it with the answer another person gave

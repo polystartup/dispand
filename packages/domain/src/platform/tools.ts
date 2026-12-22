@@ -69,6 +69,12 @@ export type PlatformTool = {
    * approved for that Job (`platform/proposals.ts`), checked in `callPlatformTool`.
    */
   grant?: true;
+  /**
+   * Only a person who manages the workspace may make it: its procedure is a `manager` one, or (a spending
+   * change) it checks its approver itself. An Approval of a proposal holding one takes only a managing
+   * answerer (`questions/answer.ts`); a test enumerates the marks against the procedures' middleware.
+   */
+  manager?: true;
   /** A grant call that needs no proposal all the same: checked on its parsed input, before it runs. */
   direct?(db: Db, job: JobIdentity, input: unknown): Promise<boolean>;
   /**
@@ -327,7 +333,7 @@ function tool(
   path: string,
   bundle: Bundle,
   description: string,
-  rest: Pick<PlatformTool, "tables" | "filter" | "grant" | "direct" | "write" | "shown" | "available" | "spending" | "steers">,
+  rest: Pick<PlatformTool, "tables" | "filter" | "grant" | "manager" | "direct" | "write" | "shown" | "available" | "spending" | "steers">,
 ): PlatformTool {
   // `agents.setToolPermission` is `agents_set_tool_permission`: lower case with `_`, like every tool's name.
   const name = path.replace(".", "_").replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
@@ -547,7 +553,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     "harnesses.setLimit",
     "configure",
     `Sets how many sessions of a harness may work at once: raising it lets agents spend more, lowering it holds back others' work. ${NEEDS_PROPOSAL}`,
-    { tables: none, grant: true },
+    { tables: none, grant: true, manager: true },
   ),
   tool(
     "workspace.checkpoint",
@@ -559,7 +565,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     "workspace.setCheckpoint",
     "configure",
     `Sets the workspace's checkpoint: raising it lets agents spend more before a person is asked, lowering it holds back others' work. Give before, the checkpoint now (workspace_checkpoint): the change applies only while it still is. ${NEEDS_PROPOSAL}`,
-    { tables: none, grant: true, spending: true, shown: checkpointBefore },
+    { tables: none, grant: true, manager: true, spending: true, shown: checkpointBefore },
   ),
   tool(
     "spending.month",
@@ -693,16 +699,18 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     "tools.addFromCatalog",
     "configure",
     `Adds a tool from the catalog by its id, with no credentials: the owner enters them, or signs in, on the tool's page afterwards (its signInPath). It starts with the actions its entry declares, so their flags and poll triggers can be set at once. An entry that runs on a runner can't be added this way. ${NEEDS_PROPOSAL}`,
-    { tables: none, grant: true, filter: englishStored },
+    { tables: none, grant: true, manager: true, filter: englishStored },
   ),
   tool("tools.add", "configure", `Adds a tool: an MCP server reached at a URL, with no credentials (the owner enters those afterwards). ${NEEDS_PROPOSAL}`, {
     tables: none,
     grant: true,
+    manager: true,
     filter: englishStored,
   }),
   tool("tools.delete", "configure", `Deletes a tool no agent uses, with its saved headers: this can't be undone. ${NEEDS_PROPOSAL}`, {
     tables: none,
     grant: true,
+    manager: true,
   }),
   tool(
     "agents.delete",
@@ -719,13 +727,13 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     "agents.draft",
     "configure",
     `Keeps an agent the setup needs that can't run yet as a draft of the setup's plugin, instead of leaving it out: harness "cli" for one that must run code (check out, build, test), which works only through Claude Code or Codex on a runner, when harnesses_limits lists no CLI whose runner is connected; harness "cloud" for one waiting for a model. Write it as agents_create would, with tables by name and tools as "catalog:<id>". A draft runs nothing and starts no Job: the setup card shows what it waits for, with the action that gives it, and once that exists you propose agents_create under the same name. ${NEEDS_PROPOSAL}`,
-    { tables: none, grant: true },
+    { tables: none, grant: true, manager: true },
   ),
   tool(
     "marketplaces.add",
     "configure",
     `Adds a marketplace, where plugins_discover finds plugins: a Git repository (its URL, or GitHub's owner/repo) with a .claude-plugin/marketplace.json or a skills/ folder, or with kind "well-known" a skill site (an https address serving /.well-known/skills/index.json). Nothing is read from it before the owner approves. ${NEEDS_PROPOSAL}`,
-    { tables: none, grant: true, shown: marketplaceAddress, steers: "marketplace-add" },
+    { tables: none, grant: true, manager: true, shown: marketplaceAddress, steers: "marketplace-add" },
   ),
   tool(
     "plugins.discover",
@@ -744,7 +752,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     "plugins.install",
     "configure",
     `Installs a marketplace entry: its skills, and with setup the definitions picked (tables, agents each on a harness, triggers), made as the plugin's. Give plugins_preview's reviewed token: an entry changed since is refused. Pick skills and setup only: its MCP servers, agent files and native install are the owner's to add. Every tool its agents get starts on Ask. Only an agent on every table installs. ${NEEDS_PROPOSAL}`,
-    { tables: everyTable, grant: true, shown: pluginRights, filter: englishSetup },
+    { tables: everyTable, grant: true, manager: true, shown: pluginRights, filter: englishSetup },
   ),
 ];
 

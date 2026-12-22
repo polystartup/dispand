@@ -237,7 +237,7 @@ test("spending gate › a steered conversation", async () => {
   await refused(s.leas);
 });
 
-test("spending gate › an Approval that moved to someone else: only who answered it counts", async () => {
+test("spending gate › an Approval that moved to a member: refused at the answer, nothing made", async () => {
   s = await setup();
   // Builder is Lea's: once Mia is archived, what her Job asks goes to Lea, a member.
   await s.owner.db.update(agents).set({ ownerId: "lea" }).where(eq(agents.id, s.agentId));
@@ -246,6 +246,7 @@ test("spending gate › an Approval that moved to someone else: only who answere
   await s.owner.db.update(user).set({ archivedAt: new Date() }).where(eq(user.id, "mia"));
   expect(await s.owner.engine.sweepEscalations(new Date())).toBe(1);
   expect(await s.owner.db.select({ to: questions.addresseeId }).from(questions).where(eq(questions.id, questionId))).toEqual([{ to: "lea" }]);
-  await allow(s.lea, questionId);
+  // A member: refused at the answer, which names who can approve it.
+  await expect(allow(s.lea, questionId)).rejects.toMatchObject({ code: "FORBIDDEN", message: expect.stringContaining("Ada") });
   await refused(s.job, id);
 });

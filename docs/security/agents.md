@@ -344,6 +344,16 @@
   first (`rootGoing`). A declined root makes no Job and none of its sessions works again, after a
   reconnect or a restart included. Changing the checkpoint is a grant: an agent does it only
   through a proposal a person approved.
+- **An Approval is answered through one path, its checks read at use.** The Inbox's answer, from the Inbox or a chat,
+  goes through one function (`answerItem`, `questions/answer.ts`); what answers in a person's place later calls it too.
+  In the transaction that records the answer, with the question locked, it checks that the answerer is the Approval's
+  addressee and that it still waits: the first answer settles it, and a later one is refused (CONFLICT). Every item tool
+  says whether only a manager may make it (`PlatformTool.manager`, the tool's procedure's `manager` middleware, or a
+  spending change), and a test enumerates the marks against the procedures. An approval of a proposal holding such an
+  item passes only while its answerer manages the workspace: one who stopped since it was asked is refused, told the
+  names of those who do, and nothing is recorded, so the Approval still waits and nothing is made. A decline makes
+  nothing and needs no role. At the write, a spending change reads its approver's role again; another manager-only
+  procedure passes for a Job whose person manages the workspace, or whose approver does (`manager`, `approvedBy`).
 - **An agent changes what the workspace may spend only as a person who manages it approved.** Its monthly budget, its limit per Job, each
   agent's (Stem's included) and trigger's budget and limit per Job, the budget time zone and its models' prices are written by a person who manages the
   workspace, from their own session: every procedure of `spending/procedures.ts` refuses a Job

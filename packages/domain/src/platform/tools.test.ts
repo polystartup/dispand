@@ -5,6 +5,8 @@ import { router } from "../rpc/router.ts";
 import { ownerContext } from "../runners/test-support.ts";
 import { say, stored } from "../messages/index.ts";
 import { ALL_TOOLS } from "./call.ts";
+import { proposable } from "./proposals.ts";
+import { manager } from "../rpc/context.ts";
 import { englishSetup, englishStored, NOT_TOOLS, PLATFORM_TOOLS, procedureOf, procedurePaths } from "./tools.ts";
 
 const toolPaths = PLATFORM_TOOLS.map((t) => t.path);
@@ -303,4 +305,25 @@ test("what an agent reads of a stored failure or a returned message is its Engli
     "plugins.discover",
   ])
     expect(PLATFORM_TOOLS.find((t) => t.path === path)!.filter, path).toBe(englishStored);
+});
+
+test("every item tool marks whether its procedure is a manager's, as the procedure's own middleware says", () => {
+  const middlewares = (path: string) => (procedureOf(router, path) as unknown as { "~orpc": { middlewares: unknown[] } })["~orpc"].middlewares;
+  const items = ALL_TOOLS.filter(proposable);
+  expect(items.length).toBeGreaterThan(10);
+  // The item tools that run here, no procedure, each classified by hand: a new one fails until it is. A spending change
+  // is a manager's (it checks its approver at apply); a page and a memory write take any approver.
+  const RUN_HERE: Record<string, boolean> = {
+    memory_add: false,
+    memory_update: false,
+    memory_remove: false,
+    pages_build: false,
+    spending_set_budget: true,
+    spending_set_job_limit: true,
+    spending_set_price: true,
+    spending_set_time_zone: true,
+  };
+  expect(items.filter((tool) => tool.run).map((tool) => tool.name)).toEqual(Object.keys(RUN_HERE));
+  const managers = (tool: (typeof items)[number]) => (tool.run ? RUN_HERE[tool.name] : middlewares(tool.path).includes(manager));
+  expect(items.filter((tool) => (tool.manager === true) !== managers(tool)).map((tool) => tool.name)).toEqual([]);
 });

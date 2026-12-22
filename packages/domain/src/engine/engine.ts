@@ -79,7 +79,7 @@ import { skillsAndTools } from "../agents/skills-and-tools.ts";
 import { next, refusedOf, take, type Refused } from "./slots.ts";
 import { BudgetHolds } from "./budget-holds.ts";
 import { type ChatMessage, Chats } from "./chats.ts";
-import { QuestionFlow } from "./question-flow.ts";
+import { type AnswerCheck, QuestionFlow } from "./question-flow.ts";
 import { Checkpoints } from "./checkpoints.ts";
 import { Consulting, type StopReason } from "./consulting.ts";
 import { Delivery } from "./delivery.ts";
@@ -1012,8 +1012,8 @@ export class Engine {
   }
 
   /** Records the owner's answer (once) and sends it to the session (`QuestionFlow.answer`). */
-  answer(questionId: string, answer: Answer, by?: AnsweredBy): Promise<void> {
-    return this.questions.answer(questionId, answer, by);
+  answer(questionId: string, answer: Answer, by?: AnsweredBy, atUse?: AnswerCheck): Promise<void> {
+    return this.questions.answer(questionId, answer, by, atUse);
   }
 
   /** A Job of the consulted agent answers an item of its own inbox (`Consulting.answerFromInbox`). */

@@ -173,7 +173,7 @@
     "intro": "L’agent vous demande d’approuver ces changements. Approuver lui permet de faire exactement ceux-là, une fois chacun.",
     "says": "L’agent dit :",
     "notForYou": "Une proposition est à approuver. Seule la personne à qui la demande a été envoyée peut la lire et y répondre.",
-    "forManagers": "Seul un responsable de cet espace de travail peut approuver un changement de ce qu’il peut dépenser. Si vous approuvez, ce changement sera refusé.",
+    "forManagers": "Seul un responsable de cet espace de travail peut approuver un changement de ce qu’il peut dépenser. Demandez à l’un d’eux de faire ce changement, ou refusez-le.",
     "unattached": "Cette demande nomme une proposition qui ne lui est pas jointe. Approuver n’approuve que ces mots : aucun changement listé.",
     "label": "Ce qui est proposé",
     "none": "aucun",

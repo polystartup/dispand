@@ -56,6 +56,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/platform/setup-steps.ts", "its own Job's, or the steps its caller was found to be the person of (`ownRun`)"],
   ["packages/domain/src/plugins/resolve.ts", OWN_JOB],
   ["packages/domain/src/push/sender.ts", PERSON],
+  ["packages/domain/src/questions/answer.ts", PERSON],
   ["packages/domain/src/questions/consent.ts", PERSON],
   ["packages/domain/src/questions/own-inbox.ts", RULE],
   ["packages/domain/src/questions/procedures.ts", RULE],
