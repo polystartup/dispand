@@ -1045,6 +1045,16 @@ const createsOf = (tool: string): (typeof CREATED_KINDS)[number] | undefined => 
 const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : typeof value === "string" ? [value] : [];
 
+/** Whether a manager's step of a conversation holds this proposal (`platform/manager-steps.ts`). */
+const heldByStep = async (db: Db, proposalId: string) =>
+  (
+    await db
+      .select({ id: setupSteps.id })
+      .from(setupSteps)
+      .where(sql`${setupSteps.manager} ->> 'proposalId' = ${proposalId}`)
+      .limit(1)
+  ).length > 0;
+
 /**
  * A proposal as whoever decides on it reads it: every item whole, with the keys of its input that are
  * ids (`refs`), and a name for each of those ids as they are now. An id with no name here names
@@ -1082,9 +1092,16 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
       : []
     ).map((a) => [a.id, a.code]),
   );
+  // A manager's step is asked in the member's name: the card says whose, to a reader who isn't them.
+  const [asker] =
+    typeof reader === "string" && ownerId && ownerId !== readerId && (await heldByStep(db, proposalId))
+      ? await db.select({ name: user.name }).from(user).where(eq(user.id, ownerId))
+      : [];
   return {
     id: row.id,
     status: row.status,
+    from: asker?.name ?? null,
+    setup: asker ? row.plugin : null,
     plugin: row.plugin ? generatedName(row.plugin) : null,
     outcome: row.outcome,
     difference: row.difference,

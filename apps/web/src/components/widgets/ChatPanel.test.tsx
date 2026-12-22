@@ -567,6 +567,8 @@ function proposalQuestion(shown = true): RunSnapshot["questions"][number] {
           id: "prop_1",
           status: "asked",
           plugin: null,
+          from: null,
+          setup: null,
           outcome: null,
           difference: null,
           groups: null,

@@ -2,7 +2,7 @@ import type { HarnessEvent } from "@dispand/runner-protocol";
 import { call } from "@orpc/server";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agents, agentTools, audit, messages, proposals, questions, setupSteps, stepRuns, tools, workspaceMembers } from "../db/schema.ts";
+import { agents, agentTools, audit, messages, proposals, questions, setupSteps, stepRuns, tools, user, workspaceMembers } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
@@ -10,6 +10,7 @@ import { ownerContext, personContext, runnerWithClis } from "../runners/test-sup
 import { ALL_TOOLS, callPlatformTool, type JobIdentity } from "./call.ts";
 import { managerStepTitle } from "./manager-items.ts";
 import { sentState } from "./readiness.ts";
+import { proposalView } from "./proposals.ts";
 import { nextStep } from "./setup-next.ts";
 
 // A member's setup goes ahead without what only a manager may approve: those items become a manager's step on its card,
@@ -151,6 +152,11 @@ test("manager steps › the step sent to a manager reaches their Inbox, and appr
   expect(approval).toMatchObject({ kind: "approval", proposal: { status: "asked" } });
   // Lea's conversation stays hers: the manager reads the items, not the run.
   expect(approval!.runId).toBeNull();
+  // The card says whose setup it is: the member's name, to the manager (and to nobody else it is asked of).
+  const [lea] = await w.db.select({ name: user.name }).from(user).where(eq(user.id, w.lea.ownerId));
+  expect(approval!.proposal!.from).toBe(lea!.name);
+  expect(approval!.proposal!.setup).toBe("Mail desk");
+  expect((await proposalView(w.db, w.lea.ownerId, approval!.proposal!.id))?.from).toBeNull();
   const before = await w.wakes();
   await call(router.questions.answer, { questionId: approval!.id, answer: { kind: "permission", decision: "allow" } }, { context: w.mia });
   expect(await w.db.select({ catalogId: tools.catalogId }).from(tools).where(eq(tools.catalogId, "gmail"))).toHaveLength(1);

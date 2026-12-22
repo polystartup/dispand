@@ -264,6 +264,8 @@ function Permission({
   const input = readable(payload.input);
   // An approval the agent asked for in its own words (`request_approval`): the words, not a tool call.
   const asked = approvalWords(payload);
+  // An approval with no words of its own (a manager's step) is told by its proposal's card: never as a tool's name.
+  const approval = payload.toolName === "request_approval";
   // For a proposal, a yes approves its listed writes: never answered where they aren't shown, to anyone but whom it was sent to.
   if (proposalId && !proposal) {
     return (
@@ -290,6 +292,8 @@ function Permission({
           {proposal && <span className="text-sm text-muted">{t("proposal.says")} </span>}
           {asked}
         </p>
+      ) : approval ? null : payload.toolName === "plugin_update" ? (
+        <p className="text-[15px]">{t("pluginUpdateAsks")}</p>
       ) : (
         <>
           {about ? (
@@ -357,7 +361,7 @@ function Permission({
           )}
           <div className="flex flex-wrap gap-2">
             <Button disabled={busy} onClick={() => send("allow")}>
-              {asked !== null ? t("approve") : t("allow")}
+              {approval ? t("approve") : t("allow")}
             </Button>
             {payload.canAlwaysAllow && !offer && (
               <Button variant="outline" disabled={busy} onClick={() => send("allow-always")}>

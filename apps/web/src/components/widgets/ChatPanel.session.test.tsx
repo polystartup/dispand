@@ -419,6 +419,8 @@ test("a message answers the proposal it is written under, and leaves another con
               id: "prop_1",
               status: "asked",
               plugin: null,
+              from: null,
+              setup: null,
               outcome: null,
               difference: null,
               groups: null,

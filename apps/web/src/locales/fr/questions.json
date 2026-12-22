@@ -73,6 +73,7 @@
   "dontAskAgain": "Ne plus demander",
   "alwaysAllow": "Toujours autoriser",
   "approve": "Approuver",
+  "pluginUpdateAsks": "Un plugin a une mise à jour qui attend votre réponse.",
   "checkpoint": {
     "agents": "Agents : {{agents}}",
     "goOn": "Continuer",
@@ -171,6 +172,8 @@
     "contentRemoved": "La conservation des données a effacé le contenu de cette modification.",
     "decline": "Refuser",
     "intro": "L’agent vous demande d’approuver ces changements. Approuver lui permet de faire exactement ceux-là, une fois chacun.",
+    "introFrom": "{{name}} vous demande d’approuver ce que son installation attend d’un responsable. Approuver permet à Dispand de faire exactement ces changements, une fois chacun, et dit à son agent de continuer.",
+    "introFromSetup": "{{name}} vous demande d’approuver ce que son installation « {{plugin}} » attend d’un responsable. Approuver permet à Dispand de faire exactement ces changements, une fois chacun, et dit à son agent de continuer.",
     "says": "L’agent dit :",
     "notForYou": "Une proposition est à approuver. Seule la personne à qui la demande a été envoyée peut la lire et y répondre.",
     "forManagers": "Seul un responsable de cet espace de travail peut approuver un changement de ce qu’il peut dépenser. Demandez à l’un d’eux de faire ce changement, ou refusez-le.",
