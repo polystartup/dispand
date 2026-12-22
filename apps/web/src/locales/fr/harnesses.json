@@ -296,7 +296,7 @@
   },
   "subscription": {
     "title": "Votre abonnement",
-    "hint": "Votre propre abonnement {{cli}} exécute vos propres actions suivies sur ce runner. Tout le reste continue d’utiliser l’identifiant de l’espace de travail.",
+    "hint": "Votre propre abonnement {{cli}} exécute votre propre travail sur ce runner, comme les Jobs et les chats que vous lancez vous-même. Tout le reste continue d’utiliser l’identifiant de l’espace de travail.",
     "runnerTools": "Les outils de ce runner ({{tools}}) lancent leurs commandes à côté de la connexion de l’abonnement, sur la machine : ne l’inscrivez que si vous leur faites confiance.",
     "notEnrolled": "Non enregistré.",
     "revoked": "Votre enregistrement a été révoqué.",

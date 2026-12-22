@@ -102,7 +102,7 @@ A runner is a machine you control. Dispand treats a paired runner as your own co
 - **It does not trust the server blindly.** Its own configuration, which the server can't change, decides where sessions run (only fresh folders under its root) and whether permission bypass is allowed at all (`allowBypass`, off by default). The commands it starts for a session's tools come only from its own configuration.
 - **The container runner isolates each conversation** in a worker of its own: not root, a read-only image, no capabilities, and a route out only through its supervisor. It uses gVisor when available.
 - **A bare install does not isolate.** The CLIs run as the machine's user, with that user's own settings and sign-in.
-- **A personal subscription** (your own Claude or ChatGPT sign-in) is spent only for its subscriber's own actions that they are attending, and it never enters a worker.
+- **A personal subscription** (your own Claude or ChatGPT sign-in) is spent only on its subscriber's own work, such as the Jobs and chats they start by hand, and it never enters a worker.
 - **A session's tokens never leave the runner** in the arguments of a tool call: the runner masks them first.
 - The runner's server address must be `https://`, or plain `http://` only to the same machine.
 

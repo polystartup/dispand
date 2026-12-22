@@ -16,12 +16,17 @@ Any member can enroll their own subscription. You do not need to be a manager.
 
 ## What the subscription is used for
 
-Your subscription runs your own attended actions on that runner: a Job or chat you start by hand with that CLI's harness. It is never used for:
+Your subscription runs your own work on that runner, with that CLI's harness:
 
-- Jobs started by a schedule, a table change or a poll,
-- consults between agents,
-- Jobs started by a page, and workflow runs,
-- other people's Jobs.
+- the Jobs and chats you start by hand,
+- the workflow runs you start yourself,
+- the consults your own Jobs make, when the Job at the start of their chain is one you started by hand.
+
+It is never used for:
+
+- Jobs started by a schedule, a table change or a poll, and the consults they make,
+- Jobs and workflow runs started by a page or by a Job,
+- other people's work.
 
 On Claude Code and Codex harnesses, all of those use the runner's model key and fail without one. Cloud harnesses use their own key. The credential is chosen once when a step is authorized and never switched. If your subscription cannot be used at that moment, the step pauses. It does not fall back to the workspace's key.
 

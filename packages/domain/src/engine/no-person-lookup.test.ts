@@ -422,13 +422,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     "identity",
   ],
   // Who a personal action acts for (its actor, `runners/grants.ts`), and its Audit rows.
-  [
-    "runners/grants.ts",
-    "attendedActor",
-    'return run.source === "agent" && run.cause?.kind === "user" && run.trigger.type === "manual" ? run.ownerId : null;',
-    1,
-    "identity",
-  ],
+  ["runners/grants.ts", "ownActor", "const person = run.ownerId;", 1, "identity"],
   [
     "engine/personal-grants.ts",
     "PersonalGrants.auditPersonal",
