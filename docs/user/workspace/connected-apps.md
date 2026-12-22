@@ -39,7 +39,7 @@ shows:
 - **Workspace.** Only the workspaces you may open are offered. A workspace with no AI model yet
   can't be connected: a manager adds the model first.
 
-Press **Connect** only if you just started connecting in the app yourself. If someone sent you
+Press **Connect** only if you started connecting in the app yourself, a moment ago. If someone sent you
 the page, press **Cancel**. Connect Claude only for yourself: attached as a channel connector in
 Claude Tag, everyone in that channel would act as you.
 
@@ -55,8 +55,8 @@ Press **Disconnect** and confirm. The app loses access at once: its next call is
 app asks you to connect again. Changes it already made stay. The [Audit](audit.md) log records the
 disconnection.
 
-Dispand also ends a connection by itself when the app hasn't used it for 30 days, and when you
-lose access to its workspace.
+Dispand also ends a connection by itself when the app stops renewing its access for 30 days, and
+when the app next calls after you lost access to its workspace.
 
 While your organization can't be used (for example, until its plan is paid), its workspaces aren't
 offered on the connection page, and its connections are hidden here: they can't act, and they come

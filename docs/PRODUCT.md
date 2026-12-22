@@ -29,7 +29,7 @@ Status: Prototype
 - **Product rules** (owner decisions, cheap to change):
   - Nobody connects an AI app (Claude, Claude Code) to a workspace before they can also disconnect it. A person
     sees the apps they connected in **Connected apps** and disconnects one at once; a manager sees and ends the
-    workspace's other connections. A connection also ends after 30 days unused and when its person loses access.
+    workspace's other connections. A connection also ends once the app hasn't renewed its access for 30 days, and at its next call after its person lost access.
   - A schedule that falls due while Dispand is down fires **once** when it is back, for the
     latest missed time, never once per missed time.
   - A schedule follows its timezone's clock across **DST changes**: a time it names (02:30)
