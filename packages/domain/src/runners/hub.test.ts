@@ -223,17 +223,14 @@ test("a CLI's plan limits replace the last ones, each CLI's apart, and a key log
 
 test("a personal subscription's plan limits are kept for its active enrollment alone, apart from the runner's, and go with it", async () => {
   const { context, runnerId, token, url } = await pairedRunner();
+  const identity = `sha256:${"a".repeat(64)}`;
   const enroll = (id: string, harness: "claude-code" | "codex") =>
-    context.db
-      .insert(subscriptionEnrollments)
-      .values({ id, workspaceId: context.workspaceId, runnerId, userId: context.ownerId, harness, identity: `sha256:${"a".repeat(64)}` });
+    context.db.insert(subscriptionEnrollments).values({ id, workspaceId: context.workspaceId, runnerId, userId: context.ownerId, harness, identity });
+  await enroll("enr_claude", "claude-code");
   const runner = fakeRunner(url, token);
   await runner.opened;
-  runner.send(hello);
-  await vi.waitFor(async () =>
-    expect((await context.db.select({ v: runners.protocolVersion }).from(runners).where(eq(runners.id, runnerId)))[0]?.v).toBeTruthy(),
-  );
-  await enroll("enr_claude", "claude-code");
+  // It reports the subscription it holds, so its hello keeps the enrollment.
+  runner.send({ ...hello, clis: { claude: "2.1.0", subscriptions: [{ harness: "claude-code", identity, signInNeeded: false }] } });
   const five = { minutes: 300, usedPercent: 42 };
   runner.send({ type: "plan.limits", harness: "claude-code", limits: { windows: [five], reached: false }, enrollmentId: "enr_claude" });
   // Not this CLI's enrollment, and an enrollment this runner doesn't hold: dropped.
