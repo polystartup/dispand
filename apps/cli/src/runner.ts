@@ -212,14 +212,20 @@ async function setUp(io: Io, tool: Tool, options: Options): Promise<void> {
   // One that didn't report within the wait is stopped too: it may be serving on runc.
   const outcome = await selfTest(io, exec);
   if (outcome !== "sandbox self-test passed on runsc") {
-    await io.run(...exec(["docker", "update", "--restart", "no", "dispand-runner"]), { onLine: () => {} });
-    await io.run(...exec(["docker", "stop", "dispand-runner"]), { onLine: () => {} });
+    const halt = [
+      ["docker", "update", "--restart", "no", "dispand-runner"],
+      ["docker", "stop", "dispand-runner"],
+    ];
+    let stopped = true;
+    for (const command of halt) stopped = stopped && (await io.run(...exec(command), { onLine: () => {} })) === 0;
     throw new Stop(
       [
         outcome
           ? `The runner's ${outcome}. ${NO_GVISOR}`
           : `The runner's sandbox self-test didn't report within 10 minutes: ${shown(["docker", "logs", "dispand-runner"])} says what it was doing.`,
-        `The runner ${name} is paired but stopped: delete it in Dispand${tool === "host" ? ", and choose a Multipass VM when you run this again" : ""}.`,
+        stopped
+          ? `The runner ${name} is paired but stopped: delete it in Dispand${tool === "host" ? ", and choose a Multipass VM when you run this again" : ""}.`
+          : `The runner ${name} is paired and still running, as stopping it failed: stop it now (${halt.map((command) => shown(command)).join(" && ")}), then delete it in Dispand.`,
       ].join("\n"),
     );
   }
