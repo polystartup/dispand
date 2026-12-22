@@ -132,7 +132,7 @@ export type Delivery = {
  * same body (a deploy hook, a ping) must start a Job each time. A trigger with a signature check (`signatures.ts`) refuses an
  * unsigned or wrongly signed delivery (`bad-signature`), answered as an unknown URL. Past `MAX_WAITING_DELIVERIES` waiting, `full`. Deliveries of one
  * trigger sent together wait their turn up to `DELIVERY_WAIT_MS`, then `busy`. While the install refuses the trigger's organization
- * (`workspace/gate.ts`), `refused` before anything is stored, for the sender to retry later. Every result but `not-found`
+ * (`workspace/gate.ts`), a delivery it would take is `refused` before anything is stored, for the sender to retry later. Every result but `not-found`
  * and `refused` has its Audit row.
  */
 export function receiveDelivery(db: Db, secrets: SecretBox, delivery: Delivery, now = new Date()): Promise<{ result: DeliveryResult; triggerId?: string }> {
@@ -159,8 +159,6 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
   );
   // The lookup is by hash; the comparison itself takes the same time whatever the stored value.
   if (!found?.hash || !timingSafeEqual(Buffer.from(found.hash), Buffer.from(hash))) return { result: "not-found" };
-  // The organization gate, as for its Jobs: nothing is stored or audited while the install refuses the organization.
-  if (organizationRefusal(db, found.organizationId, "request")) return { result: "refused", triggerId: found.id };
   const scope = { organizationId: found.organizationId, workspaceId: found.workspaceId };
   const deadline = Date.now() + DELIVERY_WAIT_MS;
   const result = await inLine(found.id, deadline, (until) =>
@@ -169,7 +167,7 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
         // Read again under its lock: turned off, replaced or changed since the lookup, it receives nothing.
         const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, found.id)).for("key share");
         if (!trigger || !trigger.enabled || trigger.kind !== "webhook" || trigger.webhookSecretHash !== hash) return "not-found";
-        const record = (status: Exclude<DeliveryResult, "not-found">) =>
+        const record = (status: Exclude<DeliveryResult, "not-found" | "refused">) =>
           recordAudit(tx, {
             workspaceId: found.workspaceId,
             ownerId: trigger.ownerId,
@@ -185,6 +183,8 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
           !signed(secrets, { id: trigger.id, preset: trigger.webhookSignature, sealed: trigger.webhookSigningSecretSealed }, delivery, now)
         )
           return record("bad-signature");
+        // The organization gate, as for its Jobs, once the delivery is one the trigger takes: nothing stored or audited.
+        if (organizationRefusal(db, found.organizationId, "request")) return "refused";
         // Counted and written under one lock per trigger, waited for briefly, so deliveries sent together are all stored.
         if (!(await lockTrigger(tx, trigger.id, until))) return record("busy");
         // Stripe's own event id, read only once its signature is checked, marks its repeats.

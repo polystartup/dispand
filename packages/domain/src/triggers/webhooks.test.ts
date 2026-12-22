@@ -93,6 +93,10 @@ test("webhooks › while the install refuses its organization, a delivery is ref
   const s = await setup();
   const lift = refusing(s.context.db, s.context.organizationId, { key: "organization.refused", link: "https://example.com/billing" });
   expect(await s.send("{}", "guid-1")).toEqual({ result: "refused", triggerId: s.trigger.id });
+  // A URL that wouldn't take it anyway is still not found.
+  await s.context.db.update(triggers).set({ enabled: false }).where(eq(triggers.id, s.trigger.id));
+  expect((await s.send("{}", "guid-1")).result).toBe("not-found");
+  await s.context.db.update(triggers).set({ enabled: true }).where(eq(triggers.id, s.trigger.id));
   expect(await s.context.db.select().from(pollItems).where(eq(pollItems.triggerId, s.trigger.id))).toEqual([]);
   expect(await s.context.db.select().from(audit).where(eq(audit.action, "webhook.received"))).toEqual([]);
   // Once it may be used again, the sender's retry is stored.
