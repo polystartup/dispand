@@ -42,7 +42,7 @@ const vite = spawnSync(process.execPath, [viteBin, "build", "--outDir", "dist/tr
 if (vite.status !== 0) throw new Error("the demo's web build failed");
 
 const pglite = dirname(createRequire(`${process.cwd()}/${web}/package.json`).resolve("@electric-sql/pglite"));
-await build({
+const bundled = await build({
   entryPoints: ["src/try/server.ts"],
   outfile: "dist/try/server/server.mjs",
   bundle: true,
@@ -58,11 +58,24 @@ await build({
   // Packages bundled from CommonJS still call `require`.
   banner: { js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);" },
   logLevel: "warning",
+  metafile: true,
 });
 for (const file of ["pglite.wasm", "pglite.data", "initdb.wasm"]) copyFileSync(`${pglite}/${file}`, `dist/try/server/${file}`);
 cpSync("../../packages/domain/src/assistant/skill", "dist/try/server/skill", { recursive: true });
 cpSync("../../packages/domain/drizzle", "dist/try/drizzle", { recursive: true });
-cpSync(`${webOut}/client`, "dist/try/client", { recursive: true, filter: (path) => !/[\\/]client[\\/]runner([\\/]|$)/.test(path) });
+cpSync(`${webOut}/client`, "dist/try/client", { recursive: true, filter: (path) => !/[\\/]client[\\/](runner|\.vite)([\\/]|$)/.test(path) });
+
+// The third-party notices of what the demo ships, as the image writes them (see the Dockerfile): the
+// packages the server bundle holds (esbuild's inputs), those the web build's bundles hold (Vite's
+// lists), and those its stylesheet holds.
+const packages = new Set(Object.keys(bundled.metafile.inputs).flatMap((input) => /^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(input)?.[1] ?? []));
+const styles = ["tailwindcss", "tw-animate-css", "@fontsource-variable/hanken-grotesk", "@fontsource-variable/sora"].map((name) => `${web}/node_modules/${name}`);
+const notices = spawnSync(
+  process.execPath,
+  ["../../scripts/third-party-notices.ts", "dist/THIRD_PARTY_NOTICES.md", `${webOut}/client/.vite/licenses.json`, `${webOut}/server/.vite/licenses.json`, ...styles, ...packages],
+  { stdio: "inherit" },
+);
+if (notices.status !== 0) throw new Error("the third-party notices failed");
 rmSync(webOut, { recursive: true, force: true });
 
 const server = (await import(new URL("dist/try/server/server.mjs", import.meta.url).href)) as typeof import("./src/try/server.ts");

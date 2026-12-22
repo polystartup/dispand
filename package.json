@@ -9,7 +9,7 @@
     "dev": "pnpm --filter @dispand/web dev",
     "format": "prettier --write .",
     "lint": "prettier --check . && oxlint --deny-warnings && depcruise apps packages && knip && node scripts/check-user-docs.ts",
-    "lint:types": "oxlint --type-aware --deny-warnings",
+    "lint:types": "pnpm --filter @dispand/web run prepack && oxlint --type-aware --deny-warnings",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "build": "pnpm -r build",

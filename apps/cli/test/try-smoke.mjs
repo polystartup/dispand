@@ -35,6 +35,9 @@ const hostile = {
   ANTHROPIC_BASE_URL: "http://192.0.2.1",
   OPENAI_API_KEY: "sk-not-real",
   OPENAI_BASE_URL: "http://192.0.2.1",
+  // A proxy, which the demo must not use (Node's own proxy support is off: with it, the demo refuses to start).
+  HTTP_PROXY: "http://192.0.2.1:3128",
+  HTTPS_PROXY: "http://192.0.2.1:3128",
 };
 const env = {
   ...process.env,
@@ -58,7 +61,15 @@ const npxCli = join(dirname(process.execPath), "node_modules", "npm", "bin", "np
 const npx = (stdio) => (windows ? spawn(process.execPath, [npxCli, ...args], { cwd, env, stdio }) : spawn("npx", args, { cwd, env, detached: true, stdio }));
 // Ctrl-C signals the terminal's whole process group: npx and the demo under it. Windows has no
 // signal to send another process, so its stop is a kill of the tree, and the next start sweeps.
-const stop = (proc) => (windows ? spawn("taskkill", ["/pid", String(proc.pid), "/t", "/f"]) : process.kill(-proc.pid, "SIGINT"));
+const stop = (proc) => {
+  if (windows) return void spawn("taskkill", ["/pid", String(proc.pid), "/t", "/f"]);
+  try {
+    process.kill(-proc.pid, "SIGINT");
+  } catch (err) {
+    // The whole group is gone already (a demo that didn't start).
+    if (err.code !== "ESRCH") throw err;
+  }
+};
 const child = npx(["ignore", "pipe", "pipe"]);
 let output = "";
 for (const stream of [child.stdout, child.stderr])

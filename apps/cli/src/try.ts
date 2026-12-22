@@ -54,9 +54,22 @@ export function scrub(env: NodeJS.ProcessEnv): void {
   }
 }
 
+/**
+ * Whether Node sends this process's HTTP through the environment's proxy (`NODE_USE_ENV_PROXY`,
+ * `--use-env-proxy`): set at start, it would carry the demo's calls to itself, sign-in included, to
+ * the proxy, and it can't be turned off from inside.
+ */
+export function proxied(env: NodeJS.ProcessEnv, execArgv: string[]): boolean {
+  return env.NODE_USE_ENV_PROXY === "1" || [...execArgv, ...(env.NODE_OPTIONS ?? "").split(/\s+/)].includes("--use-env-proxy");
+}
+
 /** `npx dispand try [--no-open]`. */
 export const run: Run = async (args, io) => {
   const { values } = parseArgs({ args, options: { "no-open": { type: "boolean" } } });
+  if (proxied(process.env, process.execArgv))
+    throw new Stop(
+      "The demo talks to itself on this computer, and Node would send that through your proxy. Run it without Node's proxy: NODE_USE_ENV_PROXY= npx dispand try",
+    );
   scrub(process.env);
   sweep(tmpdir());
   const dir = mkdtempSync(join(tmpdir(), PREFIX));

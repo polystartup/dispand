@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { scrub, sweep } from "./try.ts";
+import { proxied, scrub, sweep } from "./try.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -46,4 +46,12 @@ test("scrub drops the person's Dispand settings, telemetry and provider keys, no
   };
   scrub(env);
   expect(env).toEqual({ PATH: "/bin", HOME: "/Users/sam", TMPDIR: "/tmp" });
+});
+
+test("proxied sees Node's proxy support however it is turned on", () => {
+  expect(proxied({}, [])).toBe(false);
+  expect(proxied({ HTTP_PROXY: "http://proxy.example.com" }, [])).toBe(false);
+  expect(proxied({ NODE_USE_ENV_PROXY: "1" }, [])).toBe(true);
+  expect(proxied({ NODE_OPTIONS: "--max-old-space-size=4096 --use-env-proxy" }, [])).toBe(true);
+  expect(proxied({}, ["--use-env-proxy"])).toBe(true);
 });
