@@ -413,11 +413,11 @@ test("Budget editor › a recurring change previews what is left and when it res
   expect(amount.value).toBe("50");
   await user.clear(amount);
   await user.type(amount, "60");
-  expect(screen.getByText("$34.00 spent this month: $26.00 would be left of $60.00 until on January 1.")).toBeTruthy();
+  expect(screen.getByText("$34.00 spent this month: $26.00 would be left of $60.00 until it resets on January 1.")).toBeTruthy();
   expect(screen.getByText("Each month: $60.")).toBeTruthy();
   await user.clear(amount);
   await user.type(amount, "34");
-  expect(screen.getByText("$34.00 already spent this month: at $34.00, its work would pause until on January 1.")).toBeTruthy();
+  expect(screen.getByText("$34.00 already spent this month: at $34.00, its work would pause until it resets on January 1.")).toBeTruthy();
   await user.clear(amount);
   await user.type(amount, "0");
   expect(screen.getByText("$0 pauses its work at once, until someone raises it.")).toBeTruthy();
@@ -429,7 +429,7 @@ test("Budget editor › a recurring change previews what is left and when it res
   await user.type(screen.getByRole("textbox", { name: "Amount per month" }), "45,5");
   fake.spending.workspace.mockResolvedValue(spendingOf({ budget: { cents: 4550, period: "month" } }, { limitMicros: 45_500_000 }));
   await user.click(screen.getByRole("button", { name: "Save budget" }));
-  expect(await screen.findByText("Saved. Nothing else holds its work.")).toBeTruthy();
+  expect(await screen.findByText("Saved.")).toBeTruthy();
   expect(fake.spending.setBudget.mock.calls.map((c) => c[0])).toEqual([{ scope: "workspace", cents: 4550 }]);
   // Escape closes it and gives the focus back to its opener.
   await user.keyboard("{Escape}");

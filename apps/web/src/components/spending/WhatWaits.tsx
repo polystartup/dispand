@@ -105,7 +105,7 @@ export function WhatWaitsHost({ navigations, children }: { navigations?: Navigat
 }
 
 /** Focuses what held a gone opener: a dialog takes it as it is; the page's main landmark only until the focus moves on, so clicks on its text never focus it. */
-function focusHolder(holder: HTMLElement) {
+export function focusHolder(holder: HTMLElement) {
   if (!holder.hasAttribute("tabindex")) {
     holder.setAttribute("tabindex", "-1");
     holder.addEventListener("blur", () => holder.removeAttribute("tabindex"), { once: true });

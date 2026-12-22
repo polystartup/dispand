@@ -204,10 +204,10 @@
     "none": "No budget: only the workspace budget and the limit per Job cap its work. Removing a budget isn't the same as setting it to $0.",
     "noneWorkspace": "No monthly budget: only agent and trigger budgets and the limit per Job cap this workspace's spend. Removing it isn't the same as setting it to $0.",
     "zero": "$0 pauses its work at once, until someone raises it.",
-    "left_day": "{{spent}} spent today: {{left}} would be left of {{limit}} until {{reset}}.",
-    "left_month": "{{spent}} spent this month: {{left}} would be left of {{limit}} until {{reset}}.",
-    "pauses_day": "{{spent}} already spent today: at {{limit}}, its work would pause until {{reset}}.",
-    "pauses_month": "{{spent}} already spent this month: at {{limit}}, its work would pause until {{reset}}.",
+    "left_day": "{{spent}} spent today: {{left}} would be left of {{limit}} until it resets {{reset}}.",
+    "left_month": "{{spent}} spent this month: {{left}} would be left of {{limit}} until it resets {{reset}}.",
+    "pauses_day": "{{spent}} already spent today: at {{limit}}, its work would pause until it resets {{reset}}.",
+    "pauses_month": "{{spent}} already spent this month: at {{limit}}, its work would pause until it resets {{reset}}.",
     "newPeriod_day": "What it already spent today counts toward it. It resets {{reset}}.",
     "newPeriod_month": "What it already spent this month counts toward it. It resets {{reset}}.",
     "each_day": "Each day: {{amount}}.",
@@ -219,12 +219,11 @@
     "topUpSave": "Top up",
     "cancel": "Cancel",
     "close": "Close",
-    "saved": "Saved. Nothing else holds its work.",
+    "saved": "Saved.",
     "toppedUp": "Topped up. Nothing else holds its work.",
     "stillHeld": "Saved, but a limit still holds some of its work. See what waits.",
     "changed": "This budget changed meanwhile. Check it and try again.",
     "failed": "Couldn't save the budget. Try again.",
-    "readFailed": "Couldn't read this budget. Close and try again.",
-    "savedOnly": "Saved."
+    "readFailed": "Couldn't read this budget. Close and try again."
   }
 }

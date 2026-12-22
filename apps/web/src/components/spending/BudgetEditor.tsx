@@ -10,7 +10,7 @@ import { refusal } from "../../lib/refusal.ts";
 import { Choice } from "./Choice.tsx";
 import { amountText, MAX_CENTS, MoneyInput, parseCents } from "./MoneyInput.tsx";
 import { useResetDate } from "./ThisMonth.tsx";
-import type { WaitsSubject } from "./WhatWaits.tsx";
+import { focusHolder, type WaitsSubject } from "./WhatWaits.tsx";
 
 type Period = "day" | "month";
 /** Which change: one for this period only, or the budget every period starts from. */
@@ -69,7 +69,10 @@ function useCurrent(subject: WaitsSubject): { current: Current } | "failed" | un
   };
 }
 
-/** Whether its own budget or another limit still holds its subject's work, read again once saved. */
+/**
+ * Whether its own budget or another budget still holds its subject's work, read again once saved:
+ * only a hold it finds is said. It doesn't see a limit per Job, so "nothing holds it" is left to a top-up's own answer.
+ */
 async function stillHeld(subject: WaitsSubject): Promise<boolean | null> {
   // The change is saved by then: a failed read leaves only whether anything holds the work unsaid.
   try {
@@ -166,7 +169,7 @@ function EditorForm({ subject, name, mode, timeZone, monthEnd, onClose, current 
     },
     onMutate: () => setSaid(""),
     onSuccess: (held) => {
-      setSaid(held ? t("editor.stillHeld") : held === null ? t("editor.savedOnly") : mode === "topUp" ? t("editor.toppedUp") : t("editor.saved"));
+      setSaid(held ? t("editor.stillHeld") : mode === "topUp" && held === false ? t("editor.toppedUp") : t("editor.saved"));
       void invalidatePaths(queryClient, ["spending", "questions", "triggers"]);
     },
   });
@@ -329,8 +332,13 @@ export function useEditing() {
     },
     close: () => {
       setEditing(null);
-      // After the editor has gone, as its opener is still there.
-      queueMicrotask(() => opener.current?.isConnected && opener.current.focus());
+      // After the editor has gone: back to its opener, or what held it once it went with its alert.
+      const from = opener.current;
+      const holder = from?.closest<HTMLElement>("main") ?? null;
+      queueMicrotask(() => {
+        if (from?.isConnected) from.focus();
+        else if (holder?.isConnected) focusHolder(holder);
+      });
     },
   };
 }

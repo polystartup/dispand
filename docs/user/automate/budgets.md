@@ -11,14 +11,14 @@ The numbers are estimates: "Estimated from each model's price. Your provider's b
 
 ## Defaults
 
-| Limit | Default |
-| --- | --- |
-| Monthly budget of the workspace | $50 |
-| Limit per Job | $5; none for a chat or work on a person's own subscription |
-| Budget of Stem | $5 a day |
-| Budget of any other agent or trigger | none |
-| Budget time zone | UTC until a manager sets one |
-| [Checkpoint](checkpoints.md) | 100 Jobs |
+| Limit                                | Default                                                    |
+| ------------------------------------ | ---------------------------------------------------------- |
+| Monthly budget of the workspace      | $50                                                        |
+| Limit per Job                        | $5; none for a chat or work on a person's own subscription |
+| Budget of Stem                       | $5 a day                                                   |
+| Budget of any other agent or trigger | none                                                       |
+| Budget time zone                     | UTC until a manager sets one                               |
+| [Checkpoint](checkpoints.md)         | 100 Jobs                                                   |
 
 Amounts are in US dollars, with up to two decimals, up to $1,000,000.
 
@@ -44,7 +44,7 @@ You must be a manager. A budget changes in two separate ways, each with its own 
 - **Top up this period** (**Top up this month** on **Workspace budget**) lets the budget spend more until its next reset only. The preview says what this period's limit becomes, what is left and when it resets, then that the recurring budget comes back after that. Select **Top up**.
 - **Edit recurring budget** (or **Set budget** where there is none) changes the amount every period starts from: **Per day** (agents and triggers), **Per month**, or **No budget**. The preview says what was spent this period, what would be left and when it resets, or that the work would pause at once. Choosing another period says that what was already spent in that period counts too. **No budget** removes the budget, which isn't the same as $0: a $0 budget pauses the work until someone raises it. Select **Save budget**.
 
-Each opens beneath the row, the alert or **Workspace budget**. Escape or **Cancel** closes it. After saving it says "Saved. Nothing else holds its work." or, when a limit still holds some of it, "Saved, but a limit still holds some of its work. See what waits." If the budget changed meanwhile, a top-up says so and saves nothing. Once saved, the button stays off until you change the amount, so the same top-up isn't added twice. If the page can't read the budget, the editor says "Couldn't read this budget."
+Each opens beneath the row, the alert or **Workspace budget**. Escape or **Cancel** closes it. After a top-up it says "Topped up. Nothing else holds its work." or, when a limit still holds some of it, "Saved, but a limit still holds some of its work. See what waits." After a recurring change it says "Saved.", or the same warning when a budget still holds the work. If the budget changed meanwhile, a top-up says so and saves nothing. Once saved, the button stays off until you change the amount, so the same top-up isn't added twice. If the page can't read the budget, the editor says "Couldn't read this budget."
 
 To set a budget on an agent that has none and isn't listed, pick it under **Set a budget on another agent**.
 
@@ -129,12 +129,12 @@ An OpenAI-compatible harness also asks for its model's prices when you set it up
 
 ## Who can do what
 
-| | Member | Manager |
-| --- | --- | --- |
-| Read **Spending** | Yes | Yes |
-| Stop their own paused Jobs | Yes | Yes |
-| Stop the workspace's paused Jobs | No | Yes |
-| Change budgets, limit per Job, time zone, checkpoint | No | Yes |
-| Set prices, top up, drop waiting items | No | Yes |
+|                                                      | Member | Manager |
+| ---------------------------------------------------- | ------ | ------- |
+| Read **Spending**                                    | Yes    | Yes     |
+| Stop their own paused Jobs                           | Yes    | Yes     |
+| Stop the workspace's paused Jobs                     | No     | Yes     |
+| Change budgets, limit per Job, time zone, checkpoint | No     | Yes     |
+| Set prices, top up, drop waiting items               | No     | Yes     |
 
 Related: [Checkpoints and limits](checkpoints.md), [Jobs](jobs.md), [People and roles](../workspace/people.md), [Limits and defaults](../reference/limits.md).

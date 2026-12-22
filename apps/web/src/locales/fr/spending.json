@@ -204,10 +204,10 @@
     "none": "Aucun budget : seuls le budget de l'espace et la limite par Job plafonnent son travail. Supprimer un budget n'est pas le fixer à 0 $.",
     "noneWorkspace": "Aucun budget mensuel : seuls les budgets d'agents et de déclencheurs et la limite par Job plafonnent les dépenses. Le supprimer n'est pas le fixer à 0 $.",
     "zero": "0 $ met son travail en pause immédiatement, jusqu'à ce que quelqu'un le relève.",
-    "left_day": "{{spent}} dépensés aujourd'hui : il resterait {{left}} sur {{limit}} jusqu'à {{reset}}.",
-    "left_month": "{{spent}} dépensés ce mois-ci : il resterait {{left}} sur {{limit}} jusqu'à {{reset}}.",
-    "pauses_day": "{{spent}} déjà dépensés aujourd'hui : à {{limit}}, son travail serait en pause jusqu'à {{reset}}.",
-    "pauses_month": "{{spent}} déjà dépensés ce mois-ci : à {{limit}}, son travail serait en pause jusqu'à {{reset}}.",
+    "left_day": "{{spent}} dépensés aujourd'hui : il resterait {{left}} sur {{limit}} jusqu'à la remise à zéro {{reset}}.",
+    "left_month": "{{spent}} dépensés ce mois-ci : il resterait {{left}} sur {{limit}} jusqu'à la remise à zéro {{reset}}.",
+    "pauses_day": "{{spent}} déjà dépensés aujourd'hui : à {{limit}}, son travail serait en pause jusqu'à la remise à zéro {{reset}}.",
+    "pauses_month": "{{spent}} déjà dépensés ce mois-ci : à {{limit}}, son travail serait en pause jusqu'à la remise à zéro {{reset}}.",
     "newPeriod_day": "Ce qu'il a déjà dépensé aujourd'hui compte. Remise à zéro {{reset}}.",
     "newPeriod_month": "Ce qu'il a déjà dépensé ce mois-ci compte. Remise à zéro {{reset}}.",
     "each_day": "Chaque jour : {{amount}}.",
@@ -219,12 +219,11 @@
     "topUpSave": "Ajouter",
     "cancel": "Annuler",
     "close": "Fermer",
-    "saved": "Enregistré. Rien d'autre ne retient son travail.",
+    "saved": "Enregistré.",
     "toppedUp": "Ajouté. Rien d'autre ne retient son travail.",
     "stillHeld": "Enregistré, mais une limite retient encore une partie de son travail. Voir ce qui attend.",
     "changed": "Ce budget a changé entre-temps. Vérifiez-le et réessayez.",
     "failed": "Impossible d'enregistrer le budget. Réessayez.",
-    "readFailed": "Impossible de lire ce budget. Fermez et réessayez.",
-    "savedOnly": "Enregistré."
+    "readFailed": "Impossible de lire ce budget. Fermez et réessayez."
   }
 }
