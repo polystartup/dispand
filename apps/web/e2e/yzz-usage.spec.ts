@@ -23,7 +23,10 @@ async function fits(page: Page) {
     const wide = await page.evaluate(() =>
       [...document.querySelectorAll("table")]
         .filter((t) => t.parentElement!.scrollWidth > t.parentElement!.clientWidth)
-        .map((t) => `${t.getAttribute("aria-label") ?? document.getElementById(t.getAttribute("aria-labelledby") ?? "")?.textContent}: ${t.parentElement!.scrollWidth} > ${t.parentElement!.clientWidth}`),
+        .map(
+          (t) =>
+            `${t.getAttribute("aria-label") ?? document.getElementById(t.getAttribute("aria-labelledby") ?? "")?.textContent}: ${t.parentElement!.scrollWidth} > ${t.parentElement!.clientWidth}`,
+        ),
     );
     expect(wide, `${width}px`).toEqual([]);
   }
