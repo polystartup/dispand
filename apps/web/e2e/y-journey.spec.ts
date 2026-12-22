@@ -123,9 +123,18 @@ test("a chat widget on a page: inline question, confirmation, then the next step
     '\n\nHere is a small example:\n\n```ts\nconst idea = "A weekly newsletter";\n```';
   runner.emit(start.sessionId, { type: "text", delta: example });
   await expect(chat.getByRole("heading", { name: "A starting point" })).toBeVisible();
-  await chat.getByRole("button", { name: "Copy code" }).click();
+  // A copy finishes after the click returns (here 750ms later), and the page says "Copied" once it has: that is when to read.
+  await page.evaluate(() => {
+    const write = navigator.clipboard.writeText.bind(navigator.clipboard);
+    navigator.clipboard.writeText = (text) => new Promise((done) => setTimeout(done, 750)).then(() => write(text));
+  });
+  const copyCode = chat.getByRole("button", { name: "Copy code" });
+  await copyCode.click();
+  await expect(copyCode.getByRole("status")).toHaveText("Copied");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('const idea = "A weekly newsletter";\n');
-  await chat.getByRole("button", { name: "Copy message" }).last().click();
+  const copyMessage = chat.getByRole("button", { name: "Copy message" }).last();
+  await copyMessage.click();
+  await expect(copyMessage.getByRole("status")).toHaveText("Copied");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(example);
   const viewport = chat.locator('[aria-live="polite"]');
   await expect.poll(() => viewport.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
