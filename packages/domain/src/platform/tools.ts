@@ -12,6 +12,7 @@ import { definitionProblem } from "../workflows/procedures.ts";
 import { router } from "../rpc/router.ts";
 import type { Bundle, TableScope } from "./bundles.ts";
 import { JOB } from "../triggers/model.ts";
+import { triggerForms } from "../triggers/procedures.ts";
 import { checkpointOf } from "../engine/roots.ts";
 import { ApplyInput, CREATES, MAX_BYTES as MAX_PROPOSAL_BYTES, ProposeInput, type ProposalName } from "./proposals.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
@@ -185,15 +186,19 @@ async function checkpointBefore(app: PlatformApp, job: JobIdentity, input: unkno
 async function deletedTriggerBudget(app: PlatformApp, job: JobIdentity, input: unknown): Promise<unknown> {
   const triggerId = (input as { id: string }).id;
   const now = new Date();
+  // The forms on pages that go with it, everyone's: how many, never whose.
+  const { forms: count } = await triggerForms(app.db, job.workspaceId, triggerId, null);
+  const forms = count ? { forms: count } : {};
   const { budget } = await triggerLimitsOf(app.db, job.workspaceId, triggerId, now);
-  if (!budget) return undefined;
+  if (!budget) return count ? forms : undefined;
   const applying = { scope: "trigger" as const, triggerId, name: null, budget };
   const row = await budgetRow(app.db, job.workspaceId, applying, (await limitsOf(app.db, job.workspaceId)).timeZone, now);
-  if (!row.reached) return { budget: { ...budget, reached: false, resetsAt: row.resetsAt } };
+  if (!row.reached) return { ...forms, budget: { ...budget, reached: false, resetsAt: row.resetsAt } };
   // The person the proposal goes to: only what they may read is counted.
   const person = job.ownerId;
   const held = await waitingCounts(app.db, job.workspaceId, byOf(applying), readableRun({ db: app.db, ownerId: person }));
   return {
+    ...forms,
     budget: { ...budget, reached: true, resetsAt: row.resetsAt, jobs: held.jobs + held.chats + held.consults, items: held.pollItems + held.tableChanges },
   };
 }
@@ -1193,6 +1198,8 @@ export const NOT_TOOLS: string[] = [
   "widgets.update",
   "widgets.delete",
   "widgets.saveLayout",
+  // A deletion's confirmation counts the forms on people's pages; an agent's proposal to delete shows them itself.
+  "triggers.forms",
   "onboarding.status",
   // Workflows, runs, Jobs and their questions.
   "workflows.create",

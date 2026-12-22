@@ -618,8 +618,10 @@ export function DeletionHolds({ item }: { item: Items[number] }) {
   const shown = (item.shown ?? {}) as {
     budget?: { period: "day" | "month"; cents: number; reached: boolean; resetsAt: string; jobs?: number; items?: number };
     pausedJobs?: number;
+    forms?: number;
   };
   const lines: string[] = [];
+  if (item.tool === "triggers_delete" && shown.forms) lines.push(say("deletedForms", { count: shown.forms }));
   const b = shown.budget;
   if (item.tool === "triggers_delete" && b) {
     const values = { budget: say(`amount_${b.period}`, { amount: format.money.limit(b.cents) }), date: format.dateTime(b.resetsAt) };

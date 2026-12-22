@@ -190,7 +190,7 @@ test("spending proposals › a removed override shows the limit its Jobs inherit
   expect(await s.tool(s.stem, "spending_set_job_limit", inherit.input)).toMatchObject({ ok: true });
 });
 
-test("spending proposals › a trigger deletion names its budget and held work", async () => {
+test("spending proposals › a trigger deletion names its budget, held work and forms on pages", async () => {
   const s = await setup();
   await call(router.spending.setBudget, { scope: "trigger", triggerId: s.triggerId, budget: { period: "day", cents: 1000 } }, { context: s.mia });
   // Builder's Job is held by Go's budget: its next call wouldn't fit.
@@ -198,13 +198,16 @@ test("spending proposals › a trigger deletion names its budget and held work",
     .update(stepRuns)
     .set({ pendingAction: { paused: "budget", by: { scope: "trigger", id: s.triggerId, period: "day", name: "Go" }, need: 100_000_000 } as never })
     .where(eq(stepRuns.runId, s.builder.runId));
+  // Go's form is on Mia's page: it goes with Go.
+  const page = await call(router.pages.create, { title: "Mine" }, { context: s.mia });
+  await call(router.widgets.create, { pageId: page.id, type: "trigger-form", triggerId: s.triggerId }, { context: s.mia });
   const id = await s.approved(s.stem, [
     { tool: "triggers_delete", input: { id: s.triggerId } },
     { tool: "agents_delete", input: { id: s.agentId } },
   ]);
   const view = await proposalView(s.owner.db, "mia", id);
   expect(view!.items).toMatchObject([
-    { tool: "triggers_delete", shown: { budget: { period: "day", cents: 1000, reached: true, jobs: 1, items: 0 } } },
+    { tool: "triggers_delete", shown: { forms: 1, budget: { period: "day", cents: 1000, reached: true, jobs: 1, items: 0 } } },
     { tool: "agents_delete", shown: { pausedJobs: 1 } },
   ]);
 });

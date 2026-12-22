@@ -885,7 +885,7 @@ test("ProposalItems › before and after lines", () => {
           item(
             "triggers_delete",
             { id: "trg_new" },
-            { budget: { period: "day", cents: 4000, reached: true, resetsAt: "2026-12-05T00:00:00Z", jobs: 2, items: 5 } },
+            { forms: 3, budget: { period: "day", cents: 4000, reached: true, resetsAt: "2026-12-05T00:00:00Z", jobs: 2, items: 5 } },
           ),
           item(
             "spending_set_job_limit",
@@ -911,6 +911,7 @@ test("ProposalItems › before and after lines", () => {
   expect(rows[4]).toContain("Count the budgets' days and months in Europe/Paris (now UTC).");
   expect(rows[5]).toMatch(/Its \$40 a day budget is reached: its 2 paused Jobs stay paused until .+\./);
   expect(rows[5]).toContain("5 items waiting for it go with it.");
+  expect(rows[5]).toContain("3 forms on pages start it, and are deleted with it.");
   // A removed override says the limit its Jobs go from and to, and what that pauses.
   expect(rows[6]).toContain(
     "Remove the limit per Job of the trigger New invoice of the agent Mail triage: its Jobs' limit goes from $20 to $5, the one they inherit. trg_new",

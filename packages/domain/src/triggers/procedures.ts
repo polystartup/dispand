@@ -16,6 +16,7 @@ import { cronProblem, nextFireAfter } from "../workflows/schedule.ts";
 import { overriddenAfter, refuseOwnDelete, sameValue } from "../plugins/overrides.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import type { AuditAction } from "../audit/model.ts";
+import { pages, widgets } from "../db/schema.ts";
 import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
 import { signingSecretAad } from "./signatures.ts";
@@ -481,4 +482,23 @@ const setSignature = memberProcedure
     return { ok: true as const };
   });
 
-export const triggers = { create, update, delete: remove, list, get, replaceUrl, setSignature };
+/**
+ * The forms on pages that start the trigger, which are deleted with it: how many in the workspace, and how many of them
+ * are on other people's pages than `personId`'s. Never which pages: a person's page is theirs alone.
+ */
+export async function triggerForms(db: Db | Tx, workspaceId: string, triggerId: string, personId: string | null) {
+  const owners = await db
+    .select({ ownerId: widgets.ownerId })
+    .from(widgets)
+    .innerJoin(pages, eq(pages.id, widgets.pageId))
+    .where(and(eq(widgets.triggerId, triggerId), eq(pages.workspaceId, workspaceId)));
+  return { forms: owners.length, others: owners.filter((o) => o.ownerId !== personId).length };
+}
+
+/** What deleting the trigger takes with it, for its confirmation. */
+const forms = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
+  await find(context.db, context.access.workspaceId, input.id);
+  return triggerForms(context.db, context.access.workspaceId, input.id, context.actorId);
+});
+
+export const triggers = { create, update, delete: remove, list, get, replaceUrl, setSignature, forms };

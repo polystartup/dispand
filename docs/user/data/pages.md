@@ -78,7 +78,7 @@ A widget page is yours alone. Click **New widget page**, type its title and clic
 - **Workflow form**: a form that starts a workflow. It shows the last run ("Last run: done", "Last run: failed").
 - **Grid**: the rows of a table as cards. Choose its fields (the first is the card's title) and an optional **Cover** (a **Files** field). It shows the first 100 rows.
 - **Table**: the rows of a table as a table, with the fields you choose as columns and an optional **Sort by**. It shows 50 rows at a time, with **Load more**.
-- A trigger's form: on a manual trigger of an agent (Chat or Button), click **Add to a page** to put its button or form on one of your pages, or on a new one named after it (see [Triggers](../automate/triggers.md)).
+- A trigger's form: on a manual trigger of an agent (Chat or Button), click **Add to a page** to put its button or form on one of your pages, or on a new one named after it (see [Triggers](../automate/triggers.md)). If someone deletes the trigger, its form goes with it, on every page.
 
 A Grid or Table widget shows up to 20 fields. **Open in Data** leads to the table (see [Tables](tables.md)). **Edit** lets you move, resize and remove widgets, and change a widget's settings; **Done** leaves edit mode. Deleting a widget page deletes its widgets: "The workflows and tables they show stay."
 
