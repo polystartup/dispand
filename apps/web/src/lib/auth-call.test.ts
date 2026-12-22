@@ -46,6 +46,7 @@ test("signOut names the workspace the person leaves from in a header, for the se
 });
 
 test("signOut forgets the unsaved mail edits this browser kept, once the session has ended", async () => {
+  dropAllEdits.mockClear();
   client.signOut.mockResolvedValueOnce({ data: {}, error: null });
   await signOut();
   expect(dropAllEdits).toHaveBeenCalledOnce();

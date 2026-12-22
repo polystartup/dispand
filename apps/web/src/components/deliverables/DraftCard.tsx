@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -23,8 +23,8 @@ export function RunDrafts({ run, openId }: { run: RunSnapshot | null; openId?: s
     queryKey: [...orpc.deliverables.ofRun.queryKey({ input: { runId } }), signal],
     enabled: !!run,
     retry: false,
-    // The cards stay (and the open ones keep their edits) while the run's news is read.
-    placeholderData: keepPreviousData,
+    // The cards stay (and the open ones keep their edits) while this run's news is read, never another run's.
+    placeholderData: (previous, query) => ((query?.queryKey[1] as { input?: { runId?: string } } | undefined)?.input?.runId === runId ? previous : undefined),
   });
   const agents = useQuery({ ...orpc.agents.list.queryOptions(), enabled: !!drafts.data?.length });
   if (!drafts.data?.length) return null;

@@ -425,3 +425,19 @@ test("a version that arrives while the confirmation is open is never the one sen
   expect((within(dialog).getByRole("button", { name: "Send email" }) as HTMLButtonElement).disabled).toBe(true);
   expect(fake.deliverables.send).not.toHaveBeenCalled();
 });
+
+test("another run's cards never stay under a run while its own are read", async () => {
+  fake.deliverables.ofRun.mockImplementation(({ runId }) => (runId === "run_1" ? Promise.resolve([summary()]) : new Promise(() => {})));
+  const client = createQueryClient();
+  const ui = (id: string) => (
+    <I18nextProvider i18n={createI18n("en")}>
+      <QueryClientProvider client={client}>
+        <RunDrafts run={{ ...(run as object), run: { id, status: "running", agentId: "agent_1" } } as never} />
+      </QueryClientProvider>
+    </I18nextProvider>
+  );
+  const { rerender } = render(ui("run_1"));
+  await card();
+  rerender(ui("run_2"));
+  expect(screen.queryByRole("article")).toBeNull();
+});
