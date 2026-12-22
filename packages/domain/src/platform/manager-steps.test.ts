@@ -10,6 +10,7 @@ import { ownerContext, personContext, runnerWithClis } from "../runners/test-sup
 import { ALL_TOOLS, callPlatformTool, type JobIdentity } from "./call.ts";
 import { managerStepTitle } from "./manager-items.ts";
 import { sentState } from "./readiness.ts";
+import { nextStep } from "./setup-next.ts";
 
 // A member's setup goes ahead without what only a manager may approve: those items become a manager's step on its card,
 // which the member sends to a manager, whose approval makes them and wakes the conversation.
@@ -136,7 +137,13 @@ test("manager steps › the step sent to a manager reaches their Inbox, and appr
   });
   expect(await w.tool("setup_steps", { send: { stepId, to: "mia" } })).toMatchObject({ ok: true });
   expect(await w.tool("setup_steps", { send: { stepId, to: "Ada" } })).toMatchObject({ ok: false, error: expect.stringContaining("sent already") });
-  expect((await w.read()).asked[0]!.manager!.sentTo).toBe("mia");
+  const sentCard = await w.read();
+  expect(sentCard.asked[0]!.manager!.sentTo).toBe("mia");
+  // It waits on mia now: nothing on the card waits for Lea, and her next step is none.
+  expect(sentCard.waiting).toBe(0);
+  expect(nextStep(sentCard, false)).toBeNull();
+  const unsent = sentCard.asked.map((a) => ({ ...a, manager: { ...a.manager!, sentTo: null } }));
+  expect(nextStep({ ...sentCard, asked: unsent }, false)).toMatchObject({ asked: { id: stepId } });
   // The manager decides in their Inbox; the conversation's own steps go on meanwhile.
   expect(await w.tool("setup_steps", { add: [{ title: "Add a sender", instructions: ["Open the settings."] }] })).toMatchObject({ ok: true });
   const inbox = await call(router.questions.list, { status: "pending" }, { context: w.mia });

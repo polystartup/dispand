@@ -232,7 +232,8 @@
       "runner": "Connecter",
       "runnerAway": "Voir comment",
       "set-up": "Configurer",
-      "asked": "Marquer comme fait"
+      "asked": "Marquer comme fait",
+      "manager": "Envoyer à un responsable"
     },
     "bar": "Prochaine étape",
     "next": "À faire : {{step}}",

@@ -354,7 +354,11 @@ function ManagerStep({
   const sentTo = manager.sentTo && (manager.managers.find((m) => m.userId === manager.sentTo)?.name ?? t("setup.aManager"));
   const line = done ? t("setup.stepDone") : sentTo ? t("setup.sentTo", { name: sentTo }) : step.note;
   return (
-    <li className="min-w-0 py-1">
+    <li
+      data-row={`manager:${step.id}`}
+      tabIndex={-1}
+      className="min-w-0 py-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+    >
       <div className="flex min-w-0 items-center gap-1">
         <span className="-ml-3 grid size-11 shrink-0 place-items-center text-muted">
           {done ? <Check size={18} aria-hidden /> : <Square size={18} aria-hidden />}

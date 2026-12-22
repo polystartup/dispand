@@ -232,7 +232,8 @@
       "runner": "Connect",
       "runnerAway": "See how",
       "set-up": "Set up",
-      "asked": "Mark as done"
+      "asked": "Mark as done",
+      "manager": "Send to a manager"
     },
     "bar": "Next step",
     "next": "Next: {{step}}",

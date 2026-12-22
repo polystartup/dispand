@@ -320,7 +320,15 @@ export async function readinessOf({ db, hub }: ReadinessApp, workspaceId: string
     db
       .select({ runId: questions.runId })
       .from(questions)
-      .where(and(inArray(questions.runId, runIds), eq(questions.status, "pending"), inArray(questions.kind, ["question", "approval"]))),
+      .where(
+        and(
+          inArray(questions.runId, runIds),
+          eq(questions.status, "pending"),
+          inArray(questions.kind, ["question", "approval"]),
+          // A manager's step sent waits on that manager, not on the conversation's person: its step says so.
+          sql`NOT EXISTS (SELECT 1 FROM ${setupSteps} WHERE ${setupSteps.runId} = ${questions.runId} AND ${setupSteps.manager} ->> 'proposalId' = ${questions.proposalId})`,
+        ),
+      ),
     db
       .select({ id: harnesses.id, type: harnesses.type, runnerId: harnesses.runnerId, revokedAt: runners.revokedAt })
       .from(harnesses)

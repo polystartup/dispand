@@ -21,14 +21,15 @@ export function useNextStep(data: Setup, runId: string, next: NextStep) {
   const signIn = useSignIn("detected" in next && next.detected.kind === "tool-sign-in" ? next.detected.toolId : undefined, runId);
 
   async function act() {
-    if ("asked" in next) {
+    // A manager's step is sent from its row, to the manager picked there: nobody ticks it.
+    if ("asked" in next && !next.asked.manager) {
       if (!tick.isPending) tick.mutate({ runId, stepId: next.asked.id, state: "done" });
       return;
     }
     // What its sign-in asks for besides (a client id) is entered in its row.
-    if (next.detected.kind === "tool-sign-in" && (signIn.busy || (await signIn.signIn()) === undefined)) return;
+    if ("detected" in next && next.detected.kind === "tool-sign-in" && (signIn.busy || (await signIn.signIn()) === undefined)) return;
     flushSync(() => setOpen(true));
-    const row = rowOf(next.detected);
+    const row = "asked" in next ? `manager:${next.asked.id}` : rowOf(next.detected);
     const shown = [...(root.current?.querySelectorAll<HTMLElement>("[data-row]") ?? [])].find((li) => li.dataset.row === row);
     shown?.focus({ preventScroll: true });
     shown?.scrollIntoView({ block: "start" });
@@ -48,7 +49,7 @@ export function useNextStep(data: Setup, runId: string, next: NextStep) {
     button: (
       // Only a first click counts: the second of a double click would do the step after it.
       <Button type="button" size="sm" variant="outline" aria-describedby={titleId} onClick={(e) => e.detail < 2 && void act()}>
-        {t(`setup.do.${"asked" in next ? "asked" : wordsOf(next.detected)}`)}
+        {t(`setup.do.${"asked" in next ? (next.asked.manager ? "manager" : "asked") : wordsOf(next.detected)}`)}
       </Button>
     ),
   };
