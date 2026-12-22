@@ -13,6 +13,10 @@ type Rule = { window: number; max: number };
 export const VENDOR_LIMIT: Rule = { window: 60, max: 600 };
 export const ADDRESS_LIMIT: Rule = { window: 60, max: 60 };
 
+/** Per minute: workspace tool calls of one connection, and of one person across their connections. */
+export const GRANT_CALLS: Rule = { window: 60, max: 120 };
+export const PERSON_CALLS: Rule = { window: 60, max: 300 };
+
 /**
  * Each vendor's outbound addresses, as it publishes them. Refreshed with releases.
  * Anthropic: https://platform.claude.com/docs/en/api/ip-addresses ("Outbound"), read 2026-12-21.
@@ -63,6 +67,18 @@ export async function signInRefused(storage: BetterAuthRateLimitStorage, realIp:
     "vendor" in bucket ? VENDOR_LIMIT : ADDRESS_LIMIT,
   );
   return counted.allowed ? null : Math.max(1, counted.retryAfter ?? 1);
+}
+
+/** Counts one workspace tool call of `grant`; the seconds to wait when it or its person is over a limit, else null. */
+export async function callRefused(storage: BetterAuthRateLimitStorage, grant: { grantId: string; userId: string }): Promise<number | null> {
+  for (const [key, rule] of [
+    [`connector:grant:${grant.grantId}`, GRANT_CALLS],
+    [`connector:person:${grant.userId}`, PERSON_CALLS],
+  ] as const) {
+    const counted = await storage.consume(key, rule);
+    if (!counted.allowed) return Math.max(1, counted.retryAfter ?? 1);
+  }
+  return null;
 }
 
 /** The rate-limit storage of a single process: counts in memory, as Better Auth's own default does. */

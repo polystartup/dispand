@@ -988,6 +988,7 @@
   "connector": {
     "notFound": "This connection doesn't exist, or isn't yours to end.",
     "noStem": "This workspace has no Stem to talk to. Ask a manager of the workspace to set it up in Dispand.",
-    "failed": "Dispand couldn't do this just now. Try again in a moment."
+    "failed": "Dispand couldn't do this just now. Try again in a moment.",
+    "slowDown": "Dispand is getting too many calls from this connection. Try again in {{seconds}} seconds."
   }
 }

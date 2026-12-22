@@ -3,7 +3,7 @@ import { OAuthError, OAuthErrorCode, type OAuthTokenVerifier } from "@modelconte
 import { expect, onTestFinished, test, vi } from "vitest";
 import type { Db } from "../db/client.ts";
 import { ADDRESS_LIMIT, memoryRateLimits, VENDOR_LIMIT } from "./limits.ts";
-import { handleConnectorMcp, MAX_BODY_BYTES, protectedResourceMetadataResponse } from "./mcp.ts";
+import { type ConnectorApp, handleConnectorMcp, MAX_BODY_BYTES, protectedResourceMetadataResponse } from "./mcp.ts";
 
 const APP_URL = "https://dispand.test";
 const URL_ = `${APP_URL}/mcp`;
@@ -17,7 +17,8 @@ const untouchable = new Proxy(
     },
   },
 ) as Db;
-const appOf = () => ({ rateLimits: memoryRateLimits(), appUrl: APP_URL, db: untouchable, authDb: untouchable, engine: untouchable as never });
+const appOf = () =>
+  ({ rateLimits: memoryRateLimits(), appUrl: APP_URL, db: untouchable, authDb: untouchable, engine: untouchable as never }) as unknown as ConnectorApp;
 type App = ReturnType<typeof appOf>;
 
 /** A verifier that knows one token, for this resource, with no grant behind it: the protocol past the gate (`grants.test.ts` has the real one). */

@@ -10,8 +10,9 @@ Dispand workspace as you. **Connected apps** lists what you connected, and disco
 It appears in the account menu once you have a connection.
 
 :::note
-For now, a connected app can only check who it acts for and in which workspace. Stem's tools
-come to connected apps in a later version.
+A connected app reads and changes the workspace exactly as Stem would for you. For now, a change that needs
+an approval can't be asked for from the app: ask Stem in Dispand for it. Approvals from connected apps come in
+a later version.
 :::
 
 ## Conversations in the app

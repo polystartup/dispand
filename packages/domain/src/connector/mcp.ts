@@ -14,7 +14,11 @@ import {
 import type { BetterAuthRateLimitStorage } from "better-auth";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { findAssistant } from "../agents/builtin.ts";
 import { inScope } from "../db/scope.ts";
+import { ALL_TOOLS, callPlatformTool, type PlatformApp } from "../platform/call.ts";
+import { agentRights } from "../platform/rights.ts";
+import { allowed } from "../platform/tools.ts";
 import { user, workspaces } from "../db/schema.ts";
 import { errorKind, logError } from "../log.ts";
 import { message } from "../messages/index.ts";
@@ -22,7 +26,7 @@ import { inSpan, meter, recordError, tracer } from "../telemetry/index.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
 import { conversationFor, type ConversationsApp, NoStem } from "./conversations.ts";
 import { connectorTokens, grantOf, type ConnectorGrant, type GrantStores } from "./grants.ts";
-import { signInRefused } from "./limits.ts";
+import { callRefused, signInRefused } from "./limits.ts";
 
 // Dispand's MCP server for AI hosts (`/mcp`): stateless, on MCP 2026-07-28 and, for hosts that
 // still speak it, 2025-11-25. Only a valid connector token (`grants.ts`) gets past the sign-in gate;
@@ -53,7 +57,7 @@ const requests = metrics.counter("dispand.connector.requests", { description: "R
 const toolCalls = metrics.counter("dispand.connector.tool_calls", { description: "Workspace tool calls on /mcp, by tool and outcome" });
 
 /** What `/mcp` needs of the app: where sign-in answers are counted, the install's own URL, where grants and tokens are, and the engine conversations run on. */
-export type ConnectorApp = GrantStores & ConversationsApp & { rateLimits: BetterAuthRateLimitStorage; appUrl: string };
+export type ConnectorApp = GrantStores & ConversationsApp & PlatformApp & { rateLimits: BetterAuthRateLimitStorage; appUrl: string };
 
 /** `/mcp` on the install's own URL (never the request's `Host`), the resource its tokens are bound to. */
 export const resourceUrl = (app: Pick<ConnectorApp, "appUrl">) => new URL("/mcp", app.appUrl);
@@ -108,7 +112,7 @@ type ToolResult = { content: { type: "text"; text: string }[]; structuredContent
  */
 function toolCall(app: ConnectorApp, grant: ConnectorGrant, name: string, work: () => Promise<ToolResult>): Promise<ToolResult> {
   return inSpan(traces, "connector.tool", { "mcp.tool.name": name }, errorKind, async (span) => {
-    const counted = (result: "ok" | "refused" | "failed") => {
+    const counted = (result: "ok" | "refused" | "limited" | "failed") => {
       span.setAttribute("dispand.result", result);
       toolCalls.add(1, { "mcp.tool.name": name, "dispand.result": result });
     };
@@ -117,8 +121,13 @@ function toolCall(app: ConnectorApp, grant: ConnectorGrant, name: string, work: 
       counted("refused");
       return { content: [{ type: "text", text: refused.message }], isError: true };
     }
+    const wait = await callRefused(app.rateLimits, grant);
+    if (wait !== null) {
+      counted("limited");
+      return { content: [{ type: "text", text: message("connector.slowDown", { seconds: wait }).message }], isError: true };
+    }
     try {
-      const result = await inScope({ userId: grant.userId, organizationId: grant.organizationId, workspaceId: grant.workspaceId }, work);
+      const result = await inScope(placeOf(grant), work);
       counted("ok");
       return result;
     } catch (err) {
@@ -138,30 +147,44 @@ const CONVERSATION = z
   .optional()
   .describe("The conversation handle a previous Dispand result gave. Leave it out to start a new conversation with stem_start.");
 
+/** The grant's place, the scope its workspace tools run in. */
+const placeOf = (grant: ConnectorGrant) => ({ userId: grant.userId, organizationId: grant.organizationId, workspaceId: grant.workspaceId });
+
+/** A tool's answer: the conversation's handle always, with the result or the error. */
+function answered(conversation: string, result: { ok: true; output: unknown } | { ok: false; error: string }): ToolResult {
+  const answer = result.ok ? { conversation, result: result.output } : { conversation, error: result.error };
+  return { content: [{ type: "text", text: JSON.stringify(answer) }], structuredContent: answer, ...(result.ok ? {} : { isError: true as const }) };
+}
+
 /**
- * The workspace tools of a grant's request. For now only the start of a conversation, which opens a new one (or goes on
- * with the one its handle names) and names who and where.
+ * The workspace tools of a grant's request: the start of a conversation, which opens a new one (or goes on with the one its
+ * handle names) and names who and where, and Stem's tools as its agent may use them now, each with the conversation's
+ * handle. A tool call runs in the conversation as its Job (`callPlatformTool`), with that Job's rights read at the call.
  */
-function serverFor(app: ConnectorApp, grant: ConnectorGrant | undefined): McpServer {
+async function serverFor(app: ConnectorApp, grant: ConnectorGrant | undefined): Promise<McpServer> {
   const server = new McpServer({ name: "dispand", version: VERSION }, { capabilities: { tools: {} } });
   if (!grant) return server;
+  /** The conversation a call acts in, or the host's answer when there is none to hold it. */
+  const conversationOf = async (handle: string | undefined, start: boolean): Promise<string | ToolResult> => {
+    try {
+      return await conversationFor(app, grant, handle, start);
+    } catch (err) {
+      if (err instanceof NoStem) return { content: [{ type: "text", text: err.message }], isError: true };
+      throw err;
+    }
+  };
   server.registerTool(
     "stem_start",
     {
       description:
-        "Starts a conversation with Dispand, or goes on with the one its handle names: returns the conversation's handle, the person this connection acts for and the Dispand workspace it works in.",
+        "Starts a conversation with Dispand, or goes on with the one its handle names: returns the conversation's handle, the person this connection acts for and the Dispand workspace it works in. Call it at the start of each chat.",
       inputSchema: z.object({ conversation: CONVERSATION }),
       outputSchema: z.object({ conversation: z.string(), person: z.string(), workspace: z.string() }),
     },
     ({ conversation }) =>
       toolCall(app, grant, "stem_start", async () => {
-        let handle: string;
-        try {
-          handle = await conversationFor(app, grant, conversation, true);
-        } catch (err) {
-          if (err instanceof NoStem) return { content: [{ type: "text", text: err.message }], isError: true };
-          throw err;
-        }
+        const handle = await conversationOf(conversation, true);
+        if (typeof handle !== "string") return handle;
         const [[person], [workspace]] = await Promise.all([
           app.db.select({ name: user.name }).from(user).where(eq(user.id, grant.userId)),
           app.db.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.id, grant.workspaceId)),
@@ -170,6 +193,24 @@ function serverFor(app: ConnectorApp, grant: ConnectorGrant | undefined): McpSer
         return { content: [{ type: "text", text: JSON.stringify(started) }], structuredContent: started };
       }),
   );
+  const stem = await inScope(placeOf(grant), async () => {
+    const found = await findAssistant(app.db, grant.workspaceId);
+    const rights = found && (await agentRights(app.db, found.agentId));
+    return found && rights ? { agentId: found.agentId, tools: ALL_TOOLS.filter((tool) => allowed(tool, rights)) } : null;
+  });
+  for (const tool of stem?.tools ?? [])
+    server.registerTool(
+      tool.name,
+      { description: tool.description, inputSchema: (tool.input as z.ZodObject).extend({ conversation: CONVERSATION }) },
+      (input: { conversation?: string }) =>
+        toolCall(app, grant, tool.name, async () => {
+          const { conversation, ...rest } = input;
+          const handle = await conversationOf(conversation, false);
+          if (typeof handle !== "string") return handle;
+          const job = { runId: handle, ownerId: grant.userId, workspaceId: grant.workspaceId, agentId: stem!.agentId };
+          return answered(handle, await callPlatformTool(app, job, tool.name, rest));
+        }),
+    );
   return server;
 }
 

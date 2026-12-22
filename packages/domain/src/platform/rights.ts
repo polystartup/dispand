@@ -87,6 +87,12 @@ export async function rightsOf(db: Db | Tx, job: Pick<JobIdentity, "runId" | "wo
   };
 }
 
+/** What a new Job of `agentId` would hold now (`rightsOf` reads a Job's): the listing a connector shows of its agent. */
+export async function agentRights(db: Db | Tx, agentId: string): Promise<Rights | null> {
+  const [agent] = await agentsWithTables(db).where(eq(agents.id, agentId));
+  return agent ? { bundles: agent.bundles, tables: agent.dataTables, selfLearning: agent.selfLearning } : null;
+}
+
 /**
  * The tables a call may write beyond those its input names (the cells a delete of rows clears in the tables that refer to
  * them), read in the transaction that writes, so a table that came to refer to them after the caller's check counts too:
