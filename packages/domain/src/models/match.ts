@@ -1,0 +1,109 @@
+import { z } from "zod";
+import { EFFORTS } from "../harnesses/model.ts";
+import { CATALOG, classOf, MODEL_CLASSES } from "./catalog.ts";
+
+// An agent's "Match tags" model rule, and which connections it matches for one requester. Pure: the caller reads
+// the facts (harnesses, the requester's enrollments, free slots, budget holds) at use and passes them in.
+
+const PROVIDERS = ["anthropic", "openai"] as const;
+/** Who pays: the requester's own enrolled subscription (`user`), or a metered model key of the workspace (`workspace`). */
+const BILLINGS = ["user", "workspace"] as const;
+type Billing = (typeof BILLINGS)[number];
+
+/**
+ * The stored rule. OR inside a group, AND across groups, an empty group puts no constraint; a rule with every group
+ * empty is refused. Versioned: a version this server doesn't know fails to parse, so it matches nothing.
+ */
+export const ModelRule = z
+  .object({
+    v: z.literal(1),
+    class: z.array(z.enum(MODEL_CLASSES)).max(MODEL_CLASSES.length).default([]),
+    provider: z.array(z.enum(PROVIDERS)).max(PROVIDERS.length).default([]),
+    billing: z.array(z.enum(BILLINGS)).max(BILLINGS.length).default([]),
+    /** Harness ids: a rename keeps the tag. */
+    harness: z.array(z.string().min(1).max(100)).max(100).default([]),
+    effort: z.enum(EFFORTS).nullable().default(null),
+  })
+  .refine((r) => r.class.length + r.provider.length + r.billing.length + r.harness.length > 0, { message: "empty" });
+export type ModelRule = z.infer<typeof ModelRule>;
+
+/** A workspace harness as the match needs it, read at use. */
+export type HarnessFacts = {
+  id: string;
+  name: string;
+  kind: "claude-code" | "codex" | "anthropic" | "openai" | "openai-compatible";
+  /** A CLI in `bypassPermissions` mode: it skips approvals, so only a rule naming it matches it. */
+  bypass: boolean;
+  /** Its default model; null: the CLI's own. */
+  model: string | null;
+  /** A CLI's runner is connected (always true for a cloud harness). */
+  online: boolean;
+  /** It has a free slot now. */
+  free: boolean;
+  /** A metered key serves it: a cloud harness's key, or its runner's model key for its provider. */
+  key: boolean;
+  /** A budget holds metered work of this Job now. */
+  held: boolean;
+  /** The requester's live enrollment on this CLI's runner: `ok`, or `signIn` when it must be signed in again; null: none. */
+  enrollment: "ok" | "signIn" | null;
+};
+
+export type Candidate = {
+  harnessId: string;
+  /** Null: the harness's own default, unnamed. */
+  model: string | null;
+  billing: Billing;
+  /** Why it can't take the work now; absent: available. */
+  blocked?: "busy" | "offline" | "signIn" | "budget";
+};
+
+const providerOf = (kind: HarnessFacts["kind"]) =>
+  kind === "claude-code" || kind === "anthropic" ? "anthropic" : kind === "codex" || kind === "openai" ? "openai" : null;
+
+/**
+ * Every connection `rule` matches, in the order it prefers them: the requester's subscriptions before workspace
+ * keys; then the harness's default model, then the catalog's order (class, then its order in it); then harness name.
+ * The first one without `blocked` is the one to take.
+ */
+export function matches(rule: ModelRule, harnesses: readonly HarnessFacts[]): Candidate[] {
+  const ranked: { c: Candidate; rank: [number, number, number, string] }[] = [];
+  for (const h of harnesses) {
+    const provider = providerOf(h.kind);
+    const named = rule.harness.includes(h.id);
+    if (rule.harness.length && !named) continue;
+    // An OpenAI-compatible endpoint has no provider and no class, and a harness that skips approvals is chosen on
+    // purpose: only naming them matches them.
+    if ((!provider || h.bypass) && !named) continue;
+    if (rule.provider.length && (!provider || !rule.provider.includes(provider))) continue;
+    const models = [h.model, ...(provider ? CATALOG.entries.filter((e) => e.provider === provider).map((e) => e.model) : [])].filter(
+      (m, i, all) => all.indexOf(m) === i,
+    );
+    const billings: Billing[] = [
+      ...((h.kind === "claude-code" || h.kind === "codex") && h.enrollment ? ["user" as const] : []),
+      ...(h.key ? ["workspace" as const] : []),
+    ];
+    for (const model of models) {
+      if (rule.class.length && !rule.class.includes(classOf(model ?? "") as never)) continue;
+      for (const billing of billings) {
+        if (rule.billing.length && !rule.billing.includes(billing)) continue;
+        const blocked = !h.online
+          ? "offline"
+          : billing === "user" && h.enrollment === "signIn"
+            ? "signIn"
+            : billing === "workspace" && h.held
+              ? "budget"
+              : !h.free
+                ? "busy"
+                : undefined;
+        const at = CATALOG.entries.findIndex((e) => e.model === model);
+        ranked.push({
+          c: { harnessId: h.id, model, billing, ...(blocked ? { blocked } : {}) },
+          rank: [billing === "user" ? 0 : 1, model === h.model ? 0 : 1, at < 0 ? CATALOG.entries.length : at, h.name],
+        });
+      }
+    }
+  }
+  const order = (a: (typeof ranked)[number], b: (typeof ranked)[number]) =>
+    a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || a.rank[2] - b.rank[2] || a.rank[3].localeCompare(b.rank[3]);
+  return ranked.sort(order).map((r) => r.c);
+}
