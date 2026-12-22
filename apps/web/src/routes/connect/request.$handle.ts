@@ -15,8 +15,10 @@ async function press({ request, params }: { request: Request; params: { handle: 
   const [{ dropPending, pressConnect }, { getApp }] = await Promise.all([import("@dispand/domain"), import("../../server/app.ts")]);
   if (!request.headers.get("content-type")?.startsWith("application/json")) return json({ refused: "broken" }, 415);
   const body = (await request.json().catch(() => null)) as { workspaceId?: unknown; cancel?: unknown } | null;
-  const choice = body?.cancel === true ? { cancel: true as const } : typeof body?.workspaceId === "string" ? { workspaceId: body.workspaceId } : undefined;
-  if (!choice) return json({ refused: "broken" }, 400);
+  let choice: { cancel: true } | { workspaceId: string };
+  if (body?.cancel === true) choice = { cancel: true };
+  else if (typeof body?.workspaceId === "string") choice = { workspaceId: body.workspaceId };
+  else return json({ refused: "broken" }, 400);
   const app = await getApp();
   const result = await pressConnect(app, params.handle, request.headers, choice);
   // Done with, or already used: the pending request goes, so the page then says "all set".

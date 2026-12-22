@@ -86,3 +86,35 @@ test("a manager without a model is asked to add one; signed out, the page signs 
   mount({ state: "lost" });
   expect(await screen.findByText("You're all set. Go back to your chat and press Connect again.")).toBeTruthy();
 });
+
+test("a refused request goes back to the client at once; a broken one says to start again in it", async () => {
+  const { assign } = mount({ state: "refused", url: "https://claude.ai/api/mcp/auth_callback?error=invalid_scope&iss=x" });
+  await waitFor(() => expect(assign).toHaveBeenCalledWith("https://claude.ai/api/mcp/auth_callback?error=invalid_scope&iss=x"));
+  cleanup();
+  mount({ state: "broken", client: "Claude" });
+  expect(await screen.findByText("This connection request can't be used. Go back to Claude and press Connect again.")).toBeTruthy();
+});
+
+test("a press refused for its workspace says so; one already used reads the request again; no workspace leaves Connect off", async () => {
+  mount(ready(), { refused: "workspace" });
+  const connect = await screen.findByRole<HTMLButtonElement>("button", { name: "Connect" });
+  await waitFor(() => expect(connect.disabled).toBe(false));
+  fireEvent.click(connect);
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(screen.getByText("That didn't work. Try again.")).toBeTruthy();
+  cleanup();
+
+  const used = mount(ready(), { refused: "used" });
+  const again = await screen.findByRole<HTMLButtonElement>("button", { name: "Connect" });
+  await waitFor(() => expect(again.disabled).toBe(false));
+  fireEvent.click(again);
+  await waitFor(() => expect(used.fetch.mock.calls.filter(([, init]) => !init?.method)).toHaveLength(2));
+  cleanup();
+
+  mount(ready({ client: "tool.example", known: false, workspaces: [] }));
+  expect(
+    await screen.findByText("You can't open any workspace yet. Ask a workspace manager to invite you, then press Connect again in tool.example."),
+  ).toBeTruthy();
+  expect(screen.getByText("tool.example. It will send you back to claude.ai.")).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Connect" }).disabled).toBe(true);
+});

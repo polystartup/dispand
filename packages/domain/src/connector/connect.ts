@@ -171,7 +171,7 @@ async function verify(auth: Auth, pending: Pending, headers: Headers): Promise<V
   if (location?.startsWith(`${CONNECT_PATH}?`)) return { kind: "ready", signedQuery: location.slice(CONNECT_PATH.length + 1) };
   // Only an error goes back from here: a code is issued at Connect, bound to its grant, never at this check.
   const back = location?.startsWith(redirectUri) ? new URL(location) : undefined;
-  if (back && back.searchParams.has("error") && !back.searchParams.has("code")) return { kind: "refused", url: location! };
+  if (back?.searchParams.has("error") && !back.searchParams.has("code")) return { kind: "refused", url: location! };
   return { kind: "broken" };
 }
 

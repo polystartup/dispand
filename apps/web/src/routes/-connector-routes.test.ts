@@ -51,6 +51,7 @@ test("authorize keeps a well-shaped request in its own cookie and goes to its pa
   const cookies = kept.headers.getSetCookie();
   expect(cookies).toHaveLength(1);
   expect(cookies[0]!.startsWith(`dispand_connect_${handle}=sealed.`)).toBe(true);
+  expect(cookies[0]!.split(";")[0]!.length).toBeGreaterThan(`dispand_connect_${handle}=sealed.`.length);
   expect(cookies[0]!.endsWith("; Path=/connect; Max-Age=3600; HttpOnly; SameSite=Lax; Secure")).toBe(true);
 
   const refused = await handlersOf(Authorize).GET!({ request: new Request(authorizeUrl({ state: "s".repeat(513) })) });
@@ -72,4 +73,24 @@ test("a press from another site, or not as JSON, is refused before anything is r
   expect(await crossSite.json()).toEqual({ refused: "origin" });
   const asForm = await press({ "content-type": "application/x-www-form-urlencoded", origin: "https://dispand.test" }, "workspaceId=ws_1");
   expect(asForm.status).toBe(415);
+});
+
+test("the page's calls for a request this browser doesn't hold find nothing", async () => {
+  const { Route: Request_ } = await import("./connect/request.$handle.ts");
+  const handle = "h".repeat(22);
+  const url = `https://dispand.test/connect/request/${handle}`;
+  const view = await handlersOf(Request_).GET!({ request: new Request(url), params: { handle } } as never);
+  expect(await view.json()).toEqual({ state: "lost" });
+  const headers = { "content-type": "application/json", origin: "https://dispand.test" };
+  const pressed = await handlersOf(Request_).POST!({
+    request: new Request(url, { method: "POST", headers, body: JSON.stringify({ cancel: true }) }),
+    params: { handle },
+  } as never);
+  expect(pressed.status).toBe(409);
+  expect(await pressed.json()).toEqual({ refused: "lost" });
+  const unclear = await handlersOf(Request_).POST!({
+    request: new Request(url, { method: "POST", headers, body: JSON.stringify({ workspaceId: 1 }) }),
+    params: { handle },
+  } as never);
+  expect(unclear.status).toBe(400);
 });

@@ -12,7 +12,7 @@ import { SignInForm } from "../../components/auth/SignInForm.tsx";
 
 const request = (handle: string) => `/connect/request/${encodeURIComponent(handle)}`;
 
-export function ConnectPage({ handle }: { handle: string }) {
+export function ConnectPage({ handle }: Readonly<{ handle: string }>) {
   const { t } = useTranslation("auth");
   const view = useQuery({
     queryKey: ["connect", handle],
@@ -29,7 +29,11 @@ export function ConnectPage({ handle }: { handle: string }) {
   if (data.state === "signIn") {
     return (
       <AuthCard title={t("connect.signInTitle", { client: data.client })} subtitle={t("connect.signInSubtitle")}>
-        <SignInForm onSuccess={async () => void (await view.refetch())} />
+        <SignInForm
+          onSuccess={async () => {
+            await view.refetch();
+          }}
+        />
       </AuthCard>
     );
   }
@@ -45,7 +49,7 @@ const field = "min-h-11 w-full rounded-xl border border-input bg-bg px-3.5 py-2.
 /** Who runs a client Dispand knows: what it reads goes there. */
 const VENDORS: Record<string, string> = { Claude: "Anthropic", "Claude Code": "Anthropic" };
 
-function Consent({ handle, view, onLost }: { handle: string; view: Extract<ConnectView, { state: "ready" }>; onLost: () => void }) {
+function Consent({ handle, view, onLost }: Readonly<{ handle: string; view: Extract<ConnectView, { state: "ready" }>; onLost: () => void }>) {
   const { t, i18n } = useTranslation("auth");
   const { client } = view;
   const [workspaceId, setWorkspaceId] = useState(view.workspaces[0]?.workspaceId ?? "");
@@ -75,11 +79,11 @@ function Consent({ handle, view, onLost }: { handle: string; view: Extract<Conne
     setBusy(false);
   }
 
-  const who = view.known
-    ? t("connect.who", { client, redirectHost: view.redirectHost })
-    : view.calls
-      ? t("connect.whoOther", { client, name: view.calls, redirectHost: view.redirectHost })
-      : t("connect.whoOtherUnnamed", { client, redirectHost: view.redirectHost });
+  // A client Dispand doesn't know is named by its host; the name it gives itself is only quoted.
+  const unknownNamed = !view.known && view.calls;
+  const who = unknownNamed
+    ? t("connect.whoOther", { client, name: view.calls, redirectHost: view.redirectHost })
+    : t("connect.who", { client, redirectHost: view.redirectHost });
   const vendor = VENDORS[client] ?? t("connect.vendorOther", { host: client });
   const noModel = !!place && !place.hasModel;
   const managers = new Intl.ListFormat(i18n.language).format(place?.managers ?? []);
