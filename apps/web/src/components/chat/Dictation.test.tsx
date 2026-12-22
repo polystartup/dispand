@@ -309,6 +309,22 @@ test("Not now during a download, or hiding the page during a check, starts nothi
   expect(FakeRecognition.made).toHaveLength(0);
 });
 
+test("a press during a download changes nothing; the download's end starts on the device", async () => {
+  let installed!: (value: boolean) => void;
+  FakeRecognition.available = vi.fn(async ({ processLocally }) => (processLocally ? "downloadable" : "available"));
+  FakeRecognition.install = vi.fn(() => new Promise<boolean>((resolve) => (installed = resolve)));
+  const user = userEvent.setup();
+  renderComposer();
+  await user.click(screen.getByRole("button", { name: "Dictate" }));
+  await user.click(screen.getByRole("button", { name: "Download to this device" }));
+  localStorage.setItem("dispand.dictation.online", "yes");
+  await user.click(screen.getByRole("button", { name: "Dictate" }));
+  expect(FakeRecognition.made).toHaveLength(0);
+  await act(async () => installed(true));
+  expect(FakeRecognition.made).toHaveLength(1);
+  expect(last().processLocally).toBe(true);
+});
+
 test("a second press while the browser is still answering starts one recognizer only", async () => {
   let answer!: (value: string) => void;
   FakeRecognition.available = vi.fn(() => new Promise<string>((resolve) => (answer = resolve)));

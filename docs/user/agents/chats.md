@@ -47,7 +47,7 @@ Click the microphone by the message box (**Dictate**) and speak. Your words appe
 
 Your browser turns speech into text, not Dispand, which never receives the audio:
 
-- Chrome on a computer and Firefox can do it on your device: your voice stays there. Chrome may first offer a one-time download (**Download to this device**).
+- Chrome on a computer and Firefox can do it on your device: your voice stays there. Chrome may first offer a one-time download (**Download to this device**), beside its online service.
 - Elsewhere, your browser sends your voice to its maker's service (Google for Chrome, Microsoft for Edge, Apple for Safari and every browser on iPhone and iPad, the phone's own service on Android). The first time on a device, Dispand asks before using it. Your answer is kept on that device until you sign out; while it listens, **Don't use … service** takes it back.
 
 The button isn't shown in a browser that can't recognize speech, such as Firefox on Android. If your browser blocks the microphone, allow it in the site's settings and click **Dictate** again.

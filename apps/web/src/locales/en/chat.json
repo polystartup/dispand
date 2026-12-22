@@ -354,7 +354,7 @@
       "language": "Dictation isn't available in this language in this browser. Type your message instead.",
       "noSpeech": "No speech was heard. Press Dictate and speak again.",
       "serviceOff": "Speech recognition is turned off in this browser or device. On a Mac or iPhone, turn on Siri or Dictation in the system settings; elsewhere, check your browser's settings.",
-      "download": "Speech recognition couldn't be downloaded to this device. Try again later, or use the online service.",
+      "download": "Speech recognition couldn't be downloaded to this device. Try again later.",
       "other": "Dictation stopped unexpectedly. Press Dictate to try again."
     }
   }

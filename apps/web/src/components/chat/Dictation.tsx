@@ -212,7 +212,7 @@ export function useDictation({ field, runId, disabled }: { field: RefObject<HTML
 
   async function press() {
     if (session.current) return session.current.stop(); // stopping lets the words already said land
-    if (checking.current) return;
+    if (checking.current || ask?.downloading) return; // a press while a check or a download is under way changes nothing
     setProblem(null);
     const Recognition = recognitionClass()!;
     // Safari has no `available`: started in the press itself, where it wants it.
