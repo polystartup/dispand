@@ -116,6 +116,11 @@ test("a button workflow follows the latest run after navigation and releases sel
   );
   const rendered = render(view(true));
   const user = userEvent.setup();
+  // The page is its person's alone; the run the button starts is the workspace's, and the button says so.
+  expect((await screen.findByRole("button", { name: "Go" })).getAttribute("aria-describedby")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Go" }).getAttribute("aria-describedby")).toBe(
+    screen.getByText("Everyone in this workspace can read the run it starts.").id,
+  );
   await user.click(await screen.findByRole("button", { name: "Go" }));
   await waitFor(() => expect([...fake.runs.stream.mock.calls, ...fake.runs.get.mock.calls].map(([input]) => input.runId)).toContain("run_a"));
   rendered.rerender(view(false));

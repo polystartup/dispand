@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agents, audit, organizations, runs, triggers, user, workspaces } from "../db/schema.ts";
+import { agents, audit, organizations, runs, triggers, user, workspaceMembers, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { forced } from "../db/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
@@ -69,6 +69,27 @@ test("forms counts the trigger's forms on everyone's pages, and those on other p
   // Another workspace's request finds no such trigger.
   const { b } = await secondWorkspace(context);
   await expect(call(router.triggers.forms, { id: trigger.id }, { context: b })).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+test("an automatic trigger names whose its Jobs are, which becomes whoever saves it; a manual one names no one", async () => {
+  const { context, agent } = await setup();
+  const weekly = await call(router.triggers.create, { agentId: agent.id, name: "Weekly", instructions: "Sum up.", config: schedule }, { context });
+  const name = (await context.db.select({ name: user.name }).from(user).where(eq(user.id, context.ownerId)))[0]!.name;
+  expect(weekly.owner).toEqual({ name, you: true });
+  const bob = await personContext(context, "bob", "member");
+  expect((await call(router.triggers.get, { id: weekly.id }, { context: bob })).owner).toEqual({ name, you: false });
+  await call(router.triggers.update, { id: weekly.id, name: "Monday" }, { context: bob });
+  expect((await call(router.triggers.get, { id: weekly.id }, { context })).owner).toEqual({ name: "bob", you: false });
+  expect((await call(router.triggers.get, { id: weekly.id }, { context: bob })).owner).toEqual({ name: "bob", you: true });
+  // Bob gone from the workspace, his name is no longer shown: his Jobs' questions go to someone else now.
+  await context.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "bob"));
+  expect((await call(router.triggers.get, { id: weekly.id }, { context })).owner).toBeNull();
+  const go = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Go", instructions: "Do it.", config: { kind: "manual", placement: "button" } },
+    { context },
+  );
+  expect(go).not.toHaveProperty("owner");
 });
 
 const auditRows = (context: Awaited<ReturnType<typeof setup>>["context"], action: "trigger.created" | "trigger.updated" | "trigger.deleted") =>

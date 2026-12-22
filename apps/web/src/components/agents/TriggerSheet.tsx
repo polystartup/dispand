@@ -253,6 +253,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
               {error}
             </p>
           )}
+          {starts !== "chat" && starts !== "button" && <Recipient trigger={trigger} />}
           <div className="flex items-center justify-between gap-3">
             <SaveButton pending={busy} disabled={busy}>
               {trigger ? t("sheet.save") : t("sheet.createButton")}
@@ -268,6 +269,14 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
       </SheetContent>
     </Sheet>
   );
+}
+
+/** Who an automatic trigger's Jobs are, so who receives their approval requests first, and that saving makes them yours. */
+function Recipient({ trigger }: { trigger?: Trigger }) {
+  const { t } = useTranslation("agents");
+  const owner = trigger && "owner" in trigger ? trigger.owner : null;
+  const key = !trigger ? "new" : owner?.you ? "yours" : owner ? "theirs" : "nobody";
+  return <p className="-mt-2 text-[13px] text-muted">{t(`recipient.${key}`, { name: owner?.name })}</p>;
 }
 
 /** Whether the trigger is on: off, it starts no Job. */
