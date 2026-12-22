@@ -15,7 +15,7 @@ export type View = "tokens" | "cost";
 
 /** Its slot in the chart's colours, by provider and never by rank: a filter never repaints the others. */
 const PROVIDER_SLOT: Record<string, number> = { anthropic: 0, openai: 1 };
-const slotOf = (provider: string | null) => PROVIDER_SLOT[provider ?? ""] ?? MAX_SERIES - 1;
+export const slotOf = (provider: string | null) => PROVIDER_SLOT[provider ?? ""] ?? MAX_SERIES - 1;
 /** A provider as a filter value: a deleted harness's calls have none, and Select reserves "". */
 const providerOf = (r: Row) => r.provider ?? "unknown";
 
@@ -23,7 +23,7 @@ const providerOf = (r: Row) => r.provider ?? "unknown";
 const counted = (r: Row) => r.credential === "key" || r.credential === "shared";
 
 /** Tokens processed: in (of which cached) and out. */
-const tokensOf = (r: Pick<Row, "inputTokens" | "outputTokens">) => r.inputTokens + r.outputTokens;
+export const tokensOf = (r: Pick<Row, "inputTokens" | "outputTokens">) => r.inputTokens + r.outputTokens;
 
 /**
  * Usage: the workspace's use over a date range, in tokens or in what it counted toward its budgets,
@@ -136,7 +136,11 @@ export function WorkspaceUsage({ timeZone }: { timeZone: string }) {
               onChange={setGroup}
             />
           </div>
-          {group === "model" ? <ModelRows rows={rows} measure={measure} total={total} /> : <DayRows days={days} rows={rows} keptFrom={keptFrom} />}
+          {group === "model" ? (
+            <ModelRows rows={rows} measure={measure} total={total} />
+          ) : (
+            <DayRows days={days} rows={rows} keptFrom={keptFrom} amount={(r) => r.costMicros} amountHead={t("usage.counted")} />
+          )}
         </>
       )}
     </SpendingSection>
@@ -148,10 +152,10 @@ const PERCENT: Intl.NumberFormatOptions = { style: "percent", maximumFractionDig
 const COMPACT: Intl.NumberFormatOptions = { notation: "compact", maximumFractionDigits: 1 };
 const WEEKDAY: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" };
 
-const shortDay = (format: ReturnType<typeof useFormat>, d: Day) => format.date(dayDate(d), { month: "short", day: "numeric", timeZone: "UTC" });
+export const shortDay = (format: ReturnType<typeof useFormat>, d: Day) => format.date(dayDate(d), { month: "short", day: "numeric", timeZone: "UTC" });
 
 /** What the range starts before: days no longer kept are said, never shown as 0. */
-function Coverage({ from, keptFrom }: { from: Day; keptFrom: Day | null }) {
+export function Coverage({ from, keptFrom }: { from: Day; keptFrom: Day | null }) {
   const { t } = useTranslation("spending");
   const format = useFormat();
   if (keptFrom !== null && keptFrom <= from) return null;
@@ -209,17 +213,31 @@ function ModelRows({ rows, measure, total }: { rows: Row[]; measure: (r: Row) =>
   );
 }
 
-/** By day, latest first: its tokens and what it counted; a day no longer kept says so. */
-function DayRows({ days, rows, keptFrom }: { days: Day[]; rows: Row[]; keptFrom: Day | null }) {
+type DayRow = Pick<Row, "day" | "inputTokens" | "outputTokens">;
+
+/** By day, latest first: its tokens and `amount` (what it counted, or its value); a day no longer kept says so. */
+export function DayRows<R extends DayRow>({
+  days,
+  rows,
+  keptFrom,
+  amount,
+  amountHead,
+}: {
+  days: Day[];
+  rows: R[];
+  keptFrom: Day | null;
+  amount: (r: R) => number;
+  amountHead: string;
+}) {
   const { t } = useTranslation("spending");
   const format = useFormat();
   const sums = new Map<Day, { tokens: number; cost: number }>();
   for (const r of rows) {
     const s = sums.get(r.day) ?? { tokens: 0, cost: 0 };
-    sums.set(r.day, { tokens: s.tokens + tokensOf(r), cost: s.cost + r.costMicros });
+    sums.set(r.day, { tokens: s.tokens + tokensOf(r), cost: s.cost + amount(r) });
   }
   return (
-    <SpendingTable labelledBy="spending-usage-rows" head={[t("usage.day"), t("usage.tokens"), t("usage.counted")]}>
+    <SpendingTable labelledBy="spending-usage-rows" head={[t("usage.day"), t("usage.tokens"), amountHead]}>
       {[...days].reverse().map((d) => {
         const s = sums.get(d);
         const kept = keptFrom !== null && d >= keptFrom;

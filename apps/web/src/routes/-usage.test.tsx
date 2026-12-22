@@ -1,0 +1,203 @@
+// @vitest-environment jsdom
+import "../test/jsdom-shims.ts";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { createQueryClient } from "../lib/query-client.ts";
+
+vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
+const { fake } = await import("../test/fake-api.ts");
+vi.mock("@tanstack/react-router", () => ({
+  createFileRoute: () => (options: unknown) => ({ options }),
+  retainSearchParams: () => () => ({}),
+  useNavigate: () => vi.fn(),
+}));
+const { WorkspaceScope } = await import("../lib/workspace.tsx");
+const { Route } = await import("./_app.usage.tsx");
+type Mine = Awaited<ReturnType<typeof fake.spending.mine>>;
+type Enrollment = Mine["enrollments"][number];
+type Row = Mine["rows"][number];
+type Spending = Awaited<ReturnType<typeof fake.spending.workspace>>;
+
+const NOW = new Date("2026-12-22T14:30:00Z").getTime();
+const HOUR = 3_600_000;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.resetAllMocks();
+});
+
+/** A live Claude Code login on Workstation, reported 4 minutes ago, with a 5-hour window 86% used that resets in 1 hour 22 minutes. */
+const enrollment = (over: Partial<Enrollment> = {}): Enrollment => ({
+  enrollmentId: "e_ws",
+  harness: "claude-code",
+  provider: "anthropic",
+  runnerId: "runner_ws",
+  runnerName: "Workstation",
+  live: true,
+  signInNeeded: false,
+  limits: { windows: [{ minutes: 300, usedPercent: 86, resetsAt: NOW + 82 * 60_000 }], reached: false, reportedAt: new Date(NOW - 4 * 60_000).toISOString() },
+  ...over,
+});
+const row = (over: Partial<Row> = {}): Row => ({
+  day: "2026-12-21",
+  enrollmentId: "e_ws",
+  provider: "anthropic",
+  model: "claude-x",
+  calls: 3,
+  inputTokens: 1_000_000,
+  cachedTokens: 400_000,
+  outputTokens: 200_000,
+  valueMicros: 4_000_000,
+  unpricedCalls: 0,
+  ...over,
+});
+const mineOf = (over: Partial<Mine> = {}): Mine => ({
+  timeZone: "UTC",
+  from: "2026-12-01",
+  to: "2026-12-22",
+  keptFrom: "2026-12-01",
+  enrollments: [],
+  rows: [],
+  ...over,
+});
+
+function open(mine: Mine) {
+  fake.spending.workspace.mockResolvedValue({ timeZone: "UTC" } as Spending);
+  fake.spending.mine.mockResolvedValue(mine);
+  const Page = Route.options.component as () => React.JSX.Element;
+  render(
+    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role: "member" }]} w="w">
+      <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Page />
+      </QueryClientProvider>
+    </WorkspaceScope>,
+  );
+}
+const block = async (name: string) => (await screen.findByRole("region", { name })).closest("section")!;
+
+test("Limits › one block per subscription, two of one provider told apart by runner; each window's left, reset, even pace and exact times", async () => {
+  const user = userEvent.setup();
+  open(
+    mineOf({
+      enrollments: [
+        enrollment(),
+        enrollment({
+          enrollmentId: "e_lap",
+          harness: "codex",
+          provider: "openai",
+          runnerName: "Laptop",
+          limits: {
+            // A week with no reset known: no even-pace mark.
+            windows: [{ minutes: 10_080, usedPercent: 40 }],
+            reached: false,
+            reportedAt: new Date(NOW - 2 * HOUR).toISOString(),
+          },
+        }),
+        enrollment({ enrollmentId: "e_lap2", harness: "codex", provider: "openai", runnerName: "Studio", signInNeeded: true, limits: null }),
+      ],
+    }),
+  );
+  const ws = await block("Claude Code on Workstation");
+  expect(within(ws).getByText("Anthropic · updated 4 minutes ago")).toBeTruthy();
+  expect(within(ws).getByText("14% left")).toBeTruthy();
+  expect(within(ws).getByText("Resets in 1 hour")).toBeTruthy();
+  const pace = ws.querySelector<HTMLElement>("[data-slot='even-pace']")!;
+  expect(pace.style.left).toBe(`${(100 * 82) / 300}%`);
+  await user.click(within(ws).getByText("5-hour"));
+  expect(within(ws).getByText("86% used. At an even pace, 27% would be left now.")).toBeTruthy();
+  expect(within(ws).getByText(/^Resets Tue, Dec 22, \d+:52/)).toBeTruthy();
+  expect(within(ws).getByText("Your provider counts all your use of this subscription, including outside Dispand.")).toBeTruthy();
+
+  const lap = await block("Codex on Laptop");
+  expect(within(lap).getByText("60% left")).toBeTruthy();
+  expect(lap.querySelector("[data-slot='even-pace']")).toBeNull();
+  await user.click(within(lap).getByText("Weekly"));
+  expect(within(lap).getByText("40% used.")).toBeTruthy();
+
+  const studio = await block("Codex on Studio");
+  expect(within(studio).getByText("Sign in again on its runner: work waits until you do.")).toBeTruthy();
+  expect(within(studio).getByText("No limits reported yet: they show after its next use.")).toBeTruthy();
+});
+
+test("Filters › provider and subscription narrow the limits and stay as the view turns to Tokens and Costs", async () => {
+  const user = userEvent.setup();
+  open(
+    mineOf({
+      enrollments: [enrollment(), enrollment({ enrollmentId: "e_lap", harness: "codex", provider: "openai", runnerName: "Laptop" })],
+      rows: [row(), row({ enrollmentId: "e_lap", provider: "openai", model: "gpt-x", valueMicros: 1_000_000 })],
+    }),
+  );
+  await block("Claude Code on Workstation");
+  await user.click(screen.getByRole("combobox", { name: "Provider" }));
+  await user.click(await screen.findByRole("option", { name: "OpenAI" }));
+  expect(screen.queryByRole("region", { name: "Claude Code on Workstation" })).toBeNull();
+  expect(await block("Codex on Laptop")).toBeTruthy();
+  await user.click(screen.getByRole("combobox", { name: "Subscription" }));
+  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["All subscriptions", "Codex on Laptop"]);
+  await user.keyboard("{Escape}");
+
+  await user.click(screen.getByRole("radio", { name: "Tokens" }));
+  expect(await screen.findByText("1.2M tokens processed")).toBeTruthy();
+  expect(await rows("Token breakdown")).toEqual([["Codex on Laptop · gpt-x", "1M (400K) / 200K", "$1.00"]]);
+  await user.click(screen.getByRole("radio", { name: "Costs" }));
+  expect(screen.getByText("$1.00 at list price")).toBeTruthy();
+  expect(screen.getByText(/you aren't charged for it, and no budget counts it\./)).toBeTruthy();
+  expect((screen.getByRole("combobox", { name: "Provider" }) as HTMLElement).textContent).toBe("OpenAI");
+});
+
+test("History › days no longer kept and unpriced calls are said, never 0; a removed subscription keeps its use", async () => {
+  const user = userEvent.setup();
+  open(
+    mineOf({
+      from: "2026-12-16",
+      to: "2026-12-22",
+      keptFrom: "2026-12-21",
+      enrollments: [enrollment({ enrollmentId: "e_old", runnerId: null, runnerName: null, live: false, limits: null })],
+      rows: [row({ enrollmentId: "e_old", unpricedCalls: 2 })],
+    }),
+  );
+  expect(await screen.findByText("Removed subscriptions show only under Tokens and Costs.")).toBeTruthy();
+  await user.click(screen.getByRole("radio", { name: "Costs" }));
+  expect(await rows("Value breakdown")).toEqual([
+    ["Claude Code (removed) · claude-x2 calls without a price, at the highest rates", "1M (400K) / 200K", "$4.00"],
+  ]);
+  expect(screen.getByText("Days before Dec 21 are no longer kept.")).toBeTruthy();
+  await user.click(screen.getByRole("radio", { name: "Day" }));
+  expect((await rows("Value breakdown")).slice(0, 3)).toEqual([
+    ["Tue, Dec 22", "0", "$0.00"],
+    ["Mon, Dec 21", "1.2M", "$4.00"],
+    ["Sun, Dec 20", "Not kept"],
+  ]);
+});
+
+test("Limits › no subscription, and a failed read, each say so", async () => {
+  open(mineOf());
+  expect(await screen.findByText("You have no subscription in this workspace. Sign in to yours on a runner to use it here.")).toBeTruthy();
+  cleanup();
+  fake.spending.workspace.mockResolvedValue({ timeZone: "UTC" } as Spending);
+  fake.spending.mine.mockRejectedValue(new Error("down"));
+  const Page = Route.options.component as () => React.JSX.Element;
+  render(
+    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role: "member" }]} w="w">
+      <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Page />
+      </QueryClientProvider>
+    </WorkspaceScope>,
+  );
+  expect((await screen.findByRole("alert")).textContent).toBe("Couldn't load your usage. Reload to try again.");
+});
+
+async function rows(name: string) {
+  const table = await screen.findByRole("table", { name });
+  return within(table)
+    .getAllByRole("row")
+    .slice(1)
+    .map((r) => [...r.querySelectorAll("th, td")].map((c) => c.textContent));
+}

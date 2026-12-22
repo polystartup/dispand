@@ -34,7 +34,8 @@
     "menu": "Menu du compte",
     "signOut": "Se déconnecter",
     "signOutFailed": "Impossible de se déconnecter. Réessayez.",
-    "profile": "Votre profil"
+    "profile": "Votre profil",
+    "usage": "Votre utilisation"
   },
   "theme": {
     "label": "Thème",
