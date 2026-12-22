@@ -40,6 +40,10 @@ type Conversation = {
 };
 
 /** The runs with a decision waiting for `personId`. */
+// The AI host a connector conversation is held in, by its grant's label.
+const clientOf = sql`(select connector_grants.label from connector_grants
+  where runs.trigger->>'type' = 'connector' and connector_grants.id = runs.trigger->>'grantId')`;
+
 const asking = (db: Db, personId: string) =>
   db
     .select({ id: questions.runId })
@@ -137,9 +141,7 @@ export const conversations = memberProcedure
         select runs.id,
           case when ${workspaceScope} then 'workspace' else 'personal' end as scope,
           runs.shared_at is not null as shared, starter.name as "startedBy",
-          runs.agent_id as "agentId", runs.trigger_id as "triggerId",
-          (select connector_grants.label from connector_grants where runs.trigger->>'type' = 'connector'
-            and connector_grants.id = runs.trigger->>'grantId') as client,
+          runs.agent_id as "agentId", runs.trigger_id as "triggerId", ${clientOf} as client,
           coalesce(${jobAgentNameSql}, field_agent.name) as "agentName",
           coalesce(runs.content_removed_at is null and runs.owner_id = ${actorId} and agents.id = triggers.agent_id and triggers.enabled and triggers.kind = 'manual'
             and triggers.config->>'placement' = 'chat' and triggers.id = (${field})->>'id'
