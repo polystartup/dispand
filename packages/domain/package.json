@@ -101,6 +101,7 @@
       "./memory/model": "./dist/memory/model.js",
       "./data/fields": "./dist/data/fields.js",
       "./harnesses/model": "./dist/harnesses/model.js",
+      "./models/catalog": "./dist/models/catalog.js",
       "./data/query": "./dist/data/query.js",
       "./workflows/condition": "./dist/workflows/condition.js",
       "./workflows/data-steps": "./dist/workflows/data-steps.js",
