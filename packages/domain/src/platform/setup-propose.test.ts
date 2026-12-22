@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { proposals } from "../db/schema.ts";
+import { audit, proposals } from "../db/schema.ts";
 import { previewDraft } from "../plugins/setup-draft.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
@@ -59,6 +59,8 @@ test("a draft becomes the proposal Stem would make for it, on Stem's harness, un
   expect(made.drafted).toEqual([]);
   expect(made.pages).toEqual([{ title: "Clients desk", purpose: "Lawyers see new clients.", tables: [], powers: { read: ["Clients"] } }]);
   expect(made.next).toContain("propose each page alone");
+  const [recorded] = await s.owner.db.select().from(audit).where(eq(audit.action, "platform.call"));
+  expect(recorded).toMatchObject({ resourceType: "proposal", resourceId: made.proposalId });
 });
 
 test("with no CLI, an agent that must run code is kept as a draft, and its trigger waits for it", async () => {

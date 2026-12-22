@@ -80,6 +80,7 @@ const CHANGES = new Set(
 
 const TOOL_CHANGES = [
   "propose",
+  "setup_propose",
   "proposal_apply",
   "questions_answer",
   "memory_add",
