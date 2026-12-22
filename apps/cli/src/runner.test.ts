@@ -1,5 +1,7 @@
 import { expect, test } from "vitest";
-import { addRunner, Stop, TART_IMAGE, toolsFor, type Io } from "./runner.ts";
+import type { Io } from "./io.ts";
+import { Stop } from "./stop.ts";
+import { addRunner, TART_IMAGE, toolsFor } from "./runner.ts";
 
 const LINK = "https://dispand.example/pair?code=ABCD-EFGH";
 const CLOUD_INIT = "#!/usr/bin/env bash\necho cloud-init\n";
@@ -24,7 +26,7 @@ function fake(answers: string[], installed = ["tart", "multipass", "brew"], fail
     has: async (file) => installed.includes(file),
     ask: async () => answers.shift() ?? "",
     askHidden: async () => answers.shift() ?? "",
-    open: async (url) => void opened.push(url),
+    open: async (url) => (opened.push(url), true),
     say: (text) => void said.push(text),
   };
   return { io, runs, opened, said, started };

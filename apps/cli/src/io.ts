@@ -1,0 +1,65 @@
+// What the commands do to the machine and the person: `io` is the real one, tests pass fakes.
+import { spawn } from "node:child_process";
+import { platform } from "node:os";
+import { createInterface } from "node:readline/promises";
+import { hiddenInput } from "./hidden.ts";
+
+export type Io = {
+  /** Runs a command; `input` goes to its stdin; `onLine` sees its output as it comes (else it is shown). */
+  run(file: string, args: string[], options?: { input?: string; onLine?: (line: string) => void }): Promise<number>;
+  /** Starts a command that outlives this one (the VM). */
+  start(file: string, args: string[]): void;
+  has(file: string): Promise<boolean>;
+  ask(question: string): Promise<string>;
+  askHidden(question: string): Promise<string>;
+  /** Opens `url` in the browser; false when no browser could be started (SSH, no display). */
+  open(url: string): Promise<boolean>;
+  say(text: string): void;
+};
+
+/** A command of `npx dispand`, in its own file: `main.ts` lists them. */
+export type Run = (args: string[], io: Io) => Promise<void>;
+
+/** The command that opens a URL in the default browser, on this system. */
+export function opener(system: string, url: string): [string, string[]] {
+  if (system === "darwin") return ["open", [url]];
+  // `start`'s first quoted argument is the window title; `cmd` parses `&`, so the URL is quoted.
+  if (system === "win32") return ["cmd", ["/d", "/s", "/c", `start "" "${url}"`]];
+  return ["xdg-open", [url]];
+}
+
+export const io: Io = {
+  run: (file, args, options = {}) =>
+    new Promise((resolve, reject) => {
+      const child = spawn(file, args, { stdio: [options.input === undefined ? "inherit" : "pipe", options.onLine ? "pipe" : "inherit", "inherit"] });
+      if (options.input !== undefined) child.stdin!.end(options.input);
+      if (options.onLine) {
+        const onLine = options.onLine;
+        createInterface({ input: child.stdout! }).on("line", (line) => onLine(line));
+      }
+      child.on("error", reject).on("close", (code) => resolve(code ?? 1));
+    }),
+  start: (file, args) => spawn(file, args, { detached: true, stdio: "ignore" }).unref(),
+  has: (file) =>
+    new Promise((resolve) => {
+      spawn("sh", ["-c", 'command -v "$1" >/dev/null', "sh", file], { stdio: "ignore" }).on("close", (code) => resolve(code === 0));
+    }),
+  ask: async (question) => {
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    try {
+      return await rl.question(question);
+    } finally {
+      rl.close();
+    }
+  },
+  askHidden: (question) => hiddenInput(process.stdin, process.stdout, question),
+  open: (url) =>
+    new Promise((resolve) => {
+      const [file, args] = opener(platform(), url);
+      // xdg-open exits non-zero when it finds no browser (no display); a missing opener fails to spawn.
+      spawn(file, args, { stdio: "ignore", windowsVerbatimArguments: true })
+        .on("error", () => resolve(false))
+        .on("close", (code) => resolve(code === 0));
+    }),
+  say: (text) => console.log(text),
+};

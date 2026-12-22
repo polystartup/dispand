@@ -6,27 +6,15 @@
 /** The ARM64 Ubuntu image Tart clones, with its guest agent (`tart exec`). */
 export const TART_IMAGE = "ghcr.io/cirruslabs/ubuntu:latest";
 
+import { parseArgs } from "node:util";
+import { arch, platform } from "node:os";
+import type { Io, Run } from "./io.ts";
+import { Stop } from "./stop.ts";
+
 export type Tool = "tart" | "multipass";
 
 /** Saves the script from stdin, then runs it: run straight from stdin, a command in it that reads stdin would eat the rest. */
 const SAVE_AND_RUN = 'f="$(mktemp)" && cat > "$f" && bash "$f"; s=$?; rm -f "$f"; exit $s';
-
-/** What the flow does to the machine and the person: real ones in `main.ts`, fakes in tests. */
-export type Io = {
-  /** Runs a command; `input` goes to its stdin; `onLine` sees its output as it comes (else it is shown). */
-  run(file: string, args: string[], options?: { input?: string; onLine?: (line: string) => void }): Promise<number>;
-  /** Starts a command that outlives this one (the VM). */
-  start(file: string, args: string[]): void;
-  has(file: string): Promise<boolean>;
-  ask(question: string): Promise<string>;
-  askHidden(question: string): Promise<string>;
-  open(url: string): Promise<void>;
-  say(text: string): void;
-};
-
-export class Stop extends Error {
-  override name = "Stop";
-}
 
 /** The local VM tools this machine runs, best first: Tart only on Apple silicon. */
 export function toolsFor(platform: string, arch: string): Tool[] {
@@ -152,3 +140,17 @@ export async function addRunner(
   }
   io.say(`Done: the runner ${name} is on its way online in Dispand.`);
 }
+
+/** `deploy/runner/cloud-init.sh` as this release has it, put in by `build.ts`. */
+declare const CLOUD_INIT: string;
+
+/** `npx dispand runner [--server <address>] [--name <VM name>]`. */
+export const run: Run = async (args, io) => {
+  const { values } = parseArgs({ args, options: { server: { type: "string" }, name: { type: "string" } } });
+  const typed = (values.server ?? (await io.ask("Your Dispand's address (https://…): "))).trim();
+  // HTTPS only, checked before any VM is made: the runner takes plain HTTP for its own loopback alone,
+  // which in the VM is not this Mac.
+  const server = URL.canParse(typed) && new URL(typed).protocol === "https:" ? new URL(typed).origin : undefined;
+  if (!server) throw new Stop(`${typed || "No address"} isn't a Dispand address: it starts with https://.`);
+  await addRunner(io, { server, name: values.name ?? "dispand-runner", platform: platform(), arch: arch(), cloudInit: CLOUD_INIT });
+};

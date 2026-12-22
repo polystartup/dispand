@@ -1,5 +1,5 @@
 import { emitKeypressEvents } from "node:readline";
-import { Stop } from "./runner.ts";
+import { Stop } from "./stop.ts";
 
 type Tty = NodeJS.ReadableStream & { isTTY?: boolean; setRawMode?: (raw: boolean) => unknown };
 type Key = { name?: string; ctrl?: boolean; meta?: boolean };
