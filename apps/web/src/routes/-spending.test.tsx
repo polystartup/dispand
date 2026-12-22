@@ -261,8 +261,11 @@ test("Job limits and settings › a save sends every change before the first ans
   fake.spending.setJobLimit.mockRejectedValue(new Error("Only a manager can change this."));
   fake.spending.workspace.mockResolvedValue(spendingOf({ timeZone: "UTC" }));
   await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(fake.spending.setTimeZone).toHaveBeenCalledTimes(1);
-  expect(fake.spending.setJobLimit).toHaveBeenCalledTimes(1);
+  // Both go out while the first is still unanswered.
+  await vi.waitFor(() => {
+    expect(fake.spending.setTimeZone).toHaveBeenCalledTimes(1);
+    expect(fake.spending.setJobLimit).toHaveBeenCalledTimes(1);
+  });
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(fake.spending.workspace).toHaveBeenCalledTimes(1);
   answer();
