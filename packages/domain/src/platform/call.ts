@@ -36,6 +36,7 @@ import { workspaceRefusal } from "../workspace/gate.ts";
 import { SPENDING_PROPOSALS } from "./spending-proposals.ts";
 import { tellPageMade } from "../pages/build.ts";
 import { isSteered, markSteered, onCloudHarness } from "../engine/steering.ts";
+import { problemsText, setupProposal } from "./setup-propose.ts";
 import { STEERED_NEEDS_PROPOSAL, STEERED_REFUSED, STEERING_TOOL_ON_CLI, steeredAsks, steeredFree } from "./steered.ts";
 import {
   allowed,
@@ -49,6 +50,7 @@ import {
   PLATFORM_TOOLS,
   procedureOf,
   PROPOSE,
+  SETUP_PROPOSE,
   WHOLE_WORKSPACE,
   type PlatformTool,
   PLUGIN_DECIDE,
@@ -71,6 +73,7 @@ export type ToolResult = { ok: true; output: unknown } | { ok: false; error: str
 export const ALL_TOOLS = [
   ...PLATFORM_TOOLS,
   PROPOSE,
+  SETUP_PROPOSE,
   APPLY,
   ...INBOX_TOOLS,
   ...MEMORY_TOOLS,
@@ -226,15 +229,21 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
       if ("error" in byId) return refuse("invalid", byId.error);
       parsed.data = byId.input;
     }
-    if (tool === PROPOSE) {
-      const made = await createProposal(app, job, { tools: ALL_TOOLS.filter((t) => allowed(t, rights)), scope }, parsed.data);
+    if (tool === PROPOSE || tool === SETUP_PROPOSE) {
+      const setup = tool === SETUP_PROPOSE ? await setupProposal(app.db, job, parsed.data as never) : null;
+      if (setup && "problems" in setup) return refuse("invalid", problemsText(setup.problems));
+      const made = await createProposal(app, job, { tools: ALL_TOOLS.filter((t) => allowed(t, rights)), scope }, setup ? setup.proposal : parsed.data);
       if ("error" in made) return refuse("invalid", made.error);
       const asks = made.proposalId
         ? `Now call the tool request_approval (in Claude Code it is mcp__dispand__request_approval, not a tool of the job server) with a message saying what you propose and why, and proposal: "${made.proposalId}". Once approved, call proposal_apply with proposalId "${made.proposalId}": it makes every call as listed, in order.`
         : "Nothing is left for this person to approve, so there is no proposal.";
       // A manager's step is sent from the card: shown now, as an item made would show it.
       if (made.managerStep) await showSetup(app, job);
-      return done({ ok: true, output: { ...made, next: made.managerStep ? `${asks} ${managerStepNext(made.managerStep)}` : asks } });
+      const next = made.managerStep ? `${asks} ${managerStepNext(made.managerStep)}` : asks;
+      if (!setup) return done({ ok: true, output: { ...made, next } });
+      const { drafted, pages } = setup;
+      const later = pages.length ? ` Once it is applied, propose each page alone: write its code with artifact_show, then one pages_build item.` : "";
+      return done({ ok: true, output: { ...made, drafted, pages, next: next + later } });
     }
     if (tool === APPLY) return done(await applyProposal(app, job, (parsed.data as { proposalId: string }).proposalId));
     // Text from outside reaches only a session that can run steered: before an item is taken or anything is fetched.
