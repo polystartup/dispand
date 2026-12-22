@@ -91,6 +91,7 @@ export const RUN_ROWS = [
       "startedAt",
       "finishedAt",
       "harnessId",
+      "matched",
       "working",
       "turnStatus",
       "turnId",

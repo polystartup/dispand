@@ -129,6 +129,7 @@ import { type CliStep, countHold, recordReport } from "../spending/cli.ts";
 import { recordReached, type ResumedWhy } from "../spending/audit.ts";
 import type { Gate, HeldCall } from "../spending/reservations.ts";
 import type { Applying } from "../spending/scopes.ts";
+import { CATALOG } from "../models/catalog.ts";
 
 const traces = tracer("engine");
 const counts = meter("engine");
@@ -637,6 +638,8 @@ export class Engine {
       systemPrompt: agent.systemPrompt,
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),
+      // A person's choice for this conversation is a Fixed one.
+      ...(agent.modelRule && !chatSelection ? { modelRule: agent.modelRule, catalog: CATALOG.version } : {}),
       skills,
       tools: tools.map(({ toolId, name }) => ({ toolId, name })),
       bundles: stem ? [] : agent.bundles,

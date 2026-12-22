@@ -11,6 +11,10 @@ import { credentialProblem } from "./problems.ts";
 import { placementFor } from "../runners/grants.ts";
 import type { Placement } from "../db/schema.ts";
 import type { RunRow, StepRow } from "./views.ts";
+import { resolveRule, type Matched } from "../models/resolve.ts";
+import { skillsAndTools } from "../agents/skills-and-tools.ts";
+
+const WORKSPACE: Placement = { kind: "workspace" };
 
 /** Whether the run being read belongs to this runner. Cloud sessions use the internal source. */
 export function runnerForRun(db: Db | Tx, runnerId: string | Placeholder | typeof stepRuns.runnerId) {
@@ -49,19 +53,44 @@ export async function sessionHarness(
   run: RunRow,
   node: WorkflowNode,
   step: StepRow,
-): Promise<{ systemPrompt: string; h: HarnessRow; harness: Harness; runnerRow?: RunnerRow; placement: Placement } | { problem: string }> {
+  /** Whether a runner is connected, as the hub sees it: a "Match tags" step prefers one that is. */
+  online: (runnerId: string) => boolean = () => true,
+): Promise<{ systemPrompt: string; h: HarnessRow; harness: Harness; runnerRow?: RunnerRow; placement: Placement; matched?: Matched } | { problem: string }> {
   // A snapshot no writer makes (a bug, a migration) fails the step rather than run on a guess.
   if (run.snapshot && !AgentSnapshot.safeParse(run.snapshot).success) return { problem: STATE_UNREADABLE };
   // A Job runs the agent as it was when the Job was created; a workflow run, as it is now.
   const [current] = run.snapshot
     ? []
     : await db
-        .select({ systemPrompt: agents.systemPrompt, model: agents.model, effort: agents.effort, harnessId: agents.harnessId })
+        .select({
+          systemPrompt: agents.systemPrompt,
+          model: agents.model,
+          effort: agents.effort,
+          harnessId: agents.harnessId,
+          modelRule: agents.modelRule,
+        })
         .from(agents)
         .where(and(eq(agents.id, node.agentId ?? ""), eq(agents.workspaceId, run.workspaceId)));
   // A Job of a deleted agent never runs again: its step fails as one whose agent is gone.
   const baseAgent = run.source === "agent" && !run.agentId ? undefined : run.snapshot ? { ...run.snapshot, model: run.snapshot.model ?? null } : current;
-  const agent = baseAgent && step.chatSelection ? { ...baseAgent, ...step.chatSelection } : baseAgent;
+  // A "Match tags" agent's step runs where its rule chose, once, at its first start (`models/resolve.ts`); a person's
+  // choice for the conversation is a Fixed one and wins.
+  const rule = baseAgent && !step.chatSelection ? baseAgent.modelRule : undefined;
+  let matched: Matched | undefined;
+  if (rule && !step.matched) {
+    const toolIds = (run.snapshot?.tools ?? (await skillsAndTools(db, node.agentId ?? "")).tools).map((t) => t.toolId);
+    const got = await resolveRule(db, run, step, rule, { toolIds, online });
+    if ("problem" in got) return got;
+    matched = got.matched;
+  }
+  const pin = rule ? (step.matched ?? matched) : undefined;
+  const agent = !baseAgent
+    ? baseAgent
+    : pin
+      ? { ...baseAgent, harnessId: pin.harnessId, model: pin.model ?? undefined, effort: pin.effort ?? undefined }
+      : step.chatSelection
+        ? { ...baseAgent, ...step.chatSelection }
+        : baseAgent;
   // The agent's harness as read here takes the slot and runs the session; a step handed a slot
   // keeps the harness it queued on, wherever its agent went since.
   const harnessId = step.working && step.harnessId ? step.harnessId : agent?.harnessId;
@@ -84,7 +113,8 @@ export async function sessionHarness(
         ...(agent.model ? { model: agent.model } : {}),
         ...(agent.effort ? { effort: agent.effort } : {}),
       },
-      placement: { kind: "workspace" },
+      placement: WORKSPACE,
+      ...(matched ? { matched } : {}),
     };
   }
   // A revoked runner never comes back: the step would wait forever.
@@ -96,7 +126,9 @@ export async function sessionHarness(
     : [];
   if (!runner || runner.revokedAt || !h.permissionMode) return { problem: RUNNER_REVOKED };
   // Its credential, chosen once (`runners/grants.ts`): a step already placed keeps its placement.
-  const placement = step.placement ?? (await placementFor(db, run, { kind: h.kind, runnerId: runner.id }));
+  // A rule's choice says who pays: a metered choice never moves onto a subscription, nor a subscription onto a key.
+  const placement = step.placement ?? (pin?.billing === "workspace" ? WORKSPACE : await placementFor(db, run, { kind: h.kind, runnerId: runner.id }));
+  if (pin?.billing === "user" && placement.kind !== "personal") return { problem: stored("engine.fail.noMatch.subscription") };
   const problem = await credentialProblem(db, h.kind, runner, placement);
   if (problem) return { problem };
   const model = agent.model ?? h.model;
@@ -109,5 +141,5 @@ export async function sessionHarness(
     ...(model ? { model } : {}),
     ...(effort ? { effort } : {}),
   } as CliHarness;
-  return { systemPrompt: agent.systemPrompt, h, harness, runnerRow: runner, placement };
+  return { systemPrompt: agent.systemPrompt, h, harness, runnerRow: runner, placement, ...(matched ? { matched } : {}) };
 }

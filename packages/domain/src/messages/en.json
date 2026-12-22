@@ -589,6 +589,11 @@
         "model": "The session can't start: its model is outside what a runner accepts.",
         "other": "The session can't start: something in it is outside what a runner accepts."
       },
+      "noMatch": {
+        "other": "Nothing in the workspace matches this agent's model tags: change its tags, or add the connection they ask for.",
+        "subscription": "This agent runs only on its requester's own subscription, and they have none enrolled on a matching runner: connect your subscription on a runner.",
+        "noRequester": "This agent runs only on a person's own subscription, and this work has no requester of its own, so it can't use one."
+      },
       "codexMissing": "Codex isn't installed on {{runner}}.",
       "cliTooOld": "{{cli}} on {{runner}} is too old: update it to {{min}} or later there, then refresh the CLIs in Harnesses › Runners.",
       "personalOnly": "The CLI on {{runner}} runs only its subscriber's own work: for the rest, set the runner's model key there, with `dispand-runner model-key anthropic` for Claude Code or `dispand-runner model-key openai` for Codex.",

@@ -30,6 +30,10 @@ export class RoutingAdapter implements HarnessAdapter {
     return isCloud(harness) ? this.cloud.start(harness, start) : this.cli.start(harness, start, grant, renumber);
   }
 
+  runnerOnline(runnerId: string): boolean {
+    return this.cli.runnerOnline?.(runnerId) ?? true;
+  }
+
   async narrowPermissions(sessionId: string, db: Db = this.db, read?: Tooling, send?: boolean, on?: string | null): Promise<boolean> {
     return (await this.adapterOf(sessionId)).narrowPermissions?.(sessionId, db, read, send, on) ?? true;
   }

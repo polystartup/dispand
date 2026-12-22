@@ -48,7 +48,17 @@ export function printOf(db: Db, agentId: string) {
   const parts = [
     // With strict permissions on, its Runs hold for one save of it, one commit of a plugin and one schema of an action.
     sql`case when ${strict} then ${agents.revision} else -1 end`,
-    ...[agents.systemPrompt, agents.harnessId, agents.model, agents.effort, agents.allTables, agents.consultMode, agents.escalateMode, agents.preferAgents],
+    ...[
+      agents.systemPrompt,
+      agents.harnessId,
+      agents.model,
+      agents.effort,
+      agents.modelRule,
+      agents.allTables,
+      agents.consultMode,
+      agents.escalateMode,
+      agents.preferAgents,
+    ],
     ...[sorted(agents.bundles), sorted(agents.selfLearning), sorted(agents.cliRules)],
     ...[sql`coalesce(${harnesses.systemPrompt}, '')`, harnesses.permissionMode, harnesses.model, harnesses.effort],
     ...[harnesses.maxTokens, harnesses.temperature],

@@ -1,0 +1,110 @@
+import { call } from "@orpc/server";
+import { and, eq } from "drizzle-orm";
+import { expect, onTestFinished, test } from "vitest";
+import { agents, harnesses, runners, runs, stepRuns, subscriptionEnrollments } from "../db/schema.ts";
+import { Engine } from "../engine/engine.ts";
+import { JOB_STEP } from "../engine/job-def.ts";
+import { FakeAdapter } from "../engine/test-support.ts";
+import { router } from "../rpc/router.ts";
+import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { captureTelemetry } from "../telemetry/testing.ts";
+import type { ModelRule } from "./match.ts";
+
+// A "Match tags" agent (`models/resolve.ts`): Mia enrolled her Codex subscription on the runner, which has no OpenAI
+// model key; the workspace also has an OpenAI API harness. The Codex harness takes one session at a time.
+
+const rule = (r: Partial<ModelRule>): ModelRule => ({ v: 1, class: [], provider: [], billing: [], harness: [], effort: null, ...r });
+
+async function setup() {
+  const context = await ownerContext();
+  await personContext(context, "mia", "member");
+  const { runnerId } = await runnerWithClis(context);
+  await context.db
+    .update(runners)
+    .set({ clis: { codex: { version: "0.169.0", signedIn: true } } })
+    .where(eq(runners.id, runnerId));
+  const codex = asCli(await call(router.harnesses.create, { name: "Codex", runnerId, kind: "codex", permissionMode: "default" }, { context }));
+  await context.db.update(harnesses).set({ maxWorking: 1 }).where(eq(harnesses.id, codex.id));
+  const api = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "OpenAI API", kind: "openai", apiKey: "sk-test", model: "gpt-6.2-sol", systemPrompt: "" },
+    { context },
+  );
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId: codex.id, systemPrompt: "Be brief." }, { context });
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Go", instructions: "Sort the mail.", config: { kind: "manual", placement: "button" } },
+    { context },
+  );
+  await context.db
+    .insert(subscriptionEnrollments)
+    .values({ id: "enr_1", workspaceId: context.workspaceId, runnerId, userId: "mia", harness: "codex", identity: `sha256:${"a".repeat(64)}` });
+  const adapter = new FakeAdapter();
+  const engine = new Engine(context.db, adapter, undefined, undefined, undefined, context.secrets);
+  onTestFinished(() => engine.stop());
+  const setRule = (r: ModelRule | null) => context.db.update(agents).set({ modelRule: r }).where(eq(agents.id, agent.id));
+  const job = async (ownerId: string) => {
+    const cause = { kind: "user" as const, depth: 0 };
+    const runId = await context.db.transaction((tx) =>
+      engine.createJob(tx, { ownerId, agentId: agent.id, triggerId: trigger.id, cause, firing: { type: "manual" } }),
+    );
+    await engine.continueRun(runId);
+    return (
+      await context.db
+        .select()
+        .from(stepRuns)
+        .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, JOB_STEP)))
+    )[0]!;
+  };
+  return { context, codex, api, setRule, job };
+}
+
+test("a broad rule takes the requester's subscription first, and the workspace's key while that harness is busy", async () => {
+  const { codex, api, setRule, job } = await setup();
+  await setRule(rule({ provider: ["openai"] }));
+  const telemetry = await captureTelemetry();
+  onTestFinished(() => telemetry.stop());
+  const first = await job("mia");
+  expect(first.matched).toEqual({ harnessId: codex.id, model: null, effort: null, billing: "user" });
+  expect(first.placement).toMatchObject({ kind: "personal", enrollmentId: "enr_1" });
+  expect(first.status).toBe("running");
+  const second = await job("mia");
+  expect(second.matched).toEqual({ harnessId: api.id, model: "gpt-6.2-sol", effort: null, billing: "workspace" });
+  expect(second.placement).toEqual({ kind: "workspace" });
+  expect(second.status).toBe("running");
+  const resolved = (await telemetry.metrics()).filter((m) => m.name === "dispand.model_rule.resolved").map((m) => m.attributes);
+  expect(resolved).toContainEqual({ "dispand.result": "chosen", "dispand.billing.kind": "workspace", "dispand.model.class": "standard" });
+});
+
+test("a subscription-only rule waits for its busy subscription, never takes the key, and matches nothing for someone not enrolled", async () => {
+  const { context, codex, setRule, job } = await setup();
+  await setRule(rule({ billing: ["user"] }));
+  expect((await job("mia")).status).toBe("running");
+  const waiting = await job("mia");
+  expect(waiting.matched).toMatchObject({ harnessId: codex.id, billing: "user" });
+  expect(waiting.queuedAt).not.toBeNull();
+  const owners = await job(context.ownerId);
+  expect(owners.status).toBe("failed");
+  expect(owners.error).toContain("engine.fail.noMatch.subscription");
+});
+
+test("a step keeps its choice once made: a Job holds the rule it started with, and a new rule fails only new Jobs", async () => {
+  const { context, codex, setRule, job } = await setup();
+  await setRule(rule({ provider: ["openai"], billing: ["user"] }));
+  const first = await job("mia");
+  await setRule(rule({ provider: ["anthropic"] }));
+  const [run] = await context.db.select({ snapshot: runs.snapshot }).from(runs).where(eq(runs.id, first.runId));
+  expect(run!.snapshot!.modelRule).toMatchObject({ provider: ["openai"], billing: ["user"] });
+  const [still] = await context.db.select().from(stepRuns).where(eq(stepRuns.id, first.id));
+  expect(still!.matched).toMatchObject({ harnessId: codex.id, billing: "user" });
+  const later = await job("mia");
+  expect(later.status).toBe("failed");
+  expect(later.error).toContain("engine.fail.noMatch.other");
+});
+
+test("a Fixed agent's Jobs are as before: no rule in the snapshot, nothing matched", async () => {
+  const { codex, job } = await setup();
+  const step = await job("mia");
+  expect(step.matched).toBeNull();
+  expect(step.harnessId).toBe(codex.id);
+});

@@ -25,6 +25,7 @@ type Written = {
   onItsWay: (sessionId: string, n: number) => Promise<boolean>;
   undecided: (source: string, sessionId: string) => Promise<void> | null;
   decide: (source: string, connection: string, sessionId: string) => void;
+  runnerOnline: (runnerId: string) => boolean;
   interrupt: (sessionId: string, turnId: string) => Promise<InterruptOutcome>;
   stop: (sessionId: string, source: string) => Promise<boolean>;
   holdSession: (sessionId: string, source: string, reason: HoldReason) => Promise<boolean>;
@@ -47,6 +48,7 @@ export const writtenFor: { [K in keyof Members | keyof Written]: K extends keyof
   onItsWay: true,
   undecided: true,
   decide: true,
+  runnerOnline: true,
 };
 
 /**
@@ -116,6 +118,7 @@ export class FakeAdapter implements HarnessAdapter {
   declare holdSession?: Members["holdSession"];
   declare onItsWay?: Members["onItsWay"];
   declare undecided?: Members["undecided"];
+  declare runnerOnline?: Members["runnerOnline"];
   declare decide?: Members["decide"];
 
   /** `has`: the optional members this fake has, none by default. */
@@ -142,6 +145,8 @@ export class FakeAdapter implements HarnessAdapter {
       // Its runner's catch-up decides every session at once: nothing waits for it.
       undecided: () => null,
       decide: () => {},
+      // Its runners are connected as long as it is.
+      runnerOnline: () => this.online,
     };
     for (const member of has) Object.assign(this, { [member]: optional[member] });
   }
