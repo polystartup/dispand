@@ -101,7 +101,7 @@ function Card({ data }: NodeProps<Node<CardData>>) {
         BRANCHES.map((branch) => (
           <span key={branch}>
             <Handle id={branch} type="source" position={Position.Bottom} className={handle} style={{ left: branchAt[branch] }} />
-            <span className="absolute top-full mt-1 flex -translate-x-1/2 items-center gap-1" style={{ left: branchAt[branch] }}>
+            <span className="absolute top-full mt-1 flex -translate-x-1/2 items-center gap-1 pointer-coarse:mt-[21px]" style={{ left: branchAt[branch] }}>
               <AddStepMenu
                 onPick={(type) => data.onAdd(type, branch)}
                 label={t("canvas.addOnBranch", { name: title, branch: t(`canvas.${branch}`) })}
@@ -118,7 +118,7 @@ function Card({ data }: NodeProps<Node<CardData>>) {
           <AddStepMenu
             onPick={(type) => data.onAdd(type)}
             label={t("canvas.addAfter", { name: title })}
-            className="absolute top-full left-1/2 mt-1 size-5 -translate-x-1/2"
+            className="absolute top-full left-1/2 mt-1 size-5 -translate-x-1/2 pointer-coarse:mt-[21px]"
             inLoop={data.inLoop}
           />
         </>
@@ -148,7 +148,11 @@ function Group({ data }: NodeProps<Node<GroupData>>) {
         </div>
       )}
       <Handle type="source" position={Position.Bottom} className={handle} />
-      <AddStepMenu onPick={data.onAdd} label={t("canvas.addAfter", { name: data.name })} className="absolute top-full left-1/2 mt-1 size-5 -translate-x-1/2" />
+      <AddStepMenu
+        onPick={data.onAdd}
+        label={t("canvas.addAfter", { name: data.name })}
+        className="absolute top-full left-1/2 mt-1 size-5 -translate-x-1/2 pointer-coarse:mt-[21px]"
+      />
     </div>
   );
 }
@@ -212,20 +216,22 @@ function useCoarse() {
 
 /**
  * On a touch screen the hit area of each small button (styles.css, `touch-area`) is 44px, but stops
- * at the middle of the way to the nearest button: closer than 44px, they share the gap.
- * Set in screen pixels, from where the buttons are now, in the canvas's own units.
+ * at the middle of the way to the nearest button (closer than 44px, they share the gap) or at the
+ * edge of a link handle. Set in screen pixels, from where the buttons are now, in the canvas's own units.
  */
 function useTouchReach(box: RefObject<HTMLDivElement | null>, scene: unknown) {
   const place = useCallback(() => {
     if (!box.current || !matchMedia(COARSE).matches) return;
-    const spots = [...box.current.querySelectorAll<HTMLElement>(".touch-area")].map((el) => {
+    const spots = [...box.current.querySelectorAll<HTMLElement>(".touch-area, .react-flow__handle")].map((el) => {
       const r = el.getBoundingClientRect();
-      return { el, x: r.x + r.width / 2, y: r.y + r.height / 2, zoom: r.width / el.offsetWidth };
+      return { el, x: r.x + r.width / 2, y: r.y + r.height / 2, size: r.width, zoom: r.width / el.offsetWidth, handle: el.matches(".react-flow__handle") };
     });
-    for (const p of spots) {
+    for (const p of spots.filter((spot) => !spot.handle)) {
+      // Where a handle is, drawing a link starts there: the area stops at its edge, not halfway.
       const reach = (dx: number, dy: number) => {
         const near = spots.filter((q) => q !== p && (dx ? Math.abs(q.y - p.y) < 22 && (q.x - p.x) * dx > 0 : Math.abs(q.x - p.x) < 22 && (q.y - p.y) * dy > 0));
-        return `${Math.min(22, ...near.map((q) => Math.hypot(q.x - p.x, q.y - p.y) / 2)) / p.zoom}px`;
+        const gaps = near.map((q) => (q.handle ? Math.hypot(q.x - p.x, q.y - p.y) - q.size / 2 : Math.hypot(q.x - p.x, q.y - p.y) / 2));
+        return `${Math.max(0, Math.min(22, ...gaps)) / p.zoom}px`;
       };
       p.el.style.setProperty("--left", reach(-1, 0));
       p.el.style.setProperty("--right", reach(1, 0));
@@ -247,6 +253,8 @@ function useFitOnShape(
 ) {
   const flow = useRef<ReactFlowInstance<Node<CardData | GroupData>, Edge<LinkData>> | null>(null);
   const [ready, setReady] = useState(false);
+  // Once the view is that of a graph bigger than the screen, the person moves it: an edit leaves it where it is.
+  const panned = useRef(false);
   const fit = useEffectEvent(() => {
     const el = box.current;
     if (!flow.current || !el) return;
@@ -264,8 +272,12 @@ function useFitOnShape(
       height: Math.max(...top.map((n) => n.position.y + (n.height ?? 0))) - y,
     };
     const viewport = getViewportForBounds(bounds, el.clientWidth, el.clientHeight, touch ? TOUCH_MIN_ZOOM : MIN_ZOOM, FIT.maxZoom, FIT.padding);
-    // A graph too big for the screen at that scale is panned, starting at its trigger.
-    if (touch && viewport.zoom === TOUCH_MIN_ZOOM) viewport.y = TOUCH_TOP - y * viewport.zoom;
+    // A graph too big for the screen at that scale starts at its trigger, and is panned from there.
+    if (touch && viewport.zoom === TOUCH_MIN_ZOOM) {
+      if (panned.current) return;
+      panned.current = true;
+      viewport.y = TOUCH_TOP - y * viewport.zoom;
+    }
     void flow.current.setViewport(viewport, moving ? { duration: INSERT.move, ease: decelerate } : undefined);
   });
   const shape = `${nodes.map((n) => n.id).join()}|${edges.map((e) => e.id).join()}`;

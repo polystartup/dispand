@@ -4,7 +4,7 @@ import { nodesOf, type Edge, type WorkflowDef } from "@dispand/domain/workflows/
 /** A card's size on the canvas. */
 export const CARD = { w: 256, h: 64 };
 /** The room between a card and the next, and on a touch screen: the card's "+" and its link's must be 44px apart. */
-const RANK_SEP = { pointer: 72, touch: 132 };
+const RANK_SEP = { pointer: 72, touch: 168 };
 /** A loop's box around its body: the room kept around the cards, and the title above them. */
 export const GROUP = { pad: 24, header: 56, footer: 40, emptyH: 96 };
 

@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { rpc, writer } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
 import { openApp } from "./session.ts";
-import { sidewaysOverflow, smallTargets } from "./touch.ts";
+import { coveredHandles, sidewaysOverflow, smallTargets } from "./touch.ts";
 
 // A person on a phone touches with a finger: every control has a 44 by 44 pixel area to hit, and no page
 // scrolls sideways. The pages are measured on a touch screen of 320 and 390 pixels.
@@ -12,6 +12,7 @@ test.use({ hasTouch: true, isMobile: true });
 async function touchable(page: Page) {
   await expect.poll(() => smallTargets(page), { timeout: 15_000 }).toEqual([]);
   expect(await sidewaysOverflow(page)).toBe(0);
+  expect(await coveredHandles(page)).toEqual([]);
 }
 
 for (const width of [320, 390]) {
