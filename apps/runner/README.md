@@ -4,7 +4,7 @@ The runner Dispand drives CLI agents through. It runs on the machine where the a
 as the signed-in user, and dials out to the Dispand server over a WebSocket
 (`/runner/ws`): no inbound port, no SSH. Claude Code sessions go through the Claude Agent SDK,
 which spawns the machine's own `claude` (on `PATH`) with the user's settings, plugins and MCP
-servers, without the account's connectors or the tools that reach the user's other sessions
+servers, without the account's connectors, Dispand's own connector or the tools that reach the user's other sessions
 ([what a session can't reach](../../docs/security/sessions.md)). The runner holds no API key and never touches the CLI's credentials.
 
 ## Install

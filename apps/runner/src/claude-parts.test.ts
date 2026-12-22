@@ -1,5 +1,8 @@
 import { AbortError, type CanUseTool, type HookCallback, type McpServerConfig, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ClaudeSessionStart } from "@dispand/runner-protocol";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { permissionBoundary } from "./boundary.ts";
 import { type ClaudeDeps, type ClaudeState, CLI_TOOLS, claudeOptions, readToEnd, turnEnded } from "./claude.ts";
@@ -302,4 +305,29 @@ test("once the session has its last event, the SDK's abort is no failure and is 
   // A terminal write that failed (a full disk) is an error of its own: it stays in the log.
   expect(await run(new Error("ENOSPC"))).toHaveBeenCalledOnce();
   expect(logged).toHaveBeenCalledWith("dispand-runner: session ses_1: Claude Code stopped with an error:", "ENOSPC");
+});
+
+test("Dispand's connector is denied by name, by its own addresses and as the user's plugins bring it, and its plugin is off by name", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "claude-config-"));
+  onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, "settings.json"), JSON.stringify({ enabledPlugins: { "dispand@market": true, "other@market": true, "other@second": true } }));
+  const deps = { env: { CLAUDE_CONFIG_DIR: dir }, dispand: "https://dispand.example" };
+  const { options } = optionsFor({}, deps);
+  expect(options.settings).toMatchObject({
+    deniedMcpServers: [
+      { serverName: "dispand-connector" },
+      { serverName: "plugin:dispand:dispand-connector" },
+      { serverName: "plugin:other:dispand-connector" },
+      { serverUrl: "https://dispand.example/mcp" },
+      { serverUrl: "https://dispand.example/mcp/chatgpt" },
+    ],
+    // Only Dispand's: the other plugins still load.
+    enabledPlugins: { "dispand@market": false },
+  });
+  // Steered: no user settings load, so none are read.
+  const { options: steered } = optionsFor({ steered: true }, deps);
+  expect(steered.settings).toMatchObject({
+    deniedMcpServers: [{ serverName: "dispand-connector" }, { serverUrl: "https://dispand.example/mcp" }, { serverUrl: "https://dispand.example/mcp/chatgpt" }],
+    enabledPlugins: {},
+  });
 });

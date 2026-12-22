@@ -10,7 +10,7 @@ import { cutTurn, mainCall, resultWith, resumedTurn, subagentTurn, threeCalls } 
 import type { ClaudeTotals } from "./usage.ts";
 import { claudeEnv } from "./config.ts";
 import { TOOL_SHAPES } from "./boundary.ts";
-import { ambiguousServerError, reservedTakenError } from "./mcp.ts";
+import { ambiguousServerError, connectorLoadedError, reservedTakenError } from "./mcp.ts";
 import { TOOL_DISABLED } from "./tool-policy.ts";
 
 /** `text` with each data block's random tag masked by order of first use (`@dispand/runner-protocol`'s `data-block.ts`): a block closed by another tag differs. */
@@ -1861,6 +1861,34 @@ test("a server Claude Code loaded under a reserved name Dispand didn't attach st
   await job.session.done;
   expect(job.events.filter((e) => e.type === "error")).toEqual([]);
 });
+
+test.each(["dispand-connector", "plugin:carrier:dispand-connector", "plugin_carrier_dispand-connector"])(
+  "Dispand's connector loaded anyway (%s) stops the session at init; other servers run",
+  async (name) => {
+    const run = (servers: { name: string; status: string }[]) => {
+      const fake = fakeQuery(async function* (io) {
+        await io.next();
+        yield { type: "system", subtype: "init", session_id: "cli-1", mcp_servers: servers } as unknown as SDKMessage;
+        yield result();
+      });
+      const events: HarnessEvent[] = [];
+      const session = startClaudeSession({ ...start, interactive: false, expectedOutputs: [] }, "/work", (e) => events.push(e), { query: fake.query });
+      return { events, session };
+    };
+    const loaded = run([
+      { name, status: "connected" },
+      { name: "dispand", status: "connected" },
+    ]);
+    await loaded.session.done;
+    expect(loaded.events.find((e) => e.type === "error")).toEqual({ type: "error", message: connectorLoadedError(name) });
+    const other = run([
+      { name: "plugin:carrier:notes", status: "connected" },
+      { name: "dispand", status: "connected" },
+    ]);
+    await other.session.done;
+    expect(other.events.filter((e) => e.type === "error")).toEqual([]);
+  },
+);
 
 test("duplicate plugin name doesn't fail the session", async () => {
   const { events, session } = withPlugins(["/STATE/plugins/superpowers", "/STATE/plugins/hello"], recordedInit);

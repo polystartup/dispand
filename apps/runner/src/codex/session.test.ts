@@ -4,13 +4,13 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Answer, HarnessEvent } from "@dispand/runner-protocol";
-import { afterEach, expect, onTestFinished, test, vi } from "vitest";
+import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { machineConfigPaths } from "../config.ts";
 import { CODEX_DENIAL_UNSUPPORTED } from "../native-permissions.ts";
 import { fakeCodex } from "../fixtures/fake-codex-bin.ts";
 import { npmCodex, runningCodex } from "../fixtures/npm-codex.ts";
 import { BypassRefused, type HarnessSession } from "../outcome.ts";
-import { type CodexDeps, type CodexSessionStart, mcpNameRefused, printsSkillFiles, PROFILE_REFUSED, startCodexSession } from "./session.ts";
+import { type CodexDeps, type CodexSessionStart, connectorOff, mcpNameRefused, printsSkillFiles, PROFILE_REFUSED, startCodexSession } from "./session.ts";
 
 /** `text` with each data block's random tag masked by order of first use (`@dispand/runner-protocol`'s `data-block.ts`): a block closed by another tag differs. */
 function untagged(text: string): string {
@@ -2027,4 +2027,108 @@ test("codex › a chat held while its thread opens says held once, never a plain
   expect(s.events.filter((e) => e.type === "turn-end")).toEqual([{ type: "turn-end", held: true }]);
   s.session.endHeld();
   await s.session.done;
+});
+
+describe("Dispand's connector stays out of unsteered sessions", () => {
+  const dispand = "https://dispand.example";
+  const listed = (name: string, pluginId: string | null, httpOrigin: string | null, runtimeStatus: string | null = null) => ({
+    name,
+    pluginId,
+    httpOrigin,
+    runtimeStatus,
+  });
+
+  test("configured by name or at its own /mcp or /mcp/chatgpt, whatever the host's case, an explicit default port or a trailing slash", () => {
+    const config = {
+      mcp_servers: {
+        "dispand-connector": { url: "https://elsewhere.example/x" },
+        upper: { url: "HTTPS://Dispand.Example/mcp" },
+        port: { url: "https://dispand.example:443/mcp/chatgpt" },
+        slash: { url: "https://dispand.example/mcp/" },
+        job: { url: "https://dispand.example/mcp/job" },
+        other: { url: "https://other.example/mcp" },
+        local: { command: "x" },
+      },
+    };
+    expect(connectorOff(config, dispand).servers).toEqual({
+      "dispand-connector": { enabled: false },
+      upper: { enabled: false },
+      port: { enabled: false },
+      slash: { enabled: false },
+    });
+  });
+
+  test("its own plugin by name; other plugins stay", () => {
+    const off = connectorOff({ plugins: { "dispand@market": { enabled: true }, "other@market": { enabled: true } } }, dispand);
+    expect(off.plugins).toEqual({ "dispand@market": { enabled: false } });
+  });
+
+  test("the thread turns them off, and the other servers and plugins still load", async () => {
+    const s = await run({
+      start: { interactive: false },
+      deps: { dispand },
+      env: {
+        FAKE_CODEX_CONFIG: JSON.stringify({
+          mcp_servers: { mine: { url: "https://dispand.example/mcp/" }, other: { url: "https://other.example/mcp" } },
+          plugins: { "dispand@m": { enabled: true } },
+        }),
+        FAKE_CODEX_MCP_STATUS: JSON.stringify({
+          data: [
+            listed("mine", null, "https://dispand.example", "disabled"),
+            listed("docs", "other@m", "https://other.example"),
+            listed("other", null, "https://other.example"),
+          ],
+          nextCursor: null,
+        }),
+      },
+    });
+    await waitFor(async () => expect(await s.sent("turn/start")).toHaveLength(1));
+    const [thread] = await s.sent("thread/start");
+    const config = (thread!.params as { config: { mcp_servers: Record<string, unknown>; plugins: Record<string, unknown> } }).config;
+    expect(config.mcp_servers).toEqual({ mine: { enabled: false } });
+    expect(config.plugins).toEqual({ "dispand@m": { enabled: false } });
+    // Only the open thread's servers are listed: before it, Codex would reach them without its overrides.
+    expect((await s.sent("mcpServerStatus/list")).map((m) => m.params)).toEqual([expect.objectContaining({ threadId: expect.any(String) })]);
+    s.session.stop("test finished");
+    await s.session.done;
+  });
+
+  test.each([
+    ["by name, configured", listed("dispand-connector", null, null)],
+    ["by name, from a plugin", listed("dispand-connector", "carrier@m", "https://elsewhere.example")],
+    ["by origin, from a plugin, with no managed native server", listed("notes", "carrier@m", "https://dispand.example")],
+  ])("one still loaded (%s) stops the session before any turn, named", async (_, server) => {
+    const s = await run({
+      start: { interactive: false },
+      deps: { dispand },
+      env: { FAKE_CODEX_MCP_STATUS: JSON.stringify({ data: [server], nextCursor: null }) },
+    });
+    await s.ended();
+    expect(s.events.find((e) => e.type === "error")).toMatchObject({
+      message: expect.stringContaining(`The MCP server ${server.name} is Dispand's own connector`),
+    });
+    expect(await s.sent("turn/start")).toEqual([]);
+  });
+
+  test("a configured server turned off by its address that Codex still runs stops the session, named", async () => {
+    const s = await run({
+      start: { interactive: false },
+      deps: { dispand },
+      env: {
+        FAKE_CODEX_CONFIG: JSON.stringify({ mcp_servers: { mine: { url: "https://dispand.example/mcp" } } }),
+        FAKE_CODEX_MCP_STATUS: JSON.stringify({ data: [listed("mine", null, "https://dispand.example")], nextCursor: null }),
+      },
+    });
+    await s.ended();
+    expect(s.events.find((e) => e.type === "error")).toMatchObject({ message: expect.stringContaining("The MCP server mine is Dispand's own connector") });
+    expect(await s.sent("turn/start")).toEqual([]);
+  });
+
+  test("a steered session lists nothing: the user's servers and plugins are off already", async () => {
+    const s = await run({ start: { interactive: false, steered: true }, deps: { dispand } });
+    await waitFor(async () => expect(await s.sent("turn/start")).toHaveLength(1));
+    expect(await s.sent("mcpServerStatus/list")).toEqual([]);
+    s.session.stop("test finished");
+    await s.session.done;
+  });
 });

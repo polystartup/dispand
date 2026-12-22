@@ -62,6 +62,38 @@ export const ambiguousServerError = (server: string) =>
 export const reservedTakenError = (server: string) =>
   `An MCP server named ${server} was loaded, a name only Dispand gives a session: this session stopped before its first turn. Rename it.`;
 
+/** The server name Dispand's connector takes in its docs and packages: no session loads one of that name. */
+export const CONNECTOR_SERVER = "dispand-connector";
+/** The name of Dispand's own Claude Code and Codex plugin, which brings the connector: no session loads it. */
+export const CONNECTOR_PLUGIN = "dispand";
+
+/**
+ * Whether `url` is the connector of this runner's own Dispand (`server`): its `/mcp` or `/mcp/chatgpt`,
+ * whatever the host's case, an explicit default port, a trailing slash or a query.
+ */
+export function isConnectorUrl(url: string, server: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  let path = u.pathname;
+  while (path.endsWith("/")) path = path.slice(0, -1);
+  const at = u.origin + path;
+  return [new URL("/mcp", server).href, new URL("/mcp/chatgpt", server).href].includes(at);
+}
+
+/** Whether a loaded server's name is the connector's, alone or as a Claude Code plugin's (`plugin:<plugin>:<server>`, `plugin_<plugin>_<server>`). */
+export const isConnectorName = (name: string) =>
+  name === CONNECTOR_SERVER ||
+  (name.startsWith("plugin:") && name.endsWith(`:${CONNECTOR_SERVER}`)) ||
+  (name.startsWith("plugin_") && name.endsWith(`_${CONNECTOR_SERVER}`));
+
+/** Ends a session whose CLI loaded Dispand's connector anyway: it would act with a person's grant in every Job. */
+export const connectorLoadedError = (server: string) =>
+  `The MCP server ${server} is Dispand's own connector, which no session may load: this session stopped before its first turn. Remove it, or the plugin that brings it, from this runner's machine user.`;
+
 /**
  * `refs` plus Dispand's two servers when the session has a Job token: always `/mcp/job` and
  * `/mcp/job/tools` of this runner's own configured server, with the token as their bearer. The address is never the

@@ -357,6 +357,23 @@
   those set, and the CLI's environment variables. And a shell command the owner approves (or bypass lets through) runs
   as the machine's user, so it can start the CLI itself.
 
+- **Dispand's own connector stays out of every session.** A Dispand plugin or `/mcp` server added to the machine
+  user would hand every Job there the person's grant. Both CLIs leave out: Dispand's own plugin (`dispand`), by name;
+  any server named `dispand-connector`, configured or brought by a plugin; any configured server at the runner's own
+  Dispand's `/mcp` or `/mcp/chatgpt`, whatever the host's case, an explicit default port, a trailing slash or a query
+  (`isConnectorUrl` in `apps/runner/src/mcp.ts`); and a Codex plugin's server at that Dispand's origin.
+  **Claude Code** gets them in its settings (`connectorOff` in `apps/runner/src/claude.ts`: `deniedMcpServers` by name,
+  by address and as each plugin the user's settings enable brings it, `enabledPlugins` off for Dispand's), and a
+  session whose CLI loads one anyway stops before its first turn, naming it.
+  **Codex**, unsteered, turns off in the thread's config the configured servers and Dispand's plugin that its config
+  names (`connectorOff` in `apps/runner/src/codex/session.ts`), lists the servers once the thread is open, and stops,
+  naming what to remove, if one still runs: a plugin's server by name or at that Dispand's origin among them. Codex
+  tells a plugin's server's origin only by reaching it, and a listing before the thread would do so without the
+  thread's overrides (the account's apps included).
+  A steered or restricted session loads none of the user's servers or
+  plugins anyway. A connector under another name and at another address, or one to another install, isn't detected:
+  the docs say not to add any Dispand connector to a runner's machine user.
+
 - **A steered Job's session starts the strictest way the runner has** (protocol 46, `steered` on a
   start; `asRun` in `apps/runner/src/native-permissions.ts`). A Job is steered once it received outside
   text ([agents.md](agents.md)), and on a runner only a session started steered gets anything more

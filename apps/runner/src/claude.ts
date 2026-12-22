@@ -32,7 +32,17 @@ import {
   type PlanLimits,
   type UsageLogin,
 } from "@dispand/runner-protocol";
-import { ambiguousServer, ambiguousServerError, reservedTaken, reservedTakenError } from "./mcp.ts";
+import {
+  ambiguousServer,
+  ambiguousServerError,
+  CONNECTOR_PLUGIN,
+  CONNECTOR_SERVER,
+  connectorLoadedError,
+  isConnectorName,
+  reservedTaken,
+  reservedTakenError,
+} from "./mcp.ts";
+import { readFileSync } from "node:fs";
 import { toolPolicy } from "./tool-policy.ts";
 import { z } from "zod";
 import { codexDenied, type PermissionBoundary, permissionBoundary, PROTECTED_DENIAL, READ_ASK, READ_DENIAL, TOOL_SHAPES } from "./boundary.ts";
@@ -68,6 +78,8 @@ export type ClaudeDeps = {
   sessionTools?: SessionTools;
   /** The CLI's environment, from `claudeEnv`: the boundary reads `CLAUDE_CONFIG_DIR` from it too. */
   env?: NodeJS.ProcessEnv;
+  /** This runner's own Dispand (its config's `server`): its connector is left out of the session (`connectorOff`). */
+  dispand?: string;
   /** From the machine's config: whether `bypassPermissions` may be used. */
   allowBypass?: boolean;
   /** The signed-in `claude` binary to run. */
@@ -711,6 +723,34 @@ function preToolUseHook(ctx: PermissionContext): HookCallback {
  */
 const RESTRICTED_ENV = { CLAUDE_CODE_DISABLE_ADVISOR_TOOL: "1" };
 
+/**
+ * The settings that leave Dispand's connector out of a session: denied by name, by its addresses
+ * (Claude Code matches them whatever the host's case, an explicit default port or a trailing slash),
+ * and as any plugin of the user's settings brings it; Dispand's own plugin turned off. Plugins are
+ * named `<plugin>@<marketplace>` there, so the user's own list names them. Checked with claude 2.1.337.
+ */
+export function connectorOff(deps: Pick<ClaudeDeps, "env" | "dispand">, strict: boolean) {
+  let enabled: string[] = [];
+  if (!strict) {
+    const env = deps.env ?? process.env;
+    try {
+      const user = JSON.parse(readFileSync(join(env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "settings.json"), "utf8")) as { enabledPlugins?: unknown };
+      if (user.enabledPlugins && typeof user.enabledPlugins === "object") enabled = Object.keys(user.enabledPlugins);
+    } catch {
+      // No settings, or unreadable ones: the check at use (`taken`) still stops the session.
+    }
+  }
+  const plugins = [...new Set(enabled.map((id) => id.split("@")[0]!))];
+  return {
+    deniedMcpServers: [
+      { serverName: CONNECTOR_SERVER },
+      ...plugins.map((plugin) => ({ serverName: `plugin:${plugin}:${CONNECTOR_SERVER}` })),
+      ...(deps.dispand ? ["/mcp", "/mcp/chatgpt"].map((path) => ({ serverUrl: new URL(path, deps.dispand).href })) : []),
+    ],
+    enabledPlugins: Object.fromEntries(enabled.filter((id) => id.split("@")[0] === CONNECTOR_PLUGIN).map((id) => [id, false])),
+  };
+}
+
 /** The CLI's arguments and environment, as the SDK takes them. Where it runs (`spawnIn`) is added where the SDK is called. */
 export function claudeOptions(ctx: {
   start: ClaudeSessionStart;
@@ -762,8 +802,10 @@ export function claudeOptions(ctx: {
     // Plans default to ~/.claude/plans, which the boundary denies: keep them in the run folder.
     // No skill or command runs shell commands as it loads (`!` substitutions): the owner approves every command.
     // Nor does the machine user's account come in: its claude.ai connectors, Remote Control, and its other sessions' messages and memory.
+    // Nor Dispand's own connector, which would act with a person's grant (`connectorOff`).
     settings: {
       ...boundary.settings(false),
+      ...connectorOff(deps, strict),
       plansDirectory: PLANS_DIR,
       disableSkillShellExecution: true,
       disableClaudeAiConnectors: true,
@@ -797,6 +839,9 @@ function takenCheck(ctx: { deps: ClaudeDeps; sdkServers: Record<string, McpServe
       ours(),
     );
     if (reserved) return reservedTakenError(reserved);
+    // What `connectorOff` couldn't name: a plugin's connector the user's settings don't enable.
+    const connector = loaded.find((s) => isConnectorName(s.name) && !ours().includes(s.name));
+    if (connector) return connectorLoadedError(connector.name);
     const ambiguous = ambiguousServer(
       loaded.map((s) => s.name),
       ours(),

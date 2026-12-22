@@ -17,6 +17,7 @@ import {
   mcpConfigFor,
   ToolRefused,
   withJobServer,
+  isConnectorUrl,
 } from "./mcp.ts";
 import { codexDenied } from "./boundary.ts";
 
@@ -412,4 +413,25 @@ test("a server whose Claude Code tool names could read as another server's is fo
   expect(ambiguousServer(["tool.abc"], ["tool_abc"])).toBe("tool.abc");
   expect(ambiguousServer(["plugin:demo:notes_"], [])).toBe("plugin:demo:notes_");
   expect(ambiguousServer(["plugin:demo:notes", "notes", "claude.ai Gmail", "job"], ["job"])).toBeUndefined();
+});
+
+test("isConnectorUrl: its own /mcp and /mcp/chatgpt, whatever the host's case, an explicit default port, a trailing slash or a query", () => {
+  const own = "https://dispand.example";
+  for (const url of [
+    "https://dispand.example/mcp",
+    "HTTPS://Dispand.EXAMPLE/mcp",
+    "https://dispand.example:443/mcp/chatgpt",
+    "https://dispand.example/mcp/",
+    "https://dispand.example/mcp?x=1",
+  ])
+    expect(isConnectorUrl(url, own), url).toBe(true);
+  for (const url of [
+    "https://dispand.example/mcp/job",
+    "https://dispand.example:8443/mcp",
+    "http://dispand.example/mcp",
+    "https://other.example/mcp",
+    "not a url",
+  ])
+    expect(isConnectorUrl(url, own), url).toBe(false);
+  expect(isConnectorUrl("http://localhost:3000/mcp/", "http://localhost:3000")).toBe(true);
 });
