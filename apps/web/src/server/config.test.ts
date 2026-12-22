@@ -91,6 +91,9 @@ test("file:// marketplaces only in development, and only when asked", () => {
   expect(loadServerConfig({ ...full, DISPAND_GIT_FILE_URLS: "1" }, "production").gitFileUrls).toBe(false);
   expect(loadServerConfig({ DATABASE_URL: "pglite://memory" }, "development").gitFileUrls).toBe(false);
   expect(loadServerConfig({ DATABASE_URL: "pglite://memory", DISPAND_GIT_FILE_URLS: "1" }, "development").gitFileUrls).toBe(true);
+  // The mailbox in memory, likewise: a development build's end-to-end tests only.
+  expect(loadServerConfig({ ...full, DISPAND_FAKE_MAILBOX: "1" }, "production").fakeMailbox).toBeUndefined();
+  expect(loadServerConfig({ DATABASE_URL: "pglite://memory", DISPAND_FAKE_MAILBOX: "1" }, "development").fakeMailbox).toBe(true);
 });
 
 test("the one-workspace limit is lifted only in development, on an in-memory database, and only when asked", () => {

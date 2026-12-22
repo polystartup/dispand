@@ -331,6 +331,24 @@ test("with nobody signed in, it says nobody can send", async () => {
   expect(await screen.findByText("Nobody can send from office@firm.example until the Gmail tool is signed in again.")).toBeTruthy();
 });
 
+test("a card the address asks for after it is shown opens then, and a sent elsewhere one says so", async () => {
+  rows({}, { id: "d2", subject: "Elsewhere", state: "sentElsewhere", sentAt: null });
+  const ui = (openId?: string) => (
+    <I18nextProvider i18n={createI18n("en")}>
+      <QueryClientProvider client={client}>
+        <RunDrafts run={run} openId={openId} />
+      </QueryClientProvider>
+    </I18nextProvider>
+  );
+  const client = createQueryClient();
+  fake.deliverables.get.mockResolvedValue(draft({}));
+  const { rerender } = render(ui());
+  expect(within(await card()).getByRole("button", { name: "Open" })).toBeTruthy();
+  expect(within(await card("Elsewhere")).getByText(/^Sent from Gmail at/)).toBeTruthy();
+  rerender(ui("dlv_1"));
+  expect(await within(await card()).findByRole("button", { name: "Close" })).toBeTruthy();
+});
+
 test("a closed card says a formatted draft is sent from Gmail; an editable one says nothing of it", async () => {
   rows({ id: "d1", editable: false }, { id: "d2", subject: "Plain" });
   mount();
