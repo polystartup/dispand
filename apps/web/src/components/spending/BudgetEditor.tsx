@@ -213,7 +213,7 @@ function EditorForm({ subject, name, mode, timeZone, monthEnd, onClose, current 
             { value: "none", label: t("editor.noBudgetChoice") },
           ]}
           onChange={(v) => {
-            save.reset();
+            if (!save.isPending) save.reset();
             setPeriod(v);
           }}
         />
@@ -227,7 +227,7 @@ function EditorForm({ subject, name, mode, timeZone, monthEnd, onClose, current 
             id={`${id}-amount`}
             value={text}
             onChange={(v) => {
-              save.reset();
+              if (!save.isPending) save.reset();
               setText(v);
             }}
             onKeyDown={enter}

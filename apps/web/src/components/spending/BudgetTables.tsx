@@ -102,9 +102,15 @@ export function PauseAlerts({
         const key = `alert:${keyOf(row)}`;
         const mode = edit.mode(key);
         return (
-          <section key={key} aria-label={t("alert.label", { name: subject(row) })} className="rounded-2xl bg-surface px-5 py-4 shadow-card">
+          <section
+            key={key}
+            aria-label={row.reached ? t("alert.label", { name: subject(row) }) : subject(row)}
+            className="rounded-2xl bg-surface px-5 py-4 shadow-card"
+          >
             <div role="status">
-              <p className="text-[15px] font-medium text-warning">{t("alert.title", { name: subject(row) })}</p>
+              <p className={cn("text-[15px] font-medium", row.reached && "text-warning")}>
+                {row.reached ? t("alert.title", { name: subject(row) }) : subject(row)}
+              </p>
               <p className="text-[13px] text-muted">
                 {ofLimit(row)} · {state(row)}
               </p>
