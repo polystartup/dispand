@@ -63,8 +63,8 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "tokens never reach spans, logs or metrics; the counters carry the known label and the reason only".
 - **The authorization server answers over HTTP only at its token and revocation endpoints, for a stored client, and
   says only what it does**: every other path of the OAuth provider plugin is refused before Better Auth sees it (a path
-  a plugin upgrade adds, and every spelling of one, included), a JSON body, a repeated field or a token with a scheme is refused, and a `client_id` nobody consented to is refused before the
-  plugin looks it up, so no anonymous request fetches a client's document. Its metadata lists public clients
+  a plugin upgrade adds, and every spelling of one, included), a JSON body, a repeated field or a token with a scheme is refused, and a `client_id` no signed-in person has opened a Connect
+  for is refused before the plugin looks it up, so no anonymous request fetches a client's document. Its metadata lists public clients
   (`none`), `authorization_code` and `refresh_token`, `offline_access` and S256 only: no introspection, UserInfo, ID
   token, `openid` or `private_key_jwt`. A client's document is fetched only for a signed-in person or a stored
   client, through a transport that refuses private addresses and redirects, and never from the install's own host.

@@ -32,6 +32,9 @@ export const MAX_FIELD = 512;
 const HANDLE = /^[A-Za-z0-9_-]{22}$/;
 
 const traces = tracer("connector");
+const steps = meter("connector").counter("dispand.connector.connect_steps", {
+  description: "Connect steps by outcome: authorize kept or refused a request, the page's view, the press",
+});
 const made = meter("connector").counter("dispand.connector.grants_made", { description: "Connector grants made at the Connect press, by client label" });
 
 /** An authorization request, as authorize checked it. */
@@ -56,17 +59,26 @@ const https = (value: string | null) => {
   }
 };
 
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** A redirect the browser may be sent to: https, or http to a program on this computer; never another scheme. */
+const backTo = (value: string | null) => {
+  if (!value || value.length > MAX_FIELD || !URL.canParse(value)) return undefined;
+  const url = new URL(value);
+  return url.protocol === "https:" || (url.protocol === "http:" && LOOPBACK.has(url.hostname)) ? value : undefined;
+};
+
 /**
  * The authorization request's shape, before anything is fetched: a code with PKCE S256 for this
- * install's `/mcp`, at most `offline_access`, every field once and bounded. Whether the client and
- * its redirect exist is the plugin's to say, at the consent page.
+ * install's `/mcp`, at most `offline_access`, a redirect over https or to loopback, every field once
+ * and bounded. Whether the client and its redirect exist is the plugin's to say, at the consent page.
  */
 export function parseAuthorize(url: URL, appUrl: string): Omit<Pending, "at"> | undefined {
   const params = url.searchParams;
   const keys = [...params.keys()];
   if (new Set(keys).size !== keys.length) return undefined;
   const clientId = https(params.get("client_id"));
-  const redirectUri = params.get("redirect_uri");
+  const redirectUri = backTo(params.get("redirect_uri"));
   const codeChallenge = params.get("code_challenge");
   const state = params.get("state") ?? undefined;
   const scope = params.get("scope") ?? undefined;
@@ -74,8 +86,6 @@ export function parseAuthorize(url: URL, appUrl: string): Omit<Pending, "at"> | 
     params.get("response_type") !== "code" ||
     !clientId ||
     !redirectUri ||
-    redirectUri.length > MAX_FIELD ||
-    !URL.canParse(redirectUri) ||
     params.get("code_challenge_method") !== "S256" ||
     !codeChallenge ||
     !/^[A-Za-z0-9._~-]{43,128}$/.test(codeChallenge) ||
@@ -124,6 +134,7 @@ function opened(secrets: SecretBox, cookieHeader: string | null, handle: string,
  */
 export function beginConnect(app: { secrets: SecretBox; appUrl: string }, url: URL, cookieHeader: string | null) {
   const request = parseAuthorize(url, app.appUrl);
+  steps.add(1, { "dispand.connector.step": "authorize", "dispand.result": request ? "kept" : "refused" });
   if (!request) return undefined;
   const now = Date.now();
   const handle = randomBytes(16).toString("base64url");
@@ -163,8 +174,6 @@ async function verify(auth: Auth, pending: Pending, headers: Headers): Promise<V
   if (back && back.searchParams.has("error") && !back.searchParams.has("code")) return { kind: "refused", url: location! };
   return { kind: "broken" };
 }
-
-const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /** What the consent page shows for a pending request, for the request's browser. */
 export type ConnectView =
@@ -219,6 +228,12 @@ async function openable(app: ConnectApp, userId: string) {
 
 /** The consent page's view of the request `handle` names in this browser. */
 export async function describeConnect(app: ConnectApp, handle: string, headers: Headers): Promise<ConnectView> {
+  const view = await describe(app, handle, headers);
+  steps.add(1, { "dispand.connector.step": "view", "dispand.result": view.state });
+  return view;
+}
+
+async function describe(app: ConnectApp, handle: string, headers: Headers): Promise<ConnectView> {
   const pending = opened(app.secrets, headers.get("cookie"), handle);
   if (!pending) return { state: "lost" };
   const client = clientLabel(pending.clientId);
@@ -251,9 +266,11 @@ export type PressResult = { url: string } | { refused: "origin" | "lost" | "sign
  * page, is deleted. Cancel sends the client `access_denied`. Either way the handle's cookie goes.
  */
 export async function pressConnect(app: ConnectApp, handle: string, headers: Headers, press: { workspaceId: string } | { cancel: true }): Promise<PressResult> {
-  return inSpan(traces, "connector.connect", { "dispand.connector.press": "cancel" in press ? "cancel" : "connect" }, errorKind, async (span) => {
+  return inSpan(traces, "connector.connect", { "dispand.connector.step": "cancel" in press ? "cancel" : "connect" }, errorKind, async (span) => {
     const result = await press_(app, handle, headers, press);
-    span.setAttribute("dispand.result", "url" in result ? "ok" : result.refused);
+    const outcome = "url" in result ? "ok" : result.refused;
+    span.setAttribute("dispand.result", outcome);
+    steps.add(1, { "dispand.connector.step": "cancel" in press ? "cancel" : "connect", "dispand.result": outcome });
     return result;
   });
 }

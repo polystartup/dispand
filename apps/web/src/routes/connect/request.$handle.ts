@@ -19,8 +19,10 @@ async function press({ request, params }: { request: Request; params: { handle: 
   if (!choice) return json({ refused: "broken" }, 400);
   const app = await getApp();
   const result = await pressConnect(app, params.handle, request.headers, choice);
-  // Done with: the pending request goes, so a reload shows the page's "all set".
-  return "url" in result ? json(result, 200, { "set-cookie": dropPending(app.appUrl, params.handle) }) : json(result, result.refused === "origin" ? 403 : 409);
+  // Done with, or already used: the pending request goes, so the page then says "all set".
+  const drop = { "set-cookie": dropPending(app.appUrl, params.handle) };
+  if ("url" in result) return json(result, 200, drop);
+  return json(result, result.refused === "origin" ? 403 : 409, result.refused === "used" ? drop : undefined);
 }
 
 export const Route = createFileRoute("/connect/request/$handle")({ server: { handlers: { GET: describe, POST: press } } });

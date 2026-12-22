@@ -6,6 +6,8 @@ import { audit, connectorGrants, oauthClient, oauthConsent } from "../db/schema.
 import { harnessIn, ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { beginConnect, describeConnect, KEPT, MAX_FIELD, pressConnect, type ConnectView } from "./connect.ts";
+import { memoryRateLimits } from "./limits.ts";
+import { handleConnectorMcp } from "./mcp.ts";
 import { connectorAuthHandler } from "./oauth.ts";
 
 const APP_URL = "https://dispand.test";
@@ -15,10 +17,17 @@ const CALLBACK = "https://claude.ai/api/mcp/auth_callback";
 const TOOL = "https://tool.example/oauth/client.json";
 const TOOL_CALLBACK = "https://tool.example/callback";
 const SKIPPER = "https://skip.example/oauth/client.json";
+const CLAUDE_CODE = "https://claude.ai/oauth/claude-code-client-metadata";
 
 const publicClient = { token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] };
 const documents: Record<string, object> = {
   [CLAUDE]: { client_id: CLAUDE, client_name: "Claude", redirect_uris: [CALLBACK], ...publicClient },
+  [CLAUDE_CODE]: {
+    client_id: CLAUDE_CODE,
+    client_name: "Claude Code",
+    redirect_uris: ["http://localhost/callback", "http://127.0.0.1/callback"],
+    ...publicClient,
+  },
   // A client Dispand doesn't know, which calls itself Claude.
   [TOOL]: { client_id: TOOL, client_name: "Claude", redirect_uris: [TOOL_CALLBACK], ...publicClient },
   // One whose document asks to skip consent.
@@ -84,6 +93,22 @@ function begin(app: Installed, over?: Record<string, string>, session = app.head
 const headersOf = (app: Installed, session = app.headers, origin: string | null = APP_URL) =>
   new Headers({ cookie: cookieHeader(app.jar, session), ...(origin ? { origin } : {}) });
 
+const stemStart = (app: Installed, token: string) =>
+  handleConnectorMcp(
+    new Request(MCP, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": "2025-11-25",
+        authorization: `Bearer ${token}`,
+        "x-real-ip": "192.0.2.1",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "stem_start", arguments: {} } }),
+    }),
+    { ...app.app, rateLimits: memoryRateLimits() },
+  );
+
 const press = (app: Installed, handle: string, body: { workspaceId: string } | { cancel: true }, headers = headersOf(app)) =>
   pressConnect(app.app, handle, headers, body);
 
@@ -136,6 +161,19 @@ test("a Connect: the page shows the request, the press grants once, binds the co
     }),
   );
   expect(exchanged.status).toBe(200);
+  const tokens = (await exchanged.json()) as { access_token: string; refresh_token: string };
+  expect((await stemStart(app, tokens.access_token)).status).toBe(200);
+  // With no consent record left, the refresh token still rotates, and the new access token still reaches /mcp.
+  const rotated = await http(
+    new Request(`${APP_URL}/api/auth/oauth2/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: CLAUDE }),
+    }),
+  );
+  expect(rotated.status).toBe(200);
+  expect((await stemStart(app, ((await rotated.json()) as { access_token: string }).access_token)).status).toBe(200);
+  expect((await app.db.select({ endedAt: connectorGrants.endedAt }).from(connectorGrants))[0]).toEqual({ endedAt: null });
 
   // The same request pressed again grants nothing more.
   expect(await press(app, handle, { workspaceId: app.workspaceId })).toEqual({ refused: "used" });
@@ -195,6 +233,11 @@ test("a request whose shape is wrong is refused before anything is kept or fetch
   expect(refused({ scope: "openid" })).toBeUndefined();
   expect(refused({ client_id: "http://tool.example/client.json" })).toBeUndefined();
   expect(refused({ response_type: "token" })).toBeUndefined();
+  // The browser is only ever sent back over https, or to a program on this computer.
+  for (const redirect_uri of ["javascript:alert(1)", "com.example.app:/callback", "http://tool.example/callback", "data:text/html,x"]) {
+    expect(refused({ redirect_uri })).toBeUndefined();
+  }
+  expect(refused({ redirect_uri: "http://127.0.0.1:53682/callback" })).toBeDefined();
   const repeated = authorizeUrl();
   repeated.searchParams.append("state", "again");
   expect(beginConnect(app, repeated, null)).toBeUndefined();
@@ -229,4 +272,19 @@ test("only workspaces the person may open are offered, each saying whether it ha
   expect(await press(app, handle, { workspaceId: b.workspaceId }, headersOf(app, memberHeaders))).toEqual({ refused: "workspace" });
   expect(await press(app, handle, { workspaceId: app.workspaceId }, headersOf(app, memberHeaders))).toEqual({ refused: "model" });
   expect(await app.db.select().from(connectorGrants)).toEqual([]);
+});
+
+test("Claude Code connects through a loopback redirect on the port it chose", async () => {
+  const app = await install();
+  const handle = begin(app, { client_id: CLAUDE_CODE, redirect_uri: "http://127.0.0.1:53682/callback" })!;
+  expect(await describeConnect(app.app, handle, headersOf(app))).toMatchObject({
+    state: "ready",
+    client: "Claude Code",
+    known: true,
+    redirectHost: "127.0.0.1:53682",
+    loopback: true,
+  });
+  const back = new URL(((await press(app, handle, { workspaceId: app.workspaceId })) as { url: string }).url);
+  expect(`${back.origin}${back.pathname}`).toBe("http://127.0.0.1:53682/callback");
+  expect(back.searchParams.get("code")).toBeTruthy();
 });
