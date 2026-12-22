@@ -50,8 +50,17 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   no tool, prompt, resource or listing, and no lookup for a bearer not shaped as a connector token. The answer names the
   install's own URL, never the request's host; past its caller's bucket (an address, or a vendor's published range) it is a 429.
   [`connector/mcp.test.ts`](packages/domain/src/connector/mcp.test.ts): "without a valid connector token, every method, tool name and bearer gets the 401 pointing to the metadata, and nothing else",
-  "a connector-shaped token nobody issued gets the same 401, and the default verifier knows none" and
+  "a connector-shaped token nobody issued gets the same 401" and
   "past its bucket, a caller without a token gets a 429 with Retry-After; an address's limit stays apart from a vendor's range".
+- **A connector token is the only way into the workspace tools**: bound to one person, workspace and client, its
+  grant and the person's role read live on every request, usable only once its code is exchanged, and ended for good
+  through one path that writes its Audit row; tokens are stored hashed and never logged or traced.
+  [`connector/grants.test.ts`](packages/domain/src/connector/grants.test.ts): "a removed person's token stops at once, and their grant ends as access lost, with its row",
+  "a revoked grant's token stops at once; the end path runs once, and leaves the person's other grant of the client alive",
+  "a grant whose refresh tokens died behind Dispand's back is refused and ended; one mid-rotation is not",
+  "a pending grant, never exchanged, has no token that reaches it; a token of another grant or client never does",
+  "every end of a grant goes through the one end path: its callers are listed here" and
+  "tokens never reach spans, logs or metrics; the counters carry the known label and the reason only".
 - **Dispand's views in an AI host open no channel to the model**: they declare no capability and register no app
   tool, never write the model's context or send it a message, render only the tool's result as text (never the input
   the host forwards), take host messages only from their parent, and load, connect to and frame no outside domain.

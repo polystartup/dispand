@@ -168,6 +168,9 @@
     },
     "webhook": {
       "received": "Webhook delivery received"
+    },
+    "connector": {
+      "revoked": "Connected app disconnected"
     }
   },
   "resource": {
@@ -192,7 +195,8 @@
     "page": "Page",
     "workspace": "Workspace",
     "user": "Person",
-    "budget": "Budget"
+    "budget": "Budget",
+    "connector": "Connected app"
   },
   "detail": {
     "agentId": "Agent id",
@@ -220,6 +224,7 @@
     "triggerName": "Trigger",
     "skillName": "Skill",
     "pluginName": "Plugin",
+    "clientLabel": "Client",
     "skills": "Skills",
     "tools": "Tools",
     "agents": "Agents",
@@ -331,7 +336,8 @@
     "plugin": "Plugin changes",
     "workspace": "Workspace access",
     "profile": "Profile",
-    "budget": "Budgets"
+    "budget": "Budgets",
+    "connector": "Connected apps"
   },
   "privateConversation": "a private conversation"
 }

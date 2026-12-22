@@ -12,14 +12,21 @@ import {
   verifyBearerToken,
 } from "@modelcontextprotocol/server";
 import type { BetterAuthRateLimitStorage } from "better-auth";
+import { eq } from "drizzle-orm";
+import { z } from "zod";
+import { inScope } from "../db/scope.ts";
+import { user, workspaces } from "../db/schema.ts";
 import { errorKind, logError } from "../log.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
+import { organizationRefusal } from "../workspace/gate.ts";
+import { connectorTokens, grantOf, type ConnectorGrant, type GrantStores } from "./grants.ts";
 import { signInRefused } from "./limits.ts";
 
 // Dispand's MCP server for AI hosts (`/mcp`): stateless, on MCP 2026-07-28 and, for hosts that
-// still speak it, 2025-11-25. Only a valid connector token gets past the sign-in gate; every other
-// request gets the 401 that points to the protected resource metadata, and nothing else: no tool,
-// prompt, resource or listing. The gate reads the headers only, never the body.
+// still speak it, 2025-11-25. Only a valid connector token (`grants.ts`) gets past the sign-in gate;
+// every other request gets the 401 that points to the protected resource metadata, and nothing else:
+// no tool, prompt, resource or listing. The gate reads the headers only, never the body. Past it, the
+// workspace tools act for the token's grant: its person, in its workspace, with their role read now.
 
 const VERSION = "1.0.0";
 /** The largest legal call, refused before it is parsed: 200,000 characters of page code, each possibly a six-byte JSON escape. */
@@ -39,21 +46,18 @@ const METHODS = new Set([
 ]);
 
 const traces = tracer("connector");
-const requests = meter("connector").counter("dispand.connector.requests", { description: "Requests to /mcp, by outcome" });
+const metrics = meter("connector");
+const requests = metrics.counter("dispand.connector.requests", { description: "Requests to /mcp, by outcome" });
+const toolCalls = metrics.counter("dispand.connector.tool_calls", { description: "Workspace tool calls on /mcp, by tool and outcome" });
 
-/** What `/mcp` needs of the app: where sign-in answers are counted, and the install's own URL. */
-export type ConnectorApp = { rateLimits: BetterAuthRateLimitStorage; appUrl: string };
-
-/** No connector token is issued yet: every bearer is refused, so every request gets the sign-in answer. */
-export const NO_TOKENS: OAuthTokenVerifier = {
-  verifyAccessToken: () => Promise.reject(new OAuthError(OAuthErrorCode.InvalidToken, "Unknown token")),
-};
+/** What `/mcp` needs of the app: where sign-in answers are counted, the install's own URL, and where grants and tokens are. */
+export type ConnectorApp = GrantStores & { rateLimits: BetterAuthRateLimitStorage; appUrl: string };
 
 /** `/mcp` on the install's own URL (never the request's `Host`), the resource its tokens are bound to. */
-export const resourceUrl = (app: ConnectorApp) => new URL("/mcp", app.appUrl);
+export const resourceUrl = (app: Pick<ConnectorApp, "appUrl">) => new URL("/mcp", app.appUrl);
 
 /** The protected resource metadata (RFC 9728) of `/mcp`: the authorization server is the install's Better Auth. */
-export function protectedResourceMetadata(app: ConnectorApp) {
+export function protectedResourceMetadata(app: Pick<ConnectorApp, "appUrl">) {
   return buildOAuthProtectedResourceMetadata({
     // Only the issuer is read: its own metadata is served by the authorization server.
     oauthMetadata: { issuer: new URL("/api/auth", app.appUrl).href } as AuthorizationServerMetadata,
@@ -66,7 +70,7 @@ export function protectedResourceMetadata(app: ConnectorApp) {
 }
 
 /** Answers `/.well-known/oauth-protected-resource/mcp`: public, for any origin, as AI hosts read it. */
-export function protectedResourceMetadataResponse(app: ConnectorApp): Response {
+export function protectedResourceMetadataResponse(app: Pick<ConnectorApp, "appUrl">): Response {
   return Response.json(protectedResourceMetadata(app), { headers: { "access-control-allow-origin": "*", "cache-control": "public, max-age=3600" } });
 }
 
@@ -93,13 +97,61 @@ async function signedIn(request: Request, app: ConnectorApp, verifier: OAuthToke
   return bearerAuthChallengeResponse(new OAuthError(OAuthErrorCode.InvalidToken, "Sign in to Dispand"), { resourceMetadataUrl });
 }
 
-/** One handler per app: the SDK builds a server per request; a signed-in request's tools join with the workspace tools. */
+type ToolResult = { content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown>; isError?: true };
+
+/**
+ * One workspace tool call for the grant: its span and counter carry the tool's name and outcome
+ * only. While the install refuses the grant's organization, the call answers its refusal as a tool
+ * error. The work runs in the grant's scope.
+ */
+function toolCall(app: ConnectorApp, grant: ConnectorGrant, name: string, work: () => Promise<ToolResult>): Promise<ToolResult> {
+  return inSpan(traces, "connector.tool", { "mcp.tool.name": name }, errorKind, async (span) => {
+    const counted = (result: "ok" | "refused") => {
+      span.setAttribute("dispand.result", result);
+      toolCalls.add(1, { "mcp.tool.name": name, "dispand.result": result });
+    };
+    const refused = organizationRefusal(app.db, grant.organizationId, "request");
+    if (refused) {
+      counted("refused");
+      return { content: [{ type: "text", text: refused.message }], isError: true };
+    }
+    const result = await inScope({ userId: grant.userId, organizationId: grant.organizationId, workspaceId: grant.workspaceId }, work);
+    counted("ok");
+    return result;
+  });
+}
+
+/** The workspace tools of a grant's request. For now only the start of a conversation, which names who and where. */
+function serverFor(app: ConnectorApp, grant: ConnectorGrant | undefined): McpServer {
+  const server = new McpServer({ name: "dispand", version: VERSION }, { capabilities: { tools: {} } });
+  if (!grant) return server;
+  server.registerTool(
+    "stem_start",
+    {
+      description: "Returns the person this connection acts for and the Dispand workspace it works in.",
+      inputSchema: z.object({}),
+      outputSchema: z.object({ person: z.string(), workspace: z.string() }),
+    },
+    () =>
+      toolCall(app, grant, "stem_start", async () => {
+        const [[person], [workspace]] = await Promise.all([
+          app.db.select({ name: user.name }).from(user).where(eq(user.id, grant.userId)),
+          app.db.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.id, grant.workspaceId)),
+        ]);
+        const names = { person: person?.name ?? "", workspace: workspace?.name ?? "" };
+        return { content: [{ type: "text", text: JSON.stringify(names) }], structuredContent: names };
+      }),
+  );
+  return server;
+}
+
+/** One handler per app: the SDK builds a server per request, from the grant its token resolved to. */
 const handlers = new WeakMap<ConnectorApp, ReturnType<typeof createMcpHandler>>();
 
 function connectedHandler(app: ConnectorApp) {
   let handler = handlers.get(app);
   if (!handler) {
-    handler = createMcpHandler(() => new McpServer({ name: "dispand", version: VERSION }, { capabilities: { tools: {} } }), {
+    handler = createMcpHandler((ctx) => serverFor(app, grantOf(ctx.authInfo)), {
       responseMode: "json",
       maxRequestBodySize: MAX_BODY_BYTES,
       onerror: (err) => logError("connector endpoint failed", err),
@@ -118,10 +170,10 @@ function methodOf(request: Request): string {
 
 /**
  * Answers one request to `/mcp`. Its span and counter carry the method (a known one's name, never
- * what a caller wrote there) and the outcome only. `verifier` checks connector tokens; none is
- * issued yet.
+ * what a caller wrote there) and the outcome only. `verifier` checks connector tokens: the grants'
+ * own (`connectorTokens`) unless a test gives another.
  */
-export function handleConnectorMcp(request: Request, app: ConnectorApp, verifier: OAuthTokenVerifier = NO_TOKENS): Promise<Response> {
+export function handleConnectorMcp(request: Request, app: ConnectorApp, verifier: OAuthTokenVerifier = connectorTokens(app)): Promise<Response> {
   return inSpan(traces, "connector.mcp", { "mcp.method.name": methodOf(request) }, errorKind, async (span) => {
     const auth = await signedIn(request, app, verifier);
     const counted = (result: "connected" | "sign_in" | "limited") => {

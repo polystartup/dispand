@@ -112,6 +112,7 @@ export const AUDIT_ACTIONS = [
   "budget.resumed",
   "budget.jobLimitReached",
   "budget.jobLimitAnswered",
+  "connector.revoked",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -142,6 +143,7 @@ export const AUDIT_RESOURCES = [
   "workspace",
   "user",
   "budget",
+  "connector",
 ] as const;
 export type AuditResource = (typeof AUDIT_RESOURCES)[number];
 
@@ -215,6 +217,8 @@ export const AuditDetails = z
     toolName: name,
     /** A plugin's name as it was then. */
     pluginName: name,
+    /** A connector grant's client, by the label Dispand gave it (`connector/`): never its URL. */
+    clientLabel: name,
     /** A skill package's name. */
     skillName: name,
     tableName: name,

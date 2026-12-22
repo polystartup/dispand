@@ -67,6 +67,11 @@ const PERSONAL = [
   "subscription_enrollments",
   // Their own subscriptions' plan limits, which only they read.
   "subscription_limits",
+  // Their connections of AI hosts, and the provider plugin's rows for them (`connector/`).
+  "connector_grants",
+  "oauth_access_token",
+  "oauth_refresh_token",
+  "oauth_consent",
 ];
 test("deleting a person reaches only their personal rows", async () => {
   const { db } = await ownerContext();

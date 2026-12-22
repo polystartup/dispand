@@ -37,6 +37,7 @@ import type { PluginDefinitions, PrimitiveDefinition } from "../plugins/definiti
 import type { NotImported, PluginComponents } from "../plugins/read-plugin.ts";
 import type { ToolAction } from "../tools/mcp.ts";
 import { AUDIT_ACTIONS, AUDIT_RESOURCES, AUDIT_RESULTS, type AuditActor, type AuditDetails } from "../audit/model.ts";
+import { GRANT_END_REASONS } from "../connector/model.ts";
 import type { Powers } from "../pages/powers.ts";
 import type { AgentSnapshot, Paused, PendingAction } from "./jsonb.ts";
 
@@ -216,6 +217,148 @@ export const verification = pgTable("verification", {
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// The tables of Better Auth's OAuth provider plugin (`@better-auth/oauth-provider`), the authorization
+// server AI hosts sign in through (`connector/`): its seven models, field for field (`connector/tables.test.ts`).
+// Its tokens are stored hashed; `reference_id` names the connector grant they were issued for. A
+// person's rows go with them.
+const createdUpdated = () => ({
+  createdAt: timestamp("created_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }),
+});
+// An access token dies with the browser session it was issued in (the host refreshes); a refresh token
+// for `offline_access` outlives it, losing only its session.
+const issued = (onSessionDelete: "cascade" | "set null") => ({
+  clientId: text("client_id")
+    .notNull()
+    .references(() => oauthClient.clientId, { onDelete: "cascade" }),
+  sessionId: text("session_id").references(() => session.id, { onDelete: onSessionDelete }),
+  referenceId: text("reference_id"),
+  authorizationCodeId: text("authorization_code_id"),
+  resources: text("resources").array(),
+  requestedUserInfoClaims: text("requested_user_info_claims").array(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }),
+  revoked: timestamp("revoked", { withTimezone: true }),
+  confirmation: jsonb("confirmation"),
+  scopes: text("scopes").array().notNull(),
+});
+
+export const oauthClient = pgTable("oauth_client", {
+  id: text("id").primaryKey(),
+  clientId: text("client_id").notNull().unique(),
+  clientSecret: text("client_secret"),
+  clientDiscoveryId: text("client_discovery_id"),
+  disabled: boolean("disabled").default(false),
+  skipConsent: boolean("skip_consent"),
+  enableEndSession: boolean("enable_end_session"),
+  subjectType: text("subject_type"),
+  scopes: text("scopes").array(),
+  clientCredentialsScopes: text("client_credentials_scopes").array().default([]),
+  // A client is shared by everyone who connects it: the person who made one doesn't take it with them.
+  userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+  ...createdUpdated(),
+  name: text("name"),
+  uri: text("uri"),
+  icon: text("icon"),
+  contacts: text("contacts").array(),
+  tos: text("tos"),
+  policy: text("policy"),
+  softwareId: text("software_id"),
+  softwareVersion: text("software_version"),
+  softwareStatement: text("software_statement"),
+  redirectUris: text("redirect_uris").array().notNull(),
+  postLogoutRedirectUris: text("post_logout_redirect_uris").array(),
+  backchannelLogoutUri: text("backchannel_logout_uri"),
+  backchannelLogoutSessionRequired: boolean("backchannel_logout_session_required"),
+  tokenEndpointAuthMethod: text("token_endpoint_auth_method"),
+  applicationType: text("application_type"),
+  jwks: text("jwks"),
+  jwksUri: text("jwks_uri"),
+  grantTypes: text("grant_types").array(),
+  responseTypes: text("response_types").array(),
+  requirePKCE: boolean("require_pkce"),
+  dpopBoundAccessTokens: boolean("dpop_bound_access_tokens").default(false),
+  referenceId: text("reference_id"),
+  metadata: jsonb("metadata"),
+});
+
+export const oauthResource = pgTable("oauth_resource", {
+  id: text("id").primaryKey(),
+  identifier: text("identifier").notNull().unique(),
+  name: text("name").notNull(),
+  accessTokenTtl: integer("access_token_ttl"),
+  refreshTokenTtl: integer("refresh_token_ttl"),
+  signingAlgorithm: text("signing_algorithm"),
+  signingKeyId: text("signing_key_id"),
+  allowedScopes: text("allowed_scopes").array(),
+  customClaims: jsonb("custom_claims"),
+  dpopBoundAccessTokensRequired: boolean("dpop_bound_access_tokens_required").default(false),
+  disabled: boolean("disabled").default(false),
+  ...createdUpdated(),
+  policyVersion: integer("policy_version").default(1),
+  metadata: jsonb("metadata"),
+});
+
+export const oauthClientResource = pgTable("oauth_client_resource", {
+  id: text("id").primaryKey(),
+  clientId: text("client_id")
+    .notNull()
+    .references(() => oauthClient.clientId, { onDelete: "cascade" }),
+  resourceId: text("resource_id")
+    .notNull()
+    .references(() => oauthResource.identifier, { onDelete: "cascade" }),
+  metadata: jsonb("metadata"),
+  createdAt: timestamp("created_at", { withTimezone: true }),
+});
+
+export const oauthRefreshToken = pgTable(
+  "oauth_refresh_token",
+  {
+    id: text("id").primaryKey(),
+    token: text("token").notNull().unique(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    ...issued("set null"),
+    rotatedAt: timestamp("rotated_at", { withTimezone: true }),
+    rotationReplayResponse: text("rotation_replay_response"),
+    rotationReplayExpiresAt: timestamp("rotation_replay_expires_at", { withTimezone: true }),
+    authTime: timestamp("auth_time", { withTimezone: true }),
+  },
+  (t) => [index("oauth_refresh_token_reference_idx").on(t.referenceId), index("oauth_refresh_token_client_user_idx").on(t.clientId, t.userId)],
+);
+
+export const oauthAccessToken = pgTable(
+  "oauth_access_token",
+  {
+    id: text("id").primaryKey(),
+    token: text("token").unique(),
+    userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
+    ...issued("cascade"),
+    refreshId: text("refresh_id").references(() => oauthRefreshToken.id, { onDelete: "cascade" }),
+  },
+  (t) => [index("oauth_access_token_reference_idx").on(t.referenceId), index("oauth_access_token_client_user_idx").on(t.clientId, t.userId)],
+);
+
+export const oauthConsent = pgTable("oauth_consent", {
+  id: text("id").primaryKey(),
+  clientId: text("client_id")
+    .notNull()
+    .references(() => oauthClient.clientId, { onDelete: "cascade" }),
+  userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
+  referenceId: text("reference_id"),
+  resources: text("resources").array(),
+  requestedUserInfoClaims: text("requested_user_info_claims").array(),
+  scopes: text("scopes").array().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }),
+});
+
+export const oauthClientAssertion = pgTable("oauth_client_assertion", {
+  id: text("id").primaryKey(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 });
 
 // Runners: machines that run CLI harnesses and dial out to the hub.
@@ -2509,6 +2652,39 @@ export const audit = pgTable(
     oneOf(t.action, AUDIT_ACTIONS),
     oneOf(t.resourceType, AUDIT_RESOURCES),
     oneOf(t.result, AUDIT_RESULTS),
+  ],
+);
+
+/**
+ * A connector grant (`connector/`): one person's connection of one AI host client (`client_id`, its URL)
+ * to one workspace, under the label Dispand derived for the client. Recorded at Connect, it is pending
+ * until its code is exchanged; it lives while it holds a live refresh token, read at use, and ends,
+ * for good, only through `endGrant` (`ended_at`, `end_reason`). Its tokens name it by `reference_id`.
+ */
+export const connectorGrants = pgTable(
+  "connector_grants",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    clientId: text("client_id").notNull(),
+    label: text("label").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    endReason: text("end_reason", { enum: GRANT_END_REASONS }),
+  },
+  (t) => [
+    index("connector_grants_user_idx").on(t.userId),
+    index("connector_grants_workspace_idx").on(t.workspaceId),
+    oneOf(t.endReason, GRANT_END_REASONS),
+    check("connector_grants_end", sql`(${t.endedAt} is null) = (${t.endReason} is null)`),
   ],
 );
 

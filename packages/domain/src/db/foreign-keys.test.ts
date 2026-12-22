@@ -113,12 +113,20 @@ const LISTED: Record<string, [Kind, string]> = {
   "workflow_versions.workflow_id → workflows": ["child", "the workflow's versions"],
 };
 
-// Not workspace rows: people, organizations, workspaces themselves, and a person's devices.
+// Not workspace rows: people, organizations, workspaces themselves, a person's devices, and Better Auth's
+// tables (its OAuth provider's too: a connector grant names its workspace, `connector_grants`).
 const OUTSIDE = new Set([
   "user",
   "account",
   "session",
   "verification",
+  "oauth_client",
+  "oauth_resource",
+  "oauth_client_resource",
+  "oauth_access_token",
+  "oauth_refresh_token",
+  "oauth_consent",
+  "oauth_client_assertion",
   "organizations",
   "organization_members",
   "workspaces",
