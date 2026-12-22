@@ -1,65 +1,12 @@
-import { ChevronRight } from "lucide-react";
-import { Fragment, type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { api } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import type { MonthReads } from "./BudgetTables.tsx";
 import { rateText } from "./Prices.tsx";
-import { type Spend, SpendAmount } from "./ThisMonth.tsx";
-import { cell, SpendingSection, SpendingTable } from "./Table.tsx";
+import { SpendAmount } from "./ThisMonth.tsx";
+import { cell, SpendingTable } from "./Table.tsx";
 
 type Prices = Awaited<ReturnType<typeof api.spending.prices>>;
-
-/**
- * This month by agent: each agent's spend, which opens to its triggers and the rest of its work
- * (chats, consults, workflow steps).
- */
-export function ByAgent({ month }: { month: MonthReads }) {
-  const { t } = useTranslation("spending");
-  const [open, setOpen] = useState<string[]>([]);
-  const { byAgent } = month;
-  if (byAgent.length === 0) return null;
-  const row = (key: string, label: ReactNode, spend: Spend, nested = false) => (
-    <tr key={key}>
-      <th scope="row" className={`${cell} font-normal ${nested ? "pl-9 text-muted" : ""}`}>
-        {label}
-      </th>
-      <td className={cell}>
-        <SpendAmount spend={spend} />
-      </td>
-    </tr>
-  );
-  return (
-    <SpendingSection id="spending-by-agent" title={t("byAgent.title")}>
-      <SpendingTable labelledBy="spending-by-agent" head={[t("byAgent.agent"), t("spend")]}>
-        {byAgent.map((agent) => {
-          const key = agent.agentId ?? `name:${agent.name}`;
-          const name = agent.agentId === null && !agent.name ? t("byAgent.noAgent") : agent.deleted ? t("deleted", { name: agent.name }) : agent.name;
-          const expanded = open.includes(key);
-          const toggle = (
-            <button
-              type="button"
-              aria-expanded={expanded}
-              onClick={() => setOpen(expanded ? open.filter((k) => k !== key) : [...open, key])}
-              className="-my-2 inline-flex min-h-11 items-center gap-1 text-left hover:text-fg"
-            >
-              <ChevronRight size={14} aria-hidden className={expanded ? "rotate-90 transition" : "transition"} />
-              {name}
-            </button>
-          );
-          const other = agent.other.estimatedMicros + agent.other.subscriptionMicros > 0;
-          return (
-            <Fragment key={key}>
-              {row(key, agent.triggers.length > 0 ? toggle : name, agent.spend)}
-              {expanded && agent.triggers.map((tr) => row(`${key}/${tr.triggerId}`, tr.deleted ? t("deleted", { name: tr.name }) : tr.name, tr.spend, true))}
-              {expanded && other && row(`${key}/other`, t("byAgent.other"), agent.other, true)}
-            </Fragment>
-          );
-        })}
-      </SpendingTable>
-    </SpendingSection>
-  );
-}
 
 /**
  * This month by harness and model: spend, and tokens in (of which cached) and out. A model whose
@@ -80,29 +27,25 @@ export function ByModel({ byModel, prices }: { byModel: MonthReads["byModel"]; p
       : t("byModel.notSetDearest");
   };
   return (
-    <SpendingSection id="spending-by-model" title={t("byModel.title")}>
-      <SpendingTable labelledBy="spending-by-model" head={[t("byModel.model"), t("byModel.tokens"), t("spend")]}>
-        {byModel.map((m) => (
-          <tr key={`${m.harnessId}/${m.model}/${m.planLogin}`}>
-            <th scope="row" className={`${cell} font-normal`}>
-              {m.harnessName ? t("byModel.named", { harness: m.harnessName, model: m.model }) : m.model}
-              {[m.notSet && notSet(m.harnessId, m.model), m.planLogin && t("byModel.subscription"), m.sizeEstimated && t("byModel.sizeEstimated")]
-                .filter((label): label is string => !!label)
-                .map((label) => (
-                  <span key={label} className="block text-[12px] text-muted">
-                    {label}
-                  </span>
-                ))}
-            </th>
-            <td className={cell}>
-              {t("byModel.tokenValues", { input: tokens(m.inputTokens), cached: tokens(m.cachedTokens), output: tokens(m.outputTokens) })}
-            </td>
-            <td className={cell}>
-              <SpendAmount spend={m.spend} />
-            </td>
-          </tr>
-        ))}
-      </SpendingTable>
-    </SpendingSection>
+    <SpendingTable label={t("byModel.title")} head={[t("byModel.model"), t("byModel.tokens"), t("spend")]}>
+      {byModel.map((m) => (
+        <tr key={`${m.harnessId}/${m.model}/${m.planLogin}`}>
+          <th scope="row" className={`${cell} font-normal`}>
+            {m.harnessName ? t("byModel.named", { harness: m.harnessName, model: m.model }) : m.model}
+            {[m.notSet && notSet(m.harnessId, m.model), m.planLogin && t("byModel.subscription"), m.sizeEstimated && t("byModel.sizeEstimated")]
+              .filter((label): label is string => !!label)
+              .map((label) => (
+                <span key={label} className="block text-[12px] text-muted">
+                  {label}
+                </span>
+              ))}
+          </th>
+          <td className={cell}>{t("byModel.tokenValues", { input: tokens(m.inputTokens), cached: tokens(m.cachedTokens), output: tokens(m.outputTokens) })}</td>
+          <td className={cell}>
+            <SpendAmount spend={m.spend} />
+          </td>
+        </tr>
+      ))}
+    </SpendingTable>
   );
 }

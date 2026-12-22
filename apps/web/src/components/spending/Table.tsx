@@ -1,3 +1,4 @@
+import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 
 /** A cell of the Spending page's tables: a long name or model wraps; a table still too wide for a phone scrolls in its own box. */
@@ -46,5 +47,28 @@ export function SpendingTable({
         <tbody>{children}</tbody>
       </table>
     </div>
+  );
+}
+
+/**
+ * A section of the Spending page that opens on demand: its title and a one-line brief of what it
+ * holds ("$5 per Job · UTC"). Open from the start when the address names it (`#id`), as links do.
+ */
+export function SpendingFold({ id, title, brief, children }: { id: string; title: string; brief: ReactNode; children: ReactNode }) {
+  return (
+    <details
+      id={id}
+      open={typeof location !== "undefined" && location.hash === `#${id}` ? true : undefined}
+      className="group rounded-2xl bg-surface shadow-card"
+    >
+      <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center justify-between gap-x-3 gap-y-1 px-5 py-3 [&::-webkit-details-marker]:hidden">
+        <h2 className="text-[17px] font-medium tracking-tight">{title}</h2>
+        <span className="flex items-center gap-2 text-[13px] text-muted">
+          {brief}
+          <ChevronRight size={14} aria-hidden className="transition group-open:rotate-90" />
+        </span>
+      </summary>
+      <div className="space-y-6 px-5 pb-4">{children}</div>
+    </details>
   );
 }

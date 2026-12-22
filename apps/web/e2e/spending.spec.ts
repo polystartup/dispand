@@ -1,29 +1,39 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { axeViolations } from "./axe.ts";
+import { shoot } from "./budget-setup.ts";
 import { rpc, writer } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
 
+/** Whether the page scrolls sideways at its width. */
+const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+
 // The main project shares the owner its setup created, whom the page is signed in as, and the
 // workspace's limits with every other spec: what this one changes, it puts back.
-test("a manager lowers the workspace's budget, and a member reads it as text", async ({ page, browser, baseURL }) => {
+test("a manager pauses the workspace at a $0 budget, tops it up apart from its recurring budget, and a member reads it", async ({ page, browser, baseURL }) => {
   const before = await rpc<{ budget: { cents: number } | null }>(page, "spending/workspace");
   try {
     await page.goto("/settings/spending");
     await hydrated(page);
     await expect(page.getByRole("heading", { name: "Spending", level: 1 })).toBeVisible();
-    // Once its settings have loaded: the time zone is asked with them, until one is saved, the browser's filled in.
-    const settings = page.getByRole("region", { name: "This workspace" });
-    await expect(settings).toBeVisible();
     const ask = page.getByRole("region", { name: "Which time zone do budgets count in?" });
+    const summary = page.getByRole("region", { name: "Workspace budget" });
+    await expect(summary).toBeVisible();
     if (await ask.isVisible()) {
       await ask.getByRole("button", { name: "Save" }).click();
       await expect(ask).toBeHidden();
     }
-    await settings.getByRole("textbox", { name: "Monthly budget for this workspace" }).fill("20");
-    await settings.getByRole("button", { name: "Save" }).click();
-    await expect(settings.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
-    await expect(page.getByText(/ left · resets on /)).toContainText(/^\$\d+\.\d\d left/);
+
+    // The recurring budget: previewed, then saved.
+    await summary.getByRole("button", { name: /^(Edit recurring|Set) budget$/ }).click();
+    const amount = summary.getByRole("textbox", { name: "Amount per month" });
+    await amount.fill("20");
+    await expect(summary.getByText("Each month: $20.")).toBeVisible();
+    await summary.getByRole("button", { name: "Save budget" }).click();
+    await expect(summary.getByRole("status").filter({ hasText: /^Saved/ })).toBeVisible();
     expect((await rpc<{ budget: { cents: number } }>(page, "spending/workspace")).budget.cents).toBe(2000);
+    await page.keyboard.press("Escape");
+    await expect(summary.getByRole("button", { name: "Edit recurring budget" })).toBeFocused();
+
     // The bar eases from the previous total on a new read, never on load, and jumps with reduced motion.
     await page.reload();
     await hydrated(page);
@@ -38,7 +48,33 @@ test("a manager lowers the workspace's budget, and a member reads it as text", a
     expect(await fill.evaluate((el) => getComputedStyle(el).transitionProperty)).toBe("none");
     await page.emulateMedia({ reducedMotion: null });
 
-    // A member: the same values, as text, and the page passes axe.
+    // At $0 the workspace holds its work: its alert comes first, and a top-up says what it does before it saves.
+    await rpc(page, "spending/setBudget", { scope: "workspace", cents: 0 });
+    await page.reload();
+    await hydrated(page);
+    const alert = page.getByRole("region", { name: "This workspace: work paused" });
+    await expect(alert).toBeVisible();
+    await expect(summary.getByText("$0 budget")).toBeVisible();
+    for (const width of [320, 390, 728, 1024]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await sideways(page), `sideways at ${width}`).toBe(false);
+    }
+    expect(await axeViolations(page)).toEqual([]);
+    await shoot(page, "spending-paused");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await shoot(page, "spending-paused-phone");
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await alert.getByRole("button", { name: "Top up this period" }).click();
+    await alert.getByRole("textbox", { name: "Add for this month" }).fill("1");
+    await expect(alert.getByText(/^This month's limit becomes \$1\.00, with \$/)).toBeVisible();
+    await expect(alert.getByText("Then it's back to the recurring $0 a month.")).toBeVisible();
+    expect(await axeViolations(page)).toEqual([]);
+    await alert.getByRole("button", { name: "Top up", exact: true }).click();
+    // Once it lets the work go, the alert stays, renamed, until its editor is closed.
+    await expect(page.getByRole("status").filter({ hasText: /^(Topped up|Saved, but)/ })).toBeVisible();
+    expect((await rpc<{ budget: { cents: number } }>(page, "spending/workspace")).budget.cents).toBe(0);
+
+    // A member: totals and states as text, no editor, and the page passes axe.
     const [scope] = await rpc<{ workspaceId: string; organizationId: string }[]>(page, "workspace/managed");
     const email = `spending-${Date.now()}@example.com`;
     const password = "a-member-password";
@@ -59,8 +95,10 @@ test("a manager lowers the workspace's budget, and a member reads it as text", a
       await expect(member).not.toHaveURL(/\/login/);
       await member.goto("/settings/spending");
       await hydrated(member);
+      await member.getByText("Job limits and workspace settings").click();
       await expect(member.getByText("Managers change these.")).toBeVisible();
       await expect(member.getByRole("textbox")).toHaveCount(0);
+      await expect(member.getByRole("button", { name: /budget|Top up/ })).toHaveCount(0);
       expect(await axeViolations(member)).toEqual([]);
     } finally {
       await ctx.close();
@@ -74,12 +112,12 @@ type Rates = { input: number; output: number; cacheRead: number; cacheWrite: num
 type HarnessPrices = { id: string; name: string; models: { model: string; rates: Rates; set: boolean; free: boolean; notSet: boolean }[] }[];
 
 // Writer's harness, an OpenAI-compatible endpoint the shared workspace keeps: what this spec sets, it puts back.
-test("a manager sets a model's prices under Prices", async ({ page }) => {
+test("a manager sets a model's prices under Model prices, opened by its link", async ({ page }) => {
   const { harnessId } = await writer(page);
   const harness = (await rpc<HarnessPrices>(page, "spending/prices")).find((h) => h.id === harnessId)!;
   const before = harness.models[0]!;
   try {
-    await page.goto("/settings/spending");
+    await page.goto("/settings/spending#spending-prices");
     await hydrated(page);
     const prices = page.getByRole("table", { name: `Prices on ${harness.name}` });
     const verb = before.notSet ? "Set" : "Edit";

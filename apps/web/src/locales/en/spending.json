@@ -24,10 +24,15 @@
   "deleted": "{{name}} (Deleted)",
   "triggerOf": "{{name}}, a trigger of {{agent}}",
   "byAgent": {
-    "title": "By agent",
-    "agent": "Agent",
+    "title": "Agents and triggers",
+    "agent": "Name",
+    "month": "This month",
+    "budget": "Budget",
     "noAgent": "Steps with no agent",
-    "other": "Chats, consults and other work"
+    "other": "Chats, consults and other work",
+    "agentApplies": "The agent's budget applies",
+    "setFor": "Set a budget on another agent",
+    "pick": "Pick an agent"
   },
   "byModel": {
     "title": "By harness and model",
@@ -41,24 +46,22 @@
     "sizeEstimated": "Estimated from size"
   },
   "budgets": {
-    "title": "Budgets",
-    "subject": "Subject",
-    "period": "Period",
-    "limit": "Limit",
-    "state": "State",
     "change": "Change",
     "workspace": "This workspace",
-    "day": "Day",
-    "month": "Month",
-    "none": "None",
-    "under": "Under its limit",
+    "none": "No budget",
+    "under": "Under budget · resets {{reset}}",
     "reachedAt": "Reached at {{time}} · pauses until {{reset}}",
     "reached": "Reached · pauses until {{reset}}",
     "midnight": "midnight",
     "midnightZoned": "midnight ({{zone}})",
     "edit": "Edit",
-    "editWorkspace": "Edit this workspace's budget",
-    "editOf": "Edit {{name}}'s budget"
+    "editOf": "Edit {{name}}'s budget",
+    "shortAt": "Too little left for the next call since {{time}} · pauses until {{reset}}",
+    "short": "Too little left for the next call · pauses until {{reset}}",
+    "of_day": "{{spent}} of {{limit}} today",
+    "of_month": "{{spent}} of {{limit}} this month",
+    "set": "Set budget",
+    "setOf": "Set budget for {{name}}"
   },
   "jobLimits": {
     "title": "Limits per Job",
@@ -68,7 +71,7 @@
     "workspace": "Workspace default"
   },
   "prices": {
-    "title": "Prices",
+    "title": "Model prices",
     "of": "Prices on {{harness}}",
     "model": "Model, per million tokens",
     "set": "Set",
@@ -77,11 +80,13 @@
     "editOf": "Edit the prices of {{model}} on {{harness}}",
     "reset": "Reset to list price",
     "save": "Save",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "unpriced_one": "{{count}} without a price",
+    "unpriced_other": "{{count}} without a price",
+    "allPriced": "All models priced"
   },
   "workspace": {
-    "title": "This workspace",
-    "budget": "Monthly budget for this workspace",
+    "title": "Job limits and workspace settings",
     "budgetHint": "When it is reached, its work pauses until it resets. Items and table changes wait; none is lost.",
     "perMonth": "Per month",
     "none": "None",
@@ -95,10 +100,10 @@
     "checkpointValue": "Ask every {{jobs}} Jobs",
     "invalidAmount": "An amount in dollars, up to {{max}}",
     "unknownZone": "Unknown time zone.",
-    "lowered": "This workspace has spent {{spent}} this month. At {{limit}}, its work pauses until {{date}}.",
     "save": "Save",
     "saved": "Saved.",
-    "managersChange": "Managers change these."
+    "managersChange": "Managers change these.",
+    "brief": "{{limit}} per Job · {{zone}}"
   },
   "zone": {
     "title": "Which time zone do budgets count in?",
@@ -158,5 +163,68 @@
     "window": "Window",
     "used": "Used",
     "resets": "Resets"
+  },
+  "summary": {
+    "title": "Workspace budget",
+    "set": "Set budget",
+    "edit": "Edit recurring budget",
+    "topUp": "Top up this month",
+    "noBudget": "No monthly budget",
+    "zero": "$0 budget",
+    "zeroText": "Work counted against this workspace's budget pauses until a manager raises it.",
+    "used": "{{percent}}% used",
+    "of": "{{spent}} of {{limit}}",
+    "estimated": "Estimated API cost",
+    "included": "Included in subscriptions, at list price",
+    "includedText": "Shared plans' use, valued at list prices. Not charged. Personal plans aren't counted here.",
+    "tokens": "{{total}} tokens",
+    "tokenSplit": "{{input}} in ({{cached}} cached) · {{output}} out"
+  },
+  "alert": {
+    "label": "{{name}}: work paused",
+    "title": "{{name}} holds work",
+    "topUp": "Top up this period",
+    "edit": "Edit recurring budget"
+  },
+  "editor": {
+    "reading": "Reading the budget…",
+    "noBudget": "This has no budget to top up.",
+    "topUpTitle": "Top up {{name}} for this period",
+    "recurringTitle": "{{name}}'s recurring budget",
+    "period": "Budget period",
+    "noBudgetChoice": "No budget",
+    "topUpLabel_day": "Add for today",
+    "topUpLabel_month": "Add for this month",
+    "amount_day": "Amount per day",
+    "amount_month": "Amount per month",
+    "topUpPreview_day": "Today's limit becomes {{limit}}, with {{left}} left, until it resets {{reset}}.",
+    "topUpPreview_month": "This month's limit becomes {{limit}}, with {{left}} left, until it resets {{reset}}.",
+    "recurringStays_day": "Then it's back to the recurring {{amount}} a day.",
+    "recurringStays_month": "Then it's back to the recurring {{amount}} a month.",
+    "zero": "$0 pauses its work at once, until someone raises it.",
+    "left_day": "{{spent}} spent today: {{left}} would be left of {{limit}} until it resets {{reset}}.",
+    "left_month": "{{spent}} spent this month: {{left}} would be left of {{limit}} until it resets {{reset}}.",
+    "pauses_day": "{{spent}} already spent today: at {{limit}}, its work would pause until it resets {{reset}}.",
+    "pauses_month": "{{spent}} already spent this month: at {{limit}}, its work would pause until it resets {{reset}}.",
+    "newPeriod_day": "What it already spent today counts toward it. It resets {{reset}}.",
+    "newPeriod_month": "What it already spent this month counts toward it. It resets {{reset}}.",
+    "each_day": "Each day: {{amount}}.",
+    "each_month": "Each month: {{amount}}.",
+    "resetsOn": "on {{date}}",
+    "resetsMidnight": "at midnight",
+    "resetsMidnightZoned": "at midnight ({{zone}})",
+    "save": "Save budget",
+    "topUpSave": "Top up",
+    "cancel": "Cancel",
+    "close": "Close",
+    "saved": "Saved.",
+    "toppedUp": "Topped up. Nothing else holds its work.",
+    "stillHeld": "Saved, but a limit still holds some of its work. See what waits.",
+    "changed": "This budget changed meanwhile. Check it and try again.",
+    "failed": "Couldn't save the budget. Try again.",
+    "readFailed": "Couldn't read this budget. Close and try again.",
+    "none_workspace": "No monthly budget: only agent and trigger budgets and the limit per Job cap this workspace's spend. Removing it isn't the same as setting it to $0.",
+    "none_agent": "No budget: its triggers' budgets, the workspace budget and the limit per Job still cap its work. Removing a budget isn't the same as setting it to $0.",
+    "none_trigger": "No budget: its agent's budget, the workspace budget and the limit per Job still cap its work. Removing a budget isn't the same as setting it to $0."
   }
 }

@@ -13,16 +13,16 @@ The last column says where a value is changed, starting from the account menu, a
 
 | What | Value | Changed in |
 | --- | --- | --- |
-| Monthly budget of the workspace | $50 | The account menu, then **Spending**, in the **This workspace** section (managers) |
-| Limit per Job | $5; a chat, and work on a person's own subscription, have none | The account menu, then **Spending**, in the **This workspace** section (managers). An agent or a trigger may set its own in its **Spending** section |
+| Monthly budget of the workspace | $50 | The account menu, then **Spending**, **Workspace budget** (managers) |
+| Limit per Job | $5; a chat, and work on a person's own subscription, have none | The account menu, then **Spending**, in **Job limits and workspace settings** (managers). An agent or a trigger may set its own in its **Spending** section |
 | Budget of an agent or a trigger | None, until a manager sets one for a day or a month | The account menu, then **Agents**, then the agent, then the **Settings** tab (for a trigger, the **Triggers** tab), in the **Spending** section (managers) |
 | Stem's budget | $5 a day, set when Stem is made | The account menu, then **Agents**, then Stem, then the **Settings** tab, in the **Spending** section (managers) |
 | An amount: a budget or a limit per Job | Up to $1,000,000, with up to two decimals | Fixed |
-| Price of a model | Its list price; a model with no list price counts at the highest listed rate | The account menu, then **Spending**, in the **Prices** section (managers) |
+| Price of a model | Its list price; a model with no list price counts at the highest listed rate | The account menu, then **Spending**, in **Model prices** (managers) |
 | A price you set | Dollars per million tokens, with up to six decimals, up to $1,000,000 | Fixed |
 | Warning before the monthly budget is reached | One notice to managers once a month passes 80% of it | Fixed |
-| Budget time zone | UTC until a manager sets one | The account menu, then **Spending**, in the **This workspace** section (managers) |
-| Checkpoint | 100 Jobs from one root cause, from 1 to 100,000 | The account menu, then **Spending**, in the **This workspace** section (managers) |
+| Budget time zone | UTC until a manager sets one | The account menu, then **Spending**, in **Job limits and workspace settings** (managers) |
+| Checkpoint | 100 Jobs from one root cause, from 1 to 100,000 | The account menu, then **Spending**, in **Job limits and workspace settings** (managers) |
 
 See [Budgets and spending](../automate/budgets.md) and [Checkpoints and limits](../automate/checkpoints.md).
 
