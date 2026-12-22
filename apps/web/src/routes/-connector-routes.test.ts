@@ -48,9 +48,10 @@ test("authorize keeps a well-shaped request in its own cookie and goes to its pa
   expect(kept.status).toBe(302);
   const handle = /^\/connect\/([A-Za-z0-9_-]{22})$/.exec(kept.headers.get("location")!)?.[1];
   expect(handle).toBeDefined();
-  expect(kept.headers.getSetCookie()).toEqual([
-    expect.stringMatching(new RegExp(`^dispand_connect_${handle}=sealed\\..+; Path=/connect; Max-Age=3600; HttpOnly; SameSite=Lax; Secure$`)),
-  ]);
+  const cookies = kept.headers.getSetCookie();
+  expect(cookies).toHaveLength(1);
+  expect(cookies[0]!.startsWith(`dispand_connect_${handle}=sealed.`)).toBe(true);
+  expect(cookies[0]!.endsWith("; Path=/connect; Max-Age=3600; HttpOnly; SameSite=Lax; Secure")).toBe(true);
 
   const refused = await handlersOf(Authorize).GET!({ request: new Request(authorizeUrl({ state: "s".repeat(513) })) });
   expect(refused.status).toBe(400);
