@@ -30,6 +30,10 @@ test("search only returns accessible records, including field-name and memory-bo
   expect((await find(pat, "pat@example.com")).people).toEqual([]);
   expect((await find(owner, "pat@example.com")).people).toEqual([{ id: "pat", name: "pat" }]);
   expect(await find(pat, "%")).toMatchObject({ tables: [], fields: [] });
+  const kept = await call(router.workflows.create, { name: "Budget review" }, { context: owner });
+  const gone = await call(router.workflows.create, { name: "Budget old" }, { context: owner });
+  await call(router.workflows.delete, { id: gone.id }, { context: owner });
+  for (const context of [owner, pat]) expect((await find(context, "budget")).workflows).toEqual([{ id: kept.id, name: "Budget review" }]);
   const { b } = await secondWorkspace(owner);
   expect(Object.values(await find(b, "budget")).flat()).toEqual([]);
   await call(router.workspace.removePerson, { organizationId: owner.organizationId, workspaceId: owner.workspaceId, userId: "pat" }, { context: owner });

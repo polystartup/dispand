@@ -1,6 +1,6 @@
 import { and, asc, eq, isNull, ne, or, sql, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
-import { agents, fields, harnesses, memories, pages, plugins, runners, skillPackages, tables, tools, user } from "../db/schema.ts";
+import { agents, fields, harnesses, memories, pages, plugins, runners, skillPackages, tables, tools, user, workflows } from "../db/schema.ts";
 import { memberProcedure, notJob } from "../rpc/context.ts";
 import { StorableText } from "../text.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
@@ -40,6 +40,13 @@ export const searchResources = memberProcedure
             .leftJoin(plugins, and(eq(plugins.id, agents.pluginId), eq(plugins.workspaceId, workspaceId)))
             .where(and(eq(agents.workspaceId, workspaceId), matches(agentLabel, agents.name, agents.description)))
             .orderBy(asc(agents.name), asc(agents.id))
+            .limit(LIMIT),
+          // Those the person may open: the workspace's, apart from the archived (as `workflows.get`).
+          workflows: await db
+            .select({ id: workflows.id, name: workflows.name })
+            .from(workflows)
+            .where(and(eq(workflows.workspaceId, workspaceId), isNull(workflows.archivedAt), matches(workflows.name)))
+            .orderBy(asc(workflows.name), asc(workflows.id))
             .limit(LIMIT),
           memories: await db
             .select({ id: memories.id, name: memories.name, scope: memories.scope, tableId: memories.tableId, agentId: memories.agentId })

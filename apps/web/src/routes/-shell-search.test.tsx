@@ -31,6 +31,7 @@ async function open(desktop = true, workspaces: Workspace[] = [workspaceA, works
   fake.search.resources.mockResolvedValue({
     pages: [],
     agents: [],
+    workflows: [],
     memories: [],
     plugins: [],
     tools: [],

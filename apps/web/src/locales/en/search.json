@@ -10,7 +10,8 @@
   "groups": {
     "pages": "Pages",
     "agents": "Agents",
-    "settings": "Settings",
+    "workflows": "Workflows",
+    "goTo": "Go to",
     "memories": "Memory",
     "plugins": "Plugins",
     "tools": "Tools",

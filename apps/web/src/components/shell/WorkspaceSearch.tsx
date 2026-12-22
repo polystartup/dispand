@@ -30,7 +30,8 @@ const conversationStates = ["approval", "question", "failed", "working", "comple
 const groupOrder = [
   "pages",
   "agents",
-  "settings",
+  "workflows",
+  "goTo",
   "memories",
   "plugins",
   "tools",
@@ -94,7 +95,8 @@ function useSearchResults({ workspace, person }: SearchContext, normalized: stri
   const groups: Record<Group, Hit[]> = {
     pages: [],
     agents: [],
-    settings: [],
+    workflows: [],
+    goTo: [],
     memories: [],
     plugins: [],
     tools: [],
@@ -106,19 +108,19 @@ function useSearchResults({ workspace, person }: SearchContext, normalized: stri
     personalConversations: [],
     workspaceConversations: [],
   };
-  function staticHit(group: Group, label: string, select: () => void) {
-    if (matches(label)) groups[group].push({ key: `nav-${group}-${label}`, label, select });
+  // A destination: its tabs and parts show the destination they are in.
+  function staticHit(label: string, select: () => void, detail?: string) {
+    if (matches(label)) groups.goTo.push({ key: `nav-${label}`, label, detail, select });
   }
-  staticHit("pages", t("shell:inbox.label"), () => void navigate({ to: "/inbox" }));
-  staticHit("settings", t("shell:nav.help"), () => void navigate({ to: "/help" }));
+  staticHit(t("shell:inbox.label"), () => void navigate({ to: "/inbox" }));
+  staticHit(t("shell:nav.help"), () => void navigate({ to: "/help" }));
   for (const destination of visibleWorkspaceDestinations(manages, connected)) {
-    for (const { label, to } of [destination, ...destination.aliases]) {
-      staticHit("settings", t(`shell:${label}`), () => void navigate({ to }));
-    }
+    staticHit(t(`shell:${destination.label}`), () => void navigate({ to: destination.to }));
+    for (const { label, to } of destination.aliases) staticHit(t(`shell:${label}`), () => void navigate({ to }), t(`shell:${destination.label}`));
   }
   try {
     for (const { label, href } of shell.searchEntries?.({ workspace, person, t: shellText }) ?? []) {
-      staticHit("settings", label, () => window.location.assign(href));
+      staticHit(label, () => window.location.assign(href));
     }
   } catch {
     // A shell's optional account entries can fail without hiding the workspace's results.
@@ -130,6 +132,7 @@ function useSearchResults({ workspace, person }: SearchContext, normalized: stri
     };
     add("pages", found.pages, (id) => void navigate({ to: "/p/$pageId", params: { pageId: id } }));
     add("agents", found.agents, (id) => void navigate({ to: "/settings/agents/$id", params: { id } }));
+    add("workflows", found.workflows, (id) => void navigate({ to: "/settings/workflows/$id", params: { id } }));
     for (const memory of found.memories) {
       const search = { tab: "memory" as const, memory: memory.id };
       const { tableId, scope } = memory;
@@ -288,14 +291,13 @@ function SearchContents({ close, onSelectResult, opener, ...context }: SearchCon
                         key={hit.key}
                         id={optionId(i)}
                         role="option"
-                        aria-label={hit.detail ? `${hit.label}, ${hit.detail}` : hit.label}
                         aria-selected={active === i}
                         onMouseDown={(event) => event.preventDefault()}
                         onClick={() => choose(hit)}
                         className="flex min-h-11 w-full text-left cursor-pointer items-center justify-between gap-3 rounded-lg px-3 text-sm hover:bg-hover aria-selected:bg-active"
                       >
                         <span className="min-w-0">
-                          <span className="block truncate">{hit.label}</span>
+                          <span className="block truncate">{hit.label}</span>{" "}
                           {hit.detail && <span className="block truncate text-xs text-muted">{hit.detail}</span>}
                         </span>
                         {active === i && <ArrowUpRight size={14} aria-hidden className="shrink-0 text-muted" />}
