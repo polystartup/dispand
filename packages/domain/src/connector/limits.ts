@@ -3,15 +3,15 @@ import type { BetterAuthRateLimitStorage } from "better-auth";
 
 // How often a caller without a valid connector token gets `/mcp`'s sign-in answer: a vendor's
 // published egress ranges share their own budget (any of its customers calls from there), every
-// other address its own limit, within a share all such addresses split. Counted in the install's
-// rate-limit storage, which an edition running several processes shares between them.
+// other address its own limit, and nothing else: no budget shared across unrelated callers, which
+// one caller holding many addresses could use up. Counted in the install's rate-limit storage,
+// which an edition running several processes shares between them.
 
 type Rule = { window: number; max: number };
 
-/** Per minute: each vendor's ranges, each other address (an IPv6 /64), and all other addresses together. */
+/** Per minute: each vendor's ranges, and each other address (an IPv6 /64). */
 export const VENDOR_LIMIT: Rule = { window: 60, max: 600 };
 export const ADDRESS_LIMIT: Rule = { window: 60, max: 60 };
-export const OTHERS_LIMIT: Rule = { window: 60, max: 600 };
 
 /**
  * Each vendor's outbound addresses, as it publishes them. Refreshed with releases.
@@ -58,12 +58,10 @@ export function bucketOf(realIp: string | null): { vendor: string } | { address:
 /** Counts one request without a valid token from `realIp` (`X-Real-IP`); the seconds to wait when it is over a limit, else null. */
 export async function signInRefused(storage: BetterAuthRateLimitStorage, realIp: string | null): Promise<number | null> {
   const bucket = bucketOf(realIp);
-  const own = await storage.consume(
+  const counted = await storage.consume(
     "vendor" in bucket ? `connector:vendor:${bucket.vendor}` : `connector:address:${bucket.address}`,
     "vendor" in bucket ? VENDOR_LIMIT : ADDRESS_LIMIT,
   );
-  // Refused by its own limit, a request takes nothing of the share other addresses split.
-  const counted = own.allowed && !("vendor" in bucket) ? await storage.consume("connector:others", OTHERS_LIMIT) : own;
   return counted.allowed ? null : Math.max(1, counted.retryAfter ?? 1);
 }
 

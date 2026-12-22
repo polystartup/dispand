@@ -19,7 +19,7 @@ approved it; an invitation token is single-use or replaced on reissue; both expi
 
 `/mcp` without a valid connector token runs no tool and reads no workspace: it answers the 401 and the metadata, and costs
 Dispand one count in a bucket. A bearer not shaped as a connector token is never looked up. Those answers count per
-minute against the caller's address (an IPv6 /64), within a share all such addresses split, or against the published
+minute against the caller's address (an IPv6 /64), with no budget shared across unrelated addresses, or against the published
 outbound range of a vendor whose hosts call `/mcp` (Anthropic's, kept in `connector/limits.ts`); past it, a 429.
 Every customer of that vendor calls from its range, so any of them can use that range's budget up, and the vendor's
 other customers then get the 429 until the minute ends; nothing else of Dispand is slowed.

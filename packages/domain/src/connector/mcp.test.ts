@@ -1,7 +1,7 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { OAuthError, OAuthErrorCode, type OAuthTokenVerifier } from "@modelcontextprotocol/server";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { ADDRESS_LIMIT, memoryRateLimits, OTHERS_LIMIT, VENDOR_LIMIT } from "./limits.ts";
+import { ADDRESS_LIMIT, memoryRateLimits, VENDOR_LIMIT } from "./limits.ts";
 import { handleConnectorMcp, MAX_BODY_BYTES, protectedResourceMetadataResponse } from "./mcp.ts";
 
 const APP_URL = "https://dispand.test";
@@ -129,8 +129,8 @@ test("past its bucket, a caller without a token gets a 429 with Retry-After; an 
   expect(await status("2001:db8:1:2:ffff::9")).toBe(429);
   for (let i = 0; i < ADDRESS_LIMIT.max + 1; i++) expect(await status("160.79.104.10")).toBe(401);
   expect(VENDOR_LIMIT.max).toBeGreaterThan(ADDRESS_LIMIT.max);
-  // Refused by its own limit, an address takes nothing of the share the others split.
-  for (let i = 0; i < OTHERS_LIMIT.max; i++) await status("198.51.100.7");
+  // No budget is shared across addresses: many limited /64s leave an unrelated caller untouched.
+  for (let net = 0; net < 20; net++) for (let i = 0; i <= ADDRESS_LIMIT.max; i++) await status(`2001:db8:9:${net}::1`);
   expect(await status("198.51.100.8")).toBe(401);
 });
 
