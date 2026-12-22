@@ -114,6 +114,11 @@ export const AUDIT_ACTIONS = [
   "budget.jobLimitAnswered",
   "connector.granted",
   "connector.revoked",
+  "deliverable.created",
+  "deliverable.saved",
+  "deliverable.changed",
+  "deliverable.sent",
+  "deliverable.sendUnconfirmed",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -145,6 +150,7 @@ export const AUDIT_RESOURCES = [
   "user",
   "budget",
   "connector",
+  "deliverable",
 ] as const;
 export type AuditResource = (typeof AUDIT_RESOURCES)[number];
 
@@ -291,6 +297,9 @@ export const AuditDetails = z
     queries: n,
     /** A size in bytes. */
     bytes: n,
+    /** A deliverable's version number (`deliverable.*`), and how many people a send went to: never who. */
+    version: n,
+    recipients: n,
     /** A platform tool's name. */
     tool: kind,
     /** A tool's action name. */

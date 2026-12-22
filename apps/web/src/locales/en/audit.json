@@ -172,6 +172,13 @@
     "connector": {
       "granted": "App connected",
       "revoked": "Connected app disconnected"
+    },
+    "deliverable": {
+      "created": "Mail draft prepared for review",
+      "saved": "Mail draft saved",
+      "changed": "Mail draft changed in the mailbox",
+      "sent": "Mail draft sent",
+      "sendUnconfirmed": "Mail draft send unconfirmed"
     }
   },
   "resource": {
@@ -197,7 +204,8 @@
     "workspace": "Workspace",
     "user": "Person",
     "budget": "Budget",
-    "connector": "Connected app"
+    "connector": "Connected app",
+    "deliverable": "Mail draft"
   },
   "detail": {
     "agentId": "Agent id",
@@ -302,7 +310,9 @@
     "timeZoneBefore": "Time zone before",
     "why": "Went on after",
     "answer": "Answer",
-    "via": "Through"
+    "via": "Through",
+    "version": "Version",
+    "recipients": "Recipients"
   },
   "filters": {
     "label": "Filter Audit",
@@ -343,7 +353,8 @@
     "workspace": "Workspace access",
     "profile": "Profile",
     "budget": "Budgets",
-    "connector": "Connected apps"
+    "connector": "Connected apps",
+    "deliverable": "Mail drafts"
   },
   "privateConversation": "a private conversation"
 }

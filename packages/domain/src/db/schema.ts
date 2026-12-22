@@ -3,6 +3,7 @@ import type { Answer, PlanLimits, QuestionPayload, SessionToolPermissions, ToolA
 import type { NoticeAnswer, NoticePayload } from "../spending/items.ts";
 import type { CloudEvent, RecordToolResult, ToolMessageResult } from "../messages/record-result.ts";
 import type { ChatItem } from "../cloud/model-client.ts";
+import type { DraftContent } from "../deliverables/model.ts";
 import { getTableName, relations, sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -1440,6 +1441,80 @@ export const artifacts = pgTable(
     index("artifacts_message_idx").on(t.messageId),
     oneOf(t.format, ARTIFACT_FORMATS),
   ],
+);
+
+/** Where a deliverable stands: a draft in the mailbox, sent (through Dispand, or from the mail app), or gone from it unsent. */
+export const DELIVERABLE_STATES = ["draft", "sent", "sentElsewhere", "gone"] as const;
+/** Who made a version: a person or a Job saving through Dispand, or the mailbox itself (an edit made in the mail app). */
+export const VERSION_MAKERS = ["user", "job", "mailbox"] as const;
+
+/**
+ * A save or a send whose answer isn't in yet (`deliverables/drafts.ts`): recorded before the provider is called, so a
+ * restart or another server keeps the deliverable's turn until it is settled. `content` is a save's, to recognize it.
+ */
+export type DeliverableHold = {
+  kind: "save" | "send";
+  /** The version a save edits, or the one a send sends. */
+  version: number;
+  hash: string;
+  content?: DraftContent;
+  /** The `Message-ID` a send gives the mail, to find it in the sent mail. */
+  mark?: string;
+  by: { type: "user"; userId: string } | { type: "job"; runId: string };
+  /** Until when its answer may still land: only then is it settled from what the mailbox shows. */
+  until: string;
+};
+
+/**
+ * Dispand's record of one mail draft an agent prepared for review (`deliverables/drafts.ts`). The draft lives in the
+ * mailbox; who may read it follows the run that made it.
+ */
+export const deliverables = pgTable(
+  "deliverables",
+  {
+    id: text("id").primaryKey(),
+    runId: text("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    // The mail tool the draft is in; null once that tool is removed: the deliverable is then read-only.
+    toolId: text("tool_id").references((): AnyPgColumn => tools.id, { onDelete: "set null" }),
+    draftId: text("draft_id").notNull(),
+    // The mailbox the draft is in: a save or a send refuses while the tool is signed in as another.
+    account: text("account").notNull(),
+    threadId: text("thread_id"),
+    state: text("state", { enum: DELIVERABLE_STATES }).notNull().default("draft"),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    hold: jsonb("hold").$type<DeliverableHold>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("deliverables_run_idx").on(t.runId),
+    // A send of a deliverable's draft by id through the provider's own action is matched here.
+    index("deliverables_draft_idx").on(t.draftId),
+    index("deliverables_tool_idx").on(t.toolId),
+    oneOf(t.state, DELIVERABLE_STATES),
+  ],
+);
+
+/** One version of a deliverable, immutable: saved through Dispand, or found changed in the mailbox. */
+export const deliverableVersions = pgTable(
+  "deliverable_versions",
+  {
+    id: text("id").primaryKey(),
+    deliverableId: text("deliverable_id")
+      .notNull()
+      .references(() => deliverables.id, { onDelete: "cascade" }),
+    number: integer("number").notNull(),
+    // The mailbox's revision marker as read or written (Gmail: the draft's message id), and the hash of the content.
+    revision: text("revision").notNull(),
+    hash: text("hash").notNull(),
+    madeBy: text("made_by", { enum: VERSION_MAKERS }).notNull(),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    // Null once its run's content was removed (`retention/runs.ts`).
+    content: jsonb("content").$type<DraftContent>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("deliverable_versions_number_key").on(t.deliverableId, t.number), oneOf(t.madeBy, VERSION_MAKERS)],
 );
 
 /**

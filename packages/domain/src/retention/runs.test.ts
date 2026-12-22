@@ -10,6 +10,8 @@ import {
   audit,
   chatQueue,
   cloudSessions,
+  deliverables,
+  deliverableVersions,
   messageParts,
   messages,
   organizations,
@@ -201,6 +203,17 @@ async function pastRun(
     state: "done",
     changedAt: finishedAt,
   });
+  const mail = { to: ["bob@bank.example"], cc: [], bcc: [], subject: "Bob's salary", body: "He earns 3,000", html: false, attachments: [] };
+  await db.insert(deliverables).values({
+    id: `${id}_dl`,
+    runId: id,
+    draftId: "draft_1",
+    account: "office@firm.example",
+    hold: { kind: "save", version: 1, hash: "h", content: mail, by: { type: "user", userId: ownerId }, until: new Date(0).toISOString() },
+  });
+  await db
+    .insert(deliverableVersions)
+    .values({ id: `${id}_dv`, deliverableId: `${id}_dl`, number: 1, revision: "m_1", hash: "h", madeBy: "job", content: mail });
   await db.insert(cloudSessions).values({
     id: `${id}_ses`,
     stepRunId: `${id}_step`,
@@ -222,6 +235,11 @@ async function rowsOf(db: Db, id: string) {
     questions: await db.select().from(questions).where(eq(questions.runId, id)).orderBy(questions.id),
     proposals: await db.select().from(proposals).where(eq(proposals.runId, id)).orderBy(proposals.id),
     setup_steps: await db.select().from(setupSteps).where(eq(setupSteps.runId, id)),
+    deliverables: await db.select().from(deliverables).where(eq(deliverables.runId, id)),
+    deliverable_versions: await db
+      .select()
+      .from(deliverableVersions)
+      .where(eq(deliverableVersions.deliverableId, `${id}_dl`)),
   } as Record<string, Record<string, unknown>[]>;
 }
 

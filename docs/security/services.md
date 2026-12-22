@@ -24,6 +24,21 @@
   the action and how it ended, and for a poll its status and how many new items it recorded;
   never the arguments, the result, an item or its id, and a failure to write the row never
   changes what the call returns.
+- **A mail draft an agent prepared for review is never changed or sent over a version nobody saw, nor sent twice.**
+  A deliverable (`deliverables/drafts.ts`) records each version of the draft Dispand saved, or found changed in
+  the mailbox, immutable. Every save and send names the version it acts on and is checked at use, on the
+  deliverable's row locked: the mailbox is read first, a change found there is recorded as a version of its own,
+  and the act is refused naming it; the draft is never replaced over it. A send also needs the tool still signed in
+  as the draft's mailbox, and carries the confirmed version's content in the request, so what leaves is that version
+  even if the draft changed in the last instant. A write takes the deliverable's turn (`hold`), committed before the
+  mailbox is called: while its answer is missing (a timeout, a lost connection, a restart) every save and send waits,
+  an agent's included, until it can no longer land (`HOLD_MS`); then what the mailbox shows settles it: a send found
+  in the sent mail by the `Message-ID` Dispand gave it was sent, else the draft as read is recorded and a send needs a
+  new confirmation. A send is never retried. **Out of scope:** an edit made in the mail app between the check and the
+  write, which Gmail can't refuse (it has no precondition): a save replaces it, a send sends the confirmed version
+  instead. Versions keep the mail's content, removed with the run's content (`retention/runs.ts`); Audit rows
+  (`deliverable.*`) and telemetry hold ids, version numbers, a recipient count and kinds, never an address, a
+  subject or a body, nor the mailbox's words on a refusal.
 - **A page open since before someone else's save neither drops nor misdirects a tool's credentials.**
   A save that touches a tool's address or sign-in goes with the tool's `reviewed` token as the page opened
   on it, and is refused when that token changed since (`unchangedSince`, on the row locked by the

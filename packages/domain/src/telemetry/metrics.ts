@@ -169,6 +169,9 @@ export const METRICS = {
   "dispand.tool.duration": ["dispand.result"],
   // A step of an OAuth tool's sign-in (`authorize`, `callback`, `refresh`) and how it ended.
   "dispand.tool.oauth": ["dispand.oauth.step", "dispand.result"],
+  // Deliverables (`deliverables/drafts.ts`): each act (create, read, save, send) by how it ended or why it was refused, and each mailbox call by its kind of failure.
+  "dispand.deliverable.acts": ["dispand.deliverable.op", "dispand.result"],
+  "dispand.deliverable.mailbox_calls": ["dispand.deliverable.call", "dispand.result"],
   "dispand.attachments.stored": ["dispand.attachment.source"],
   // Files of a tool result kept none of (all or none), by the limit it passed: `result`, `job` or `install`.
   "dispand.attachments.refused": ["dispand.attachment.limit"],

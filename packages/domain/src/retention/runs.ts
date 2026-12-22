@@ -2,7 +2,20 @@ import { and, count, eq, inArray, isNull, ne, sql, type Table } from "drizzle-or
 import { recordAudit } from "../audit/record.ts";
 import { STOPPED } from "../engine/errors.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { artifacts, chatQueue, cloudSessions, messageParts, messages, proposals, questions, runs, setupSteps, stepRuns } from "../db/schema.ts";
+import {
+  artifacts,
+  chatQueue,
+  cloudSessions,
+  deliverables,
+  deliverableVersions,
+  messageParts,
+  messages,
+  proposals,
+  questions,
+  runs,
+  setupSteps,
+  stepRuns,
+} from "../db/schema.ts";
 import { pastContentPeriod, runPast } from "./period.ts";
 import { CONTENT_ITEM_KEPT, CONTENT_ITEMS } from "./words.ts";
 
@@ -173,6 +186,9 @@ export const RUN_ROWS = [
   ),
   // What the agent asked its person to do goes; that it did, and whether it was done, stays.
   rows(setupSteps, ["title", "note", "instructions", "otherwise", "manager"], ["id", "position", "runId", "required", "state", "createdAt", "changedAt"]),
+  // A mail draft's record stays, its versions' numbers, makers and decisions too; the mailbox's address goes, and the
+  // versions' content with it (below: they hang on the deliverable, not the run).
+  rows(deliverables, ["account", "hold"], ["id", "runId", "toolId", "draftId", "threadId", "state", "sentAt", "createdAt"]),
 ] as const;
 
 /**
@@ -244,6 +260,9 @@ export async function removeRunContent(db: Db, runId: string, now: Date): Promis
       })
       .where(eq(chatQueue.runId, runId));
     await tx.update(artifacts).set({ title: "", code: "" }).where(eq(artifacts.runId, runId));
+    const ofRun = tx.select({ id: deliverables.id }).from(deliverables).where(eq(deliverables.runId, runId));
+    await tx.update(deliverableVersions).set({ content: null }).where(inArray(deliverableVersions.deliverableId, ofRun));
+    await tx.update(deliverables).set({ account: "", hold: null }).where(eq(deliverables.runId, runId));
     // A question still to answer stays as it is: only a checkpoint's Approval outlives its run, and
     // it holds the root's kind, agents' names and counts (`roots.ts`); answered later, it keeps no
     // words either (`QuestionFlow.recordAnswer`).

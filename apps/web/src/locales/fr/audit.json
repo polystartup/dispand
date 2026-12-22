@@ -172,6 +172,13 @@
     "connector": {
       "granted": "Application connectée",
       "revoked": "Application connectée déconnectée"
+    },
+    "deliverable": {
+      "created": "Brouillon d'e-mail préparé pour relecture",
+      "saved": "Brouillon d'e-mail enregistré",
+      "changed": "Brouillon d'e-mail modifié dans la boîte mail",
+      "sent": "Brouillon d'e-mail envoyé",
+      "sendUnconfirmed": "Envoi du brouillon non confirmé"
     }
   },
   "resource": {
@@ -197,7 +204,8 @@
     "workspace": "Espace de travail",
     "user": "Personne",
     "budget": "Budget",
-    "connector": "Application connectée"
+    "connector": "Application connectée",
+    "deliverable": "Brouillon d'e-mail"
   },
   "detail": {
     "agentId": "Id de l’agent",
@@ -302,7 +310,9 @@
     "timeZoneBefore": "Fuseau horaire avant",
     "why": "Reprise après",
     "answer": "Réponse",
-    "via": "Par"
+    "via": "Par",
+    "version": "Version",
+    "recipients": "Destinataires"
   },
   "filters": {
     "label": "Filtrer l’audit",
@@ -343,7 +353,8 @@
     "workspace": "Accès à l’espace de travail",
     "profile": "Profil",
     "budget": "Budgets",
-    "connector": "Applications connectées"
+    "connector": "Applications connectées",
+    "deliverable": "Brouillons d'e-mail"
   },
   "privateConversation": "une conversation privée"
 }
