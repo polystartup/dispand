@@ -70,7 +70,8 @@ test("a manager pauses the workspace at a $0 budget, tops it up apart from its r
     await expect(alert.getByText("Then it's back to the recurring $0 a month.")).toBeVisible();
     expect(await axeViolations(page)).toEqual([]);
     await alert.getByRole("button", { name: "Top up", exact: true }).click();
-    await expect(alert.getByRole("status").filter({ hasText: /^(Topped up|Saved, but)/ })).toBeVisible();
+    // Once it lets the work go, the alert stays, renamed, until its editor is closed.
+    await expect(page.getByRole("status").filter({ hasText: /^(Topped up|Saved, but)/ })).toBeVisible();
     expect((await rpc<{ budget: { cents: number } }>(page, "spending/workspace")).budget.cents).toBe(0);
 
     // A member: totals and states as text, no editor, and the page passes axe.

@@ -231,6 +231,7 @@ function EditorForm({ subject, name, mode, timeZone, monthEnd, onClose, current 
               setText(v);
             }}
             onKeyDown={enter}
+            disabled={save.isPending}
             aria-invalid={cents === null}
             // eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the editor the person just opened
             autoFocus
