@@ -67,10 +67,7 @@ export function layoutWorkflow(def: WorkflowDef, touch = false): Layout {
     const body = nodes.filter((b) => b.loopId === n.id);
     const inside = place(new Map(body.map((b) => [b.id, CARD])), def.edges, ranksep);
     bodies.set(n.id, inside);
-    sizes.set(
-      n.id,
-      body.length === 0 ? { w: CARD.w + 2 * GROUP.pad, h: GROUP.emptyH } : { w: inside.w + 2 * GROUP.pad, h: GROUP.header + inside.h + footer },
-    );
+    sizes.set(n.id, body.length === 0 ? { w: CARD.w + 2 * GROUP.pad, h: GROUP.emptyH } : { w: inside.w + 2 * GROUP.pad, h: GROUP.header + inside.h + footer });
   }
   const top = place(sizes, def.edges, ranksep);
   const out: Layout["nodes"] = {};
