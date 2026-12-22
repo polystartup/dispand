@@ -20,8 +20,12 @@ async function fits(page: Page) {
     await page.setViewportSize({ width, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${width}px`).toBe(true);
     // Nor does a table inside its own scroll box.
-    const tables = await page.evaluate(() => [...document.querySelectorAll("table")].map((t) => t.parentElement!.scrollWidth <= t.parentElement!.clientWidth));
-    expect(tables.every(Boolean), `${width}px tables`).toBe(true);
+    const wide = await page.evaluate(() =>
+      [...document.querySelectorAll("table")]
+        .filter((t) => t.parentElement!.scrollWidth > t.parentElement!.clientWidth)
+        .map((t) => `${t.getAttribute("aria-label") ?? document.getElementById(t.getAttribute("aria-labelledby") ?? "")?.textContent}: ${t.parentElement!.scrollWidth} > ${t.parentElement!.clientWidth}`),
+    );
+    expect(wide, `${width}px`).toEqual([]);
   }
   expect(await axeViolations(page)).toEqual([]);
 }
