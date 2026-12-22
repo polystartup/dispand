@@ -89,6 +89,7 @@ vi.mock("@dispand/domain", () => ({
   sweepAudit: async () => step("sweepAudit", { removed: 0 })(),
   openUpgradeNotices: async () => step("openUpgradeNotices", 0)(),
   sweepContent: async () => step("sweepContent", { runs: 0 })(),
+  sweepGrants: async () => step("sweepGrants", undefined)(),
   purgeArchivedPeople: async () => step("purgeArchivedPeople", { purged: 0 })(),
   logError,
   startTelemetry: step("startTelemetry", true),
@@ -151,6 +152,7 @@ test("getApp opens and migrates, then starts the background work in order; close
     "sweepAttachments",
     "sweepAudit",
     "sweepContent",
+    "sweepGrants",
     "push.start",
   ]);
   order.length = 0;
