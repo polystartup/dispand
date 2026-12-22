@@ -257,7 +257,7 @@
     "tokensTotal": "{{total}} jetons traités",
     "costTotal": "{{total}} comptés dans les budgets",
     "tokensNote": "Appels sur les clés de l'espace et les forfaits partagés des runners. Les abonnements personnels ne sont pas inclus.",
-    "costNote": "Coût API estimé plus l'usage des forfaits partagés au prix catalogue, comme les budgets les comptent. Ces dates ne changent pas les budgets ci-dessus.",
+    "costNote": "Coût API estimé plus l'usage des forfaits partagés au prix catalogue, comme les budgets les comptent. Les abonnements personnels ne sont pas inclus. Ces dates ne changent pas les budgets ci-dessus.",
     "noneKept": "Aucun de ces jours n'est plus conservé.",
     "keptFrom": "Les jours avant le {{date}} ne sont plus conservés.",
     "chart": "Utilisation par jour, du {{from}} au {{to}}",
@@ -275,6 +275,7 @@
     "unpriced_one": "{{count}} appel sans prix, aux tarifs les plus élevés",
     "unpriced_other": "{{count}} appels sans prix, aux tarifs les plus élevés",
     "nothing": "Aucune utilisation à ces dates.",
+    "nothingCounted": "Rien de compté dans les budgets à ces dates. L'usage des abonnements personnels est sous Utilisation des abonnements.",
     "reading": "Lecture de l’utilisation…"
   },
   "shares": {

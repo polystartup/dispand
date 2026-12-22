@@ -585,6 +585,14 @@ test("Usage › tokens or what budgets counted, personal subscriptions left out,
   expect(within(await summary()).getByText("Nothing spent yet this month.")).toBeTruthy();
 });
 
+test("Usage › only personal subscriptions' use in these dates: it counted nothing and says where that use is, never that nothing was used", async () => {
+  fake.spending.usage.mockResolvedValue(usageOf({ rows: [usageRow({ credential: "personal", costMicros: 0, inputTokens: 1_000_000 })] }));
+  open(spendingOf({ timeZone: "UTC" }), "member");
+  const u = await usage();
+  expect(await within(u).findByText("Nothing counted toward budgets in these dates. Personal subscriptions' use is under Subscription usage.")).toBeTruthy();
+  expect(within(u).queryByText("No use in these dates.")).toBeNull();
+});
+
 test("Usage › days no longer kept say so, never 0, in the rows and the chart's readout", async () => {
   const user = userEvent.setup();
   vi.useFakeTimers({ toFake: ["Date"] });
