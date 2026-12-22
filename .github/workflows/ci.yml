@@ -25,6 +25,7 @@ jobs:
   postgres:
     name: Domain tests on PostgreSQL (${{ matrix.shard }})
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -48,6 +49,7 @@ jobs:
     needs: [postgres]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - env:
           RESULT: ${{ needs.postgres.result }}
