@@ -14,11 +14,14 @@ const identity = `sha256:${"b".repeat(64)}`;
 const clis = { codex: { version: "0.169.0", signedIn: true }, subscriptions: [{ harness: "codex" as const, identity, signInNeeded: false }] };
 const WIDTHS = [320, 390, 728, 1024];
 
-/** No width scrolls sideways, and axe finds nothing. */
+/** No width scrolls sideways, the page or a table, and axe finds nothing. */
 async function fits(page: Page) {
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${width}px`).toBe(true);
+    // Nor does a table inside its own scroll box.
+    const tables = await page.evaluate(() => [...document.querySelectorAll("table")].map((t) => t.parentElement!.scrollWidth <= t.parentElement!.clientWidth));
+    expect(tables.every(Boolean), `${width}px tables`).toBe(true);
   }
   expect(await axeViolations(page)).toEqual([]);
 }
