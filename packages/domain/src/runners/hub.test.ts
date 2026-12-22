@@ -19,7 +19,7 @@ import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 
 import { WebSocket } from "ws";
 import type { Db } from "../db/client.ts";
-import { audit, runners, subscriptionChallenges, subscriptionEnrollments, workspaceMembers } from "../db/schema.ts";
+import { audit, runners, subscriptionChallenges, subscriptionEnrollments, subscriptionLimits, workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { match, named, optional, owner, parse, shape, statement, statementOf, type Step, where } from "../test-support-source.ts";
 import { type NumberedInput, RunnerHub } from "./hub.ts";
@@ -219,6 +219,43 @@ test("a CLI's plan limits replace the last ones, each CLI's apart, and a key log
   );
   runner.send({ type: "plan.limits", harness: "codex", limits: null });
   await vi.waitFor(async () => expect(Object.keys((await limits()) ?? {})).toEqual(["claude-code"]));
+});
+
+test("a personal subscription's plan limits are kept for its active enrollment alone, apart from the runner's, and go with it", async () => {
+  const { context, runnerId, token, url } = await pairedRunner();
+  const identity = `sha256:${"a".repeat(64)}`;
+  const enroll = (id: string, harness: "claude-code" | "codex") =>
+    context.db.insert(subscriptionEnrollments).values({ id, workspaceId: context.workspaceId, runnerId, userId: context.ownerId, harness, identity });
+  await enroll("enr_claude", "claude-code");
+  const runner = fakeRunner(url, token);
+  await runner.opened;
+  // It reports the subscription it holds, so its hello keeps the enrollment.
+  runner.send({ ...hello, clis: { claude: "2.1.0", subscriptions: [{ harness: "claude-code", identity, signInNeeded: false }] } });
+  const five = { minutes: 300, usedPercent: 42 };
+  runner.send({ type: "plan.limits", harness: "claude-code", limits: { windows: [five], reached: false }, enrollmentId: "enr_claude" });
+  // Not this CLI's enrollment, and an enrollment this runner doesn't hold: dropped.
+  runner.send({ type: "plan.limits", harness: "codex", limits: { windows: [five], reached: true }, enrollmentId: "enr_claude" });
+  runner.send({ type: "plan.limits", harness: "claude-code", limits: { windows: [five], reached: true }, enrollmentId: "enr_other" });
+  const kept = () => context.db.select().from(subscriptionLimits);
+  await vi.waitFor(async () =>
+    expect(await kept()).toEqual([
+      {
+        enrollmentId: "enr_claude",
+        workspaceId: context.workspaceId,
+        userId: context.ownerId,
+        limits: { windows: [five], reached: false },
+        reportedAt: expect.any(Date),
+      },
+    ]),
+  );
+  // The runner's own limits are untouched, and members never read the personal ones there.
+  expect((await call(router.runners.list, undefined, { context }))[0]?.planLimits).toEqual({});
+  // Replaced: the old enrollment's limits go with it, and its late report is dropped.
+  await context.db.delete(subscriptionEnrollments).where(eq(subscriptionEnrollments.id, "enr_claude"));
+  await enroll("enr_new", "claude-code");
+  runner.send({ type: "plan.limits", harness: "claude-code", limits: { windows: [five], reached: true }, enrollmentId: "enr_claude" });
+  runner.send({ type: "plan.limits", harness: "claude-code", limits: { windows: [], reached: false }, enrollmentId: "enr_new" });
+  await vi.waitFor(async () => expect((await kept()).map((r) => r.enrollmentId)).toEqual(["enr_new"]));
 });
 
 test("hub acks and drops duplicate seq", async () => {

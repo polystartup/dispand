@@ -2775,6 +2775,39 @@ test("claude › each turn, the plan's limits go out on a plan login, none on a 
   expect(key.asked).not.toHaveBeenCalled();
 });
 
+test("claude › a personal session's plan limits come from its rate-limit events alone: it asks its provider nothing", async () => {
+  const fiveHour = {
+    type: "rate_limit_event",
+    rate_limit_info: { status: "allowed", rateLimitType: "five_hour", utilization: 0.42, resetsAt: 1_766_000_000 },
+  } as SDKMessage;
+  const overage = { type: "rate_limit_event", rate_limit_info: { status: "allowed", rateLimitType: "overage", utilization: 0.9 } } as SDKMessage;
+  const week = { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "seven_day", utilization: 1.03 } } as SDKMessage;
+  const refused = { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour" } } as SDKMessage;
+  const fake = fakeQuery(async function* ({ next }) {
+    await next();
+    yield init;
+    yield fiveHour;
+    yield overage;
+    yield week;
+    yield refused;
+    yield* threeCalls;
+    await next();
+  });
+  const asked = vi.fn();
+  const q = ((args: never) => Object.assign(fake.query(args), { usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: asked })) as unknown as typeof query;
+  const planLimits = vi.fn();
+  const { session } = run(job, q, undefined, { planLimits, subscriptionRelay: { url: "http://relay.test", grant: "g" } });
+  await session.done;
+  expect(asked).not.toHaveBeenCalled();
+  // Each event's own window, as a percent and a reset in milliseconds; an overage is no plan window.
+  expect(planLimits.mock.calls).toEqual([
+    [{ windows: [{ minutes: 300, usedPercent: 42, resetsAt: 1_766_000_000_000 }], reached: false }],
+    [{ windows: [{ minutes: 10080, usedPercent: 100 }], reached: true }],
+    // A refusal without its figure still says so.
+    [{ windows: [], reached: true }],
+  ]);
+});
+
 test("claude › the calls a turn's residual sums are those of its subagent the session saw (#785)", async () => {
   const fake = fakeQuery(async function* ({ next }) {
     await next();

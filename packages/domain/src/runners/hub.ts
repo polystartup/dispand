@@ -4,6 +4,8 @@ import type { Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import {
   type HarnessEvent,
+  type PlanLimits,
+  type SubscriptionStatus,
   OLDEST_PROTOCOL_VERSION,
   parseRunnerMessage,
   type RunnerToServer,
@@ -15,7 +17,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import type { Db } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
 import { detached, inScope, type Scope } from "../db/scope.ts";
-import { runners, stepRuns } from "../db/schema.ts";
+import { runners, stepRuns, subscriptionEnrollments, subscriptionLimits } from "../db/schema.ts";
 import { errorKind, logError } from "../log.ts";
 import { newId } from "../ids.ts";
 import { emitLog, meter, recordError, spanEvent, tracer } from "../telemetry/index.ts";
@@ -723,12 +725,47 @@ export class RunnerHub {
     if (conn.ws.readyState === WebSocket.OPEN) await this.write(conn.ws, { type: "grant.checked", askId: msg.askId, ...(ttlMs ? { ttlMs } : {}) });
   }
 
-  /** A CLI's plan limits after a turn: the latest replaces what came before, stamped as it arrives; none (a key login) clears them. */
+  /**
+   * A CLI's plan limits after a turn: the latest replaces what came before, stamped as it arrives; none (a key login) clears them.
+   * A personal subscription's (`enrollmentId`) are kept for its subscriber only while that is the enrollment of this
+   * runner's CLI, read in the write; any other is dropped, and the machine's own limits are never touched by it.
+   */
   private async planLimits(conn: Connection, msg: Extract<RunnerToServer, { type: "plan.limits" }>) {
+    if (msg.enrollmentId !== undefined) return this.personalLimits(conn, msg.harness, msg.enrollmentId, msg.limits);
     const planLimits = msg.limits
       ? sql`${runners.planLimits} || ${JSON.stringify({ [msg.harness]: { ...msg.limits, reportedAt: new Date().toISOString() } })}::jsonb`
       : sql`${runners.planLimits} - ${msg.harness}::text`;
     await this.db.update(runners).set({ planLimits }).where(eq(runners.id, conn.runnerId));
+  }
+
+  private async personalLimits(conn: Connection, harness: SubscriptionStatus["harness"], enrollmentId: string, limits: PlanLimits | null) {
+    const of = and(
+      eq(subscriptionEnrollments.id, enrollmentId),
+      eq(subscriptionEnrollments.runnerId, conn.runnerId),
+      eq(subscriptionEnrollments.harness, harness),
+    );
+    // One statement: an enrollment ended meanwhile matches nothing, and its row goes with it (`on delete cascade`).
+    const kept = limits
+      ? await this.db
+          .insert(subscriptionLimits)
+          .select(
+            this.db
+              .select({
+                enrollmentId: subscriptionEnrollments.id,
+                workspaceId: subscriptionEnrollments.workspaceId,
+                userId: subscriptionEnrollments.userId,
+                limits: sql`${JSON.stringify(limits)}::jsonb`.as("limits"),
+                reportedAt: sql`now()`.as("reported_at"),
+              })
+              .from(subscriptionEnrollments)
+              .where(of),
+          )
+          .onConflictDoUpdate({ target: subscriptionLimits.enrollmentId, set: { limits: sql`excluded.limits`, reportedAt: sql`excluded.reported_at` } })
+          .returning({ id: subscriptionLimits.enrollmentId })
+      : [];
+    const result = kept.length ? "ok" : "refused";
+    counts.counter("dispand.runner.personal_limits", { description: "Personal plan limits reported by runners" }).add(1, { "dispand.result": result });
+    if (result === "refused") emitLog("runners", "info", "personal plan limits dropped", { "dispand.runner.id": conn.runnerId });
   }
 
   /** The runner confirms an enrollment challenge (`subscriptions.ts`): one reply, the same error whatever bound nothing. */

@@ -97,11 +97,14 @@ export type SessionsOptions = {
   /** Where a Codex its own installer put inside its home is copied, for sessions to run it. */
   codexCopies?: CodexCopies;
   /**
+   * Where each CLI's plan limits go after a session's turn (`plan.limits`): the machine's own login's, or with
+   * `enrollmentId` a personal session's subscription's, which never mix.
+   */
+  planLimits?: (harness: SubscriptionHarness, limits: PlanLimits | null, enrollmentId?: string) => void;
+  /**
    * Personal subscriptions: Dispand's checks of each grant, and the credential an enrollment
    * spends (undefined when this runner holds no such enrollment). Without it, a grant is refused.
    */
-  /** Where each CLI's plan limits go after a session's turn (`plan.limits`): the machine's own login's only. */
-  planLimits?: (harness: SubscriptionHarness, limits: PlanLimits | null) => void;
   personal?: {
     checks: GrantChecks;
     credential(harness: SubscriptionHarness, enrollmentId: string): CredentialSource | undefined;
@@ -239,6 +242,8 @@ export class Sessions {
   private stopMessage = "";
   /** What each CLI's plan limits were last reported as: Codex's sparse updates build on it. */
   private readonly planReports = new Map<SubscriptionHarness, PlanLimits>();
+  /** The same, of each personal enrollment's subscription: its reports are sparse with either CLI (`claudeEventLimits`). */
+  private readonly enrollmentReports = new Map<string, PlanLimits>();
   /** Each grant's relay and session, until that session has ended. */
   private readonly grants = new Map<string, { relay: GrantRelay; sessionId: string; runKey: string; worker?: Worker; retire: () => void }>();
   /** Bumped by each lost connection to Dispand (`disconnected`): tool grants that came before it may be outdated. */
@@ -292,9 +297,21 @@ export class Sessions {
   }
   private droppedWhileFull = false;
 
-  /** Where a session's CLI sends its plan limits (`plan.limits`); a personal session's sends none (`claude.ts`, `codex/session.ts`). */
-  private planLimits(harness: SubscriptionHarness) {
+  /**
+   * Where a session's CLI sends its plan limits (`plan.limits`): a personal session's (`enrollmentId`) go out under its
+   * enrollment, kept apart from the machine's login's, and never clear anything.
+   */
+  private planLimits(harness: SubscriptionHarness, enrollmentId?: string) {
     const report = this.options.planLimits;
+    if (report && enrollmentId)
+      return {
+        planLimits: (limits: PlanLimits | null) => {
+          if (!limits) return;
+          const sent = withKeptWindows(limits, this.enrollmentReports.get(enrollmentId));
+          this.enrollmentReports.set(enrollmentId, sent);
+          report(harness, sent, enrollmentId);
+        },
+      };
     // Codex's updates are sparse, across all its sessions: each keeps the windows it leaves out. Claude Code's are whole.
     const kept = (limits: PlanLimits | null) => (limits && harness === "codex" ? withKeptWindows(limits, this.planReports.get(harness)) : limits);
     return report
@@ -848,7 +865,7 @@ export class Sessions {
         pluginRoots,
         serverDirs,
         permissionsCurrent,
-        ...this.planLimits(start.harness),
+        ...this.planLimits(start.harness, start.grant?.enrollmentId),
         ...jobServer,
       };
       const session =

@@ -342,6 +342,9 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "each origin is placed by whose work it is and who started it";
   "a consult's grant is denied at the next request once its chain is no longer all hers";
   [`supervisor.test.ts`](apps/runner/src/subscriptions/supervisor.test.ts): "the subscription logins are never among a worker's mounts".
+- **A personal subscription's plan limits are kept only for its active enrollment, and never mix with the machine's.**
+  [`hub.test.ts`](packages/domain/src/runners/hub.test.ts): "a personal subscription's plan limits are kept for its active enrollment alone, apart from the runner's, and go with it";
+  [`sessions-grants.test.ts`](apps/runner/src/sessions-grants.test.ts): "a personal session's plan limits go out under its enrollment, sparse per enrollment, never with the machine's login's".
 - **A call is attributed to whoever paid for it when it is recorded, never later.** A personal call keeps the subscriber
   and enrollment its step was placed on; an older one, or a deleted person's, stays unknown; nothing is read from today's logins.
   [`cli.test.ts`](packages/domain/src/spending/cli.test.ts): "an enrollment replaced halfway keeps its calls: a report that comes late still names the one that served it";

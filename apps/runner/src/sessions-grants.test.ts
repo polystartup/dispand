@@ -17,7 +17,7 @@ afterEach(async () => {
 
 const credential = { read: async () => ({ authorization: "Bearer x" }), renew: async () => undefined };
 
-async function setup(o: { runtime?: string; personal?: boolean; worker?: () => Promise<void> } = {}) {
+async function setup(o: { runtime?: string; personal?: boolean; worker?: () => Promise<void>; planLimits?: SessionsOptions["planLimits"] } = {}) {
   const base = await realpath(await mkdtemp(join(tmpdir(), "grants-")));
   made.push(base);
   const events: [string, HarnessEvent][] = [];
@@ -56,6 +56,7 @@ async function setup(o: { runtime?: string; personal?: boolean; worker?: () => P
     claudeVersion: "2.1.326",
     resumeMap: join(base, "sessions.json"),
     ...(o.personal === false ? {} : { personal }),
+    ...(o.planLimits ? { planLimits: o.planLimits } : {}),
   });
   return { sessions, events, launched, removed, asked };
 }
@@ -235,4 +236,27 @@ test("a start revoked while it waits for its run's previous worker sets nothing 
   expect(launched).not.toHaveBeenCalled();
   const root = (sessions as unknown as { config: { roots: string[] } }).config.roots[0]!;
   expect(existsSync(join(root, "runs", "r1"))).toBe(false);
+});
+
+test("a personal session's plan limits go out under its enrollment, sparse per enrollment, never with the machine's login's", async () => {
+  const sent: unknown[] = [];
+  const { sessions } = await setup({ planLimits: (...args) => void sent.push(args) });
+  type Report = { planLimits: (limits: { windows: { minutes: number; usedPercent: number }[]; reached: boolean } | null) => void };
+  const reporter = (harness: "codex" | "claude-code", enrollmentId?: string) =>
+    (sessions as unknown as { planLimits: (h: string, e?: string) => Report }).planLimits(harness, enrollmentId);
+  const five = { minutes: 300, usedPercent: 40 };
+  const week = { minutes: 10080, usedPercent: 10 };
+  reporter("claude-code", "enr_a").planLimits({ windows: [five], reached: false });
+  reporter("claude-code", "enr_a").planLimits({ windows: [week], reached: false });
+  // Another enrollment, and the machine's own login, keep their own.
+  reporter("claude-code", "enr_b").planLimits({ windows: [week], reached: true });
+  reporter("claude-code").planLimits({ windows: [five], reached: false });
+  // A personal session never clears anything.
+  reporter("claude-code", "enr_a").planLimits(null);
+  expect(sent).toEqual([
+    ["claude-code", { windows: [five], reached: false }, "enr_a"],
+    ["claude-code", { windows: [week, five], reached: false }, "enr_a"],
+    ["claude-code", { windows: [week], reached: true }, "enr_b"],
+    ["claude-code", { windows: [five], reached: false }],
+  ]);
 });

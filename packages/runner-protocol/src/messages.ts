@@ -49,12 +49,12 @@ export type HarnessCommand = z.infer<typeof HarnessCommands>[number];
  * Sent by the runner as the `Dispand-Protocol` header when it connects. Bumped by every change to
  * the messages; the hub turns away runners older than `OLDEST_PROTOCOL_VERSION`.
  */
-export const PROTOCOL_VERSION = 52;
+export const PROTOCOL_VERSION = 53;
 /**
  * The oldest runner the hub still takes: every message the server sends is one it parses and honors,
  * and what it sends lacks only fields the server can do without (48 added a call's `args`, 49 a command's
  * `enabled`, 50 a usage report's `calls`, 51 the runner's `plan.limits`; 52 pairs through browser approval, `/runner/pair` and
- * `/runner/pair-collect`, which an already paired runner never calls). A change an older runner can't parse or honor raises it to `PROTOCOL_VERSION`.
+ * `/runner/pair-collect`, which an already paired runner never calls; 53 a personal subscription's `plan.limits`, which the server sends nothing for). A change an older runner can't parse or honor raises it to `PROTOCOL_VERSION`.
  */
 export const OLDEST_PROTOCOL_VERSION = 47;
 /** Whether the hub takes a runner that connects with protocol `version`. */
@@ -66,7 +66,7 @@ export const STEERED_START_PROTOCOL = 46;
  * test until this is set again, so whoever makes one bumps `PROTOCOL_VERSION`, and decides here
  * whether `OLDEST_PROTOCOL_VERSION` goes up with it (a runner before it can't parse or honor the change).
  */
-export const PROTOCOL_DIGEST = "sha256:e3e6036e3813932ddc268ae6aa7341d1e8534f1d3d3f28cc8be4d1fe4d39286d";
+export const PROTOCOL_DIGEST = "sha256:119e2d25e892d07a11d727eedf913121eb88823215c38d2af4e5db5273cf83e9";
 
 /** A message that isn't valid JSON or doesn't match the protocol. */
 export class ProtocolError extends Error {

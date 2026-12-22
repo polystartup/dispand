@@ -65,6 +65,8 @@ const PERSONAL = [
   "widgets",
   "subscription_challenges",
   "subscription_enrollments",
+  // Their own subscriptions' plan limits, which only they read.
+  "subscription_limits",
 ];
 test("deleting a person reaches only their personal rows", async () => {
   const { db } = await ownerContext();

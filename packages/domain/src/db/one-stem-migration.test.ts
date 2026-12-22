@@ -562,6 +562,7 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
       "setup_steps": 0,
       "spending_limits": -4,
       "step_runs": -2,
+      "subscription_limits": 0,
       "triggers": -7,
     }
   `);

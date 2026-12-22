@@ -157,6 +157,8 @@
   else (its page, the lists, its failure, its subscription, whom its question went to first) does only while they may open the
   workspace: after that, they are a former member (`workflows/sharing.test.ts`); the Audit keeps the names. What a conversation's agent wrote
   in a row, a file or an e-mail is not made private by this: it is the workspace's.
+  A personal subscription's plan limits (`subscription_limits`) are its subscriber's alone: no read gives them to anyone
+  else, a manager or SYSTEM included, since they can count use outside Dispand, and they go with the enrollment.
   A runner's plan limits (`runners.list`, every member) are its subscription's own totals, as the workspace's spending
   totals are: they name no person, agent or conversation, count any use of that login, in Dispand or not, and are as old as the runner's last report.
   A call on a person's own subscription records that person and enrollment when it is made (`spending_calls.user_id`,

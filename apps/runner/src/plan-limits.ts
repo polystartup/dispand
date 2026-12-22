@@ -1,4 +1,4 @@
-import type { SDKControlGetUsageResponse } from "@anthropic-ai/claude-agent-sdk";
+import type { SDKControlGetUsageResponse, SDKRateLimitInfo } from "@anthropic-ai/claude-agent-sdk";
 import { MAX_PLAN_WINDOWS, type PlanLimits, type PlanWindow } from "@dispand/runner-protocol";
 import type { GetAccountRateLimitsResponse } from "./codex/protocol/v2/GetAccountRateLimitsResponse.ts";
 import type { RateLimitWindow } from "./codex/protocol/v2/RateLimitWindow.ts";
@@ -43,6 +43,34 @@ export function claudePlanLimits(usage: Pick<SDKControlGetUsageResponse, "rate_l
     ...(limits.model_scoped ?? []).map((w) => claude(WEEK, w, w.display_name)),
   ].filter((w): w is PlanWindow => !!w);
   return { windows: windows.slice(0, MAX_PLAN_WINDOWS), reached };
+}
+
+/** The windows a Claude rate-limit event names, by its type: the others (overage) are no plan window. */
+const EVENT_WINDOWS: Partial<Record<NonNullable<SDKRateLimitInfo["rateLimitType"]>, { minutes: number; model?: string }>> = {
+  five_hour: { minutes: FIVE_HOURS },
+  seven_day: { minutes: WEEK },
+  seven_day_opus: { minutes: WEEK, model: "Opus" },
+  seven_day_sonnet: { minutes: WEEK, model: "Sonnet" },
+};
+
+/**
+ * The one window a Claude Code rate-limit event tells of, from the headers of the response it came with: a personal
+ * session's only source, as it asks its provider nothing of its own. `utilization` is a fraction there (above 1 past
+ * the cap), `resetsAt` in seconds. Sparse: the others keep their last word (`withKeptWindows`).
+ */
+export function claudeEventLimits(info: SDKRateLimitInfo): PlanLimits | null {
+  const kind = info.rateLimitType && EVENT_WINDOWS[info.rateLimitType];
+  const w =
+    kind &&
+    window(
+      kind.minutes,
+      info.utilization === undefined ? undefined : info.utilization * 100,
+      info.resetsAt === undefined ? undefined : at(info.resetsAt * 1000),
+      kind.model,
+    );
+  const reached = info.status === "rejected";
+  // A refusal without its figure still says so: the other windows keep their last word.
+  return w ? { windows: [w], reached } : kind && reached ? { windows: [], reached } : null;
 }
 
 /** Codex's plan windows, from `account/rateLimits/read` or `account/rateLimits/updated`. Named by their length, never by which slot they came in. */

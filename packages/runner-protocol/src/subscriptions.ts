@@ -3,7 +3,8 @@ import { id, short, string } from "./bounds.ts";
 
 // Personal CLI subscriptions: a person's own Claude or ChatGPT sign-in on a runner they control.
 // The login stays in the runner's supervisor. None of these messages carries a provider token, a
-// sign-in link or a provider code: Dispand only learns who is signed in (as a digest) and decides
+// sign-in link or a provider code: Dispand only learns who is signed in (as a digest), and the plan
+// windows its sessions see (`limits.ts`, for its subscriber alone), and decides
 // which action may spend it. Until the runner and the server both turn personal mode on, nothing
 // sends them. Asks the runner starts carry `askId`, not `requestId`, which names the server's own requests.
 

@@ -298,6 +298,23 @@ export const subscriptionEnrollments = pgTable(
   (t) => [unique().on(t.runnerId, t.harness), oneOf(t.harness, SUBSCRIPTION_HARNESSES)],
 );
 
+// A personal subscription's plan limits, as a session on its enrollment last learned them (`plan.limits` with its
+// enrollment, protocol 53): its subscriber's alone, as they can count use outside Dispand (`spending/usage.ts`).
+// Kept only while it is that runner's CLI's enrollment, and gone with it.
+export const subscriptionLimits = pgTable("subscription_limits", {
+  enrollmentId: text("enrollment_id")
+    .primaryKey()
+    .references(() => subscriptionEnrollments.id, { onDelete: "cascade" }),
+  workspaceId: text("workspace_id")
+    .notNull()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  limits: jsonb("limits").$type<PlanLimits>().notNull(),
+  reportedAt: timestamp("reported_at", { withTimezone: true }).notNull(),
+});
+
 // A personal action's grant (`runners/grants.ts`): the step it runs, on whose enrollment, for whom,
 // until when. Deleted when it ends; an expired one is never renewed. The enrollment id is no foreign
 // key: a replacement enrollment must find nothing here.

@@ -99,7 +99,8 @@
   never switched; schedules, triggers, events, polls, pages, other people's work, and the consults
   and workflow runs that aren't the person's own use the workspace's credential, and an action that can't use its subscription any more pauses, mid-turn too (its
   grant ended: it goes on only on a fresh grant, every check passing again), never moving to
-  another credential. Each personal action
+  another credential. Each call its action makes is recorded with that subscriber and enrollment, and the plan
+  windows its sessions see go to Dispand under that enrollment, for its subscriber alone ([Workspaces](workspaces.md)). Each personal action
   gets a short grant and a fresh worker whose only model route is its grant's relay on the
   supervisor (no proxy, none of the runner's keys); a Claude Code worker holds only its grant's
   token as its OAuth bearer and the relay as its base URL. The relay sends only each CLI's model

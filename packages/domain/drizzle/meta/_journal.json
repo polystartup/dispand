@@ -1527,6 +1527,13 @@
       "when": 1797913232620,
       "tag": "0217_spending_attribution",
       "breakpoints": true
+    },
+    {
+      "idx": 218,
+      "version": "7",
+      "when": 1797914204786,
+      "tag": "0218_subscription_limits",
+      "breakpoints": true
     }
   ]
 }
