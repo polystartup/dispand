@@ -26,7 +26,7 @@ export class Api {
       headers: { "content-type": "application/json", origin: this.origin, ...(this.cookies && { cookie: this.cookies }), ...headers },
       body: JSON.stringify(body),
     });
-    return { status: res.status, json: () => res.json() as Promise<unknown>, res };
+    return { status: res.status, json: (): Promise<unknown> => res.json(), res };
   }
 
   async rpc<T>(path: string, input?: unknown): Promise<T> {
@@ -227,7 +227,8 @@ export async function playRunner(api: Api, demo: Demo) {
         runner.emit(id, { type: "tool", name: "mcp__job__rows_update", status: "started" });
         const done = await jobTool(api, start.jobToken, "rows_update", { id: demo.orders.get(order), values: { Status: "confirmed" } });
         runner.emit(id, { type: "tool", name: "mcp__job__rows_update", status: "done" });
-        if (!done) return end(`I couldn't confirm ${order}: its row was changed or deleted. (A scripted demo: it doesn't try again.)`);
+        if (!done)
+          return end(`I couldn't confirm ${order}: Dispand refused the update (was its row changed or deleted?). (A scripted demo: it doesn't try again.)`);
         await pause(800);
       }
       return end("Confirmed #1040 (Juniper Bakery, 6 bags) and #1041 (Corner Books Café, 4 bags).");
@@ -248,7 +249,9 @@ export async function playRunner(api: Api, demo: Demo) {
       await pause(1000);
       runner.emit(id, { type: "tool", name: `mcp__${server}__send_invoice`, status: "done" });
       if (!(await jobTool(api, start.jobToken, "rows_update", { id: demo.orders.get(INVOICE.order), values: { Status: "invoiced" } })))
-        return end(`I couldn't mark ${INVOICE.order} Invoiced: its row was changed or deleted. (A scripted demo: no e-mail left this computer.)`);
+        return end(
+          `I couldn't mark ${INVOICE.order} Invoiced: Dispand refused the update (was its row changed or deleted?). (A scripted demo: no e-mail left this computer.)`,
+        );
       return end(`Invoice for ${INVOICE.order} sent, and the order is marked Invoiced. (A scripted demo: no e-mail left this computer.)`);
     }
     // Anything else: the honest answer. A Job (not a chat) ends with it, or it would stay open.
