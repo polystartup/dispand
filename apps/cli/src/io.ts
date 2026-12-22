@@ -105,7 +105,9 @@ export const io: Io = {
     // A redirect is answered as is, never followed: nothing goes to a host the person didn't type.
     const response = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(10_000) });
     // Only a 200 may be the build manifest: no other body is read.
-    return { status: response.status, body: response.status === 200 ? await response.text() : "" };
+    if (response.status === 200) return { status: 200, body: await response.text() };
+    await response.body?.cancel();
+    return { status: response.status, body: "" };
   },
   freeBytes,
 };
