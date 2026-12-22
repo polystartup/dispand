@@ -919,6 +919,9 @@ export const conversationReads = pgTable(
 export const SCHEDULE_FIRE_STATUSES = ["started", "skipped-overlap", "refused"] as const;
 export type ScheduleFireStatus = (typeof SCHEDULE_FIRE_STATUSES)[number];
 export const TRIGGER_KINDS = ["manual", "schedule", "primitive", "poll", "webhook"] as const;
+/** The signature checks a webhook trigger can make (`triggers/signatures.ts`). */
+export const WEBHOOK_SIGNATURES = ["github", "stripe", "hmac"] as const;
+export type WebhookSignature = (typeof WEBHOOK_SIGNATURES)[number];
 export type TriggerKind = (typeof TRIGGER_KINDS)[number];
 export const TRIGGER_CONCURRENCIES = ["parallel", "one-at-a-time"] as const;
 export type TriggerConcurrency = (typeof TRIGGER_CONCURRENCIES)[number];
@@ -963,6 +966,10 @@ export const triggers = pgTable(
     webhookSecretHash: text("webhook_secret_hash").unique(),
     // When its current URL was made.
     webhookUrlAt: timestamp("webhook_url_at", { withTimezone: true }),
+    // A webhook trigger's signature check (`triggers/signatures.ts`): its preset, null for none, and the signing secret the
+    // person typed, sealed with the trigger's id (`signingSecretAad`). Written by a person only (`triggers.setSignature`).
+    webhookSignature: text("webhook_signature", { enum: WEBHOOK_SIGNATURES }),
+    webhookSigningSecretSealed: text("webhook_signing_secret_sealed"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -973,6 +980,7 @@ export const triggers = pgTable(
       .where(sql`${t.enabled}`),
     oneOf(t.kind, TRIGGER_KINDS),
     oneOf(t.concurrency, TRIGGER_CONCURRENCIES),
+    oneOf(t.webhookSignature, WEBHOOK_SIGNATURES),
   ],
 );
 

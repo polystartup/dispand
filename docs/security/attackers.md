@@ -44,6 +44,11 @@ before it is parsed and must be text. A trigger keeps at most 100 deliveries wai
 hourly cap of Jobs and stops at its budgets, the agent's and the workspace's, so a flood fills neither the database nor the
 bill. A repeated delivery (the same `X-GitHub-Delivery` or `Idempotency-Key`) starts no second Job, across server
 replicas; without either, each delivery is a new event, so whoever holds the URL can start Jobs up to those limits. Every delivery to a known trigger has its Audit row (ids, size, result) and telemetry.
+A trigger with a signature check (GitHub, Stripe or HMAC) takes only deliveries signed with the secret the person typed,
+checked over the raw body before anything is counted or stored: the URL alone is then not enough, and a missing or wrong
+signature gets the same 404. The secret is sealed with the trigger's id, never shown again, and only a person sets or removes
+it, so no Job can turn the check off. A Stripe signature more than 5 minutes off is refused, and a Stripe event's id marks
+its repeats.
 
 ## A signed-in person outside the workspace
 

@@ -12,10 +12,16 @@ const Secret = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const Request_ = z.object({ secret: Secret, machine: z.object({ name: Text, os: Text, arch: Text, version: Text }) });
 const Collect = z.object({ secret: Secret });
 
-/** Reads at most `max` bytes of the body (chunked or not), or null once it has more. */
-export async function readLimited(request: Request, max: number): Promise<string | null> {
+/** Reads at most `max` bytes of the body (chunked or not), as text, or null once it has more. */
+async function readLimited(request: Request, max: number): Promise<string | null> {
+  const bytes = await readLimitedBytes(request, max);
+  return bytes && new TextDecoder().decode(bytes);
+}
+
+/** Reads at most `max` bytes of the body (chunked or not), as sent, or null once it has more. */
+export async function readLimitedBytes(request: Request, max: number): Promise<Buffer | null> {
   if (Number(request.headers.get("content-length") ?? 0) > max) return null;
-  if (!request.body) return "";
+  if (!request.body) return Buffer.alloc(0);
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -27,7 +33,7 @@ export async function readLimited(request: Request, max: number): Promise<string
     }
     chunks.push(read.value);
   }
-  return new TextDecoder().decode(Buffer.concat(chunks));
+  return Buffer.concat(chunks);
 }
 
 /** The body parsed by `schema`, or the response that refuses it. */

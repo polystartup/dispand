@@ -3,9 +3,11 @@ import { and, count, eq, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
-import { agents, pollItems, triggers, workspaces } from "../db/schema.ts";
+import { agents, pollItems, triggers, type WebhookSignature, workspaces } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { errorCode, errorKind } from "../log.ts";
+import { SecretError, type SecretBox } from "../secrets.ts";
+import { type SignatureHeaders, signingSecretAad, stripeEventId, verifySignature } from "./signatures.ts";
 import { emitLog, inSpan, meter, tracer } from "../telemetry/index.ts";
 
 // Webhook triggers: another service calls `/hooks/<secret>`, and the trigger's agent gets a Job told
@@ -79,7 +81,7 @@ async function lockTrigger(tx: Tx, triggerId: string, deadline: number): Promise
 }
 
 /** What a delivery came to: stored for a Job, a repeat of a stored one, or refused. Only `stored` and `duplicate` are answered as accepted. */
-export type DeliveryResult = "stored" | "duplicate" | "not-found" | "full" | "busy";
+export type DeliveryResult = "stored" | "duplicate" | "not-found" | "full" | "busy" | "bad-signature";
 
 const sha256 = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 
@@ -111,6 +113,10 @@ export type Delivery = {
   secret: string;
   /** The body as sent, UTF-8, at most `MAX_WEBHOOK_BODY_BYTES`. */
   body: string;
+  /** Its bytes as sent: what a signature is checked on. */
+  raw: Buffer;
+  /** The signature headers it came with (`triggers/signatures.ts`). */
+  signatures: SignatureHeaders;
   bytes: number;
   contentType: string;
   /** The sender's id of the event (`X-GitHub-Delivery`, `Idempotency-Key`), if it gave one. */
@@ -122,13 +128,14 @@ export type Delivery = {
  * written in its workspace's scope. An unknown secret, or a trigger that is off or not a webhook any more, is
  * `not-found`, and nothing is stored. Only the sender's id says "the same event": a repeat of it stores nothing
  * (`duplicate`). Without one, each delivery is a new event under a random key, since a sender that always sends the
- * same body (a deploy hook, a ping) must start a Job each time. Past `MAX_WAITING_DELIVERIES` waiting, `full`. Deliveries of one
+ * same body (a deploy hook, a ping) must start a Job each time. A trigger with a signature check (`signatures.ts`) refuses an
+ * unsigned or wrongly signed delivery (`bad-signature`), answered as an unknown URL. Past `MAX_WAITING_DELIVERIES` waiting, `full`. Deliveries of one
  * trigger sent together wait their turn up to `DELIVERY_WAIT_MS`, then `busy`. Every result but `not-found` has its Audit row.
  */
-export function receiveDelivery(db: Db, delivery: Delivery, now = new Date()): Promise<{ result: DeliveryResult; triggerId?: string }> {
+export function receiveDelivery(db: Db, secrets: SecretBox, delivery: Delivery, now = new Date()): Promise<{ result: DeliveryResult; triggerId?: string }> {
   // The route as a template: the path holds the secret, and no span records it (`telemetry-requests.mjs` ignores `/hooks/`).
   return inSpan(tracer("triggers"), "webhook.receive", { "http.route": "/hooks/:secret" }, errorKind, async (span) => {
-    const received = await store(db, delivery, now);
+    const received = await store(db, secrets, delivery, now);
     span.setAttribute("dispand.result", received.result);
     if (received.triggerId) span.setAttribute("dispand.trigger.id", received.triggerId);
     if (received.result === "not-found") countDelivery("not-found", delivery.bytes);
@@ -136,7 +143,7 @@ export function receiveDelivery(db: Db, delivery: Delivery, now = new Date()): P
   });
 }
 
-async function store(db: Db, delivery: Delivery, now: Date): Promise<{ result: DeliveryResult; triggerId?: string }> {
+async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date): Promise<{ result: DeliveryResult; triggerId?: string }> {
   if (!webhookSecretShape(delivery.secret)) return { result: "not-found" };
   const hash = sha256(delivery.secret);
   const [found] = await inScope(SYSTEM, () =>
@@ -149,7 +156,6 @@ async function store(db: Db, delivery: Delivery, now: Date): Promise<{ result: D
   );
   // The lookup is by hash; the comparison itself takes the same time whatever the stored value.
   if (!found?.hash || !timingSafeEqual(Buffer.from(found.hash), Buffer.from(hash))) return { result: "not-found" };
-  const itemId = delivery.key ? `key:${delivery.key}` : `new:${randomBytes(16).toString("base64url")}`;
   const scope = { organizationId: found.organizationId, workspaceId: found.workspaceId };
   const deadline = Date.now() + DELIVERY_WAIT_MS;
   const result = await inLine(found.id, deadline, (until) =>
@@ -168,8 +174,17 @@ async function store(db: Db, delivery: Delivery, now: Date): Promise<{ result: D
             result: status === "stored" || status === "duplicate" ? "ok" : "refused",
             details: { triggerId: trigger.id, agentId: trigger.agentId, status, bytes: delivery.bytes },
           }).then(() => status);
+        // A trigger that checks signatures receives only signed deliveries: a forged one is refused before it is counted.
+        if (
+          trigger.webhookSignature &&
+          !signed(secrets, { id: trigger.id, preset: trigger.webhookSignature, sealed: trigger.webhookSigningSecretSealed }, delivery, now)
+        )
+          return record("bad-signature");
         // Counted and written under one lock per trigger, waited for briefly, so deliveries sent together are all stored.
         if (!(await lockTrigger(tx, trigger.id, until))) return record("busy");
+        // Stripe's own event id, read only once its signature is checked, marks its repeats.
+        const key = (trigger.webhookSignature === "stripe" ? stripeEventId(delivery.body) : null) ?? delivery.key;
+        const itemId = key ? `key:${key}` : `new:${randomBytes(16).toString("base64url")}`;
         const [waiting] = await tx
           .select({ n: count() })
           .from(pollItems)
@@ -194,4 +209,22 @@ async function store(db: Db, delivery: Delivery, now: Date): Promise<{ result: D
   );
   countDelivery(result, delivery.bytes, found.id);
   return { result, triggerId: found.id };
+}
+
+/** Whether a delivery is signed for its trigger's preset. A secret missing or that won't open (another key) fails closed. */
+function signed(
+  secrets: SecretBox,
+  { id, preset, sealed }: { id: string; preset: WebhookSignature; sealed: string | null },
+  delivery: Delivery,
+  now: Date,
+): boolean {
+  if (!sealed) return false;
+  let secret: string;
+  try {
+    secret = secrets.open(sealed, signingSecretAad(id));
+  } catch (error) {
+    if (error instanceof SecretError) return false;
+    throw error;
+  }
+  return verifySignature(preset, secret, delivery.raw, delivery.signatures, now);
 }

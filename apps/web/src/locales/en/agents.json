@@ -467,6 +467,24 @@
     "replaceConfirm": "Replace the URL? The current URL stops working at once. Update every service that calls it.",
     "notPublic": "This address can only be reached from your network: a service on the internet can't call it. Give Dispand a public address, or use a Poll.",
     "latest": "Latest deliveries",
-    "noDelivery": "No delivery yet. Send one from the service, or with the command above."
+    "noDelivery": "No delivery yet. Send one from the service, or with the command above.",
+    "signature": {
+      "label": "Check signatures",
+      "none": "None",
+      "github": "GitHub",
+      "stripe": "Stripe",
+      "hmac": "HMAC (X-Signature)",
+      "set": "Checks {{preset}} signatures. Signing secret: set.",
+      "replace": "Replace secret",
+      "remove": "Remove check",
+      "secret": "Signing secret",
+      "save": "Save",
+      "cancel": "Cancel",
+      "hint": {
+        "github": "Use the secret you typed in GitHub's webhook settings.",
+        "stripe": "The endpoint's signing secret, starting with whsec_.",
+        "hmac": "The sender signs the body with HMAC-SHA256 and sends X-Signature: sha256=<hex>."
+      }
+    }
   }
 }

@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, eventFires, fields, plugins, pollItems, polls, tables, triggerFires, triggers as triggersTable } from "../db/schema.ts";
+import { agents, eventFires, fields, plugins, pollItems, polls, tables, triggerFires, triggers as triggersTable, WEBHOOK_SIGNATURES } from "../db/schema.ts";
 import { triggerHold } from "../spending/holds.ts";
 import { deleteTriggers } from "../spending/kept.ts";
 import { lockFires } from "../engine/step-rows.ts";
@@ -18,6 +18,7 @@ import { calledBy, recordAudit } from "../audit/record.ts";
 import type { AuditAction } from "../audit/model.ts";
 import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
+import { signingSecretAad } from "./signatures.ts";
 
 /** The workspace's triggers: a trigger is its agent's. */
 const inWorkspace = (db: Db | Tx, workspaceId: string) =>
@@ -234,7 +235,10 @@ async function view(context: Caller, row: Row) {
     // A poll trigger's latest polls: what each found, and what each new item did.
     lastPolls: row.kind === "poll" ? await pollView(context, row.id) : [],
     // A webhook trigger's URL: when it was made (never the URL: it is shown once), and its latest deliveries.
-    ...(row.kind === "webhook" ? { webhookUrlAt: row.webhookUrlAt, lastDeliveries: await deliveryView(context, row.id) } : {}),
+    // Its signature check: the preset only, never the secret.
+    ...(row.kind === "webhook"
+      ? { webhookUrlAt: row.webhookUrlAt, webhookSignature: row.webhookSignature, lastDeliveries: await deliveryView(context, row.id) }
+      : {}),
     // A primitive trigger's latest events: what each did.
     lastEvents: events.map((f) => ({
       eventId: f.eventId,
@@ -443,4 +447,38 @@ const replaceUrl = memberProcedure
     return { path: `/hooks/${secret}` };
   });
 
-export const triggers = { create, update, delete: remove, list, get, replaceUrl };
+/**
+ * Sets a webhook trigger's signature check, a preset with the signing secret the person typed (sealed, never shown
+ * again), or removes it (`preset: null`). A person's only, as its URL: a Job could otherwise turn the check off.
+ */
+const setSignature = memberProcedure
+  .use(notJob)
+  .input(
+    z.union([
+      z.object({ id: z.string(), preset: z.enum(WEBHOOK_SIGNATURES), secret: z.string().trim().min(1).max(500) }),
+      z.object({ id: z.string(), preset: z.null() }),
+    ]),
+  )
+  .handler(async ({ input, context }) => {
+    await context.db.transaction(async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(triggersTable)
+        .where(and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId)))
+        .for("update");
+      if (!row) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
+      if (row.kind !== "webhook") throw new ORPCError("BAD_REQUEST", message("triggers.notWebhook"));
+      await tx
+        .update(triggersTable)
+        .set(
+          input.preset
+            ? { webhookSignature: input.preset, webhookSigningSecretSealed: context.secrets.seal(input.secret, signingSecretAad(row.id)) }
+            : { webhookSignature: null, webhookSigningSecretSealed: null },
+        )
+        .where(eq(triggersTable.id, row.id));
+      await recordTrigger(tx, context, "trigger.updated", row);
+    });
+    return { ok: true as const };
+  });
+
+export const triggers = { create, update, delete: remove, list, get, replaceUrl, setSignature };

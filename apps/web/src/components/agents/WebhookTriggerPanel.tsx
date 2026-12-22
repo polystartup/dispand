@@ -8,6 +8,7 @@ import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { FormField } from "../settings/parts.tsx";
 import { waitsForBudget } from "../settings/AgentSpending.tsx";
+import { type SignaturePreset, WebhookSignature } from "./WebhookSignature.tsx";
 
 export type Delivery = { itemId: string; at: Date; status: string; bytes?: number; runId?: string; message?: string };
 
@@ -32,7 +33,7 @@ export function WebhookTriggerPanel({
   onRateCap,
   makeNow = false,
 }: {
-  trigger?: { id: string; webhookUrlAt?: Date | null; lastDeliveries?: Delivery[] };
+  trigger?: { id: string; webhookUrlAt?: Date | null; webhookSignature?: SignaturePreset | null; lastDeliveries?: Delivery[] };
   rateCap: number;
   onRateCap: (cap: number) => void;
   makeNow?: boolean;
@@ -146,6 +147,7 @@ export function WebhookTriggerPanel({
               {replace.error.message}
             </p>
           )}
+          <WebhookSignature triggerId={trigger.id} preset={trigger.webhookSignature ?? null} />
           <p className="mt-2 text-[13px] font-medium text-muted">{t("webhook.latest")}</p>
           {(trigger.lastDeliveries ?? []).length === 0 ? (
             <p className="text-[13px] text-muted">{t("webhook.noDelivery")}</p>
