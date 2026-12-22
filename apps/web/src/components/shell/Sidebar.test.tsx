@@ -82,6 +82,7 @@ test.each([
         </QueryClientProvider>
       </I18nextProvider>,
     );
+    expect(screen.getByRole("img", { name: "Dispand" })).toBeTruthy();
     const nav = within(screen.getByRole("navigation"));
     await nav.findByRole("link", { name: "Support" });
     expect([...screen.getByRole("navigation").querySelectorAll("button,a")].map((el) => el.textContent)).toEqual([fresh, inbox + " 2", "Orders", "Support"]);

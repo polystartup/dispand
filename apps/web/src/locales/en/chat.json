@@ -132,6 +132,8 @@
   "downloadFile": "Download {{name}}",
   "workThinking": "Thinking",
   "workThinkingFor": "Thinking for {{time}}",
+  "workWorking": "Working",
+  "workWorkingFor": "Working for {{time}}",
   "workWorkedFor": "Worked for {{time}}",
   "work_command_one": "ran {{count}} command",
   "work_command_other": "ran {{count}} commands",

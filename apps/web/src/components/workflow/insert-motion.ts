@@ -28,7 +28,7 @@ function cubicBezier(x1: number, y1: number, x2: number, y2: number) {
     return at(t, y1, y2);
   };
 }
-/** The shell's deceleration (Stem's leaves), and the plain ease-out of a fade. */
+/** The shell's deceleration, and the plain ease-out of a fade. */
 export const decelerate = cubicBezier(0.16, 1, 0.3, 1);
 const easeOut = cubicBezier(0, 0, 0.58, 1);
 const progress = (elapsed: number, delay: number, duration: number) => Math.min(1, Math.max(0, (elapsed - delay) / duration));

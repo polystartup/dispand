@@ -19,11 +19,43 @@ export function List({ children }: { children: ReactNode }) {
   );
 }
 
-export function Empty({ title, text, children }: { title: string; text: string; children: ReactNode }) {
+/** Outline drawings for empty pages. Inline, so they follow the app's theme in every browser (an <img> follows the system's). */
+const illustrations = {
+  inbox: "M22 28V12h36L40 25.5 30 18M58 19v9M15 34h15l6 6h8l6-6h15v14a4 4 0 0 1-4 4H19a4 4 0 0 1-4-4Z",
+  memory: "M22 14h41L47 26H22a6 6 0 0 1 0-12ZM16 32a6 6 0 0 0 6 6h25l16-12M16 44a6 6 0 0 0 6 6h25l16-12",
+  pages: "M38 10H24a4 4 0 0 0-4 4v36a4 4 0 0 0 4 4h32a4 4 0 0 0 4-4V28M44 10v12h16ZM30 32h20M30 41h13",
+};
+
+export function Empty({
+  title,
+  text,
+  children,
+  illustration,
+}: {
+  title: string;
+  text: string;
+  children?: ReactNode;
+  illustration?: keyof typeof illustrations;
+}) {
   return (
-    <div className="grid place-items-center rounded-2xl bg-surface px-6 py-16 text-center shadow-card">
+    <div className={cn("grid place-items-center rounded-2xl bg-surface px-6 text-center shadow-card", illustration ? "py-8 sm:py-10" : "py-16")}>
+      {illustration && (
+        <svg
+          aria-hidden
+          data-illustration={illustration}
+          viewBox="0 0 80 64"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="pointer-events-none mb-3 h-auto w-16 text-[light-dark(#2c3044,#ececf6)] sm:w-20"
+        >
+          <path d={illustrations[illustration]} />
+        </svg>
+      )}
       <p className="text-[17px] font-medium">{title}</p>
-      <p className="mb-5 mt-1 max-w-sm text-[14px] text-muted">{text}</p>
+      <p className={cn("mt-1 max-w-sm text-[14px] text-muted", children && "mb-5")}>{text}</p>
       {children}
     </div>
   );

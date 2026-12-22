@@ -17,6 +17,10 @@ test("first launch: setup, Stem's page adds a harness and Stem starts on it, the
   await page.goto("/");
   await expect(page).toHaveURL(/\/setup$/);
   await hydrated(page);
+  await expect(page.getByRole("button", { name: "Create account" })).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect(page.getByRole("button", { name: "Create account" })).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByLabel("Name").fill("Ada");
   await page.getByLabel("Setup code").fill("dev-setup-code-0123456789");
   await page.getByLabel("Email").fill("ada@example.com");

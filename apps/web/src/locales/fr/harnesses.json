@@ -97,7 +97,8 @@
     "codexKey": "Codex {{version}}, avec la clé OpenAI de ce runner (pas de connexion nécessaire sur {{runner}}).",
     "keyDescription": "Commencez par votre clé d’API. Nous la vérifions auprès du fournisseur et remplissons le reste.",
     "next": "Suivant",
-    "checking": "Vérification de la clé…"
+    "checking": "Vérification de la clé…",
+    "checkingServer": "Vérification du serveur…"
   },
   "cloud": {
     "provider": "Fournisseur",

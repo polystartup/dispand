@@ -36,15 +36,16 @@ export type CloudKey = {
 };
 
 type Props = {
-  /** Given what the key step found; the step stays read-only, reading "Checking the key…", until it settles. */
+  /** Given what the key step found; the step stays read-only until it settles. */
   onNext: (key: CloudKey) => void | Promise<void>;
+  onProviderPick?: (kind: Kind) => void;
   /** Absent where the step is the page's own card, not a sheet: no Cancel, and focus stays where the page puts it. */
   onCancel?: () => void;
   /** The primary action's words, "Next" by default. */
   submitLabel?: string;
   /** Why the last try failed, under the key. */
   error?: string | null;
-  /** The key, its provider and the action on one line, as the chat's composer; the other fields show under it when needed. */
+  /** Keep the action on the key's line unless there are more fields to complete. */
   inline?: boolean;
   /** Fields the page adds after the provider's, such as a model when none was found. */
   children?: ReactNode;
@@ -55,7 +56,7 @@ type Props = {
  * Anthropic), and the base URL of an OpenAI-compatible server. Next asks the provider for its models
  * through the server; the key is saved only with the harness.
  */
-export function CloudKeyStep({ onNext, onCancel, submitLabel, error, inline, children }: Props) {
+export function CloudKeyStep({ onNext, onProviderPick, onCancel, submitLabel, error, inline, children }: Props) {
   const { t } = useTranslation(["harnesses", "assistant"]);
   const queryClient = useQueryClient();
   const [apiKey, setApiKey] = useState("");
@@ -68,6 +69,7 @@ export function CloudKeyStep({ onNext, onCancel, submitLabel, error, inline, chi
   const [checking, setChecking] = useState(false);
   const detect = useMutation(orpc.harnesses.detect.mutationOptions());
   const compatible = kind === "openai-compatible";
+  const moreFields = compatible || !!children;
   const ready = kind !== "" && (compatible ? baseUrl.trim() !== "" : apiKey.trim() !== "");
 
   function changeKey(value: string) {
@@ -132,13 +134,14 @@ export function CloudKeyStep({ onNext, onCancel, submitLabel, error, inline, chi
         setKind(picked);
         setFromKey(false);
         setPicked(true);
+        onProviderPick?.(picked);
       }}
     />
   );
   const submit = (
     <Button type="submit" disabled={!ready || checking} className={inline ? "ml-auto rounded-full px-5" : undefined}>
       {checking && <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />}
-      {checking ? t("sheet.checking") : (submitLabel ?? t("sheet.next"))}
+      {checking ? t(compatible ? "sheet.checkingServer" : "sheet.checking") : (submitLabel ?? t("sheet.next"))}
       {inline && !checking && <ArrowRight aria-hidden />}
     </Button>
   );
@@ -170,7 +173,7 @@ export function CloudKeyStep({ onNext, onCancel, submitLabel, error, inline, chi
               {t("cloud.provider")}
             </label>
             {providerSelect}
-            {submit}
+            {!moreFields && submit}
           </div>
           {error && (
             <p id={errorId} role="alert" className="px-4 text-[13px] text-danger">
@@ -179,6 +182,7 @@ export function CloudKeyStep({ onNext, onCancel, submitLabel, error, inline, chi
           )}
           {baseUrlField}
           {children}
+          {moreFields && <div className="flex">{submit}</div>}
         </fieldset>
       ) : (
         <>

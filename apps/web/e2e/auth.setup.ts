@@ -16,6 +16,7 @@ setup("the owner is created on a fresh app, or signed in, and kept for the proje
   await hydrated(page);
   if (page.url().endsWith("/setup")) {
     await page.getByLabel("Name").fill("Ada");
+    await page.getByText("Organization and workspace", { exact: true }).click();
     await page.getByLabel("Organization (optional)").fill("Northwind");
     await page.getByLabel("Workspace (optional)").fill("Engineering");
     await page.getByLabel("Setup code").fill("dev-setup-code-0123456789");

@@ -34,7 +34,7 @@ function Pages() {
         </p>
       )}
       {pages?.length === 0 && (
-        <Empty title={t("pages.emptyTitle")} text={t("pages.emptyText")}>
+        <Empty illustration={list.error ? undefined : "pages"} title={t("pages.emptyTitle")} text={t("pages.emptyText")}>
           {start}
         </Empty>
       )}

@@ -77,7 +77,7 @@ If the message was sent before your edit, the thread says so and your edit goes 
 
 ## What you see in the thread
 
-- A copy button under each text message (**Copy message**), and a down arrow (**Jump to latest message**) when you scroll up.
+- A copy button under each text message (**Copy message**). Scroll up in a conversation with messages to see the down arrow (**Jump to latest message**).
 - The agent's work in short summaries, such as "ran 3 commands" or "read 2 files". Expand them to see details.
 - **Record result**: table rows the agent read, shown inline.
 - A card for each Job the agent started, with **Open**.

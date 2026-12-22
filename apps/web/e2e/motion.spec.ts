@@ -93,6 +93,25 @@ for (const motion of ["no-preference", "reduce"] as const) {
         const chat = page.getByRole("region", { name: "Stem" });
         const field = chat.getByLabel("Message", { exact: true });
         await expect(chat.getByText("Let's get to work.")).toBeVisible();
+        const mark = chat.locator(".stem-mark");
+        const starter = chat.getByRole("button", { name: "Set up an agent" });
+        for (const size of [
+          { width: 320, height: 568 },
+          { width: 390, height: 844 },
+        ]) {
+          await page.setViewportSize(size);
+          await expect(starter).toBeVisible();
+          await expect(mark).toBeInViewport({ ratio: 1 });
+          await expect(chat.getByRole("button", { name: "Jump to latest message" })).toHaveCount(0);
+          await expect(chat.getByText(/^Only you can read this conversation until/)).toBeInViewport({ ratio: 1 });
+          const position = await mark.boundingBox();
+          await field.fill("H");
+          await expect(starter).toBeHidden();
+          baseExpect(await mark.boundingBox()).toEqual(position);
+          await field.clear();
+          await expect(starter).toBeVisible();
+          baseExpect(await mark.boundingBox()).toEqual(position);
+        }
         await watchAnimations(page);
         await field.fill("Review my workspace.");
         await field.press("Enter");
@@ -105,7 +124,9 @@ for (const motion of ["no-preference", "reduce"] as const) {
 
         // Away from the message, so its steps fold as the turn ends (WorkPart holds them under the pointer).
         await page.mouse.move(1, 1);
-        await expect(chat.getByText(/^Thinking for/)).toBeVisible();
+        const working = chat.getByText(/^Working for/);
+        await expect(working).toBeVisible();
+        await expect(working).toHaveCSS("animation-name", motion === "reduce" ? "none" : "stem-sheen");
         // What is above the work stays where it was as the steps fold under it.
         const sent = chat.getByText("Review my workspace.", { exact: true });
         const before = (await sent.boundingBox())!.y;

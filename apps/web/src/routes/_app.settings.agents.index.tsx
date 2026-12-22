@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Bot, Plus } from "lucide-react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
-import { StemSprout } from "../components/assistant/StemGreeting.tsx";
+import { StemMark } from "../components/assistant/StemMark.tsx";
 import { AgentSaved } from "../components/settings/AgentEditor.tsx";
 import { Empty, List } from "../components/settings/parts.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
@@ -61,8 +61,8 @@ function Agents() {
           {agents.data.map((a) => (
             <li key={a.id}>
               <Link to="/settings/agents/$id" params={{ id: a.id }} className="flex items-center gap-3 px-5 py-4 transition hover:bg-hover">
-                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-soft p-2 text-accent">
-                  {a.builtIn === "assistant" ? <StemSprout /> : <Bot size={20} aria-hidden />}
+                <span className="grid size-10 shrink-0 place-items-center">
+                  {a.builtIn === "assistant" ? <StemMark size={24} /> : <Bot size={24} className="text-accent" aria-hidden />}
                 </span>
                 <span className="min-w-0 flex-1 truncate font-semibold">{qualifiedName(a.plugin?.name ?? null, a.name)}</span>
                 <span className="max-w-[40%] truncate text-sm text-muted">{harnessName.get(a.harnessId)}</span>

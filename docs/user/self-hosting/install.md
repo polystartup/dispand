@@ -180,6 +180,8 @@ Open `https://dispand.example.com`. A fresh install sends you to the setup scree
 | **Organization (optional)** | The organization's name, up to 120 characters. Left empty: `My organization`. |
 | **Workspace (optional)** | The first workspace's name, up to 120 characters. Left empty: `Main workspace`. |
 
+To change the default names, expand **Organization and workspace** and fill in either or both names.
+
 Select **Create account**. You are signed in and land on a new conversation. You are the
 organization owner. Setup also creates the organization, its workspace and its built-in plugin
 marketplaces.

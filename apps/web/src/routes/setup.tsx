@@ -24,7 +24,7 @@ function Setup() {
     <AuthCard title={t("setup.title")} subtitle={t("setup.subtitle")}>
       <form
         method="post"
-        className="space-y-4"
+        className="space-y-4 short-auth:space-y-1.5 short-auth:[&>button]:mt-0"
         onSubmit={async (e) => {
           e.preventDefault();
           const form = new FormData(e.currentTarget);
@@ -60,10 +60,15 @@ function Setup() {
         <Field label={t("setup.name")} name="name" autoComplete="name" required autoFocus />
         <Field label={t("setup.email")} name="email" type="email" autoComplete="email" required />
         <Field label={t("setup.password")} name="password" type="password" autoComplete="new-password" minLength={8} maxLength={128} required />
-        <Field label={t("setup.code")} name="setupCode" autoComplete="off" required />
-        <p className="-mt-2 text-[13px] text-muted">{t("setup.codeHint")}</p>
-        <Field label={t("setup.organizationName")} name="organizationName" maxLength={120} />
-        <Field label={t("setup.workspaceName")} name="workspaceName" maxLength={120} />
+        <Field label={t("setup.code")} name="setupCode" autoComplete="off" aria-describedby="setup-code-hint" required />
+        <p id="setup-code-hint" className="-mt-2 text-[13px] text-muted short-auth:-mt-1">
+          {t("setup.codeHint")}
+        </p>
+        <details className="open:space-y-4">
+          <summary className="min-h-11 cursor-pointer rounded-lg py-3 text-sm font-medium text-muted hover:text-fg">{t("setup.names")}</summary>
+          <Field label={t("setup.organizationName")} name="organizationName" maxLength={120} />
+          <Field label={t("setup.workspaceName")} name="workspaceName" maxLength={120} />
+        </details>
         <FormError message={error} />
         <SubmitButton busy={busy}>{t("setup.submit")}</SubmitButton>
       </form>

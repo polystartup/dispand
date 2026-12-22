@@ -17,7 +17,7 @@ export type ChatPanelOptions = {
   onNewConversation?: () => void;
   /** What an empty conversation invites the owner to say (default: a plain hello). */
   welcome?: string;
-  /** The person's first sight of Stem, just started: its mark unfurls, and the message field takes the focus. */
+  /** The person's first sight of Stem, just started: its mark arrives, and the message field takes the focus. */
   firstMeeting?: boolean;
   composerTools?: ReactNode;
   assistantAgentId?: string;

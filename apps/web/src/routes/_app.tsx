@@ -3,6 +3,7 @@ import { Menu, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { DispandWordmark } from "../components/shell/DispandWordmark.tsx";
 import { usePendingQuestionsStream } from "../components/shell/NotificationsBell.tsx";
 import { WhatWaitsHost } from "../components/spending/WhatWaits.tsx";
 import { ChatSessionsProvider } from "../lib/chat-sessions.tsx";
@@ -132,13 +133,13 @@ function Shell() {
                 <Menu size={20} aria-hidden />
               </button>
             </SheetTrigger>
-            <span className="flex-1 text-xl font-semibold tracking-[-0.03em] lowercase">Dispand</span>
+            <DispandWordmark className="w-21" />
             <button
               type="button"
               onClick={(event) => openSearch(event.currentTarget)}
               aria-label={t("search:title")}
               aria-haspopup="dialog"
-              className="grid size-11 place-items-center rounded-lg text-muted hover:bg-hover"
+              className="ml-auto grid size-11 place-items-center rounded-lg text-muted hover:bg-hover"
             >
               <Search size={17} aria-hidden />
             </button>

@@ -97,7 +97,8 @@
     "codexKey": "Codex {{version}}, with this runner's own OpenAI key (no sign-in needed on {{runner}}).",
     "keyDescription": "Start with your API key. We check it with the provider and fill in the rest.",
     "next": "Next",
-    "checking": "Checking the key…"
+    "checking": "Checking the key…",
+    "checkingServer": "Checking the server…"
   },
   "cloud": {
     "provider": "Provider",
