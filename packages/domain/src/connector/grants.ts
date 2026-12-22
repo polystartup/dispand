@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { OAuthError, OAuthErrorCode, type AuthInfo, type OAuthTokenVerifier } from "@modelcontextprotocol/server";
-import { and, eq, gt, isNotNull, isNull, or } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, lt, or } from "drizzle-orm";
 import { withIdentity } from "../auth.ts";
 import { recordAudit } from "../audit/record.ts";
 import type { AuditActor } from "../audit/model.ts";
@@ -10,18 +10,17 @@ import { connectorGrants, oauthAccessToken, oauthRefreshToken, session } from ".
 import { meter } from "../telemetry/index.ts";
 import { authorize, type Role } from "../workspace/authorize.ts";
 import { labelKind, type GrantEndReason } from "./model.ts";
+import { ACCESS_PREFIX, CODE_TTL_S, REFRESH_REUSE_S } from "./provider.ts";
 
 // Connector grants: a person's connection of an AI host to one workspace, and the tokens that act
 // for it. The provider plugin issues the tokens and names the grant in their `reference_id`; a
 // grant lives while it holds a live refresh token, read at use, and ends only through `endGrant`.
 
-/** The prefix of a connector access token; the plugin stores the rest hashed. */
-export const ACCESS_PREFIX = "dc_";
 /**
  * How long after its rotation a refresh token still counts for its grant: the plugin revokes the
  * old token before it writes the new one, so a grant mid-refresh would otherwise look dead.
  */
-const ROTATION_GRACE_MS = 60_000;
+const ROTATION_GRACE_MS = REFRESH_REUSE_S * 1000;
 
 const ended = meter("connector").counter("dispand.connector.grants_ended", { description: "Connector grants ended, by client label and reason" });
 
@@ -40,8 +39,8 @@ const placeOf = { userId: connectorGrants.userId, organizationId: connectorGrant
 /** Where grants (`db`) and the plugin's tokens (`authDb`, Better Auth's tables) are. */
 export type GrantStores = { db: Db; authDb: Db };
 
-/** A token as the plugin stores it: SHA-256, base64url, of the token without its prefix. */
-export const storedToken = (token: string) => createHash("sha256").update(token.slice(ACCESS_PREFIX.length)).digest("base64url");
+/** A token as the plugin stores it: SHA-256, base64url, of the token without its prefix (`dc_`, or `dcr_` for a refresh token). */
+export const storedToken = (token: string, prefix = ACCESS_PREFIX) => createHash("sha256").update(token.slice(prefix.length)).digest("base64url");
 
 /** Whether the grant holds a refresh token that is unrevoked and unexpired, or was rotated within the minute. */
 async function holdsRefreshToken(authDb: Db, grantId: string, now: Date): Promise<boolean> {
@@ -102,6 +101,25 @@ export async function endGrant(stores: GrantStores, grantId: string, reason: Gra
     "domainFirst",
   );
   return done;
+}
+
+/**
+ * The hourly pass over open grants older than a code's lifetime that hold no live refresh token:
+ * one that never had a refresh token ends as never exchanged (its code expired), one whose refresh
+ * tokens expired (30 days unused) or went as expired. A grant in use is checked at each call too.
+ */
+export async function sweepGrants(stores: GrantStores, now: Date): Promise<void> {
+  const open = await inScope(SYSTEM, () =>
+    stores.db
+      .select({ id: connectorGrants.id })
+      .from(connectorGrants)
+      .where(and(isNull(connectorGrants.endedAt), lt(connectorGrants.createdAt, new Date(now.getTime() - CODE_TTL_S * 1000)))),
+  );
+  for (const { id } of open) {
+    if (await holdsRefreshToken(stores.authDb, id, now)) continue;
+    const [had] = await stores.authDb.select({ id: oauthRefreshToken.id }).from(oauthRefreshToken).where(eq(oauthRefreshToken.referenceId, id)).limit(1);
+    await endGrant(stores, id, had ? "expired" : "never-exchanged", { type: "scheduler" });
+  }
 }
 
 const unknown = () => new OAuthError(OAuthErrorCode.InvalidToken, "Unknown token");

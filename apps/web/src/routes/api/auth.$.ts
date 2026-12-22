@@ -1,9 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+// Better Auth's routes, with the authorization server's own paths gated (`connectorAuthHandler`).
 async function handle({ request }: { request: Request }) {
-  const { getApp } = await import("../../server/app.ts");
-  const { auth } = await getApp();
-  return auth.handler(request);
+  const [{ connectorAuthHandler }, { getApp }] = await Promise.all([import("@dispand/domain"), import("../../server/app.ts")]);
+  const app = await getApp();
+  return connectorAuthHandler((req) => app.auth.handler(req), app)(request);
 }
 
 export const Route = createFileRoute("/api/auth/$")({

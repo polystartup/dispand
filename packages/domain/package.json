@@ -43,6 +43,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
+    "@better-auth/cimd": "1.7.29",
     "@better-auth/oauth-provider": "1.7.29",
     "@dispand/runner-protocol": "workspace:*",
     "@electric-sql/pglite": "^0.5.17",

@@ -61,6 +61,21 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a pending grant, never exchanged, has no token that reaches it; a token of another grant or client never does",
   "every end of a grant goes through the one end path: its callers are listed here" and
   "tokens never reach spans, logs or metrics; the counters carry the known label and the reason only".
+- **The authorization server answers over HTTP only at its token and revocation endpoints, for a stored client, and
+  says only what it does**: every other path of the OAuth provider plugin is refused before Better Auth sees it (a path
+  a plugin upgrade adds included), a JSON body is refused, and a `client_id` nobody consented to is refused before the
+  plugin looks it up, so no anonymous request fetches a client's document. Its metadata lists public clients
+  (`none`), `authorization_code` and `refresh_token`, `offline_access` and S256 only: no introspection, UserInfo, ID
+  token, `openid` or `private_key_jwt`. A client's document is fetched only for a signed-in person or a stored
+  client, through a transport that refuses private addresses and redirects, and never from the install's own host.
+  A reused refresh token ends every grant of that client and person, each with its row; one the client revokes ends
+  its grant.
+  [`connector/oauth.test.ts`](packages/domain/src/connector/oauth.test.ts): "of the plugin's paths, only the token and revocation endpoints answer over HTTP",
+  "a JSON body at the token and revocation endpoints is refused before the plugin reads it",
+  "the authorization server's metadata lists exactly what hosts may use",
+  "a client document is fetched only for a signed-in person, and never from the install's own host",
+  "a rotated-out refresh token within the minute gets the same pair; a reuse after it ends every grant of that person and client" and
+  "the client revoking its refresh token ends its grant, and only that one".
 - **Dispand's views in an AI host open no channel to the model**: they declare no capability and register no app
   tool, never write the model's context or send it a message, render only the tool's result as text (never the input
   the host forwards), take host messages only from their parent, and load, connect to and frame no outside domain.

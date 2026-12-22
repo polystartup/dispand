@@ -64,6 +64,8 @@ export { platformToolCaller } from "./platform/cloud.ts";
 export { handleJobMcp } from "./platform/mcp.ts";
 export { handleConnectorMcp, protectedResourceMetadataResponse } from "./connector/mcp.ts";
 export { memoryRateLimits } from "./connector/limits.ts";
+export { authServerMetadataResponse, connectorAuthHandler } from "./connector/oauth.ts";
+export { sweepGrants } from "./connector/grants.ts";
 export { viewHtml, viewResource } from "./connector/view.ts";
 export { handleJobToolsMcp } from "./platform/tools-mcp.ts";
 export { handleJobFiles } from "./platform/job-files.ts";

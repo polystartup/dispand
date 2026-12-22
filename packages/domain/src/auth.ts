@@ -3,6 +3,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { connectorPlugins, type ProviderOptions } from "./connector/provider.ts";
 import type { Db, Tx } from "./db/client.ts";
 import * as schema from "./db/schema.ts";
 import { StorableText } from "./text.ts";
@@ -33,6 +34,8 @@ export type AuthOptions = {
    * on purpose. The app never sets it (`app-build.test.ts` checks).
    */
   testPasswords?: { hash: (password: string) => Promise<string>; verify: (data: { hash: string; password: string }) => Promise<boolean> };
+  /** Tests only: how AI hosts' client documents are fetched (`connector/provider.ts`). */
+  fetchClientDocument?: ProviderOptions["fetchClientDocument"];
 };
 
 /**
@@ -99,6 +102,8 @@ export function createAuth(db: Db, opts: AuthOptions) {
         if (ctx.path === "/update-user") ctx.context.responseHeaders?.delete("set-cookie");
       }),
     },
+    // The authorization server AI hosts sign in through; its HTTP routes are gated in `connector/oauth.ts`.
+    plugins: connectorPlugins({ appUrl: opts.baseURL, ...(opts.fetchClientDocument && { fetchClientDocument: opts.fetchClientDocument }) }),
     rateLimit: { enabled: opts.rateLimit, ...(opts.rateLimitStorage ? { customStorage: opts.rateLimitStorage } : {}) },
     trustedOrigins: [opts.baseURL],
     advanced: {
