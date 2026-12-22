@@ -29,12 +29,23 @@ test("every check runs and is said in order; problems stop after the last with t
   const run = preflight({ say: (text) => void said.push(text) }, "Checking:", [
     check({ status: "problem", found: "one" }, "a"),
     check(undefined, "b"),
-    async () => (order.push("c"), [{ status: "warning", found: "two" } as Result, { status: "install", found: "three" } as Result]),
+    async () => (
+      order.push("c"),
+      [
+        { status: "warning", found: "two" },
+        { status: "install", found: "three" },
+      ]
+    ),
     check({ status: "problem", found: "four" }, "d"),
   ]);
   await expect(run).rejects.toEqual(new Stop("Nothing was changed: fix the 2 problems above, then run this again."));
   expect(order).toEqual(["a", "b", "c", "d"]);
   expect(said).toEqual(["Checking:", "  problem  one", "  warning  two", "  install  three", "  problem  four"]);
+
+  const unknown: string[] = [];
+  const long = "long enough to wrap at forty columns, not at eighty";
+  await preflight({ say: (text) => void unknown.push(text), width: 0 }, "Checking:", [check({ status: "ok", found: long }, "g")]);
+  expect(unknown[1]).toBe(`  ok       ${long}`);
 
   const calm: string[] = [];
   await preflight({ say: (text) => void calm.push(text) }, "Checking:", [

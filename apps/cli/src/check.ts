@@ -51,7 +51,8 @@ export async function preflight(out: Out, title: string, checks: Check[]): Promi
   let problems = 0;
   for (const check of checks) {
     for (const result of [(await check()) ?? []].flat()) {
-      out.say(format(result, Math.min(out.width ?? 80, 80), out.paint));
+      // A terminal that doesn't say its width (0, as expect's) counts as 80 columns.
+      out.say(format(result, Math.min(out.width || 80, 80), out.paint));
       if (result.status === "problem") problems++;
     }
   }
