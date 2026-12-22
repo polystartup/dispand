@@ -4,6 +4,10 @@ name: Node CI
 # and is reported as "ci / Check", the required check. Tool versions come from .mise.toml. The root
 # package.json has the lint, lint:types, typecheck, test and build scripts (a missing one fails the
 # check, so it can't be skipped silently).
+#
+# Every job has a timeout-minutes of at least twice the slowest successful run seen (the last 70 runs):
+# it only stops a hang, which would otherwise hold the merge queue until someone cancels it, and a
+# job that merely had a slow day must still pass. Raise it when a job gets slower for good.
 
 on:
   workflow_call:
@@ -20,6 +24,7 @@ jobs:
   static:
     name: Lint, typecheck and build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
@@ -33,6 +38,7 @@ jobs:
   lint-types:
     name: Type-aware lint
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
@@ -42,15 +48,16 @@ jobs:
   test:
     name: Unit tests (${{ matrix.name }})
     runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
       matrix:
         include:
           # packages/domain holds most of the suite: split in shards. The other packages run whole.
           # Each shard also writes a blob report (its results and coverage), merged by the coverage job.
-          - { name: domain 1/2, shard: 1, command: pnpm --filter @dispand/domain test --shard=1/2 --reporter=default --reporter=blob }
-          - { name: domain 2/2, shard: 2, command: pnpm --filter @dispand/domain test --shard=2/2 --reporter=default --reporter=blob }
-          - { name: other packages, command: "pnpm --filter !@dispand/domain -r test" }
+          - { name: domain 1/2, shard: 1, timeout: 20, command: pnpm --filter @dispand/domain test --shard=1/2 --reporter=default --reporter=blob }
+          - { name: domain 2/2, shard: 2, timeout: 20, command: pnpm --filter @dispand/domain test --shard=2/2 --reporter=default --reporter=blob }
+          - { name: other packages, timeout: 15, command: "pnpm --filter !@dispand/domain -r test" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
@@ -85,6 +92,7 @@ jobs:
     name: Domain coverage
     needs: [test]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
@@ -115,6 +123,7 @@ jobs:
       (github.event_name == 'push' ||
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       id-token: write # nosemgrep (the OIDC permission, not a token)
@@ -146,10 +155,19 @@ jobs:
     name: End-to-end tests (${{ matrix.project }})
     if: inputs.e2e
     runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
       matrix:
-        project: [main-1, main-2, main-3, main-4, custom-setup, assistant, harness-choice]
+        include:
+          # At least twice the slowest of the last 70 runs (about 11, 6, 6, 12, 2, 3 and 1 minutes).
+          - { project: main-1, timeout: 25 }
+          - { project: main-2, timeout: 15 }
+          - { project: main-3, timeout: 15 }
+          - { project: main-4, timeout: 30 }
+          - { project: custom-setup, timeout: 10 }
+          - { project: assistant, timeout: 10 }
+          - { project: harness-choice, timeout: 5 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
@@ -185,6 +203,8 @@ jobs:
     name: Artifact frame isolation (${{ matrix.browser }})
     if: inputs.e2e
     runs-on: ubuntu-latest
+    # The specs take 2 minutes; the browser's install (apt) took up to 26 in a slow spell.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -214,6 +234,7 @@ jobs:
     # Always runs, so a failed or cancelled job fails the required check instead of skipping it.
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - env:
           STATIC: ${{ needs.static.result }}
