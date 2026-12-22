@@ -18,7 +18,9 @@ async function install() {
   const stem = await ensureAssistant(db, owner.ownerId, harnessId, owner.workspaceId);
   await db.insert(oauthClient).values({ id: "c1", clientId: CLIENT, redirectUris: ["https://claude.ai/api/mcp/auth_callback"] });
   const grantOf = async (id: string): Promise<ConnectorGrant> => {
-    await db.insert(connectorGrants).values({ id, userId: owner.ownerId, organizationId: owner.organizationId, workspaceId: owner.workspaceId, clientId: CLIENT, label: "Claude" });
+    await db
+      .insert(connectorGrants)
+      .values({ id, userId: owner.ownerId, organizationId: owner.organizationId, workspaceId: owner.workspaceId, clientId: CLIENT, label: "Claude" });
     return { grantId: id, userId: owner.ownerId, organizationId: owner.organizationId, workspaceId: owner.workspaceId, role: "owner" };
   };
   const app = { db, engine };
@@ -56,7 +58,14 @@ test("a conversation is a Job of Stem for the grant's person, from its chat, wit
   const s = await install();
   const first = await conversationFor(s.app, s.grant, undefined, true);
   const run = await runOf(s, first);
-  expect(run).toMatchObject({ source: "agent", agentId: s.stem.agentId, triggerId: s.stem.triggerId, ownerId: s.ownerId, status: "running", conversationId: first });
+  expect(run).toMatchObject({
+    source: "agent",
+    agentId: s.stem.agentId,
+    triggerId: s.stem.triggerId,
+    ownerId: s.ownerId,
+    status: "running",
+    conversationId: first,
+  });
   expect(run.trigger).toEqual({ type: "connector", grantId: "cg_one" });
   expect(run.steeredAt).toBeNull();
   expect(await s.db.select().from(stepRuns).where(eq(stepRuns.runId, first))).toEqual([]);
@@ -118,9 +127,12 @@ test("with a community skill on Stem, a new conversation is steered from its sta
   await s.db.insert(agentSkills).values({ agentId: s.stem.agentId, packageId: "skillpkg_review" });
   const steered = await conversationFor(s.app, s.grant, undefined, true);
   expect((await runOf(s, steered)).steeredAt).not.toBeNull();
-  expect(await s.db.select({ details: audit.details }).from(audit).where(and(eq(audit.jobId, steered), eq(audit.action, "job.steered")))).toEqual([
-    { details: { reason: "community-skill" } },
-  ]);
+  expect(
+    await s.db
+      .select({ details: audit.details })
+      .from(audit)
+      .where(and(eq(audit.jobId, steered), eq(audit.action, "job.steered"))),
+  ).toEqual([{ details: { reason: "community-skill" } }]);
 });
 
 test("a workspace without Stem gets no conversation, and says why", async () => {
@@ -170,7 +182,10 @@ test("the 30-day pass ends a conversation left unused, spares one with an Approv
   await approvalIn(s, waiting);
   for (const id of [unused, waiting]) await age(s, id, IDLE_END_MS + 60_000);
   // Left running by an answer, as a stepless run is: the pass takes `waiting` and `running` alike.
-  await s.db.update(runs).set({ status: "waiting" }).where(and(eq(runs.id, unused)));
+  await s.db
+    .update(runs)
+    .set({ status: "waiting" })
+    .where(and(eq(runs.id, unused)));
   await age(s, recent, IDLE_END_MS - 60 * 60_000);
 
   await sweepConversations(s.app, new Date());

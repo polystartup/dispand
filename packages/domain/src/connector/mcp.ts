@@ -17,6 +17,7 @@ import { z } from "zod";
 import { inScope } from "../db/scope.ts";
 import { user, workspaces } from "../db/schema.ts";
 import { errorKind, logError } from "../log.ts";
+import { message } from "../messages/index.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
 import { conversationFor, type ConversationsApp, NoStem } from "./conversations.ts";
@@ -103,7 +104,7 @@ type ToolResult = { content: { type: "text"; text: string }[]; structuredContent
 /**
  * One workspace tool call for the grant: its span and counter carry the tool's name and outcome
  * only. While the install refuses the grant's organization, the call answers its refusal as a tool
- * error. The work runs in the grant's scope.
+ * error, and a failure as a fixed sentence. The work runs in the grant's scope.
  */
 function toolCall(app: ConnectorApp, grant: ConnectorGrant, name: string, work: () => Promise<ToolResult>): Promise<ToolResult> {
   return inSpan(traces, "connector.tool", { "mcp.tool.name": name }, errorKind, async (span) => {
@@ -121,8 +122,10 @@ function toolCall(app: ConnectorApp, grant: ConnectorGrant, name: string, work: 
       counted("ok");
       return result;
     } catch (err) {
+      // The host reads a fixed sentence: never the error's own words, which may name internals.
       counted("failed");
-      throw err;
+      logError("connector tool failed", err, { ref: name });
+      return { content: [{ type: "text", text: message("connector.failed").message }], isError: true };
     }
   });
 }

@@ -16,7 +16,16 @@ import type { WorkflowDef } from "../workflows/model.ts";
 // conversation, its person's.
 
 const CAUSES: Record<JobCause["kind"], true> = { user: true, schedule: true, event: true, poll: true, webhook: true, consult: true, stem: true, page: true };
-const FIRINGS: Record<RunTrigger["type"], true> = { manual: true, schedule: true, event: true, poll: true, webhook: true, consult: true, stem: true, connector: true };
+const FIRINGS: Record<RunTrigger["type"], true> = {
+  manual: true,
+  schedule: true,
+  event: true,
+  poll: true,
+  webhook: true,
+  consult: true,
+  stem: true,
+  connector: true,
+};
 
 const SECRET = "Should the merger with the other firm go ahead?";
 

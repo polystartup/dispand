@@ -14,6 +14,13 @@ For now, a connected app can only check who it acts for and in which workspace. 
 come to connected apps in a later version.
 :::
 
+## Conversations in the app
+
+Each chat you hold with Stem in a connected app is one of your Stem conversations. It is listed
+with your other conversations as **Stem, from** and the app's name, and only you see it. In Dispand
+you can read it but not write in it: press **New** to talk to Stem here. Dispand ends it when you
+disconnect the app, or after 30 days without use.
+
 ## See and disconnect your apps
 
 Open the account menu, then **Connected apps**. Each line says the app, the workspace, when you connected
