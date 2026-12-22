@@ -98,13 +98,12 @@ test('a step added from the trigger\'s "+" twice makes two branches, and linking
   const edges = page.locator(".react-flow__edge");
   await expect(edges).toHaveCount(3);
 
-  // Step 2's bottom handle dragged to Step 3's top one: Step 3 joins both branches.
+  // Step 2's bottom handle dragged to Step 3's top one: Step 3 joins both branches. `hover` waits for
+  // a handle to hold still, so the drag starts and ends on handles the insert has finished moving.
   const drag = async (from: string, to: string) => {
-    const source = (await card(from).locator(".react-flow__handle.source").boundingBox())!;
-    const target = (await card(to).locator(".react-flow__handle.target").boundingBox())!;
-    await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+    await card(from).locator(".react-flow__handle.source").hover();
     await page.mouse.down();
-    await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 10 });
+    await card(to).locator(".react-flow__handle.target").hover();
     await page.mouse.up();
   };
   await drag("Step 2", "Step 3");
