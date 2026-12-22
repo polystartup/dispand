@@ -61,7 +61,7 @@
     "of_day": "{{spent}} of {{limit}} today",
     "of_month": "{{spent}} of {{limit}} this month",
     "set": "Set budget",
-    "setOf": "Set {{name}}'s budget"
+    "setOf": "Set budget for {{name}}"
   },
   "jobLimits": {
     "title": "Limits per Job",

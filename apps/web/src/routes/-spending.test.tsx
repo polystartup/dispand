@@ -254,12 +254,14 @@ test("Job limits and settings › a save sends every change before the first ans
   open(spendingOf(), "owner");
   await user.clear(await screen.findByRole("textbox", { name: "Limit per Job" }));
   await user.type(field("Limit per Job"), "10");
+  // Another zone than the one read, whatever the machine's.
+  const other = zone === "UTC" ? "Europe/Paris" : "UTC";
   await user.clear(field("Budget time zone"));
-  await user.type(field("Budget time zone"), "UTC");
+  await user.type(field("Budget time zone"), other);
   let answer!: () => void;
   fake.spending.setTimeZone.mockImplementation(() => new Promise<undefined>((resolve) => (answer = () => resolve(undefined))));
   fake.spending.setJobLimit.mockRejectedValue(new Error("Only a manager can change this."));
-  fake.spending.workspace.mockResolvedValue(spendingOf({ timeZone: "UTC" }));
+  fake.spending.workspace.mockResolvedValue(spendingOf({ timeZone: other }));
   await user.click(screen.getByRole("button", { name: "Save" }));
   // Both go out while the first is still unanswered.
   await vi.waitFor(() => {
@@ -588,7 +590,7 @@ test("Agents and triggers › each agent's month beside its budget, opening to i
     "Chats, consults and other workThis month: $1.00The agent's budget applies",
   ]);
   expect(screen.getByRole("button", { name: "Edit Mail triage's budget" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Set New mail's budget" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Set budget for New mail" })).toBeTruthy();
 });
 
 test("Agents and triggers › a reached trigger opens its agent, says its state and offers what waits; members get no editor", async () => {
