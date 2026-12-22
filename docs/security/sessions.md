@@ -97,7 +97,7 @@
   random id: a setup token can't read its account, so a new sign-in is a new identity); a changed
   identity ends it. Only the enrolled
   person's own work on that runner (as above) is placed on their subscription, chosen once and
-  never switched; other people's schedules, a schedule someone else changed (`others_edited`, set in the
+  never switched; other people's schedules, a schedule someone else changed (`schedule_edits`, `schedules.others_edited`, set in the
   transaction of any change of its agent, `recordAgentUpdated`, or of its workflow by someone else, and cleared only
   by its owner's save; a workflow run also needs its own version saved by the owner; schedules that existed before
   this check start unmarked, as we chose that existing schedules move to their owner's subscription), triggers,

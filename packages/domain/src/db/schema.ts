@@ -1089,9 +1089,6 @@ export const triggers = pgTable(
       .references(() => agents.id, { onDelete: "cascade" }),
     kind: text("kind", { enum: TRIGGER_KINDS }).notNull(),
     enabled: boolean("enabled").notNull().default(true),
-    // Someone other than its owner changed what it runs since the owner last saved it: its Jobs or runs no longer use the
-    // owner's subscription until the owner saves it again (`runners/grants.ts`). Set with that change, cleared by the owner's save.
-    othersEdited: boolean("others_edited").notNull().default(false),
     name: text("name").notNull(),
     // Added to the Job's prompt for this trigger.
     instructions: text("instructions").notNull().default(""),
@@ -1156,6 +1153,17 @@ export const triggerFires = pgTable(
     oneOf(t.status, SCHEDULE_FIRE_STATUSES),
   ],
 );
+
+/**
+ * A schedule trigger someone other than its owner changed what it runs since the owner last saved it: its Jobs no
+ * longer use the owner's subscription until the owner saves it again (`runners/grants.ts`). Set with that change (an
+ * agent's, under whatever locks its path holds), cleared by the owner's save. Kept off the trigger's row, and with no
+ * foreign key to it, so that setting it locks no trigger out of their order (`lockAgents` in `engine/step-rows.ts`).
+ */
+// shortcut: a deleted trigger's mark stays (its id is never reused), sweep them if the table ever grows.
+export const scheduleEdits = pgTable("schedule_edits", {
+  triggerId: text("trigger_id").primaryKey(),
+});
 
 /** A schedule-triggered workflow's next fire; the scheduler claims due rows. */
 export const schedules = pgTable(
