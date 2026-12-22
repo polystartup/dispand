@@ -141,7 +141,9 @@ function PartRow({
         {part.unpricedCalls > 0 && <span className="block text-[12px] text-warning">{t("usage.unpriced", { count: part.unpricedCalls })}</span>}
         {part.unvaluedCalls > 0 && <span className="block text-[12px] text-muted">{t("shares.unvalued", { count: part.unvaluedCalls })}</span>}
       </th>
-      <td className={numberCell}>{part.share === null ? <span className="text-muted">{t("shares.noShare")}</span> : format.number(part.share, PERCENT)}</td>
+      <td className={numberCell}>
+        {part.share === null ? <span className="whitespace-normal text-muted">{t("shares.noShare")}</span> : format.number(part.share, PERCENT)}
+      </td>
       <td className={numberCell}>{format.number(tokensOf(part), COMPACT)}</td>
       <td className={numberCell}>{format.money.spend(part.valueMicros)}</td>
     </tr>
