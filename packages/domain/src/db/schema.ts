@@ -40,6 +40,8 @@ import { AUDIT_ACTIONS, AUDIT_RESOURCES, AUDIT_RESULTS, type AuditActor, type Au
 import { GRANT_END_REASONS } from "../connector/model.ts";
 import type { Powers } from "../pages/powers.ts";
 import type { AgentSnapshot, Paused, PendingAction } from "./jsonb.ts";
+import type { ModelRule } from "../models/match.ts";
+import type { Matched } from "../models/resolve.ts";
 
 /** Their schemas are in `jsonb.ts`. */
 export type { AgentSnapshot, PendingAction };
@@ -567,6 +569,8 @@ export const agents = pgTable(
     // Override the harness defaults when set.
     model: text("model"),
     effort: text("effort", { enum: EFFORTS }),
+    // "Match tags": each Job's first step picks a connection that matches it (`models/resolve.ts`); null: Fixed, on the columns above.
+    modelRule: jsonb("model_rule").$type<ModelRule>(),
     // What its Jobs may do through Dispand's own tools, and on which tables (`platform/`).
     bundles: jsonb("bundles").$type<Bundle[]>().notNull().default([]),
     // Every table of the workspace, or only those `agent_tables` lists.
@@ -1268,6 +1272,8 @@ export const stepRuns = pgTable(
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     // An agent step's harness, whose slots it takes (`engine/slots.ts`); null for the other steps.
     harnessId: text("harness_id").references(() => harnesses.id, { onDelete: "set null" }),
+    // What its agent's model rule chose for it, at its first slot request (`models/resolve.ts`): every later start of it reads this.
+    matched: jsonb("matched").$type<Matched>(),
     // Holds one of its harness's slots: its session works on a turn, or is about to start.
     working: boolean("working").notNull().default(false),
     // Reported by the harness, independent of its slot; unknown until this session reports.

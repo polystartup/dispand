@@ -586,6 +586,11 @@
         "model": "La session ne peut pas démarrer : son modèle dépasse ce qu’un runner accepte.",
         "other": "La session ne peut pas démarrer : un de ses éléments dépasse ce qu’un runner accepte."
       },
+      "noMatch": {
+        "other": "Rien dans l'espace de travail ne correspond aux tags de modèle de cet agent : changez ses tags, ou ajoutez la connexion qu'ils demandent.",
+        "subscription": "Cet agent ne s'exécute que sur l'abonnement de la personne qui le sollicite, et elle n'en a inscrit aucun sur un runner qui correspond : connectez votre abonnement sur un runner.",
+        "noRequester": "Cet agent ne s'exécute que sur l'abonnement d'une personne, et ce travail n'a personne qui le demande lui-même : il ne peut en utiliser aucun."
+      },
       "codexMissing": "Codex n’est pas installé sur {{runner}}.",
       "cliTooOld": "{{cli}} sur {{runner}} est trop ancien : mettez-le à jour en version {{min}} ou ultérieure là-bas, puis actualisez les CLI dans Harnais › Runners.",
       "personalOnly": "La CLI de {{runner}} n'exécute que le travail de la personne qui y a inscrit son abonnement : pour le reste, définissez la clé de modèle du runner sur ce runner, avec `dispand-runner model-key anthropic` pour Claude Code ou `dispand-runner model-key openai` pour Codex.",

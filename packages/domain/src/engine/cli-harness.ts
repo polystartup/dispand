@@ -273,6 +273,10 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
     });
   }
 
+  runnerOnline(runnerId: string): boolean {
+    return this.hub.isOnline(runnerId);
+  }
+
   /** Writes a numbered chat message or answer (in its session's turn, `Delivery.inTurn`): true once it is on the runner's connection. */
   private async numbered(sessionId: string, input: InputRow | undefined, frame: (n: number) => NumberedInput): Promise<boolean> {
     const runnerId = await this.runnerOf(sessionId);

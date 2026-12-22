@@ -408,6 +408,12 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a consult's grant is denied at the next request once its chain is no longer all hers";
   "someone else's change to her scheduled agent or workflow keeps its runs off her subscription until she saves it again";
   [`supervisor.test.ts`](apps/runner/src/subscriptions/supervisor.test.ts): "the subscription logins are never among a worker's mounts".
+- **An agent's model tags only filter the workspace's own harnesses, and a step's choice is made once.** A "Match tags"
+  rule picks among the workspace's harnesses that pass what a Fixed choice passes; a subscription is used only for its
+  requester's own work (as above), a subscription-only rule never runs on a key, a metered choice never moves onto a
+  subscription, and the choice pinned on the step holds for the Job whatever the rule becomes.
+  [`resolve.test.ts`](packages/domain/src/models/resolve.test.ts): "a subscription-only rule waits for its busy subscription, never takes the key, and matches nothing for someone not enrolled";
+  "a step keeps its choice once made: a Job holds the rule it started with, and a new rule fails only new Jobs".
 - **A personal subscription's plan limits are kept only for its active enrollment, and never mix with the machine's.**
   [`hub.test.ts`](packages/domain/src/runners/hub.test.ts): "a personal subscription's plan limits are kept for its active enrollment alone, apart from the runner's, and go with it";
   [`sessions-grants.test.ts`](apps/runner/src/sessions-grants.test.ts): "a personal session's plan limits go out under its enrollment, sparse per enrollment, never with the machine's login's".
