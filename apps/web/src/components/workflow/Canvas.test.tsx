@@ -1,26 +1,31 @@
 // @vitest-environment jsdom
 import { addStep, defaultWorkflowDef, type WorkflowDef } from "@dispand/domain/workflows/model";
 import { cleanup, render } from "@testing-library/react";
-import { useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { INSERT } from "./insert-motion.ts";
 
 // The view, not the drawing: React Flow is a stand-in that hands the canvas its instance.
-const view = { fitView: vi.fn(async () => true), setViewport: vi.fn(async () => true) };
+const view = { fitView: vi.fn(async () => true), setViewport: vi.fn(async () => true), getViewport: vi.fn(() => ({ x: 0, y: 0, zoom: 1 })) };
+// What the stand-in draws: the buttons and handles whose touch areas the canvas sizes.
+let drawing: ReactNode = null;
 vi.mock("@xyflow/react", async (actual) => ({
   ...(await actual<typeof import("@xyflow/react")>()),
   ReactFlow: ({ onInit }: { onInit: (instance: typeof view) => void }) => {
     useEffect(() => onInit(view), [onInit]);
-    return null;
+    return drawing;
   },
 }));
 const { Canvas } = await import("./Canvas.tsx");
 
 let reduce = false;
+let coarse = false;
 beforeEach(() => {
   reduce = false;
+  coarse = false;
+  drawing = null;
   window.matchMedia = ((query: string) => ({
-    matches: query.includes("reduce") && reduce,
+    matches: query.includes("reduce") ? reduce : query.includes("coarse") && coarse,
     addEventListener: () => {},
     removeEventListener: () => {},
   })) as never;
@@ -28,6 +33,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 const one = addStep(defaultWorkflowDef("n_start"), { after: "n_start" }, "n_a", "agent");
@@ -65,4 +71,50 @@ test("with reduced motion an insert fits the view at once", () => {
   rerender(canvas(inserted));
   expect(view.setViewport).not.toHaveBeenCalled();
   expect(view.fitView).toHaveBeenCalledOnce();
+});
+
+// The graph is taller than the 300px screen: at the touch minimum zoom, it is panned.
+function screen(height: number) {
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(height);
+}
+
+test("on a touch screen a graph bigger than the screen opens at its trigger, and an edit leaves the pan where it is", () => {
+  coarse = true;
+  screen(300);
+  const { rerender } = render(canvas(one));
+  expect(view.fitView).not.toHaveBeenCalled();
+  expect(view.setViewport).toHaveBeenLastCalledWith(expect.objectContaining({ zoom: 0.85, y: 24 }), undefined);
+  view.setViewport.mockClear();
+  rerender(canvas(inserted));
+  expect(view.setViewport).not.toHaveBeenCalled();
+  // An edit that leaves the graph out of view goes back to the trigger.
+  view.getViewport.mockReturnValue({ x: 0, y: -9000, zoom: 1 });
+  rerender(canvas(one));
+  expect(view.setViewport).toHaveBeenCalledOnce();
+});
+
+test("on a touch screen a button's area stops at the middle of the way to the next, and at a link handle's edge", () => {
+  coarse = true;
+  const at = (el: HTMLElement) => ({ x: Number(el.dataset.x), y: Number(el.dataset.y), width: Number(el.dataset.w), height: Number(el.dataset.w) }) as DOMRect;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return at(this);
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+    return Number(this.dataset.w);
+  });
+  // The rects are the top-left corners: the centers are (110, 110), (110, 130) and (110, 90).
+  drawing = (
+    <>
+      <button className="touch-area" data-testid="a" data-x="100" data-y="100" data-w="20" />
+      <button className="touch-area" data-x="100" data-y="120" data-w="20" />
+      <span className="react-flow__handle" data-x="105" data-y="85" data-w="10" />
+    </>
+  );
+  const { getByTestId } = render(canvas(one));
+  const style = getByTestId("a").style;
+  expect(style.getPropertyValue("--down")).toBe("10px");
+  expect(style.getPropertyValue("--up")).toBe("15px");
+  expect(style.getPropertyValue("--left")).toBe("22px");
+  expect(style.getPropertyValue("--right")).toBe("22px");
 });

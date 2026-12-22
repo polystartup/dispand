@@ -21,6 +21,8 @@ To find workflows, open the account menu, then **Workflows**. The page has two t
 
 The editor saves by itself, shortly after your last change. The header shows **Edited**, **Saving…**, **Saved** or **Couldn't save**. There is no publish button: each saved change that alters the workflow makes a new version, shown as "Version {n}" in the list. A run keeps the version it started on.
 
+On a touch screen the editor keeps the steps at a readable size and leaves room between them for your finger: a workflow too big for the screen opens at its trigger, and you drag the canvas to reach the rest.
+
 To remove a step, select it and choose **Delete step**: the steps before it connect to the steps after it, and a loop goes with the steps inside it. The menu in the editor's header (the three dots) has **Delete workflow**, after a confirmation. A workflow can't be deleted while one of its runs is going. Deleting it also removes its schedule and its widgets. Its past runs stay listed under **Runs**.
 
 ## Triggers of a workflow
@@ -65,15 +67,15 @@ Choose the list under **For each item of**: it must be a JSON array from an earl
 
 ## Limits
 
-| Limit | Value |
-| --- | --- |
-| Steps in a workflow | 50 |
-| Links | 200 |
-| Prompt | 100,000 characters |
-| Loop | 1 to 100 iterations, default 20 |
-| Find rows | 1 to 100 rows, default 20 |
-| Filters in a data step | 20 |
-| Values a step may be asked for | 100 |
+| Limit                          | Value                           |
+| ------------------------------ | ------------------------------- |
+| Steps in a workflow            | 50                              |
+| Links                          | 200                             |
+| Prompt                         | 100,000 characters              |
+| Loop                           | 1 to 100 iterations, default 20 |
+| Find rows                      | 1 to 100 rows, default 20       |
+| Filters in a data step         | 20                              |
+| Values a step may be asked for | 100                             |
 
 ## Run a workflow and read its runs
 
@@ -85,14 +87,14 @@ Each agent step counts against [budgets](budgets.md) and has its agent's limit p
 
 ## Troubleshooting
 
-| What you see | What to do |
-| --- | --- |
-| "Choose an agent" on a step | Pick an agent in the step's panel. |
-| "This step's agent no longer exists" | Pick another agent. |
-| "Choose a table" or "This step's table no longer exists" | Pick a table in the data step. |
-| "{reference}: “{step}” doesn't run before this step" | Move the reference to a step that comes earlier in the chain. |
-| "{reference}: “{step}” is a button, it has no values" | A button gives no values: use a step's output. |
-| "Add a step inside this loop" | A loop needs at least one step in its body. |
-| "This link would make a loop" | Links can't go back to an earlier step. |
-| "A run of this workflow is still going." | Wait for the run to end, or stop it, then delete. |
-| "Paused: ..." on a run | A budget or limit per Job holds it. See [Budgets and spending](budgets.md). |
+| What you see                                             | What to do                                                                  |
+| -------------------------------------------------------- | --------------------------------------------------------------------------- |
+| "Choose an agent" on a step                              | Pick an agent in the step's panel.                                          |
+| "This step's agent no longer exists"                     | Pick another agent.                                                         |
+| "Choose a table" or "This step's table no longer exists" | Pick a table in the data step.                                              |
+| "{reference}: “{step}” doesn't run before this step"     | Move the reference to a step that comes earlier in the chain.               |
+| "{reference}: “{step}” is a button, it has no values"    | A button gives no values: use a step's output.                              |
+| "Add a step inside this loop"                            | A loop needs at least one step in its body.                                 |
+| "This link would make a loop"                            | Links can't go back to an earlier step.                                     |
+| "A run of this workflow is still going."                 | Wait for the run to end, or stop it, then delete.                           |
+| "Paused: ..." on a run                                   | A budget or limit per Job holds it. See [Budgets and spending](budgets.md). |
