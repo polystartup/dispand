@@ -30,7 +30,7 @@ If the draft changed since you opened it (the agent, another person or Gmail sav
 
 ## Answer the review request
 
-When an agent asked for a review, the open draft says who asked and for which version. If you are reading a newer version, it says that too.
+When an agent asked for a review, the open draft says who asked and for which version. If you are reading a newer version, it says that too. Only the person asked answers it: anyone else who can read the conversation or the Job sees whom it waits for, without **Mark reviewed** or **Request changes**.
 
 - **Mark reviewed** records that you read that version. It doesn't send anything.
 - **Request changes** asks **What should change?** Select **Send feedback to** the agent to send your words. The version stays unreviewed.
@@ -57,7 +57,7 @@ Your edits are kept in each case, and Save, Send and the review answer wait unti
 
 ## What isn't covered
 
-- A draft with formatting (an HTML body) or with attachments is read only. Review it here, and send it from Gmail with **Open in Gmail**.
+- A draft with formatting (an HTML body) or with attachments is read only. Review it here, and send it from Gmail with **Open in Gmail**. Its card says so before you open it: "Send it from Gmail."
 - Dispand protects a draft against a send through another way only within its own workspace. If the same mailbox is connected in another workspace, a send from there isn't stopped, and Dispand finds the draft gone at its next read.
 - An edit made in Gmail in the instant between Dispand's check and its save or send is replaced by Dispand's write, as Gmail gives no way to refuse it.
 - Only the catalog's **Gmail** tool, at Google's address, holds drafts for review. **Gmail (on a runner)** doesn't.
