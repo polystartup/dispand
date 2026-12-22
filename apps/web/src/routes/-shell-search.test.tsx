@@ -92,7 +92,6 @@ test("workspace settings follow account preferences and a single picker restores
     "Harnesses",
     "People",
     "Spending",
-    "Connected apps",
     "System",
     "Help",
     "Sign out",

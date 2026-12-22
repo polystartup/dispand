@@ -78,7 +78,7 @@ Above the workspace entries, the menu shows the current workspace's name, marked
 | **Harnesses** | Two tabs, **Harnesses** and **Runners**. Under the harness list, the **Sessions at once**, **Files** and **Permissions** sections. See [Harnesses](../agents/harnesses.md), [Runners](../runners/index.md), [Files](../data/files.md) and [Tool permissions](../inbox/permissions.md). | Everyone sees it; managers configure; the owner sets the files quota |
 | **People** | People, their roles and invitations; for the owner, also data retention. See [People and roles](../workspace/people.md) and [Data retention](../workspace/retention.md). | Managers |
 | **Spending** | Spend, budgets, limits and prices. See [Budgets and spending](../automate/budgets.md). | Everyone sees it; managers change it |
-| **Connected apps** | The AI apps you connected, such as Claude, and for managers other people's in the workspace. See [Connected apps](../workspace/connected-apps.md). | Everyone; managers also see other people's |
+| **Connected apps** | The AI apps you connected, such as Claude, and for managers other people's in the workspace. Shown once you have a connection. See [Connected apps](../workspace/connected-apps.md). | Everyone; managers also see other people's |
 | **System** | The scheduler, runners and failing polls. See [System](../workspace/system.md). | Managers |
 
 :::tip

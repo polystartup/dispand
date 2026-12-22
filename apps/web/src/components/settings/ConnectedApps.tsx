@@ -8,6 +8,12 @@ import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { Empty, List, Section } from "./parts.tsx";
 
+/** Whether the person sees any connection: the account menu offers Connected apps only then. */
+export function useHasConnections() {
+  const { data } = useQuery(orpc.connectedApps.list.queryOptions({ staleTime: 60_000 }));
+  return !!data && (data.mine.length > 0 || (data.others?.length ?? 0) > 0);
+}
+
 type Connection = { grantId: string; label: string; workspaceName: string; connectedAt: Date; lastUsedAt: Date | null; person?: string };
 
 /**
