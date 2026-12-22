@@ -91,6 +91,13 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a redirect its document doesn't list goes nowhere: the page says the request can't be used",
   "a client Dispand doesn't know shows its host and its own name only quoted; one that asks to skip consent isn't taken" and
   "only workspaces the person may open are offered, each saying whether it has a model and who manages it".
+- **A connection is seen and ended only by its person, or by a manager of its workspace, and ends at once**: Connected
+  apps lists a person's own connections in the workspaces they open, and a manager's view adds the workspace's other
+  ones; a pending connection is never listed. Disconnect goes through the one end path with its row, and the
+  connection's next call is refused.
+  [`connector/apps.test.ts`](packages/domain/src/connector/apps.test.ts): "a member sees and ends only their own; a manager sees the workspace's others by person and ends one, whose token stops at once",
+  "a person sees their connections in every workspace they open, with when they connected and last used them; a pending or ended one isn't listed" and
+  "a person ends their own connection, in another workspace too; a made-up or ended one is refused or does nothing".
 - **Dispand's views in an AI host open no channel to the model**: they declare no capability and register no app
   tool, never write the model's context or send it a message, render only the tool's result as text (never the input
   the host forwards), take host messages only from their parent, and load, connect to and frame no outside domain.

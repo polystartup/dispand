@@ -31,9 +31,9 @@ function AccountMenu({ workspace, Item, t }: AccountMenuProps) {
   return <Item href={`/fixture?organization=${encodeURIComponent(workspace.organizationId)}`}>{t("fixture.entry")}</Item>;
 }
 
-function SignIn({ invitation, t }: SignInProps) {
+function SignIn({ invitation, returnTo, t }: SignInProps) {
   if (failing.signIn) throw new Error("The fixture's sign-in failed.");
-  return <p>{t("fixture.signIn", { invitation: String(invitation) })}</p>;
+  return <p>{t("fixture.signIn", { invitation: String(invitation), returnTo: String(returnTo) })}</p>;
 }
 
 function Notice({ t }: Readonly<NoticeProps>) {
@@ -51,7 +51,7 @@ export default {
       "fixture.switcher": "Fixture switcher in {{name}}",
       "fixture.create": "Create Gamma",
       "fixture.entry": "Fixture entry",
-      "fixture.signIn": "Fixture sign-in, invitation {{invitation}}",
+      "fixture.signIn": "Fixture sign-in, invitation {{invitation}}, back to {{returnTo}}",
       "fixture.notice": "Fixture notice",
       "fixture.refused": "Refused by the fixture.",
       // A public key: it keeps its public text.
@@ -61,7 +61,7 @@ export default {
       "fixture.switcher": "Sélecteur de la fixture dans {{name}}",
       "fixture.create": "Créer Gamma",
       "fixture.entry": "Entrée de la fixture",
-      "fixture.signIn": "Connexion de la fixture, invitation {{invitation}}",
+      "fixture.signIn": "Connexion de la fixture, invitation {{invitation}}, retour à {{returnTo}}",
       "fixture.notice": "Avis de la fixture",
       "fixture.refused": "Refusé par la fixture.",
     },

@@ -20,6 +20,11 @@ test("workspace members can find spending and resource sections; managers also g
   ).toEqual(["/audit", "/settings/people", "/settings/system"]);
 });
 
+test("Connected apps shows only to someone with a connection", () => {
+  expect(visibleWorkspaceDestinations(false).some((d) => d.to === "/settings/connected-apps")).toBe(false);
+  expect(visibleWorkspaceDestinations(false, true).some((d) => d.to === "/settings/connected-apps")).toBe(true);
+});
+
 test("resource aliases point to actionable routes inside their family", () => {
   const destinations = visibleWorkspaceDestinations(false);
   expect(destinations.find((d) => d.to === "/settings/plugins")?.aliases.map((a) => a.to)).toEqual(["/settings/tools", "/settings/skills"]);

@@ -112,6 +112,14 @@ test("workspace settings follow account preferences and a single picker restores
   await waitFor(() => expect(document.activeElement).toBe(opener));
 });
 
+test("Connected apps joins the account menu once the person has a connection", async () => {
+  fake.connectedApps.list.mockResolvedValue({ mine: [{ grantId: "g1" }], others: null } as never);
+  const { user } = await open();
+  await user.click(screen.getByRole("button", { name: /Account menu/ }));
+  const menu = await screen.findByRole("menu");
+  expect(await within(menu).findByRole("menuitem", { name: "Connected apps" })).toBeTruthy();
+});
+
 test("members see workspace resources and a single self-hosted workspace has no heading or switch control", async () => {
   const { user } = await open(true, [workspaceB]);
   await user.click(screen.getByRole("button", { name: /Account menu/ }));

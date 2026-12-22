@@ -30,6 +30,7 @@ export function ConnectPage({ handle }: Readonly<{ handle: string }>) {
     return (
       <AuthCard title={t("connect.signInTitle", { client: data.client })} subtitle={t("connect.signInSubtitle")}>
         <SignInForm
+          returnTo={`/connect/${handle}`}
           onSuccess={async () => {
             await view.refetch();
           }}
@@ -137,6 +138,7 @@ function Consent({ handle, view, onLost }: Readonly<{ handle: string; view: Extr
             {t("connect.connect")}
           </button>
         </div>
+        <p className="text-center text-sm text-muted">{t("connect.footer")}</p>
       </form>
     </AuthCard>
   );

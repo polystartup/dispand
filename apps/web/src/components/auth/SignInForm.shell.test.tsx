@@ -40,20 +40,25 @@ const noForm = () => {
 
 test("the sign-in page shows the shell's sign-in, with no invitation, in place of the form", () => {
   render(page(<LoginPage />));
-  expect(screen.getByText("Fixture sign-in, invitation null")).toBeTruthy();
+  expect(screen.getByText("Fixture sign-in, invitation null, back to null")).toBeTruthy();
   expect(screen.queryByRole("link", { name: "Forgot password?" })).toBeNull();
   noForm();
 });
 
 test("the invitation page's signed-out sign-in is the shell's, with the invitation's token", () => {
   render(page(<Recipient token={token} email={null} enrollsAccounts={false} refresh={vi.fn()} />));
-  expect(screen.getByText(`Fixture sign-in, invitation ${token}`)).toBeTruthy();
+  expect(screen.getByText(`Fixture sign-in, invitation ${token}, back to null`)).toBeTruthy();
   noForm();
+});
+
+test("the shell's sign-in gets the path to come back to, as a connection's consent page passes it", () => {
+  render(page(<SignInForm returnTo="/connect/abc" onSuccess={vi.fn()} />));
+  expect(screen.getByText("Fixture sign-in, invitation null, back to /connect/abc")).toBeTruthy();
 });
 
 test("the shell's sign-in reads its own text in the page's language", () => {
   render(page(<LoginPage />, "fr"));
-  expect(screen.getByText("Connexion de la fixture, invitation null")).toBeTruthy();
+  expect(screen.getByText("Connexion de la fixture, invitation null, retour à null")).toBeTruthy();
 });
 
 test("a failing shell sign-in shows a retryable error and no form, and Try again renders it again", () => {
@@ -64,7 +69,7 @@ test("a failing shell sign-in shows a retryable error and no form, and Try again
   noForm();
   failing.signIn = false;
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  expect(screen.getByText("Fixture sign-in, invitation null")).toBeTruthy();
+  expect(screen.getByText("Fixture sign-in, invitation null, back to null")).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
 });
 

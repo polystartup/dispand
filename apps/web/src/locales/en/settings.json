@@ -186,5 +186,21 @@
       "count_other": "The latest poll of {{count}} poll triggers failed.",
       "trigger": "{{trigger}} · {{agent}}"
     }
+  },
+  "connectedApps": {
+    "title": "Connected apps",
+    "subtitle": "AI apps that act as your Stem, such as Claude.",
+    "emptyTitle": "No connected apps",
+    "emptyText": "Connect Dispand from your AI app's connector settings: it then shows here, and you can disconnect it any time.",
+    "row": "{{client}}: {{workspace}}, connected {{connected}}, {{used}}",
+    "otherRow": "{{person}}, {{client}}: connected {{connected}}, {{used}}",
+    "lastUsed": "last used {{date}}",
+    "notUsed": "not used yet",
+    "others": "Other people's connections",
+    "disconnect": "Disconnect",
+    "disconnectNamed": "Disconnect {{client}} ({{who}})",
+    "confirm": "Disconnect {{client}}?",
+    "effect": "It loses access at once. Changes already made stay.",
+    "loadFailed": "Connected apps couldn't load. Reload the page."
   }
 }

@@ -25,6 +25,7 @@ import { profile } from "../workspace/profile.ts";
 import { system } from "../workspace/system.ts";
 import { pages, widgets } from "../pages/procedures.ts";
 import { push } from "../push/procedures.ts";
+import { connectedApps } from "../connector/apps.ts";
 import { questions } from "../questions/procedures.ts";
 import { searchResources } from "../search/resources.ts";
 import { runners } from "../runners/procedures.ts";
@@ -205,6 +206,7 @@ export const router = {
   runs,
   questions,
   push,
+  connectedApps,
   pages,
   widgets,
   onboarding,

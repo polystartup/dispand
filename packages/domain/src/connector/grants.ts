@@ -43,7 +43,7 @@ export type GrantStores = { db: Db; authDb: Db };
 export const storedToken = (token: string, prefix = ACCESS_PREFIX) => createHash("sha256").update(token.slice(prefix.length)).digest("base64url");
 
 /** Whether the grant holds a refresh token that is unrevoked and unexpired, or was rotated within the minute. */
-async function holdsRefreshToken(authDb: Db, grantId: string, now: Date): Promise<boolean> {
+export async function holdsRefreshToken(authDb: Db, grantId: string, now: Date): Promise<boolean> {
   const [held] = await authDb
     .select({ id: oauthRefreshToken.id })
     .from(oauthRefreshToken)

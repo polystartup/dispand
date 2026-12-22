@@ -45,7 +45,7 @@ test("Claude's consent names it, warns against a channel connector, and Connect 
   expect(screen.getByText("Claude. It will send you back to claude.ai.")).toBeTruthy();
   expect(screen.getByText(/Don't attach it as a channel connector in Claude Tag/)).toBeTruthy();
   expect(screen.getByText(/What Claude reads goes to Anthropic, under its terms/)).toBeTruthy();
-  expect(screen.queryByText(/Disconnect any time/)).toBeNull();
+  expect(screen.getByText("Disconnect any time in Connected apps.")).toBeTruthy();
 
   const connect = screen.getByRole<HTMLButtonElement>("button", { name: "Connect" });
   await waitFor(() => expect(connect.disabled).toBe(false));
