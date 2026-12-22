@@ -69,6 +69,10 @@ test("the endpoint lists the Job's tools and runs one", async () => {
   const { tools } = await client.listTools();
   expect(tools.map((t) => t.name).sort()).toEqual([
     "artifact_show",
+    "deliverables_create",
+    "deliverables_get",
+    "deliverables_request_review",
+    "deliverables_save",
     "memory_read",
     "questions_answer",
     "questions_get",
@@ -146,7 +150,17 @@ test("a Job whose agent has no bundle lists only memory_read and artifact_show, 
   const { agent, token } = await job("Clients");
   await call(router.agents.update, { name: agent.name, harnessId: agent.harnessId, systemPrompt: "", id: agent.id, bundles: [] }, { context });
   const client = await connect(context, token);
-  expect((await client.listTools()).tools.map((t) => t.name)).toEqual(["questions_list", "questions_get", "questions_answer", "memory_read", "artifact_show"]);
+  expect((await client.listTools()).tools.map((t) => t.name)).toEqual([
+    "questions_list",
+    "questions_get",
+    "questions_answer",
+    "memory_read",
+    "artifact_show",
+    "deliverables_create",
+    "deliverables_get",
+    "deliverables_save",
+    "deliverables_request_review",
+  ]);
 });
 
 test("a Job that learns gets the memory tools and writes its agent's memory through them", async () => {

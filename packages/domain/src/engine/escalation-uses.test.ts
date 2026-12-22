@@ -52,6 +52,9 @@ const NOT_USES: Record<string, string> = {
   "engine/views.ts": "shows a question's addressee and hop on its Job's page, to whoever may read the run: never answers or notifies",
   "workflows/procedures.ts": "tells whoever reads the run whom a pending question waits for: never answers or notifies one",
   "runners/test-support.ts": "a test helper's insert",
+  "deliverables/reviews.ts": "asks a draft's review of the run's person (`addresseeOf`), with no route: no escalation; answered through `questions/answer.ts`",
+  "deliverables/views.ts": "shows a draft's open review request and whom it waits for, to whoever may read the run: never answers or notifies",
+  "deliverables/procedures.ts": "names that addressee on the draft, for whoever may read the run: never answers or notifies",
   "engine/roots.ts": "writes a checkpoint's Approval, which is no escalation",
   "platform/proposals.ts":
     "shows a proposal to its Approval's addressee, whose reader the procedure admitted to the workspace first; an Approval is no escalation: it has no route",
