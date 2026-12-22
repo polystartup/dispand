@@ -13,6 +13,7 @@
     "./memory/model": "./src/memory/model.ts",
     "./data/fields": "./src/data/fields.ts",
     "./harnesses/model": "./src/harnesses/model.ts",
+    "./models/catalog": "./src/models/catalog.ts",
     "./data/query": "./src/data/query.ts",
     "./workflows/condition": "./src/workflows/condition.ts",
     "./workflows/data-steps": "./src/workflows/data-steps.ts",
