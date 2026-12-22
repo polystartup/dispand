@@ -295,7 +295,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "artifacts/show.ts",
     "showArtifact",
-    'const [message] = await tx.insert(messages).values({ id: newId("msg"), ownerId: job.ownerId, runId: job.runId, stepRunId: step!.id, role: "tool", text: "artifact_show", result }).returning();',
+    'const [message] = await tx.insert(messages).values({ id: newId("msg"), ownerId: job.ownerId, runId: job.runId, stepRunId: step?.id ?? null, role: "tool", text: "artifact_show", result }).returning();',
     1,
     "copy",
   ],
@@ -310,7 +310,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "jobs/show.ts",
     "showJob",
-    'const [message] = await tx.insert(messages).values({ id: newId("msg"), ownerId: job.ownerId, runId: job.runId, stepRunId: step!.id, role: "tool", text: "jobs_show", result }).returning();',
+    'const [message] = await tx.insert(messages).values({ id: newId("msg"), ownerId: job.ownerId, runId: job.runId, stepRunId: step?.id ?? null, role: "tool", text: "jobs_show", result }).returning();',
     1,
     "copy",
   ],
@@ -318,7 +318,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "platform/readiness.ts",
     "addSetupCard",
-    'const [message] = await tx.insert(messages).values({ id: newId("msg"), ownerId: job.ownerId, runId: job.runId, stepRunId: step.id, role: "tool", text: "setup", result }).returning();',
+    'const [message] = await tx.insert(messages).values({ id: newId("msg"), ownerId: job.ownerId, runId: job.runId, stepRunId: step?.id ?? null, role: "tool", text: "setup", result }).returning();',
     1,
     "copy",
   ],
