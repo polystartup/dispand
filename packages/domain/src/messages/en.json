@@ -349,7 +349,8 @@
       "notPending": "This question is no longer waiting for an answer.",
       "answeredBy": "Already answered by {{name}}.",
       "managerOnly": "Only a person who manages the workspace can approve this. Ask one who does ({{managers}}) to make the change, or decline it.",
-      "itemByItem": "Answer this Approval item by item, in the Inbox."
+      "itemByItem": "Answer this Approval item by item, in the Inbox.",
+      "fromDraft": "Answer this review request from its draft, where you read it."
     }
   },
   "data": {
@@ -969,5 +970,22 @@
   },
   "connector": {
     "notFound": "This connection doesn't exist, or isn't yours to end."
+  },
+  "deliverables": {
+    "notFound": "This draft isn't available.",
+    "changed": "This draft changed since: its latest version is {{version}}. Nothing was done.",
+    "held": "A save or a send of this draft is still under way. Try again in a few minutes, or finish it in Gmail.",
+    "unconfirmed": "We couldn't confirm it went through. Check Gmail before trying again.",
+    "notDraft": "This draft was sent, or is no longer in Gmail.",
+    "noTool": "The Gmail tool this draft is in was removed, or can't be used here.",
+    "otherAccount": "Gmail is signed in as another account than this draft's.",
+    "notEditable": "This draft has formatting or attachments: edit or send it from Gmail.",
+    "removed": "This version's content was removed after the retention period.",
+    "unchanged": "Nothing changed: there is nothing to save.",
+    "notSender": "Only the person who signed the Gmail tool in can save or send this draft.",
+    "signIn": "Gmail needs the tool to be signed in again.",
+    "unreachable": "Couldn't reach Gmail. Try again.",
+    "refused": "Gmail refused it. Nothing changed.",
+    "reviewOpen": "A review of this draft is already requested, for version {{version}}."
   }
 }

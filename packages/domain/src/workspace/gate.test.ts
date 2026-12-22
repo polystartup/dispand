@@ -7,9 +7,12 @@ import { JOB_STEP } from "../engine/job-def.ts";
 import {
   artifacts,
   audit,
+  deliverables,
+  deliverableVersions,
   messages,
   organizationMembers,
   organizations,
+  questions,
   runs,
   stepRuns,
   tools as toolsTable,
@@ -301,6 +304,19 @@ test("every procedure called into a refused organization answers its refusal, bu
   await s.owner.db
     .insert(artifacts)
     .values({ id: "art_refused", runId, stepRunId: step!.id, messageId: "msg_refused", title: "Chart", format: "svg", code: "<svg/>" });
+  await s.owner.db.insert(deliverables).values({ id: "dl_refused", runId, draftId: "draft_refused", account: "ada@example.com" });
+  await s.owner.db.insert(deliverableVersions).values({ id: "dv_refused", deliverableId: "dl_refused", number: 1, revision: "r1", hash: "h1", madeBy: "job" });
+  await s.owner.db.insert(questions).values({
+    id: "q_refused",
+    ownerId: s.a.ownerId,
+    addresseeId: s.a.ownerId,
+    runId,
+    placement: "notifications",
+    kind: "question",
+    payload: { kind: "confirm-outputs", values: {} } as never,
+    status: "pending",
+    deliverableVersionId: "dv_refused",
+  });
   const scope = { organizationId: s.a.organizationId, workspaceId: s.a.workspaceId };
   // One for a new account (Grace), one addressed to the owner who calls.
   const { token } = await call(router.workspace.invite, { ...scope, email: "grace@example.com", role: "member" }, { context: s.a });
@@ -321,6 +337,11 @@ test("every procedure called into a refused organization answers its refusal, bu
     "artifacts.get": { id: "art_refused" },
     "artifacts.consent": { id: "art_refused" },
     "artifacts.setConsent": { id: "art_refused", given: true },
+    "deliverables.ofRun": { runId },
+    "deliverables.get": { id: "dl_refused" },
+    "deliverables.save": { id: "dl_refused", base: 1, edit: { to: [], cc: [], bcc: [], subject: "Hi", body: "Hello" } },
+    "deliverables.send": { id: "dl_refused", version: 1 },
+    "deliverables.answerReview": { questionId: "q_refused", version: 1, decision: "reviewed" },
     "workspace.people": scope,
     "workspace.invitations": scope,
     "workspace.invite": { ...scope, email: "grace@example.com", role: "member" },

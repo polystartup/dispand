@@ -42,14 +42,15 @@ const READS = [
   "questions_get",
   "memory_read",
   "setup_readiness",
+  "deliverables_get",
 ];
 
 /**
  * How it asks, and what it shows its person in the conversation: `propose` stores a draft,
  * `proposal_apply` makes only approved items (each through `callPlatformTool` as that item), and
- * `artifact_show`, `jobs_show` and `setup_steps` change nothing of the workspace.
+ * `artifact_show`, `jobs_show`, `setup_steps` and `deliverables_request_review` change nothing of the workspace.
  */
-const ASKING = ["propose", "proposal_apply", "artifact_show", "jobs_show", "setup_steps"];
+const ASKING = ["propose", "proposal_apply", "artifact_show", "jobs_show", "setup_steps", "deliverables_request_review"];
 
 /** The tools a steered Job calls freely. Not listed, so asking: `questions_answer` (its answer would reach another Job), `plugin_decide`. */
 export const STEERED_FREE: ReadonlySet<string> = new Set([...READS, ...ASKING]);

@@ -1284,6 +1284,12 @@ export const NOT_TOOLS: string[] = [
   // A person's own say over what runs in their browser.
   "artifacts.consent",
   "artifacts.setConsent",
+  // A person's side of a run's mail drafts: a Job works on its own with the `deliverables_*` tools, and never sends.
+  "deliverables.ofRun",
+  "deliverables.get",
+  "deliverables.save",
+  "deliverables.send",
+  "deliverables.answerReview",
   "memories.list",
   "memories.mine",
   "memories.write",

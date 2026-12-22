@@ -11,6 +11,7 @@ import { type Auth, withIdentity } from "../auth.ts";
 import { inScope, refusalOf, SYSTEM } from "../db/scope.ts";
 import { agents } from "../agents/procedures.ts";
 import { artifacts } from "../artifacts/procedures.ts";
+import { deliverables } from "../deliverables/procedures.ts";
 import { audit } from "../audit/procedures.ts";
 import { files } from "../data/files.ts";
 import { rows } from "../data/rows.ts";
@@ -222,6 +223,7 @@ export const router = {
   audit,
   memories,
   artifacts,
+  deliverables,
   spending,
 };
 

@@ -1,0 +1,3 @@
+ALTER TABLE "questions" ADD COLUMN "deliverable_version_id" text;--> statement-breakpoint
+ALTER TABLE "questions" ADD CONSTRAINT "questions_deliverable_version_id_deliverable_versions_id_fk" FOREIGN KEY ("deliverable_version_id") REFERENCES "public"."deliverable_versions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "questions_deliverable_version_idx" ON "questions" USING btree ("deliverable_version_id") WHERE "questions"."deliverable_version_id" is not null;

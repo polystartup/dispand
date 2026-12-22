@@ -68,9 +68,17 @@ export type Answerer = { userId: string; workspaceId: string };
 
 /**
  * `answer`, given by `answerer` to the item `questionId` of their Inbox. Throws an ORPCError for a refusal. An approved
- * manager's step is then made (`applyManagerStep`), whatever that gives: the answer stands.
+ * manager's step is then made (`applyManagerStep`), whatever that gives: the answer stands. `atUse`: what else the
+ * caller's own path needs, checked in the transaction that records the answer, the question locked (a review request's
+ * version, `deliverables/reviews.ts`): a review request takes no answer without it.
  */
-export async function answerItem(app: PlatformApp, { userId, workspaceId }: Answerer, questionId: string, answer: Answer): Promise<void> {
+export async function answerItem(
+  app: PlatformApp,
+  { userId, workspaceId }: Answerer,
+  questionId: string,
+  answer: Answer,
+  atUse?: (tx: Tx, q: QuestionRow) => Promise<void>,
+): Promise<void> {
   const { db, engine } = app;
   const [q] = await db
     .select()
@@ -78,6 +86,8 @@ export async function answerItem(app: PlatformApp, { userId, workspaceId }: Answ
     .where(and(eq(questions.id, questionId), inbox(db, userId, workspaceId)));
   // A notice is acknowledged (`acknowledge`), never answered: it has no run to deliver to.
   if (!q || !isRunBound(q)) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
+  // A review request is answered from its draft, on the version read there.
+  if (q.deliverableVersionId && !atUse) throw new ORPCError("BAD_REQUEST", message("questions.answer.fromDraft"));
   // Before anything reads its payload: a closed question takes no answer, and an escalation answers only to whom it
   // goes now, checked at use (`Engine.checkEscalation`), as listing it is.
   if (!q.route && q.status !== "pending") throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
@@ -96,7 +106,10 @@ export async function answerItem(app: PlatformApp, { userId, workspaceId }: Answ
   }
   // The engine's pending → answered update is the atomic step: a second answer finds nothing pending.
   await engine
-    .answer(q.id, delivered, { type: "user", userId }, (tx, locked) => managingAnswerer(tx, locked, delivered, userId, workspaceId))
+    .answer(q.id, delivered, { type: "user", userId }, async (tx, locked) => {
+      await managingAnswerer(tx, locked, delivered, userId, workspaceId);
+      await atUse?.(tx, locked);
+    })
     .catch((err: unknown) => {
       // The engine's errors on this path all carry their message's key (`data`).
       if (err instanceof EngineError && err.code === "INVALID") throw new ORPCError("BAD_REQUEST", passOn(err));

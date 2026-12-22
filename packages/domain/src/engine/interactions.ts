@@ -2,7 +2,7 @@ import type { Answer } from "@dispand/runner-protocol";
 import { eq } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Tx } from "../db/client.ts";
-import { events, runs, type EventActor } from "../db/schema.ts";
+import { deliverableVersions, events, runs, type EventActor } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { meter } from "../telemetry/index.ts";
 import { INTERACTION } from "../triggers/model.ts";
@@ -19,6 +19,7 @@ type Asked = Pick<QuestionRow, "id" | "ownerId" | "runId" | "stepRunId" | "kind"
   addresseeId?: string | null;
   route?: QuestionRow["route"];
   proposalId?: string | null;
+  deliverableVersionId?: string | null;
 };
 
 const AUDITED = { created: "question.asked", answered: "question.answered", expired: "question.expired" } as const;
@@ -57,6 +58,10 @@ export async function recordInteraction(tx: Tx, q: Asked, operation: "created" |
   });
   counts.counter("dispand.events.recorded").add(1, { "dispand.event.kind": INTERACTION, "dispand.event.operation": operation });
   if (asking?.source !== "agent" || by.type === "step") return;
+  // A review request: the number of the deliverable's version it is about, or was answered on.
+  const [version] = q.deliverableVersionId
+    ? await tx.select({ number: deliverableVersions.number }).from(deliverableVersions).where(eq(deliverableVersions.id, q.deliverableVersionId))
+    : [];
   await recordAudit(tx, {
     ownerId: q.ownerId,
     actor: by,
@@ -68,6 +73,7 @@ export async function recordInteraction(tx: Tx, q: Asked, operation: "created" |
       ...(operation === "answered" && q.answer ? { decision: decisionOf(q.answer), answeredBy: by.type === "user" ? "person" : "agent" } : {}),
       // The proposal it approved or declined: its id only.
       ...(operation === "answered" && q.proposalId ? { proposalId: q.proposalId } : {}),
+      ...(version ? { version: version.number } : {}),
       // An escalation: whom it reached, and on which hop (ids and kinds only).
       ...(operation === "created" && q.route && q.addresseeId ? { to: q.addresseeId, hop: q.route.hop, reason: q.route.reason.toLowerCase() } : {}),
     },

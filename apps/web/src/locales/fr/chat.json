@@ -311,6 +311,7 @@
   "event": {
     "signed-in": "{{tool}} est connecté",
     "steps-changed": "Étapes de la mise en place mises à jour",
+    "review-answered": "Réponse à la relecture du brouillon",
     "settings-saved": "Les réglages de {{tool}} sont enregistrés",
     "model-connected": "{{tool}} est connecté",
     "runner-connected": "{{tool}} est connecté sur son runner",

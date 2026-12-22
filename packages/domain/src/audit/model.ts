@@ -215,6 +215,8 @@ export const AuditDetails = z
     enrollmentId: id,
     /** A step its agent asked of a conversation's person (`setup_steps`). */
     setupStepId: id,
+    /** A conversation woken by the answer to its review request of this deliverable (`job.woken`). */
+    deliverableId: id,
     /** A plugin's agent, tool or trigger a decision is about. */
     elementId: id,
     agentName: name,
@@ -297,7 +299,7 @@ export const AuditDetails = z
     queries: n,
     /** A size in bytes. */
     bytes: n,
-    /** A deliverable's version number (`deliverable.*`), and how many people a send went to: never who. */
+    /** A deliverable's version number (`deliverable.*`, and a review request's `question.*`), and how many people a send went to: never who. */
     version: n,
     recipients: n,
     /** A platform tool's name. */

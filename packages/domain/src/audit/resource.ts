@@ -38,6 +38,8 @@ export const RESOURCE_OF: Record<string, AuditResource> = {
   setup: "job",
   // `skills_search`: a search of the skill directory, outside the workspace: no row of its own.
   skills: "workspace",
+  // The Job's own mail drafts: the deliverable it made or read.
+  deliverables: "deliverable",
 };
 
 /** The key `RESOURCE_OF` holds for a tool. */

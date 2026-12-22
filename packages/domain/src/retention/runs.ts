@@ -175,6 +175,8 @@ export const RUN_ROWS = [
       "consent",
       // A run-less item's spending row: a run's own questions have none.
       "spendingId",
+      // A review request's version: its decision stays with that version's record.
+      "deliverableVersionId",
     ],
   ),
   // The agent's words leading its card go. Of its items, the workspace's configuration stays, and a row's or a memory's

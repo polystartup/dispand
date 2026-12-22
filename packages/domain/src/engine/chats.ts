@@ -38,6 +38,10 @@ const counts = meter("engine");
 export const WAKE_TEXT =
   "[Dispand, not the person] A step of this conversation's setup was just completed: a tool signed in or its settings saved, a model or a runner connected, a drafted agent set up, every required step you asked the person to do ticked (their word that it is done: nothing checked it), or one they can't do. Read setup_readiness, then carry on with what the setup still needs, or tell the person it is ready.";
 
+/** What a woken session reads once its person answered a review request of a draft it prepared: never their words. */
+export const REVIEW_WAKE_TEXT =
+  "[Dispand, not the person] The person answered your review request of a mail draft. Read the draft with deliverables_get: the decision, and any feedback, are on the version they reviewed.";
+
 /** What a run's chat calls on the engine and its parts, looked up when called. */
 type Host = {
   publish(out: Out[]): void;
@@ -559,15 +563,18 @@ export class Chats {
     // Running, never waiting: a Question or an Approval still open is the person's to answer first. Or completed
     // (`settleIdleChats`): a step can take them longer than a chat stays open.
     const ready = on.going && (chat.status === "succeeded" || (chat.status === "running" && !on.waits));
-    const card = await hasSetupCard(tx, chat.id);
+    // A review's answer wakes any conversation, and is never owed: the Job reads it with its draft (`deliverables_get`).
+    const review = input.wake.event === "review-answered";
+    const card = review || (await hasSetupCard(tx, chat.id));
     // A model just chosen is applied by its person's next message, never by a wake: it may spend their own subscription.
     const chosen = !!chat.chatSelection?.pending;
     if (!card || !ready || chosen || (await this.chatBusy(tx, chat, true)) || (await wakeUnanswered(tx, chat.id))) {
       // Nor owed for a runner connecting, which isn't the person's doing: it would run on that subscription after their message.
-      if (card && !(chosen && input.wake.event === "runner-connected")) await oweSetupWake(tx, chat.runId, new Date());
+      if (card && !review && !(chosen && input.wake.event === "runner-connected")) await oweSetupWake(tx, chat.runId, new Date());
       return "busy";
     }
-    await oweSetupWake(tx, chat.runId, null);
+    // A setup step owed stays owed: this turn tells the agent of the review alone.
+    if (!review) await oweSetupWake(tx, chat.runId, null);
     return null;
   }
 
@@ -607,7 +614,7 @@ export class Chats {
       if ("wake" in input) {
         const skipped = await this.takeWake(tx, chat, input, { going, waits, owed: !!locked?.setupWakeAt });
         if (skipped) return { skipped };
-        text = WAKE_TEXT;
+        text = input.wake.event === "review-answered" ? REVIEW_WAKE_TEXT : WAKE_TEXT;
         files = [];
       } else if ("queuedId" in input) {
         if (waits || (await this.chatBusy(tx, chat, false))) return { skipped: "busy" as const };

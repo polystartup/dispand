@@ -15,12 +15,16 @@ import { type Mailbox, MailboxError } from "./provider.ts";
 // API, Google's own, and only for a tool made from the catalog entry at exactly its address, signed in at Google's
 // authorization server. Anything else has no mailbox here: its deliverables are read-only.
 
+type MailboxApp = { db: Db; secrets: SecretBox; tools: ToolConnector };
+export type ToolMailbox = { mailbox: Mailbox; signer: () => Promise<string | null> };
+/** What gives a deliverable's tool its mailbox: `toolMailbox`, or in tests a mailbox in memory (`InitialContext.mailboxOf`). */
+export type MailboxOf = (app: MailboxApp, toolId: string | null) => Promise<ToolMailbox | null>;
+
+/** The mailbox of a deliverable's tool, as the app gives it. */
+export const mailboxOf = (app: MailboxApp & { mailboxOf?: MailboxOf }, toolId: string | null) => (app.mailboxOf ?? toolMailbox)(app, toolId);
+
 /** The mailbox of `toolId`, and who signed it in (the only person who may save or send through it), or null. */
-export async function toolMailbox(
-  { db, secrets, tools: connector }: { db: Db; secrets: SecretBox; tools: ToolConnector },
-  toolId: string | null,
-  fetcher?: typeof fetch,
-): Promise<{ mailbox: Mailbox; signer: () => Promise<string | null> } | null> {
+export async function toolMailbox({ db, secrets, tools: connector }: MailboxApp, toolId: string | null, fetcher?: typeof fetch): Promise<ToolMailbox | null> {
   if (!toolId || !connector.accessToken) return null;
   const [row] = await db.select().from(tools).where(eq(tools.id, toolId));
   if (!row || row.kind !== "http" || row.auth !== "oauth" || !providesClient(row)) return null;

@@ -1824,6 +1824,9 @@ export const questions = pgTable(
     grantId: text("grant_id"),
     // Another person's answer to a personal action, waiting for its subscriber, then their consent to continue.
     consent: jsonb("consent").$type<Consent>(),
+    // A review request (`deliverables/reviews.ts`): the deliverable's version it is about, asked of its person by the server.
+    // Answered, the version the decision was given on: the answered Question is that version's record.
+    deliverableVersionId: text("deliverable_version_id").references(() => deliverableVersions.id, { onDelete: "cascade" }),
   },
   (t) => [
     // A run deleted past the Audit's period clears or cascades through this column (`retention/records.ts`): indexed, so it reads no whole table.
@@ -1840,6 +1843,9 @@ export const questions = pgTable(
     index("questions_consult_run_idx").on(t.consultRunId),
     index("questions_addressee_agent_idx").on(t.addresseeAgentId),
     index("questions_addressee_idx").on(t.addresseeId),
+    index("questions_deliverable_version_idx")
+      .on(t.deliverableVersionId)
+      .where(sql`${t.deliverableVersionId} is not null`),
     index("questions_answer_by_idx")
       .on(t.answerBy)
       .where(sql`${t.status} = 'pending'`),

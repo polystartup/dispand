@@ -40,7 +40,7 @@ type Reader = Context & { job?: { runId: string; ownerId: string; workspaceId: s
 /** An input naming a run, or something of one: a step, a question, a queued message, a turn, a proposal, an artifact or a file sent in it. */
 const OF_A_RUN = /"(runIds?|jobId|stepRunId|stepId|questionIds?|queuedId|turnId|proposalId|attachmentIds?|fileIds?|pollItemIds)":/;
 /** Those that take it as `id`. */
-const BY_ID = ["jobs.get", "artifacts.get", "artifacts.consent", "artifacts.setConsent"];
+const BY_ID = ["jobs.get", "artifacts.get", "artifacts.consent", "artifacts.setConsent", "deliverables.get", "deliverables.save", "deliverables.send"];
 
 /** Gives what it names to whoever reads the run. */
 const READS = [
@@ -59,7 +59,14 @@ const READS = [
   "artifacts.consent",
   "artifacts.setConsent",
   "spending.job",
+  "deliverables.ofRun",
+  "deliverables.get",
 ];
+/**
+ * A run's mail draft, to whoever reads the run: saved and sent by the person who signed its Gmail tool in, its review
+ * request answered by its addressee (`deliverables/reviews.test.ts`).
+ */
+const DRAFTS = ["deliverables.save", "deliverables.send", "deliverables.answerReview"];
 /** The workspace's Audit, its managers' to read, narrowed to one Job. */
 const AUDIT = ["audit.list"];
 /** Acts on the run, or on what a person has in it: its person's alone. */
@@ -104,7 +111,7 @@ test("run controls › every procedure that takes a run, a step, a question, a q
     const input = procedureOf(router, path)["~orpc"].inputSchema;
     return BY_ID.includes(path) || (!!input && OF_A_RUN.test(JSON.stringify(z.toJSONSchema(input, { io: "input", unrepresentable: "any" }))));
   });
-  expect(taking.sort()).toEqual([...READS, ...AUDIT, ...STARTERS, ...ADDRESSEES, ...MANAGERS].sort());
+  expect(taking.sort()).toEqual([...READS, ...AUDIT, ...STARTERS, ...ADDRESSEES, ...MANAGERS, ...DRAFTS].sort());
   // A Job reads runs, and no tool of its gives it a control of one: not even in its own person's conversation.
   const tools = PLATFORM_TOOLS.map((t) => t.path);
   expect(tools.filter((path) => [...STARTERS, ...ADDRESSEES, ...MANAGERS].includes(path))).toEqual([]);

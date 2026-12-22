@@ -34,6 +34,7 @@ import { readSetup } from "./setup-steps.ts";
 import { rightsOf, type JobIdentity } from "./rights.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 import { SPENDING_PROPOSALS } from "./spending-proposals.ts";
+import { DELIVERABLE_TOOLS } from "../deliverables/tools.ts";
 import { tellPageMade } from "../pages/build.ts";
 import { isSteered, markSteered, onCloudHarness } from "../engine/steering.ts";
 import { STEERED_NEEDS_PROPOSAL, STEERED_REFUSED, STEERING_TOOL_ON_CLI, steeredAsks, steeredFree } from "./steered.ts";
@@ -83,6 +84,7 @@ export const ALL_TOOLS = [
   SETUP_STEPS,
   SKILLS_SEARCH,
   ...SPENDING_PROPOSALS,
+  ...DELIVERABLE_TOOLS,
 ];
 const NEEDS_PROPOSAL =
   "This change needs the owner's approval: list it in a proposal (propose), ask for it (request_approval with the proposal's id), then have proposal_apply make it, or make the call exactly as listed, once.";

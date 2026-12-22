@@ -6,6 +6,8 @@ import type { Db, Tx } from "../db/client.ts";
 import { type DeliverableHold, deliverables, deliverableVersions, runs } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { meter, recordError, tracer } from "../telemetry/index.ts";
+import type { Out } from "../engine/views.ts";
+import { closeReview, latestOf } from "./reviews.ts";
 import { contentHash, type DraftContent, type DraftEdit, editable, edited, recipientCount } from "./model.ts";
 import { type Mailbox, MailboxError, type ReadDraft } from "./provider.ts";
 
@@ -40,7 +42,7 @@ const traces = tracer("deliverables");
 const counts = meter("deliverables");
 
 /** Runs one act on a deliverable in its span, and counts how it ended: never content, an address or the mailbox's words. */
-async function act<T extends { ok: boolean }>(op: string, deliverableId: string | null, run: () => Promise<T>): Promise<T> {
+export async function act<T extends { ok: boolean }>(op: string, deliverableId: string | null, run: () => Promise<T>): Promise<T> {
   return traces.startActiveSpan(
     `deliverable.${op}`,
     { attributes: { "dispand.deliverable.op": op, ...(deliverableId ? { "dispand.deliverable.id": deliverableId } : {}) } },
@@ -92,9 +94,10 @@ const fail = (error: unknown): { ok: false } & Refusal => {
  * `signer`: who signed the mailbox's tool in now (`mailbox.ts`), the only person who may save or send through it; read
  * on the deliverable's turn, so a sign-in changed since the person opened the draft is the one that counts.
  */
-export type On = { db: Db; mailbox: Mailbox | null; signer?: () => Promise<string | null>; now?: Date };
+export type On = { db: Db; mailbox: Mailbox | null; signer?: () => Promise<string | null>; now?: Date; out?: Out[] };
 
-type Placed = { deliverable: Deliverable; latest: Version; workspaceId: string; ownerId: string | null };
+/** `out`: where a review request it closes is published from, once its transaction committed (`Engine.settled`). */
+type Placed = { deliverable: Deliverable; latest: Version; workspaceId: string; ownerId: string | null; out?: Out[] };
 
 async function audit(
   tx: Tx | Db,
@@ -114,13 +117,8 @@ async function audit(
   });
 }
 
-const latestOf = async (tx: Tx | Db, deliverableId: string) =>
-  (
-    await tx.select().from(deliverableVersions).where(eq(deliverableVersions.deliverableId, deliverableId)).orderBy(desc(deliverableVersions.number)).limit(1)
-  )[0]!;
-
 /** The deliverable on its turn: its row locked for the transaction, its latest version, and the run's workspace and person. */
-function locked<T>(db: Db, deliverableId: string, run: (tx: Tx, at: Placed) => Promise<T>): Promise<T | null> {
+function locked<T>({ db, out }: Pick<On, "db" | "out">, deliverableId: string, run: (tx: Tx, at: Placed) => Promise<T>): Promise<T | null> {
   return db.transaction(async (tx) => {
     const [found] = await tx
       .select({ deliverable: deliverables, workspaceId: runs.workspaceId, ownerId: runs.ownerId })
@@ -129,7 +127,7 @@ function locked<T>(db: Db, deliverableId: string, run: (tx: Tx, at: Placed) => P
       .where(eq(deliverables.id, deliverableId))
       .for("update", { of: deliverables });
     if (!found) return null;
-    return run(tx, { ...found, latest: await latestOf(tx, deliverableId) });
+    return run(tx, { ...found, latest: await latestOf(tx, deliverableId), ...(out ? { out } : {}) });
   });
 }
 
@@ -170,6 +168,7 @@ async function gone(tx: Tx, mailbox: Mailbox, at: Placed): Promise<void> {
     .returning();
   at.deliverable = row!;
   await audit(tx, at, "mailbox", ["changed", { version: at.latest.number, outcome: sent ? "sent-elsewhere" : "gone" }]);
+  await closeReview(tx, at.deliverable.id, at.out);
 }
 
 /** Reads the mailbox and records what changed there: a new version, or the draft gone. False once it is gone. */
@@ -210,6 +209,7 @@ async function settle(tx: Tx, mailbox: Mailbox, at: Placed, now: Date): Promise<
           outcome: "settled",
         },
       ]);
+      await closeReview(tx, at.deliverable.id, at.out);
       return true;
     }
   }
@@ -301,10 +301,12 @@ export type Read = { deliverable: Deliverable; versions: Version[]; stale?: "sig
  * The deliverable as the mailbox has it now: an edit made there, the draft sent or gone, recorded first. When the
  * mailbox can't be read, the versions as last saved, and why. Null for none.
  */
-export async function readDeliverable({ db, mailbox, now = new Date() }: On, deliverableId: string): Promise<Read | null> {
+export async function readDeliverable({ db, mailbox, now = new Date(), out: published }: On, deliverableId: string): Promise<Read | null> {
   const out = await act("read", deliverableId, async () => {
-    const read = await locked(db, deliverableId, async (tx, at) => {
+    const read = await locked({ db, out: published }, deliverableId, async (tx, at) => {
       let stale: Read["stale"];
+      // Its tool removed: no mailbox will ever answer for it, so its review request closes.
+      if (!at.deliverable.toolId) await closeReview(tx, at.deliverable.id, at.out);
       try {
         if (!mailbox || !at.deliverable.toolId) stale = "noTool";
         else if (at.deliverable.hold || at.deliverable.state === "draft") {
@@ -334,7 +336,7 @@ export async function readDeliverable({ db, mailbox, now = new Date() }: On, del
  * whoever changed it (another save, the mail app): nothing is written then, and the refusal names the latest version.
  */
 export function saveDeliverable(
-  { db, mailbox, signer, now = new Date() }: On,
+  { db, mailbox, signer, now = new Date(), out }: On,
   deliverableId: string,
   by: Maker,
   { base, edit }: { base: number; edit: DraftEdit },
@@ -342,7 +344,7 @@ export function saveDeliverable(
   return act("save", deliverableId, async () => {
     let content: DraftContent | undefined;
     let placed: Placed | undefined;
-    const checked = await locked(db, deliverableId, async (tx, at) => {
+    const checked = await locked({ db, out }, deliverableId, async (tx, at) => {
       if (by.type === "user" && mailbox && !(await signs(signer, by.userId))) return { ok: false as const, refusal: "notSender" as const };
       const go = await ready(tx, mailbox, at, now).catch(fail);
       if (!go.ok) return go;
@@ -385,7 +387,7 @@ export function saveDeliverable(
  * send whose answer is lost holds the deliverable until it is found sent, or found not sent and confirmed again.
  */
 export function sendDeliverable(
-  { db, mailbox, signer, now = new Date() }: On,
+  { db, mailbox, signer, now = new Date(), out }: On,
   deliverableId: string,
   by: { type: "user"; userId: string },
   version: number,
@@ -393,7 +395,7 @@ export function sendDeliverable(
   return act("send", deliverableId, async () => {
     let placed: Placed | undefined;
     let mark = "";
-    const checked = await locked(db, deliverableId, async (tx, at) => {
+    const checked = await locked({ db, out }, deliverableId, async (tx, at) => {
       // A tool removed says so first: there is no mailbox to send from, whoever asks.
       if (mailbox && !(await signs(signer, by.userId))) return { ok: false as const, refusal: "notSender" as const };
       const go = await ready(tx, mailbox, at, now).catch(fail);
@@ -427,6 +429,7 @@ export function sendDeliverable(
     return db.transaction(async (tx) => {
       await tx.update(deliverables).set({ state: "sent", sentAt: sent.at, hold: null }).where(eq(deliverables.id, at.deliverable.id));
       await audit(tx, at, by, ["sent", { version, recipients }]);
+      await closeReview(tx, at.deliverable.id, at.out);
       return { ok: true as const, sentAt: sent.at };
     });
   });

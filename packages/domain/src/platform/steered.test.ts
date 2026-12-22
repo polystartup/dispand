@@ -6,8 +6,8 @@ import { STEERED_FREE } from "./steered.ts";
 // Every tool of Dispand's is classified for a steered Job: free (a read, or how it asks), or
 // asking, and a change it asks for can be an item of a proposal. A new tool asks until listed.
 
-/** Changes a steered Job can't propose: they are refused to it (an answer to another Job, a hand-off's decision). */
-const REFUSED = ["questions_answer", "plugin_decide"];
+/** Changes a steered Job can't propose: they are refused to it (an answer to another Job, a hand-off's decision, a mail draft written in a mailbox). */
+const REFUSED = ["questions_answer", "plugin_decide", "deliverables_create", "deliverables_save"];
 
 test("steered › every tool is free for a steered Job, or a change it proposes, or refused", () => {
   for (const tool of ALL_TOOLS) {

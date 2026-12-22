@@ -504,7 +504,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "engine/interactions.ts",
     "recordInteraction",
-    'await recordAudit(tx, { ownerId: q.ownerId, actor: by, jobId: q.runId, action: AUDITED[operation], resource: { type: "question", id: q.id }, details: { questionKind: q.kind, ...(operation === "answered" && q.answer ? { decision: decisionOf(q.answer), answeredBy: by.type === "user" ? "person" : "agent" } : {}), ...(operation === "answered" && q.proposalId ? { proposalId: q.proposalId } : {}), ...(operation === "created" && q.route && q.addresseeId ? { to: q.addresseeId, hop: q.route.hop, reason: q.route.reason.toLowerCase() } : {}) } });',
+    'await recordAudit(tx, { ownerId: q.ownerId, actor: by, jobId: q.runId, action: AUDITED[operation], resource: { type: "question", id: q.id }, details: { questionKind: q.kind, ...(operation === "answered" && q.answer ? { decision: decisionOf(q.answer), answeredBy: by.type === "user" ? "person" : "agent" } : {}), ...(operation === "answered" && q.proposalId ? { proposalId: q.proposalId } : {}), ...(version ? { version: version.number } : {}), ...(operation === "created" && q.route && q.addresseeId ? { to: q.addresseeId, hop: q.route.hop, reason: q.route.reason.toLowerCase() } : {}) } });',
     1,
     "copy",
   ],

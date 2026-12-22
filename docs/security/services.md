@@ -42,6 +42,19 @@
   instead. Also out of scope: the same mailbox connected in another workspace, whose Jobs can't see this one's deliverables, so a send there by the draft's id isn't refused (the match is per workspace); and a runner's mail tool that runs its own send unasked, which the server never sees. Versions keep the mail's content, removed with the run's content (`retention/runs.ts`); Audit rows
   (`deliverable.*`) and telemetry hold ids, version numbers, a recipient count and kinds, never an address, a
   subject or a body, nor the mailbox's words on a refusal.
+- **Who reads, saves, sends and reviews a mail draft.** A deliverable is read by whoever may read its run
+  (`readableRun`: a person's conversation is theirs alone), checked at each call of the person's procedures
+  (`deliverables/procedures.ts`, through `inReadableRun`, the same "not found" for anything else), and by its own
+  Job through its tools (`deliverables/tools.ts`), which reach only that run's drafts. Saving and sending, a person's
+  own acts (never a Job's procedure), go only as whoever signed the draft's Gmail tool in, read on the deliverable's
+  turn; a Job saves its own run's drafts and has no way to send. A review request is a Question about one version
+  (`questions.deliverable_version_id`), asked of the run's person as its Approvals are (`engine/addressee.ts`) and
+  answered by them alone: Gmail is read first, then, in the transaction that records the answer, the version the
+  person read must still be the latest, with no write under way, or nothing is recorded (`onLatest`); the answered
+  Question is tied to that version. The Inbox's generic answer refuses a review request (`questions/answer.ts`), and a
+  request closes unanswered, in the transaction that finds it, once the draft is sent, found sent or gone, or its tool
+  removed. Its Audit rows (`question.*`) carry the version's number; the agent's message and the feedback are the
+  run's words, removed with its content (`retention/words.ts`).
 - **A page open since before someone else's save neither drops nor misdirects a tool's credentials.**
   A save that touches a tool's address or sign-in goes with the tool's `reviewed` token as the page opened
   on it, and is refused when that token changed since (`unchangedSince`, on the row locked by the

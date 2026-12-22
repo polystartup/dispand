@@ -1,3 +1,4 @@
+import type { MailboxOf } from "../deliverables/mailbox.ts";
 import { ORPCError, os, ValidationError } from "@orpc/server";
 import { storable } from "@dispand/runner-protocol";
 import { eq } from "drizzle-orm";
@@ -49,6 +50,8 @@ export type InitialContext = {
   gitFileUrls?: boolean;
   /** Calls MCP servers over HTTP (`tools/mcp.ts`); in production, never Dispand's own addresses. */
   tools: ToolConnector;
+  /** Tests only: a deliverable's mailbox, in place of Gmail's through its tool's sign-in (`deliverables/mailbox.ts`). */
+  mailboxOf?: MailboxOf;
   /** The skill directory `skills_search` reaches (`DISPAND_SKILLS_DIRECTORY`); absent, the search is off. */
   skillsDirectory?: SkillsDirectory;
   /** Where a trace is opened, with `{traceId}` in it (`DISPAND_TRACE_URL`): the Audit page links trace ids there. */

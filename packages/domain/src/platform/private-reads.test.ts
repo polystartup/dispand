@@ -51,6 +51,7 @@ const NO_RUN_CONTENT: Record<string, string[]> = {
   ],
   "ids, names, amounts and counts": ["audit_list", "spending_month", "spending_agent", "spending_trigger", "spending_job", "workspace_checkpoint"],
   "a Job's id alone: each reader of the card reads that Job with their own rights": ["jobs_show"],
+  "the Job's own run's mail drafts": ["deliverables_create", "deliverables_get", "deliverables_save", "deliverables_request_review"],
   "the conversation's own": ["propose", "proposal_apply", "setup_readiness", "setup_steps", "artifact_show", "plugin_decide"],
   "text from outside the workspace": ["plugins_discover", "plugins_preview", "skills_search"],
   "a write: what it answers is what it made": [

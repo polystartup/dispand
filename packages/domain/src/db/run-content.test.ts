@@ -38,6 +38,12 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/auth.ts", "hands Better Auth the schema; it reads its own tables"],
   ["packages/domain/src/data/files.ts", RULE],
   ["packages/domain/src/data/tables.ts", COUNTS],
+  ["packages/domain/src/deliverables/procedures.ts", RULE],
+  [
+    "packages/domain/src/deliverables/reviews.ts",
+    "a deliverable's own review requests, for its Job's tools (`deliverables/tools.ts`) or a caller who may read its run (`deliverables/procedures.ts`)",
+  ],
+  ["packages/domain/src/deliverables/views.ts", "the run's row, published to its watchers as the engine's are (`runs.stream` admits each with `readableRun`)"],
   ["packages/domain/src/harnesses/procedures.ts", COUNTS],
   ["packages/domain/src/jobs/consults.ts", RULE],
   ["packages/domain/src/jobs/failures.ts", RULE],

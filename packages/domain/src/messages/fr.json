@@ -349,7 +349,8 @@
       "notPending": "Cette question n’attend plus de réponse.",
       "answeredBy": "{{name}} a déjà répondu.",
       "managerOnly": "Seul un responsable de l’espace de travail peut approuver ceci. Demandez à l’un d’eux ({{managers}}) de faire ce changement, ou refusez-le.",
-      "itemByItem": "Répondez à cette approbation élément par élément, dans la boîte de réception."
+      "itemByItem": "Répondez à cette approbation élément par élément, dans la boîte de réception.",
+      "fromDraft": "Répondez à cette demande de relecture depuis son brouillon, là où vous l’avez lu."
     }
   },
   "data": {
@@ -969,5 +970,22 @@
   },
   "connector": {
     "notFound": "Cette connexion n’existe pas, ou ce n’est pas à vous d’y mettre fin."
+  },
+  "deliverables": {
+    "notFound": "Ce brouillon n’est pas disponible.",
+    "changed": "Ce brouillon a changé depuis : sa dernière version est la {{version}}. Rien n’a été fait.",
+    "held": "Un enregistrement ou un envoi de ce brouillon est encore en cours. Réessayez dans quelques minutes, ou terminez-le dans Gmail.",
+    "unconfirmed": "Nous n’avons pas pu confirmer que c’est passé. Vérifiez dans Gmail avant de réessayer.",
+    "notDraft": "Ce brouillon a été envoyé, ou n’est plus dans Gmail.",
+    "noTool": "L’outil Gmail de ce brouillon a été supprimé, ou n’est pas utilisable ici.",
+    "otherAccount": "Gmail est connecté avec un autre compte que celui de ce brouillon.",
+    "notEditable": "Ce brouillon a une mise en forme ou des pièces jointes : modifiez-le ou envoyez-le depuis Gmail.",
+    "removed": "Le contenu de cette version a été supprimé à la fin de la durée de conservation.",
+    "unchanged": "Rien n’a changé : il n’y a rien à enregistrer.",
+    "notSender": "Seule la personne qui a connecté l’outil Gmail peut enregistrer ou envoyer ce brouillon.",
+    "signIn": "Gmail demande de connecter l’outil à nouveau.",
+    "unreachable": "Impossible de joindre Gmail. Réessayez.",
+    "refused": "Gmail l’a refusé. Rien n’a changé.",
+    "reviewOpen": "Une relecture de ce brouillon est déjà demandée, pour la version {{version}}."
   }
 }

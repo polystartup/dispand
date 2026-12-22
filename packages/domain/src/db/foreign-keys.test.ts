@@ -34,6 +34,7 @@ const LISTED: Record<string, [Kind, string]> = {
   "deliverables.run_id → runs": ["child", "the Job's mail drafts"],
   "deliverables.tool_id → tools": ["checked", "createDeliverable's caller: a mail tool the Job's agent was given"],
   "deliverable_versions.deliverable_id → deliverables": ["child", "the deliverable's versions"],
+  "questions.deliverable_version_id → deliverable_versions": ["written", "requestReview, onLatest: a version of the question's own run's deliverable"],
   "artifacts.step_run_id → step_runs": ["written", "artifacts/show.ts: the Job's own step"],
   "attachments.job_id → runs": ["written", "keepJobFiles: the run's workspace"],
   "attachments.table_id → tables": ["checked", "lockAttachments"],

@@ -333,6 +333,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`mailbox.test.ts`](packages/domain/src/deliverables/mailbox.test.ts): "a custom tool at Gmail's address, a look-alike address, or another kind of sign-in has no mailbox",
   "a token another authorization server issued never goes to Gmail's API";
   [`drafts.test.ts`](packages/domain/src/deliverables/drafts.test.ts): "only the person who signed the mailbox's tool in saves and sends, read at the act; a Job saves its own".
+- **A mail draft is read only by whoever may read its run; its review request is answered only by its addressee, on
+  the draft's latest version, and only from the draft.**
+  [`reviews.test.ts`](packages/domain/src/deliverables/reviews.test.ts): "reviews › the agent drafts, saves and asks; its person answers on the latest version only, and the Job reads the decision and feedback",
+  "reviews › only the tool's signer saves and sends; a send closes the open request as sent, and only its addressee answers one".
 - **A Web Push carries no content**: a sentence saying the item's kind (a question, a decision, a reached budget or limit per Job) and,
   when there is one, the agent or workflow it is for, how many items it announces, and the newest one's id.
   [`sender.test.ts`](packages/domain/src/push/sender.test.ts): "a new approval sends one payload of exactly the sentence, the count and the item's id, no question text".
