@@ -96,6 +96,11 @@ export function tablePreviews(proposal: ProposalView): TablePreview[] {
         if (!own) field.was = { [key]: field[key], ...field.was };
         Object.assign(field, { [key]: input[key] });
       }
+      // A retype drops the reference, and the choices unless it becomes a single select (`retypeIn`).
+      if (item.tool === "fields_retype") {
+        field.references = undefined;
+        if (field.type !== "single-select") field.choices = [];
+      }
     }
     preview.items.push(i);
   });

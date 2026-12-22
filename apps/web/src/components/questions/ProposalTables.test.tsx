@@ -135,3 +135,25 @@ test("a schedule turned off says so", () => {
   // Nothing is left for a group.
   expect(document.querySelector("[data-groups]")).toBeNull();
 });
+
+test("a retype drops the reference and the choices the new type can't hold", () => {
+  const [preview] = tablePreviews({
+    ...proposal,
+    names: { ...proposal.names, fld_2: fieldName("Firm"), fld_3: fieldName("Stage") },
+    tables: {
+      tbl_p: [
+        field("fld_1", "Name"),
+        field("fld_2", "Firm", { type: "reference", referencesTableId: "tbl_f" }),
+        field("fld_3", "Stage", { type: "single-select", choices: [{ id: "c1", label: "Idea" }] }),
+      ],
+    },
+    items: [
+      item("fields_retype", { id: "fld_2", type: "text", dryRun: false }, ["id"]),
+      item("fields_retype", { id: "fld_3", type: "text", dryRun: false }, ["id"]),
+    ],
+  });
+  expect(preview!.fields.slice(1)).toMatchObject([
+    { name: "Firm", type: "text", references: undefined, was: { type: "reference" } },
+    { name: "Stage", type: "text", choices: [], was: { type: "single-select" } },
+  ]);
+});
