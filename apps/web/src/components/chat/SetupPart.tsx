@@ -377,7 +377,14 @@ function ManagerStep({
             if (to && !send.isPending) send.mutate({ runId, stepId: step.id, managerId: to });
           }}
         >
-          <Select value={to} onValueChange={setTo}>
+          <Select
+            value={to}
+            onValueChange={(id) => {
+              setTo(id);
+              // A new pick is a new send: the last one's failure no longer applies (one still going stays).
+              if (send.isError) send.reset();
+            }}
+          >
             <SelectTrigger aria-label={t("setup.pickManager")} className="min-w-48">
               <SelectValue placeholder={t("setup.pickManager")} />
             </SelectTrigger>

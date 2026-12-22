@@ -5,6 +5,7 @@ import { and, countDistinct, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { agents, fields, rows, runs, stepRuns, tables, triggers, workflows as workflowsTable, workflowVersions } from "../db/schema.ts";
+import { loadTableSchemas } from "../data/tables.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { definitionProblem } from "../workflows/procedures.ts";
@@ -309,8 +310,9 @@ async function workflowTables(db: Db, workspaceId: string, input: unknown): Prom
 }
 
 /** A definition the editor would refuse is refused as it is proposed, not once a person approved it. */
-async function definitionChecked(_app: PlatformApp, _job: JobIdentity, input: unknown): Promise<string | undefined> {
-  const problem = definitionProblem((input as { def: WorkflowDef }).def);
+async function definitionChecked(app: PlatformApp, job: JobIdentity, input: unknown): Promise<string | undefined> {
+  const { def } = input as { def: WorkflowDef };
+  const problem = definitionProblem(def, await loadTableSchemas(app.db, job.workspaceId, tableIdsOf(def)));
   return problem ? sentence(problem) : undefined;
 }
 

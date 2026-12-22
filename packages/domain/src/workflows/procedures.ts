@@ -51,7 +51,7 @@ import { runMarks } from "../spending/job.ts";
 import { mayStopRun } from "../spending/waits.ts";
 import { consultMarks } from "../jobs/consults.ts";
 import { JOB } from "../triggers/model.ts";
-import { tableIdsOf } from "./data-steps.ts";
+import { setTwice, tableIdsOf, type TableSchema } from "./data-steps.ts";
 import { structuralIssues } from "./derive.ts";
 import { stepAgentId } from "../engine/tooling.ts";
 import { agentIdsOf, defaultWorkflowDef, StorableText, WorkflowDef } from "./model.ts";
@@ -136,10 +136,9 @@ async function requireAgents(db: Db, workspaceId: string, def: WorkflowDef) {
   if (!(await hasAgents(db, workspaceId, agentIdsOf(def)))) throw new ORPCError("NOT_FOUND", message("workflows.agentNotFound"));
 }
 
-/** Every table the definition's data steps name must be one of the owner's. */
-async function requireTables(db: Db, workspaceId: string, def: WorkflowDef) {
-  const ids = tableIdsOf(def);
-  if ((await loadTableSchemas(db, workspaceId, ids)).length !== ids.length) throw new ORPCError("NOT_FOUND", message("workflows.tableNotFound"));
+/** Every table the definition's data steps name must be one of the owner's: `tables` are those found. */
+function requireTables(tables: TableSchema[], def: WorkflowDef) {
+  if (tables.length !== tableIdsOf(def).length) throw new ORPCError("NOT_FOUND", message("workflows.tableNotFound"));
 }
 
 /** Every tool the definition's Tool steps name must be one of the workflow's workspace. */
@@ -177,9 +176,12 @@ const create = memberProcedure.input(z.object({ name: Name })).handler(async ({ 
   return toWorkflow(row, def);
 });
 
-/** Why the editor refuses to save `def`, read from it alone: a broken structure, or a schedule that can't fire. */
-export function definitionProblem(def: WorkflowDef): Message | null {
-  const [broken] = structuralIssues(def);
+/**
+ * Why the editor refuses to save `def`: a broken structure, a step that sets a field twice (named by its name in `tables`,
+ * when given), or a schedule that can't fire. The same check refuses it in a proposal and in a draft.
+ */
+export function definitionProblem(def: WorkflowDef, tables: TableSchema[] = []): Message | null {
+  const [broken] = [...structuralIssues(def), ...setTwice(def, tables)];
   if (broken) return broken.message;
   // A schedule must be able to fire: its next time is computed as it is saved.
   const trigger = def.trigger;
@@ -201,12 +203,13 @@ async function save(
   input: z.infer<typeof SaveInput>,
 ) {
   const workflow = input.id === undefined ? null : await find(context, input.id);
-  const problem = definitionProblem(input.def);
-  if (problem) throw new ORPCError("BAD_REQUEST", message(problem.key, problem.values));
   const now = (context.now ?? (() => new Date()))();
   const workspaceId = context.access.workspaceId;
+  const tables = await loadTableSchemas(context.db, workspaceId, tableIdsOf(input.def));
+  const problem = definitionProblem(input.def, tables);
+  if (problem) throw new ORPCError("BAD_REQUEST", message(problem.key, problem.values));
   await requireAgents(context.db, workspaceId, input.def);
-  await requireTables(context.db, workspaceId, input.def);
+  requireTables(tables, input.def);
   await requireTools(context.db, workspaceId, input.def);
   const row = await context.db.transaction(async (tx) => {
     if (!workflow) {

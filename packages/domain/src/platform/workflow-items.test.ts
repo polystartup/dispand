@@ -177,6 +177,47 @@ test("a broken definition and a bad schedule are refused as the editor refuses t
   }
 });
 
+test("a step that sets a field twice is refused naming the field, in the editor and as a proposal, also through a field the proposal makes", async () => {
+  const s = await setup();
+  const clients = await call(router.tables.create, { name: "Clients" }, { context: s.context });
+  const status = await call(router.fields.create, { tableId: clients.id, name: "Status", type: "text" }, { context: s.context });
+  const input = { type: "value", value: "new" } as const;
+  const def = (tableId: unknown, fieldId: unknown, again: unknown = fieldId): WorkflowDef =>
+    ({
+      trigger: { type: "manual", field: { id: "n_start", key: "start", type: "button", label: "Start" } },
+      steps: [
+        {
+          id: "n_add",
+          key: "add",
+          type: "data",
+          name: "Add",
+          action: "create-row",
+          tableId,
+          inputs: [
+            { fieldId, source: input },
+            { fieldId: again, source: input },
+          ],
+        },
+      ],
+      edges: [{ from: "n_start", to: "n_add" }],
+    }) as WorkflowDef;
+  const { id } = await call(router.workflows.create, { name: "Editor" }, { context: s.context });
+  const editor = await call(router.workflows.update, { id, name: "Editor", def: def(clients.id, status.id) }, { context: s.context }).then(
+    () => "saved",
+    (e: Error) => e.message,
+  );
+  expect(editor).toBe("“Status” is set twice");
+  const proposed = await s.propose([{ tool: "workflows_save", input: { name: "Add", def: def(clients.id, status.id) } }]);
+  expect(proposed).toMatchObject({ ok: false, error: `Item 1 (workflows_save): ${editor}` });
+  // A field the proposal makes: refused when proposed, not once approved.
+  const made = await s.propose([
+    { tool: "tables_create", input: { name: "Leads" } },
+    { tool: "fields_create", input: { tableId: { $item: 0 }, name: "Stage", type: "text" } },
+    { tool: "workflows_save", input: { name: "Add", def: def({ $item: 0 }, { $item: 1 }) } },
+  ]);
+  expect(made).toMatchObject({ ok: false, error: expect.stringContaining("is set twice") });
+});
+
 test("a steered Job's direct save asks; reading a workflow stays free", async () => {
   const s = await setup();
   await s.context.db.transaction((tx) => markSteered(tx, s.job.runId, "consult-answer"));

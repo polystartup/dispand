@@ -500,6 +500,33 @@ test("SetupPart › a manager's step has no tick: its person picks a manager and
   expect(within(card()).queryByRole("button", { name: "Send" })).toBeNull();
 });
 
+test("SetupPart › a manager's step that failed to send clears its error when another manager is picked", async () => {
+  const managers = [
+    { userId: "ada", name: "Ada" },
+    { userId: "mia", name: "Mia" },
+  ];
+  const held = asked("sts_m", { title: "A manager adds Gmail", note: "Send it to a manager.", instructions: [] });
+  fake.tools.setupReadiness.mockResolvedValue({
+    made: false,
+    title: null,
+    steps: [],
+    done: [],
+    asked: [{ ...held, manager: { managers, sentTo: null } }],
+    waiting: 0,
+    ready: false,
+  });
+  fake.tools.sendSetupStep.mockRejectedValue(new Error("offline"));
+  const { user } = mount("member");
+  await within(card()).findByText("A manager adds Gmail");
+  await user.click(within(card()).getByRole("combobox", { name: "Pick a manager" }));
+  await user.click(await screen.findByRole("option", { name: "Ada" }));
+  await user.click(within(card()).getByRole("button", { name: "Send" }));
+  expect(await within(card()).findByRole("alert")).toBeTruthy();
+  await user.click(within(card()).getByRole("combobox", { name: "Pick a manager" }));
+  await user.click(await screen.findByRole("option", { name: "Mia" }));
+  expect(within(card()).queryByRole("alert")).toBeNull();
+});
+
 test("SetupPart › asking about a step adds to the draft and takes the person to it, sending nothing", async () => {
   fake.tools.setupReadiness.mockResolvedValue({ made: true, title: null, steps: [step(gmail)], done: [], asked: [asked("sts_1")], waiting: 0, ready: false });
   const { user } = mount("owner");

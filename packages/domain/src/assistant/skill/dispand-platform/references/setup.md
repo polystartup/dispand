@@ -257,8 +257,8 @@ made, then
 - when `ready` is true, that it is ready, and what now starts its work;
 - otherwise, how many steps are left and that the card above shows them. Never say the setup is
   done, ready, set up or all set while a step is left: the card says otherwise, and the card is
-  right. You may say what runs now, and then name each draft that waits: "Ready, except
-  Developer, which waits for a runner."
+  right. You may say what runs now, and then name each draft that waits: "The Clerk runs
+  now; Developer waits for a runner."
 
 Then build the pages you planned, each shown, proposed and approved on its own, even while a step
 is left.

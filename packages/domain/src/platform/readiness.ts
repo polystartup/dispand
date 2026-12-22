@@ -135,6 +135,12 @@ export type Readiness = {
 
 const id = (value: unknown): string | null => (typeof value === "string" ? value : null);
 
+/** What an item is about, when a made item may replace an unmade one only of the same: a workflow save's workflow, by its id, or its name when it is new. */
+const aboutOf = (tool: string, input: unknown): string | null => {
+  const { id: workflow, name } = (input ?? {}) as { id?: unknown; name?: unknown };
+  return tool === "workflows_save" ? (id(workflow) ?? `name:${id(name)}`) : null;
+};
+
 /** The id an item's input names under `key`, an earlier item's reference resolved to what it created. */
 function named(items: ProposalItem[], input: unknown, key: string): string | null {
   const value = (input as Record<string, unknown> | null)?.[key];
@@ -213,8 +219,8 @@ function appliedItems(applied: Pick<typeof proposals.$inferSelect, "items" | "pl
   let first: string | null = null;
   let made = false;
   // Unmade items, as of their proposal's last apply (`since`), and made items, as of their own.
-  const unmade: { tool: string; name: string | null; refused: boolean; since: string; proposal: number }[] = [];
-  const madeItems: { tool: string; usedAt: string; proposal: number }[] = [];
+  const unmade: { tool: string; about: string | null; name: string | null; refused: boolean; since: string; proposal: number }[] = [];
+  const madeItems: { tool: string; about: string | null; usedAt: string; proposal: number }[] = [];
   for (const [index, proposal] of applied.entries()) {
     const { items } = proposal;
     // Applied: one item at least taken, by proposal_apply or a direct call.
@@ -223,11 +229,12 @@ function appliedItems(applied: Pick<typeof proposals.$inferSelect, "items" | "pl
     // Made: taken and ended without a refusal (an item still being made is `pending`).
     const done = items.filter((item) => item.usedAt !== undefined && !item.failed && !item.pending);
     for (const item of items)
-      if (done.includes(item)) madeItems.push({ tool: item.tool, usedAt: item.usedAt!, proposal: index });
+      if (done.includes(item)) madeItems.push({ tool: item.tool, about: aboutOf(item.tool, item.input), usedAt: item.usedAt!, proposal: index });
       // A refusal stands as of its own apply; a later item of the proposal applied after it doesn't move it.
       else
         unmade.push({
           tool: item.tool,
+          about: aboutOf(item.tool, item.input),
           name: id((item.input as { name?: unknown } | null)?.name),
           refused: item.failed === true,
           since: (item.failed && item.usedAt) || since,
@@ -349,14 +356,14 @@ export async function readinessOf({ db, hub }: ReadinessApp, workspaceId: string
   const anyRuns = models.some(runsNow);
   return new Map(
     setups.map(({ runId, made, title, unmade, madeItems, done, ...s }) => {
-      // An item another proposal made after an apply left one of its kind unmade replaces that one, and one only: how the agent is told to go on after a refusal.
+      // An item another proposal made after an apply left one of its kind (a workflow save: the same workflow) unmade replaces that one, and one only: how the agent is told to go on after a refusal.
       // Matched in time order, each to the earliest replacement after it, so none is used up on a later one; the steps keep the proposals' order.
       const replacing = madeItems.toSorted((a, b) => a.usedAt.localeCompare(b.usedAt));
       const replaced = new Set(
         unmade
           .toSorted((a, b) => a.since.localeCompare(b.since))
           .filter((u) => {
-            const by = replacing.findIndex((m) => m.tool === u.tool && m.proposal !== u.proposal && m.usedAt > u.since);
+            const by = replacing.findIndex((m) => m.tool === u.tool && m.about === u.about && m.proposal !== u.proposal && m.usedAt > u.since);
             if (by >= 0) replacing.splice(by, 1);
             return by >= 0;
           }),

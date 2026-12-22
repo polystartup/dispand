@@ -611,6 +611,37 @@ test("a refusal is replaced by another proposal's item made after it, however la
   expect(await w.tool("setup_readiness", {})).toMatchObject({ ok: true, output: { steps: [{ kind: "item-refused", tool: "tables_create", name: "Issues" }] } });
 });
 
+test("a workflow saved later replaces the unmade save of that workflow, never another's", async () => {
+  const w = await world();
+  await call(router.tables.create, { name: "Issues" }, { context: w.context });
+  const workflow = (name: string) => ({
+    name,
+    def: {
+      trigger: { type: "manual", field: { id: "n_start", key: "start", type: "button", label: "Start" } },
+      steps: [{ id: "n_agent", key: "work", type: "agent", name: "Work", agentId: w.builder.id, prompt: "Work." }],
+      edges: [{ from: "n_start", to: "n_agent" }],
+    },
+  });
+  // Refused (the name is taken), so neither workflow is reached.
+  const first = await w.apply([
+    { tool: "tables_create", input: { name: "Issues" } },
+    { tool: "workflows_save", input: workflow("Digest") },
+    { tool: "workflows_save", input: workflow("Triage") },
+  ]);
+  expect(first.items.map((i) => i.outcome)).toEqual(["refused", "not made", "not made"]);
+  // Triage saved by another proposal: Digest still waits.
+  await w.apply([{ tool: "workflows_save", input: workflow("Triage") }]);
+  expect(await w.tool("setup_readiness", {})).toMatchObject({
+    ok: true,
+    output: {
+      steps: [
+        { kind: "item-refused", tool: "tables_create", name: "Issues" },
+        { kind: "item-not-made", tool: "workflows_save", name: "Digest" },
+      ],
+    },
+  });
+});
+
 test("what Dispand checks itself puts the setup in the Inbox as the card says, and only what its person may do", async () => {
   const w = await world();
   const { runId } = w.job;

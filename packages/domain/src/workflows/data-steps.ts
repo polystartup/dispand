@@ -135,6 +135,33 @@ export function tableIdsOf(def: WorkflowDef): string[] {
 }
 
 /**
+ * The data steps that set a field twice, as the editor refuses to save them: each issue names the field, by its name
+ * in `tables` when they are given, else as the definition has it (a draft has names where ids go, a proposal may
+ * have `{ "$item": n }` references).
+ */
+export function setTwice(def: WorkflowDef, tables: TableSchema[] = []): WorkflowIssue[] {
+  return def.steps.flatMap((step) => {
+    if (step.type !== "data" || step.action === "find-rows") return [];
+    const fields = tables.find((t) => t.id === step.tableId)?.fields ?? [];
+    // A draft names a field in any case.
+    const same = (id: unknown) => (typeof id === "string" ? id.toLowerCase() : JSON.stringify(id));
+    const ids: unknown[] = step.inputs.map((i) => i.fieldId);
+    const first = (id: unknown) => ids.find((other) => same(other) === same(id));
+    return ids
+      .filter((id, i) => ids.indexOf(first(id)) !== i)
+      .map((id) => {
+        const once = first(id);
+        return {
+          nodeId: step.id,
+          message: say("workflows.issue.setTwice", {
+            name: fields.find((f) => f.id === once)?.name ?? (typeof once === "string" ? once : JSON.stringify(once)),
+          }),
+        };
+      });
+  });
+}
+
+/**
  * What keeps the data steps from running against the tables as they are now: no table or a
  * table that's gone, a field that's gone, holds files or is set twice, a literal that doesn't fit
  * its field, a filter its field's type doesn't have or without the value it needs, an update
