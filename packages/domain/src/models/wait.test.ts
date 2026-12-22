@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { agents, harnesses, runners, stepRuns, subscriptionEnrollments } from "../db/schema.ts";
+import { agents, harnesses, runners, runs, stepRuns, subscriptionEnrollments } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { JOB_STEP } from "../engine/job-def.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
@@ -35,8 +35,13 @@ async function setup(rule: (ids: { a: string; b: string }) => Partial<ModelRule>
   };
   const a = await codex("A", "enr_a");
   const b = await codex("B", "enr_b");
+  let agentsMade = 0;
   const trigger = async (harnessId: string, modelRule: ModelRule | null) => {
-    const agent = await call(router.agents.create, { name: `Clerk ${modelRule ? "rule" : "fixed"}`, harnessId, systemPrompt: "Be brief." }, { context });
+    const agent = await call(
+      router.agents.create,
+      { name: `Clerk ${modelRule ? "rule" : "fixed"} ${++agentsMade}`, harnessId, systemPrompt: "Be brief." },
+      { context },
+    );
     await context.db.update(agents).set({ modelRule }).where(eq(agents.id, agent.id));
     return call(
       router.triggers.create,
@@ -70,11 +75,12 @@ async function setup(rule: (ids: { a: string; b: string }) => Partial<ModelRule>
   const finish = async (runId: string) => {
     const started = adapter.starts.find((s) => s.start.runKey.startsWith(`${runId}-`))!;
     const step = await stepOf(runId);
-    await engine.onHarnessEvent(started.start.sessionId, { type: "result", text: "Done." }, { runnerId: step.runnerId!, seq: ++seq });
+    // A cloud session has no runner: its events come in with none.
+    await engine.onHarnessEvent(started.start.sessionId, { type: "result", text: "Done." }, { runnerId: step.runnerId ?? "", seq: ++seq });
     await engine.idle();
   };
   const startsOf = (runId: string) => adapter.starts.filter((s) => s.start.runKey.startsWith(`${runId}-`)).length;
-  return { context, a, b, trigger, adapter, engine, job, finish, stepOf, startsOf };
+  return { context, a, b, tagged, trigger, adapter, engine, job, finish, stepOf, startsOf };
 }
 
 test("with both its harnesses busy, the rule step waits on both and the first to free a slot serves it", async () => {
@@ -213,4 +219,71 @@ test("a slot freed on a runner this process doesn't see connected leaves the ste
   expect(startsOf(third)).toBe(0);
   await finish(second);
   expect(await stepOf(third)).toMatchObject({ status: "running", harnessId: b.id });
+});
+
+test("a rule on the workspace's API waits for its slot and takes it on the workspace budget", async () => {
+  const { context, trigger, job, finish, stepOf, startsOf } = await setup();
+  const api = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "OpenAI API", kind: "openai", apiKey: "sk-test", model: "gpt-6.2-sol", systemPrompt: "" },
+    { context },
+  );
+  await context.db.update(harnesses).set({ maxWorking: 1 }).where(eq(harnesses.id, api.id));
+  const metered = await trigger(api.id, { v: 1, class: [], provider: ["openai"], billing: ["workspace"], harness: [api.id], effort: null });
+  const first = await job(metered);
+  const second = await job(metered);
+  expect(startsOf(second)).toBe(0);
+  // One candidate per model the API offers, all on its one slot.
+  expect(new Set((await stepOf(second)).candidates!.map((c) => `${c.harnessId} ${c.runnerId} ${c.billing}`))).toEqual(new Set([`${api.id} null workspace`]));
+  await finish(first);
+  expect(startsOf(second)).toBe(1);
+  expect(await stepOf(second)).toMatchObject({ status: "running", harnessId: api.id, placement: { kind: "workspace" }, candidates: null });
+});
+
+test("a rule on a runner's own Codex login, billed to the workspace, waits for its slot and takes it there", async () => {
+  const { context, trigger, job, finish, stepOf, startsOf } = await setup();
+  const { runnerId } = await runnerWithClis(context, "Runner C");
+  await context.db
+    .update(runners)
+    .set({ clis: { codex: { version: "0.169.0", signedIn: true } } })
+    .where(eq(runners.id, runnerId));
+  const c = asCli(await call(router.harnesses.create, { name: "Codex C", runnerId, kind: "codex", permissionMode: "default" }, { context }));
+  await context.db.update(harnesses).set({ maxWorking: 1 }).where(eq(harnesses.id, c.id));
+  const metered = await trigger(c.id, { v: 1, class: [], provider: [], billing: ["workspace"], harness: [c.id], effort: null });
+  const first = await job(metered);
+  const second = await job(metered);
+  expect(startsOf(second)).toBe(0);
+  expect(new Set((await stepOf(second)).candidates!.map((m) => `${m.harnessId} ${m.runnerId} ${m.billing}`))).toEqual(
+    new Set([`${c.id} ${runnerId} workspace`]),
+  );
+  await finish(first);
+  expect(startsOf(second)).toBe(1);
+  expect(await stepOf(second)).toMatchObject({ status: "running", harnessId: c.id, placement: { kind: "workspace" }, candidates: null });
+});
+
+test("a chat that failed before it got a slot, continued while every connection it matches is busy, waits on them all again", async () => {
+  const { context, a, b, tagged, engine, job, finish, startsOf } = await setup();
+  const talk = await call(
+    router.triggers.create,
+    { agentId: tagged.agentId, name: "Talk", instructions: "Help.", config: { kind: "manual", placement: "chat" } },
+    { context },
+  );
+  const first = await job();
+  await job();
+  const third = await job(talk);
+  const chat = async () => (await context.db.select().from(stepRuns).where(eq(stepRuns.runId, third)))[0]!;
+  // It never started: no connection was pinned.
+  await context.db
+    .update(stepRuns)
+    .set({ status: "failed", queuedAt: null, queueClass: null, pendingAction: null, candidates: null })
+    .where(eq(stepRuns.id, (await chat()).id));
+  await context.db.update(runs).set({ status: "failed" }).where(eq(runs.id, third));
+  await engine.sendChat(third, "Go on.", undefined, [], true);
+  await engine.idle();
+  const again = await chat();
+  expect(again).toMatchObject({ status: "pending", matched: null });
+  expect(new Set(again.candidates!.map((c) => c.harnessId))).toEqual(new Set([a.id, b.id]));
+  await finish(first);
+  expect(startsOf(third)).toBe(1);
+  expect(await chat()).toMatchObject({ status: "running", harnessId: a.id, candidates: null });
 });

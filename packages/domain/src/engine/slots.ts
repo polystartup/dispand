@@ -138,40 +138,41 @@ async function hand(tx: Tx, harness: HarnessRow, refused: Refused): Promise<stri
     const now = new Date();
     for (const step of queued) {
       if (handed.length >= free) break;
-      // A rule step takes this harness only through one of its connections still available here, pinned as it is handed.
-      const chosen = step.candidates ? await candidateOn(tx, step, harness.id, refused.online) : null;
-      if (step.candidates && !chosen) continue;
-      // Handed meanwhile elsewhere, or being handed: passed over.
-      const [locked] = await tx
-        .select({ queuedAt: stepRuns.queuedAt, queueClass: stepRuns.queueClass, pendingAction: stepRuns.pendingAction })
-        .from(stepRuns)
-        .where(and(eq(stepRuns.id, step.id), isNotNull(stepRuns.queuedAt)))
-        .for("update", { skipLocked: true });
-      if (!locked) continue;
-      await tx
-        .update(stepRuns)
-        .set({
-          working: true,
-          queuedAt: null,
-          queueClass: null,
-          pendingAction: locked.pendingAction ?? { kind: "start" },
-          ...(chosen ? { harnessId: harness.id, matched: chosen.matched, placement: chosen.placement, candidates: null } : {}),
-        })
-        .where(eq(stepRuns.id, step.id));
-      counts
-        .histogram("dispand.harness.queue_wait", { unit: "ms", description: "From a step queued for a slot to its slot" })
-        .record(now.getTime() - locked.queuedAt!.getTime(), { "dispand.queue.class": locked.queueClass ?? "new", "dispand.queue.rule": !!chosen });
-      spanEvent("engine.slot", {
-        "dispand.slot.action": "hand",
-        "dispand.step.id": step.id,
-        "dispand.harness.id": harness.id,
-        "dispand.queue.class": locked.queueClass ?? "new",
-      });
-      handed.push(step.id);
+      if (await handOne(tx, harness.id, step, refused, now)) handed.push(step.id);
     }
   }
   await gauges(tx, harness);
   return handed;
+}
+
+/** Hands the harness's slot to this queued step, unless it was handed elsewhere or, a rule step, has no connection available here. */
+async function handOne(tx: Tx, harnessId: string, step: { id: string; runId: string; candidates: Waiting[] | null }, refused: Refused, now: Date) {
+  // A rule step takes this harness only through one of its connections still available here, pinned as it is handed.
+  const chosen = step.candidates ? await candidateOn(tx, step, harnessId, refused.online) : null;
+  if (step.candidates && !chosen) return false;
+  // Handed meanwhile elsewhere, or being handed: passed over.
+  const [locked] = await tx
+    .select({ queuedAt: stepRuns.queuedAt, queueClass: stepRuns.queueClass, pendingAction: stepRuns.pendingAction })
+    .from(stepRuns)
+    .where(and(eq(stepRuns.id, step.id), isNotNull(stepRuns.queuedAt)))
+    .for("update", { skipLocked: true });
+  if (!locked) return false;
+  await tx
+    .update(stepRuns)
+    .set({
+      working: true,
+      queuedAt: null,
+      queueClass: null,
+      pendingAction: locked.pendingAction ?? { kind: "start" },
+      ...(chosen ? { harnessId, matched: chosen.matched, placement: chosen.placement, candidates: null } : {}),
+    })
+    .where(eq(stepRuns.id, step.id));
+  const queueClass = locked.queueClass ?? "new";
+  counts
+    .histogram("dispand.harness.queue_wait", { unit: "ms", description: "From a step queued for a slot to its slot" })
+    .record(now.getTime() - locked.queuedAt!.getTime(), { "dispand.queue.class": queueClass, "dispand.queue.rule": !!chosen });
+  spanEvent("engine.slot", { "dispand.slot.action": "hand", "dispand.step.id": step.id, "dispand.harness.id": harnessId, "dispand.queue.class": queueClass });
+  return true;
 }
 
 /** The first of a waiting rule step's connections on this harness that is available now (`availableNow`), with its credential. */

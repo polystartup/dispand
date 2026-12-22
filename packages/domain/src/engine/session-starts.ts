@@ -303,7 +303,7 @@ export class SessionStarts {
       }
       const ids: string[] = [];
       // In id order: two such waits never take each other's harness locks the other way round.
-      for (const harnessId of [...wake].sort()) ids.push(...(await next(tx, harnessId, this.refused)));
+      for (const harnessId of [...wake].sort((a, b) => a.localeCompare(b))) ids.push(...(await next(tx, harnessId, this.refused)));
       return ids;
     });
     const [queued] = await this.db.select().from(stepRuns).where(eq(stepRuns.id, step.id));
