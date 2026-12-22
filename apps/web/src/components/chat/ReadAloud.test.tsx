@@ -97,9 +97,12 @@ test("what is read is the message's words: no code, hidden details, addresses or
   expect(text).toContain("Code block skipped.");
   expect(text).toContain("Voir la page et un schéma pour la suite.");
   expect(text).not.toMatch(/secret|caché|https|\*\*|\/files/);
-  expect(spokenText("# Title\n\n- one\n- _two_\n\n> quoted\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nSee https://example.com now", "")).toBe(
-    "Title\n\none\n\ntwo\n\nquoted\n\na b\n\n1 2\n\nSee now",
-  );
+  expect(
+    spokenText(
+      "# Title\n\n- one\n- _two_\n\n> quoted\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nSee https://example.com now, www.example.com or [example.com](https://example.com)",
+      "",
+    ),
+  ).toBe("Title\n\none\n\ntwo\n\nquoted\n\na b\n\n1 2\n\nSee now, or example.com");
   expect(spokenText("```\nunclosed code", "Code.")).toBe("Code.");
   expect(spokenText("<strong>Note</strong> this\n\n```\nx()\n```y\nz()", "Code.")).toBe("Note this\n\nCode.");
   expect(spokenText("Before\n\n  ```ts\n  x()\n  ```\n\n<div>\nhidden words\n</div>\n\nAfter", "Code.")).toBe("Before\n\nCode.\n\nAfter");

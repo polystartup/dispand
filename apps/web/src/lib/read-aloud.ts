@@ -46,7 +46,7 @@ function words(node: Nodes, code: string): string {
     case "link": {
       // A bare address (an autolink, `www.…` included) is noise to a listener; a link's own words are read.
       const label = node.children.map((n) => words(n, code)).join("");
-      return label && node.url.endsWith(label) ? "" : label;
+      return [label, `http://${label}`, `mailto:${label}`].includes(node.url) ? "" : label;
     }
   }
   if (!("children" in node)) return "";
