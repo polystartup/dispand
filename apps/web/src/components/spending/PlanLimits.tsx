@@ -4,13 +4,13 @@ import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { cliLabels } from "../settings/parts.tsx";
 import { type CliKind, usePlanText } from "../settings/PlanLimits.tsx";
-import { cell, SpendingSection, SpendingTable } from "./Table.tsx";
+import { cell, SpendingTable } from "./Table.tsx";
 
 const KINDS: CliKind[] = ["claude-code", "codex"];
 
 /**
- * Settings › Spending: each runner's CLI plan, as its runner last reported it, with the harnesses that use it. Absent
- * until a runner reports one: a key login has none.
+ * Under Subscription usage: each runner's own (shared) CLI plan, as its runner last reported it, with the harnesses
+ * that use it. Absent until a runner reports one: a key login has none. A person's own plans are on Your usage.
  */
 export function PlanLimits() {
   const { t } = useTranslation("spending");
@@ -26,7 +26,10 @@ export function PlanLimits() {
   );
   if (plans.length === 0) return null;
   return (
-    <SpendingSection id="spending-plan-limits" title={t("planLimits.title")}>
+    <div className="mt-6">
+      <h3 id="spending-plan-limits" className="text-[15px] font-medium">
+        {t("planLimits.title")}
+      </h3>
       <p className="mb-3 text-[14px] text-muted">{t("planLimits.text")}</p>
       <div className="space-y-5">
         {plans.map(({ runner, kind, report }) => {
@@ -34,9 +37,9 @@ export function PlanLimits() {
           const users = (harnesses.data ?? []).filter((h) => h.type === "cli" && h.runnerId === runner.id && h.kind === kind).map((h) => h.name);
           return (
             <div key={id}>
-              <h3 id={id} className="text-[15px] font-medium">
+              <h4 id={id} className="text-[14px] font-medium">
                 {t("planLimits.account", { cli: cliLabels[kind], runner: runner.name })}
-              </h3>
+              </h4>
               <p className="text-[13px] text-muted">
                 {users.length > 0 && `${t("planLimits.usedBy", { names: format.list(users) })} · `}
                 {text.reported(report)}
@@ -62,6 +65,6 @@ export function PlanLimits() {
           );
         })}
       </div>
-    </SpendingSection>
+    </div>
   );
 }
