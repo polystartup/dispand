@@ -117,18 +117,6 @@ body::before {
   pointer-events: none;
 }
 
-/* Keep the scope first in reading order. An open group needs the full width for its values. */
-@container (min-width: 40rem) {
-  [data-proposal-review]:has(> [data-consequences] + [data-groups]):not(:has([data-state="open"])) {
-    grid-template-columns: minmax(0, 3fr) minmax(0, 4fr);
-    gap: 1.5rem;
-    align-items: start;
-    & > [data-consequences] {
-      order: 1;
-    }
-  }
-}
-
 /* The brand header owns the spectrum; it stays still while work runs. */
 .spectrum-header::after {
   content: "";

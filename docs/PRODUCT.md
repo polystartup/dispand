@@ -209,14 +209,16 @@ Status: Prototype
     the owner enters them, or signs in, on the tool's page. A skill it names that isn't installed,
     or a server that runs on a machine or needs a setting, is listed, and the agent is made without it.
     A proposal's card leads with its outcome, in the person's words, and one sentence on the
-    difference approving makes, both written by the agent. Under them, "On approval" states
-    what Dispand reads from the changes themselves: (with more than one change) an overview in a few plain sentences (for
-    example "3 new agents can work on data in Ventures and Work"), then who gains access
-    (one line for each permission, table, memory or set of tool actions, naming every agent given it),
-    who receives information, what starts running and when, what costs change and what will be
-    lost (a kind that doesn't apply is left out). A single change shows its before and after; more
+    difference approving makes, both written by the agent. A single change shows its before and after; more
     wait in short groups the agent names after outcomes of the request, each change in one
-    group, with what it configures. Groups only help reading: approving covers every change
+    group, with what it configures. In them a table is drawn once, as its fields will be, with every change
+    of it marked over the fields it has now; a large one folds away unchanged fields only (a new
+    one, those past the first few). Triggers on a schedule have a section of their own, by their time. Last, just above the
+    decision, "On approval" states what Dispand reads from the changes themselves: (with more than one change) an overview in a few plain sentences (for
+    example "3 new agents can work on data in Ventures and Work"), then in view what costs change, what will be
+    lost, who follows third-party instructions and what a workflow does with nobody asked, and folded who gains access
+    (one line for each permission, table, memory or set of tool actions, naming every agent given it),
+    who receives information and what else starts running (a kind that doesn't apply is left out). Groups only help reading: approving covers every change
     shown. Several proposals for one request stack under it, with how many await a decision.
     Nothing else an agent says approves anything. In a chat, each proposal shows its scope and has its own
     decision controls. You can approve it, decline it, or just reply: your message is the answer to every

@@ -1,7 +1,7 @@
 import type { WorkflowDef } from "@dispand/domain/workflows/model";
-import { Bot, ChevronDown, Coins, Ellipsis, Layers, Play, ScrollText, Send, ShieldCheck, Table2, Trash2 } from "lucide-react";
+import { Bot, ChevronDown, Clock, Coins, Ellipsis, Layers, type LucideIcon, Play, ScrollText, Send, ShieldCheck, Table2, Trash2 } from "lucide-react";
 import { Collapsible } from "radix-ui";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
@@ -10,7 +10,7 @@ import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx
 import { pageOf, PageProposal } from "./PageProposal.tsx";
 import { PluginInstallItem } from "./PluginInstallItem.tsx";
 import { WorkflowEffects } from "./WorkflowEffects.tsx";
-import { accessGroups, grantOf, labelOf, List, Permissions } from "./ProposalPermissions.tsx";
+import { accessGroups, grantOf, labelOf, List, Permissions, TableName } from "./ProposalPermissions.tsx";
 import {
   ChangeConfig,
   ConsultMode,
@@ -19,29 +19,31 @@ import {
   forManagers,
   Id,
   IRREVERSIBLE,
-  isItemRef,
   nameOf,
   namesAt,
+  namesForeign,
   PlainRefs,
   ProposalItems,
   type ProposalView,
   Sentence,
-  sharesName,
   SPENDING,
   SpendingLine,
   useWord,
   Value,
 } from "./ProposalItems.tsx";
+import { type TablePreview, tablePreviews, TableStructure } from "./ProposalTables.tsx";
 
 type Item = ProposalView["items"][number];
 type Kind = NonNullable<ProposalView["consequences"]>[number]["kind"];
 /** The order the closed card states them in. */
 const KINDS: Kind[] = ["access", "instructions", "information", "running", "costs", "loss", "unclassified"];
+/** The kinds whose detail waits folded under the overview. */
+const FOLDED = new Set<Kind>(["access", "information", "running"]);
 
 /**
  * A proposal as its card shows it before a decision: the outcome and the difference approving
- * makes (the agent's words), what approving does (the server's, from the items), then the
- * items: one change whole, more in groups that only help reading.
+ * makes (the agent's words), the items (one change whole, more in groups that only help reading,
+ * its schedules apart), then what approving does (the server's, from the items).
  */
 export function ProposalSummary({ proposal }: { proposal: ProposalView }) {
   const { t } = useTranslation("questions");
@@ -68,13 +70,14 @@ export function ProposalSummary({ proposal }: { proposal: ProposalView }) {
       {notMine && <p className="text-[13px] font-medium text-danger">{t("proposal.forManagers")}</p>}
       {single && <ProposalItems proposal={proposal} />}
       <div data-proposal-review className="grid grid-cols-1 gap-3 empty:hidden">
+        {!single && <Groups proposal={proposal} />}
+        {!single && <Schedules proposal={proposal} />}
         <Consequences proposal={proposal} brief={single} />
         {!single && proposal.plugin && (
           <p className="text-[13px] text-muted [overflow-wrap:anywhere]">
             <Trans t={t} i18nKey="proposal.recorded" values={{ plugin: proposal.plugin }} components={[<span className="font-medium text-fg" />]} />
           </p>
         )}
-        {!single && <Groups proposal={proposal} />}
       </div>
       {proposal.outcome && <p className="text-sm text-muted">{t(single ? "proposal.coversOne" : "proposal.covers")}</p>}
     </>
@@ -85,41 +88,64 @@ export function ProposalSummary({ proposal }: { proposal: ProposalView }) {
 const KIND_ICONS = { access: ShieldCheck, instructions: ScrollText, information: Send, running: Play, costs: Coins, loss: Trash2, unclassified: Ellipsis };
 
 /**
- * What approving does, on the closed card: first an overview in a few sentences, then the detail of each kind (the rights
- * grouped by what they give, the rest change by change).
+ * What approving does, last before the decision: an overview in a few sentences, what is lost, costs or acts on its own in
+ * full, then the detail of the rest, folded.
  * `brief`: the one change shows whole above, so only what each kind adds to it.
  */
 function Consequences({ proposal, brief }: { proposal: ProposalView; brief: boolean }) {
   const { t } = useTranslation("questions");
   const list = proposal.consequences ?? [];
   if (list.length === 0) return null;
+  // What can't be taken back or acts with nobody asked stays in view; the rest is told by the overview and folded.
+  const open = (c: (typeof list)[number]) => brief || !FOLDED.has(c.kind) || proposal.items[c.item]!.tool === "workflows_save";
+  // The Schedules section above says when these start.
+  const folded = list.filter((c) => !open(c) && !(c.kind === "running" && isSchedule(proposal.items[c.item]!)));
   const grants = list.flatMap((c) => (c.kind === "access" ? [grantOf(proposal.items[c.item]!, c.item)] : [])).filter((g) => g !== null);
   return (
     <PlainRefs value>
       <div data-consequences className="rounded-2xl bg-soft px-4 py-3 text-sm">
         <p className="font-semibold">{t("proposal.consequences.title")}</p>
         {!brief && <Overview proposal={proposal} grants={grants} />}
-        <dl className="mt-3 flex flex-col gap-2">
-          {KINDS.filter((kind) => list.some((c) => c.kind === kind)).map((kind) => (
-            <div key={kind}>
-              <dt className="text-muted">{t(`proposal.consequences.${kind}`)}</dt>
-              {kind === "access" && grants.length > 0 && (
-                <dd>
-                  <Permissions grants={grants} items={proposal.items} names={proposal.names} />
-                </dd>
-              )}
-              {list
-                .filter((c) => c.kind === kind && !(kind === "access" && grantOf(proposal.items[c.item]!, c.item)))
-                .map((c) => (
-                  <dd key={c.item} className="min-w-0">
-                    <Consequence kind={kind} item={proposal.items[c.item]!} proposal={proposal} brief={brief} />
-                  </dd>
-                ))}
-            </div>
-          ))}
-        </dl>
+        <Kinds list={list.filter(open)} proposal={proposal} brief={brief} />
+        {folded.length > 0 && (
+          <details className="group mt-1">
+            <summary className="flex cursor-pointer items-center gap-2 font-medium hover:underline">
+              {t("proposal.consequences.details")}
+              <ChevronDown aria-hidden className="size-4 shrink-0 text-muted group-open:rotate-180" />
+            </summary>
+            <Kinds list={folded} proposal={proposal} brief={brief} />
+          </details>
+        )}
       </div>
     </PlainRefs>
+  );
+}
+
+/** Consequences by kind, in the card's order: the rights grouped by what they give, the rest change by change. */
+function Kinds({ list, proposal, brief }: { list: NonNullable<ProposalView["consequences"]>; proposal: ProposalView; brief: boolean }) {
+  const { t } = useTranslation("questions");
+  if (list.length === 0) return null;
+  const grants = list.flatMap((c) => (c.kind === "access" ? [grantOf(proposal.items[c.item]!, c.item)] : [])).filter((g) => g !== null);
+  return (
+    <dl className="mt-3 flex flex-col gap-2">
+      {KINDS.filter((kind) => list.some((c) => c.kind === kind)).map((kind) => (
+        <div key={kind}>
+          <dt className="text-muted">{t(`proposal.consequences.${kind}`)}</dt>
+          {kind === "access" && grants.length > 0 && (
+            <dd>
+              <Permissions grants={grants} items={proposal.items} names={proposal.names} />
+            </dd>
+          )}
+          {list
+            .filter((c) => c.kind === kind && !(kind === "access" && grantOf(proposal.items[c.item]!, c.item)))
+            .map((c) => (
+              <dd key={c.item} className="min-w-0">
+                <Consequence kind={kind} item={proposal.items[c.item]!} proposal={proposal} brief={brief} />
+              </dd>
+            ))}
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -137,11 +163,9 @@ function subjectOf(item: Item, proposal: ProposalView): string | undefined {
 function TableList({ tables, items, names }: { tables: unknown[]; items: ProposalView["items"]; names: ProposalView["names"] }) {
   return (
     <List
-      nodes={tables.map((table, i) => {
-        // A new table by its name, unless another of that name is made too: then as everywhere on the card.
-        const label = isItemRef(table) && !sharesName(items, table.$item, names) ? labelOf(table, items, names) : undefined;
-        return <bdi key={i}>{label ?? <Id value={table} items={items} names={names} />}</bdi>;
-      })}
+      nodes={tables.map((table, i) => (
+        <TableName key={i} table={table} items={items} names={names} />
+      ))}
     />
   );
 }
@@ -344,37 +368,112 @@ function Starts({
   return input.enabled === true ? <p className="mt-1">{t("proposal.turnsOn")}</p> : null;
 }
 
-/** An id an item points at that names nothing of the person's: its group opens, so the warning shows. */
-const namesForeign = (proposal: ProposalView, index: number) => {
-  const item = proposal.items[index]!;
-  const input = (item.input ?? {}) as Record<string, unknown>;
-  // Every place an id is read by name: the item's refs, consulted agents, a parent table, a trigger's table, fields and tool.
-  const consulted = Array.isArray(input.consults) ? input.consults.map((e) => (e as { agentId?: unknown } | null)?.agentId) : [];
-  const parent = (input.parent as { tableId?: unknown } | null | undefined)?.tableId;
-  const config = (input.config ?? {}) as { kind?: unknown; tableId?: unknown; fields?: unknown; toolId?: unknown };
-  const watched = config.kind === "primitive" && config.tableId !== "job" ? [config.tableId, config.fields] : config.kind === "poll" ? [config.toolId] : [];
-  return [...item.refs.map((key) => input[key]), ...consulted, parent, ...watched]
-    .flat()
-    .some((v) => typeof v === "string" && v !== "all" && !proposal.names[v]);
-};
+/** A trigger set on a schedule: made on one, moved to one, or changed while on one. */
+function isSchedule(item: Item): boolean {
+  if (item.tool !== "triggers_create" && item.tool !== "triggers_update") return false;
+  const config = ((item.input as { config?: unknown } | null)?.config ?? item.before?.config) as { kind?: unknown } | undefined;
+  return config?.kind === "schedule";
+}
 
-/** The items in the agent's groups, or all in one when it gave none; each group closed until opened. */
+/** The items in the agent's groups, or all in one when it gave none, each group closed until opened. Schedules have a section of their own. */
 function Groups({ proposal }: { proposal: ProposalView }) {
-  const groups = proposal.groups ?? [{ name: null, items: proposal.items.map((_, i) => i) }];
+  const previews = tablePreviews(proposal);
+  const drawn = new Set(previews.flatMap((p) => p.items));
+  const groups = (proposal.groups ?? [{ name: null, items: proposal.items.map((_, i) => i) }])
+    .map(({ name, items }) => ({
+      name,
+      // A table changed from several groups is drawn once, whole, in the group of its first change.
+      tables: previews.filter((p) => items.includes(p.items[0]!)),
+      rest: items.filter((i) => !drawn.has(i) && !isSchedule(proposal.items[i]!)),
+    }))
+    .filter((group) => group.tables.length + group.rest.length > 0);
+  if (groups.length === 0) return null;
   return (
     <div data-groups className="flex min-w-0 flex-col gap-1">
       {groups.map((group, i) => (
-        <Group key={i} proposal={proposal} name={group.name} items={group.items} />
+        <Group key={i} proposal={proposal} {...group} />
       ))}
     </div>
   );
 }
 
-function Group({ proposal, name, items }: { proposal: ProposalView; name: string | null; items: number[] }) {
+function Group({ proposal, name, tables, rest }: { proposal: ProposalView; name: string | null; tables: TablePreview[]; rest: number[] }) {
   const { t } = useTranslation("questions");
-  const tool = name ? (proposal.items[items[0]!]?.tool ?? "") : "";
-  const Icon = tool.startsWith("agents_") ? Bot : tool.startsWith("tables_") || tool.startsWith("fields_") ? Table2 : Layers;
-  const foreign = items.some((i) => namesForeign(proposal, i));
+  const format = useFormat();
+  const agents = rest.filter((i) => proposal.items[i]!.tool === "agents_create").length;
+  const counts = {
+    newTables: tables.filter((table) => table.isNew).length,
+    changedTables: tables.filter((table) => !table.isNew).length,
+    newAgents: agents,
+    otherChanges: rest.length - agents,
+  };
+  const holds = format.list(
+    (Object.keys(counts) as (keyof typeof counts)[]).filter((key) => counts[key] > 0).map((key) => t(`proposal.groupHolds.${key}`, { count: counts[key] })),
+  );
+  return (
+    <Fold
+      Icon={tables.length ? Table2 : agents ? Bot : Layers}
+      title={name ?? t("proposal.reviewAll", { count: rest.length + tables.reduce((sum, table) => sum + table.items.length, 0) })}
+      detail={holds}
+      foreign={rest.some((i) => namesForeign(proposal, i))}
+    >
+      {tables.map((table) => (
+        <TableStructure key={table.key} table={table} proposal={proposal} />
+      ))}
+      {rest.length > 0 && <ProposalItems proposal={proposal} only={rest} label={name ?? undefined} />}
+    </Fold>
+  );
+}
+
+/** The triggers that start Jobs on a schedule, each by its time; opened, the change whole. */
+function Schedules({ proposal }: { proposal: ProposalView }) {
+  const { t } = useTranslation("questions");
+  const describe = useDescribeSchedule();
+  const schedules = proposal.items.flatMap((item, i) => (isSchedule(item) ? [{ item, i }] : []));
+  if (schedules.length === 0) return null;
+  return (
+    <section data-schedules className="flex min-w-0 flex-col gap-1">
+      <h3 className="mt-3 font-heading text-base font-semibold tracking-tight">{t("proposal.schedules.title")}</h3>
+      {schedules.map(({ item, i }) => {
+        const input = (item.input ?? {}) as Record<string, unknown>;
+        const { cron, timezone } = (input.config ?? item.before?.config ?? {}) as { cron?: string; timezone?: string };
+        const off = (input.enabled ?? item.before?.enabled) === false;
+        const name = nameOf(item, proposal.names);
+        return (
+          <Fold
+            key={i}
+            Icon={Clock}
+            title={describe(cron ?? "", timezone ?? "")}
+            detail={
+              <>
+                {item.tool === "triggers_create" ? (
+                  <>
+                    {name && <bdi>{name}</bdi>}
+                    {name && " · "}
+                    <PlainRefs value>
+                      <Id value={input.agentId} items={proposal.items} names={proposal.names} />
+                    </PlainRefs>
+                  </>
+                ) : (
+                  <>
+                    <Id value={input.id} items={proposal.items} names={proposal.names} /> · {t("proposal.schedules.changed")}
+                  </>
+                )}
+                {off && ` · ${t("proposal.schedules.off")}`}
+              </>
+            }
+            foreign={namesForeign(proposal, i)}
+          >
+            <ProposalItems proposal={proposal} only={[i]} label={name} />
+          </Fold>
+        );
+      })}
+    </section>
+  );
+}
+
+/** A closed row that opens on what it holds; open from the start when that names something not the person's. */
+function Fold({ Icon, title, detail, foreign, children }: { Icon: LucideIcon; title: string; detail: ReactNode; foreign: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(foreign);
   // A refreshed proposal that now names something not the person's opens it again.
   const [wasForeign, setWasForeign] = useState(foreign);
@@ -388,15 +487,13 @@ function Group({ proposal, name, items }: { proposal: ProposalView; name: string
         <Button type="button" variant="ghost" className="group h-auto w-full gap-3 text-left text-[0.9375rem] whitespace-normal data-[state=open]:bg-row">
           <Icon aria-hidden className="size-5 shrink-0 text-accent" />
           <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-            {name ?? t("proposal.reviewAll", { count: items.length })}
-            {name && <span className="block text-sm font-normal text-muted">{t("proposal.groupCount", { count: items.length })}</span>}
+            {title}
+            <span className="block text-sm font-normal text-muted">{detail}</span>
           </span>
           <ChevronDown aria-hidden className="shrink-0 text-muted group-data-[state=open]:rotate-180" />
         </Button>
       </Collapsible.Trigger>
-      <Collapsible.Content className="mt-1 mb-2">
-        <ProposalItems proposal={proposal} only={items} label={name ?? undefined} />
-      </Collapsible.Content>
+      <Collapsible.Content className="mt-1 mb-2">{children}</Collapsible.Content>
     </Collapsible.Root>
   );
 }

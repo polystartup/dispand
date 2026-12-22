@@ -53,11 +53,11 @@ An agent can ask for approval in its own words. The card shows the agent's text 
 
 ### A proposal
 
-An agent that changes how the workspace is set up, such as Stem, proposes changes instead of making them. The card opens on what the changes achieve, in the agent's words, or on "The agent asks you to approve these changes. Approving lets it make exactly these, once each." It lists each change. In the Inbox you answer with **Approve** or **Deny**; in the chat, with **Approve** or **Decline**.
+An agent that changes how the workspace is set up, such as Stem, proposes changes instead of making them. The card opens on what the changes achieve, in the agent's words, or on "The agent asks you to approve these changes. Approving lets it make exactly these, once each." It shows each change: a table as its fields will be, with what changes marked, triggers on a schedule under **Schedules**, and the rest one by one. In the Inbox you answer with **Approve** or **Deny**; in the chat, with **Approve** or **Decline**.
 
 - Approving grants nothing beyond the listed changes. If one change is refused when the agent makes it, the changes already made stay made.
 - A change that can't be undone says "This can't be undone."
-- A proposal can carry an **On approval** block. With more than one change, it opens with a short overview, such as "3 new agents can work on data in Ventures and Work". Under it, sections list the effects: who gains access, who follows third-party instructions, who receives information, what starts running and when, what costs change, and what will be lost. Read them before you approve.
+- A proposal can carry an **On approval** block. With more than one change, it opens with a short overview, such as "3 new agents can work on data in Ventures and Work". It is the last thing above the buttons. Under the overview, sections list who follows third-party instructions, what costs change and what will be lost. **Access and other details** opens who gains access, who receives information and what else starts running. Read them before you approve.
 - A proposal holds at most 60 changes and 64 KiB.
 - A proposed tool has an address and no key. After approval, a manager enters its key, or a member signs in, on the tool's page. The agent never sees either ([Tools](../tools/tools.md)). The chat then shows what still can't run in its setup card. Steps Stem asks you to do yourself, outside Dispand, join that card once you approve the proposal.
 - Only the person the Approval was sent to can read and answer it. Anyone else sees "This asks for a proposal to be approved. Only the person it was sent to can read and answer it."

@@ -81,8 +81,8 @@ async function shootCard(page: Page, card: Locator) {
   await page.setViewportSize(size);
 }
 
-/** Approves the proposal shown in the chat, after checking it lists `count` items, each whole. */
-async function approve(page: Page, count: number, texts: string[]) {
+/** Approves the proposal shown in the chat, after checking it shows its `items`: its tables drawn, its schedules apart, the rest listed whole. */
+async function approve(page: Page, items: { tool: string; input: unknown }[], texts: string[]) {
   const chat = page.getByRole("region", { name: "Stem" });
   const approved = chat.getByText("You approved it");
   const before = await approved.count();
@@ -91,8 +91,11 @@ async function approve(page: Page, count: number, texts: string[]) {
   // Several changes wait in one group when the agent named none: what approving does shows closed.
   await expect(card.getByText("On approval")).toBeVisible();
   if (texts.includes("Other enabled actions ask")) await shootCard(page, card);
-  if (count > 1) await card.getByRole("button", { name: `Review ${count} changes`, exact: true }).click();
-  await expect(card.getByRole("list", { name: "What is proposed" }).getByRole("listitem")).toHaveCount(count);
+  const scheduled = items.filter((i) => (i.input as { config?: { kind?: string } }).config?.kind === "schedule").length;
+  const drawn = items.filter((i) => i.tool === "tables_create" || i.tool === "fields_create").length;
+  await card.getByRole("button", { name: `Review ${items.length - scheduled} changes` }).click();
+  await expect(card.getByRole("list", { name: "What is proposed" }).locator("> li")).toHaveCount(items.length - scheduled - drawn);
+  await expect(card.locator("[data-schedules] button")).toHaveCount(scheduled);
   for (const text of texts) await expect(card).toContainText(text);
   if (texts.includes("Other enabled actions ask"))
     await page.screenshot({ path: test.info().outputPath("agent-tool-permissions.png"), animations: "disabled" });
@@ -246,7 +249,7 @@ test("the lawyer: a fresh install's Stem sets up the whole workspace from one de
   // The description; the proposal is one Approval in the chat, every item shown.
   await chat.getByLabel("Message", { exact: true }).fill(DESCRIPTION);
   await chat.getByRole("button", { name: "Send" }).click();
-  await approve(page, items.length, [
+  await approve(page, items, [
     "Clients",
     "Matters",
     "Research",
@@ -339,6 +342,8 @@ function proposalOf(messages: Parameters<typeof lastResult>[0]): string {
 }
 
 test("the studio: a second conversation's setup stops at a name taken, goes on, and is completed by a second proposal", async ({ page }) => {
+  // Filled as the model proposes it, before its card shows.
+  const setup: { tool: string; input: unknown }[] = [];
   test.skip(!model || !ids.assistant, "needs the lawyer's install, from the test above");
   await signIn(page);
   // The studio's design agent runs on the owner's machine: a paired Claude Code runner.
@@ -419,11 +424,11 @@ test("the studio: a second conversation's setup stops at a name taken, goes on, 
     (m) => {
       // From the second apply's result: what item 0 made.
       const products = lastResult<Applied>(request(5)).items[0]!.id!;
-      const setup = [
+      setup.push(
         { tool: "tables_set_primitive", input: { id: owned.features, primitive: true, parent: { tableId: products, required: true } } },
         { tool: "fields_create", input: { tableId: owned.features, name: "Pull request", type: "url" } },
         ...rest(products, owned.features, 2),
-      ];
+      );
       expect(lastResult<{ name: string }[]>(m).map((t) => t.name)).toContain("Features");
       return { call: { name: "propose", args: { outcome: "Set it up", difference: "It works once approved.", items: setup, plugin: "Software studio" } } };
     },
@@ -445,7 +450,7 @@ test("the studio: a second conversation's setup stops at a name taken, goes on, 
   await expect(chat.getByRole("region", { name: "Proposal" })).toBeVisible();
   // Meanwhile the owner made a Features table of their own: the proposal's is a name taken.
   owned.features = (await rpc<{ id: string }>(page, "tables/create", { name: "Features" })).id;
-  await approve(page, items.length, ["Products", "Features", "GitHub", "Designer", "Website reviewer", "Monday review"]);
+  await approve(page, items, ["Products", "Features", "GitHub", "Designer", "Website reviewer", "Monday review"]);
 
   // Apply stopped at the name taken: what names it was never run, and the agent says why.
   await expect(chat.getByText(/I made the first items, then stopped: Item 3 \(tables_create\) was refused/)).toBeVisible();
@@ -457,7 +462,7 @@ test("the studio: a second conversation's setup stops at a name taken, goes on, 
   // Applied again, it goes on from the first item not made: that one names the refused item, so it can't run.
   await box.fill("Use the Features table I made.");
   await box.press("Enter");
-  await approve(page, 7, ["Pull request", "GitHub", "Designer", "Website reviewer", "New feature", "Monday review"]);
+  await approve(page, setup, ["Pull request", "GitHub", "Designer", "Website reviewer", "New feature", "Monday review"]);
   const again = lastResult<Applied>(request(5));
   expect(again.items.slice(0, 4).map((i) => i.outcome)).toEqual(["made before", "made before", "refused before", "refused"]);
   expect(again.items[3]!.error).toMatch(/names an item that created nothing/);

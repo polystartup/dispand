@@ -45,6 +45,12 @@ export function labelOf(value: unknown, items: Items, names: Names): string | un
   return isItemRef(value) ? nameOf(items[value.$item], names) : typeof value === "string" ? names[value]?.name : undefined;
 }
 
+/** A table as the items name it: a new one by its name, unless another of that name is made too, then as everywhere on the card. */
+export function TableName({ table, items, names }: { table: unknown; items: Items; names: Names }) {
+  const label = isItemRef(table) && !sharesName(items, table.$item, names) ? labelOf(table, items, names) : undefined;
+  return <bdi>{label ?? <Id value={table} items={items} names={names} />}</bdi>;
+}
+
 /** Elements joined as the language writes a list: "A, B and C". */
 export function List({ nodes }: { nodes: ReactNode[] }) {
   const { i18n } = useTranslation();

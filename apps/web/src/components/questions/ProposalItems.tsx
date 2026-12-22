@@ -57,6 +57,8 @@ export type ProposalView = {
       /** Set on the card (`namesAt`), never by the server: a field's name now, when an item reads it under another. */ now?: string;
     }
   >;
+  /** The existing tables its items change, their fields in order as they are now, by table; none once decided. */
+  tables?: Record<string, { id: string; name: string; type: FieldType; choices: { id?: string; label: string }[]; referencesTableId: string | null }[]>;
   /** The person whose conversation made it, when the reader is someone else (a manager's step asked in a member's name). */
   from?: string | null;
   /** The business name of that setup, with it. */
@@ -339,6 +341,20 @@ export function Sentence({ item, items, names, orTitle }: { item: Items[number];
     </p>
   );
 }
+
+/** An id an item points at that names nothing of the person's: its group opens, so the warning shows. */
+export const namesForeign = (proposal: ProposalView, index: number) => {
+  const item = proposal.items[index]!;
+  const input = (item.input ?? {}) as Record<string, unknown>;
+  // Every place an id is read by name: the item's refs, consulted agents, a parent table, a trigger's table, fields and tool.
+  const consulted = Array.isArray(input.consults) ? input.consults.map((e) => (e as { agentId?: unknown } | null)?.agentId) : [];
+  const parent = (input.parent as { tableId?: unknown } | null | undefined)?.tableId;
+  const config = (input.config ?? {}) as { kind?: unknown; tableId?: unknown; fields?: unknown; toolId?: unknown };
+  const watched = config.kind === "primitive" && config.tableId !== "job" ? [config.tableId, config.fields] : config.kind === "poll" ? [config.toolId] : [];
+  return [...item.refs.map((key) => input[key]), ...consulted, parent, ...watched]
+    .flat()
+    .some((v) => typeof v === "string" && v !== "all" && !proposal.names[v]);
+};
 
 /** The values of a row, each under the name of its field. */
 function Cells({ cells, items, names }: { cells: NonNullable<Items[number]["cells"]>; items: Items; names: ProposalView["names"] }) {

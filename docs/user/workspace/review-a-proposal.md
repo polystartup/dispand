@@ -6,16 +6,22 @@ description: Check the changes an agent wants to make, see who gains access and 
 When Stem asks to set up a workspace, open the conversation or find the Approval in
 **Inbox**. The first lines describe what the agent plans to do.
 
-1. Read **On approval** when it appears. With more than one change, it opens with a
-   short overview of what approving does. Under it, **Who gains access** has one line for each permission,
+1. Open each group to review its changes. Each table shows once, as its fields will be. On a
+   table you already have, new, renamed, retyped and deleted fields are marked. A large table
+   shows a few fields and every change. Choose **+N more** to see the other fields. Choose a field
+   with choices to read them. A proposal with one change shows it in full.
+2. Check **Schedules**, when it appears, for what starts on its own and when. Choose one to read
+   what the agent is told.
+3. Read **On approval**, just above the buttons. With more than one change, it opens with a
+   short overview of what approving does. Changes that delete something, cost money or follow
+   third-party instructions stay in view under it.
+   Choose **Access and other details** to see who gains access, with one line for each permission,
    table, memory and set of tool actions, naming every agent that gets it. For example, if
    Stem proposes new agents, check which tables they can use.
    A workflow's runs need nobody's approval, so **On approval** lists what each one does: when it
    runs, the agents it starts, what each Tool step sends and to which tool, and the rows it
    overwrites.
-2. Open each group to review its changes. A single change appears in full. On a
-   small screen, the groups appear below **On approval**.
-3. Choose **Approve** to let the agent make every listed change once. Closing a
+4. Choose **Approve** to let the agent make every listed change once. Closing a
    group keeps its changes in the proposal. If a later change fails, earlier changes
    stay in place.
 

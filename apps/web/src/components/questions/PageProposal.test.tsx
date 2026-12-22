@@ -171,7 +171,7 @@ test("a page among other changes runs in its own item", async () => {
   const table = { tool: "tables_create", input: { name: "Stock" }, refs: [], used: false };
   const user = show(<ProposalSummary proposal={proposal([table, build("<p>Stock</p>", { read: ["table_1"] })])} />);
   expect(screen.getByText("The agent's title")).toBeTruthy();
-  await user.click(screen.getByRole("button", { name: "Review 2 changes" }));
+  await user.click(screen.getByRole("button", { name: /^Review 2 changes/ }));
   expect(screen.getByText("Make a page")).toBeTruthy();
   expect(screen.getByText("Read Stock")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Try the page" }));
