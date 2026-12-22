@@ -262,7 +262,11 @@ export function AgentEditor({
           </h3>
           {packages.data?.length === 0 ? (
             <p className="text-[13px] text-faint">
-              <Trans t={t} i18nKey="editor.noSkills" components={[<Link to="/settings/skills" className="underline" />]} />
+              <Trans
+                t={t}
+                i18nKey="editor.noSkills"
+                components={[<Link to="/settings/skills" target="_blank" className="underline" />, <span className="sr-only" />]}
+              />
             </p>
           ) : (
             <ul className="space-y-0.5 rounded-xl bg-stripe p-1">
@@ -361,7 +365,11 @@ export function AgentEditor({
           )}
           {tools.data?.length === 0 && (
             <p className="text-[13px] text-faint">
-              <Trans t={t} i18nKey="editor.noMcp" components={[<Link to="/settings/tools" className="underline" />]} />
+              <Trans
+                t={t}
+                i18nKey="editor.noMcp"
+                components={[<Link to="/settings/tools" target="_blank" className="underline" />, <span className="sr-only" />]}
+              />
             </p>
           )}
           {tools.error && !tools.data && (

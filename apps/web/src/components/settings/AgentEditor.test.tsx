@@ -11,7 +11,14 @@ vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts"))
 const { fake } = await import("../../test/fake-api.ts");
 const { cliHarness } = await import("../../test/fixtures.ts");
 type Rules = import("../../test/fake-api.ts").Outputs["agents"]["cliRules"];
-vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: unknown }) => children, useNavigate: () => vi.fn() }));
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children, to, target }: { children: React.ReactNode; to: string; target?: string }) => (
+    <a href={to} target={target}>
+      {children}
+    </a>
+  ),
+  useNavigate: () => vi.fn(),
+}));
 vi.mock("../../lib/workspace.tsx", () => ({
   useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: "owner" } }),
 }));
@@ -55,10 +62,10 @@ const agent = {
   plugin: null,
 } as unknown as Agent;
 
-function mount(shown: Agent, rules: Rules = [], harness = cliHarness({ id: "harness_1" })) {
+function mount(shown: Agent | undefined, rules: Rules = [], harness = cliHarness({ id: "harness_1" }), skills = [platform, writing]) {
   fake.harnesses.list.mockResolvedValue([harness]);
   fake.harnesses.models.mockResolvedValue([{ id: "sonnet", label: "Sonnet" }]);
-  fake.skills.list.mockResolvedValue([platform, writing]);
+  fake.skills.list.mockResolvedValue(skills);
   fake.tools.list.mockResolvedValue([]);
   fake.tables.list.mockResolvedValue([]);
   fake.agents.list.mockResolvedValue([]);
@@ -314,4 +321,13 @@ test("the prefer switch shows only when neither mode is disabled, keeps its valu
   expect(screen.getByRole<HTMLInputElement>("switch", { name: "Prefer to ask agents over humans" }).checked).toBe(true);
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.agents.update.mock.calls[0]![0]).toMatchObject({ escalateMode: "whitelist", escalations: [], preferAgents: true });
+});
+
+test("the links to add a skill or an MCP server open a new tab, so a draft being written stays", async () => {
+  mount(undefined, [], undefined, []);
+  const skill = await screen.findByRole("link", { name: /Add one/ });
+  const tool = await screen.findByRole("link", { name: /Add an MCP server/ });
+  expect([skill.getAttribute("href"), skill.getAttribute("target")]).toEqual(["/settings/skills", "_blank"]);
+  expect([tool.getAttribute("href"), tool.getAttribute("target")]).toEqual(["/settings/tools", "_blank"]);
+  expect(skill.textContent).toContain("opens in a new tab");
 });

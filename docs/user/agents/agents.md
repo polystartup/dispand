@@ -55,11 +55,11 @@ Choose **Model** to pick what runs the agent, in three columns: **Harness**, **M
 
 ### Skills
 
-Lists the workspace's skills, each with a checkbox: tick the ones the agent uses. With none, the page says "No skills yet." and links to adding one. Skills that a plugin brought say "From the plugin" and its name. See [Skills](../tools/skills.md).
+Lists the workspace's skills, each with a checkbox: tick the ones the agent uses. With none, the page says "No skills yet." and links to adding one, in a new tab so what you typed stays here. Skills that a plugin brought say "From the plugin" and its name. See [Skills](../tools/skills.md).
 
 ### Tools
 
-Choose **Add a tool** to give the agent a tool. When the workspace has no tool, the page links to **Add an MCP server**. A tool that a skill requires shows "from skill" and the skill's name, and can't be removed on its own. See [Tools](../tools/tools.md).
+Choose **Add a tool** to give the agent a tool. When the workspace has no tool, the page links to **Add an MCP server**, in a new tab so what you typed stays here. A tool that a skill requires shows "from skill" and the skill's name, and can't be removed on its own. See [Tools](../tools/tools.md).
 
 Each tool lists its actions. For each action you can:
 
