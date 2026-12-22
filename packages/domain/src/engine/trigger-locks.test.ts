@@ -248,6 +248,8 @@ const LISTED: Record<string, string[]> = {
   "platform/readiness.ts": ["lock runs update"],
   // A manager's step's Approval, asked of the manager its person picked, after its `lockRun`.
   "platform/manager-steps.ts": ["insert questions"],
+  // A connected app's Approval, asked of the conversation's person, after its `lockRun`.
+  "connector/approvals.ts": ["insert questions"],
   // One conversation's own row: "Not now", after its `lockRun`, and the end of it, under that lock or alone.
   "platform/setup-inbox.ts": ["update runs", "update runs"],
   // One agent, then its run, when a Job makes a table (`joinCreatedTable`); then their rows.
