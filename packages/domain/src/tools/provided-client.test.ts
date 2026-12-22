@@ -305,3 +305,25 @@ test("a sign-in Google refuses with the install's client says so, and how to use
   await finishToolAuthorization(s.ctx, s.ctx.ownerId, refused);
   expect(storedText((await sealedState(s)).row.actionsError!)).toMatchObject({ key: "tools.fail.signInRefused" });
 });
+
+test("a deliverable's mailbox: who connected Gmail is its signer, and a token Gmail refuses is refreshed once, at Google", async () => {
+  const { toolMailbox } = await import("../deliverables/mailbox.ts");
+  const s = await setup();
+  await connect(s);
+  expect((await sealedState(s)).state.signedInBy).toBe(s.ctx.ownerId);
+  const sent: string[] = [];
+  const gmail = (async (url: string | URL, init?: RequestInit) => {
+    sent.push(new Headers(init?.headers).get("authorization")!);
+    // The first token is refused, as an expired one is.
+    return sent.length === 1 ? new Response(null, { status: 401 }) : Response.json({ emailAddress: "office@firm.example" });
+  }) as typeof fetch;
+  const opened = (await toolMailbox(s.ctx, s.id, gmail))!;
+  const refreshes = () => s.google.seen.filter((r) => r.url === TOKEN_ENDPOINT && r.body.includes("refresh_token")).length;
+  const before = refreshes();
+  expect(await opened.mailbox.account()).toBe("office@firm.example");
+  expect(refreshes()).toBe(before + 1);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).not.toBe(sent[0]);
+  expect(sent[1]).toBe(`Bearer ${(await sealedState(s)).state.issuers[GOOGLE_ISSUER]!.tokens!.access_token}`);
+  expect(await opened.signer()).toBe(s.ctx.ownerId);
+});

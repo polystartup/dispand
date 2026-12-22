@@ -65,7 +65,16 @@
 - **An OAuth tool's tokens, client secret and code verifier never leave the server.** They are
   sealed per tool, keyed by authorization server, and go only where the MCP SDK's flow sends
   them: the access token to the tool's URL, the rest to its authorization server's token
-  endpoint. Not to the browser (views say connected, needs authorization or re-authorize, and
+  endpoint. One exception: the catalog's Gmail tool's access token also goes to Gmail's REST API
+  (`https://gmail.googleapis.com/gmail/v1/users/me`, Google's own, behind the same authorization
+  server), for deliverables (`deliverables/mailbox.ts`). Only for a tool made from the catalog's
+  Gmail entry at exactly its address (`providesClient`), with tokens Google's issuer
+  (`GOOGLE_ISSUER`) issued; no redirect is followed. A token Gmail refuses is refreshed once
+  through the SDK, as a call's is. Only the person whose flow finished the sign-in, recorded in
+  the sealed state and dropped with it whenever a sign-in is made or ends, saves to or sends
+  from that mailbox, read on the deliverable's turn; a sign-in made before it was recorded has
+  no such person until it is made again. A Job saves its own deliverable without one, and
+  never sends. Not to the browser (views say connected, needs authorization or re-authorize, and
   the entered client id), a runner, an agent, a log or telemetry. Every request of the flow
   (metadata, registration, token, refresh) goes through the connector's guarded fetch: the
   address guard, https only (but to this machine), no redirect to another origin, and the

@@ -22,6 +22,8 @@ export type OAuthState = {
   current?: string;
   /** Which sign-in this is: another id once one is made, or ends (`newSignIn`). Absent before the first, and on one made before they had ids. */
   signIn?: string;
+  /** Who made this sign-in: the person whose flow finished it. Dropped with it (`newSignIn`); absent on one made before it was recorded. */
+  signedInBy?: string;
   discovery?: OAuthDiscoveryState;
   /**
    * The client the owner entered, for a server that supports neither metadata documents nor
@@ -359,6 +361,7 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
         state.current = issuer;
         if (mode.kind !== "finish") return;
         newSignIn(state);
+        if (mode.pending.userId) state.signedInBy = mode.pending.userId;
         // Which client obtained them: refreshes use that one, or the tool asks to sign in again.
         state.provided = handed ? provided!.client_id : undefined;
         if (mode.pending.discovery) state.discovery = mode.pending.discovery;

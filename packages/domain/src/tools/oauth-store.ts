@@ -20,6 +20,7 @@ export const emptyState = (): OAuthState => ({ issuers: {} });
 export function newSignIn(state: OAuthState): void {
   state.signIn = randomUUID();
   delete state.pending;
+  delete state.signedInBy;
 }
 
 /** Which sign-in the state holds: one made before they had ids goes by its issuer; null before the first. */

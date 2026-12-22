@@ -77,7 +77,8 @@ test("the send carries the confirmed content and its mark; a lost answer to a wr
     if (String(url).includes("/drafts/gone")) return new Response("not found", { status: 404 });
     return Response.json({ id: "d1", message: parsed(rawOf(content), "m9") });
   }) as typeof fetch;
-  const gmail = gmailMailbox(async () => "TOKEN", fakeGmail);
+  const tokens: boolean[] = [];
+  const gmail = gmailMailbox(async (fresh) => (tokens.push(fresh), "TOKEN"), fakeGmail);
 
   const sent = await gmail.send("d1", content, "t1", "<mark@example.com>");
   expect(sent).toEqual({ messageId: "sent1", at: new Date(1767000000000) });
@@ -96,8 +97,17 @@ test("the send carries the confirmed content and its mark; a lost answer to a wr
   await expect(gmail.read("d1")).rejects.toEqual(new MailboxError("unreachable"));
   next = () => new Response("", { status: 503 });
   await expect(gmail.send("d1", content, null, "<m@x>")).rejects.toEqual(new MailboxError("unknown"));
-  next = () => new Response("", { status: 401 });
+  // A token Gmail refuses is refreshed once; refused again, the tool needs signing in again.
+  tokens.length = 0;
+  let refusals = 0;
+  const unauthorized = () => (++refusals < 2 ? ((next = unauthorized), new Response("", { status: 401 })) : new Response("", { status: 401 }));
+  next = unauthorized;
   await expect(gmail.read("d1")).rejects.toEqual(new MailboxError("signIn"));
+  expect(tokens).toEqual([false, true]);
+  tokens.length = 0;
+  next = () => new Response("", { status: 401 });
+  expect(await gmail.read("d1")).toEqual({ revision: "m9", content });
+  expect(tokens).toEqual([false, true]);
   next = () => new Response("Invalid To header: SECRET", { status: 400 });
   const refused = await gmail.send("d1", content, null, "<m@x>").catch((e: unknown) => e);
   expect(refused).toEqual(new MailboxError("refused", "invalid"));

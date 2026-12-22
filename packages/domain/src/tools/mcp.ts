@@ -92,6 +92,12 @@ export type ToolConnector = {
   finishAuthorization(target: ToolTarget & { oauth: OAuthStore }, pending: NonNullable<OAuthState["pending"]>, params: URLSearchParams): Promise<void>;
   /** Whether a tool's sign-in would be offered the install's provided client: a person only learns that one is. */
   providesClient?(tool: { catalogId?: string | null; url: string | null }): boolean;
+  /**
+   * An OAuth tool's access token and the authorization server that issued it, for a server-side call of that
+   * issuer's own API (`deliverables/mailbox.ts`). `fresh`: refreshed first, through the SDK and the tool's sealed
+   * state as a call's refresh is (its turn, rotation, re-authorize). Null when the tool holds no token.
+   */
+  accessToken?(target: ToolTarget & { oauth: OAuthStore }, fresh: boolean): Promise<{ token: string; issuer: string } | null>;
 };
 
 /** Each schema, as JSON. */
@@ -138,6 +144,36 @@ function reason(error: unknown, host: string, timedOut: boolean): ToolError {
   if (chain.some((e) => e instanceof SdkError && e.code === SdkErrorCode.RequestTimeout)) return new ToolError("tools.fail.timeout", { host });
   if (chain.some((e) => e instanceof OAuthError || e instanceof UnauthorizedError)) return new ToolError("tools.fail.signInFailed", { host });
   return new ToolError("tools.fail.unreachable", { host });
+}
+
+/** `ToolConnector.accessToken`: `use` is the tool's provider in `use` mode, through which the SDK refreshes. */
+async function accessTokenOf(
+  fetcher: typeof fetch,
+  use: (store: OAuthStore) => { provider: OAuthClientProvider; release(): void },
+  target: ToolTarget & { oauth: OAuthStore },
+  fresh: boolean,
+): Promise<{ token: string; issuer: string } | null> {
+  if (fresh) {
+    const oauth = use(target.oauth);
+    const host = new URL(target.url).host;
+    const screen = screenedFetch(fetcher, () => undefined);
+    const deadline = AbortSignal.timeout(LIST_TIMEOUT_MS);
+    const fetchFn = httpsOnly(bareTokenErrors(screen.fetch));
+    try {
+      // The SDK's own flow: with a refresh token, it refreshes and saves through the provider; without, the tool asks to re-authorize.
+      await startAuthorization(oauth.provider, { serverUrl: target.url, fetchFn: (input, init) => fetchFn(input, { ...init, signal: deadline }) });
+    } catch (error) {
+      if (error instanceof ToolError) throw error;
+      const refused = screen.refused();
+      if (refused) throw new ToolError(refused.key, { host, ...refused.values });
+      throw reason(error, host, deadline.aborted);
+    } finally {
+      oauth.release();
+    }
+  }
+  const state = await target.oauth.read();
+  const token = state.issuers[state.current ?? ""]?.tokens?.access_token;
+  return token && state.current ? { token, issuer: state.current } : null;
 }
 
 /**
@@ -324,6 +360,7 @@ export function createMcpConnector(opts: { fetch?: typeof fetch; appUrl?: string
     authorize,
     finishAuthorization,
     providesClient: (tool) => opts.providedClient !== undefined && providesClient(tool),
+    accessToken: (target, fresh) => accessTokenOf(fetcher, (store) => provider(target, store, { kind: "use" }, new Set()), target, fresh),
   };
 
   /** The address is the one this connection goes to: the provided client is bound to it here, and to Google's issuer in the provider. */

@@ -141,27 +141,32 @@ function failure(status: number, write: boolean): MailboxError {
 }
 
 /**
- * The Gmail mailbox `token` opens. `token` gives the tool's access token at the call, refreshed when needed; `fetcher`
- * is the server's guarded fetch (tests: a fake Gmail).
+ * The Gmail mailbox `token` opens. `token` gives the tool's access token at the call, `fresh`: refreshed first (after
+ * Gmail refused the one it had); `fetcher` is the server's guarded fetch (tests: a fake Gmail).
  */
-export function gmailMailbox(token: () => Promise<string>, fetcher: typeof fetch = fetch): Mailbox {
+export function gmailMailbox(token: (fresh: boolean) => Promise<string>, fetcher: typeof fetch = fetch): Mailbox {
   /** A call: null for a read's 404 (the draft is gone). */
   async function api<T>(method: string, path: string, body?: unknown): Promise<T | null> {
     const write = method !== "GET";
-    let answer: Response;
-    try {
-      answer = await fetcher(`${API}${path}`, {
-        method,
-        headers: { authorization: `Bearer ${await token()}`, ...(body ? { "content-type": "application/json" } : {}) },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-        redirect: "error",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
-    } catch (error) {
-      if (error instanceof MailboxError) throw error;
-      // No answer: a write may have landed.
-      throw new MailboxError(write ? "unknown" : "unreachable");
+    let answer: Response | undefined;
+    // A token Gmail refuses (expired) is refreshed once: a 401 means nothing was done, so the write is safe to repeat.
+    for (const fresh of [false, true]) {
+      try {
+        answer = await fetcher(`${API}${path}`, {
+          method,
+          headers: { authorization: `Bearer ${await token(fresh)}`, ...(body ? { "content-type": "application/json" } : {}) },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+          redirect: "error",
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+      } catch (error) {
+        if (error instanceof MailboxError) throw error;
+        // No answer: a write may have landed.
+        throw new MailboxError(write ? "unknown" : "unreachable");
+      }
+      if (answer.status !== 401) break;
     }
+    answer = answer!;
     if (answer.status === 404 && !write) return null;
     if (!answer.ok) throw failure(answer.status, write);
     return (await answer.json().catch(() => {

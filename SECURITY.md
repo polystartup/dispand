@@ -328,6 +328,11 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`provided-client.test.ts`](packages/domain/src/tools/provided-client.test.ts): "a Gmail server naming another authorization server never gets the install's client",
   "a look-alike address, or a custom tool at Google's address, signs in without the install's client",
   "the install's client %s between sign-in and refresh: the tool asks to re-authorize, and no secret is sent".
+- **The Gmail tool's access token goes to Gmail's REST API only for the catalog's Gmail tool at its exact address, signed in at
+  Google, and only the person who signed it in saves or sends a deliverable through it, read at the act.**
+  [`mailbox.test.ts`](packages/domain/src/deliverables/mailbox.test.ts): "a custom tool at Gmail's address, a look-alike address, or another kind of sign-in has no mailbox",
+  "a token another authorization server issued never goes to Gmail's API";
+  [`drafts.test.ts`](packages/domain/src/deliverables/drafts.test.ts): "only the person who signed the mailbox's tool in saves and sends, read at the act; a Job saves its own".
 - **A Web Push carries no content**: a sentence saying the item's kind (a question, a decision, a reached budget or limit per Job) and,
   when there is one, the agent or workflow it is for, how many items it announces, and the newest one's id.
   [`sender.test.ts`](packages/domain/src/push/sender.test.ts): "a new approval sends one payload of exactly the sentence, the count and the item's id, no question text".

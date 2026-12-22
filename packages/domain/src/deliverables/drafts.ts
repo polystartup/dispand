@@ -30,7 +30,7 @@ export type Version = typeof deliverableVersions.$inferSelect;
 /** Why an act did nothing. `changed`: the draft isn't at the version named; `latest` is the one it is at now. */
 export type Refusal =
   | { refusal: "changed"; latest: Version }
-  | { refusal: "held" | "unconfirmed" | "notDraft" | "noTool" | "otherAccount" | "notEditable" | "removed" | "unchanged" }
+  | { refusal: "held" | "unconfirmed" | "notDraft" | "noTool" | "otherAccount" | "notEditable" | "removed" | "unchanged" | "notSender" }
   | { refusal: "signIn" | "unreachable" }
   | { refusal: "refused"; reason?: string };
 
@@ -87,8 +87,12 @@ const fail = (error: unknown): { ok: false } & Refusal => {
   return { ok: false, refusal: error.failure === "unknown" ? "unreachable" : error.failure };
 };
 
-/** Where an act runs: the database, the deliverable's mailbox (null once its tool is gone), and the time it is read at. */
-export type On = { db: Db; mailbox: Mailbox | null; now?: Date };
+/**
+ * Where an act runs: the database, the deliverable's mailbox (null once its tool is gone), and the time it is read at.
+ * `signer`: who signed the mailbox's tool in now (`mailbox.ts`), the only person who may save or send through it; read
+ * on the deliverable's turn, so a sign-in changed since the person opened the draft is the one that counts.
+ */
+export type On = { db: Db; mailbox: Mailbox | null; signer?: () => Promise<string | null>; now?: Date };
 
 type Placed = { deliverable: Deliverable; latest: Version; workspaceId: string; ownerId: string | null };
 
@@ -219,6 +223,9 @@ async function settle(tx: Tx, mailbox: Mailbox, at: Placed, now: Date): Promise<
   return true;
 }
 
+/** Whether `userId` signed the mailbox's tool in: a person saves to and sends from a mailbox only as its signer. */
+const signs = async (signer: On["signer"], userId: string) => !!signer && (await signer()) === userId;
+
 /** Whether the mailbox is signed in as the draft's account now. */
 const sameAccount = async (mailbox: Mailbox, at: Placed) =>
   (await call("account", () => mailbox.account())).toLowerCase() === at.deliverable.account.toLowerCase();
@@ -327,7 +334,7 @@ export async function readDeliverable({ db, mailbox, now = new Date() }: On, del
  * whoever changed it (another save, the mail app): nothing is written then, and the refusal names the latest version.
  */
 export function saveDeliverable(
-  { db, mailbox, now = new Date() }: On,
+  { db, mailbox, signer, now = new Date() }: On,
   deliverableId: string,
   by: Maker,
   { base, edit }: { base: number; edit: DraftEdit },
@@ -336,6 +343,7 @@ export function saveDeliverable(
     let content: DraftContent | undefined;
     let placed: Placed | undefined;
     const checked = await locked(db, deliverableId, async (tx, at) => {
+      if (by.type === "user" && !(await signs(signer, by.userId))) return { ok: false as const, refusal: "notSender" as const };
       const go = await ready(tx, mailbox, at, now).catch(fail);
       if (!go.ok) return go;
       if (go.latest.number !== base) return { ok: false as const, refusal: "changed" as const, latest: go.latest };
@@ -377,7 +385,7 @@ export function saveDeliverable(
  * send whose answer is lost holds the deliverable until it is found sent, or found not sent and confirmed again.
  */
 export function sendDeliverable(
-  { db, mailbox, now = new Date() }: On,
+  { db, mailbox, signer, now = new Date() }: On,
   deliverableId: string,
   by: { type: "user"; userId: string },
   version: number,
@@ -386,6 +394,7 @@ export function sendDeliverable(
     let placed: Placed | undefined;
     let mark = "";
     const checked = await locked(db, deliverableId, async (tx, at) => {
+      if (!(await signs(signer, by.userId))) return { ok: false as const, refusal: "notSender" as const };
       const go = await ready(tx, mailbox, at, now).catch(fail);
       if (!go.ok) return go;
       if (go.latest.number !== version) return { ok: false as const, refusal: "changed" as const, latest: go.latest };
