@@ -288,6 +288,27 @@ test("sending, leaving the conversation, hiding the page or a closed conversatio
   expect(last().abort).toHaveBeenCalled();
 });
 
+test("Not now during a download, or hiding the page during a check, starts nothing when the browser answers", async () => {
+  let installed!: (value: boolean) => void;
+  FakeRecognition.available = vi.fn(async ({ processLocally }) => (processLocally ? "downloadable" : "available"));
+  FakeRecognition.install = vi.fn(() => new Promise<boolean>((resolve) => (installed = resolve)));
+  const user = userEvent.setup();
+  renderComposer();
+  await user.click(screen.getByRole("button", { name: "Dictate" }));
+  await user.click(screen.getByRole("button", { name: "Download to this device" }));
+  await user.click(screen.getByRole("button", { name: "Not now" }));
+  await act(async () => installed(true));
+  expect(FakeRecognition.made).toHaveLength(0);
+
+  let answer!: (value: string) => void;
+  FakeRecognition.available = vi.fn(() => new Promise<string>((resolve) => (answer = resolve)));
+  await user.click(screen.getByRole("button", { name: "Dictate" }));
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  await act(async () => answer("available"));
+  expect(FakeRecognition.made).toHaveLength(0);
+});
+
 test("a second press while the browser is still answering starts one recognizer only", async () => {
   let answer!: (value: string) => void;
   FakeRecognition.available = vi.fn(() => new Promise<string>((resolve) => (answer = resolve)));

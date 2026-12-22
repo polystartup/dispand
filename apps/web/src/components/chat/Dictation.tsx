@@ -186,6 +186,8 @@ export function useDictation({ field, runId, disabled }: { field: RefObject<HTML
   );
 
   function start(local: boolean) {
+    // Checked at use: whatever was pending (a check, a download) never starts listening in a hidden page.
+    if (document.visibilityState === "hidden") return;
     const Recognition = recognitionClass()!;
     session.current?.abort();
     setProblem(null);
@@ -227,7 +229,9 @@ export function useDictation({ field, runId, disabled }: { field: RefObject<HTML
     else setAsk({ download: local !== "unavailable", online: service });
   }
 
+  // Not now also drops a download under way: its end starts nothing.
   const dismiss = useCallback(() => {
+    ended.current++;
     setAsk(null);
     opener.current?.focus();
   }, []);
@@ -262,22 +266,23 @@ export function useDictation({ field, runId, disabled }: { field: RefObject<HTML
   // or hidden conversation ends it, as the effect's cleanup.
   useEffect(() => (disabled ? undefined : abort), [abort, runId, disabled]);
   useAuiEvent("composer.send", abort);
+  // Hiding the page ends dictation, or what is pending before it (a check, a download).
+  useEffect(() => {
+    const hidden = () => document.visibilityState === "hidden" && abort();
+    document.addEventListener("visibilitychange", hidden);
+    return () => document.removeEventListener("visibilitychange", hidden);
+  }, [abort]);
   const open = !!listening || !!ask;
   useEffect(() => {
     if (!open) return;
-    const hidden = () => document.visibilityState === "hidden" && abort();
     const escape = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.preventDefault();
       if (session.current) session.current.stop();
       else dismiss();
     };
-    document.addEventListener("visibilitychange", hidden);
     document.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("visibilitychange", hidden);
-      document.removeEventListener("keydown", escape);
-    };
+    return () => document.removeEventListener("keydown", escape);
   }, [open, abort, dismiss]);
 
   if (!supported) return { button: null, panel: null };

@@ -13,7 +13,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { signOut } from "../../lib/auth-call.ts";
-import { forgetVoiceChoices } from "../../lib/voice-choice.ts";
 import { forgetHandover } from "../../lib/handover-notice.ts";
 import { unsubscribeDevice } from "../../lib/push.ts";
 import type { Language } from "../../lib/i18n.ts";
@@ -184,7 +183,6 @@ export function UserMenu({
               // The next person to sign in on this page must not read this one's cached answers, (`signOut` told the other tabs).
               queryClient.clear();
               forgetHandover();
-              forgetVoiceChoices();
               await navigate({ to: "/login" });
             }}
           >
