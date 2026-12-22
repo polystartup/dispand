@@ -265,7 +265,7 @@ export function AgentEditor({
               <Trans
                 t={t}
                 i18nKey="editor.noSkills"
-                components={[<Link to="/settings/skills" target="_blank" className="underline" />, <span className="sr-only" />]}
+                components={{ add: <Link to="/settings/skills" target="_blank" className="underline" />, hint: <span className="sr-only" /> }}
               />
             </p>
           ) : (
@@ -368,7 +368,7 @@ export function AgentEditor({
               <Trans
                 t={t}
                 i18nKey="editor.noMcp"
-                components={[<Link to="/settings/tools" target="_blank" className="underline" />, <span className="sr-only" />]}
+                components={{ add: <Link to="/settings/tools" target="_blank" className="underline" />, hint: <span className="sr-only" /> }}
               />
             </p>
           )}
