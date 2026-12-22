@@ -58,6 +58,7 @@ vi.mock("@dispand/domain", () => ({
   sealToolUrls: async () => step("sealToolUrls", { sealed: 0 })(),
   resealSecrets: async () => step("resealSecrets", { resealed: 0, unopened: 0, failed: 0 })(),
   createMcpConnector: () => ({}),
+  memoryRateLimits: () => ({}),
   guardedFetch: () => fetch,
   ownAddresses: () => ({}),
   // Recovery may already need a tool (a cloud session cut during a tool call): it reads the app then.

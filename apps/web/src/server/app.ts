@@ -14,6 +14,7 @@ import {
   localFiles,
   lockDatabase,
   logError,
+  memoryRateLimits,
   openUpgradeNotices,
   ownAddresses,
   platformToolCaller,
@@ -64,6 +65,8 @@ export type App = {
   setup: boolean;
   /** Whether the organization's owner may delete one of its workspaces (`buildApp`'s `deleteWorkspaces`). */
   deleteWorkspaces: boolean;
+  /** Where `/mcp`'s sign-in answers are counted: `buildApp`'s `rateLimitStorage`, or this process's memory. */
+  rateLimits: BetterAuthRateLimitStorage;
   /** Where attachment files' bytes live: `buildApp`'s `files`, or `DISPAND_FILES_DIR` on local disk. */
   files: FileStore;
   gitFileUrls: boolean;
@@ -179,6 +182,7 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
     setupCode: config.setupCode,
     setup: options.setup ?? true,
     deleteWorkspaces: options.deleteWorkspaces ?? false,
+    rateLimits: options.rateLimitStorage ?? memoryRateLimits(),
     files,
     gitFileUrls: config.gitFileUrls,
     traceUrl: config.traceUrl,

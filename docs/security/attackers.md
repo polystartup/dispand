@@ -8,12 +8,21 @@ here, and by whether it takes that party further than this page says.
 
 **Reaches:** the pages and static files (the runner's installer among them), sign-in, the procedures that need no session (first-run setup and its
 status, a password reset with the setup code, a new account's preview and sign-up through an invitation), runner pairing
-(`POST /runner/pair` and `/runner/pair-collect`), the OAuth callback and client metadata, and the health check.
+(`POST /runner/pair` and `/runner/pair-collect`), the OAuth callback and client metadata, the health check, and `/mcp`
+with its protected resource metadata, which answer anyone without a connector token only with the 401 that starts
+sign-in.
 
 **What Dispand does:** every other procedure and endpoint asks for a session, a runner's token or a
 Job's token. Setup, and a password reset, need the server's setup code, and wrong codes and wrong sign-ins are throttled
 per `X-Real-IP`. A pairing request is collected only with its machine's secret, once a manager
 approved it; an invitation token is single-use or replaced on reissue; both expire. [browser.md](browser.md), [runner.md](runner.md), [workspaces.md](workspaces.md).
+
+`/mcp` without a valid connector token runs no tool and reads no workspace: it answers the 401 and the metadata, and costs
+Dispand one count in a bucket. A bearer not shaped as a connector token is never looked up. Those answers count per
+minute against the caller's address (an IPv6 /64), with no budget shared across unrelated addresses, or against the published
+outbound range of a vendor whose hosts call `/mcp` (Anthropic's, kept in `connector/limits.ts`); past it, a 429.
+Every customer of that vendor calls from its range, so any of them can use that range's budget up, and the vendor's
+other customers then get the 429 until the minute ends; nothing else of Dispand is slowed.
 
 ## A signed-in person outside the workspace
 

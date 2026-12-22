@@ -74,6 +74,8 @@ export const METRICS = {
   "dispand.push.sent": ["dispand.result"],
   // The `inbox` bundle's tools (`questions/inbox.ts`).
   "dispand.inbox.calls": ["dispand.inbox.tool", "dispand.result"],
+  // A request to `/mcp` (`connector/mcp.ts`): connected, sign_in (the 401) or limited (the 429).
+  "dispand.connector.requests": ["dispand.result"],
   // `proposal_apply` (`platform/call.ts`): every item made (done), some refused by an earlier call (partial), stopped at a refusal or at an item still being made, or refused at once.
   "dispand.proposals.applied": ["dispand.result"],
   // A plugin's setup run by its owner (`plugins/setup.ts`): every item made (done), stopped at a refusal, or failed.
