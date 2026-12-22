@@ -108,7 +108,7 @@ function Audience({
         type="button"
         aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}
-        className="flex min-h-9 w-full items-center gap-1 rounded-xl px-3 text-left text-[0.8125rem] font-medium text-muted hover:bg-hover"
+        className="flex min-h-11 w-full items-center gap-1 rounded-xl px-3 text-left text-[0.8125rem] font-medium text-muted hover:bg-hover"
       >
         <Chevron size={14} aria-hidden />
         {t(`history.${scope}`)}
@@ -121,7 +121,7 @@ function Audience({
             from.current = rows.length;
             more();
           }}
-          className="min-h-9 rounded-xl px-3 text-[0.8125rem] font-medium text-accent hover:underline"
+          className="min-h-11 rounded-xl px-3 text-[0.8125rem] font-medium text-accent hover:underline"
         >
           {t("history.showMore")}
         </button>
@@ -159,7 +159,7 @@ export function SidebarConversations({ onNavigate }: { onNavigate: () => void })
       {feed.isError ? (
         <div className="px-3 text-[0.8125rem] text-muted">
           <p role="status">{t("history.failed")}</p>
-          <button type="button" onClick={() => void feed.refetch()} className="min-h-9 text-accent hover:underline">
+          <button type="button" onClick={() => void feed.refetch()} className="min-h-11 text-accent hover:underline">
             {t("history.retry")}
           </button>
         </div>
@@ -180,7 +180,7 @@ export function SidebarConversations({ onNavigate }: { onNavigate: () => void })
       <Link
         to="/work"
         onClick={onNavigate}
-        className="inline-flex min-h-9 items-center rounded-xl px-3 text-[0.8125rem] font-medium text-accent hover:underline"
+        className="inline-flex min-h-11 items-center rounded-xl px-3 text-[0.8125rem] font-medium text-accent hover:underline"
       >
         {t("history.viewAll")}
       </Link>

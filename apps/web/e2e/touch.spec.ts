@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { addStep, defaultWorkflowDef } from "../../../packages/domain/src/workflows/model.ts";
+import { FakeRunner } from "./fake-runner.ts";
 import { rpc, writer } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
 import { openApp } from "./session.ts";
@@ -15,6 +16,9 @@ async function touchable(page: Page) {
   expect(await sidewaysOverflow(page)).toBe(0);
   expect(await coveredHandles(page)).toEqual([]);
 }
+
+let runner: FakeRunner | undefined;
+test.afterAll(() => runner?.close());
 
 for (const width of [320, 390]) {
   test.describe(`${width}px wide`, () => {
@@ -76,6 +80,87 @@ for (const width of [320, 390]) {
       await page.goto(`/settings/workflows/${workflow.id}`);
       await hydrated(page);
       await expect(page.getByRole("button", { name: /^Add a step/ })).toHaveCount(6);
+      await touchable(page);
+    });
+
+    test("the Inbox: a question's choices and the run link, and the drawer", async ({ page }) => {
+      await openApp(page);
+      runner = await FakeRunner.pair(page, `Touch ${width} runner`);
+      const harness = await rpc<{ id: string }>(page, "harnesses/create", {
+        name: `Touch ${width} Claude`,
+        runnerId: runner.runnerId,
+        kind: "claude-code",
+        permissionMode: "default",
+      });
+      const agent = await rpc<{ id: string }>(page, "agents/create", { name: `Touch ${width} asker`, harnessId: harness.id, systemPrompt: "" });
+      const workflow = await rpc<{ id: string }>(page, "workflows/create", { name: `Touch ask ${width}` });
+      await rpc(page, "workflows/update", {
+        id: workflow.id,
+        name: `Touch ask ${width}`,
+        def: {
+          trigger: { type: "manual", field: { id: "n_go", key: "go", type: "button", label: "Go" } },
+          steps: [{ id: "n_ask", key: "ask", type: "agent", name: "Ask", agentId: agent.id, prompt: "Ask." }],
+          edges: [{ from: "n_go", to: "n_ask" }],
+        },
+      });
+      await rpc(page, "runs/start", { workflowId: workflow.id });
+      const { start } = await runner.waitFor("session.start");
+      const tone = {
+        question: `Which tone for ${width}?`,
+        header: "Tone",
+        options: [{ label: "Formal", description: "Reads like a letter" }, { label: "Casual" }],
+        multiSelect: false,
+      };
+      runner.emit(start.sessionId, { type: "question", questionId: "rq_tone", payload: { kind: "choice", questions: [tone] } });
+      await page.goto("/inbox");
+      await hydrated(page);
+      await expect(page.getByRole("article").filter({ hasText: tone.question })).toBeVisible();
+      await touchable(page);
+
+      // The phone's drawer, with its links.
+      await page.getByRole("button", { name: "Open menu" }).click();
+      await expect(page.getByRole("link", { name: "View All" })).toBeVisible();
+      await touchable(page);
+    });
+
+    test("lists, filters and forms: runs, audit, people, plugins, runners and a table's field", async ({ page }) => {
+      await openApp(page);
+      const table = await rpc<{ id: string }>(page, "tables/create", { name: `Touch ${width} table` });
+      const routes = [
+        "/settings/workflows/runs",
+        "/audit",
+        "/settings/people",
+        "/settings/plugins",
+        "/settings/harnesses/runners",
+        `/settings/data/${table.id}`,
+      ];
+      for (const route of routes) {
+        await page.goto(route);
+        await hydrated(page);
+        await expect(
+          page
+            .getByRole("main")
+            .getByRole("heading")
+            .or(page.getByRole("textbox", { name: "Table name" }))
+            .first(),
+        ).toBeVisible();
+        await touchable(page);
+      }
+      // What opens from them.
+      await page.goto("/settings/people");
+      await hydrated(page);
+      await page.getByRole("button", { name: "Invite person" }).click();
+      await expect(page.getByLabel("Email address")).toBeVisible();
+      await touchable(page);
+      await page.goto(`/settings/data/${table.id}`);
+      await hydrated(page);
+      await page.getByRole("button", { name: "Add a field" }).click();
+      await expect(page.getByLabel("Field name")).toBeVisible();
+      await touchable(page);
+      await page.goto("/settings/harnesses/runners");
+      await hydrated(page);
+      await page.getByRole("button", { name: "Add runner" }).click();
+      await expect(page.getByRole("dialog")).toBeVisible();
       await touchable(page);
     });
   });

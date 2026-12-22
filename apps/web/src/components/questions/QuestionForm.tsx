@@ -185,13 +185,13 @@ function Choice({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, { kin
           <fieldset key={i} className="flex flex-col gap-2">
             <legend className="mb-1 text-[15px] font-medium">{q.question}</legend>
             {q.options.map((o) => (
-              <label key={o.label} className="flex cursor-pointer items-start gap-2.5 rounded-lg px-2 py-1.5 transition hover:bg-hover">
+              <label key={o.label} className="flex cursor-pointer items-start gap-2.5 rounded-lg px-2 py-3 transition hover:bg-hover">
                 <input
                   type={type}
                   name={name}
                   checked={p.labels.includes(o.label)}
                   onChange={() => toggle(o.label)}
-                  className="mt-1 size-4 accent-[var(--color-accent)]"
+                  className="mt-0.5 size-4 accent-[var(--color-accent)]"
                 />
                 <span>
                   <span className="block text-[14px]">{o.label}</span>
@@ -199,7 +199,7 @@ function Choice({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, { kin
                 </span>
               </label>
             ))}
-            <div className="flex items-center gap-2.5 rounded-lg px-2 py-1.5">
+            <label className="flex min-h-11 items-center gap-2.5 rounded-lg px-2 py-1.5">
               <input
                 type={type}
                 name={name}
@@ -213,9 +213,8 @@ function Choice({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, { kin
                 placeholder={t("otherPlaceholder")}
                 value={p.text}
                 onChange={(e) => update(i, { text: e.target.value, other: true, ...(q.multiSelect ? {} : { labels: [] }) })}
-                className="h-8"
               />
-            </div>
+            </label>
           </fieldset>
         );
       })}

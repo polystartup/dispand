@@ -29,7 +29,7 @@ export function FailureItem({ failure }: { failure: FailureEntry }) {
         <span aria-hidden>·</span>
         <span>{t("failure.at", { count: failure.count, when: format.dateTime(failure.finishedAt ?? failure.createdAt) })}</span>
         <span aria-hidden>·</span>
-        <Link to="/settings/workflows/runs/$runId" params={{ runId: failure.id }} className="text-accent hover:underline">
+        <Link to="/settings/workflows/runs/$runId" params={{ runId: failure.id }} className="inline-flex min-h-11 items-center text-accent hover:underline">
           {t("openRun")}
         </Link>
       </p>

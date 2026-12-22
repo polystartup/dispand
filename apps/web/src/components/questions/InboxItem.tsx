@@ -128,7 +128,7 @@ export function InboxItem({
           <Link
             to="/settings/workflows/runs/$runId"
             params={{ runId: item.run.id }}
-            className="ml-auto inline-flex min-h-8 items-center font-medium text-accent hover:underline"
+            className="ml-auto inline-flex min-h-11 items-center font-medium text-accent hover:underline"
           >
             {t("openRun")}
           </Link>

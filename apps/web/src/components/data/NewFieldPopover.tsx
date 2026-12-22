@@ -24,7 +24,7 @@ export function choicesFromLines(text: string) {
   return labels.map((label) => ({ id: `c_${randomId().slice(0, 12)}`, label }));
 }
 
-export const selectClass = "min-h-11 w-full rounded-md border border-input bg-transparent px-2 text-[14px]";
+export const selectClass = "h-11 w-full rounded-md border border-input bg-transparent px-2 text-[14px]";
 
 /** The "+" header of the grid: name, type, and choices for a single select. */
 export function NewFieldPopover({ tableId, onCreated }: { tableId: string; onCreated: () => void }) {
