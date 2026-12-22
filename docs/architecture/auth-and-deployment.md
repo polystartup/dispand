@@ -257,7 +257,7 @@
 - **MCP for AI hosts** (`/mcp`, `packages/domain/src/connector/mcp.ts`): Dispand's MCP server for hosts such as
   Claude, on the MCP server SDK, stateless, answering MCP 2026-07-28 (the SDK refuses a request whose `Mcp-Method` or
   `Mcp-Name` header differs from its body) and 2025-11-25. Only a valid connector token gets past its sign-in gate, which
-  reads the headers only; no endpoint issues one yet (the authorization server comes with the plugin's routes). Any other request (no bearer, a bearer not shaped `dc_`, which is never
+  reads the headers only. Any other request (no bearer, a bearer not shaped `dc_`, which is never
   looked up, or an unknown one) gets a 401 whose `WWW-Authenticate` names the protected resource metadata
   (`/.well-known/oauth-protected-resource/mcp`, RFC 9728: the resource, the issuer `<BETTER_AUTH_URL>/api/auth`, the
   scope `offline_access`), both built from `BETTER_AUTH_URL`, never the request's host. Those answers are counted per
@@ -280,6 +280,23 @@
   the grant, in its scope; while the install refuses its organization, a call is a tool error. The one tool so far,
   `stem_start`, names the person and the workspace. Spans and the counter `dispand.connector.tool_calls` carry the
   tool's name and outcome; `dispand.connector.grants_ended` counts ends by known label (else `other`) and reason.
+- **Authorization server** (`packages/domain/src/connector/provider.ts`, `oauth.ts`): Better Auth's OAuth provider
+  plugin with CIMD (`@better-auth/oauth-provider`, `@better-auth/cimd`), issuer `<BETTER_AUTH_URL>/api/auth`, its
+  metadata at `/.well-known/oauth-authorization-server/api/auth` (RFC 8414's path insertion). Clients are known only
+  by their Client ID Metadata Document: nobody registers, creates or lists clients. Hosts are public clients (`none`,
+  PKCE S256): a host keeps no secret, and listing `private_key_jwt` makes Claude present a second, confidential
+  document. The only scope is `offline_access`, which Claude asks for only when listed and which gets the refresh
+  token; Dispand serves no identity (no `openid`, ID token or UserInfo). The metadata route writes out only those
+  fields, as the plugin's own document lists more. `connectorAuthHandler` fronts Better Auth's routes: of the
+  plugin's paths only `/oauth2/token` and `/oauth2/revoke` are served, form-encoded, for a stored client; authorize
+  and consent come with Dispand's consent page. Access tokens (`dc_`) live an hour; refresh tokens (`dcr_`) rotate,
+  and the rotated-out one presented again within a minute gets the same new pair. Presented after that, the plugin
+  deletes every token of that client and person, and the glue ends each of their open grants (`reuse`); a refresh
+  token the client revokes ends its grant (`client`). An hourly pass (`sweepGrants`) ends a grant past a code's
+  lifetime with no live refresh token: `never-exchanged` if it never had one, else `expired`. (A grant whose tokens the plugin deleted for a reuse, should the glue not have run, ends there as `never-exchanged`.) The plugin's hooks would resume a signed authorization from any route whose body carries `oauth_query`, and after any sign-in: Dispand keeps the first for its consent only and drops the second. A client's document is
+  fetched for a signed-in person or a client already stored, never from the install's own host, through the
+  plugin's Node transport (no private address, no redirect). The span `connector.oauth` and the counter
+  `dispand.connector.oauth_requests` carry the endpoint and the outcome.
 - **Health** (`GET /api/health`, `src/server/health.ts`): 200 once the app started and the
   database answers and, in a process whose scheduler runs, while a tick completed in the last 5
   minutes (`Scheduler.sinceTick`: a failed tick, one of whose claims failed included, doesn't count, the poll walks a tick began don't

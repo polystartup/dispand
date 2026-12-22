@@ -240,7 +240,8 @@ test("tokens never reach spans, logs or metrics; the counters carry the known la
 
 test("every end of a grant goes through the one end path: its callers are listed here", () => {
   // A new caller is a new way for a grant to end: list it, with its reason, once it writes its own row.
-  const CALLERS = ["connector/grants.ts"];
+  // grants.ts: expired and access lost at use, the hourly pass. oauth.ts: a reused refresh token, one revoked by its client.
+  const CALLERS = ["connector/grants.ts", "connector/oauth.ts"];
   const root = join(import.meta.dirname, "..");
   const sources = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"));
   const calling = sources.filter((f) => /\bendGrant\(/.test(readFileSync(join(root, f), "utf8")));

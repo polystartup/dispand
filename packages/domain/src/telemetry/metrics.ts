@@ -84,6 +84,8 @@ export const METRICS = {
   "dispand.connector.tool_calls": ["mcp.tool.name", "dispand.result"],
   // A connector grant ended by the one end path (`connector/grants.ts`): its client's known label or `other`, and why.
   "dispand.connector.grants_ended": ["dispand.connector.client", "dispand.connector.end"],
+  // A request to the authorization server's token or revocation endpoint, or to a plugin path refused (`connector/oauth.ts`): ok or refused.
+  "dispand.connector.oauth_requests": ["dispand.connector.endpoint", "dispand.result"],
   // `proposal_apply` (`platform/call.ts`): every item made (done), some refused by an earlier call (partial), stopped at a refusal or at an item still being made, or refused at once.
   "dispand.proposals.applied": ["dispand.result"],
   // A plugin's setup run by its owner (`plugins/setup.ts`): every item made (done), stopped at a refusal, or failed.

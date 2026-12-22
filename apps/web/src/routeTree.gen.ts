@@ -50,6 +50,7 @@ import { Route as RunnerAttachmentsIdRouteImport } from "./routes/runner/attachm
 import { Route as RunnerNativePluginsPluginIdRouteImport } from "./routes/runner/native-plugins.$pluginId";
 import { Route as RunnerPackagesIdRouteImport } from "./routes/runner/packages.$id";
 import { Route as RunnerPluginsToolIdRouteImport } from "./routes/runner/plugins.$toolId";
+import { Route as DotwellKnownOauthAuthorizationServerApiAuthRouteImport } from "./routes/[.]well-known/oauth-authorization-server/api/auth";
 import { Route as AppSettingsAgentsIndexRouteImport } from "./routes/_app.settings.agents.index";
 import { Route as AppSettingsAgentsIdRouteImport } from "./routes/_app.settings.agents.$id";
 import { Route as AppSettingsAgentsNewRouteImport } from "./routes/_app.settings.agents.new";
@@ -269,6 +270,11 @@ const RunnerPluginsToolIdRoute = RunnerPluginsToolIdRouteImport.update({
   path: "/runner/plugins/$toolId",
   getParentRoute: () => rootRouteImport,
 } as any);
+const DotwellKnownOauthAuthorizationServerApiAuthRoute = DotwellKnownOauthAuthorizationServerApiAuthRouteImport.update({
+  id: "/.well-known/oauth-authorization-server/api/auth",
+  path: "/.well-known/oauth-authorization-server/api/auth",
+  getParentRoute: () => rootRouteImport,
+} as any);
 const AppSettingsAgentsIndexRoute = AppSettingsAgentsIndexRouteImport.update({
   id: "/settings/agents/",
   path: "/settings/agents/",
@@ -381,6 +387,7 @@ export interface FileRoutesByFullPath {
   "/runner/native-plugins/$pluginId": typeof RunnerNativePluginsPluginIdRoute;
   "/runner/packages/$id": typeof RunnerPackagesIdRoute;
   "/runner/plugins/$toolId": typeof RunnerPluginsToolIdRoute;
+  "/.well-known/oauth-authorization-server/api/auth": typeof DotwellKnownOauthAuthorizationServerApiAuthRoute;
   "/settings/agents/$id": typeof AppSettingsAgentsIdRoute;
   "/settings/agents/new": typeof AppSettingsAgentsNewRoute;
   "/settings/data/$tableId": typeof AppSettingsDataTableIdRoute;
@@ -437,6 +444,7 @@ export interface FileRoutesByTo {
   "/runner/native-plugins/$pluginId": typeof RunnerNativePluginsPluginIdRoute;
   "/runner/packages/$id": typeof RunnerPackagesIdRoute;
   "/runner/plugins/$toolId": typeof RunnerPluginsToolIdRoute;
+  "/.well-known/oauth-authorization-server/api/auth": typeof DotwellKnownOauthAuthorizationServerApiAuthRoute;
   "/settings/agents/$id": typeof AppSettingsAgentsIdRoute;
   "/settings/agents/new": typeof AppSettingsAgentsNewRoute;
   "/settings/data/$tableId": typeof AppSettingsDataTableIdRoute;
@@ -495,6 +503,7 @@ export interface FileRoutesById {
   "/runner/native-plugins/$pluginId": typeof RunnerNativePluginsPluginIdRoute;
   "/runner/packages/$id": typeof RunnerPackagesIdRoute;
   "/runner/plugins/$toolId": typeof RunnerPluginsToolIdRoute;
+  "/.well-known/oauth-authorization-server/api/auth": typeof DotwellKnownOauthAuthorizationServerApiAuthRoute;
   "/_app/settings/agents/$id": typeof AppSettingsAgentsIdRoute;
   "/_app/settings/agents/new": typeof AppSettingsAgentsNewRoute;
   "/_app/settings/data/$tableId": typeof AppSettingsDataTableIdRoute;
@@ -553,6 +562,7 @@ export interface FileRouteTypes {
     | "/runner/native-plugins/$pluginId"
     | "/runner/packages/$id"
     | "/runner/plugins/$toolId"
+    | "/.well-known/oauth-authorization-server/api/auth"
     | "/settings/agents/$id"
     | "/settings/agents/new"
     | "/settings/data/$tableId"
@@ -609,6 +619,7 @@ export interface FileRouteTypes {
     | "/runner/native-plugins/$pluginId"
     | "/runner/packages/$id"
     | "/runner/plugins/$toolId"
+    | "/.well-known/oauth-authorization-server/api/auth"
     | "/settings/agents/$id"
     | "/settings/agents/new"
     | "/settings/data/$tableId"
@@ -666,6 +677,7 @@ export interface FileRouteTypes {
     | "/runner/native-plugins/$pluginId"
     | "/runner/packages/$id"
     | "/runner/plugins/$toolId"
+    | "/.well-known/oauth-authorization-server/api/auth"
     | "/_app/settings/agents/$id"
     | "/_app/settings/agents/new"
     | "/_app/settings/data/$tableId"
@@ -707,6 +719,7 @@ export interface RootRouteChildren {
   RunnerNativePluginsPluginIdRoute: typeof RunnerNativePluginsPluginIdRoute;
   RunnerPackagesIdRoute: typeof RunnerPackagesIdRoute;
   RunnerPluginsToolIdRoute: typeof RunnerPluginsToolIdRoute;
+  DotwellKnownOauthAuthorizationServerApiAuthRoute: typeof DotwellKnownOauthAuthorizationServerApiAuthRoute;
 }
 
 declare module "@tanstack/react-router" {
@@ -998,6 +1011,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof RunnerPluginsToolIdRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    "/.well-known/oauth-authorization-server/api/auth": {
+      id: "/.well-known/oauth-authorization-server/api/auth";
+      path: "/.well-known/oauth-authorization-server/api/auth";
+      fullPath: "/.well-known/oauth-authorization-server/api/auth";
+      preLoaderRoute: typeof DotwellKnownOauthAuthorizationServerApiAuthRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
     "/_app/settings/agents/": {
       id: "/_app/settings/agents/";
       path: "/settings/agents";
@@ -1194,6 +1214,7 @@ const rootRouteChildren: RootRouteChildren = {
   RunnerNativePluginsPluginIdRoute: RunnerNativePluginsPluginIdRoute,
   RunnerPackagesIdRoute: RunnerPackagesIdRoute,
   RunnerPluginsToolIdRoute: RunnerPluginsToolIdRoute,
+  DotwellKnownOauthAuthorizationServerApiAuthRoute: DotwellKnownOauthAuthorizationServerApiAuthRoute,
 };
 export const routeTree = rootRouteImport._addFileChildren(rootRouteChildren)._addFileTypes<FileRouteTypes>();
 
