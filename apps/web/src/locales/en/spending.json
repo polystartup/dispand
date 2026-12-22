@@ -201,8 +201,6 @@
     "topUpPreview_month": "This month's limit becomes {{limit}}, with {{left}} left, until it resets {{reset}}.",
     "recurringStays_day": "Then it's back to the recurring {{amount}} a day.",
     "recurringStays_month": "Then it's back to the recurring {{amount}} a month.",
-    "none": "No budget: only the workspace budget and the limit per Job cap its work. Removing a budget isn't the same as setting it to $0.",
-    "noneWorkspace": "No monthly budget: only agent and trigger budgets and the limit per Job cap this workspace's spend. Removing it isn't the same as setting it to $0.",
     "zero": "$0 pauses its work at once, until someone raises it.",
     "left_day": "{{spent}} spent today: {{left}} would be left of {{limit}} until it resets {{reset}}.",
     "left_month": "{{spent}} spent this month: {{left}} would be left of {{limit}} until it resets {{reset}}.",
@@ -224,6 +222,9 @@
     "stillHeld": "Saved, but a limit still holds some of its work. See what waits.",
     "changed": "This budget changed meanwhile. Check it and try again.",
     "failed": "Couldn't save the budget. Try again.",
-    "readFailed": "Couldn't read this budget. Close and try again."
+    "readFailed": "Couldn't read this budget. Close and try again.",
+    "none_workspace": "No monthly budget: only agent and trigger budgets and the limit per Job cap this workspace's spend. Removing it isn't the same as setting it to $0.",
+    "none_agent": "No budget: its triggers' budgets, the workspace budget and the limit per Job still cap its work. Removing a budget isn't the same as setting it to $0.",
+    "none_trigger": "No budget: its agent's budget, the workspace budget and the limit per Job still cap its work. Removing a budget isn't the same as setting it to $0."
   }
 }

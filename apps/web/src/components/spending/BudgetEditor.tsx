@@ -174,7 +174,7 @@ function EditorForm({ subject, name, mode, timeZone, monthEnd, onClose, current 
     },
   });
 
-  const preview = usePreview({ mode, period, cents, current, workspace, reset });
+  const preview = usePreview({ mode, period, cents, current, scope: subject.scope, reset });
   const changed = mode === "topUp" || (period === "none" ? current !== null : !current || current.period !== period || current.cents !== cents);
   const valid = mode === "topUp" ? (cents ?? 0) > 0 : period === "none" || cents !== null;
   // Once saved, a press would save it again (a top-up adds again): only after a field changes.
@@ -242,7 +242,8 @@ function EditorForm({ subject, name, mode, timeZone, monthEnd, onClose, current 
           {cents === null && <p className="text-[13px] text-danger">{t("workspace.invalidAmount", { max: format.money.limit(MAX_CENTS) })}</p>}
         </div>
       )}
-      {preview && (
+      {/* Once a top-up saved, the budget read again holds it: the preview would add it twice. */}
+      {preview && !(save.isSuccess && mode === "topUp") && (
         <div aria-live="polite" data-slot="budget-preview" className="space-y-0.5">
           {preview.map((line) => (
             <p key={line}>{line}</p>
@@ -275,14 +276,14 @@ function usePreview({
   period,
   cents,
   current,
-  workspace,
+  scope,
   reset,
 }: {
   mode: EditMode;
   period: Period | "none";
   cents: number | null;
   current: Current;
-  workspace: boolean;
+  scope: WaitsSubject["scope"];
   reset: (p: Period, at?: Date) => string;
 }): string[] | null {
   const { t } = useTranslation("spending");
@@ -299,9 +300,11 @@ function usePreview({
       t(`editor.recurringStays_${current!.period}`, { amount: format.money.limit(current!.cents) }),
     ];
   }
-  if (period === "none") return [workspace ? t("editor.noneWorkspace") : t("editor.none")];
+  if (period === "none") return [t(`editor.none_${scope}`)];
   const lines: string[] = [];
-  if (cents === 0) lines.push(t("editor.zero"));
+  // A top-up of this period stays on top of $0 until it resets: then the lines below say what is left.
+  const toppedUp = current !== null && current.period === period && current.limitMicros > current.cents * MICROS_PER_CENT;
+  if (cents === 0 && !toppedUp) lines.push(t("editor.zero"));
   if (current && current.period === period) {
     // Its top-ups this period stay on top of the new amount.
     const limit = current.limitMicros - current.cents * MICROS_PER_CENT + cents! * MICROS_PER_CENT;

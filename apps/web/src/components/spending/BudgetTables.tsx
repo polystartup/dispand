@@ -283,54 +283,60 @@ export function AgentsAndTriggers({ month, ...ctx }: Ctx & { month: MonthReads }
   const { agents, orphans } = useAgentLines(month);
   // Opened at first where a trigger's budget holds work.
   const [open, setOpen] = useState<string[]>(() => agents.filter((a) => a.triggers.some((l) => l.budget?.reached)).map((a) => a.line.key));
-  if (agents.length === 0 && orphans.length === 0) return null;
+  const empty = agents.length === 0 && orphans.length === 0;
+  if (empty && !ctx.manages) return null;
   return (
     <SpendingSection id="spending-by-agent" title={t("byAgent.title")}>
-      <div aria-hidden="true" className={cn(columns, "hidden px-3 pb-1 text-[13px] font-medium text-muted sm:grid")}>
-        <span>{t("byAgent.agent")}</span>
-        <span className="text-right">{t("byAgent.month")}</span>
-        <span>{t("byAgent.budget")}</span>
-      </div>
-      <ul aria-labelledby="spending-by-agent" className="space-y-1">
-        {agents.map(({ line, other, triggers }) => {
-          const expanded = open.includes(line.key);
-          const others = spentOf(other) > 0;
-          const toggle =
-            triggers.length > 0 || others ? (
-              <button
-                type="button"
-                aria-expanded={expanded}
-                onClick={() => setOpen(expanded ? open.filter((k) => k !== line.key) : [...open, line.key])}
-                className="-my-2 inline-flex min-h-11 items-center gap-1 text-left font-medium hover:text-fg"
-              >
-                <ChevronRight size={14} aria-hidden className={expanded ? "rotate-90 transition" : "transition"} />
-                {line.name}
-              </button>
-            ) : (
-              <span className="font-medium">{line.name}</span>
-            );
-          const rest: Line = {
-            key: `${line.key}/other`,
-            name: t("byAgent.other"),
-            spend: other,
-            budget: null,
-            subject: null,
-            settable: false,
-            nested: true,
-            note: t("byAgent.agentApplies"),
-          };
-          return (
-            <Fragment key={line.key}>
-              <LineRow line={line} toggle={toggle} ctx={ctx} />
-              {expanded && triggers.map((l) => <LineRow key={l.key} line={l} ctx={ctx} />)}
-              {expanded && others && <LineRow line={rest} ctx={ctx} />}
-            </Fragment>
-          );
-        })}
-        {orphans.map((l) => (
-          <LineRow key={l.key} line={l} ctx={ctx} />
-        ))}
-      </ul>
+      {/* A manager reads no rows before any spend, and still sets a first budget below. */}
+      {!empty && (
+        <>
+          <div aria-hidden="true" className={cn(columns, "hidden px-3 pb-1 text-[13px] font-medium text-muted sm:grid")}>
+            <span>{t("byAgent.agent")}</span>
+            <span className="text-right">{t("byAgent.month")}</span>
+            <span>{t("byAgent.budget")}</span>
+          </div>
+          <ul aria-labelledby="spending-by-agent" className="space-y-1">
+            {agents.map(({ line, other, triggers }) => {
+              const expanded = open.includes(line.key);
+              const others = spentOf(other) > 0;
+              const toggle =
+                triggers.length > 0 || others ? (
+                  <button
+                    type="button"
+                    aria-expanded={expanded}
+                    onClick={() => setOpen(expanded ? open.filter((k) => k !== line.key) : [...open, line.key])}
+                    className="-my-2 inline-flex min-h-11 items-center gap-1 text-left font-medium hover:text-fg"
+                  >
+                    <ChevronRight size={14} aria-hidden className={expanded ? "rotate-90 transition" : "transition"} />
+                    {line.name}
+                  </button>
+                ) : (
+                  <span className="font-medium">{line.name}</span>
+                );
+              const rest: Line = {
+                key: `${line.key}/other`,
+                name: t("byAgent.other"),
+                spend: other,
+                budget: null,
+                subject: null,
+                settable: false,
+                nested: true,
+                note: t("byAgent.agentApplies"),
+              };
+              return (
+                <Fragment key={line.key}>
+                  <LineRow line={line} toggle={toggle} ctx={ctx} />
+                  {expanded && triggers.map((l) => <LineRow key={l.key} line={l} ctx={ctx} />)}
+                  {expanded && others && <LineRow line={rest} ctx={ctx} />}
+                </Fragment>
+              );
+            })}
+            {orphans.map((l) => (
+              <LineRow key={l.key} line={l} ctx={ctx} />
+            ))}
+          </ul>
+        </>
+      )}
       {ctx.manages && <SetBudget month={month} timeZone={ctx.timeZone} monthEnd={ctx.monthEnd} edit={ctx.edit} />}
     </SpendingSection>
   );
@@ -342,7 +348,8 @@ function SetBudget({ month, timeZone, monthEnd, edit }: { month: MonthReads; tim
   const agents = useQuery(orpc.agents.list.queryOptions());
   const [agentId, setAgentId] = useState("");
   const listed = new Set([...month.byAgent.map((a) => a.agentId), ...month.budgets.map((b) => (b.scope === "agent" ? b.agentId : null))]);
-  const choices = (agents.data ?? []).filter((a) => !listed.has(a.id));
+  // The one picked stays a choice once its saved budget lists it above, so its editor stays open.
+  const choices = (agents.data ?? []).filter((a) => !listed.has(a.id) || a.id === agentId);
   if (choices.length === 0) return null;
   const chosen = choices.find((a) => a.id === agentId);
   const key = `set:${agentId}`;

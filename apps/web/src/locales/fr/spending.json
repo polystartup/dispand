@@ -201,8 +201,6 @@
     "topUpPreview_month": "La limite du mois passe à {{limit}}, dont {{left}} restants, jusqu'à la remise à zéro {{reset}}.",
     "recurringStays_day": "Ensuite, retour au budget récurrent de {{amount}} par jour.",
     "recurringStays_month": "Ensuite, retour au budget récurrent de {{amount}} par mois.",
-    "none": "Aucun budget : seuls le budget de l'espace et la limite par Job plafonnent son travail. Supprimer un budget n'est pas le fixer à 0 $.",
-    "noneWorkspace": "Aucun budget mensuel : seuls les budgets d'agents et de déclencheurs et la limite par Job plafonnent les dépenses. Le supprimer n'est pas le fixer à 0 $.",
     "zero": "0 $ met son travail en pause immédiatement, jusqu'à ce que quelqu'un le relève.",
     "left_day": "{{spent}} dépensés aujourd'hui : il resterait {{left}} sur {{limit}} jusqu'à la remise à zéro {{reset}}.",
     "left_month": "{{spent}} dépensés ce mois-ci : il resterait {{left}} sur {{limit}} jusqu'à la remise à zéro {{reset}}.",
@@ -224,6 +222,9 @@
     "stillHeld": "Enregistré, mais une limite retient encore une partie de son travail. Voir ce qui attend.",
     "changed": "Ce budget a changé entre-temps. Vérifiez-le et réessayez.",
     "failed": "Impossible d'enregistrer le budget. Réessayez.",
-    "readFailed": "Impossible de lire ce budget. Fermez et réessayez."
+    "readFailed": "Impossible de lire ce budget. Fermez et réessayez.",
+    "none_workspace": "Aucun budget mensuel : seuls les budgets d'agents et de déclencheurs et la limite par Job plafonnent les dépenses. Le supprimer n'est pas le fixer à 0 $.",
+    "none_agent": "Aucun budget : les budgets de ses déclencheurs, le budget de l'espace et la limite par Job plafonnent encore son travail. Retirer un budget n'est pas le fixer à 0 $.",
+    "none_trigger": "Aucun budget : le budget de son agent, le budget de l'espace et la limite par Job plafonnent encore son travail. Retirer un budget n'est pas le fixer à 0 $."
   }
 }

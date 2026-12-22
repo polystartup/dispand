@@ -441,6 +441,21 @@ test("Budget editor › a recurring change previews what is left and when it res
   await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Edit recurring budget"));
 });
 
+test("Budget editor › $0 with this period's top-up still left says what is left, not that work pauses at once; removing a trigger's budget names its agent's", async () => {
+  const user = userEvent.setup();
+  // $10 a day topped up by $5, $2 spent.
+  fake.spending.agent.mockResolvedValue(agentRead(2, { limitMicros: 15_000_000, leftMicros: 13_000_000 }));
+  open(spendingOf(), "owner", { month: monthOf({ budgets: [workspaceRow, agentRow({ spend: spend(2) })] }) });
+  await user.click(await screen.findByRole("button", { name: "Edit Mail triage's budget" }));
+  const amount = await screen.findByRole<HTMLInputElement>("textbox", { name: "Amount per day" });
+  await user.clear(amount);
+  await user.type(amount, "0");
+  expect(screen.getByText("$2.00 spent today: $3.00 would be left of $5.00 until it resets at midnight.")).toBeTruthy();
+  expect(screen.queryByText("$0 pauses its work at once, until someone raises it.")).toBeNull();
+  await user.click(screen.getByRole("radio", { name: "No budget" }));
+  expect(screen.getByText(/^No budget: its triggers' budgets, the workspace budget/)).toBeTruthy();
+});
+
 test("Budget editor › a period change with no matching total says what counts, never a number from another period", async () => {
   const user = userEvent.setup();
   fake.spending.agent.mockResolvedValue(agentRead(3));
@@ -485,6 +500,8 @@ test("Pause alert › a reached budget comes first, named, with what waits, a to
   fake.spending.topUp.mockResolvedValue({ stillWaits: true });
   await user.click(within(alert).getByRole("button", { name: "Top up" }));
   expect(await within(alert).findByText("Saved, but a limit still holds some of its work. See what waits.")).toBeTruthy();
+  // The budget read again holds the top-up: no preview adds it a second time.
+  expect(within(alert).queryByText(/limit becomes/)).toBeNull();
   expect(fake.spending.topUp.mock.calls[0]![0]).toEqual({
     subject: { scope: "trigger", triggerId: "trg_invoice" },
     cents: 200,
@@ -623,7 +640,23 @@ test("Agents and triggers › a manager sets a budget on an agent not listed, fr
   open(spendingOf(), "owner", {
     month: monthOf({ byAgent: [{ agentId: "agent_mail", name: "Mail triage", deleted: false, spend: spend(1), triggers: [], other: spend(1) }] }),
   });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("combobox", { name: "Set a budget on another agent" }));
+  await user.click(await screen.findByRole("option", { name: "Researcher" }));
+  await user.click(screen.getByRole("button", { name: "Set budget" }));
+  await screen.findByRole("textbox", { name: "Amount per day" });
+  // Once saved, the agent is listed above; its editor stays, with what it said.
+  fake.spending.month.mockResolvedValue(monthOf({ budgets: [workspaceRow, agentRow({ agentId: "agent_new", name: "Researcher" })] }));
+  await user.click(screen.getByRole("button", { name: "Save budget" }));
+  expect(await screen.findByText("Saved.")).toBeTruthy();
+  await vi.waitFor(() => expect(fake.spending.month.mock.calls.length).toBeGreaterThan(1));
+  expect(screen.getByText("Saved.")).toBeTruthy();
+  cleanup();
+
+  // No agent spent or has a budget yet: a manager still sets the first one.
+  open(spendingOf(), "owner", { month: monthOf() });
   expect(await screen.findByRole("combobox", { name: "Set a budget on another agent" })).toBeTruthy();
+  expect(screen.queryByRole("list", { name: "Agents and triggers" })).toBeNull();
 });
 
 /** Harness "Anthropic" with an unpriced model and a priced one, and an OpenAI-compatible endpoint with its own prices. */
