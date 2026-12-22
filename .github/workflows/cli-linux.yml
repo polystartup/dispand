@@ -1,0 +1,39 @@
+name: CLI on Linux
+
+# `npx dispand runner`'s Multipass target on a GitHub-hosted Linux VM (amd64, with KVM), on a real
+# terminal: Multipass installed with snap after a yes, the VM made, cloud-init.sh run in it and gVisor
+# starting a container there, up to pairing, which needs a Dispand (none here). This machine's own
+# target is deploy-runner.yml's cloud-init.sh run.
+on:
+  pull_request:
+    paths:
+      - apps/cli/**
+      - deploy/runner/cloud-init.sh
+      - .github/workflows/cli-linux.yml
+
+permissions:
+  contents: read
+
+jobs:
+  multipass:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - run: pnpm install --frozen-lockfile --filter ./apps/cli
+      - run: pnpm --filter ./apps/cli run build
+      - run: sudo apt-get update && sudo apt-get install -y expect
+      - name: A Multipass VM, up to pairing
+        run: |
+          expect -c '
+            set timeout 2400
+            spawn node apps/cli/dist/dispand.mjs runner --server https://dispand.invalid
+            expect {
+              -ex "Choose 1-2 \[1\]: " { send "2\r"; exp_continue }
+              -re {Install it \(sudo snap install multipass\)\? \[Y/n\] } { send "y\r"; exp_continue }
+              eof
+            }' | tee "$RUNNER_TEMP/out.txt"
+          grep -q "Installing Docker, gVisor and the runner in the VM." "$RUNNER_TEMP/out.txt"
+          ! grep -q "gVisor can't run here" "$RUNNER_TEMP/out.txt"
+          grep -q "Pairing failed (multipass exec)." "$RUNNER_TEMP/out.txt"
