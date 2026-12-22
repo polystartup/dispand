@@ -141,7 +141,7 @@ async function checkDocker(io: HostIo, platform: string) {
   const endpoint = context.out.trim();
   if (context.code !== 0 || !/^(unix|npipe):\/\//.test(endpoint))
     throw new Stop(
-      `Docker points to ${endpoint || "an endpoint it can't name"}, which may be another machine: this installs on this one. Switch to your local Docker (docker context use default, or unset DOCKER_HOST), then run this again.`,
+      `Docker points to ${endpoint || "an endpoint it can't name"}, which may be another machine: this installs on this one. Switch to your local Docker (docker context use default, and unset DOCKER_CONTEXT and DOCKER_HOST if you set them), then run this again.`,
     );
   if (platform === "linux" && !atLeast(engine.out.trim(), SAFE_ENGINE))
     io.say(

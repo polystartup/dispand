@@ -19,7 +19,8 @@ npx dispand self-host
 
 You need Node.js 26 or later and Docker with Compose 2.24.4 or later, running. The command checks
 Docker, the port and the free disk space (2 GiB) before it changes anything, and says what to do
-when one is missing. It doesn't install Docker. Then it:
+when one is missing. It doesn't install Docker, and it uses only a Docker on this machine: if
+`docker context` or `DOCKER_HOST` points to another machine, it stops and says how to switch back. Then it:
 
 1. writes the Compose project in `~/.dispand/server`: the reference `compose.yaml` of its release, a
    `compose.override.yaml` that publishes the app on this machine only, and a `.env` with secrets
