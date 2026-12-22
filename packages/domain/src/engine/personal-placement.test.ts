@@ -1464,13 +1464,16 @@ test("someone else's change to her scheduled agent or workflow keeps its runs of
   expect(await o.placed(await o.fired(daily.id))).toBe("personal");
   await call(router.workflows.update, { id: o.scheduled.id, name: "Nightly", def: o.nightly as never }, { context: mia as typeof context });
   expect(await o.placed(await o.nightlyRun())).toBe("personal");
-  // Someone else's change to the workflow's steps marks its schedule; a save that changes nothing doesn't.
+  // Someone else's change to the workflow's steps marks its schedule; a save that changes nothing doesn't, and her
+  // unchanged save of their steps makes them hers.
   await call(router.workflows.update, { id: o.scheduled.id, name: "Nightly", def: o.nightly as never }, { context });
   expect(await o.placed(await o.nightlyRun())).toBe("personal");
   const longer = { ...o.nightly, steps: [{ ...o.nightly.steps[0]!, prompt: "Write a long note." }] };
   await call(router.workflows.update, { id: o.scheduled.id, name: "Nightly", def: longer as never }, { context });
   expect(await o.placed(await o.nightlyRun())).toBe("workspace");
-  // Her save of her own steps clears it again; a run still on the version someone else saved stays off her subscription.
+  await call(router.workflows.update, { id: o.scheduled.id, name: "Nightly", def: longer as never }, { context: mia as typeof context });
+  expect(await o.placed(await o.nightlyRun())).toBe("personal");
+  // A run still on the version someone else saved stays off her subscription.
   await call(router.workflows.update, { id: o.scheduled.id, name: "Nightly", def: o.nightly as never }, { context: mia as typeof context });
   expect(await o.placed(await o.nightlyRun())).toBe("personal");
   const theirs = await context.db.transaction((tx) => o.engine.createRun(tx, o.scheduled.id, { type: "schedule", scheduledFor: "2026-11-12T02:00:00.000Z" }));
