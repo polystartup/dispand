@@ -1,8 +1,9 @@
 name: Deploy runner (VM images)
 
 # deploy/runner/images: builds runner.qcow2 and runner.ova. On pull requests, boots the qcow2
-# under QEMU and checks it (boot-check.sh); for a release (called from release-please.yml),
-# attaches both images to it.
+# under QEMU and checks it (boot-check.sh), and builds the Tart image, whose build checks its disk
+# (check-tart.sh; runner-images.yml publishes it); for a release (called from release-please.yml),
+# attaches both VM images to it.
 on:
   pull_request:
     paths:
@@ -41,6 +42,24 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - run: sudo deploy/runner/images/build.sh "$RUNNER_TEMP/images"
       - run: deploy/runner/images/boot-check.sh "$RUNNER_TEMP/images/runner.qcow2"
+
+  check-tart:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oras-project/setup-oras@22ce207df3b08e061f537244349aac6ae1d214f6 # v1.2.4
+        # By checksum: the job runs what it downloads.
+        with:
+          url: https://github.com/oras-project/oras/releases/download/v1.3.0/oras_1.3.0_linux_arm64.tar.gz
+          checksum: 7649738b48fde10542bcc8b0e9b460ba83936c75fb5be01ee6d4443764a14352
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-lz4
+      - run: python3 deploy/runner/images/tart-oci.py selftest
+      # PATH: setup-oras puts oras on the job's, which sudo resets.
+      - run: sudo env "PATH=$PATH" deploy/runner/images/build-tart.sh ghcr.io/polystartup/dispand-runner:latest "$RUNNER_TEMP/tart"
+      - run: df -h / "$RUNNER_TEMP"
 
   release:
     if: inputs.tag != ''

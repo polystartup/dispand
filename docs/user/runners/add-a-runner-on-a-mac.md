@@ -12,8 +12,11 @@ workspace to approve the runner.
 2. Choose where the runner goes. On a Mac with Apple silicon, a Tart VM is recommended;
    Multipass also works. If the tool is missing, the command offers to install it with
    Homebrew.
-3. Wait while the command makes the VM and installs the runner in it. The first time
-   takes a few minutes.
+3. Wait while the command makes the VM and installs the runner in it. With Tart, the
+   command downloads a ready-made runner VM, about 3.5 GB the first time: Docker, gVisor
+   and the runner are already in it. If that image can't be downloaded, it installs
+   them on a plain Ubuntu VM instead, which takes a few minutes more. Multipass always
+   installs them.
 4. Your browser opens the approval page. Check that the code matches the one in the
    terminal and that the machine is yours, then choose **Approve**. If you don't manage
    the workspace, send the link to someone who does.
@@ -21,8 +24,20 @@ workspace to approve the runner.
    and type its API key. The key stays hidden while you type, and Ctrl-U clears it. It
    goes to the runner in the VM, not to Dispand. Type `none` to set it later.
 
+After the approval, if your Dispand names another runner image than the one the runner
+runs (Dispand names the one built from its own commit), the command shows both and asks
+whether to move the runner there, as the commands in its outdated banner would
+([Update a runner](update.md)). Type `y` to move it. Press Enter to keep the runner's
+image. If the move fails, the runner goes back to its image.
+
 The command then waits for the runner's sandbox self-test. When it passes on gVisor, the
 runner appears online in Dispand. If it fails, the command stops the runner and says so.
+
+The ready-made Tart VM holds no password, key or login of anyone else's: each VM makes
+its own SSH host keys and machine ID when it first starts, and its `admin` account has
+no password. To open a shell in it, run `tart exec -i dispand-runner bash`, with the VM's
+name. A VM made from Tart's plain Ubuntu image instead keeps that image's own settings,
+including its `admin` account's password (`admin`). A Multipass VM keeps Multipass's.
 
 To add a second runner, run the command again with `--name` and another VM name. If a
 VM of that name already exists, the command stops and tells you how to remove it.

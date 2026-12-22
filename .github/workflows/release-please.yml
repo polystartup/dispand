@@ -72,8 +72,9 @@ jobs:
   # The installer, `dispand` on npm (`npx dispand runner`), with provenance. npm trusts this workflow
   # (trusted publishing, OIDC): no token is stored.
   npm:
-    needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
+    needs: [release-please, runner-images]
+    # Without the Tart image (its job failed), the installer installs on Ubuntu on Macs too.
+    if: ${{ !cancelled() && needs.release-please.outputs.release_created == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -87,5 +88,7 @@ jobs:
       # With its workspace dependencies: `try` bundles the web app and its server.
       - run: pnpm install --frozen-lockfile --filter "{./apps/cli}..."
       - run: pnpm --filter ./apps/cli run build
+        env:
+          DISPAND_TART_IMAGE: ${{ needs.runner-images.outputs.tart-image }}
       - run: npm publish --provenance --access public
         working-directory: apps/cli
