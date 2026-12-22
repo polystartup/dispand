@@ -61,11 +61,14 @@ async function setup(rule: (ids: { a: string; b: string }) => Partial<ModelRule>
         .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, JOB_STEP)))
     )[0]!;
   /** A Job of the rule's agent (or of `of`), as far as it went. */
-  const job = async (of: { id: string; agentId: string } = tagged) => {
-    const cause = { kind: "user" as const, depth: 0 };
-    const runId = await context.db.transaction((tx) =>
-      engine.createJob(tx, { ownerId: "mia", agentId: of.agentId, triggerId: of.id, cause, firing: { type: "manual" } }),
-    );
+  const job = async (of: { id: string; agentId: string } = tagged, scheduledFor?: string) => {
+    const [cause, firing] = scheduledFor
+      ? ([
+          { kind: "schedule", scheduledFor, depth: 0 },
+          { type: "schedule", scheduledFor },
+        ] as const)
+      : ([{ kind: "user", depth: 0 }, { type: "manual" }] as const);
+    const runId = await context.db.transaction((tx) => engine.createJob(tx, { ownerId: "mia", agentId: of.agentId, triggerId: of.id, cause, firing }));
     await engine.continueRun(runId);
     await engine.idle();
     return runId;
@@ -286,4 +289,26 @@ test("a chat that failed before it got a slot, continued while every connection 
   await finish(first);
   expect(startsOf(third)).toBe(1);
   expect(await chat()).toMatchObject({ status: "running", harnessId: a.id, candidates: null });
+});
+
+test("a scheduled step waiting on the rule's harness lets a person's step queued after it go first", async () => {
+  const { context, trigger, job, finish, stepOf, startsOf } = await setup();
+  const api = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "OpenAI API", kind: "openai", apiKey: "sk-test", model: "gpt-6.2-sol", systemPrompt: "" },
+    { context },
+  );
+  await context.db.update(harnesses).set({ maxWorking: 1 }).where(eq(harnesses.id, api.id));
+  const metered = await trigger(api.id, { v: 1, class: [], provider: ["openai"], billing: ["workspace"], harness: [api.id], effort: null });
+  const first = await job(metered);
+  // No one asked for it: it waits behind the work of the people who did.
+  const scheduled = await job(metered, "2026-12-22T09:00:00.000Z");
+  const person = await job(metered);
+  expect((await stepOf(scheduled)).queueClass).toBe("new");
+  expect((await stepOf(person)).queueClass).toBe("person");
+  await finish(first);
+  expect(startsOf(person)).toBe(1);
+  expect(startsOf(scheduled)).toBe(0);
+  await finish(person);
+  expect(startsOf(scheduled)).toBe(1);
 });
