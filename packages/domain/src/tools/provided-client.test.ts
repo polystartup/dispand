@@ -327,3 +327,32 @@ test("a deliverable's mailbox: who connected Gmail is its signer, and a token Gm
   expect(sent[1]).toBe(`Bearer ${(await sealedState(s)).state.issuers[GOOGLE_ISSUER]!.tokens!.access_token}`);
   expect(await opened.signer()).toBe(s.ctx.ownerId);
 });
+
+test("a deliverable's mailbox: a refresh Google refuses asks to sign in again; one that gets no answer is unreachable", async () => {
+  const { toolMailbox } = await import("../deliverables/mailbox.ts");
+  const { MailboxError } = await import("../deliverables/provider.ts");
+  const s = await setup();
+  await connect(s);
+  const refusedByGmail = (async () => new Response(null, { status: 401 })) as typeof fetch;
+  const withToken = (answer: () => Promise<Response>) => ({
+    ...s.ctx,
+    tools: createMcpConnector({
+      appUrl: APP,
+      providedClient: OPERATOR,
+      fetch: async (input, init) => (new Request(input, init).url === TOKEN_ENDPOINT ? answer() : s.google.fetch(input, init)),
+    }),
+  });
+  const unanswered = await toolMailbox(
+    withToken(() => Promise.reject(new TypeError("fetch failed"))),
+    s.id,
+    refusedByGmail,
+  );
+  await expect(unanswered!.mailbox.account()).rejects.toEqual(new MailboxError("unreachable"));
+  const revoked = await toolMailbox(
+    withToken(async () => Response.json({ error: "invalid_grant" }, { status: 400 })),
+    s.id,
+    refusedByGmail,
+  );
+  await expect(revoked!.mailbox.account()).rejects.toEqual(new MailboxError("signIn"));
+  expect((await sealedState(s)).row.oauthStatus).toBe("reauthorize");
+});
