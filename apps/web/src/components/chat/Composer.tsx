@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { AssistantInput } from "../assistant/AssistantInput.tsx";
 import { ComposerAttachment } from "./Attachment.tsx";
+import { useDictation } from "./Dictation.tsx";
 import { SetupBar } from "./SetupBar.tsx";
 import { ChatInput, ComposerQuote } from "./Thread.tsx";
 
@@ -17,6 +18,8 @@ type Props = {
   draftHarnessId?: string;
   tools?: ReactNode;
   open: boolean;
+  /** The conversation on screen: one kept mounted behind another is not (`ChatSessionHost`). */
+  active?: boolean;
   /** The chat takes no message any more, from anyone. */
   over?: boolean;
   /** Why the reader can't write here, where it is for another reason than its being over. */
@@ -56,6 +59,17 @@ function useFirstMeetingFocus(firstMeeting: boolean | undefined, typing: boolean
   return field;
 }
 
+function StopResponse({ busy }: { busy: boolean }) {
+  const { t } = useTranslation("chat");
+  return (
+    <ComposerPrimitive.Cancel asChild>
+      <Button type="button" variant="outline" size="icon-sm" aria-label={t("stopResponse")} title={t("stopResponse")} disabled={busy} className="rounded-full">
+        <Square aria-hidden />
+      </Button>
+    </ComposerPrimitive.Cancel>
+  );
+}
+
 export function ChatComposer({
   runId,
   firstMeeting,
@@ -63,6 +77,7 @@ export function ChatComposer({
   draftHarnessId,
   tools,
   open,
+  active = true,
   over = !open,
   locked,
   shared,
@@ -87,6 +102,7 @@ export function ChatComposer({
     aui.composer.setRunConfig({ ...config, custom: { ...config.custom, skill: entry } });
   }
   const field = useFirstMeetingFocus(firstMeeting, open && waiting !== "question");
+  const dictation = useDictation({ field, runId, disabled: !active || !open || waiting === "question" });
   const input: ReactElement<ComponentProps<typeof ChatInput>> = (
     <ChatInput
       ref={field}
@@ -138,6 +154,7 @@ export function ChatComposer({
           <div className="flex basis-full flex-wrap gap-1.5 empty:hidden">
             <ComposerPrimitive.Attachments>{composerAttachment}</ComposerPrimitive.Attachments>
           </div>
+          {dictation.panel}
           {commandsAgentId !== undefined ? (
             <AssistantInput
               agentId={commandsAgentId}
@@ -165,6 +182,7 @@ export function ChatComposer({
                 <MessageSquarePlus aria-hidden />
               </Button>
             )}
+            {dictation.button}
             <ComposerPrimitive.AddAttachment
               multiple
               disabled={!open || waiting === "question" || busy}
@@ -175,21 +193,7 @@ export function ChatComposer({
               <Paperclip size={16} aria-hidden />
             </ComposerPrimitive.AddAttachment>
             {tools && <div className="min-w-0 flex-1">{tools}</div>}
-            {canStop && (
-              <ComposerPrimitive.Cancel asChild>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon-sm"
-                  aria-label={t("stopResponse")}
-                  title={t("stopResponse")}
-                  disabled={busy}
-                  className="rounded-full"
-                >
-                  <Square aria-hidden />
-                </Button>
-              </ComposerPrimitive.Cancel>
-            )}
+            {canStop && <StopResponse busy={busy} />}
             {running ? (
               <Button type="submit" size="icon-sm" aria-label={t("send")} disabled={busy || !text.trim() || !canSend} className="rounded-full">
                 <ArrowUp aria-hidden />

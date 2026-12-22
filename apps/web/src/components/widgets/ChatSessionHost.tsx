@@ -430,6 +430,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
               )
             }
             open={open}
+            active={active}
             over={over}
             locked={locked}
             shared={!lost && conversation?.shared}

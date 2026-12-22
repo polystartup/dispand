@@ -18,6 +18,16 @@
   button that shows its destination and opens it in a new window on a click, and only for
   `http(s)` and `mailto` (a path of the app's own, with no host and no `..`, navigates in the app instead); raw HTML in the text is not rendered. The owner's own words stay
   plain text. The page policy above stands behind it.
+- **Voice never reaches Dispand.** Dictation (`components/chat/Dictation.tsx`) uses the browser's own speech
+  recognition: the browser records the microphone, and the page receives only text, which lands in the draft the person
+  still sends; no word said sends, answers or approves. It recognizes on the device where the browser says it can
+  (`SpeechRecognition.available` with `processLocally`: desktop Chrome, Firefox). Elsewhere the browser sends the audio
+  to its maker's service (Google, Microsoft, Apple, or the phone's own on Android), which the person is told before it
+  is used and turns on per device (`lib/voice-choice.ts`, forgotten at sign-out). The microphone is asked for only by
+  the browser, on a press. No audio, and no dictated text until it is sent, is stored, logged, put in telemetry or in
+  Audit. Dispand sends no `Permissions-Policy` header, so the microphone and on-device recognition keep their default,
+  the app's own origin. **Accepted:** what the person agreed to send to their browser maker's service is under that
+  maker's terms.
 - **In Chromium, a page connects to web addresses only: an artifact's frame can't use WebRTC.** Every page
   carries `Connection-Allowlist: (response-origin "https://*:*/*" "http://*:*/*"); redirects=allow`, which a
   `srcdoc` frame, and any frame in it, inherits. It names every web address, so links and sign-ins elsewhere
