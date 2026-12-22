@@ -26,7 +26,11 @@ await build({
   target: "node26",
   banner: { js: "#!/usr/bin/env node" },
   // The runner's install script this release runs in the VM: it never fetches another one.
-  define: { CLOUD_INIT: JSON.stringify(readFileSync("../../deploy/runner/cloud-init.sh", "utf8")) },
+  // The server's Compose project `self-host` writes: the reference one, never a copy kept by hand.
+  define: {
+    CLOUD_INIT: JSON.stringify(readFileSync("../../deploy/runner/cloud-init.sh", "utf8")),
+    COMPOSE_YAML: JSON.stringify(readFileSync("../../deploy/compose.yaml", "utf8")),
+  },
   logLevel: "warning",
 });
 for (const file of ["LICENSE", "NOTICE"]) copyFileSync(`../../${file}`, `dist/${file}`);

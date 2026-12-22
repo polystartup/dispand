@@ -31,3 +31,20 @@ Options: `--server <your Dispand's address>` (`https://`; else it asks), `--name
 after the approval stops, the runner stays paired and it prints the commands that finish it. It needs Node.js 26 or later.
 
 On Linux, Windows or a cloud, follow [`deploy/runner/README.md`](../../deploy/runner/README.md) for now.
+
+```sh
+npx dispand self-host
+```
+
+installs a Dispand server on this machine (macOS, Linux, or Windows with Docker Desktop) with Docker
+Compose. It checks Docker (running, Compose 2.24.4 or later), the port and the disk before it changes
+anything; writes [`deploy/compose.yaml`](../../deploy/compose.yaml) as this release has it, an override
+that publishes the app on `127.0.0.1` only, and a `.env` of secrets made on the machine (readable only by
+you, never printed); starts the project, waits for its health check, and opens
+`http://localhost:<port>/setup`, the owner's sign-up. The setup code it asks for is `DISPAND_SETUP_CODE`
+in that `.env`. An install already in the folder is started or opened, never rewritten, and a run cut
+short resumes with its secrets.
+
+Options: `--dir <folder>` (default `~/.dispand/server`), `--port <port>` (default `3000`), `--project
+<Compose project name>` (default `dispand`). Without a terminal it asks nothing. The guide:
+[One command, on this machine](../../docs/user/self-hosting/install.md#one-command-on-this-machine).

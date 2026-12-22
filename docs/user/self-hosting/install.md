@@ -9,10 +9,60 @@ sidebar:
 This page installs Dispand on one host that runs Docker Compose. You finish with an owner account
 and an empty workspace.
 
-You need Docker with the Compose plugin (2.24.4 or later), `openssl` to make secrets, and a reverse proxy for HTTPS
-(you set it up in step 5).
+## One command, on this machine
 
-## Install
+To try Dispand on your own computer (macOS, Linux, or Windows with Docker Desktop), run:
+
+```sh
+npx dispand self-host
+```
+
+You need Node.js 26 or later and Docker with Compose 2.24.4 or later, running. The command checks
+Docker, the port and the free disk space (2 GiB) before it changes anything, and says what to do
+when one is missing. It doesn't install Docker. Then it:
+
+1. writes the Compose project in `~/.dispand/server`: the reference `compose.yaml` of its release, a
+   `compose.override.yaml` that publishes the app on this machine only, and a `.env` with secrets
+   made on your machine, readable only by your account;
+2. starts the project and waits up to 5 minutes for the app's health check. If a service doesn't
+   become healthy, it names it and gives the `docker compose logs` command to read;
+3. opens `http://localhost:3000/setup` in your browser, where you
+   [create the owner account](#create-the-owner-account).
+
+The setup screen asks for the setup code. The command doesn't print it: open
+`~/.dispand/server/.env` in an editor and copy the value of `DISPAND_SETUP_CODE`.
+
+Options:
+
+| Option | Default | What it sets |
+| --- | --- | --- |
+| `--dir <folder>` | `~/.dispand/server` | Where the files go. |
+| `--port <port>` | `3000` | The port on `localhost`. A port in use stops the command: choose another. |
+| `--project <name>` | `dispand` | The Compose project's name, which prefixes its containers and volumes. |
+
+Run without a terminal (in a script), it asks nothing and takes the defaults.
+
+Run it again whenever you like: it never replaces an install. When its folder holds an install, it
+keeps its secrets, port and data, starts it if it is stopped (it asks first in a terminal) and opens
+it. A run cut short resumes with the same secrets. If containers or volumes of a Compose project of
+that name exist but the folder has no `.env` for them, it stops and changes nothing: put that
+install's `.env` back in the folder, or choose another `--project` and `--port`. It never deletes a
+volume.
+
+From the folder, the usual Compose commands manage it: `docker compose stop` and
+`docker compose start`; [Upgrade](upgrade.md) and [Back up and restore](backup.md) as below;
+`docker compose down` removes the containers and keeps the data, and `docker compose down --volumes`
+deletes the data for good. Keep a copy of `.env` apart from your backups.
+
+The app is then reachable from this machine only, on plain HTTP. To reach it from other machines,
+put [HTTPS and a reverse proxy](reverse-proxy.md) in front of it. Runners in a VM or on another
+machine need that HTTPS address too: add one with `npx dispand runner`
+([Add a runner on a Mac](../runners/add-a-runner-on-a-mac.md)).
+
+## Install by hand
+
+To install by hand, on a server, you need Docker with the Compose plugin (2.24.4 or later), `openssl` to make secrets, and a reverse proxy for HTTPS
+(you set it up in step 5).
 
 1. Get the reference Compose project. It is the `deploy` folder of the repository:
 

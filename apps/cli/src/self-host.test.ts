@@ -1,0 +1,142 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test } from "vitest";
+import { atLeast, readEnv, selfHost, type HostIo } from "./self-host.ts";
+
+const COMPOSE = "name: dispand\nservices: {}\n";
+
+/** Docker answers as `docker` says (by the command's first words); the port is free unless `portTaken`. */
+function fake(docker: Record<string, { code: number; out: string }> = {}, { portTaken = false, answers = undefined as string[] | undefined } = {}) {
+  const runs: { cmd: string; cwd?: string }[] = [];
+  const said: string[] = [];
+  const opened: string[] = [];
+  const io: HostIo = {
+    run: async (file, args, { cwd } = {}) => {
+      const cmd = [file, ...args].join(" ");
+      runs.push({ cmd, ...(cwd ? { cwd } : {}) });
+      const key = Object.keys(docker).find((prefix) => cmd.startsWith(prefix));
+      if (key) return docker[key]!;
+      if (cmd.startsWith("docker version")) return { code: 0, out: "29.1.0\n" };
+      if (cmd.startsWith("docker compose version")) return { code: 0, out: "5.8.0\n" };
+      return { code: 0, out: "" };
+    },
+    ask: answers ? async () => answers.shift() ?? "" : undefined,
+    open: async (url) => (opened.push(url), true),
+    say: (text) => void said.push(text),
+    portFree: async () => !portTaken,
+    freeBytes: () => 100 * 1024 ** 3,
+  };
+  return { io, runs, said, opened };
+}
+
+const options = (dir: string) => ({ dir, port: 3080, project: "dispand-test", platform: "linux", composeYaml: COMPOSE });
+const newDir = () => join(mkdtempSync(join(tmpdir(), "self-host-")), "server");
+
+test("a fresh install: the files, secrets made here and never shown, the stack waited for, the sign-up opened", async () => {
+  const dir = newDir();
+  const { io, runs, said, opened } = fake();
+  await selfHost(io, options(dir));
+
+  const envText = readFileSync(join(dir, ".env"), "utf8");
+  const env = readEnv(envText);
+  expect(statSync(join(dir, ".env")).mode & 0o777).toBe(0o600);
+  expect(env).toMatchObject({ COMPOSE_PROJECT_NAME: "dispand-test", DISPAND_PORT: "3080", DISPAND_HOST: "localhost" });
+  expect(env.DISPAND_SECRET_KEY).toMatch(/^[A-Za-z0-9+/]{43}=$/);
+  expect(env.DISPAND_AUTH_SECRET).toMatch(/^[A-Za-z0-9+/]{43}=$/);
+  expect(env.DISPAND_SETUP_CODE!.length).toBeGreaterThanOrEqual(16);
+  expect(env.DISPAND_POSTGRES_PASSWORD).toMatch(/^[0-9a-f]{48}$/);
+  expect(readFileSync(join(dir, "compose.yaml"), "utf8")).toBe(COMPOSE);
+  expect(readFileSync(join(dir, "compose.override.yaml"), "utf8")).toContain('"127.0.0.1:${DISPAND_PORT:?}:3000"');
+
+  expect(runs.find((r) => r.cmd.startsWith("docker compose up"))).toEqual({ cmd: "docker compose up --detach --wait --wait-timeout 300", cwd: dir });
+  expect(opened).toEqual(["http://localhost:3080/setup"]);
+  const secrets = ["DISPAND_AUTH_SECRET", "DISPAND_SECRET_KEY", "DISPAND_SETUP_CODE", "DISPAND_POSTGRES_PASSWORD"].map((name) => env[name]!);
+  const everything = JSON.stringify({ runs, said, opened });
+  for (const secret of secrets) expect(everything).not.toContain(secret);
+  expect(said.join("\n")).toContain("DISPAND_SETUP_CODE in");
+});
+
+test("a rerun keeps the install as it is, with its own port and project, and opens it", async () => {
+  const dir = newDir();
+  await selfHost(fake().io, options(dir));
+  const before = readFileSync(join(dir, ".env"), "utf8");
+  writeFileSync(join(dir, "compose.override.yaml"), "# mine\n");
+
+  const running = JSON.stringify({ Service: "app", State: "running", Health: "healthy" });
+  const { io, opened, said } = fake({ "docker compose ps": { code: 0, out: `${running}\n` } }, { portTaken: true });
+  await selfHost(io, { ...options(dir), port: 4000, project: "other" });
+  expect(readFileSync(join(dir, ".env"), "utf8")).toBe(before);
+  expect(readFileSync(join(dir, "compose.override.yaml"), "utf8")).toBe("# mine\n");
+  expect(opened).toEqual(["http://localhost:3080/setup"]);
+  expect(said[0]).toContain("keeps its port 3080 and project dispand-test");
+});
+
+test("a stopped install is started after asking; a run cut short before its compose files gets them", async () => {
+  const dir = newDir();
+  await selfHost(fake().io, options(dir));
+  const env = readFileSync(join(dir, ".env"), "utf8");
+  for (const file of ["compose.yaml", "compose.override.yaml"]) rmSync(join(dir, file));
+  const { io, runs } = fake({}, { answers: ["n"] });
+  await expect(selfHost(io, options(dir))).rejects.toThrow("Nothing changed");
+  expect(runs.some((r) => r.cmd.startsWith("docker compose up"))).toBe(false);
+
+  const again = fake({}, { answers: [""] });
+  await selfHost(again.io, options(dir));
+  expect(again.runs.some((r) => r.cmd.startsWith("docker compose up"))).toBe(true);
+  expect(readFileSync(join(dir, ".env"), "utf8")).toBe(env);
+  expect(readFileSync(join(dir, "compose.yaml"), "utf8")).toBe(COMPOSE);
+});
+
+test("secrets missing from an install's .env stop it: none are made anew", async () => {
+  const dir = newDir();
+  await selfHost(fake().io, options(dir));
+  const text = readFileSync(join(dir, ".env"), "utf8").replace(/^DISPAND_SECRET_KEY=.*$/m, "");
+  writeFileSync(join(dir, ".env"), text);
+  const { io, runs } = fake();
+  await expect(selfHost(io, options(dir))).rejects.toThrow("lacks DISPAND_SECRET_KEY");
+  expect(readFileSync(join(dir, ".env"), "utf8")).toBe(text);
+  expect(runs.some((r) => r.cmd.startsWith("docker compose up"))).toBe(false);
+});
+
+test("a project's volumes without its secrets stop it, before anything is written", async () => {
+  const dir = newDir();
+  const { io, runs } = fake({ "docker volume ls": { code: 0, out: "dispand-test_dispand-postgres\n" } });
+  await expect(selfHost(io, options(dir))).rejects.toThrow("never gives existing data new secrets");
+  expect(existsSync(dir)).toBe(false);
+  expect(runs.map((r) => r.cmd).some((cmd) => /compose up|volume rm|down/.test(cmd))).toBe(false);
+});
+
+test("a taken port, a missing or stopped Docker, an old Compose: each stops before anything is written", async () => {
+  const cases: [ReturnType<typeof fake>, string][] = [
+    [fake({}, { portTaken: true }), "--port 3090"],
+    [fake({ "docker version": { code: 127, out: "" } }), "Docker isn't installed"],
+    [fake({ "docker version": { code: 1, out: "Cannot connect to the Docker daemon\n" } }), "Docker isn't running"],
+    [fake({ "docker compose version": { code: 0, out: "2.20.0\n" } }), "Docker Compose 2.24.4 or later"],
+  ];
+  for (const [{ io }, message] of cases) {
+    const dir = newDir();
+    await expect(selfHost(io, options(dir))).rejects.toThrow(message);
+    expect(existsSync(dir)).toBe(false);
+  }
+});
+
+test("a server that doesn't come up: which service, and the command for its logs", async () => {
+  const dir = newDir();
+  const ps = [
+    { Service: "app", State: "running", Health: "unhealthy" },
+    { Service: "postgres", State: "running", Health: "healthy" },
+  ];
+  const { io } = fake({ "docker compose up": { code: 1, out: "" }, "docker compose ps": { code: 0, out: JSON.stringify(ps) } });
+  const err = await selfHost(io, options(dir)).catch((e: Error) => e);
+  expect(String(err)).toContain("app is unhealthy");
+  expect(String(err)).toContain(`cd ${dir} && docker compose logs app`);
+  expect(String(err)).not.toContain("logs postgres");
+});
+
+test("versions compare by number, Compose 5 included", () => {
+  expect(atLeast("5.8.0", "2.24.4")).toBe(true);
+  expect(atLeast("v2.24.4-desktop.1", "2.24.4")).toBe(true);
+  expect(atLeast("2.9.0", "2.24.4")).toBe(false);
+  expect(atLeast("28.3.2", "28.3.3")).toBe(false);
+});

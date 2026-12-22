@@ -92,7 +92,7 @@ run `docker compose up -d` again.
 
 ### A proxy on the same host
 
-[Install](install.md#install) writes this `compose.override.yaml`, which publishes the port on the
+[Install](install.md#install-by-hand) writes this `compose.override.yaml`, which publishes the port on the
 host's loopback only:
 
 ```yaml
