@@ -5,7 +5,7 @@ import { AgentFields } from "../agents/procedures.ts";
 import { plugins } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
 import { generatedPlugin, MAX_PLUGIN } from "../platform/proposals.ts";
-import { managerProcedure } from "../rpc/context.ts";
+import { memberProcedure } from "../rpc/context.ts";
 import { meter } from "../telemetry/index.ts";
 import { AgentFrontmatter } from "./definitions.ts";
 
@@ -37,10 +37,10 @@ const MAX_DRAFTS = 100;
 /**
  * `agents.draft`: keeps the draft in the generated plugin; a draft of the same name is replaced, so a
  * proposal made again doesn't repeat it. A Job's call only, as an item of an approved proposal
- * (`platform/tools.ts`, a grant), while the person behind it or the approver manages the workspace,
- * as any configuration write.
+ * (`platform/tools.ts`, a grant). A member's, as `agents.create` is: a definition holds no right, so a
+ * member's setup keeps the agents that need what only a manager adds as drafts (`createProposal`).
  */
-export const draft = managerProcedure.input(DraftInput).handler(async ({ input, context }) => {
+export const draft = memberProcedure.input(DraftInput).handler(async ({ input, context }) => {
   const job = context.job;
   if (!job) throw new ORPCError("FORBIDDEN", message("workspace.jobOnly"));
   const { plugin: business, systemPrompt, ...frontmatter } = input;

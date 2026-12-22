@@ -47,6 +47,11 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/platform/approvals.ts", OWN_JOB],
   ["packages/domain/src/platform/cloud.ts", RUNNER],
   ["packages/domain/src/platform/exposed.ts", OWN_JOB],
+  ["packages/domain/src/platform/manager-items.ts", OWN_JOB],
+  [
+    "packages/domain/src/platform/manager-steps.ts",
+    "its own Job's step, sent by the person of its conversation (`ownRun`, or the Job's owner); applied as that Job once the Approval's managing answerer approved it",
+  ],
   ["packages/domain/src/platform/proposals.ts", PERSON],
   ["packages/domain/src/platform/readiness.ts", "its own Job's, or the conversations its caller was found to be the person of (`setup-inbox.ts`, `ownRun`)"],
   ["packages/domain/src/platform/rights.ts", OWN_JOB],

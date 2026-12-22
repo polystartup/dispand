@@ -234,8 +234,40 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   // A run that failed by itself, or whose setup has a step done, wakes its own person's streams (`jobs/failures.ts`), never looks up their rows.
   ["engine/engine.ts", "Engine.tellPerson", "if (row?.ownerId) this.attentionChanged(row.workspaceId, row.ownerId);", 1, "identity"],
   // So does a change of their conversation's setup (`platform/setup-inbox.ts`).
-  ["platform/call.ts", "setupCard", "app.engine.attentionChanged(job.workspaceId, job.ownerId);", 1, "identity"],
+  ["platform/call.ts", "showSetup", "app.engine.attentionChanged(job.workspaceId, job.ownerId);", 1, "identity"],
   ["platform/setup-steps.ts", "askSteps", "app.engine.attentionChanged(job.workspaceId, job.ownerId);", 1, "identity"],
+  // A manager's step of a conversation (`platform/manager-steps.ts`): its Job's identity, whose person sends it and is woken once it is made.
+  [
+    "platform/manager-steps.ts",
+    "jobOf",
+    "return run?.ownerId && run.agentId ? { runId, ownerId: run.ownerId, workspaceId: run.workspaceId, agentId: run.agentId } : null;",
+    1,
+    "identity",
+  ],
+  ["platform/manager-steps.ts", "sendManagerStep", 'if (!job || job.ownerId !== by) return say("tools.managerStep.notFound");', 1, "identity"],
+  ["platform/manager-steps.ts", "sendManagerStep", "app.engine.attentionChanged(job.workspaceId, job.ownerId);", 1, "identity"],
+  [
+    "platform/manager-steps.ts",
+    "applyManagerStep",
+    'if (done) await recordAudit(tx, { workspaceId: job.workspaceId, ownerId: job.ownerId, actor: { type: "job", runId: job.runId }, jobId: job.runId, action: "conversation.stepTicked", resource: { type: "job", id: job.runId }, details: { setupStepId: found.stepId, elementKind: "manager" }, });',
+    1,
+    "identity",
+  ],
+  ["platform/manager-steps.ts", "applyManagerStep", "app.engine.attentionChanged(job.workspaceId, job.ownerId);", 1, "identity"],
+  [
+    "platform/manager-steps.ts",
+    "applyManagerStep",
+    'await app.engine .wakeChat(job.runId, { kind: "event", event: "steps-changed" }, job.ownerId) .catch((error: unknown) => logError("setup wake failed", error, { ref: job.runId }));',
+    1,
+    "identity",
+  ],
+  [
+    "platform/setup-steps.ts",
+    "askSteps",
+    "const refused = await sendManagerStep(app, { runId: job.runId, stepId: send.stepId, to: to[0]!.userId, by: job.ownerId });",
+    1,
+    "identity",
+  ],
   ["engine/step-lifecycle.ts", "reopen", 'const failedFor = run.status === "failed" ? run.ownerId : null;', 1, "identity"],
   // Whether the caller is the run's person, who may acknowledge its failure, and the Audit row that names it.
   [
@@ -491,7 +523,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "platform/proposals.ts",
     "createProposal",
-    "await db.insert(proposals).values({ id, ownerId: job.ownerId, runId: job.runId, agentId: job.agentId, items, plugin: parsed.data.plugin ?? null, outcome: outcome ?? null, difference: difference ?? null, groups: groups ?? null, });",
+    "if (id) await tx.insert(proposals).values({ id, ownerId: job.ownerId, runId: job.runId, agentId: job.agentId, items, plugin: parsed.data.plugin ?? null, outcome: outcome ?? null, difference: difference ?? null, groups: groups ?? null, });",
     1,
     "copy",
   ],

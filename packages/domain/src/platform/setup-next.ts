@@ -13,7 +13,8 @@ export type NextStep = { detected: DetectedStep } | { asked: AskedStep };
  */
 export function nextStep({ steps, asked }: Pick<Readiness, "steps" | "asked">, manages: boolean): NextStep | null {
   const theirs = steps.filter((s): s is DetectedStep => !("tool" in s) && (manages || s.kind === "tool-sign-in"));
-  const open = asked.find((s) => s.required && s.state === "open");
+  // A manager's step sent waits on that manager, not on its person.
+  const open = asked.find((s) => s.required && s.state === "open" && !s.manager?.sentTo);
   const detected = theirs.find((s) => s.kind !== "runner") ?? (open ? undefined : theirs[0]);
   return detected ? { detected } : open ? { asked: open } : null;
 }

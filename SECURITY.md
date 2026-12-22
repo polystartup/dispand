@@ -170,6 +170,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`answer.test.ts`](packages/domain/src/questions/answer.test.ts): "one answer path › an approver who stopped managing since it was asked is refused, naming who can, before anything is made",
   "one answer path › the first answer settles: a second one is a conflict and changes nothing";
   [`tools.test.ts`](packages/domain/src/platform/tools.test.ts): "every item tool marks whether its procedure is a manager's, as the procedure's own middleware says".
+- **A member's setup leaves what only a manager may approve to a manager.** A conversation's proposal asked of a member
+  holds no manager-only item: those go to a manager's step, made only once a manager approves its Approval.
+  [`manager-steps.test.ts`](packages/domain/src/platform/manager-steps.test.ts): "manager steps › a member's setup with Gmail and a budget is proposed without them, its Gmail agent a draft, and a step holding both",
+  "manager steps › the step sent to a manager reaches their Inbox, and approving it makes the items, completes the step and wakes the conversation".
 - **An agent changes the checkpoint only as a person who manages the workspace approved it.**
   [`checkpoint.test.ts`](packages/domain/src/platform/checkpoint.test.ts): "checkpoint › without an item a manager approved, no agent changes it",
   "checkpoint › an approval by someone who no longer manages applies nothing", "checkpoint › an approved item whose before has moved applies nothing".

@@ -39,6 +39,8 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "tools.setActionEnabled": ["tools", "agents"],
   // A tick changes the conversation's setup card and its Inbox entry, no tool.
   "tools.tickSetupStep": ["tools.setupReadiness", "questions.setups", "questions.count"],
+  // A manager's step sent: its card says whom it waits for, and the Inbox counts the Approval it opened.
+  "tools.sendSetupStep": ["tools.setupReadiness", "questions.setups", "questions.count"],
   // Out of the Inbox and off the bell; the conversation stays as it is.
   "tools.postponeSetup": ["questions.setups", "questions.count"],
   // A schema change: the table reads its fields, and rows hold the cells it changed.
@@ -123,6 +125,8 @@ const staleOnFailure: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "tools.fillSettings": ["tools.list", "tools.get"],
   // A step its agent took back meanwhile.
   "tools.tickSetupStep": ["tools.setupReadiness", "questions.setups"],
+  // A manager's step sent from another window, or done meanwhile.
+  "tools.sendSetupStep": ["tools.setupReadiness", "questions.setups"],
   "plugins.resetOverride": ["tools.list"],
   "workspace.revokeInvitation": ["workspace.invitations"],
   // A write of a set that went out in part, or that found a budget already changed.

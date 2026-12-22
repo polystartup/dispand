@@ -344,6 +344,23 @@
   first (`rootGoing`). A declined root makes no Job and none of its sessions works again, after a
   reconnect or a restart included. Changing the checkpoint is a grant: an agent does it only
   through a proposal a person approved.
+- **A member's setup goes ahead without what only a manager may approve.** When a conversation's
+  proposal would be asked of someone who doesn't manage the workspace, `createProposal` leaves out
+  every item only a manager may make (`PlatformTool.manager`), turns the agents that need one into
+  drafts (a draft is a definition of the setup's plugin: it holds no right, so `agents.draft` is a
+  member's write, as `agents.create` is), and drops what names a draft or a dropped item; any other
+  item naming a left-out one (an `agents_update` giving the agent the proposed tool) goes to the step
+  with it. A draft replaces one of the same name in the same setup's plugin, whoever's proposal made
+  that one: drafts run nothing, and making an agent of one is a proposal of its own. The left-out
+  items go to a manager's step on the conversation's setup card (`platform/manager-steps.ts`), which
+  no tick completes. Its person sends it to a manager they pick (`tools.sendSetupStep`, or the agent's
+  `setup_steps` for them): the items, references to what the member's proposal made resolved, are
+  proposed again as Dispand's and checked against the workspace then, and asked of that manager as an
+  Approval no session waits on, which lists the items and nothing of the conversation. Only that
+  manager's approval through the one answer path (below) makes them, each through `callPlatformTool`
+  as an item they approved (the write checks the role again as it would for any approved item: a
+  spending change its approver's, another manager procedure its Job's person's or approver's); the step is then done and the
+  conversation woken.
 - **An Approval is answered through one path, its checks read at use.** The Inbox's answer, from the Inbox or a chat,
   goes through one function (`answerItem`, `questions/answer.ts`); what answers in a person's place later calls it too.
   In the transaction that records the answer, with the question locked, it checks that the answerer is the Approval's
@@ -363,10 +380,11 @@
   runs only on an item of an approved proposal. One gate stands before every write: the person who
   approved the item manages the workspace (`manages`, `workspace/authorize.ts`). Who started the
   Job, who steered it, what fired it and which agent it is give it nothing. A proposal holding one
-  of these changes, or the checkpoint, is refused when it is made if its Approval would go to
-  someone who doesn't manage the workspace (`addresseeOf`), and the agent is told the names of
-  those who do, which every member reads anyway; that check only spares a useless question, since
-  the Approval can move and roles change. The role counts as it is at the write, not when the
+  of these changes, or the checkpoint, whose Approval would go to someone who doesn't manage the
+  workspace (`addresseeOf`) never asks them: in a conversation the change goes to a manager's step
+  (below), and elsewhere the proposal is refused when it is made, the agent told the names of those
+  who do, which every member reads anyway. That only spares a useless question, since the Approval
+  can move and roles change. The role counts as it is at the write, not when the
   person answered: a member's yes applies only if they manage the workspace by then, when they
   could make the change themselves. What a lowering would pause is worked out once, when it is
   proposed, and never again. A lower limit per Job shows how many running steps are past it, among

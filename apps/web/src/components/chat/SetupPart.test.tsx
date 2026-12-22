@@ -318,6 +318,7 @@ const asked = (id: string, over: Record<string, unknown> = {}) => ({
   required: true,
   state: "open" as const,
   changedAt: null,
+  manager: null,
   ...over,
 });
 
@@ -455,6 +456,48 @@ test("SetupPart › the person says they can't do a step: the card says what the
   expect(document.activeElement).toBe(can);
   await user.click(can);
   expect(fake.tools.tickSetupStep).toHaveBeenLastCalledWith({ runId: "run_1", stepId: "sts_1", state: "open" }, expect.anything());
+});
+
+test("SetupPart › a manager's step has no tick: its person picks a manager and sends it, then reads whom it waits for", async () => {
+  const managers = [
+    { userId: "ada", name: "Ada" },
+    { userId: "mia", name: "Mia" },
+  ];
+  const held = asked("sts_m", {
+    title: "A manager adds Gmail",
+    note: "Only a person who manages the workspace can approve these: send them to one.",
+    instructions: [],
+  });
+  fake.tools.setupReadiness.mockResolvedValue({
+    made: false,
+    title: null,
+    steps: [],
+    done: [],
+    asked: [{ ...held, manager: { managers, sentTo: null } }],
+    waiting: 0,
+    ready: false,
+  });
+  fake.tools.sendSetupStep.mockResolvedValue(undefined as never);
+  const { user } = mount("member");
+  expect(await within(card()).findByText("A manager adds Gmail")).toBeTruthy();
+  expect(within(card()).queryByRole("checkbox")).toBeNull();
+  const send = within(card()).getByRole<HTMLButtonElement>("button", { name: "Send" });
+  expect(send.disabled).toBe(true);
+  await user.click(within(card()).getByRole("combobox", { name: "Pick a manager" }));
+  await user.click(await screen.findByRole("option", { name: "Mia" }));
+  fake.tools.setupReadiness.mockResolvedValue({
+    made: false,
+    title: null,
+    steps: [],
+    done: [],
+    asked: [{ ...held, manager: { managers, sentTo: "mia" } }],
+    waiting: 1,
+    ready: false,
+  });
+  await user.click(send);
+  expect(fake.tools.sendSetupStep).toHaveBeenCalledWith({ runId: "run_1", stepId: "sts_m", managerId: "mia" }, expect.anything());
+  expect(await within(card()).findByText("Sent to Mia: it waits for their approval in their Inbox.")).toBeTruthy();
+  expect(within(card()).queryByRole("button", { name: "Send" })).toBeNull();
 });
 
 test("SetupPart › asking about a step adds to the draft and takes the person to it, sending nothing", async () => {

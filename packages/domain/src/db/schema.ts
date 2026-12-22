@@ -1401,6 +1401,21 @@ export const proposals = pgTable(
   (t) => [index("proposals_run_idx").on(t.runId), oneOf(t.status, PROPOSAL_STATUSES)],
 );
 
+/**
+ * A manager's step: the left-out items, as `{ tool, input }`, whose references are `{ "$item": n }` to another of them or
+ * `{ "$kept": n }` to an item of the member's proposal (`from`), resolved when it is sent; the setup's business name; and,
+ * once sent, the proposal asked of that manager (`proposalId`, `to`).
+ */
+/** `stopped`: its approved items were not all made (one refused): it may be sent again. */
+export type ManagerStep = {
+  items: { tool: string; input: unknown }[];
+  from: string | null;
+  plugin: string | null;
+  proposalId?: string;
+  to?: string;
+  stopped?: true;
+};
+
 /** `cant`: its person said they can't do it. */
 export const SETUP_STEP_STATES = ["open", "done", "cant"] as const;
 /**
@@ -1426,6 +1441,9 @@ export const setupSteps = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     // When its person last changed its state.
     changedAt: timestamp("changed_at", { withTimezone: true }),
+    // A manager's step (`platform/manager-steps.ts`): the items of a member's setup only a manager may approve, left out of
+    // its proposal. Null for a step the agent asked of its person.
+    manager: jsonb("manager").$type<ManagerStep>(),
   },
   (t) => [index("setup_steps_run_idx").on(t.runId, t.position), oneOf(t.state, SETUP_STEP_STATES)],
 );

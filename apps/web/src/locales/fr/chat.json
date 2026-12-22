@@ -232,7 +232,8 @@
       "runner": "Connecter",
       "runnerAway": "Voir comment",
       "set-up": "Configurer",
-      "asked": "Marquer comme fait"
+      "asked": "Marquer comme fait",
+      "manager": "Envoyer à un responsable"
     },
     "bar": "Prochaine étape",
     "next": "À faire : {{step}}",
@@ -300,7 +301,12 @@
     "managerFinishes": "Un gestionnaire de l’espace de travail s’en charge.",
     "itemNamed": "{{what}} : {{name}}",
     "itemRefused": "Refusé au moment de le créer. Demandez dans cette conversation de le proposer à nouveau.",
-    "itemNotMade": "Pas encore créé. Demandez dans cette conversation de poursuivre."
+    "itemNotMade": "Pas encore créé. Demandez dans cette conversation de poursuivre.",
+    "aManager": "un responsable",
+    "sentTo": "Envoyée à {{name}} : elle attend son approbation dans sa boîte de réception.",
+    "pickManager": "Choisir un responsable",
+    "sendToManager": "Envoyer",
+    "sendFailed": "Impossible de l’envoyer. Réessayez."
   },
   "event": {
     "signed-in": "{{tool}} est connecté",

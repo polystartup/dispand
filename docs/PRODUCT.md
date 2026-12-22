@@ -177,6 +177,14 @@ Status: Prototype
     a step: the card then shows what the agent does instead, or the agent looks for another way. "Ask
     about this" starts a question in the message box, which the person finishes and sends. The agent
     is told never to ask for a key or a password in a step.
+    A member's setup goes ahead without what only a manager may approve (a tool, a plugin, a
+    marketplace, a budget or another spending setting): those items are left out of their proposal,
+    the agents that need one are kept as drafts, and the card gets a manager's step ("A manager adds
+    Gmail, a budget") holding the left-out items. Nobody ticks it: the member picks a manager on the
+    card and sends it, or asks the agent to; it reaches that manager's Inbox as an Approval of those
+    items, which shows them and nothing of the member's conversation. Approved, Dispand makes them,
+    the step is done and the agent carries on, finishing the drafts. A member's proposal of only
+    such items is just the step.
     While a required step is theirs to do, the person of the conversation also sees the next one in
     a line above the message box, once the card has scrolled away too: what it is, how many are
     done and its action. The line opens on the whole list, and goes once nothing required is left

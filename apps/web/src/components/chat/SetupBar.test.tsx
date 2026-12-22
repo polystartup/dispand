@@ -35,6 +35,7 @@ const asked = (id: string, title: string, more = {}) => ({
   state: "open" as const,
   otherwise: null,
   changedAt: null,
+  manager: null,
   ...more,
 });
 type Setup = Awaited<ReturnType<typeof fake.tools.setupReadiness>>;
@@ -103,6 +104,15 @@ test("SetupBar › an action entered in its row opens the list there", async () 
   const user = mount();
   await user.click(within(await bar()).getByRole("button", { name: "Enter settings" }));
   expect((document.activeElement as HTMLElement).dataset.row).toBe("tool-settings:tool_github");
+});
+
+test("SetupBar › a manager's step opens its row to send it from: nobody ticks it", async () => {
+  const manager = { managers: [{ userId: "u_mia", name: "Mia" }], sentTo: null };
+  fake.tools.setupReadiness.mockResolvedValue(setup({ made: false, asked: [asked("m1", "A manager adds Gmail", { manager })] }));
+  const user = mount({ role: "member" });
+  await user.click(within(await bar()).getByRole("button", { name: "Send to a manager" }));
+  expect((document.activeElement as HTMLElement).dataset.row).toBe("manager:m1");
+  expect(fake.tools.tickSetupStep).not.toHaveBeenCalled();
 });
 
 test("SetupBar › marks the agent's steps done one by one, never two at once, and leaves the keyboard in the message box", async () => {

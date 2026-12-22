@@ -11,7 +11,7 @@ import { recordSignedIn } from "../audit/tool-call.ts";
 import type { Tx } from "../db/client.ts";
 import { newId } from "../ids.ts";
 import { logError } from "../log.ts";
-import { message, type MessageKey, SayError } from "../messages/index.ts";
+import { external, message, type MessageKey, SayError } from "../messages/index.ts";
 import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { blocksSetup, setupReadiness } from "../platform/readiness.ts";
 import { postponeSetup } from "../platform/setup-inbox.ts";
@@ -576,6 +576,22 @@ const tickSetupStep = memberProcedure
     if (!(await tickStep(context, calledBy(context), input))) throw runNotFound();
   });
 
+/**
+ * Sends a manager's step of the caller's conversation to a manager they pick (`platform/manager-steps.ts`): theirs alone,
+ * whoever reads the conversation. It approves nothing: the manager does, in their Inbox.
+ */
+const sendSetupStep = memberProcedure
+  .use(notJob)
+  .input(z.object({ runId: z.string().max(100), stepId: z.string().max(100), managerId: z.string().max(100) }))
+  .handler(async ({ input, context }) => {
+    await ownRun(context, input.runId);
+    // Loaded here: the platform's tools read the router, which holds this procedure.
+    const { sendManagerStep } = await import("../platform/manager-steps.ts");
+    const refused = await sendManagerStep(context, { runId: input.runId, stepId: input.stepId, to: input.managerId, by: context.actorId });
+    if (refused && "text" in refused) throw new ORPCError("BAD_REQUEST", external(refused.text));
+    if (refused) throw new ORPCError("BAD_REQUEST", message(refused.key, refused.values));
+  });
+
 /** "Not now" on a conversation's setup in its person's Inbox (`platform/setup-inbox.ts`): theirs alone, and the conversation stays as it is. */
 const postponeSetupOf = memberProcedure
   .use(notJob)
@@ -692,6 +708,7 @@ export const tools = {
   authorize,
   setupReadiness: setupReadinessOf,
   tickSetupStep,
+  sendSetupStep,
   postponeSetup: postponeSetupOf,
   catalog,
   installFromCatalog,

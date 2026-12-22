@@ -727,7 +727,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     "agents.draft",
     "configure",
     `Keeps an agent the setup needs that can't run yet as a draft of the setup's plugin, instead of leaving it out: harness "cli" for one that must run code (check out, build, test), which works only through Claude Code or Codex on a runner, when harnesses_limits lists no CLI whose runner is connected; harness "cloud" for one waiting for a model. Write it as agents_create would, with tables by name and tools as "catalog:<id>". A draft runs nothing and starts no Job: the setup card shows what it waits for, with the action that gives it, and once that exists you propose agents_create under the same name. ${NEEDS_PROPOSAL}`,
-    { tables: none, grant: true, manager: true },
+    { tables: none, grant: true },
   ),
   tool(
     "marketplaces.add",
@@ -1118,6 +1118,7 @@ export const NOT_TOOLS: string[] = [
   "tools.setupReadiness",
   // A step its agent asked of them, ticked by the conversation's person alone.
   "tools.tickSetupStep",
+  "tools.sendSetupStep",
   // Their setups in their Inbox, and "Not now" on one: a person's, never a Job's.
   "tools.postponeSetup",
   "questions.setups",
