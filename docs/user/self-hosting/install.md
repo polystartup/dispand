@@ -50,14 +50,29 @@ install's `.env` back in the folder, or choose another `--project` and `--port`.
 volume.
 
 From the folder, the usual Compose commands manage it: `docker compose stop` and
-`docker compose start`; [Upgrade](upgrade.md) and [Back up and restore](backup.md) as below;
+`docker compose start`; [Back up and restore](backup.md) as for any install;
 `docker compose down` removes the containers and keeps the data, and `docker compose down --volumes`
 deletes the data for good. Keep a copy of `.env` apart from your backups.
 
-The app is then reachable from this machine only, on plain HTTP. To reach it from other machines,
-put [HTTPS and a reverse proxy](reverse-proxy.md) in front of it. Runners in a VM or on another
-machine need that HTTPS address too: add one with `npx dispand runner`
-([Add a runner on a Mac](../runners/add-a-runner-on-a-mac.md)).
+To upgrade, run `docker compose pull` and `docker compose up -d` in the folder: the app's image is
+`latest` unless you pin it ([Upgrade](upgrade.md#choose-and-verify-an-image)). The folder is not a
+clone, so `compose.yaml` stays as the command wrote it: when a release changes it, copy the new
+`deploy/compose.yaml` over it, then run `docker compose up -d`. Leave `.env` and
+`compose.override.yaml` as they are.
+
+The app is then reachable from this machine only, on plain HTTP: the command publishes it on
+`127.0.0.1`. On Linux, run Docker Engine 28.3.3 or later, as step 3 below explains, or neighbor hosts
+may reach it; the command warns about an older Engine. To reach it from other machines, put
+[HTTPS and a reverse proxy](reverse-proxy.md) in front of it, then, in the folder:
+
+1. In `.env`, set `DISPAND_HOST` to the name you serve Dispand at, without `https://`.
+2. In `compose.override.yaml`, remove the `environment:` and `BETTER_AUTH_URL` lines, and set the
+   port as [Close port 3000 to everyone but the proxy](reverse-proxy.md#close-port-3000-to-everyone-but-the-proxy)
+   shows for where your proxy runs.
+3. Run `docker compose up -d`, and sign in at the `https://` address.
+
+Runners in a VM or on another machine need that HTTPS address too: add one with
+`npx dispand runner` ([Add a runner on a Mac](../runners/add-a-runner-on-a-mac.md)).
 
 ## Install by hand
 

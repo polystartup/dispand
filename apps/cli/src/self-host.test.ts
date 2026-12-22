@@ -5,6 +5,8 @@ import { expect, test } from "vitest";
 import { AMBIENT, atLeast, readEnv, selfHost, type HostIo } from "./self-host.ts";
 
 const COMPOSE = "name: dispand\nservices: {}\n";
+// The fake Docker's context decides the endpoint, not this machine's.
+delete process.env.DOCKER_HOST;
 
 /** Docker answers as `docker` says (by the command's first words); the port is free unless `portTaken`. */
 function fake(
@@ -116,6 +118,8 @@ test("a taken port, a missing or stopped Docker, an old Compose: each stops befo
     [fake({ "docker version": { code: 127, out: "" } }), "Docker isn't installed"],
     [fake({ "docker version": { code: 1, err: "Cannot connect to the Docker daemon\n" } }), "Docker isn't running"],
     [fake({ "docker compose version": { code: 0, out: "2.20.0\n" } }), "Docker Compose 2.24.4 or later"],
+    [fake({ "docker context inspect": { code: 0, out: "ssh://me@elsewhere\n" } }), "Docker points to ssh://me@elsewhere"],
+    [fake({ "docker volume ls": { code: 1, err: "permission denied" } }), "can't tell whether Dispand is already there"],
   ];
   for (const [{ io }, message] of cases) {
     const dir = newDir();
@@ -133,7 +137,7 @@ test("a server that doesn't come up: which service, and the command for its logs
   const { io } = fake({ "docker compose up": { code: 1, out: "" }, "docker compose ps": { code: 0, out: JSON.stringify(ps) } });
   const err = await selfHost(io, options(dir)).catch((e: Error) => e);
   expect(String(err)).toContain("app is unhealthy");
-  expect(String(err)).toContain(`cd ${dir} && docker compose logs app`);
+  expect(String(err)).toContain(`cd "${dir}" && docker compose logs app`);
   expect(String(err)).not.toContain("logs postgres");
 });
 

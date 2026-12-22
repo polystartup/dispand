@@ -135,6 +135,13 @@ async function checkDocker(io: HostIo, platform: string) {
     throw new Stop(
       `This needs Docker Compose ${MIN_COMPOSE} or later (docker compose version). Update Docker Desktop, or on Linux install the docker-compose-plugin package, then run this again.`,
     );
+  // Installed elsewhere, the app would not be at this machine's 127.0.0.1, which the browser opens.
+  const endpoint =
+    process.env.DOCKER_HOST ?? (await io.run("docker", ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], { quiet: true })).out.trim();
+  if (endpoint && !/^(unix|npipe):\/\//.test(endpoint))
+    throw new Stop(
+      `Docker points to ${endpoint}, which may be another machine: this installs on this one. Switch to your local Docker (docker context use default, or unset DOCKER_HOST), then run this again.`,
+    );
   if (platform === "linux" && !atLeast(engine.out.trim(), SAFE_ENGINE))
     io.say(
       `Warning: Docker Engine ${engine.out.trim()} may let other hosts on your network reach a port kept on this machine. Update it to ${SAFE_ENGINE} or later.`,
@@ -170,10 +177,16 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
     project = existing.COMPOSE_PROJECT_NAME!;
   } else {
     const label = `label=com.docker.compose.project=${project}`;
-    const found = [
-      ...(await io.run("docker", ["volume", "ls", "-q", "--filter", label], { quiet: true })).out.split("\n"),
-      ...(await io.run("docker", ["ps", "-aq", "--filter", label], { quiet: true })).out.split("\n"),
-    ].filter((line) => line.trim());
+    const lists = [
+      await io.run("docker", ["volume", "ls", "-q", "--filter", label], { quiet: true }),
+      await io.run("docker", ["ps", "-aq", "--filter", label], { quiet: true }),
+    ];
+    // Unread, a project's data would look absent and get new secrets.
+    if (lists.some((list) => list.code !== 0))
+      throw new Stop(
+        "Docker couldn't list its volumes and containers, so this can't tell whether Dispand is already there. Check docker volume ls, then run this again.",
+      );
+    const found = lists.flatMap((list) => list.out.split("\n")).filter((line) => line.trim());
     if (found.length)
       throw new Stop(
         [
@@ -201,7 +214,7 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
       );
     if (existing && io.ask) {
       const yes = (await io.ask(`Dispand is installed in ${dir} but isn't running. Start it? [Y/n] `)).trim().toLowerCase();
-      if (yes && yes !== "y" && yes !== "yes") throw new Stop(`Nothing changed. Start it later with: cd ${dir} && docker compose up -d`);
+      if (yes && yes !== "y" && yes !== "yes") throw new Stop(`Nothing changed. Start it later with: cd "${dir}" && docker compose up -d`);
     }
   }
 
@@ -224,7 +237,7 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
       [
         `Dispand didn't start: ${bad.map((s) => `${s.Service} is ${s.Health || s.State}`).join(", ") || "Compose failed"}. Its data and secrets are kept.`,
         "Read the logs, then run this again:",
-        ...names.map((name) => `  cd ${dir} && docker compose logs ${name}`),
+        ...names.map((name) => `  cd "${dir}" && docker compose logs ${name}`),
         `Help: ${DOCS}/troubleshooting.md`,
       ].join("\n"),
     );
