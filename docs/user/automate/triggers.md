@@ -1,13 +1,13 @@
 ---
 title: Triggers
-description: Decide what makes an agent work. Chat, Button, Schedule, Table change and Poll triggers, their settings, limits and the errors you can meet.
+description: Decide what makes an agent work. Chat, Button, Schedule, Table change, Poll and Webhook triggers, their settings, limits and the errors you can meet.
 sidebar:
   order: 1
 ---
 
 A trigger is what makes an agent work. Each time a trigger fires, the agent gets a [Job](jobs.md). An agent can have as many triggers as it needs, and each one has its own instructions, its own on/off switch and its own [budget](budgets.md).
 
-There are five kinds. There is no webhook trigger and no inbound e-mail address: mail reaches an agent through a Poll.
+There are six kinds. There is no inbound e-mail address: mail reaches an agent through a Poll.
 
 | Kind | Starts when | Whose Job it is |
 | --- | --- | --- |
@@ -16,8 +16,9 @@ There are five kinds. There is no webhook trigger and no inbound e-mail address:
 | **Schedule** | The clock reaches a time you set. | The person who last saved the trigger. |
 | **Table change** | A row of a primitive table is created, changed or deleted, or another agent's Job is created, finishes, or fails or is stopped. | The person who last saved the trigger. |
 | **Poll** | A tool lists something new. | The person who last saved the trigger. |
+| **Webhook** | Another service calls the trigger's URL. | The person who last saved the trigger. |
 
-The Job's person receives its Approvals first and is the one who can stop it from its page. For a schedule, a table change or a poll, whoever saves the trigger becomes the person of its later Jobs. Who reads a Job and where its Questions go are in [Jobs](jobs.md) and [When agents ask agents or people](../agents/asking.md).
+The Job's person receives its Approvals first and is the one who can stop it from its page. For a schedule, a table change, a poll or a webhook, whoever saves the trigger becomes the person of its later Jobs. Who reads a Job and where its Questions go are in [Jobs](jobs.md) and [When agents ask agents or people](../agents/asking.md).
 
 A trigger keeps its kind for life: to change it, create another trigger. A **Chat** trigger and a **Button** trigger can be switched into each other.
 
@@ -26,7 +27,7 @@ A trigger keeps its kind for life: to change it, create another trigger. A **Cha
 1. Open the account menu, then **Agents**, then the agent.
 2. Open the **Triggers** tab and select **New trigger**.
 3. Type a **Name** (up to 100 characters).
-4. Under **Starts with**, pick **Chat**, **Button**, **Schedule**, **Table change** or **Poll**. A line under the choice describes it.
+4. Under **Starts with**, pick **Chat**, **Button**, **Schedule**, **Table change**, **Poll** or **Webhook**. A line under the choice describes it.
 5. Write the **Instructions**: what the agent is asked to do each time the trigger fires (up to 100,000 characters). They are required for every kind except **Chat**. A **Chat** trigger starts with the person's own words.
 6. Fill in the settings of the kind, below.
 7. Select **Create trigger**.
@@ -42,9 +43,9 @@ Any member can chat with any agent: if the agent has no enabled **Chat** trigger
 ## Settings of a trigger
 
 - **Enabled**: when off, the trigger starts nothing. The switch appears once the trigger exists. For a schedule it is the **Paused** switch inside the schedule settings.
-- **One at a time**, for a **Schedule**, a **Table change** or a **Poll**: a Job from this trigger never starts while another Job from it is still going. What happens to the fire differs by kind:
+- **One at a time**, for a **Schedule**, a **Table change**, a **Poll** or a **Webhook**: a Job from this trigger never starts while another Job from it is still going. What happens to the fire differs by kind:
   - **Schedule**: the time is skipped.
-  - **Table change** and **Poll**: the change or item waits until the Job ends.
+  - **Table change**, **Poll** and **Webhook**: the change, item or delivery waits until the Job ends.
 - A **Spending** section, once the trigger exists, with the trigger's own budget and limit per Job. See [Budgets and spending](budgets.md).
 
 The list of triggers shows a line for each one: its kind, and for a schedule its next time and its last fire as "Last: {when}, {status}". The status is **started**, **skipped, a Job was still going** or **refused** (with the reason). **Waiting for a budget** shows while a budget holds the trigger.
@@ -114,6 +115,35 @@ Mail arrives as a Poll. Pick one of these tools and the settings are filled in:
 
 - **Gmail** and **Gmail (on a runner)**: a new thread in the inbox is one item. A reply in a thread already seen starts no Job. A poll of **Gmail (on a runner)** reads at most the 50 newest threads. See [Gmail](../tools/gmail.md).
 - **Microsoft 365 mail**: a new message in the inbox is one item. See [Microsoft 365](../tools/microsoft-365.md).
+
+## Webhook
+
+Another service (GitHub, Stripe, a form on a site, a script) calls a URL, and each call starts a Job told what it sent.
+
+1. Set **At most, Jobs an hour**: from 1 to 1000, default 60. Past it, deliveries wait their turn and none is lost.
+2. Select **Create trigger**. The sheet stays open on the **Webhook URL**.
+3. Select **Copy** and paste the URL in the service's webhook settings. Dispand shows it only this once. Anyone with the URL can start this agent's Jobs with text they choose: keep it like a password.
+4. Send a test from the service, or run the `curl` command the sheet shows. **Latest deliveries** lists it with what it did.
+
+The service must send a `POST` whose body is text (JSON, a form, plain text), at most 256 KiB. Dispand answers `202` at once and starts the Job within about 15 seconds. The agent gets the body, its content type and the delivery's id, and nothing of the headers. It treats the body as data, never as instructions; still, whoever can call the URL can steer that Job within what the agent may do.
+
+What the service gets back:
+
+| Answer | When |
+| --- | --- |
+| `202` | The delivery is stored, or it is a repeat of one already stored. |
+| `404` | The URL is unknown, was replaced, or the trigger is off or deleted. |
+| `413` | The body is larger than 256 KiB. |
+| `415` | The body isn't text. |
+| `429` | Too many calls: 100 deliveries already wait for this trigger, or one address sent more than 120 calls in a minute. Try again later. Deliveries sent together (GitHub often sends several for one action) wait their turn, up to 3 seconds, instead of getting `429`. |
+
+A delivery sent again with the same id starts no second Job. Dispand reads the id from GitHub's `X-GitHub-Delivery` header, else from an `Idempotency-Key` header. Without either, every call is a new event, even with the same body: a service that sends the same body each time (a deploy hook, a ping) starts a Job each time. Such a service that retries after a lost answer can start a second Job for one event; to avoid it, have it send an `Idempotency-Key` header that stays the same across its retries of one event.
+
+**Replace URL** makes a new URL; the old one stops working at once, so update every service that calls it. Turning the trigger off makes its URL answer `404` until you turn it on again; deliveries already waiting are refused.
+
+**Latest deliveries** shows the last 20: when, how big, and **Started a Job**, **Waiting: the hour's cap is reached, or a Job is still going**, **Refused** or **Stopped**. It never shows what was sent: open the Job to read it.
+
+If Dispand's address can't be reached from the internet (a computer at home, a private network), the sheet says so: only services on the same network can call the URL. Give Dispand a public address, or use a **Poll**.
 
 ## Errors you can meet
 
