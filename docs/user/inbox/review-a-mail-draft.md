@@ -7,7 +7,7 @@ sidebar:
 
 An agent that has the [Gmail tool](../tools/gmail.md) can prepare a reply as a draft in the Gmail account, and ask you to review it. The draft stays in Gmail. Dispand keeps each version it saves or finds there, so you can read, edit, review and send exactly one version. An agent never sends it: you do.
 
-The agent needs the **Create a draft** action to run without asking, which is its starting value ([Tool permissions](permissions.md)).
+The agent needs the **Create a draft** action to run without asking, which is its starting value ([Tool permissions](permissions.md)). Set to ask first, it doesn't ask you: the agent's draft writes are refused.
 
 ## Find the draft
 
