@@ -90,7 +90,7 @@ function fakeGoogle() {
     return new Response("not found", { status: 404 });
   };
   return {
-    fetch: fetch as typeof globalThis.fetch,
+    fetch,
     seen,
     state,
     /** Every access token stops working, as on expiry. */
