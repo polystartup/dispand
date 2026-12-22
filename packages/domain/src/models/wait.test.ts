@@ -202,3 +202,15 @@ test("a restart leaves a waiting rule step to its runner's hello, never to a har
   expect(await stepOf(second)).toMatchObject({ status: "running", harnessId: a.id });
   expect(adapter.starts.length + offline.starts.length).toBe(2);
 });
+
+test("a slot freed on a runner this process doesn't see connected leaves the step waiting for another harness", async () => {
+  const { a, b, adapter, job, finish, stepOf, startsOf } = await setup();
+  const first = await job();
+  const second = await job();
+  const third = await job();
+  adapter.runnerOnline = (runnerId) => runnerId !== a.runnerId;
+  await finish(first);
+  expect(startsOf(third)).toBe(0);
+  await finish(second);
+  expect(await stepOf(third)).toMatchObject({ status: "running", harnessId: b.id });
+});

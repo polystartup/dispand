@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { harnesses, runs, stepRuns, workspaces, type PendingAction, type QueueClass, type StepStatus } from "../db/schema.ts";
 import { refuses } from "../db/scope.ts";
@@ -17,15 +17,29 @@ export type { QueueClass };
 const counts = meter("engine");
 
 /**
- * Whether the install refuses an organization now (`Tenancy.refusal`), asked inside these
- * transactions: synchronous, from memory. Null when it refuses none, so nothing is looked up.
- * A required argument of everything that grants a slot, so no path forgets it.
+ * What a slot may not go to now, asked inside these transactions: synchronous, from memory. `organization`: whether
+ * the install refuses an organization (`Tenancy.refusal`), null when it refuses none, so nothing is looked up.
+ * `online`: whether this process sees a runner connected; a rule step waiting on several harnesses takes one only
+ * there (`SessionStarts.wait`). A required argument of everything that grants a slot, so no path forgets it.
  */
-export type Refused = ((organizationId: string) => boolean) | null;
+export type Refused = { organization: ((organizationId: string) => boolean) | null; online: (runnerId: string) => boolean };
 
-/** Whether the install refuses an organization now, counted (`organizationRefusal`); null when it refuses none. */
+/** Refuses nothing: for a path that starts no work. */
+export const REFUSES_NONE: Refused = { organization: null, online: () => true };
+
+const seen = new WeakMap<Db, (runnerId: string) => boolean>();
+
+/** The engine on `db` says which runners this process sees connected (its adapter's `runnerOnline`). */
+export function seesRunners(db: Db, online: (runnerId: string) => boolean) {
+  seen.set(db, online);
+}
+
+/** What a slot may not go to now: an organization the install refuses, counted (`organizationRefusal`), and runners not seen. */
 export function refusedOf(db: Db): Refused {
-  return refuses(db) ? (organizationId) => !!organizationRefusal(db, organizationId, "work") : null;
+  return {
+    organization: refuses(db) ? (organizationId) => !!organizationRefusal(db, organizationId, "work") : null,
+    online: seen.get(db) ?? (() => true),
+  };
 }
 
 const OPEN: StepStatus[] = ["pending", "running", "waiting"];
@@ -94,15 +108,14 @@ export async function give(tx: Tx, stepId: string, refused: Refused): Promise<st
 }
 
 /** Hands the harness's free slots to its queued steps, in the queue's order; returns them, for what they wait to do once this commits. */
-export async function next(tx: Tx, harnessId: string, refused: Refused, { rules = true } = {}): Promise<string[]> {
+export async function next(tx: Tx, harnessId: string, refused: Refused): Promise<string[]> {
   const harness = await lockHarness(tx, harnessId);
-  return harness ? hand(tx, harness, refused, rules) : [];
+  return harness ? hand(tx, harness, refused) : [];
 }
 
 type HarnessRow = { id: string; kind: string; maxWorking: number };
 
-/** `rules`: whether rule steps waiting on several harnesses are served too (`SessionStarts.wait`). */
-async function hand(tx: Tx, harness: HarnessRow, refused: Refused, rules = true): Promise<string[]> {
+async function hand(tx: Tx, harness: HarnessRow, refused: Refused): Promise<string[]> {
   const free = harness.maxWorking - (await workingOn(tx, harness.id));
   const handed: string[] = [];
   // A harness is one workspace's: a refused organization's queue stays as it is, its places free,
@@ -116,9 +129,7 @@ async function hand(tx: Tx, harness: HarnessRow, refused: Refused, rules = true)
       .innerJoin(runs, eq(runs.id, stepRuns.runId))
       .where(
         and(
-          rules
-            ? or(eq(stepRuns.harnessId, harness.id), sql`${stepRuns.candidates} @> ${JSON.stringify([{ harnessId: harness.id }])}::jsonb`)
-            : and(eq(stepRuns.harnessId, harness.id), isNull(stepRuns.candidates)),
+          or(eq(stepRuns.harnessId, harness.id), sql`${stepRuns.candidates} @> ${JSON.stringify([{ harnessId: harness.id }])}::jsonb`),
           isNotNull(stepRuns.queuedAt),
           inArray(runs.status, ["running", "waiting"]),
         ),
@@ -128,7 +139,7 @@ async function hand(tx: Tx, harness: HarnessRow, refused: Refused, rules = true)
     for (const step of queued) {
       if (handed.length >= free) break;
       // A rule step takes this harness only through one of its connections still available here, pinned as it is handed.
-      const chosen = step.candidates ? await candidateOn(tx, step, harness.id) : null;
+      const chosen = step.candidates ? await candidateOn(tx, step, harness.id, refused.online) : null;
       if (step.candidates && !chosen) continue;
       // Handed meanwhile elsewhere, or being handed: passed over.
       const [locked] = await tx
@@ -164,10 +175,11 @@ async function hand(tx: Tx, harness: HarnessRow, refused: Refused, rules = true)
 }
 
 /** The first of a waiting rule step's connections on this harness that is available now (`availableNow`), with its credential. */
-async function candidateOn(tx: Tx, step: { id: string; runId: string; candidates: Waiting[] | null }, harnessId: string) {
+async function candidateOn(tx: Tx, step: { id: string; runId: string; candidates: Waiting[] | null }, harnessId: string, online: Refused["online"]) {
   const [run] = await tx.select().from(runs).where(eq(runs.id, step.runId));
   for (const c of step.candidates ?? []) {
-    if (c.harnessId !== harnessId || !run) continue;
+    // A runner this process doesn't see connected: the step waits on, for another harness or that runner's hello.
+    if (c.harnessId !== harnessId || !run || (c.runnerId && !online(c.runnerId))) continue;
     const placement = await availableNow(tx, run, step.id, c);
     if (placement) return { matched: { harnessId: c.harnessId, model: c.model, effort: c.effort, billing: c.billing }, placement };
   }
@@ -185,13 +197,13 @@ function lockHarness(tx: Tx, harnessId: string): Promise<HarnessRow | undefined>
 
 /** Whether the install refuses the harness's organization now; read without a lock, only when it may refuse one. */
 async function refusedOn(tx: Tx, harnessId: string, refused: Refused): Promise<boolean> {
-  if (!refused) return false;
+  if (!refused.organization) return false;
   const [row] = await tx
     .select({ organizationId: workspaces.organizationId })
     .from(harnesses)
     .innerJoin(workspaces, eq(workspaces.id, harnesses.workspaceId))
     .where(eq(harnesses.id, harnessId));
-  return !!row && refused(row.organizationId);
+  return !!row && refused.organization(row.organizationId);
 }
 
 async function workingOn(tx: Tx, harnessId: string): Promise<number> {

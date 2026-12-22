@@ -77,7 +77,7 @@ import { nextActions, outputsFor } from "./next-actions.ts";
 import { consultRights } from "../agents/consults.ts";
 import { escalationRights } from "../agents/escalations.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
-import { next, refusedOf, take, type Refused } from "./slots.ts";
+import { next, refusedOf, seesRunners, take, type Refused } from "./slots.ts";
 import { BudgetHolds } from "./budget-holds.ts";
 import { type ChatMessage, Chats } from "./chats.ts";
 import { type AnswerCheck, QuestionFlow } from "./question-flow.ts";
@@ -282,6 +282,8 @@ export class Engine {
     /** Asked before work on a step's place (`PlaceGate`); without one, nothing is asked. */
     private readonly gate?: PlaceGate,
   ) {
+    // A rule step is handed a harness only on a runner this process sees connected (`slots.ts`).
+    seesRunners(db, (runnerId) => this.adapter.runnerOnline?.(runnerId) ?? true);
     this.checkpoints = new Checkpoints(db, { publish: (out) => this.publish(out), stopIn: (tx, runId, out, reason) => this.stopIn(tx, runId, out, reason) });
     this.budgets = new BudgetHolds(db, {
       publish: (out) => this.publish(out),
@@ -1275,8 +1277,13 @@ export class Engine {
   }
 
   /** A budget of `workspaceId` changed in `tx`: returns what releases its work once `tx` commits (`BudgetHolds.budgetChanged`). */
-  budgetChanged(tx: Tx, workspaceId: string, why?: Exclude<ResumedWhy, "reset">): Promise<() => Promise<void>> {
-    return this.budgets.budgetChanged(tx, workspaceId, why);
+  async budgetChanged(tx: Tx, workspaceId: string, why?: Exclude<ResumedWhy, "reset">): Promise<() => Promise<void>> {
+    const release = await this.budgets.budgetChanged(tx, workspaceId, why);
+    // And the rule steps waiting on harnesses some of whose connections a budget held.
+    return async () => {
+      await release();
+      await this.wakeWaiting({ workspaceId });
+    };
   }
 
   /** One event of a session, from the runner `from.runnerId` (events for another runner's session are ignored). */
@@ -1536,8 +1543,7 @@ export class Engine {
     // Free slots go to the queued steps first, in the queue's order. The steps handed one, now or
     // just before the process stopped (`pending_action`), start as their runs advance below.
     const queuedOn = await this.db.selectDistinct({ harnessId: stepRuns.harnessId }).from(stepRuns).where(queuedStep);
-    // No runner is back yet: rule steps are left for their runners' hellos.
-    for (const { harnessId } of queuedOn) if (harnessId) await this.db.transaction((tx) => next(tx, harnessId, this.refused, { rules: false }));
+    for (const { harnessId } of queuedOn) if (harnessId) await this.db.transaction((tx) => next(tx, harnessId, this.refused));
     // And the other harnesses rule steps wait on (`SessionStarts.wait`).
     await this.wakeWaiting();
     const active = await this.db.select({ id: runs.id }).from(runs).where(activeRun);
@@ -1612,7 +1618,6 @@ export class Engine {
   async wakeWaiting(only: { runnerId?: string; workspaceId?: string } = {}): Promise<void> {
     // A runner's own harnesses only: what waits elsewhere is never read for it.
     if (only.runnerId) {
-      if (!(this.adapter.runnerOnline?.(only.runnerId) ?? true)) return;
       const own = await this.db.select({ id: harnesses.id }).from(harnesses).where(eq(harnesses.runnerId, only.runnerId));
       for (const { id } of own) await this.handedOn(await this.db.transaction((tx) => next(tx, id, this.refused)));
       return;
@@ -1624,10 +1629,9 @@ export class Engine {
       .where(and(isNotNull(stepRuns.candidates), isNotNull(stepRuns.queuedAt), only.workspaceId ? eq(runs.workspaceId, only.workspaceId) : undefined));
     const ids = [...new Set(waiting.flatMap((w) => (w.candidates ?? []).map((c) => c.harnessId)))];
     if (!ids.length) return;
-    const rooms = await this.db.select({ id: harnesses.id, runnerId: harnesses.runnerId }).from(harnesses).where(inArray(harnesses.id, ids));
-    // An offline runner's harnesses wait for its hello: a connection is available only once it is connected.
-    const online = rooms.filter((h) => !h.runnerId || (this.adapter.runnerOnline?.(h.runnerId) ?? true));
-    for (const { id } of online) await this.handedOn(await this.db.transaction((tx) => next(tx, id, this.refused)));
+    // Those of a runner this process doesn't see are passed over there (`slots.ts`).
+    const rooms = await this.db.select({ id: harnesses.id }).from(harnesses).where(inArray(harnesses.id, ids));
+    for (const { id } of rooms) await this.handedOn(await this.db.transaction((tx) => next(tx, id, this.refused)));
   }
 
   /** Steps just handed a slot do what they waited to do (`handOver`). */
