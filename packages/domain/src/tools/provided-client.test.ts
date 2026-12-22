@@ -348,6 +348,12 @@ test("a deliverable's mailbox: a refresh Google refuses asks to sign in again; o
     refusedByGmail,
   );
   await expect(unanswered!.mailbox.account()).rejects.toEqual(new MailboxError("unreachable"));
+  const down = await toolMailbox(
+    withToken(async () => Response.json({ error: "temporarily_unavailable" }, { status: 503 })),
+    s.id,
+    refusedByGmail,
+  );
+  await expect(down!.mailbox.account()).rejects.toEqual(new MailboxError("unreachable"));
   const revoked = await toolMailbox(
     withToken(async () => Response.json({ error: "invalid_grant" }, { status: 400 })),
     s.id,
