@@ -20,7 +20,7 @@ const rule = (r: Partial<ModelRule>): ModelRule => ({ v: 1, class: [], provider:
 
 async function setup() {
   const context = await ownerContext();
-  await personContext(context, "mia", "member");
+  const mia = await personContext(context, "mia", "member");
   const { runnerId } = await runnerWithClis(context);
   await context.db
     .update(runners)
@@ -59,7 +59,7 @@ async function setup() {
         .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, JOB_STEP)))
     )[0]!;
   };
-  return { context, codex, api, setRule, job };
+  return { context, mia, codex, api, setRule, job };
 }
 
 test("a broad rule takes the requester's subscription first, and the workspace's key while that harness is busy", async () => {
@@ -157,4 +157,20 @@ test("the match sees a runner as connected as this process's hub does", () => {
   const hub = { isOnline: (runnerId: string) => runnerId === "here" } as unknown as RunnerHub;
   const routing = new RoutingAdapter(null as never, new CliHarnessAdapter(null as never, hub, null as never), new FakeAdapter() as never);
   expect([routing.runnerOnline("here"), routing.runnerOnline("away")]).toEqual([true, false]);
+});
+
+test("a rule's preview lists only the viewer's own subscriptions, and where enrolling theirs would add a match", async () => {
+  const { context, mia, codex, api } = await setup();
+  const openai = rule({ provider: ["openai"] });
+  const hers = await call(router.agents.previewRule, { rule: openai }, { context: mia });
+  expect(hers.rows[0]).toMatchObject({ harnessId: codex.id, harnessName: "Codex", billing: "user", model: null });
+  expect(hers.rows.some((r) => r.harnessId === api.id && r.billing === "workspace")).toBe(true);
+  expect(hers.connect).toEqual([]);
+  const owners = await call(router.agents.previewRule, { rule: openai }, { context });
+  expect(owners.rows.some((r) => r.billing === "user")).toBe(false);
+  expect(owners.connect).toEqual([{ harnessId: codex.id, harnessName: "Codex", runnerId: codex.runnerId }]);
+  // A subscription-only rule matches nothing for the owner, but says where to connect.
+  const theirs = await call(router.agents.previewRule, { rule: rule({ billing: ["user"] }) }, { context });
+  expect(theirs.rows).toEqual([]);
+  expect(theirs.connect.map((c) => c.harnessId)).toEqual([codex.id]);
 });
