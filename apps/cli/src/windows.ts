@@ -2,6 +2,7 @@
 // (Windows Pro, Enterprise, Education) or, on Windows Home, which has none, VirtualBox. Read without
 // administrator rights, with Windows PowerShell, which every Windows 10 and 11 has.
 import { command, type Check, type Result } from "./check.ts";
+import { win32 } from "node:path";
 import type { Io } from "./io.ts";
 
 /** The edition's id (`Core…` on Windows Home), its name, whether a hypervisor runs, and whether the firmware has virtualization on. */
@@ -12,14 +13,17 @@ const FACTS = [
   "@(Get-CimInstance Win32_Processor)[0].VirtualizationFirmwareEnabled",
 ].join("; ");
 
-const POWERSHELL: [string, string[]] = ["powershell", ["-NoProfile", "-NonInteractive", "-Command", FACTS]];
-
 export function windowsChecks(io: Io, env: Record<string, string | undefined>): Check[] {
+  // By its full path: Windows looks a bare name up in the current folder first.
+  const powershell = win32.join(env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   let facts: Promise<string[] | undefined> | undefined;
   const read = () =>
     (facts ??= (async () => {
       const lines: string[] = [];
-      const code = await io.run(...POWERSHELL, { onLine: (line) => void lines.push(line.trim()), timeout: 30_000 });
+      const code = await io.run(powershell, ["-NoProfile", "-NonInteractive", "-Command", FACTS], {
+        onLine: (line) => void lines.push(line.trim()),
+        timeout: 30_000,
+      });
       return code === 0 && lines.length === 4 ? lines : undefined;
     })());
   return [

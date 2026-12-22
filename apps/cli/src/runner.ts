@@ -203,8 +203,9 @@ function checks(io: Io, tool: Tool, options: Options): Check[] {
         : { status: "problem", found: `${label} isn't installed.`, fix: `Install it: ${page}` };
     },
     // A VM of this name, from an earlier try, would make the tool fail with no hint of what to do.
+    // A Multipass whose daemon can't start leaves its client waiting: the limit lets `ensureTool` say why.
     async () =>
-      (await io.has(tool)) && (await io.run(tool, VM[tool].exists(name), { onLine: () => {} })) === 0
+      (await io.has(tool)) && (await io.run(tool, VM[tool].exists(name), { onLine: () => {}, timeout: 10_000 })) === 0
         ? {
             status: "problem",
             found: `A VM named ${name} already exists.`,

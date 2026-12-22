@@ -35,6 +35,8 @@ jobs:
           if ($code -ne 1) { throw "exit code $code" }
           if ($out -notmatch 'problem  Node\.js 12\.[0-9.]+: Dispand needs Node\.js 26 or later\.') { throw "no Node.js line" }
           if ($out -notmatch 'Update Node\.js: ') { throw "no update line" }
+          # The expected exit code 1 would otherwise fail the step.
+          exit 0
       - name: Without Multipass, the checks list this PC, then it installs Multipass with winget and asks for a new terminal
         shell: bash
         env:

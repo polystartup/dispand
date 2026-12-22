@@ -40,7 +40,7 @@ function fake(
       runs.push({ file, args, ...(options.input === undefined ? {} : { input: options.input }) });
       // Homebrew's install is on PATH at once; winget's only in a new terminal.
       if (file === "brew" && args[0] === "install") installed.push(args.at(-1)!.split("/").at(-1)!);
-      if (file === "powershell") windows.forEach((line) => options.onLine?.(line));
+      if (file.endsWith("powershell.exe")) windows.forEach((line) => options.onLine?.(line));
       if (isPair(args)) {
         // The server's printed link may name any host: the one opened is built from --server.
         options.onLine?.("To pair this runner, open https://elsewhere.example/pair?code=ABCD-EFGH");
@@ -430,7 +430,7 @@ test("Windows: Multipass, installed with winget when missing; a new terminal is 
   const { io, runs } = fake(["none"], ["multipass"]);
   await addRunner(io, options);
   expect(runs.map((r) => [r.file, ...r.args].slice(0, 4).join(" "))).toEqual([
-    "powershell -NoProfile -NonInteractive -Command",
+    "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -NonInteractive -Command",
     "multipass info box",
     "multipass list",
     "multipass launch 24.04 --name",
@@ -444,13 +444,14 @@ test("Windows: a Multipass that never answers (no virtualization) stops with how
   // As the real run does to a client left waiting: killed at its limit, so it fails, 10 s later.
   let now = 0;
   vi.spyOn(Date, "now").mockImplementation(() => now);
-  io.run = async (file, args, options = {}) => (runs.push({ file, args }), args[0] === "list" && limits.push(options.timeout), (now += 15_000), 1);
+  io.run = async (file, args, options = {}) => (runs.push({ file, args }), file === "multipass" && limits.push(options.timeout), (now += 15_000), 1);
   await expect(addRunner(io, { server: "https://d.example", name: "box", platform: "win32", arch: "x64", cloudInit: CLOUD_INIT })).rejects.toThrow(
     /virtualization seems off or unavailable on this PC\.\nTo check: open Task Manager, Performance, CPU/,
   );
   // A try every 15 s (its 10 s, then 5 s apart) until 2 minutes have passed.
   expect(runs.map((r) => [r.file, ...r.args].join(" ")).slice(2)).toEqual(Array(8).fill("multipass list"));
-  expect(limits).toEqual(Array(8).fill(10_000));
+  // `multipass info` first, which would wait on the daemon too.
+  expect(limits).toEqual(Array(9).fill(10_000));
   vi.restoreAllMocks();
 });
 
@@ -473,7 +474,7 @@ test("Windows: the edition and virtualization are in the list; Windows Home with
   const options = { server: "https://d.example", name: "box", platform: "win32", arch: "x64", cloudInit: CLOUD_INIT, memory: 16 * 1024 ** 3, cpus: 8 };
   const home = fake([], ["multipass"], () => false, { windows: ["Core", "Microsoft Windows 11 Home", "False", "False"] });
   await expect(addRunner(home.io, options)).rejects.toThrow("Nothing was changed: fix the 2 problems above, then run this again.");
-  expect(home.runs.map((r) => r.file)).toEqual(["powershell", "multipass"]);
+  expect(home.runs.map((r) => r.file)).toEqual(["C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "multipass"]);
   const list = home.said.slice(home.said.indexOf("Checking what the runner needs:"));
   expect(list.map((line) => line.trim().split(/\s+/)[0])).toEqual(["Checking", "ok", "ok", "problem", "problem", "ok", "ok", "ok", "ok"]);
   const text = flat(list);
