@@ -500,7 +500,11 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   the limit by that difference only. A call whose prompt and default cap together pass the model's
   context is asked once more without the cap, for that call only: what it may write is then less
   than the cap. A step on its person's own subscription costs nothing and is
-  never held, nor is a step with no harness.
+  never held, nor is a step with no harness. Each call also keeps its value at list prices
+  (`value_micros`, whoever paid) and, on a person's own subscription, the subscriber and enrollment its
+  step was placed on (`user_id`, `enrollment_id`): placed once, so a late report still names the one that
+  served it. A call recorded before migration 0217 has no person (unknown), and a deleted person's loses
+  theirs; neither is ever filled in from today's logins.
 - **Agent budgets:** an agent's budget (per day or month; none until a person sets one)
   holds its Jobs, chats, the consults it answers and the workflow steps naming it. Stem's is an
   ordinary one, written as Stem is made at $5 a day (`DEFAULT_STEM_BUDGET`, `ensureAssistant`),

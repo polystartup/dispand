@@ -342,6 +342,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "each origin is placed by whose work it is and who started it";
   "a consult's grant is denied at the next request once its chain is no longer all hers";
   [`supervisor.test.ts`](apps/runner/src/subscriptions/supervisor.test.ts): "the subscription logins are never among a worker's mounts".
+- **A call is attributed to whoever paid for it when it is recorded, never later.** A personal call keeps the subscriber
+  and enrollment its step was placed on; an older one, or a deleted person's, stays unknown; nothing is read from today's logins.
+  [`cli.test.ts`](packages/domain/src/spending/cli.test.ts): "an enrollment replaced halfway keeps its calls: a report that comes late still names the one that served it";
+  [`spending-attribution-migration.test.ts`](packages/domain/src/db/spending-attribution-migration.test.ts): "an older call keeps what was recorded: its amount as its value, a personal one's person unknown, its provider from its harness while it exists".
 - **A session's tool calls reach Dispand without the tokens Dispand gave the session.** A call's arguments are
   conversation content; the runner masks its session's tokens (its Job's, its grant's relay's) and its own in them
   before the event leaves the machine, and refuses a call whose approval would show one, asking nobody.

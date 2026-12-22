@@ -728,8 +728,21 @@ export const spendingCalls = pgTable(
     planLogin: boolean("plan_login").notNull().default(false),
     // On a person's own subscription: costs nothing and counts toward no budget.
     personal: boolean("personal").notNull().default(false),
+    // A personal call's subscriber and enrollment, from its step's placement when it was recorded: never
+    // inferred later. Null on an older call (its person unknown) and once its person is deleted. The
+    // enrollment is no foreign key: a removed or replaced one keeps its calls.
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    enrollmentId: text("enrollment_id"),
+    // Its tokens at list prices, whoever pays (`cost_micros` is what it counts toward budgets). Null on an older personal call.
+    valueMicros: bigint("value_micros", { mode: "number" }),
+    // The provider whose prices it took (`anthropic` for Claude Code, `openai` for Codex); null when it couldn't be told.
+    provider: text("provider"),
   },
-  (t) => [index("spending_calls_workspace_at_idx").on(t.workspaceId, t.at), index("spending_calls_run_idx").on(t.runId)],
+  (t) => [
+    index("spending_calls_workspace_at_idx").on(t.workspaceId, t.at),
+    index("spending_calls_run_idx").on(t.runId),
+    check("spending_calls_personal_attribution", sql`(${t.enrollmentId} is null) or ${t.personal}`),
+  ],
 );
 
 /**
