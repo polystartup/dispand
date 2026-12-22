@@ -405,6 +405,8 @@ const update = memberProcedure
           ...scheduleColumns(config, previous, enabled, now),
           // Its Jobs run as whoever last changed it: no one makes an earlier author's Jobs run their words.
           ownerId: context.actorId,
+          // Saved by its owner now: what others changed since is theirs to run (`runners/grants.ts`).
+          othersEdited: false,
           updatedAt: now,
         })
         .where(eq(triggersTable.id, input.id))

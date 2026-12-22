@@ -297,7 +297,7 @@
   },
   "subscription": {
     "title": "Your subscription",
-    "hint": "Your own {{cli}} subscription runs your own work on this runner, such as the Jobs and chats you start by hand. Everything else keeps using the workspace's credential.",
+    "hint": "By enrolling, you allow Dispand to use your {{cli}} subscription on this runner for work you start or schedule in this workspace, even while you're away. Other people can't use it.",
     "runnerTools": "Runner tools of this runner ({{tools}}) run their commands next to the subscription's sign-in, on the machine: enroll only if you trust them with it.",
     "notEnrolled": "Not enrolled.",
     "revoked": "Your enrollment was revoked.",
