@@ -76,3 +76,5 @@ export { flushTelemetry, startTelemetry, stopTelemetry } from "./telemetry/index
 export { bootstrapOrganization } from "./workspace/lifecycle.ts";
 export { answerRefusal } from "./workspace/gate.ts";
 export { countDelivery, MAX_WEBHOOK_BODY_BYTES, receiveDelivery } from "./triggers/webhooks.ts";
+export { fakeMailboxes } from "./deliverables/fake-mailbox.ts";
+export type { MailboxOf } from "./deliverables/mailbox.ts";

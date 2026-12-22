@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { tools } from "../db/schema.ts";
+import type { MailboxOf } from "./mailbox.ts";
 import type { DraftContent, DraftEdit } from "./model.ts";
 import { type Mailbox, MailboxError, type SentMail } from "./provider.ts";
 
@@ -89,5 +92,20 @@ export function fakeMailbox(account = "office@firm.example") {
       drafts.delete(draftId);
       sent.push({ messageId: `m_${randomUUID()}`, at: new Date(), mark: null, draftId, content: draft.content });
     },
+  };
+}
+
+/**
+ * Development only (`DISPAND_FAKE_MAILBOX=1`, never in a production build, `apps/web/src/server/config.ts`): each tool's
+ * mailbox in memory, signed in by whoever added the tool, so an end-to-end test drafts, reviews and sends with no Gmail.
+ */
+export function fakeMailboxes(): MailboxOf {
+  const boxes = new Map<string, ReturnType<typeof fakeMailbox>>();
+  return async ({ db }, toolId) => {
+    if (!toolId) return null;
+    const [row] = await db.select({ ownerId: tools.ownerId }).from(tools).where(eq(tools.id, toolId));
+    if (!row) return null;
+    if (!boxes.has(toolId)) boxes.set(toolId, fakeMailbox());
+    return { mailbox: boxes.get(toolId)!.mailbox, signer: async () => row.ownerId };
   };
 }

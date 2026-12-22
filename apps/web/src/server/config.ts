@@ -26,6 +26,8 @@ export type ServerConfig = {
   filesDir: string;
   /** Development only: `DISPAND_GIT_FILE_URLS=1` lets marketplaces be `file://` Git URLs (e2e fixtures). */
   gitFileUrls: boolean;
+  /** Development only: `DISPAND_FAKE_MAILBOX=1` gives each tool's mail drafts a mailbox in memory instead of Gmail (e2e). */
+  fakeMailbox?: true;
   /** Development only: `DISPAND_STARTER_HOP_MS`, how long the person who started a run has before its question escalates, instead of 72 h (e2e). */
   starterHopMs?: number;
   /**
@@ -108,6 +110,7 @@ export function loadServerConfig(
     host: env.HOST,
     filesDir: settings.DISPAND_FILES_DIR!,
     gitFileUrls: !production && env.DISPAND_GIT_FILE_URLS === "1",
+    ...(!production && env.DISPAND_FAKE_MAILBOX === "1" ? { fakeMailbox: true as const } : {}),
     ...(!production && env.DISPAND_UNLIMITED_WORKSPACES === "1" && settings.DATABASE_URL === "pglite://memory" ? { unlimitedWorkspaces: true } : {}),
     ...(hopMs ? { starterHopMs: Number(hopMs) } : {}),
     ...(traceUrl ? { traceUrl } : {}),

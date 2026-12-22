@@ -47,6 +47,8 @@ import {
   type SecretBox,
   type SkillsDirectory,
   type ToolConnector,
+  fakeMailboxes,
+  type MailboxOf,
 } from "@dispand/domain";
 import type { BetterAuthRateLimitStorage } from "better-auth";
 import { COMMIT } from "./build-id.ts";
@@ -71,6 +73,8 @@ export type App = {
   /** Where attachment files' bytes live: `buildApp`'s `files`, or `DISPAND_FILES_DIR` on local disk. */
   files: FileStore;
   gitFileUrls: boolean;
+  /** Development only (`DISPAND_FAKE_MAILBOX`): mail drafts in memory instead of Gmail. */
+  mailboxOf?: MailboxOf;
   traceUrl?: string;
   /** The skill directory Stem searches, with the fetch that reaches it; absent when the setting turns it off. */
   skillsDirectory?: SkillsDirectory;
@@ -186,6 +190,7 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
     rateLimits: options.rateLimitStorage ?? memoryRateLimits(),
     files,
     gitFileUrls: config.gitFileUrls,
+    ...(config.fakeMailbox ? { mailboxOf: fakeMailboxes() } : {}),
     traceUrl: config.traceUrl,
     // Like tool calls, never the app's own addresses in production; no redirect is followed (`plugins/skills-directory.ts`).
     ...(config.skillsDirectory

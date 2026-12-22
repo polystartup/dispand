@@ -17,6 +17,7 @@ const server = (port: number, extra: Record<string, string> = {}) => ({
     DATABASE_URL: "pglite://memory",
     BETTER_AUTH_URL: `http://localhost:${port}`,
     DISPAND_GIT_FILE_URLS: "1",
+    DISPAND_FAKE_MAILBOX: "1",
     // Instrumented as in production, and exporting often; its idle connections kept (`e2e/keep-alive.mjs`).
     NODE_OPTIONS: "--import ./telemetry-preload.mjs --import ./e2e/keep-alive.mjs",
     OTEL_EXPORTER_OTLP_ENDPOINT: COLLECTOR,
