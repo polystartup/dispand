@@ -201,6 +201,8 @@ export function AgentEditor({
     ...value,
     // As the server keeps them: a value saved then read again is the same.
     name: value.name.trim(),
+    // A rule picks its harness per session; the agent still names one, so a new rule agent takes the first.
+    harnessId: value.harnessId || (value.modelRule ? (harnesses.data?.[0]?.id ?? "") : ""),
     ...(effort !== (agent?.effort ?? null) || value.harnessId !== agent?.harnessId ? { effort } : {}),
     escalations: escalations.map(({ userId }) => ({ userId })),
     ...rights,
@@ -490,7 +492,7 @@ export function AgentEditor({
           <SaveButton
             mutation={[create, update]}
             errorText={t("editor.saveFailed")}
-            disabled={!values.name.trim() || !values.harnessId || (values.modelRule !== null && isEmptyRule(values.modelRule))}
+            disabled={!values.name.trim() || (values.modelRule === null ? !values.harnessId : isEmptyRule(values.modelRule) || !harnesses.data?.length)}
           >
             {agent ? t("editor.save") : t("editor.create")}
           </SaveButton>
