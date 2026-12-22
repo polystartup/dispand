@@ -106,7 +106,7 @@ type ToolResult = { content: { type: "text"; text: string }[]; structuredContent
  */
 function toolCall(app: ConnectorApp, grant: ConnectorGrant, name: string, work: () => Promise<ToolResult>): Promise<ToolResult> {
   return inSpan(traces, "connector.tool", { "mcp.tool.name": name }, errorKind, async (span) => {
-    const counted = (result: "ok" | "refused") => {
+    const counted = (result: "ok" | "refused" | "failed") => {
       span.setAttribute("dispand.result", result);
       toolCalls.add(1, { "mcp.tool.name": name, "dispand.result": result });
     };
@@ -115,9 +115,14 @@ function toolCall(app: ConnectorApp, grant: ConnectorGrant, name: string, work: 
       counted("refused");
       return { content: [{ type: "text", text: refused.message }], isError: true };
     }
-    const result = await inScope({ userId: grant.userId, organizationId: grant.organizationId, workspaceId: grant.workspaceId }, work);
-    counted("ok");
-    return result;
+    try {
+      const result = await inScope({ userId: grant.userId, organizationId: grant.organizationId, workspaceId: grant.workspaceId }, work);
+      counted("ok");
+      return result;
+    } catch (err) {
+      counted("failed");
+      throw err;
+    }
   });
 }
 
