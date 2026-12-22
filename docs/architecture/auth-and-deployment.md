@@ -257,7 +257,7 @@
 - **MCP for AI hosts** (`/mcp`, `packages/domain/src/connector/mcp.ts`): Dispand's MCP server for hosts such as
   Claude, on the MCP server SDK, stateless, answering MCP 2026-07-28 (the SDK refuses a request whose `Mcp-Method` or
   `Mcp-Name` header differs from its body) and 2025-11-25. Only a valid connector token gets past its sign-in gate, which
-  reads the headers only; none is issued yet. Any other request (no bearer, a bearer not shaped `dc_`, which is never
+  reads the headers only; no endpoint issues one yet (the authorization server comes with the plugin's routes). Any other request (no bearer, a bearer not shaped `dc_`, which is never
   looked up, or an unknown one) gets a 401 whose `WWW-Authenticate` names the protected resource metadata
   (`/.well-known/oauth-protected-resource/mcp`, RFC 9728: the resource, the issuer `<BETTER_AUTH_URL>/api/auth`, the
   scope `offline_access`), both built from `BETTER_AUTH_URL`, never the request's host. Those answers are counted per
@@ -265,6 +265,21 @@
   which an edition running several processes shares, or this process's memory), a 429 past them. A body past 1.25 MiB
   is refused before it is parsed (`server.ts`, and the SDK again). Spans carry the method and the outcome; the counter
   `dispand.connector.requests` the outcome.
+- **Connector grants and tokens** (`packages/domain/src/connector/grants.ts`): a grant (`connector_grants`) binds one
+  person, organization, workspace and client (its `client_id` URL), under the label Dispand gave the client. The tokens
+  are the OAuth provider plugin's (its seven tables, `oauth_*`, beside Better Auth's), stored hashed (SHA-256 of the
+  token without its `dc_` prefix), each naming its grant in `reference_id`. The gate's check reads, on every request:
+  the access token unrevoked, unexpired, bound to this `/mcp` alone and, when issued in a browser session, that session
+  live; its grant not ended, of the token's person and client; a live refresh token of the grant (unrevoked and
+  unexpired, or rotated within the minute, since the plugin revokes the old one before it writes the new); and the
+  person's role in the workspace (`authorize()`). A grant with no refresh token left, or whose person lost the
+  workspace, is ended on the way; every refusal is the same 401. A grant is pending until its code is exchanged: it has
+  no token, so nothing reaches it. **One end path** (`endGrant`) ends a grant for good: it marks it ended with its
+  reason and its `connector.revoked` row, then deletes its tokens (deleted, not revoked: a revoked refresh token
+  presented again would be a reuse, which ends every grant of that client and person). Past the gate the tools act for
+  the grant, in its scope; while the install refuses its organization, a call is a tool error. The one tool so far,
+  `stem_start`, names the person and the workspace. Spans and the counter `dispand.connector.tool_calls` carry the
+  tool's name and outcome; `dispand.connector.grants_ended` counts ends by known label (else `other`) and reason.
 - **Health** (`GET /api/health`, `src/server/health.ts`): 200 once the app started and the
   database answers and, in a process whose scheduler runs, while a tick completed in the last 5
   minutes (`Scheduler.sinceTick`: a failed tick, one of whose claims failed included, doesn't count, the poll walks a tick began don't

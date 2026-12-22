@@ -154,7 +154,11 @@
   money, and subscription use apart. Stem's rows are written as any agent's, with their Job, agent
   and amounts; the ones written before migration 0184 had none of these, and still name no one. A change to an agent's budget or limit per Job is filed under that agent (`agentId`), with its name then
   (`agentName`), and one to a trigger's under its agent, with the trigger's id and name then
-  (`triggerId`, `triggerName`).
+  (`triggerId`, `triggerName`). **Connected apps** (`connector/grants.ts`): `connector.revoked`, on the `connector`
+  resource (the grant's id), filed under the grant's person in its workspace and written only by the one end path
+  (`endGrant`), in the transaction that ends the grant, with the client's label (`clientLabel`, never its URL) and why
+  (`reason`: `person`, `manager`, `reuse`, `expired`, `client`, `never-exchanged`, `access-lost`); a person or the
+  scheduler (an end found at use: refresh tokens gone, access lost) is the actor.
   `audit.list` (the workspace's rows, each person actor named, "you" for the reader; owner, or a `configure` Job as
   `audit_list`, which gets only rows naming no table or one of its own and no run it can't read; each row says which of the Jobs it names its reader can open (`openable`), and the page links those alone, and which of the others are in a private conversation (`inPrivate`), which the page says beside the id; keyset pages of 50 on
   `(at, id)`, the cursor carrying `at` to the microsecond) filters by actor type, agent, Job,

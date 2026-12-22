@@ -168,6 +168,9 @@
     },
     "webhook": {
       "received": "Livraison de webhook reçue"
+    },
+    "connector": {
+      "revoked": "Application connectée déconnectée"
     }
   },
   "resource": {
@@ -192,7 +195,8 @@
     "page": "Page",
     "workspace": "Espace de travail",
     "user": "Personne",
-    "budget": "Budget"
+    "budget": "Budget",
+    "connector": "Application connectée"
   },
   "detail": {
     "agentId": "Id de l’agent",
@@ -220,6 +224,7 @@
     "triggerName": "Déclencheur",
     "skillName": "Compétence",
     "pluginName": "Plugin",
+    "clientLabel": "Client",
     "skills": "Compétences",
     "tools": "Outils",
     "agents": "Agents",
@@ -331,7 +336,8 @@
     "plugin": "Changements de plugins",
     "workspace": "Accès à l’espace de travail",
     "profile": "Profil",
-    "budget": "Budgets"
+    "budget": "Budgets",
+    "connector": "Applications connectées"
   },
   "privateConversation": "une conversation privée"
 }

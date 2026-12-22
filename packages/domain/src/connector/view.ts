@@ -51,7 +51,7 @@ export function viewHtml(title: string, script: string): string {
 }
 
 /** A view as the resource `uri` serves it: no connect, resource, frame or base domain, and the origin Claude gives `/mcp`'s views. */
-export function viewResource(app: ConnectorApp, uri: string, html: string) {
+export function viewResource(app: Pick<ConnectorApp, "appUrl">, uri: string, html: string) {
   return {
     uri,
     mimeType: RESOURCE_MIME_TYPE,

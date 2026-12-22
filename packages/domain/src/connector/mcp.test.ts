@@ -1,16 +1,26 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { OAuthError, OAuthErrorCode, type OAuthTokenVerifier } from "@modelcontextprotocol/server";
 import { expect, onTestFinished, test, vi } from "vitest";
+import type { Db } from "../db/client.ts";
 import { ADDRESS_LIMIT, memoryRateLimits, VENDOR_LIMIT } from "./limits.ts";
 import { handleConnectorMcp, MAX_BODY_BYTES, protectedResourceMetadataResponse } from "./mcp.ts";
 
 const APP_URL = "https://dispand.test";
 const URL_ = `${APP_URL}/mcp`;
 const METADATA = `${APP_URL}/.well-known/oauth-protected-resource/mcp`;
-const appOf = () => ({ rateLimits: memoryRateLimits(), appUrl: APP_URL });
+/** A database that fails the test if touched: without a connector-shaped bearer, nothing is looked up. */
+const untouchable = new Proxy(
+  {},
+  {
+    get: () => {
+      throw new Error("database touched");
+    },
+  },
+) as Db;
+const appOf = () => ({ rateLimits: memoryRateLimits(), appUrl: APP_URL, db: untouchable, authDb: untouchable });
 type App = ReturnType<typeof appOf>;
 
-/** A verifier that knows one token, for this resource, standing in for the connector tokens to come. */
+/** A verifier that knows one token, for this resource, with no grant behind it: the protocol past the gate (`grants.test.ts` has the real one). */
 const TOKEN = "dc_test-token-0123456789";
 const KNOWN = new Set([TOKEN]);
 const oneToken: OAuthTokenVerifier = {
@@ -83,17 +93,11 @@ test("without a valid connector token, every method, tool name and bearer gets t
   expect(fetchSpy).not.toHaveBeenCalled();
 });
 
-test("a connector-shaped token nobody issued gets the same 401, and the default verifier knows none", async () => {
+test("a connector-shaped token nobody issued gets the same 401", async () => {
   noFetch();
-  const app = appOf();
-  for (const [token, verifier] of [
-    ["dc_not-a-token-0123456789", oneToken],
-    [TOKEN, undefined],
-  ] as const) {
-    const response = await handleConnectorMcp(request("tools/list", {}, { authorization: `Bearer ${token}` }), app, verifier);
-    expect(response.status).toBe(401);
-    expect(response.headers.get("www-authenticate")).toBe(CHALLENGE);
-  }
+  const response = await handleConnectorMcp(request("tools/list", {}, { authorization: "Bearer dc_not-a-token-0123456789" }), appOf(), oneToken);
+  expect(response.status).toBe(401);
+  expect(response.headers.get("www-authenticate")).toBe(CHALLENGE);
 });
 
 test("a verifier failing for another reason than the token is an error, never a sign-in", async () => {
@@ -150,7 +154,7 @@ test("the memory limiter starts a new window once one is past, forgetting the ad
   }
 });
 
-// Past the gate (a verifier standing in for connector tokens): the protocol, with nothing listed yet.
+// Past the gate (a verifier standing in for connector tokens, with no grant): the protocol.
 
 /** An MCP client on the current revision with the one token, its requests going straight to the handler; `seen` records each. */
 async function connect(app: App, seen: Request[] = []) {
@@ -168,7 +172,7 @@ async function connect(app: App, seen: Request[] = []) {
   return client;
 }
 
-test("with a valid token, nothing is listed yet, on either revision", async () => {
+test("past the gate, a token with no grant behind it lists nothing, on either revision", async () => {
   const app = appOf();
   const client = await connect(app);
   expect((await client.listTools()).tools).toEqual([]);
