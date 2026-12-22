@@ -24,8 +24,8 @@ const WAIT_SECONDS = 300;
 const SECRETS = ["DISPAND_AUTH_SECRET", "DISPAND_SECRET_KEY", "DISPAND_SETUP_CODE", "DISPAND_POSTGRES_PASSWORD"] as const;
 
 /**
- * What Compose reads from the environment for this project: `COMPOSE_*` and every variable `compose.yaml`
- * names, read from the file itself so a new one is covered too. Left out of the commands it runs, so a shell
+ * What Compose reads from the environment for this project: `COMPOSE_*` and every variable its files
+ * (`compose.yaml` and our override) name, read from the files themselves so a new one is covered too. Left out of the commands it runs, so a shell
  * set up for another project can't change which files, project, port or secrets they use: `.env` alone decides.
  */
 export function ambient(composeYaml: string) {
@@ -34,7 +34,7 @@ export function ambient(composeYaml: string) {
 }
 
 // 127.0.0.1, not localhost: the one address Docker publishes on, so nothing else on ::1 answers in its place.
-const OVERRIDE = `# Written by npx dispand self-host: Dispand on this machine only, at http://127.0.0.1:<DISPAND_PORT>.
+export const OVERRIDE = `# Written by npx dispand self-host: Dispand on this machine only, at http://127.0.0.1:<DISPAND_PORT>.
 # To expose it, put HTTPS in front of it: ${DOCS}/reverse-proxy.md
 services:
   app:
@@ -334,7 +334,7 @@ export const run: Run = async (args, io: Io) => {
       Boolean(process.stdin.isTTY),
       (question) => io.ask(question),
       (url) => io.open(url),
-      ambient(COMPOSE_YAML),
+      ambient(COMPOSE_YAML + OVERRIDE),
     ),
     { dir, port, project, platform: platform(), composeYaml: COMPOSE_YAML },
   );
