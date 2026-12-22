@@ -282,6 +282,7 @@ const listed = (id: string, over: object = {}) => ({
   shared: true,
   startedBy: "Ada",
   canContinue: false,
+  client: null,
   ...over,
 });
 

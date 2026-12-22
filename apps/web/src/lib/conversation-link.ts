@@ -18,11 +18,13 @@ export function conversationTarget(row: Pick<Conversation, "id" | "triggerId" | 
   return { to: "/assistant", search } as const;
 }
 
-/** Whose a listed conversation is, in one line: its agent, with its person's name when it is someone else's. */
+/** Whose a listed conversation is, in one line: its agent (from which AI app, for one held there), with its person's name when it is someone else's. */
 export function useAgentAndPerson() {
   const { t } = useTranslation(["shell", "runs"]);
   return (row: Conversation) => {
-    const agent = row.agentName ?? t("shell:history.unknownAgent");
+    const named = row.agentName ?? t("shell:history.unknownAgent");
+    // One held in an AI host says which: its client's label, never its address.
+    const agent = row.client ? t("shell:history.fromClient", { agent: named, client: row.client }) : named;
     return row.scope === "personal" ? agent : t("shell:history.agentAndPerson", { agent, name: row.startedBy ?? t("runs:formerMember") });
   };
 }

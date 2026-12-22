@@ -3,21 +3,25 @@ import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
+import { ensureAssistant } from "../agents/builtin.ts";
 import type { Db } from "../db/client.ts";
 import { currentScope, inScope, setTenancy, shared, SYSTEM } from "../db/scope.ts";
 import {
   audit,
   connectorGrants,
+  harnesses,
   oauthAccessToken,
   oauthClient,
   oauthRefreshToken,
   organizationMembers,
   organizations,
+  runners,
   session,
   user,
   workspaceMembers,
   workspaces,
 } from "../db/schema.ts";
+import { Engine } from "../engine/engine.ts";
 import { testDb } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { endGrant, storedToken } from "./grants.ts";
@@ -38,7 +42,13 @@ async function install() {
   await db.insert(organizationMembers).values({ organizationId: "org", userId: "pat", role: "member" });
   await db.insert(workspaceMembers).values({ workspaceId: "ws", userId: "pat", role: "member" });
   await db.insert(oauthClient).values({ id: "c1", clientId: CLIENT, redirectUris: ["https://claude.ai/api/mcp/auth_callback"] });
-  return { db, app: { db, authDb: db, rateLimits: memoryRateLimits(), appUrl: APP_URL } };
+  // The workspace's Stem, whose conversations a connection holds; they start no session, so the engine runs none.
+  await db.insert(runners).values({ id: "runner", workspaceId: "ws", ownerId: "pat", name: "laptop" });
+  await db.insert(harnesses).values({ id: "harness", ownerId: "pat", workspaceId: "ws", name: "Claude Code", runnerId: "runner", kind: "claude-code", permissionMode: "default" });
+  await ensureAssistant(db, "pat", "harness", "ws");
+  const engine = new Engine(db, {} as never);
+  onTestFinished(() => engine.stop());
+  return { db, app: { db, authDb: db, engine, rateLimits: memoryRateLimits(), appUrl: APP_URL } };
 }
 
 let tokens = 0;
@@ -107,7 +117,7 @@ test("a valid token passes the gate for its grant: exactly stem_start is listed,
   onTestFinished(() => client.close());
   expect((await client.listTools()).tools.map((t) => t.name)).toEqual(["stem_start"]);
   const started = await client.callTool({ name: "stem_start", arguments: {} });
-  expect(started.structuredContent).toEqual({ person: "Pat", workspace: "Acme" });
+  expect(started.structuredContent).toEqual({ conversation: expect.stringMatching(/^run_/), person: "Pat", workspace: "Acme" });
   // The legacy revision too.
   const legacy = await resultOf(await call(app, token));
   expect((legacy.tools as { name: string }[]).map((t) => t.name)).toEqual(["stem_start"]);

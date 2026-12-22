@@ -204,7 +204,7 @@ export const AuditDetails = z
     rowId: id,
     eventId: id,
     memoryId: id,
-    /** A personal action's grant and the enrollment it spends (`runners/grants.ts`). */
+    /** A personal action's grant and the enrollment it spends (`runners/grants.ts`); a connector conversation's grant (`connector/`). */
     grantId: id,
     enrollmentId: id,
     /** A step its agent asked of a conversation's person (`setup_steps`). */

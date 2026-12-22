@@ -317,6 +317,7 @@ const chat = {
   activityAt: new Date(0),
   shared: true,
   startedBy: "Ana",
+  client: null,
 };
 const hers = { workspaceId: "ws_theirs", canManage: false, canStop: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false, conversation: null };
 async function openChat(canContinue: boolean, access: Awaited<ReturnType<typeof fake.runs.access>> = hers) {

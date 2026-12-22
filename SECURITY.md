@@ -98,6 +98,15 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`connector/apps.test.ts`](packages/domain/src/connector/apps.test.ts): "a member sees and ends only their own; a manager sees the workspace's others by person and ends one, whose token stops at once",
   "a person sees their connections in every workspace they open, with when they connected and last used them; a pending or ended one isn't listed" and
   "a person ends their own connection, in another workspace too; a made-up or ended one is refused or does nothing".
+- **A connector's conversation is one of its person's Stem conversations, and nothing more**: a Job of the workspace's
+  Stem, from Stem's chat, made for the grant's person with no step, so no session or model of Dispand's ever runs for
+  it. Its handle is checked against the grant and its person at every call (another grant's is a missing one), it is
+  steered at its start when Stem carries community content, and every end (its person's stop, its grant's end, its
+  person leaving, 30 days unused with nothing waiting) expires the Approvals in it and withdraws their proposals.
+  [`connector/conversations.test.ts`](packages/domain/src/connector/conversations.test.ts): "another grant's handle, an ended conversation's or a made-up one is treated as missing",
+  "recovery and the engine's passes leave a conversation alone: no step, no session, still going" and
+  "every end expires the Approvals waiting in it and withdraws their proposals: its person's stop, its grant's end, 30 days unused";
+  [`workspace/run-starts.test.ts`](packages/domain/src/workspace/run-starts.test.ts): "whatever starts a run, it is read by whom its way of starting says, through every procedure and tool: the workspace's by every member and Job, a conversation's by its person".
 - **Dispand's views in an AI host open no channel to the model**: they declare no capability and register no app
   tool, never write the model's context or send it a message, render only the tool's result as text (never the input
   the host forwards), take host messages only from their parent, and load, connect to and frame no outside domain.

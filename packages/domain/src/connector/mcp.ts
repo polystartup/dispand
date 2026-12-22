@@ -19,6 +19,7 @@ import { user, workspaces } from "../db/schema.ts";
 import { errorKind, logError } from "../log.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
+import { conversationFor, type ConversationsApp, NoStem } from "./conversations.ts";
 import { connectorTokens, grantOf, type ConnectorGrant, type GrantStores } from "./grants.ts";
 import { signInRefused } from "./limits.ts";
 
@@ -50,8 +51,8 @@ const metrics = meter("connector");
 const requests = metrics.counter("dispand.connector.requests", { description: "Requests to /mcp, by outcome" });
 const toolCalls = metrics.counter("dispand.connector.tool_calls", { description: "Workspace tool calls on /mcp, by tool and outcome" });
 
-/** What `/mcp` needs of the app: where sign-in answers are counted, the install's own URL, and where grants and tokens are. */
-export type ConnectorApp = GrantStores & { rateLimits: BetterAuthRateLimitStorage; appUrl: string };
+/** What `/mcp` needs of the app: where sign-in answers are counted, the install's own URL, where grants and tokens are, and the engine conversations run on. */
+export type ConnectorApp = GrantStores & ConversationsApp & { rateLimits: BetterAuthRateLimitStorage; appUrl: string };
 
 /** `/mcp` on the install's own URL (never the request's `Host`), the resource its tokens are bound to. */
 export const resourceUrl = (app: Pick<ConnectorApp, "appUrl">) => new URL("/mcp", app.appUrl);
@@ -126,25 +127,43 @@ function toolCall(app: ConnectorApp, grant: ConnectorGrant, name: string, work: 
   });
 }
 
-/** The workspace tools of a grant's request. For now only the start of a conversation, which names who and where. */
+/** The handle every workspace tool takes, and every result gives back. */
+const CONVERSATION = z
+  .string()
+  .max(64)
+  .optional()
+  .describe("The conversation handle a previous Dispand result gave. Leave it out to start a new conversation with stem_start.");
+
+/**
+ * The workspace tools of a grant's request. For now only the start of a conversation, which opens a new one (or goes on
+ * with the one its handle names) and names who and where.
+ */
 function serverFor(app: ConnectorApp, grant: ConnectorGrant | undefined): McpServer {
   const server = new McpServer({ name: "dispand", version: VERSION }, { capabilities: { tools: {} } });
   if (!grant) return server;
   server.registerTool(
     "stem_start",
     {
-      description: "Returns the person this connection acts for and the Dispand workspace it works in.",
-      inputSchema: z.object({}),
-      outputSchema: z.object({ person: z.string(), workspace: z.string() }),
+      description:
+        "Starts a conversation with Dispand, or goes on with the one its handle names: returns the conversation's handle, the person this connection acts for and the Dispand workspace it works in.",
+      inputSchema: z.object({ conversation: CONVERSATION }),
+      outputSchema: z.object({ conversation: z.string(), person: z.string(), workspace: z.string() }),
     },
-    () =>
+    ({ conversation }) =>
       toolCall(app, grant, "stem_start", async () => {
+        let handle: string;
+        try {
+          handle = await conversationFor(app, grant, conversation, true);
+        } catch (err) {
+          if (err instanceof NoStem) return { content: [{ type: "text", text: err.message }], isError: true };
+          throw err;
+        }
         const [[person], [workspace]] = await Promise.all([
           app.db.select({ name: user.name }).from(user).where(eq(user.id, grant.userId)),
           app.db.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.id, grant.workspaceId)),
         ]);
-        const names = { person: person?.name ?? "", workspace: workspace?.name ?? "" };
-        return { content: [{ type: "text", text: JSON.stringify(names) }], structuredContent: names };
+        const started = { conversation: handle, person: person?.name ?? "", workspace: workspace?.name ?? "" };
+        return { content: [{ type: "text", text: JSON.stringify(started) }], structuredContent: started };
       }),
   );
   return server;

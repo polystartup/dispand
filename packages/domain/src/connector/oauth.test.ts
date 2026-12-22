@@ -3,7 +3,8 @@ import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { createAuth } from "../auth.ts";
 import { audit, connectorGrants, oauthClient, oauthRefreshToken } from "../db/schema.ts";
-import { ownerContext } from "../runners/test-support.ts";
+import { ensureAssistant } from "../agents/builtin.ts";
+import { harnessIn, ownerContext } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { sweepGrants } from "./grants.ts";
 import { memoryRateLimits } from "./limits.ts";
@@ -46,9 +47,11 @@ async function install() {
       return doc ? Response.json(doc, { headers: { "cache-control": "max-age=3600" } }) : new Response(null, { status: 404 });
     },
   });
+  // The workspace's Stem, whose conversations a connection holds.
+  await ensureAssistant(owner.db, owner.ownerId, (await harnessIn(owner.db, owner.workspaceId, owner.ownerId)).harnessId, owner.workspaceId);
   const stores = { db: owner.db, authDb: owner.db };
   const http = connectorAuthHandler((request) => auth.handler(request), stores);
-  return { ...owner, auth, http, fetched, stores, app: { ...stores, rateLimits: memoryRateLimits(), appUrl: APP_URL } };
+  return { ...owner, auth, http, fetched, stores, app: { ...stores, engine: owner.engine, rateLimits: memoryRateLimits(), appUrl: APP_URL } };
 }
 type Installed = Awaited<ReturnType<typeof install>>;
 

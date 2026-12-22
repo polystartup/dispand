@@ -656,7 +656,12 @@ export type RunTrigger =
   /** Another Job's consult (`engine/consults.ts`): its question row, and what the trigger node gives the Job (the question, who asks). */
   | { type: "consult"; questionId: string; outputs: Record<string, string> }
   /** An update's conflicts the owner handed to Stem (`plugins/resolve.ts`), as the trigger node gives them to the Job. */
-  | { type: "stem"; pluginId: string; outputs: Record<string, string> };
+  | { type: "stem"; pluginId: string; outputs: Record<string, string> }
+  /**
+   * A person's Stem conversation from an AI host (`connector/conversations.ts`), under one connector grant: made without
+   * steps, as the host's model does the thinking. Nothing starts a session for it.
+   */
+  | { type: "connector"; grantId: string };
 export const STEP_STATUSES = ["pending", "running", "waiting", "succeeded", "failed", "skipped"] as const;
 export type StepStatus = (typeof STEP_STATUSES)[number];
 export const TURN_STATUSES = ["unknown", "idle", "running"] as const;
