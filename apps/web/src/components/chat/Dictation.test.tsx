@@ -78,7 +78,7 @@ function renderComposer(language: "en" | "fr" = "en") {
   );
   const view = render(wrap("run_1"));
   const rerun = (runId: string, open = true, active = true) => view.rerender(wrap(runId, open, active));
-  return { onNew, rerun, field: screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement };
+  return { onNew, rerun, field: screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" }) };
 }
 const frame = () => act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
 
