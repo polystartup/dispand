@@ -44,6 +44,10 @@ async function world(placement: "chat" | "button") {
   });
   const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
   const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "", toolIds: ["tool_mail"] }, { context: owner });
+  // Drafts are made without asking, as the catalog's Gmail sets it; a test may set it back.
+  const drafting = (permission: "run" | "ask") =>
+    call(router.agents.setToolPermission, { agentId: agent.id, toolId: "tool_mail", action: "create_draft", permission }, { context: owner });
+  await drafting("run");
   const trigger = await call(
     router.triggers.create,
     { agentId: agent.id, name: "Go", instructions: "Draft.", config: { kind: "manual", placement } },
@@ -70,7 +74,7 @@ async function world(placement: "chat" | "button") {
   const id = made.output.id as string;
   const [row] = await db.select().from(deliverables).where(eq(deliverables.id, id));
   const request = async () => (await db.select().from(questions).where(eq(questions.runId, runId)))[0];
-  return { db, engine, fake, signer, owner, lea, job, runId, tool, id, draftId: row!.draftId, emit, request };
+  return { db, engine, fake, signer, owner, lea, job, runId, tool, id, draftId: row!.draftId, emit, request, drafting };
 }
 
 const codeOf = (promise: Promise<unknown>) =>
@@ -78,6 +82,19 @@ const codeOf = (promise: Promise<unknown>) =>
     () => "ok",
     (err: { code?: string }) => err.code,
   );
+
+test("reviews › a Job makes or saves no draft when the tool's Create a draft action asks first: nothing reaches the mailbox", async () => {
+  const w = await world("chat");
+  await w.drafting("ask");
+  const before = JSON.stringify(await w.fake.mailbox.read(w.draftId));
+  expect(await w.tool("deliverables_create", { toolId: "tool_mail", ...draft })).toMatchObject({ ok: false, error: expect.stringContaining("asks first") });
+  expect(await w.tool("deliverables_save", { id: w.id, base: 1, ...draft, body: "Second." })).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("asks first"),
+  });
+  expect(JSON.stringify(await w.fake.mailbox.read(w.draftId))).toBe(before);
+  expect(await w.db.$count(deliverables)).toBe(1);
+});
 
 test("reviews › the agent drafts, saves and asks; its person answers on the latest version only, and the Job reads the decision and feedback", async () => {
   const w = await world("chat");

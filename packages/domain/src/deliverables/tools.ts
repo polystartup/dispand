@@ -38,12 +38,16 @@ async function own(app: PlatformApp, job: JobIdentity, id: string) {
   return row;
 }
 
+/** Writing a draft is the tool's `create_draft` action: the Job may only when its agent has the tool now and that action runs unasked for it, as when it calls it. */
+const drafts = async (app: PlatformApp, job: JobIdentity, toolId: string) =>
+  (await exposedTools(app.db, job)).some((t) => t.toolId === toolId && t.action === "create_draft" && !t.ask);
+const NO_DRAFTS =
+  "Not a Gmail tool of yours whose drafts are made without asking: give the id of the catalog's Gmail tool, as tools_list names it. If its Create a draft action asks first, use that action instead.";
+
 async function create(app: PlatformApp, job: JobIdentity, input: z.infer<typeof CreateInput>): Promise<ToolResult> {
   const { toolId, threadId, ...edit } = input;
-  // A tool its agent has now: the same read that lists the Job's tools.
-  const box = (await exposedTools(app.db, job)).some((t) => t.toolId === toolId) ? await mailboxOf(app, toolId) : null;
-  if (!box)
-    return { ok: false, error: "Not a Gmail tool of yours that drafts can be made in: give the id of the catalog's Gmail tool, as tools_list names it." };
+  const box = (await drafts(app, job, toolId)) ? await mailboxOf(app, toolId) : null;
+  if (!box) return { ok: false, error: NO_DRAFTS };
   const made = await createDeliverable({ db: app.db, mailbox: box.mailbox }, job, { toolId, edit, threadId: threadId ?? null });
   if (!made.ok) return refused(made);
   await told(app.engine, app.db, job.runId, []);
@@ -71,6 +75,8 @@ async function save(app: PlatformApp, job: JobIdentity, input: z.infer<typeof Sa
   const { id, base, ...edit } = input;
   const row = await own(app, job, id);
   if (!row) return { ok: false, error: NOT_FOUND };
+  // A removed tool says so below (noTool).
+  if (row.toolId && !(await drafts(app, job, row.toolId))) return { ok: false, error: NO_DRAFTS };
   const box = await mailboxOf(app, row.toolId);
   const out: Out[] = [];
   const saved = await saveDeliverable({ db: app.db, mailbox: box?.mailbox ?? null, out }, id, { type: "job", runId: job.runId }, { base, edit });

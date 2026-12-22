@@ -47,7 +47,10 @@
   (`deliverables/procedures.ts`, through `inReadableRun`, the same "not found" for anything else), and by its own
   Job through its tools (`deliverables/tools.ts`), which reach only that run's drafts. Saving and sending, a person's
   own acts (never a Job's procedure), go only as whoever signed the draft's Gmail tool in, read on the deliverable's
-  turn; a Job saves its own run's drafts and has no way to send. A review request is a Question about one version
+  turn; a Job saves its own run's drafts and has no way to send. A Job makes or saves a draft only while its agent has the
+  Gmail tool and that tool's `create_draft` action runs unasked for it, as its own call of that action would; otherwise it
+  is refused before the mailbox is called. Its read gives the draft as Gmail has it, edits made there included: a tool
+  result, as the Gmail tool's own `get_draft` is, so it steers nothing ([agents](agents.md), tool results). A review request is a Question about one version
   (`questions.deliverable_version_id`), asked of the run's person as its Approvals are (`engine/addressee.ts`) and
   answered by them alone: Gmail is read first, then, in the transaction that records the answer, the version the
   person read must still be the latest, with no write under way, or nothing is recorded (`onLatest`); the answered
