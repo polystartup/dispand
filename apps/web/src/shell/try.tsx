@@ -4,7 +4,7 @@ import type { NoticeProps, Shell } from "./contract.ts";
 
 const SELF_HOST = "https://github.com/polystartup/dispand/blob/main/docs/user/self-hosting/install.md";
 
-function Notice({ t }: NoticeProps) {
+function Notice({ t }: Readonly<NoticeProps>) {
   return (
     <p role="note" className="mx-1 mb-4 rounded-xl bg-stripe px-3 py-2 text-[13px] leading-snug text-muted">
       <strong className="font-semibold text-fg">{t("try.title")}</strong> {t("try.body")}{" "}

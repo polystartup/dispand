@@ -36,7 +36,7 @@ function SignIn({ invitation, t }: SignInProps) {
   return <p>{t("fixture.signIn", { invitation: String(invitation) })}</p>;
 }
 
-function Notice({ t }: NoticeProps) {
+function Notice({ t }: Readonly<NoticeProps>) {
   if (failing.notice) throw new Error("The fixture's notice failed.");
   return <p role="note">{t("fixture.notice")}</p>;
 }
