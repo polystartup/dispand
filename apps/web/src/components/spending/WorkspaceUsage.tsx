@@ -36,7 +36,7 @@ export function WorkspaceUsage({ timeZone }: { timeZone: string }) {
   const [view, setView] = useState<View>("tokens");
   const [provider, setProvider] = useState("all");
   const [range, setRange] = useState<Range>("month");
-  const [group, setGroup] = useState<"model" | "day">("model");
+  const [group, setGroup] = useState<Group>("model");
   const asked = rangeOf(range, timeZone);
   const read = useQuery({ ...orpc.spending.usage.queryOptions({ input: asked }), placeholderData: keepPreviousData });
   // The dates of the rows shown: the previous range's until the new one is read, never mixed.
@@ -113,29 +113,17 @@ export function WorkspaceUsage({ timeZone }: { timeZone: string }) {
             {view === "tokens" ? t("usage.tokensTotal", { total: shown(total) }) : t("usage.costTotal", { total: shown(total) })}
           </p>
           <p className="mb-3 text-[13px] text-muted">{view === "tokens" ? t("usage.tokensNote") : t("usage.costNote")}</p>
-          <Coverage from={from} keptFrom={keptFrom} />
-          <UsageChart
-            label={t("usage.chart", { from: shortDay(format, from), to: shortDay(format, to) })}
-            days={days}
-            series={series}
-            value={(d, key) => byDay.get(`${d}/${key}`) ?? 0}
+          <UsageTrend
+            from={from}
+            to={to}
             keptFrom={keptFrom}
-            format={shown}
+            series={series}
+            byDay={byDay}
+            shown={shown}
+            heading={view === "tokens" ? t("usage.tokenBreakdown") : t("usage.costBreakdown")}
+            group={group}
+            onGroup={setGroup}
           />
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
-            <h3 id="spending-usage-rows" className="text-[15px] font-medium">
-              {view === "tokens" ? t("usage.tokenBreakdown") : t("usage.costBreakdown")}
-            </h3>
-            <Choice<"model" | "day">
-              label={t("usage.groupBy")}
-              value={group}
-              options={[
-                { value: "model", label: t("usage.byModel") },
-                { value: "day", label: t("usage.byDay") },
-              ]}
-              onChange={setGroup}
-            />
-          </div>
           {group === "model" ? (
             <ModelRows rows={rows} measure={measure} total={total} />
           ) : (
@@ -144,6 +132,52 @@ export function WorkspaceUsage({ timeZone }: { timeZone: string }) {
         </>
       )}
     </SpendingSection>
+  );
+}
+
+export type Group = "model" | "day";
+
+/** The range's coverage, its chart by day and the heading of its rows, with how they are grouped. */
+export function UsageTrend(props: {
+  readonly from: Day;
+  readonly to: Day;
+  readonly keptFrom: Day | null;
+  readonly series: Series[];
+  readonly byDay: ReadonlyMap<string, number>;
+  readonly shown: (n: number) => string;
+  readonly heading: string;
+  readonly group: Group;
+  readonly onGroup: (g: Group) => void;
+}) {
+  const { t } = useTranslation("spending");
+  const format = useFormat();
+  const { from, to, keptFrom, byDay } = props;
+  return (
+    <>
+      <Coverage from={from} keptFrom={keptFrom} />
+      <UsageChart
+        label={t("usage.chart", { from: shortDay(format, from), to: shortDay(format, to) })}
+        days={daysOf(from, to)}
+        series={props.series}
+        value={(d, key) => byDay.get(`${d}/${key}`) ?? 0}
+        keptFrom={keptFrom}
+        format={props.shown}
+      />
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+        <h3 id="spending-usage-rows" className="text-[15px] font-medium">
+          {props.heading}
+        </h3>
+        <Choice<Group>
+          label={t("usage.groupBy")}
+          value={props.group}
+          options={[
+            { value: "model", label: t("usage.byModel") },
+            { value: "day", label: t("usage.byDay") },
+          ]}
+          onChange={props.onGroup}
+        />
+      </div>
+    </>
   );
 }
 

@@ -7,8 +7,7 @@ import { Choice } from "../components/spending/Choice.tsx";
 import { daysOf, type Range, RANGES, rangeOf } from "../components/spending/days.ts";
 import { type Enrollment, MyLimits, useEnrollmentName } from "../components/spending/MyLimits.tsx";
 import { cell, SpendingSection, SpendingTable } from "../components/spending/Table.tsx";
-import { UsageChart } from "../components/spending/UsageChart.tsx";
-import { Coverage, DayRows, shortDay, slotOf, tokensOf } from "../components/spending/WorkspaceUsage.tsx";
+import { DayRows, type Group, slotOf, tokensOf, UsageTrend } from "../components/spending/WorkspaceUsage.tsx";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { type api, orpc } from "../lib/api.ts";
 import { useFormat } from "../lib/format.ts";
@@ -129,7 +128,7 @@ function YourUsage() {
 function MyHistory({ mine, rows, view, format }: { mine: Mine; rows: Row[]; view: "tokens" | "value"; format: ReturnType<typeof useFormat> }) {
   const { t } = useTranslation("spending");
   const name = useEnrollmentName();
-  const [group, setGroup] = useState<"model" | "day">("model");
+  const [group, setGroup] = useState<Group>("model");
   const measure = (r: Row) => (view === "tokens" ? tokensOf(r) : r.valueMicros);
   const shown = (n: number) => (view === "tokens" ? format.number(n, COMPACT) : format.money.spend(n));
   const total = rows.reduce((n, r) => n + measure(r), 0);
@@ -164,29 +163,17 @@ function MyHistory({ mine, rows, view, format }: { mine: Mine; rows: Row[]; view
         {view === "tokens" ? t("usage.tokensTotal", { total: shown(total) }) : t("mine.valueTotal", { total: shown(total) })}
       </p>
       <p className="mb-3 text-[13px] text-muted">{view === "tokens" ? t("mine.tokensNote") : t("mine.valueNote")}</p>
-      <Coverage from={mine.from} keptFrom={mine.keptFrom} />
-      <UsageChart
-        label={t("usage.chart", { from: shortDay(format, mine.from), to: shortDay(format, mine.to) })}
-        days={daysOf(mine.from, mine.to)}
-        series={series}
-        value={(d, key) => byDay.get(`${d}/${key}`) ?? 0}
+      <UsageTrend
+        from={mine.from}
+        to={mine.to}
         keptFrom={mine.keptFrom}
-        format={shown}
+        series={series}
+        byDay={byDay}
+        shown={shown}
+        heading={view === "tokens" ? t("usage.tokenBreakdown") : t("mine.valueBreakdown")}
+        group={group}
+        onGroup={setGroup}
       />
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
-        <h3 id="spending-usage-rows" className="text-[15px] font-medium">
-          {view === "tokens" ? t("usage.tokenBreakdown") : t("mine.valueBreakdown")}
-        </h3>
-        <Choice<"model" | "day">
-          label={t("usage.groupBy")}
-          value={group}
-          options={[
-            { value: "model", label: t("usage.byModel") },
-            { value: "day", label: t("usage.byDay") },
-          ]}
-          onChange={setGroup}
-        />
-      </div>
       {group === "day" ? (
         <DayRows days={daysOf(mine.from, mine.to)} rows={rows} keptFrom={mine.keptFrom} amount={(r) => r.valueMicros} amountHead={t("mine.value")} />
       ) : groups.size === 0 ? (
