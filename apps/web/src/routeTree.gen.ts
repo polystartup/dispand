@@ -23,6 +23,8 @@ import { Route as AppNotificationsRouteImport } from "./routes/_app.notification
 import { Route as AppPairRouteImport } from "./routes/_app.pair";
 import { Route as AppWorkRouteImport } from "./routes/_app.work";
 import { Route as ApiHealthRouteImport } from "./routes/api/health";
+import { Route as ConnectHandleRouteImport } from "./routes/connect/$handle";
+import { Route as ConnectAuthorizeRouteImport } from "./routes/connect/authorize";
 import { Route as FilesIdRouteImport } from "./routes/files/$id";
 import { Route as McpIndexRouteImport } from "./routes/mcp/index";
 import { Route as HooksSecretRouteImport } from "./routes/hooks/$secret";
@@ -43,6 +45,7 @@ import { Route as AppSettingsSystemRouteImport } from "./routes/_app.settings.sy
 import { Route as AppSettingsToolsRouteImport } from "./routes/_app.settings.tools";
 import { Route as ApiAuthSplatRouteImport } from "./routes/api/auth.$";
 import { Route as ApiRpcSplatRouteImport } from "./routes/api/rpc.$";
+import { Route as ConnectRequestHandleRouteImport } from "./routes/connect/request.$handle";
 import { Route as McpJobFilesRouteImport } from "./routes/mcp/job_.files";
 import { Route as McpJobToolsRouteImport } from "./routes/mcp/job_.tools";
 import { Route as RunnerAttachmentsIdRouteImport } from "./routes/runner/attachments.$id";
@@ -132,6 +135,16 @@ const AppWorkRoute = AppWorkRouteImport.update({
 const ApiHealthRoute = ApiHealthRouteImport.update({
   id: "/api/health",
   path: "/api/health",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const ConnectHandleRoute = ConnectHandleRouteImport.update({
+  id: "/connect/$handle",
+  path: "/connect/$handle",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const ConnectAuthorizeRoute = ConnectAuthorizeRouteImport.update({
+  id: "/connect/authorize",
+  path: "/connect/authorize",
   getParentRoute: () => rootRouteImport,
 } as any);
 const FilesIdRoute = FilesIdRouteImport.update({
@@ -232,6 +245,11 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
 const ApiRpcSplatRoute = ApiRpcSplatRouteImport.update({
   id: "/api/rpc/$",
   path: "/api/rpc/$",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const ConnectRequestHandleRoute = ConnectRequestHandleRouteImport.update({
+  id: "/connect/request/$handle",
+  path: "/connect/request/$handle",
   getParentRoute: () => rootRouteImport,
 } as any);
 const McpJobFilesRoute = McpJobFilesRouteImport.update({
@@ -354,6 +372,8 @@ export interface FileRoutesByFullPath {
   "/pair": typeof AppPairRoute;
   "/work": typeof AppWorkRoute;
   "/api/health": typeof ApiHealthRoute;
+  "/connect/$handle": typeof ConnectHandleRoute;
+  "/connect/authorize": typeof ConnectAuthorizeRoute;
   "/files/$id": typeof FilesIdRoute;
   "/hooks/$secret": typeof HooksSecretRoute;
   "/mcp/job": typeof McpJobRoute;
@@ -374,6 +394,7 @@ export interface FileRoutesByFullPath {
   "/settings/tools": typeof AppSettingsToolsRoute;
   "/api/auth/$": typeof ApiAuthSplatRoute;
   "/api/rpc/$": typeof ApiRpcSplatRoute;
+  "/connect/request/$handle": typeof ConnectRequestHandleRoute;
   "/mcp/job/files": typeof McpJobFilesRoute;
   "/mcp/job/tools": typeof McpJobToolsRoute;
   "/runner/attachments/$id": typeof RunnerAttachmentsIdRoute;
@@ -409,6 +430,8 @@ export interface FileRoutesByTo {
   "/pair": typeof AppPairRoute;
   "/work": typeof AppWorkRoute;
   "/api/health": typeof ApiHealthRoute;
+  "/connect/$handle": typeof ConnectHandleRoute;
+  "/connect/authorize": typeof ConnectAuthorizeRoute;
   "/files/$id": typeof FilesIdRoute;
   "/hooks/$secret": typeof HooksSecretRoute;
   "/mcp/job": typeof McpJobRoute;
@@ -430,6 +453,7 @@ export interface FileRoutesByTo {
   "/settings/tools": typeof AppSettingsToolsRoute;
   "/api/auth/$": typeof ApiAuthSplatRoute;
   "/api/rpc/$": typeof ApiRpcSplatRoute;
+  "/connect/request/$handle": typeof ConnectRequestHandleRoute;
   "/mcp/job/files": typeof McpJobFilesRoute;
   "/mcp/job/tools": typeof McpJobToolsRoute;
   "/runner/attachments/$id": typeof RunnerAttachmentsIdRoute;
@@ -467,6 +491,8 @@ export interface FileRoutesById {
   "/_app/pair": typeof AppPairRoute;
   "/_app/work": typeof AppWorkRoute;
   "/api/health": typeof ApiHealthRoute;
+  "/connect/$handle": typeof ConnectHandleRoute;
+  "/connect/authorize": typeof ConnectAuthorizeRoute;
   "/files/$id": typeof FilesIdRoute;
   "/hooks/$secret": typeof HooksSecretRoute;
   "/mcp/job": typeof McpJobRoute;
@@ -488,6 +514,7 @@ export interface FileRoutesById {
   "/_app/settings/tools": typeof AppSettingsToolsRoute;
   "/api/auth/$": typeof ApiAuthSplatRoute;
   "/api/rpc/$": typeof ApiRpcSplatRoute;
+  "/connect/request/$handle": typeof ConnectRequestHandleRoute;
   "/mcp/job_/files": typeof McpJobFilesRoute;
   "/mcp/job_/tools": typeof McpJobToolsRoute;
   "/runner/attachments/$id": typeof RunnerAttachmentsIdRoute;
@@ -526,6 +553,8 @@ export interface FileRouteTypes {
     | "/pair"
     | "/work"
     | "/api/health"
+    | "/connect/$handle"
+    | "/connect/authorize"
     | "/files/$id"
     | "/hooks/$secret"
     | "/mcp/job"
@@ -546,6 +575,7 @@ export interface FileRouteTypes {
     | "/settings/tools"
     | "/api/auth/$"
     | "/api/rpc/$"
+    | "/connect/request/$handle"
     | "/mcp/job/files"
     | "/mcp/job/tools"
     | "/runner/attachments/$id"
@@ -581,6 +611,8 @@ export interface FileRouteTypes {
     | "/pair"
     | "/work"
     | "/api/health"
+    | "/connect/$handle"
+    | "/connect/authorize"
     | "/files/$id"
     | "/hooks/$secret"
     | "/mcp/job"
@@ -602,6 +634,7 @@ export interface FileRouteTypes {
     | "/settings/tools"
     | "/api/auth/$"
     | "/api/rpc/$"
+    | "/connect/request/$handle"
     | "/mcp/job/files"
     | "/mcp/job/tools"
     | "/runner/attachments/$id"
@@ -638,6 +671,8 @@ export interface FileRouteTypes {
     | "/_app/pair"
     | "/_app/work"
     | "/api/health"
+    | "/connect/$handle"
+    | "/connect/authorize"
     | "/files/$id"
     | "/hooks/$secret"
     | "/mcp/job"
@@ -659,6 +694,7 @@ export interface FileRouteTypes {
     | "/_app/settings/tools"
     | "/api/auth/$"
     | "/api/rpc/$"
+    | "/connect/request/$handle"
     | "/mcp/job_/files"
     | "/mcp/job_/tools"
     | "/runner/attachments/$id"
@@ -689,6 +725,8 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute;
   SetupRoute: typeof SetupRoute;
   ApiHealthRoute: typeof ApiHealthRoute;
+  ConnectHandleRoute: typeof ConnectHandleRoute;
+  ConnectAuthorizeRoute: typeof ConnectAuthorizeRoute;
   FilesIdRoute: typeof FilesIdRoute;
   HooksSecretRoute: typeof HooksSecretRoute;
   McpJobRoute: typeof McpJobRoute;
@@ -701,6 +739,7 @@ export interface RootRouteChildren {
   DotwellKnownOauthProtectedResourceMcpRoute: typeof DotwellKnownOauthProtectedResourceMcpRoute;
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute;
   ApiRpcSplatRoute: typeof ApiRpcSplatRoute;
+  ConnectRequestHandleRoute: typeof ConnectRequestHandleRoute;
   McpJobFilesRoute: typeof McpJobFilesRoute;
   McpJobToolsRoute: typeof McpJobToolsRoute;
   RunnerAttachmentsIdRoute: typeof RunnerAttachmentsIdRoute;
@@ -808,6 +847,20 @@ declare module "@tanstack/react-router" {
       path: "/api/health";
       fullPath: "/api/health";
       preLoaderRoute: typeof ApiHealthRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/connect/$handle": {
+      id: "/connect/$handle";
+      path: "/connect/$handle";
+      fullPath: "/connect/$handle";
+      preLoaderRoute: typeof ConnectHandleRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/connect/authorize": {
+      id: "/connect/authorize";
+      path: "/connect/authorize";
+      fullPath: "/connect/authorize";
+      preLoaderRoute: typeof ConnectAuthorizeRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     "/files/$id": {
@@ -948,6 +1001,13 @@ declare module "@tanstack/react-router" {
       path: "/api/rpc/$";
       fullPath: "/api/rpc/$";
       preLoaderRoute: typeof ApiRpcSplatRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/connect/request/$handle": {
+      id: "/connect/request/$handle";
+      path: "/connect/request/$handle";
+      fullPath: "/connect/request/$handle";
+      preLoaderRoute: typeof ConnectRequestHandleRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     "/mcp/job_/files": {
@@ -1175,6 +1235,8 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   SetupRoute: SetupRoute,
   ApiHealthRoute: ApiHealthRoute,
+  ConnectHandleRoute: ConnectHandleRoute,
+  ConnectAuthorizeRoute: ConnectAuthorizeRoute,
   FilesIdRoute: FilesIdRoute,
   HooksSecretRoute: HooksSecretRoute,
   McpJobRoute: McpJobRoute,
@@ -1187,6 +1249,7 @@ const rootRouteChildren: RootRouteChildren = {
   DotwellKnownOauthProtectedResourceMcpRoute: DotwellKnownOauthProtectedResourceMcpRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiRpcSplatRoute: ApiRpcSplatRoute,
+  ConnectRequestHandleRoute: ConnectRequestHandleRoute,
   McpJobFilesRoute: McpJobFilesRoute,
   McpJobToolsRoute: McpJobToolsRoute,
   RunnerAttachmentsIdRoute: RunnerAttachmentsIdRoute,

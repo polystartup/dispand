@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { ignoredIncoming, ignoredOutgoing } from "../../telemetry-requests.mjs";
 
-test("a password reset link, pairing, the runner socket, OAuth callbacks, health and the dev server's own files make no span", () => {
+test("a password reset link, pairing, the runner socket, OAuth callbacks, a host's authorization request, health and the dev server's own files make no span", () => {
   for (const url of [
     "/api/auth/reset-password/tok_123?callbackURL=/reset",
     "/runner/pair",
@@ -11,13 +11,16 @@ test("a password reset link, pairing, the runner socket, OAuth callbacks, health
     "/pair?code=ABCD-EFGH",
     "/runner/ws",
     "/oauth/callback?code=x&state=y",
+    "/connect/authorize?client_id=x&state=y",
+    "/connect/AAAAAAAAAAAAAAAAAAAAAA",
+    "/connect/request/AAAAAAAAAAAAAAAAAAAAAA",
     "/api/health",
     "/@vite/client",
     "/node_modules/.vite/x.js",
   ]) {
     expect(ignoredIncoming(url)).toBe(true);
   }
-  for (const url of ["/", "/inbox", "/pairs", "/api/rpc/rows/get", "/runner/install.sh", "/files/att_1", "/api/healthz"]) {
+  for (const url of ["/", "/inbox", "/pairs", "/api/rpc/rows/get", "/runner/install.sh", "/files/att_1", "/api/healthz", "/connected"]) {
     expect(ignoredIncoming(url)).toBe(false);
   }
 });

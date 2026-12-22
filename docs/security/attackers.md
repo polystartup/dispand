@@ -24,6 +24,15 @@ outbound range of a vendor whose hosts call `/mcp` (Anthropic's, kept in `connec
 Every customer of that vendor calls from its range, so any of them can use that range's budget up, and the vendor's
 other customers then get the 429 until the minute ends; nothing else of Dispand is slowed.
 
+Anyone can send a person a link to Dispand's authorize page, for a client and redirect of their choosing: a Connect
+started in the attacker's chat, or by an app of theirs. Dispand fetches the client's document only for a signed-in
+person, refuses a redirect the document doesn't list, and keeps the request in a cookie of the browser that opened
+it, so the consent page shows it only there. The page names a client Dispand doesn't know by its host, quotes the
+name it gives itself, says where the person goes back to, and asks them to connect only if they pressed Connect
+themselves. A person who presses Connect anyway grants that client what their Stem may do in the workspace they
+chose, until they disconnect it. A connection attached in Claude as a channel connector in Claude Tag lets everyone in
+that channel act as the person: the page warns against it, and Dispand can't tell it from a person's own use.
+
 ## Whoever holds a webhook URL
 
 A service a member wired to a Webhook trigger, or anyone the URL leaked to (a ticket, a log, a proxy).

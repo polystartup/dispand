@@ -289,7 +289,7 @@
   token; Dispand serves no identity (no `openid`, ID token or UserInfo). The metadata route writes out only those
   fields, as the plugin's own document lists more. `connectorAuthHandler` fronts Better Auth's routes: of the
   plugin's paths only `/oauth2/token` and `/oauth2/revoke` are served, form-encoded, for a stored client; authorize
-  and consent come with Dispand's consent page. Access tokens (`dc_`) live an hour; refresh tokens (`dcr_`) rotate,
+  and consent are Dispand's own (below), and the metadata's `authorization_endpoint` is `/connect/authorize`. Access tokens (`dc_`) live an hour; refresh tokens (`dcr_`) rotate,
   and the rotated-out one presented again within a minute gets the same new pair. Presented after that, the plugin
   deletes every token of that client and person, and the glue ends each of their open grants (`reuse`); a refresh
   token the client revokes ends its grant (`client`). An hourly pass (`sweepGrants`) ends a grant past a code's
@@ -297,6 +297,17 @@
   fetched for a signed-in person or a client already stored, never from the install's own host, through the
   plugin's Node transport (no private address, no redirect). The span `connector.oauth` and the counter
   `dispand.connector.oauth_requests` carry the endpoint and the outcome.
+- **Connect** (`packages/domain/src/connector/connect.ts`, routes under `apps/web/src/routes/connect/`):
+  `/connect/authorize` checks the request's shape and keeps it, sealed with the server's secret box, in a cookie named
+  by a random handle (`dispand_connect_<handle>`, `Path=/connect`, an hour, the newest three per browser), then goes
+  to `/connect/<handle>`. The page reads the request through `/connect/request/<handle>`: signed out, it signs in
+  there; signed in, the plugin's authorize runs server-side to fetch the client's document and match its redirect,
+  and the page shows the client, where it sends the person back and the workspaces they may open. Connect and Cancel
+  are a same-origin `fetch` POST (the page's CSP posts no form elsewhere): Cancel has the plugin answer
+  `access_denied`; Connect makes the grant `cg_<handle>` with its `connector.granted` row, has the plugin's consent
+  issue the code inside `connecting` so it carries the grant, deletes the consent record the plugin keeps, and the
+  browser follows the URL it answers. The span `connector.connect` and the counter `dispand.connector.grants_made`
+  record the press; `/connect` requests make no HTTP span, as their URLs carry the request and its handle.
 - **Health** (`GET /api/health`, `src/server/health.ts`): 200 once the app started and the
   database answers and, in a process whose scheduler runs, while a tick completed in the last 5
   minutes (`Scheduler.sinceTick`: a failed tick, one of whose claims failed included, doesn't count, the poll walks a tick began don't
