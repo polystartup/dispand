@@ -57,7 +57,7 @@ test("a draft becomes the proposal Stem would make for it, on Stem's harness, un
   if ("problems" in preview) throw new Error("bad fixture");
   expect(row).toMatchObject({ plugin: "Acme Law", outcome: "Acme Law's intake", status: "draft", items: preview.items });
   expect(made.drafted).toEqual([]);
-  expect(made.pages).toEqual([{ title: "Clients desk", purpose: "Lawyers see new clients." }]);
+  expect(made.pages).toEqual([{ title: "Clients desk", purpose: "Lawyers see new clients.", tables: [], powers: { read: ["Clients"] } }]);
   expect(made.next).toContain("propose each page alone");
 });
 
