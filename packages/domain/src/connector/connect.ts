@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { and, eq, isNotNull, or } from "drizzle-orm";
 import type { Auth } from "../auth.ts";
 import { recordAudit } from "../audit/record.ts";
-import { inScope } from "../db/scope.ts";
+import { inScope, refusalOf } from "../db/scope.ts";
 import { connectorGrants, harnesses, oauthClient, oauthConsent, organizationMembers, user, workspaceMembers } from "../db/schema.ts";
 import { errorKind } from "../log.ts";
 import type { SecretBox } from "../secrets.ts";
@@ -196,7 +196,8 @@ export type ConnectApp = GrantStores & { auth: Auth; secrets: SecretBox; appUrl:
 
 /** The workspaces the person may open, each with whether it has a model yet and, for a member, who manages it. */
 async function openable(app: ConnectApp, userId: string) {
-  const mine = await inScope({ userId }, () => listMine(app.db, userId));
+  // An organization the install refuses offers nothing to connect.
+  const mine = (await inScope({ userId }, () => listMine(app.db, userId))).filter(({ organizationId }) => !refusalOf(app.db, organizationId));
   return Promise.all(
     mine.map(({ organizationId, workspaceId, name, role }) =>
       inScope({ userId, organizationId, workspaceId }, async () => {

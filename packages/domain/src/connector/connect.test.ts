@@ -2,8 +2,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { createAuth } from "../auth.ts";
-import { audit, connectorGrants, oauthClient, oauthConsent } from "../db/schema.ts";
-import { harnessIn, ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
+import { audit, connectorGrants, oauthClient, oauthConsent, organizationMembers, organizations, workspaces } from "../db/schema.ts";
+import { harnessIn, ownerContext, personContext, refusing, secondWorkspace } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { beginConnect, describeConnect, KEPT, MAX_FIELD, pressConnect, type ConnectView } from "./connect.ts";
 import { memoryRateLimits } from "./limits.ts";
@@ -271,6 +271,19 @@ test("only workspaces the person may open are offered, each saying whether it ha
   expect(view).toMatchObject({ state: "ready", workspaces: [{ workspaceId: app.workspaceId, manages: false, hasModel: false, managers: ["Ada"] }] });
   expect(await press(app, handle, { workspaceId: b.workspaceId }, headersOf(app, memberHeaders))).toEqual({ refused: "workspace" });
   expect(await press(app, handle, { workspaceId: app.workspaceId }, headersOf(app, memberHeaders))).toEqual({ refused: "model" });
+  expect(await app.db.select().from(connectorGrants)).toEqual([]);
+});
+
+test("an organization the install refuses offers no workspace, and a press into it is refused", async () => {
+  const app = await install();
+  await app.db.insert(organizations).values({ id: "org_b" });
+  await app.db.insert(workspaces).values({ id: "ws_b", organizationId: "org_b" });
+  await app.db.insert(organizationMembers).values({ organizationId: "org_b", userId: app.ownerId, role: "owner" });
+  refusing(app.db, "org_b", { key: "organization.refused", link: "/refused" });
+  const handle = begin(app)!;
+  const view = await describeConnect(app.app, handle, headersOf(app));
+  expect(view.state === "ready" && view.workspaces.map((w) => w.workspaceId)).toEqual([app.workspaceId]);
+  expect(await press(app, handle, { workspaceId: "ws_b" }, headersOf(app))).toEqual({ refused: "workspace" });
   expect(await app.db.select().from(connectorGrants)).toEqual([]);
 });
 

@@ -30,6 +30,8 @@
     (`/mcp/job/files`, 403). Its token's listings (`tools/list` on `/mcp/job` and
     `/mcp/job/tools`) answer the refusal's sentence as a protocol error (`refuseListing`). Never
     as a refused token: a 401 sends an MCP client looking for a sign-in.
+  - an AI host's connection: the consent page (`/connect`) offers no workspace of a refused
+    organization and refuses a press into one, and `/mcp` answers its refusal to the grant's token.
   - a runner's chat file downloads (`GET /runner/attachments/<id>`): 403 with the sentence, before
     the file is looked up. A message handed to the runner just before the refusal reaches the CLI
     without its files, saying so.
