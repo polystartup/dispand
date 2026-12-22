@@ -34,7 +34,7 @@ function fake(
       if (args.includes("{{.State.Running}}")) options.onLine?.(stopped ? "false" : "true");
       if (args.some((arg) => arg.includes("docker logs"))) options.onLine?.(`dispand-runner: sandbox self-test passed on ${selfTest}`);
       // No VM, and no dispand-runner volume, unless a test says otherwise.
-      return args[0] === "get" || args[0] === "info" || args.includes("volume") || failing(args) ? 1 : 0;
+      return args[0] === "get" || (file !== "docker" && args[0] === "info") || args.includes("volume") || failing(args) ? 1 : 0;
     },
     start: (file, args) => started.push([file, ...args]),
     has: async (file) => installed.includes(file),
@@ -153,8 +153,9 @@ test("this Linux machine: it says what changes, asks, then installs with sudo, p
   expect(said.join("\n")).toContain("add gVisor's runtime to /etc/docker/daemon.json, keeping all its settings (a copy is saved next to it first)");
   expect(said.join("\n")).toContain("Docker doesn't restart, and running containers keep running");
   expect(said.join("\n")).not.toContain("install Docker");
-  expect(runs.map((r) => [r.file, ...r.args].join(" ")).slice(0, 6)).toEqual([
+  expect(runs.map((r) => [r.file, ...r.args].join(" ")).slice(0, 7)).toEqual([
     "sudo -v",
+    "sudo docker info",
     "sudo docker container inspect -f {{.State.Running}} dispand-runner",
     "sudo docker volume inspect dispand-runner",
     `sudo bash -c f="$(mktemp)" && cat > "$f" && bash "$f"; s=$?; rm -f "$f"; exit $s`,
@@ -171,7 +172,7 @@ test("this Linux machine as root runs without sudo", async () => {
   const { io, runs } = fake(["1", "yes", "none"], ["docker", "runsc"], (args) => args.includes("container"), { files: UBUNTU });
   await addRunner(io, { server: "https://d.example", name: "dispand-runner", platform: "linux", arch: "x64", cloudInit: CLOUD_INIT, root: true });
   expect(runs.some((r) => r.file === "sudo")).toBe(false);
-  expect(runs[0]).toEqual({ file: "docker", args: ["container", "inspect", "-f", "{{.State.Running}}", "dispand-runner"] });
+  expect(runs[1]).toEqual({ file: "docker", args: ["container", "inspect", "-f", "{{.State.Running}}", "dispand-runner"] });
 });
 
 test("a refusal, an untested system, a broken daemon.json or a paired runner change nothing", async () => {
@@ -193,12 +194,12 @@ test("a refusal, an untested system, a broken daemon.json or a paired runner cha
   // The container exists and its config.json too: paired, so it is left as it is.
   const paired = fake(["1", "y"], ["docker"], () => false, { files: UBUNTU });
   await expect(addRunner(paired.io, options)).rejects.toThrow(/already installed and paired on this machine.*nothing was changed/);
-  expect(paired.runs.map((r) => r.args[0])).toEqual(["-v", "docker", "docker"]);
+  expect(paired.runs.map((r) => r.args[0])).toEqual(["-v", "docker", "docker", "docker"]);
 
   // A stopped one can't say whether it is paired: left as it is too.
   const stopped = fake(["1", "y"], ["docker"], () => false, { files: UBUNTU, stopped: true });
   await expect(addRunner(stopped.io, options)).rejects.toThrow(/container is on this machine, stopped: nothing was changed/);
-  expect(stopped.runs).toHaveLength(2);
+  expect(stopped.runs).toHaveLength(3);
 });
 
 test("a runner waiting to be paired is kept: the install runs again (changing nothing) and pairs it", async () => {
@@ -223,6 +224,14 @@ test("where gVisor can't run, nothing is paired and a Multipass VM is offered in
   const probe = runs.findIndex((r) => r.args.includes(PROBE));
   expect(runs.slice(0, probe + 1).some((r) => r.args.includes("pair"))).toBe(false);
   expect(runs.find((r) => r.args.includes("pair"))?.file).toBe("multipass");
+});
+
+test("on this machine, a stopped Docker stops it before anything changes", async () => {
+  const { io, runs } = fake(["1", "y"], ["docker", "runsc"], (args) => args.includes("info"), { files: UBUNTU });
+  await expect(addRunner(io, { server: "https://d.example", name: "dispand-runner", platform: "linux", arch: "x64", cloudInit: CLOUD_INIT })).rejects.toThrow(
+    /Docker is installed here but isn't running: start it \(sudo systemctl start docker\)/,
+  );
+  expect(runs.map((r) => [r.file, ...r.args].join(" "))).toEqual(["sudo -v", "sudo docker info"]);
 });
 
 test("on this machine, the volume of a removed runner stops it before anything changes", async () => {

@@ -51,7 +51,8 @@ rootless Docker, Docker Desktop and a Docker that labels containers for SELinux 
 
 ### A runner already here
 
-The command never replaces a runner. If this machine already has a paired runner, the
+The command never replaces a runner. If Docker is installed but stopped, the command asks you
+to start it first, so that it can see what is there. If this machine already has a paired runner, the
 command stops and changes nothing. If a `dispand-runner` container waits to be paired
 (an earlier run stopped before the approval, for example), the command keeps it and
 pairs it. If only the `dispand-runner` volume of a removed runner is left, the command stops

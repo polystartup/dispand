@@ -63,6 +63,11 @@ export async function prepareHost(io: Io, root: boolean) {
 
   // A runner already here is never replaced: one that waits to be paired is paired, one that is paired stops this.
   const quiet = (command: string[], onLine = (_line: string) => {}) => io.run(...asRoot(command, root), { onLine });
+  // A stopped Docker can't say what runner state it holds: it is started by the person, not guessed past.
+  if (docker && (await quiet(["docker", "info"])) !== 0)
+    throw new Stop(
+      `Docker is installed here but isn't running: start it (${asRoot(["systemctl", "start", "docker"], root).flat().join(" ")}), then run this again. Nothing was changed.`,
+    );
   let running = "";
   if (docker && (await quiet(["docker", "container", "inspect", "-f", "{{.State.Running}}", "dispand-runner"], (line) => (running = line.trim()))) === 0) {
     // A stopped one (a failed self-test stops it) can't say whether it is paired.
