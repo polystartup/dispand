@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { ambient, atLeast, OVERRIDE, readEnv, selfHost, type HostIo } from "./self-host.ts";
+import { ambient, atLeast, images, OVERRIDE, readEnv, selfHost, type HostIo } from "./self-host.ts";
 
 const COMPOSE = "name: dispand\nservices: {}\n";
 
@@ -73,7 +73,7 @@ test("a rerun keeps the install as it is, with its own port and project, and ope
   expect(readFileSync(join(dir, ".env"), "utf8")).toBe(before);
   expect(readFileSync(join(dir, "compose.override.yaml"), "utf8")).toBe("# mine\n");
   expect(opened).toEqual(["http://127.0.0.1:3080/setup"]);
-  expect(said[0]).toContain("keeps its port 3080 and project dispand-test");
+  expect(said.join(" ").replace(/\s+/g, " ")).toContain("keeps its port 3080 and project dispand-test");
 });
 
 test("a stopped install is started after asking; a run cut short before its compose files gets them", async () => {
@@ -97,16 +97,18 @@ test("secrets missing from an install's .env stop it: none are made anew", async
   await selfHost(fake().io, options(dir));
   const text = readFileSync(join(dir, ".env"), "utf8").replace(/^DISPAND_SECRET_KEY=.*$/m, "");
   writeFileSync(join(dir, ".env"), text);
-  const { io, runs } = fake();
-  await expect(selfHost(io, options(dir))).rejects.toThrow("lacks DISPAND_SECRET_KEY");
+  const { io, runs, said } = fake();
+  await expect(selfHost(io, options(dir))).rejects.toThrow("Nothing was changed");
+  expect(said.join(" ").replace(/\s+/g, " ")).toContain("lacks DISPAND_SECRET_KEY");
   expect(readFileSync(join(dir, ".env"), "utf8")).toBe(text);
   expect(runs.some((r) => r.cmd.startsWith("docker compose up"))).toBe(false);
 });
 
 test("a project's volumes without its secrets stop it, before anything is written", async () => {
   const dir = newDir();
-  const { io, runs } = fake({ "docker volume ls": { code: 0, out: "dispand-test_dispand-postgres\n" } });
-  await expect(selfHost(io, options(dir))).rejects.toThrow("never gives existing data new secrets");
+  const { io, runs, said } = fake({ "docker volume ls": { code: 0, out: "dispand-test_dispand-postgres\n" } });
+  await expect(selfHost(io, options(dir))).rejects.toThrow("Nothing was changed");
+  expect(said.join(" ").replace(/\s+/g, " ")).toContain("never gives existing data new secrets");
   expect(existsSync(dir)).toBe(false);
   expect(runs.map((r) => r.cmd).some((cmd) => /compose up|volume rm|down/.test(cmd))).toBe(false);
 });
@@ -115,15 +117,16 @@ test("a taken port, a missing or stopped Docker, an old Compose: each stops befo
   const cases: [ReturnType<typeof fake>, string][] = [
     [fake({}, { portTaken: true }), "--port 3090"],
     [fake({ "docker version": { code: 127, out: "" } }), "Docker isn't installed"],
-    [fake({ "docker version": { code: 1, err: "Cannot connect to the Docker daemon\n" } }), "Docker isn't running"],
-    [fake({ "docker compose version": { code: 0, out: "2.20.0\n" } }), "Docker Compose 2.24.4 or later"],
+    [fake({ "docker version": { code: 1, err: "Cannot connect to the Docker daemon\n" } }), "Docker is installed but isn't running"],
+    [fake({ "docker compose version": { code: 0, out: "2.20.0\n" } }), "this needs 2.24.4 or later"],
     [fake({ "docker context inspect": { code: 0, out: "ssh://me@elsewhere\n" } }), "Docker points to ssh://me@elsewhere"],
     [fake({ "docker context inspect": { code: 1, err: "context not found" } }), "an endpoint it can't name"],
     [fake({ "docker volume ls": { code: 1, err: "permission denied" } }), "can't tell whether Dispand is already there"],
   ];
-  for (const [{ io }, message] of cases) {
+  for (const [{ io, said }, message] of cases) {
     const dir = newDir();
-    await expect(selfHost(io, options(dir))).rejects.toThrow(message);
+    await expect(selfHost(io, options(dir))).rejects.toThrow("Nothing was changed");
+    expect(said.join(" ").replace(/\s+/g, " ")).toContain(message);
     expect(existsSync(dir)).toBe(false);
   }
 });
@@ -171,4 +174,42 @@ test("every variable compose.yaml and the override read from the environment is 
   const isAmbient = ambient(compose + OVERRIDE);
   for (const name of [...names, "DISPAND_PORT", "COMPOSE_FILE", "COMPOSE_PROJECT_NAME"]) expect(isAmbient(name)).toBe(true);
   for (const name of ["PATH", "HOME", "DOCKER_HOST"]) expect(isAmbient(name)).toBe(false);
+});
+
+const flat = (said: string[]) => said.join(" ").replace(/\s+/g, " ");
+
+test("self-host checks everything before writing: several problems at once, in order, with what to do for each", async () => {
+  const dir = newDir();
+  const { io, said, runs } = fake({ "docker compose version": { code: 0, out: "2.20.0\n" } }, { portTaken: true });
+  io.freeBytes = () => 1024 ** 3;
+  await expect(
+    selfHost(io, { ...options(dir), composeYaml: "services:\n  app:\n    image: ghcr.io/polystartup/dispand:${DISPAND_IMAGE_TAG:-latest}\n" }),
+  ).rejects.toThrow("Nothing was changed: fix the 3 problems above, then run this again.");
+  expect(existsSync(dir)).toBe(false);
+  expect(runs.some((r) => /compose up|manifest/.test(r.cmd))).toBe(false);
+  expect(said.map((line) => line.trim().split(/\s+/)[0])).toEqual(["Checking", "ok", "ok", "problem", "ok", "problem", "problem"]);
+  const text = flat(said);
+  expect(text).toContain("Docker Compose 2.20.0: this needs 2.24.4 or later. Install or update the docker-compose-plugin package.");
+  expect(text).toContain("Port 3080 is taken by another program. Choose another with --port, for example --port 3090.");
+  expect(text).toContain("1.0 GiB free on the disk of");
+  // Docker isn't usable with an old Compose: its images aren't asked about.
+  expect(runs.some((r) => r.cmd.startsWith("docker manifest"))).toBe(false);
+});
+
+test("self-host's images: here, downloadable, or not reachable (a warning); an old Docker Engine on Linux is a warning too", async () => {
+  const yaml = "services:\n  app:\n    image: ghcr.io/polystartup/dispand:${DISPAND_IMAGE_TAG:-latest}\n  postgres:\n    image: postgres:18@sha256:abc\n";
+  expect(images(yaml, { DISPAND_IMAGE_TAG: "1.2.0" })).toEqual(["ghcr.io/polystartup/dispand:1.2.0", "postgres:18@sha256:abc"]);
+
+  // Asked from here, while Docker may pull through its own proxy: a warning, and the install goes on.
+  const unreachable = fake({ "docker image inspect": { code: 1 }, "docker manifest inspect": { code: 1 } });
+  await selfHost(unreachable.io, { ...options(newDir()), composeYaml: yaml });
+  expect(flat(unreachable.said)).toContain(
+    "warning ghcr.io/polystartup/dispand:latest and postgres:18 may not download: ghcr.io and Docker Hub didn't answer here.",
+  );
+
+  const old = fake({ "docker version": { code: 0, out: "27.5.0\n" }, "docker image inspect": { code: 1 } });
+  await selfHost(old.io, { ...options(newDir()), composeYaml: yaml });
+  expect(old.said.slice(0, 5).map((line) => line.trim().split(/\s+/)[0])).toEqual(["Checking", "ok", "warning", "ok", "ok"]);
+  expect(flat(old.said)).toContain("Its images can be downloaded");
+  expect(old.runs.some((r) => r.cmd.startsWith("docker compose up"))).toBe(true);
 });

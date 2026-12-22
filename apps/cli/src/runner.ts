@@ -8,11 +8,14 @@
 export const TART_IMAGE = "ghcr.io/cirruslabs/ubuntu:latest";
 
 import { parseArgs } from "node:util";
-import { arch, platform } from "node:os";
+import { arch, availableParallelism, homedir, platform, totalmem } from "node:os";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { command, preflight, type Check, type Result } from "./check.ts";
 import type { Io, Run } from "./io.ts";
+import { nodeCheck } from "./node.ts";
 import { Stop } from "./stop.ts";
-import { asRoot, prepareHost } from "./linux.ts";
+import { asRoot, hostChecks, prepareHost } from "./linux.ts";
 
 /** `host`: this Linux machine itself, its own Docker with gVisor. */
 export type Tool = "tart" | "multipass" | "host";
@@ -83,15 +86,19 @@ async function pickTool(io: Io, tools: Tool[], platform: string): Promise<Tool> 
   return tool;
 }
 
+/** How the tool installs here, as the person runs it (Homebrew as them, snap as root); undefined when it can't. */
+async function installer(io: Io, tool: Exclude<Tool, "host">, platform: string, root: boolean): Promise<[string, string[]] | undefined> {
+  const [manager, ...args] = INSTALL[tool].with[platform] ?? [""];
+  if (!manager || !(await io.has(manager))) return undefined;
+  return manager === "brew" ? [manager, args] : asRoot([manager, ...args], root);
+}
+
+/** Installs the tool after asking, when `toolCheck` found it missing. */
 async function ensureTool(io: Io, tool: Exclude<Tool, "host">, platform: string, root: boolean) {
   if (await io.has(tool)) return;
-  const { with: managers, page, label } = INSTALL[tool];
-  const [manager, ...args] = managers[platform] ?? [""];
-  if (!manager || !(await io.has(manager))) throw new Stop(`${label} isn't installed: install it (${page}), then run this again.`);
-  // Homebrew runs as the person; snap installs for the whole machine, so as root.
-  const [file, command] = manager === "brew" ? [manager, args] : asRoot([manager, ...args], root);
-  const shown = [file, ...command].join(" ");
-  const yes = (await io.ask(`${label} isn't installed. Install it (${shown})? [Y/n] `)).trim().toLowerCase();
+  const { page, label } = INSTALL[tool];
+  const [file, command] = (await installer(io, tool, platform, root))!;
+  const yes = (await io.ask(`${label} isn't installed. Install it (${[file, ...command].join(" ")})? [Y/n] `)).trim().toLowerCase();
   if (yes && yes !== "y" && yes !== "yes") throw new Stop(`Install ${label} (${page}), then run this again.`);
   await must(io, `Installing ${label}`, file, command);
   // Multipass's daemon is still starting just after its install: until it answers, every command fails.
@@ -109,10 +116,105 @@ const VM: Record<Exclude<Tool, "host">, { exists: (name: string) => string[]; re
   multipass: { exists: (name) => ["info", name], remove: (name) => `multipass delete --purge ${name}` },
 };
 
+/** What the VM is given (`makeVm`), which the checks hold this machine against. */
+const VM_MEMORY = 8 * 1024 ** 3;
+const VM_CPUS = 4;
+const VM_DISK = 40 * 1024 ** 3;
+/** What the machine keeps for itself beside the VM, below which it warns. */
+const HOST_MEMORY = 4 * 1024 ** 3;
+
+/** Where the tool keeps its VMs' disks on each system. */
+function vmDisks(tool: Exclude<Tool, "host">, platform: string, env: NodeJS.ProcessEnv): string {
+  if (tool === "tart") return env.TART_HOME || join(homedir(), ".tart");
+  return platform === "darwin" ? "/var/root/Library/Application Support/multipassd" : "/var/snap/multipass";
+}
+
+const gib = (bytes: number) => `${Math.round((bytes / 1024 ** 3) * 10) / 10} GiB`;
+
+/** Whether Dispand answers at `server`: its runner's build manifest, which every Dispand serves. Nothing else leaves this machine. */
+async function serverCheck(io: Io, server: string): Promise<Result> {
+  const fix = "Check the address (the one you open Dispand at in your browser) and that this machine reaches it.";
+  try {
+    const { status, body } = await io.get(new URL("/runner/build.json", server).href);
+    let buildId: unknown;
+    try {
+      buildId = (JSON.parse(body) as { buildId?: unknown } | null)?.buildId;
+    } catch {
+      // Not JSON: not a Dispand.
+    }
+    if (status === 200 && typeof buildId === "string") return { status: "ok", found: `Dispand answers at ${server}` };
+    return { status: "problem", found: `${server} answers, but isn't a Dispand server (HTTP ${status}).`, fix };
+  } catch (err) {
+    const cause = (err as { cause?: { code?: string } }).cause?.code;
+    const why =
+      (err as Error).name === "TimeoutError"
+        ? "no answer within 10 s"
+        : cause === "ENOTFOUND"
+          ? "no such name"
+          : cause === "ECONNREFUSED"
+            ? "connection refused"
+            : (cause ?? (err as Error).message);
+    return { status: "problem", found: `Nothing answers at ${server} (${why}).`, fix };
+  }
+}
+
+/** What the runner needs, where it goes: run before anything changes. */
+function checks(io: Io, tool: Tool, options: Options): Check[] {
+  const common: Check[] = [async () => nodeCheck(process.versions.node, process.platform, process.env), async () => serverCheck(io, options.server)];
+  if (tool === "host") return [...common, ...hostChecks(io)];
+  const { name, platform, memory = totalmem(), cpus = availableParallelism(), root = false } = options;
+  const { label, page } = INSTALL[tool];
+  const machine = `this ${MACHINE[platform] ?? "machine"}`;
+  return [
+    ...common,
+    async (): Promise<Result> => {
+      if (await io.has(tool)) return { status: "ok", found: `${label} is installed` };
+      const install = await installer(io, tool, platform, root);
+      return install
+        ? { status: "install", found: `${label} isn't installed: you'll be asked to install it (${command(install.flat().join(" "))}).` }
+        : { status: "problem", found: `${label} isn't installed.`, fix: `Install it: ${page}` };
+    },
+    // A VM of this name, from an earlier try, would make the tool fail with no hint of what to do.
+    async () =>
+      (await io.has(tool)) && (await io.run(tool, VM[tool].exists(name), { onLine: () => {} })) === 0
+        ? {
+            status: "problem",
+            found: `A VM named ${name} already exists.`,
+            fix: `Remove it (${command(VM[tool].remove(name))}), or choose another name with --name.`,
+          }
+        : undefined,
+    // Warnings, never problems: the tool decides what it can start, and a machine near a line may still run it.
+    async () =>
+      memory - VM_MEMORY >= HOST_MEMORY
+        ? { status: "ok", found: `${gib(memory)} of memory: the VM takes ${gib(VM_MEMORY)}` }
+        : {
+            status: "warning",
+            found: `${gib(memory)} of memory: the VM takes ${gib(VM_MEMORY)}, which leaves less than ${gib(HOST_MEMORY)} to ${machine}.`,
+            fix: "It may run slowly: close other apps while agents run.",
+          },
+    async () =>
+      cpus >= VM_CPUS
+        ? { status: "ok", found: `${cpus} CPUs: the VM takes ${VM_CPUS}` }
+        : {
+            status: "warning",
+            found: `${cpus} CPUs: the VM is given ${VM_CPUS}.`,
+            fix: `${label} may refuse to start it: if it does, use a machine with ${VM_CPUS} CPUs or more.`,
+          },
+    async () => {
+      const free = io.freeBytes(vmDisks(tool, platform, process.env));
+      if (free === undefined) return undefined;
+      return free >= VM_DISK
+        ? { status: "ok", found: `${gib(free)} free on disk: the VM's disk grows up to ${gib(VM_DISK)}` }
+        : {
+            status: "warning",
+            found: `${gib(free)} free on disk: the VM's disk grows up to ${gib(VM_DISK)} as agents work.`,
+            fix: "Free some space before it fills up.",
+          };
+    },
+  ];
+}
+
 async function makeVm(io: Io, tool: Exclude<Tool, "host">, name: string, prebuilt: string) {
-  // A VM of this name, from an earlier try, would make the tool fail with no hint of what to do.
-  if ((await io.run(tool, VM[tool].exists(name), { onLine: () => {} })) === 0)
-    throw new Stop(`A VM named ${name} already exists. Remove it (${VM[tool].remove(name)}) or choose another name with --name.`);
   io.say(`Making the VM ${name}: a few minutes the first time.`);
   if (tool === "tart") {
     // The runner's own image, Docker and the runner already in it; Tart's Ubuntu image when it can't be had.
@@ -157,7 +259,18 @@ async function selfTest(io: Io, exec: Exec) {
 }
 
 type Exec = (command: string[], stdin?: boolean) => [string, string[]];
-type Options = { server: string; name: string; platform: string; arch: string; cloudInit: string; prebuilt?: string; root?: boolean };
+type Options = {
+  server: string;
+  name: string;
+  platform: string;
+  arch: string;
+  cloudInit: string;
+  prebuilt?: string;
+  root?: boolean;
+  /** This machine's memory in bytes and its CPUs; Node's own figures when left out. */
+  memory?: number;
+  cpus?: number;
+};
 
 /**
  * `server`: the Dispand the runner joins (its address, as the browser opens it). `cloudInit`: the
@@ -174,6 +287,7 @@ export async function addRunner(io: Io, options: Options) {
 
 async function setUp(io: Io, tool: Tool, options: Options): Promise<void> {
   const { server, name, platform, cloudInit, root = false } = options;
+  await preflight(io, "Checking what the runner needs:", checks(io, tool, options));
   if (tool === "host") await prepareHost(io, root);
   else {
     await ensureTool(io, tool, platform, root);

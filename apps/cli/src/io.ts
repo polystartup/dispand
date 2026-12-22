@@ -1,11 +1,14 @@
 // What the commands do to the machine and the person: `io` is the real one, tests pass fakes.
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, statfsSync } from "node:fs";
 import { platform } from "node:os";
+import { dirname } from "node:path";
 import { createInterface } from "node:readline/promises";
+import { styleText } from "node:util";
+import type { Out, Status } from "./check.ts";
 import { hiddenInput } from "./hidden.ts";
 
-export type Io = {
+export type Io = Out & {
   /** Runs a command; `input` goes to its stdin; `onLine` sees its output as it comes (else it is shown). */
   run(file: string, args: string[], options?: { input?: string; onLine?: (line: string) => void }): Promise<number>;
   /** Starts a command that outlives this one (the VM). */
@@ -17,7 +20,10 @@ export type Io = {
   askHidden(question: string): Promise<string>;
   /** Opens `url` in the browser; false when no browser could be started (SSH, no display). */
   open(url: string): Promise<boolean>;
-  say(text: string): void;
+  /** The status and body of a GET, redirects not followed; it rejects when nothing answers within 10 s. */
+  get(url: string): Promise<{ status: number; body: string }>;
+  /** Bytes free where `path` (or its closest existing parent) lives; undefined when unknown. */
+  freeBytes(path: string): number | undefined;
 };
 
 /** A command of `npx dispand`, in its own file: `main.ts` lists them. */
@@ -29,6 +35,25 @@ export function opener(system: string, url: string): [string, string[]] {
   // `start`'s first quoted argument is the window title; `cmd` parses `&`, so the URL is quoted.
   if (system === "win32") return ["cmd", ["/d", "/s", "/c", `start "" "${url}"`]];
   return ["xdg-open", [url]];
+}
+
+/** The list's labels in colour, which `styleText` leaves out when stdout isn't a terminal or NO_COLOR is set. */
+const COLOURS: Record<Status, Parameters<typeof styleText>[0]> = {
+  ok: "green",
+  install: "cyan",
+  warning: ["bold", "yellow"],
+  problem: ["bold", "red"],
+};
+
+export function freeBytes(path: string) {
+  let at = path;
+  while (!existsSync(at) && dirname(at) !== at) at = dirname(at);
+  try {
+    const stats = statfsSync(at);
+    return stats.bavail * stats.bsize;
+  } catch {
+    return undefined;
+  }
 }
 
 export const io: Io = {
@@ -72,4 +97,14 @@ export const io: Io = {
         .on("close", (code) => resolve(code === 0));
     }),
   say: (text) => console.log(text),
+  get width() {
+    return process.stdout.columns;
+  },
+  paint: (status, text) => styleText(COLOURS[status], text, { stream: process.stdout }),
+  get: async (url) => {
+    // A redirect is answered as is, never followed: nothing goes to a host the person didn't type.
+    const response = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(10_000) });
+    return { status: response.status, body: await response.text() };
+  },
+  freeBytes,
 };

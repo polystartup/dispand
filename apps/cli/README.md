@@ -2,6 +2,12 @@
 
 Sets up [Dispand](https://github.com/polystartup/dispand) from your terminal.
 
+Each command first checks what it needs and lists the results, one line each: `ok`, `install`
+(missing, and installed after you agree), `warning` (it goes on), or `problem`, with what to do on
+this system. It runs every check before it changes anything, so all the problems show at once; with
+any, it stops with exit code 1. It needs Node.js 26 or later: an older Node.js is told so, with how
+to update, before anything else loads. Colour shows only on a terminal, without `NO_COLOR`.
+
 ```sh
 npx dispand try
 ```
@@ -9,14 +15,18 @@ npx dispand try
 opens a disposable demo in your browser, signed in: a made-up business, scripted agents, an Approval
 waiting in the Inbox. It listens on `127.0.0.1` only, makes no network call, ignores your own
 Dispand settings and provider keys, and deletes its data when you press Ctrl-C. `--no-open` prints the
-sign-in link instead of opening the browser. See [Try Dispand on your computer](../../docs/user/get-started/try-it.md).
+sign-in link instead of opening the browser. It checks Node.js, and that Node's proxy support is off. See [Try Dispand on your computer](../../docs/user/get-started/try-it.md).
 
 ```sh
 npx dispand runner
 ```
 
 adds a runner on this Mac or Linux machine: a VM, or on Linux the machine's own Docker, that runs
-Dispand's agents in its gVisor sandbox. It:
+Dispand's agents in its gVisor sandbox. Once it knows where the runner goes, it checks that your
+Dispand answers at its address (its `/runner/build.json`, the one request it makes) and is a Dispand,
+then for a VM: the tool, an existing VM of that name, and the machine's memory, CPUs and free disk
+against what the VM gets (8 GiB, 4 CPUs, a disk that grows up to 40 GiB; warnings only); for this
+machine: its system, an earlier runner service, `daemon.json`, Docker and gVisor. It:
 
 1. picks where it goes: on a Mac, [Tart](https://tart.run) on Apple silicon (recommended) or
    [Multipass](https://canonical.com/multipass), installed with Homebrew if missing; on Linux, this
@@ -48,8 +58,9 @@ npx dispand self-host
 ```
 
 installs a Dispand server on this machine (macOS, Linux, or Windows with Docker Desktop) with Docker
-Compose. It checks Docker (running, Compose 2.24.4 or later), the port and the disk before it changes
-anything; writes [`deploy/compose.yaml`](../../deploy/compose.yaml) as this release has it, an override
+Compose. It checks Docker (running, on this machine, Compose 2.24.4 or later), that its images are
+here or their registries answer (`docker manifest inspect`, a warning when not), the folder, the port
+and the disk (2 GiB: the images take 1.9 GiB unpacked) before it changes anything; writes [`deploy/compose.yaml`](../../deploy/compose.yaml) as this release has it, an override
 that publishes the app on `127.0.0.1` only, and a `.env` of secrets made on the machine (readable only by
 you, never printed); starts the project, waits for its health check, and opens
 `http://127.0.0.1:<port>/setup`, the owner's sign-up. The setup code it asks for is `DISPAND_SETUP_CODE`

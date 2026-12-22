@@ -1,5 +1,5 @@
-// Bundles the CLI into `dist/dispand.mjs`, the package's `bin`, which uses Node's own modules only,
-// and `npx dispand try`'s server into `dist/try/` (loaded only by that command):
+// Bundles the CLI into `dist/dispand.mjs`, the package's `bin`, which checks the Node version and loads
+// `dist/main.mjs`, the commands; both use Node's own modules only. And `npx dispand try`'s server into `dist/try/` (loaded only by that command):
 //   dist/try/server/server.mjs  the app's server built with the demo shell, the domain, PGlite and the demo
 //   dist/try/server/*.wasm|data PGlite's files, which it loads next to its code
 //   dist/try/server/skill/      Stem's platform skill, which the domain reads next to its code
@@ -17,14 +17,26 @@ const web = "../web";
 const webOut = `${web}/dist/try`;
 
 rmSync("dist", { recursive: true, force: true });
+// The first file runs on any Node from 12 on, so an older one hears it is too old rather than a syntax error.
 await build({
-  entryPoints: ["src/main.ts"],
+  entryPoints: ["src/bin.ts"],
   outfile: "dist/dispand.mjs",
   bundle: true,
   platform: "node",
   format: "esm",
-  target: "node26",
+  target: "node12",
+  // Every Node that runs ES modules has `import()`; esbuild's table would turn it into a `require`.
+  supported: { "dynamic-import": true },
   banner: { js: "#!/usr/bin/env node" },
+  logLevel: "warning",
+});
+await build({
+  entryPoints: ["src/main.ts"],
+  outfile: "dist/main.mjs",
+  bundle: true,
+  platform: "node",
+  format: "esm",
+  target: "node26",
   // The runner's install script this release runs in the VM: it never fetches another one. And the runner's
   // Tart image it clones, by digest (DISPAND_TART_IMAGE, given by the release): none, it installs on Ubuntu.
   // The server's Compose project `self-host` writes: the reference one, never a copy kept by hand.
