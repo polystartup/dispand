@@ -11,6 +11,9 @@ const IMAGE = "greenmail/standalone:2.1.8@sha256:d556b8c7df01ba04a0e0f67dacab2c5
 export type TestMailServer = {
   /** The certificate authority that signed its certificate, for `mail.test` only. */
   ca: string;
+  /** Its certificate and key, for a server of a test's own that the client must trust like GreenMail. */
+  cert: string;
+  key: string;
   /** Host ports: TLS IMAP and SMTP, and the plain ones (no STARTTLS offered there). */
   ports: { imaps: number; imap: number; smtps: number; smtp: number };
   /** Its one mailbox: user (the address) and password. */
@@ -41,7 +44,8 @@ function certificates(dir: string) {
   );
   chmodSync(dir, 0o755);
   chmodSync(join(dir, "server.p12"), 0o644);
-  return readFileSync(join(dir, "ca.pem"), "utf8");
+  const read = (file: string) => readFileSync(join(dir, file), "utf8");
+  return { ca: read("ca.pem"), cert: read("server.pem"), key: read("server.key") };
 }
 
 const answers = (port: number) =>
@@ -55,7 +59,7 @@ const answers = (port: number) =>
 
 export async function startTestMailServer(): Promise<TestMailServer> {
   const dir = mkdtempSync(join(tmpdir(), "mail-test-"));
-  const ca = certificates(dir);
+  const certs = certificates(dir);
   const user = "someone@mail.test";
   const password = "app.pass.0123";
   const options = [
@@ -84,7 +88,7 @@ export async function startTestMailServer(): Promise<TestMailServer> {
     // Docker's proxy accepts before the server listens, and GreenMail greets before its users exist: wait for a sign-in.
     for (let i = 0; i < 120; i++) {
       if ((await answers(found.imap)) && (await greets(found.imap)) && (await signsIn(found.imap, user, password)))
-        return { ca, ports: found, user, password, stop };
+        return { ...certs, ports: found, user, password, stop };
       await new Promise((r) => setTimeout(r, 500));
     }
     throw new Error("GreenMail did not start");

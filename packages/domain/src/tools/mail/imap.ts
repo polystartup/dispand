@@ -86,6 +86,9 @@ async function withImap<T>(
       connectionTimeout: MAIL_DEADLINE_MS,
       greetingTimeout: MAIL_DEADLINE_MS,
       socketTimeout: MAIL_DEADLINE_MS,
+      // What the parser holds of one answer, whatever the server claims: a message's budget, framing included.
+      maxLiteralSize: MAIL_BUDGET_BYTES,
+      maxResponseSize: 2 * MAIL_BUDGET_BYTES,
     });
     // Its errors also arrive as events: the call's own catch reports them.
     client.on("error", () => undefined);

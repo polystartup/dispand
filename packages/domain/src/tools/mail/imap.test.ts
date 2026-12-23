@@ -1,5 +1,6 @@
 import { createServer, type Socket } from "node:net";
 import { BlockList } from "node:net";
+import { createServer as createTlsServer } from "node:tls";
 import { call } from "@orpc/server";
 import { asc, eq } from "drizzle-orm";
 import { ImapFlow } from "imapflow";
@@ -210,6 +211,37 @@ describe("refusals", () => {
     await expect(refused).rejects.toMatchObject({ say: { key: "tools.fail.mailNoTls" } });
     await expect(refused).rejects.not.toThrow(/own banner|own refusal/);
     expect(Buffer.concat(received).toString()).not.toContain(mail.password);
+  });
+
+  test("a server announcing more than a message's budget in one answer is cut off before it is read", async () => {
+    // Trusted like GreenMail, it answers the first command with a 64 MiB literal and streams it.
+    let sent = 0;
+    let closed = false;
+    const server = createTlsServer({ key: mail.key, cert: mail.cert }, (socket) => {
+      socket.on("error", () => undefined);
+      socket.on("close", () => void (closed = true));
+      socket.write("* OK [CAPABILITY IMAP4rev1] the server's own banner\r\n");
+      socket.once("data", () => {
+        socket.write("* 1 FETCH (BODY[] {67108864}\r\n");
+        const chunk = Buffer.alloc(1024 * 1024, 120);
+        const more = () => {
+          while (!closed && sent < 64 * 1024 * 1024) {
+            sent += chunk.length;
+            if (!socket.write(chunk)) return void socket.once("drain", more);
+          }
+        };
+        more();
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    onTestFinished(() => void server.close());
+    const port = (server.address() as { port: number }).port;
+    const started = Date.now();
+    await expect(connector({ ports: { 993: port } }).tools.listActions(target())).rejects.toThrow();
+    // Refused at the size it announces, long before the call's deadline, and the connection closed.
+    expect(Date.now() - started).toBeLessThan(10_000);
+    await expect.poll(() => closed).toBe(true);
+    expect(sent).toBeLessThan(64 * 1024 * 1024);
   });
 
   test("Dispand's own addresses are refused, when any address of the name is one; the name is resolved once and the socket goes to the checked IP", async () => {

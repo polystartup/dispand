@@ -343,6 +343,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "refusals › port 143 without STARTTLS is refused before the password is sent",
   "refusals › a certificate no trusted authority signed, or one for another name, is refused",
   "refusals › a refused sign-in says so, without the server's words",
+  "refusals › a server announcing more than a message's budget in one answer is cut off before it is read",
   "refusals › a custom tool naming the reserved address, or another entry, gets no server",
   "as a catalog tool › installed with an address and an app password; agents can't add one, and a custom address of its scheme is refused";
   [`address.test.ts`](packages/domain/src/tools/mail/address.test.ts): "%o is refused" (ports other than 993, 143, 465 and 587, and anything but a host name),
