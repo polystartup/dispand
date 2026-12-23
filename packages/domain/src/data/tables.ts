@@ -14,6 +14,7 @@ import {
   workflows,
   workflowVersions,
 } from "../db/schema.ts";
+
 import { beforeRemoval } from "../agents/audit.ts";
 import { calledBy } from "../audit/record.ts";
 import { newId } from "../ids.ts";
@@ -461,6 +462,39 @@ const createField = memberProcedure.input(FieldInput).handler(async ({ input, co
  * `fields.update`'s change of a field already read under its table's lock, in the caller's
  * transaction (a plugin's approved table change runs it so, `plugins/resolve.ts`).
  */
+/**
+ * A choice renamed, in the conditions of the Table change triggers on its field: a condition names a choice by its label (as
+ * a view's filter does), and one left on the old label would match nothing from then on. In the rename's transaction.
+ */
+async function renameInConditions(tx: Tx, field: FieldRow, choices: { id: string; label: string }[]) {
+  const renamed = new Map<string, string>();
+  for (const c of field.choices) {
+    const label = choices.find((n) => n.id === c.id)?.label;
+    if (label !== undefined && label !== c.label) renamed.set(c.label.toLowerCase(), label);
+  }
+  if (renamed.size === 0) return;
+  const watching = await tx
+    .select({ id: triggers.id, config: triggers.config })
+    .from(triggers)
+    .where(and(sql`${triggers.config}->>'kind' = 'primitive'`, sql`${triggers.config}->>'tableId' = ${field.tableId}`, sql`${triggers.config} ? 'conditions'`))
+    // By id, as `lockTriggers` takes them (`engine/step-rows.ts`).
+    .orderBy(sql`${triggers.id} collate "C"`)
+    .for("update");
+  for (const { id, config } of watching) {
+    if (config.kind !== "primitive" || !config.conditions) continue;
+    const was = config.conditions;
+    const conditions = was.map((c) => {
+      const label = c.fieldId === field.id && c.value !== undefined ? renamed.get(c.value.trim().toLowerCase()) : undefined;
+      return label === undefined ? c : { ...c, value: label };
+    });
+    if (conditions.some((c, i) => c !== was[i]))
+      await tx
+        .update(triggers)
+        .set({ config: { ...config, conditions } })
+        .where(eq(triggers.id, id));
+  }
+}
+
 export async function updateFieldIn(
   tx: Tx,
   field: FieldRow,
@@ -487,6 +521,7 @@ export async function updateFieldIn(
       cleared = changed.map((r) => r.id);
     }
   }
+  if (input.choices) await renameInConditions(tx, field, input.choices);
   const [updated] = await tx
     .update(fieldsTable)
     .set({ name: input.name ?? field.name, choices: input.choices ?? field.choices })

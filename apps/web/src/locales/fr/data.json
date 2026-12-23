@@ -86,6 +86,7 @@
     "filterField": "Champ du filtre",
     "filterCondition": "Condition du filtre",
     "filterValue": "Valeur du filtre",
+    "deletedField": "Un champ supprimé",
     "removeFilter": "Retirer le filtre",
     "addFilter": "Ajouter un filtre",
     "choose": "Choisir",

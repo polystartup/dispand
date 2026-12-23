@@ -56,7 +56,7 @@ test("with Status as the field watched and Status is Approved, a change starts a
   expect((await s.firesOf(trigger.id)).map((f) => f.status)).toEqual(["started"]);
 });
 
-test("every condition must hold, on the row as it is when the change is matched, or on a deleted row's last values", async () => {
+test("every condition must hold, on the row as the change left it: a created row's first values, a deleted row's last ones", async () => {
   const s = await setup();
   const conditions: Filter[] = [
     { fieldId: s.status.id, op: "is", value: "Approved" },
@@ -68,11 +68,52 @@ test("every condition must hold, on the row as it is when the change is matched,
   expect(await s.scheduler.tick()).toHaveLength(1);
   await call(router.rows.delete, { ids: [big.id] }, { context: s.context });
   expect(await s.scheduler.tick()).toHaveLength(1);
-  // Created, then changed before the change was matched: read as it is now.
+  // Created, then changed before the change was matched: read as it was created, whenever the scheduler runs.
   const late = await s.create({ [s.status.id]: "approved", [s.amount.id]: 500 });
   await s.update(late.id, { [s.status.id]: "draft" });
-  expect(await s.scheduler.tick()).toEqual([]);
-  expect(await s.firesOf(trigger.id)).toHaveLength(2);
+  expect(await s.scheduler.tick()).toHaveLength(1);
+  expect(await s.firesOf(trigger.id)).toHaveLength(3);
+});
+
+test("two changes to a row in one tick are each read as they left it: undoing a misclick starts one Job, two real ones two", async () => {
+  const s = await setup();
+  await s.watch(["created", "updated"], [{ fieldId: s.status.id, op: "is", value: "Approved" }], [s.status.id]);
+  const row = await s.create({ [s.name.id]: "INV-1", [s.status.id]: "approved" });
+  expect(await s.scheduler.tick()).toHaveLength(1);
+  // Approved, Draft, Approved again before the next tick: only the last change makes it Approved.
+  await s.update(row.id, { [s.status.id]: "draft" });
+  await s.update(row.id, { [s.status.id]: "approved" });
+  expect(await s.scheduler.tick()).toHaveLength(1);
+  // Added blank, then approved: the creation doesn't match, the change does.
+  const blank = await s.create({ [s.name.id]: "INV-2" });
+  await s.update(blank.id, { [s.status.id]: "approved" });
+  expect(await s.scheduler.tick()).toHaveLength(1);
+  // Two real changes to Approved, from Draft each time, start two Jobs, as in two ticks.
+  await s.update(row.id, { [s.status.id]: "draft" });
+  await s.update(row.id, { [s.status.id]: "approved" });
+  await s.update(row.id, { [s.status.id]: "draft" });
+  await s.update(row.id, { [s.status.id]: "approved" });
+  expect(await s.scheduler.tick()).toHaveLength(2);
+});
+
+test("a choice renamed keeps the conditions on it; one removed shows on the trigger, which can't match it any more", async () => {
+  const s = await setup();
+  const trigger = await s.watch(["updated"], [{ fieldId: s.status.id, op: "is", value: "approved" }], [s.status.id]);
+  const renamed = [
+    { id: "draft", label: "Draft" },
+    { id: "approved", label: "Validated" },
+  ];
+  await call(router.fields.update, { id: s.status.id, choices: renamed }, { context: s.context });
+  const now = await call(router.triggers.get, { id: trigger.id }, { context: s.context });
+  expect(now.config).toMatchObject({ conditions: [{ fieldId: s.status.id, op: "is", value: "Validated" }] });
+  expect(now.conditionProblem).toBeNull();
+  const row = await s.create({ [s.name.id]: "INV-1", [s.status.id]: "draft" });
+  await s.update(row.id, { [s.status.id]: "approved" });
+  expect(await s.scheduler.tick()).toHaveLength(1);
+
+  await call(router.fields.update, { id: s.status.id, choices: [renamed[0]!] }, { context: s.context });
+  const gone = await call(router.triggers.get, { id: trigger.id }, { context: s.context });
+  expect(JSON.parse(gone.conditionProblem!)).toMatchObject({ key: "data.cell.got.choice" });
 });
 
 test("a condition its table no longer fits starts nothing and shows on the trigger; one that never fitted is refused", async () => {

@@ -160,3 +160,17 @@ test("a later read that is refused takes the triggers off the page", async () =>
   expect(screen.queryByText("Morning mail")).toBeNull();
   expect(screen.getByRole("alert")).toBeTruthy();
 });
+
+test("TriggerList says a Table change trigger whose condition no longer fits its table starts nothing", async () => {
+  const broken = triggerRow({
+    id: "trigger_3",
+    name: "Approved",
+    kind: "primitive",
+    config: { kind: "primitive", tableId: "tbl_1", operations: ["updated"], conditions: [{ fieldId: "f_status", op: "is", value: "Approved" }] },
+    conditionProblem: JSON.stringify({ key: "data.query.fieldGone" }),
+  });
+  fake.triggers.list.mockResolvedValue([broken]);
+  mount();
+  const row = (await screen.findByText("Approved")).closest("li")!;
+  expect(within(row).getByText(/A condition no longer fits the table: this trigger starts nothing until you fix it\./)).toBeTruthy();
+});

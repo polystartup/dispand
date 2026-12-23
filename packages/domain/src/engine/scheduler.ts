@@ -268,9 +268,11 @@ function watches(trigger: TriggerRow, event: Pick<EventRow, "tableId" | "operati
 }
 
 /**
- * Whether the changed row's values say what a primitive trigger's conditions ask (none: any change does), read when the
- * change is matched: on the row as it is now, or on its last values once deleted. A row gone since, or conditions its table
- * no longer fits (a field deleted or retyped), start nothing. `row` keeps what one event's triggers read once.
+ * Whether the changed row's values say what a primitive trigger's conditions ask (none: any change does), as the change
+ * left them, whenever it is matched: a created row's first values, a deleted row's last ones, and for a change, the row as
+ * it is now with the change's own values over it (two changes in one tick are each read as they were). A row gone since,
+ * or conditions its table no longer fits (a field deleted or retyped), start nothing. `row` keeps what one event's
+ * triggers read once.
  */
 async function meetsConditions(
   tx: Tx,
@@ -283,11 +285,8 @@ async function meetsConditions(
   row.fields ??= await fieldSchemas(tx, event.tableId);
   if (queryProblem({ filters: config.conditions, sort: [] }, row.fields)) return false;
   if (row.values === undefined) {
-    const [live] =
-      event.operation === "deleted"
-        ? [{ values: event.before }]
-        : await tx.select({ values: rowsTable.values }).from(rowsTable).where(eq(rowsTable.id, event.rowId));
-    row.values = live?.values ?? null;
+    const [live] = event.operation === "updated" ? await tx.select({ values: rowsTable.values }).from(rowsTable).where(eq(rowsTable.id, event.rowId)) : [];
+    row.values = event.operation === "deleted" ? event.before : event.operation === "created" ? event.after : live ? { ...live.values, ...event.after } : null;
   }
   return row.values !== null && valuesMeet(tx, row.fields, config.conditions, row.values);
 }
@@ -1209,8 +1208,8 @@ export class Scheduler {
     if (!due) return [];
     const { event } = due;
     const row = {};
-    const matching: TriggerRow[] = [];
-    for (const t of watching) if (watches(t, event) && (await meetsConditions(tx, t, event, row))) matching.push(t);
+    // Its conditions are read below, as saved once the trigger is locked: this batch's copy may hold an old one (a choice renamed since).
+    const matching = watching.filter((t) => watches(t, event));
     const started: string[] = [];
     if (matching.length > 0) {
       // Its root's state is read once, here: every Job its triggers call for is made, even past
