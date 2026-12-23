@@ -1915,15 +1915,10 @@ export class Engine {
   private async apply(tx: Tx, step: StepRow, event: CloudEvent, out: Out[], own = false): Promise<"advance" | "resume" | "wake" | "limits" | "stop" | null> {
     // What a session's calls used counts whatever became of its step: its outputs may have completed it first.
     if (event.type === "usage") return this.meterUsage(tx, step, event);
-    // A CLI's turn goes on after its outputs ended the step: the words it writes then are its answer, kept until its
-    // result (which repeats them). A step that ended any other way keeps its transcript as it was.
+    // A CLI's turn goes on after its outputs ended the step: the words it writes then are its answer (its result,
+    // which repeats them, is not stored). A step that ended any other way keeps its transcript as it was.
     if (step.status === "succeeded" && event.type === "text") {
       await this.text(tx, step, event, out);
-      return null;
-    }
-    if (step.status === "succeeded" && event.type === "result") {
-      await foldParts(tx, step.id);
-      this.streamed.delete(step.id);
       return null;
     }
     // A closed step keeps its transcript and questions as they were.
