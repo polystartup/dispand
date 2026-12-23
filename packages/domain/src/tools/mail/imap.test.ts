@@ -1,0 +1,298 @@
+import { createServer, type Socket } from "node:net";
+import { BlockList } from "node:net";
+import { call } from "@orpc/server";
+import { asc, eq } from "drizzle-orm";
+import { ImapFlow } from "imapflow";
+import { afterAll, beforeAll, describe, expect, onTestFinished, test } from "vitest";
+import { pollItems, runs, triggers } from "../../db/schema.ts";
+import { Engine } from "../../engine/engine.ts";
+import { Scheduler } from "../../engine/scheduler.ts";
+import { FakeAdapter } from "../../engine/test-support.ts";
+import { router } from "../../rpc/router.ts";
+import { asCli, ownerContext, runnerWithClis } from "../../runners/test-support.ts";
+import { catalogEntry } from "../catalog.ts";
+import { InstalledTools } from "../executor.ts";
+import { createMcpConnector, type ToolTarget } from "../mcp.ts";
+import { ownAddresses } from "../network.ts";
+import { pollCaller } from "../poll.ts";
+import { imapServer, type MailServerOptions } from "./imap.ts";
+import { startTestMailServer, type TestMailServer } from "./test-mail-server.ts";
+
+// Against GreenMail, a throwaway IMAP server in a container: never a real person's mailbox.
+
+let mail: TestMailServer;
+beforeAll(async () => {
+  mail = await startTestMailServer();
+}, 180_000);
+afterAll(() => mail?.stop(), 60_000);
+
+const ADDRESS = "mail+imap://mail.test:993?smtp=mail.test:465";
+const signal = () => new AbortController().signal;
+const target = (more: Partial<ToolTarget> = {}): ToolTarget => ({
+  url: ADDRESS,
+  transport: "streamable-http",
+  headers: { user: mail.user, password: mail.password },
+  catalogId: "imap",
+  ...more,
+});
+
+/** The connector as the app builds it, with the test server's CA and ports, and `mail.test` resolving to it. */
+function connector(options: Partial<MailServerOptions> = {}) {
+  const lookups: string[] = [];
+  const tools = createMcpConnector({
+    inProcess: [
+      imapServer({
+        blocked: new BlockList(),
+        lookup: async (host) => {
+          lookups.push(host);
+          return ["127.0.0.1"];
+        },
+        ports: { 993: mail.ports.imaps, 143: mail.ports.imap },
+        ca: mail.ca,
+        ...options,
+      }),
+    ],
+  });
+  return { tools, lookups };
+}
+
+const message = (subject: string, body: string) =>
+  `From: Alex Doe <alex@mail.test>\r\nTo: someone@mail.test\r\nSubject: ${subject}\r\nMessage-ID: <${subject.replaceAll(" ", "-")}@mail.test>\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${body}\r\n`;
+
+const withAttachment = (subject: string) =>
+  [
+    "From: Alex Doe <alex@mail.test>",
+    "To: someone@mail.test",
+    `Subject: ${subject}`,
+    "MIME-Version: 1.0",
+    'Content-Type: multipart/mixed; boundary="b1"',
+    "",
+    "--b1",
+    "Content-Type: text/html; charset=utf-8",
+    "",
+    "<html><head><style>p{color:red}</style></head><body><p>The quote is <b>attached</b>.</p><p>Thanks &amp; regards</p></body></html>",
+    "--b1",
+    'Content-Type: application/pdf; name="quote.pdf"',
+    'Content-Disposition: attachment; filename="quote.pdf"',
+    "Content-Transfer-Encoding: base64",
+    "",
+    Buffer.from("%PDF-1.4 a test quote").toString("base64"),
+    "--b1--",
+    "",
+  ].join("\r\n");
+
+/** Puts messages in a folder straight through the test server's plain port, as if they had arrived. */
+async function deliver(folder: string, messages: { raw: string; at: Date }[]) {
+  const client = new ImapFlow({ host: "127.0.0.1", port: mail.ports.imap, secure: false, auth: { user: mail.user, pass: mail.password }, logger: false });
+  await client.connect();
+  try {
+    if (folder !== "INBOX") await client.mailboxCreate(folder).catch(() => undefined);
+    for (const m of messages) await client.append(folder, m.raw, [], m.at);
+  } finally {
+    await client.logout();
+  }
+}
+
+describe("reading a mailbox", () => {
+  test("lists its actions after signing in, searches newest first, reads a message as text and an attachment as a file", async () => {
+    await deliver("Read", [
+      { raw: message("Lunch", "See you at noon?"), at: new Date(Date.now() - 2 * 3600_000) },
+      { raw: withAttachment("Quote"), at: new Date(Date.now() - 3600_000) },
+    ]);
+    const { tools } = connector();
+    expect((await tools.listActions(target())).map((a) => [a.name, a.readOnly])).toEqual([
+      ["search_messages", true],
+      ["get_message", true],
+      ["get_attachment", true],
+    ]);
+    const found = await tools.callAction(target(), "search_messages", { folder: "Read" }, signal());
+    const messages = found.structured!.messages as { id: string; subject: string; from: string }[];
+    expect(messages.map((m) => [m.subject, m.from])).toEqual([
+      ["Quote", "Alex Doe <alex@mail.test>"],
+      ["Lunch", "Alex Doe <alex@mail.test>"],
+    ]);
+    expect(messages[0]!.id).toMatch(/^\d+:\d+$/);
+    expect(found.structured!.next).toBeUndefined();
+
+    const read = await tools.callAction(target(), "get_message", { folder: "Read", id: messages[0]!.id }, signal());
+    expect(read.structured).toMatchObject({
+      subject: "Quote",
+      from: "Alex Doe <alex@mail.test>",
+      text: "The quote is attached.\nThanks & regards",
+      attachments: [{ index: 0, name: "quote.pdf", type: "application/pdf", size: 21 }],
+    });
+    const attachment = await tools.callAction(target(), "get_attachment", { folder: "Read", id: messages[0]!.id, attachment: 0 }, signal());
+    expect(attachment.files).toEqual([{ name: "quote.pdf", bytes: Buffer.from("%PDF-1.4 a test quote") }]);
+
+    const narrowed = await tools.callAction(target(), "search_messages", { folder: "Read", query: "noon" }, signal());
+    expect((narrowed.structured!.messages as { subject: string }[]).map((m) => m.subject)).toEqual(["Lunch"]);
+  });
+
+  test("`since` keeps what came at or after it, and pages of 50 follow their cursor", async () => {
+    // IMAP keeps a message's date to the second.
+    const start = Math.floor(Date.now() / 60_000) * 60_000 - 10 * 3600_000;
+    await deliver(
+      "Bulk",
+      Array.from({ length: 53 }, (_, i) => ({ raw: message(`Bulk ${i}`, "x"), at: new Date(start + i * 60_000) })),
+    );
+    const { tools } = connector();
+    const first = await tools.callAction(target(), "search_messages", { folder: "Bulk" }, signal());
+    const page = first.structured!.messages as { subject: string }[];
+    expect(page).toHaveLength(50);
+    expect(page[0]!.subject).toBe("Bulk 52");
+    const second = await tools.callAction(target(), "search_messages", { folder: "Bulk", cursor: first.structured!.next }, signal());
+    expect((second.structured!.messages as { subject: string }[]).map((m) => m.subject)).toEqual(["Bulk 2", "Bulk 1", "Bulk 0"]);
+    expect(second.structured!.next).toBeUndefined();
+    const since = await tools.callAction(target(), "search_messages", { folder: "Bulk", since: new Date(start + 50 * 60_000).toISOString() }, signal());
+    expect((since.structured!.messages as { subject: string }[]).map((m) => m.subject)).toEqual(["Bulk 52", "Bulk 51", "Bulk 50"]);
+  });
+
+  test("a missing folder, message or attachment is a reason of Dispand's own", async () => {
+    const { tools } = connector();
+    await expect(tools.callAction(target(), "search_messages", { folder: "Nope" }, signal())).rejects.toMatchObject({
+      say: { key: "tools.fail.mailboxNotFound" },
+    });
+    await expect(tools.callAction(target(), "get_message", { id: "1:999999" }, signal())).rejects.toMatchObject({ say: { key: "tools.fail.messageNotFound" } });
+  });
+});
+
+describe("refusals", () => {
+  test("a refused sign-in says so, without the server's words", async () => {
+    const { tools } = connector();
+    const refused = tools.listActions(target({ headers: { user: mail.user, password: "wrong" } }));
+    await expect(refused).rejects.toMatchObject({ say: { key: "tools.fail.mailSignIn", values: { host: "mail.test" } } });
+    await expect(refused).rejects.not.toThrow(/AUTHENTICATIONFAILED|credentials|GreenMail|wrong/i);
+  });
+
+  test("a certificate no trusted authority signed, or one for another name, is refused", async () => {
+    await expect(connector({ ca: undefined }).tools.listActions(target())).rejects.toMatchObject({ say: { key: "tools.fail.mailCertificate" } });
+    const other = "mail+imap://other.test:993?smtp=mail.test:465";
+    await expect(connector().tools.listActions(target({ url: other }))).rejects.toMatchObject({
+      say: { key: "tools.fail.mailCertificate", values: { host: "other.test" } },
+    });
+  });
+
+  test("port 143 without STARTTLS is refused before the password is sent", async () => {
+    // GreenMail's plain IMAP port offers no STARTTLS.
+    const plain = "mail+imap://mail.test:143?smtp=mail.test:465";
+    await expect(connector().tools.listActions(target({ url: plain }))).rejects.toMatchObject({ say: { key: "tools.fail.mailNoTls" } });
+
+    // A server of our own that records every byte: the password never reaches it.
+    const received: Buffer[] = [];
+    const server = createServer((socket: Socket) => {
+      socket.write("* OK [CAPABILITY IMAP4rev1 AUTH=PLAIN] the server's own banner\r\n");
+      socket.on("data", (data) => {
+        received.push(Buffer.from(data));
+        const tag = data.toString().split(" ")[0];
+        if (/CAPABILITY/i.test(data.toString())) socket.write(`* CAPABILITY IMAP4rev1 AUTH=PLAIN\r\n${tag} OK done\r\n`);
+        else socket.write(`${tag} NO the server's own refusal\r\n`);
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    onTestFinished(() => void server.close());
+    const port = (server.address() as { port: number }).port;
+    const refused = connector({ ports: { 143: port } }).tools.listActions(target({ url: plain }));
+    await expect(refused).rejects.toMatchObject({ say: { key: "tools.fail.mailNoTls" } });
+    await expect(refused).rejects.not.toThrow(/own banner|own refusal/);
+    expect(Buffer.concat(received).toString()).not.toContain(mail.password);
+  });
+
+  test("Dispand's own addresses are refused, when any address of the name is one; the name is resolved once and the socket goes to the checked IP", async () => {
+    const own = connector({ blocked: ownAddresses() });
+    await expect(own.tools.listActions(target())).rejects.toMatchObject({ say: { key: "tools.fail.ownAddress", values: { host: "mail.test" } } });
+    const blocked = new BlockList();
+    blocked.addSubnet("10.9.0.0", 16, "ipv4");
+    // A name that answers a public address and one of Dispand's: refused whole, before any connection.
+    const rebinding = connector({ blocked, lookup: async () => ["203.0.113.7", "10.9.0.5"] });
+    await expect(rebinding.tools.listActions(target())).rejects.toMatchObject({ say: { key: "tools.fail.ownAddress" } });
+    const once = connector();
+    await once.tools.listActions(target());
+    expect(once.lookups).toEqual(["mail.test"]);
+  });
+
+  test("a custom tool naming the reserved address, or another entry, gets no server", async () => {
+    const { tools, lookups } = connector();
+    for (const catalogId of [null, "gmail"])
+      await expect(tools.listActions(target({ catalogId }))).rejects.toMatchObject({ say: { key: "tools.fail.unreachable" } });
+    // A forbidden port isn't a mailbox's address either.
+    await expect(tools.listActions(target({ url: "mail+imap://mail.test:2525?smtp=mail.test:465" }))).rejects.toMatchObject({
+      say: { key: "tools.fail.unreachable" },
+    });
+    expect(lookups).toEqual([]);
+  });
+});
+
+describe("as a catalog tool", () => {
+  async function world() {
+    let now = new Date("2026-11-12T09:00:00Z");
+    const time = { now: () => now, add: (ms: number) => (now = new Date(now.getTime() + ms)) };
+    const context = { ...(await ownerContext()), tools: connector().tools, now: time.now };
+    const engine = new Engine(context.db, new FakeAdapter());
+    onTestFinished(() => engine.stop());
+    const polls = pollCaller(new InstalledTools(context.db, context.secrets, context.tools), { call: async () => Promise.reject(new Error("no runner")) });
+    const scheduler = new Scheduler(context.db, engine, { now: time.now, polls });
+    return { context, time, scheduler };
+  }
+
+  test("installed with an address and an app password; agents can't add one, and a custom address of its scheme is refused", async () => {
+    const { context } = await world();
+    const refusals: [Record<string, string>, RegExp][] = [
+      [{ address: "a@outlook.com", password: "p" }, /sign in with Microsoft/],
+      [{ address: "a@unknown-domain.test", password: "p" }, /doesn't know the mail servers of unknown-domain.test/],
+      [{ address: "a@icloud.com" }, /App password/],
+    ];
+    for (const [settings, refused] of refusals)
+      await expect(call(router.tools.installFromCatalog, { catalogId: "imap", settings }, { context })).rejects.toThrow(refused);
+    await expect(call(router.tools.addFromCatalog, { catalogId: "imap" }, { context })).rejects.toThrow(/connected by a person/);
+    await expect(call(router.tools.add, { name: "Mine", url: ADDRESS, transport: "streamable-http" }, { context })).rejects.toThrow();
+    await expect(
+      call(router.tools.create, { name: "Mine", url: ADDRESS, transport: "streamable-http", headers: { password: "x" } }, { context }),
+    ).rejects.toThrow();
+
+    const settings = { address: mail.user, password: mail.password, imapHost: "mail.test", imapPort: "993", smtpHost: "mail.test", smtpPort: "465" };
+    const installed = await call(router.tools.installFromCatalog, { catalogId: "imap", settings }, { context });
+    if (!("tool" in installed)) throw new Error("expected a tool");
+    expect(installed.tool).toMatchObject({ name: mail.user, url: ADDRESS, catalogId: "imap", signIn: "connected", actionsError: null });
+    expect(JSON.stringify(installed.tool)).not.toContain(mail.password);
+
+    // A wrong password shows as a reason when connecting, and filling it again keeps the tool.
+    const wrong = await call(router.tools.fillSettings, { id: installed.tool.id, settings: { ...settings, password: "wrong" } }, { context });
+    expect(wrong.actionsError).toContain("tools.fail.mailSignIn");
+    // Other servers are another address: not this tool's settings.
+    await expect(call(router.tools.fillSettings, { id: installed.tool.id, settings: { ...settings, imapPort: "143" } }, { context })).rejects.toThrow(
+      /no longer calls/,
+    );
+  });
+
+  test("its preset polls new messages: a baseline, then one Job per new message", async () => {
+    const w = await world();
+    const { context } = w;
+    const { runnerId } = await runnerWithClis(context);
+    const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
+    await deliver("INBOX", [{ raw: message("Before", "x"), at: new Date("2026-11-12T08:00:00Z") }]);
+    const settings = { address: mail.user, password: mail.password, imapHost: "mail.test", imapPort: "993", smtpHost: "mail.test", smtpPort: "465" };
+    const installed = await call(router.tools.installFromCatalog, { catalogId: "imap", settings }, { context });
+    if (!("tool" in installed)) throw new Error("expected a tool");
+    const id = installed.tool.id;
+    const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "", toolIds: [id] }, { context });
+    const trigger = await call(
+      router.triggers.create,
+      { agentId: agent.id, name: "New mail", instructions: "Read it.", config: { kind: "poll", toolId: id, interval: 300, ...catalogEntry("imap")!.poll! } },
+      { context },
+    );
+    await context.db
+      .update(triggers)
+      .set({ createdAt: new Date("2026-11-12T07:00:00Z") })
+      .where(eq(triggers.id, trigger.id));
+    const itemsOf = () =>
+      context.db.select({ status: pollItems.status }).from(pollItems).where(eq(pollItems.triggerId, trigger.id)).orderBy(asc(pollItems.firstSeen));
+
+    expect(await w.scheduler.tick()).toEqual([]);
+    expect(await itemsOf()).toEqual([{ status: "baseline" }]);
+    await deliver("INBOX", [{ raw: message("After", "x"), at: new Date("2026-11-12T09:02:00Z") }]);
+    w.time.add(5 * 60_000);
+    await w.scheduler.tick();
+    expect(await itemsOf()).toEqual([{ status: "baseline" }, { status: "started" }]);
+    expect(await context.db.select().from(runs).where(eq(runs.triggerId, trigger.id))).toHaveLength(1);
+  });
+});

@@ -1,5 +1,6 @@
 import type { PollContinuation } from "../triggers/model.ts";
 import { refusedListing, type ToolAction, type ToolTransport } from "./mcp.ts";
+import { MAIL_SCHEME } from "./mail/address.ts";
 import { GMAIL_URL, GRAPH_URL, type OAuthRequest } from "./oauth-provider.ts";
 
 /** A setting the owner fills in when installing an HTTP entry (`{key}` in its header templates). */
@@ -225,6 +226,34 @@ export const CATALOG: readonly CatalogEntry[] = [
       continuation: { path: "next", argument: "pageToken" },
     },
     docs: "docs/services/microsoft.md",
+  }),
+  http({
+    id: "imap",
+    name: "Mail (IMAP)",
+    description:
+      "Search and read a mailbox by IMAP, signed in with an app password: iCloud, Yahoo, Fastmail, GMX, Orange, Free, your company's server and others. Dispand connects to it itself. Agents in this workspace can read the mailbox you connect.",
+    // Each tool's own address is built from its settings (`mail/address.ts`); this is only its scheme.
+    url: MAIL_SCHEME,
+    transport: "streamable-http",
+    headers: [],
+    settings: [
+      { key: "address", label: "Email address", help: "The mailbox's address. Dispand fills in the servers of the providers it knows." },
+      { key: "password", label: "App password", help: "An app password from your provider, not your usual password." },
+    ],
+    actions: [
+      read("search_messages", "Search messages", { pollable: true }),
+      read("get_message", "Read a message"),
+      read("get_attachment", "Read an attachment"),
+    ],
+    // A new message is an item, by its `<UIDVALIDITY>:<UID>`; a poll reads the day of its last run and keeps what came since.
+    poll: {
+      action: "search_messages",
+      arguments: { since: "{{lastPoll}}" },
+      itemsPath: "messages",
+      idPath: "id",
+      continuation: { path: "next", argument: "cursor" },
+    },
+    docs: "docs/services/imap.md",
   }),
   {
     id: "gmail-runner",

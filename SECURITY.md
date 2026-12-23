@@ -338,6 +338,17 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a look-alike address, or a custom tool at Graph's address, gets neither the install's client nor the in-process server",
   "Graph's own words never reach the agent, and a page token elsewhere gets no token",
   "drafts wait in the mailbox and run unasked; sending carries the whole message, keeps a copy in Sent, and asks by default".
+- **A mail tool's password goes only to the servers its address names, over verified TLS.**
+  [`imap.test.ts`](packages/domain/src/tools/mail/imap.test.ts): "refusals › Dispand's own addresses are refused, when any address of the name is one; the name is resolved once and the socket goes to the checked IP",
+  "refusals › port 143 without STARTTLS is refused before the password is sent",
+  "refusals › a certificate no trusted authority signed, or one for another name, is refused",
+  "refusals › a refused sign-in says so, without the server's words",
+  "refusals › a custom tool naming the reserved address, or another entry, gets no server",
+  "as a catalog tool › installed with an address and an app password; agents can't add one, and a custom address of its scheme is refused";
+  [`address.test.ts`](packages/domain/src/tools/mail/address.test.ts): "%o is refused" (ports other than 993, 143, 465 and 587, and anything but a host name),
+  "its settings are sealed to the whole address, both servers: any other mailbox address can't open them";
+  [`mcp.test.ts`](packages/domain/src/tools/mcp.test.ts): "in-process servers › %s reaches no server",
+  "in-process servers › a short reason of its own reaches the caller as is, and anything else only as unreachable".
 - **A Web Push carries no content**: a sentence saying the item's kind (a question, a decision, a reached budget or limit per Job) and,
   when there is one, the agent or workflow it is for, how many items it announces, and the newest one's id.
   [`sender.test.ts`](packages/domain/src/push/sender.test.ts): "a new approval sends one payload of exactly the sentence, the count and the item's id, no question text".

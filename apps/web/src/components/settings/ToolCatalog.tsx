@@ -63,15 +63,18 @@ export function ToolCatalog({ onClose, onInstalled, onPickRunner }: Props) {
                 />
               </div>
               <ul className="space-y-0.5 rounded-xl bg-stripe p-1">
-                {entries.data?.map((e) => (
-                  <li key={e.id}>
-                    <button type="button" onClick={() => setEntry(e)} className="w-full px-4 py-3 text-left transition hover:bg-hover">
-                      <span className="block text-[15px] font-medium">{e.name}</span>
-                      <span className="block text-[13px] text-muted">{e.description}</span>
-                      <span className="mt-1 block text-[12px] text-faint">{e.kind === "http" ? t("catalog.http") : t("catalog.onRunner")}</span>
-                    </button>
-                  </li>
-                ))}
+                {/* shortcut: the IMAP entry needs its own form (address, servers); hidden until the mail chooser ships. */}
+                {entries.data
+                  ?.filter((e) => e.id !== "imap")
+                  .map((e) => (
+                    <li key={e.id}>
+                      <button type="button" onClick={() => setEntry(e)} className="w-full px-4 py-3 text-left transition hover:bg-hover">
+                        <span className="block text-[15px] font-medium">{e.name}</span>
+                        <span className="block text-[13px] text-muted">{e.description}</span>
+                        <span className="mt-1 block text-[12px] text-faint">{e.kind === "http" ? t("catalog.http") : t("catalog.onRunner")}</span>
+                      </button>
+                    </li>
+                  ))}
                 {entries.data?.length === 0 && <li className="px-4 py-3 text-[13px] text-muted">{t("catalog.noMatch", { query })}</li>}
               </ul>
               {entries.error && (

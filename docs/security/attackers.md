@@ -127,6 +127,9 @@ all of its members. [workspaces.md](workspaces.md), [agents.md](agents.md),
   machine. A cloud harness's base URL may be loopback or on the deployment's own network, and the
   server lists models and calls them there: a deployment that hosts people it doesn't trust with
   that blocks those addresses at its egress;
+- a mailbox connected by IMAP: its servers are the ones entered, so on a self-hosted install it reaches
+  IMAP and SMTP ports on the server's network (but not Dispand's own addresses). Out of scope as for a
+  harness's base URL: a deployment that hosts people it doesn't trust with that blocks them at its egress;
 - tools: their address, transport, headers and an OAuth tool's entered client; runners: registering one, whose machine then receives
   the sessions of the agents set on it; plugins, marketplaces and native plugin grants, which bring
   instructions and, on runners that allow it, code;
