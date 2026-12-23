@@ -405,7 +405,9 @@ test("a file a session's agent read is fetched naming that session, and lands in
   const asked: string[] = [];
   const http = createServer((req, res) => {
     asked.push(req.url ?? "");
-    res.writeHead(200, { "content-type": "application/octet-stream" }).end("%PDF-1.7");
+    // Dispand serves only a file the session's Job may read: any other is a 404.
+    if (req.url?.startsWith("/runner/attachments/att_7?")) res.writeHead(200, { "content-type": "application/octet-stream" }).end("%PDF-1.7");
+    else res.writeHead(404).end();
   });
   await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
   onTestFinished(() => new Promise<void>((r) => http.close(() => r())));
@@ -454,6 +456,15 @@ test("a file a session's agent read is fetched naming that session, and lands in
     error: "This session isn't running on its runner any more.",
   });
   expect(asked).toHaveLength(1);
+  // One Dispand refuses: the reply says so in a fixed sentence (never the runner's own words, which name its folders), and nothing lands.
+  const refused = { attachmentId: "att_8", path: attachmentPath("att_8", "salaries.pdf") };
+  expect(await sessions.fetchFiles({ type: "files.fetch", requestId: "q_3", sessionId: "ses_1", files: [refused] })).toEqual({
+    type: "files.fetched",
+    requestId: "q_3",
+    error: "The runner couldn't copy the file.",
+  });
+  expect(asked.at(-1)).toBe("/runner/attachments/att_8?session=ses_1");
+  await expect(readFile(join(cwd, refused.path))).rejects.toThrow();
   sessions.stopAll("done");
   await sessions.shutdown();
 });
