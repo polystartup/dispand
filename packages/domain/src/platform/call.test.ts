@@ -555,3 +555,10 @@ test("a Job's change of a table, a field or a row whose Audit row can't be writt
     .where(and(eq(audit.action, "platform.call"), eq(audit.resourceId, t1.id)));
   expect(renamed).toEqual([{ result: "ok", resourceId: t1.id }]);
 });
+
+test("a trigger's check names a table the Job may reach, as its watched table does: a create or an update naming another is not found", async () => {
+  const { agent, t2, tool, trigger } = await setup(["data", "configure"]);
+  const create = { agentId: agent.id, name: "Check", instructions: "Work.", config: { kind: "manual", placement: "button" }, doneWhen: { wroteIn: t2.id } };
+  expect(await tool("triggers_create", create)).toEqual(notFound);
+  expect(await tool("triggers_update", { id: trigger.id, doneWhen: { wroteIn: t2.id } })).toEqual(notFound);
+});

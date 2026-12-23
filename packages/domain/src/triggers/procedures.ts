@@ -88,6 +88,12 @@ async function checkDoneWhen(db: Db | Tx, agent: Awaited<ReturnType<typeof requi
   if (check.rowMeets) {
     if (config.kind !== "primitive" || config.tableId === JOB || config.operations.includes("deleted"))
       throw new ORPCError("BAD_REQUEST", message("triggers.invalid.doneWhenRow"));
+    // Its fields are read only on a table of the workspace: a trigger that is off skips `checkConfig`.
+    const [watched] = await db
+      .select({ id: tables.id })
+      .from(tables)
+      .where(and(eq(tables.id, config.tableId), eq(tables.workspaceId, agent.workspaceId)));
+    if (!watched) throw new ORPCError("NOT_FOUND", message("triggers.tableNotFound"));
     const problem = queryProblem({ filters: check.rowMeets, sort: [] }, await fieldSchemas(db, config.tableId));
     if (problem) throw new ORPCError("BAD_REQUEST", message(problem.key, problem.values));
   }
@@ -496,7 +502,7 @@ const update = memberProcedure
       checkInstructions(config, input.instructions ?? previous.instructions);
       const doneWhen = input.doneWhen === undefined ? previous.doneWhen : input.doneWhen;
       // Checked when it or the config it applies to changes: one a deletion broke since is kept, and skipped (`done-when.ts`).
-      if (doneWhen && (input.doneWhen || input.config))
+      if (doneWhen && (input.doneWhen || canonicalJson(config) !== canonicalJson(previous.config)))
         await checkDoneWhen(tx, await requireAgent(tx, context.access.workspaceId, previous.agentId), config, doneWhen);
       const enabled = input.enabled ?? previous.enabled;
       // Items a poll found waiting under the trigger's old source are never told under the new one.

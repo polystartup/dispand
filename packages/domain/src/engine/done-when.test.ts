@@ -109,6 +109,9 @@ test("a check that no longer reads (its table deleted) fails no Job and shows on
   expect((await s.runOf(runId)).status).toBe("succeeded");
   const now = await call(router.triggers.get, { id: go.id }, { context: s.context });
   expect(now.doneWhenProblem).toBe(stored("triggers.doneWhen.tableGone"));
+  // Saving the sheet as it is (its config sent again) keeps the broken check rather than refusing the save.
+  const renamed = await call(router.triggers.update, { id: go.id, name: "Go again", config: go.config }, { context: s.context });
+  expect(renamed).toMatchObject({ name: "Go again", doneWhen: { wroteIn: s.reminders.id } });
 
   const refused = (config: Parameters<typeof s.trigger>[0], doneWhen: DoneWhen) => expect(s.trigger(config, doneWhen)).rejects.toMatchObject;
   const rowMeets = [{ fieldId: s.status.id, op: "not-empty" as const }];
