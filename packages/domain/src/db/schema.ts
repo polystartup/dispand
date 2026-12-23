@@ -1083,7 +1083,7 @@ export type TriggerConcurrency = (typeof TRIGGER_CONCURRENCIES)[number];
 /**
  * A poll's walk under way: `{{lastPoll}}` as it was when the walk began (every page runs that one
  * query), when it began (its items' `first_seen`), and the server's token for the next page (null:
- * the walk starts over from its first page, its continuation changed).
+ * the walk starts over from its first page, its continuation changed or a page failed).
  */
 export type PollCursor = { lastPoll: string; startedAt: string; token: string | null };
 

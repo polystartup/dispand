@@ -526,7 +526,7 @@ test("runners.move › a tool whose poll walk can't finish moves only when a man
   await s.context.db
     .insert(pollItems)
     .values({ id: "item_deferred", ownerId: s.context.ownerId, triggerId: trigger.id, itemId: "m2", content: "{}", firstSeen: new Date(), status: "deferred" });
-  // Its walk never ends (its source no longer takes the token): asked, the move leaves it.
+  // Its walk never ends (its source no longer answers): asked, the move leaves it.
   expect((await moveTo(s)).tools.left).toEqual([{ id: "tool_mail", name: "Local mail", reasons: ["poll"] }]);
   // Abandoning the walk moves it, dropping the walk and the waiting item, and the Audit row says so.
   const again = await call(router.runners.move, { runnerId: s.source, targetId: s.target, abandon: ["tool_mail"] }, { context: s.context });

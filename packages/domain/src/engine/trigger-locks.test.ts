@@ -219,6 +219,7 @@ const LISTED: Record<string, string[]> = {
     "update triggers",
     "update triggers",
     "update triggers",
+    "update triggers",
   ],
   // The asking run's own row, marked steered as its consult is settled, after its `lockRun` (`Consulting`).
   "engine/steering.ts": ["update runs"],

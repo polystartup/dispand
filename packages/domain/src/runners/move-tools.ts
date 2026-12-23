@@ -61,7 +61,7 @@ export async function moveRunnerTools(context: Context, source: { id: string }, 
           .for("update");
         if (!tool) return null;
         const reasons = await holds(tx, tool.id, workspaceId, target.id, live.has(tool.id));
-        // A poll whose walk can't finish (its source no longer takes the token) would hold the tool for
+        // A poll whose walk can't finish (its source no longer answers) would hold the tool for
         // good: a manager may move it anyway, dropping that walk and its deferred items, once told so.
         const abandoned = reasons.includes("poll") && abandon.includes(tool.id);
         if (reasons.some((r) => r !== "poll" || !abandoned)) return { reasons };

@@ -652,7 +652,7 @@ export class Scheduler {
         continue;
       }
       // A walk under way goes on with its own query, from its next page (from its first again
-      // when its continuation changed: `token` null).
+      // when its continuation changed or a page failed: `token` null).
       const cursor = t.pollCursor;
       if (cursor) {
         claimed.push({
@@ -787,7 +787,8 @@ export class Scheduler {
    * again. Items are first seen when their walk began. The first walk records what exists as
    * `baseline`; later ones record new items `deferred` and start what the trigger has room for,
    * each Job in the same transaction as its item's row. A page with a `token` keeps the walk on the
-   * trigger; one without ends it (the next walk's `{{lastPoll}}` moves only then), and a result
+   * trigger; one without ends it (the next walk's `{{lastPoll}}` moves only then); one that failed
+   * starts it over from its first page; and a result
    * the server cut short (`more`) is polled again on the next tick. A trigger turned off or
    * changed during the call records nothing. The poll's row counts all its pages.
    */
@@ -826,7 +827,15 @@ export class Scheduler {
     const repointed = !tool || tool.runnerId !== walk.tool.runnerId || tool.permissionRevision !== walk.tool.permissionRevision;
     if (!trigger?.enabled || canonicalJson(trigger.config) !== canonicalJson(c.trigger.config) || repointed)
       return finish("skipped", { message: stored("engine.poll.changed") });
-    if ("error" in polled) return finish("failed", { message: polled.error });
+    if ("error" in polled) {
+      // Its token may never be taken again: the walk starts over from its first page, with its own query.
+      if (trigger.pollCursor)
+        await tx
+          .update(triggers)
+          .set({ pollCursor: { ...trigger.pollCursor, token: null } })
+          .where(eq(triggers.id, trigger.id));
+      return finish("failed", { message: polled.error });
+    }
     const baseline = trigger.lastCheckedAt === null;
     const values = polled.items.map((item) => ({
       id: newId("item"),

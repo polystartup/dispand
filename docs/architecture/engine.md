@@ -346,8 +346,9 @@ interval }`, interval in seconds, 60 to a day, default 300; migration 0045) make
   poll's message says so). A walk's items are first seen when it began, so the next walk's
   `ge {{lastPoll}}` repeats its boundary items, which `poll_items`' key drops. A first walk is a
   baseline across its pages (`last_checked_at` set when it ends). A next page that can't be
-  followed (not text, not a link, without the parameter, past 8 KiB) fails the poll and keeps the
-  cursor; a token is the server's opaque string, never in a message, a log or telemetry. Changing
+  followed (not text, not a link, without the parameter, past 8 KiB) fails the poll. A page that
+  fails keeps the cursor without its token, which the server may never take again: the next poll
+  starts the walk's own query over from its first page. A token is the server's opaque string, never in a message, a log or telemetry. Changing
   what the trigger reads clears the cursor (a new baseline); changing only its continuation keeps
   the walk's query and starts it over from its first page. A poll without a continuation
   reads one call's result, as before. A result the server cut short at its own cap

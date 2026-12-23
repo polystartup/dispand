@@ -680,7 +680,7 @@ test("more mail with one timestamp than a page holds, then newer mail: every one
   expect(await s.jobsOf(trigger.id)).toHaveLength(30);
 });
 
-test("a first walk is a baseline across its pages; a page that fails keeps the walk, which goes on from its token with its own query", async () => {
+test("a first walk is a baseline across its pages; a page that fails starts the walk over from its first page, with its own query", async () => {
   const s = await setup();
   const scheduler = s.scheduler();
   const trigger = await watchPaged(s);
@@ -696,12 +696,17 @@ test("a first walk is a baseline across its pages; a page that fails keeps the w
   expect(await scheduler.tick()).toHaveLength(10);
   expect((await s.pollsOf(trigger.id)).at(-1)).toMatchObject({ status: "failed", found: 10, fresh: 10 });
   const [stored] = await s.context.db.select().from(triggers).where(eq(triggers.id, trigger.id));
-  expect(stored!.pollCursor).toEqual({ lastPoll: "2026-11-12T09:00:00.000Z", startedAt: "2026-11-12T09:05:00.000Z", token: "tok-10" });
+  expect(stored!.pollCursor).toEqual({ lastPoll: "2026-11-12T09:00:00.000Z", startedAt: "2026-11-12T09:05:00.000Z", token: null });
 
+  // Not from that token, which the server may never take again; what the first page repeats starts nothing.
   s.paging.failAt = undefined;
+  const before = s.calls.length;
   s.time.add(5 * MINUTE);
   expect(await scheduler.tick()).toHaveLength(2);
-  expect(s.calls.at(-1)).toEqual({ filter: "receivedDateTime ge 2026-11-12T09:00:00.000Z", top: 10, skiptoken: "tok-10" });
+  expect(s.calls.slice(before)).toEqual([
+    { filter: "receivedDateTime ge 2026-11-12T09:00:00.000Z", top: 10 },
+    { filter: "receivedDateTime ge 2026-11-12T09:00:00.000Z", top: 10, skiptoken: "tok-10" },
+  ]);
   // Its items were first seen when the walk began.
   expect(new Set((await s.itemsOf(trigger.id)).filter((i) => i.itemId.startsWith("new")).map((i) => i.firstSeen.toISOString()))).toEqual(
     new Set(["2026-11-12T09:05:00.000Z"]),
