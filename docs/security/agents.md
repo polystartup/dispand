@@ -464,7 +464,8 @@
   copy the file into the session's folder (`files.fetch`); the runner fetches it naming that session, and the server
   serves it only when that session is the Job's on that runner, in the same workspace, and the Job may read the file then
   (`fileForRunner`). The runner writes it through its anchored attachment path, so no symlink or `..` leads outside the
-  run folder. Stem doesn't hold the tool: a connected AI app holds exactly Stem's tools and has no model call of ours
+  run folder, where it stays with the run folder's other files: a Job that loses the right later reads no new copy, but
+  its CLI can still read the one already there. Stem doesn't hold the tool: a connected AI app holds exactly Stem's tools and has no model call of ours
   to carry a file. Its Audit row holds the file's id and size.
 - **A Job writes memory only where its agent's self-learning says, and only as itself.** The
   memory tools (`memory/tools.ts`) are the Job's own: `memory_read` reads the workspace's

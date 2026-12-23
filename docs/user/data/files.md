@@ -40,7 +40,7 @@ When a tool of an agent returns images, audio or other files, Dispand keeps them
 
 ## Files agents read
 
-An agent reads a file with its `files_read` tool. On a cloud harness it reads it as it reads a file you attach to a chat: images, PDFs and text files, within the same limits (see [Attach a file to a chat](#attach-a-file-to-a-chat)). On Claude Code or Codex, the runner copies the file into the conversation's run folder, under `.dispand/attachments/`, read-only, and the agent is told its path; the runner needs version 54 of the runner protocol or newer, and an older one tells the agent to ask for an update. It reads:
+An agent reads a file with its `files_read` tool. On a cloud harness it reads it as it reads a file you attach to a chat: images, PDFs and text files, within the same limits (see [Attach a file to a chat](#attach-a-file-to-a-chat)). On Claude Code or Codex, the runner copies the file into the conversation's run folder, under `.dispand/attachments/`, read-only, and the agent is told its path; the runner needs version 58 of the runner protocol or newer, and an older one tells the agent to ask for an update. It reads:
 
 - a file in a **Files** cell of a table it works on, when its agent has **Work on data** on that table;
 - a file one of its tools returned to the same Job, such as a mail's attachment.

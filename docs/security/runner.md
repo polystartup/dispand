@@ -106,8 +106,12 @@
   creates each file from inside its folder (a child process that `chdir`s there and checks its
   real working folder first), so a live session swapping a folder for a link meanwhile sends the
   write nowhere else; files are created `O_EXCL|O_NOFOLLOW` and made read-only by descriptor. It fetches the bytes at `GET /runner/attachments/<id>` with its
-  own token, which serves only a file a chat message carries, of a Job with a session on that
-  runner, and nothing while the install refuses the runner's organization. The child that writes
+  own token, which serves a file a chat message carries, of a Job with a session on that
+  runner, or, naming a session (`?session=`, `files.fetch`), a file that session's Job may read then
+  (`fileForRunner`: the session on that runner, in the same workspace, the Job holding `files_read`
+  and the file within its tables); and nothing while the install refuses the runner's organization.
+  A runner may fetch such a file unasked: never more than its Job reads through the tool, and the
+  download has no Audit row of its own (the `files_read` call has). The child that writes
   gets no environment.
 
 ## Runner updates
