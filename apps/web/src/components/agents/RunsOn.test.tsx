@@ -7,7 +7,7 @@ import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
-const { ScheduleOwnership } = await import("./RunsOn.tsx");
+const { ScheduleOwnership, firstChoice, ownershipAsk } = await import("./RunsOn.tsx");
 
 afterEach(() => {
   cleanup();
@@ -45,4 +45,12 @@ test("a workflow's own schedule on the key: its owner takes it off", async () =>
   await user.click(await screen.findByRole("option", { name: "Your subscription" }));
   await user.click(screen.getByRole("button", { name: "Apply" }));
   expect(onApply).toHaveBeenLastCalledWith({ workspaceKey: false });
+});
+
+test("a schedule whose owner left isn't pinned to the key by a save: it becomes the saver's, on their subscription when they have one", () => {
+  const left = { owner: null, workspaceKey: false };
+  expect(firstChoice(left, true)).toBe("mine");
+  expect(firstChoice(left, false)).toBe("key");
+  expect(ownershipAsk(left, firstChoice(left, false), false, false)).toEqual({});
+  expect(ownershipAsk(left, "key", false, true)).toEqual({ workspaceKey: true });
 });

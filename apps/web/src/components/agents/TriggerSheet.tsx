@@ -89,6 +89,17 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
   const [picked, setPicked] = useState<RunsOnChoice | null>(null);
   const runsOn = picked ?? firstChoice(current, enrolled);
   const [takeOver, setTakeOver] = useState(false);
+  const theirs = !!current?.owner && !current.owner.you;
+  // Taking it over and "Runs on" say the same: keeping it theirs undoes picking yours, and making it yours leaves their subscription.
+  const takeItOver = (on: boolean) => {
+    setTakeOver(on);
+    if (!on && runsOn === "mine" && theirs) setPicked(null);
+    if (on && starts === "schedule" && runsOn === "owner") setPicked(enrolled ? "mine" : "key");
+  };
+  const pick = (choice: RunsOnChoice) => {
+    setPicked(choice);
+    if (choice === "owner") setTakeOver(false);
+  };
   const [enabled, setEnabled] = useState(trigger?.enabled ?? true);
   const [problem, setProblem] = useState<string | null>(null);
   const busy = create.isPending || update.isPending;
@@ -253,7 +264,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
                 onPause={setEnabled}
               />
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeSchedule" />
-              <RunsOn id="trigger-runs-on" current={current} choice={runsOn} onChoice={setPicked} />
+              <RunsOn id="trigger-runs-on" current={current} choice={runsOn} onChoice={pick} />
             </>
           ) : (
             trigger && <Enabled enabled={enabled} onChange={setEnabled} />
@@ -264,7 +275,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
             </p>
           )}
           {starts !== "chat" && starts !== "button" && (
-            <Recipient trigger={trigger} takeOver={takeOver || (runsOn === "mine" && !!current?.owner && !current.owner.you)} onTakeOver={setTakeOver} />
+            <Recipient trigger={trigger} takeOver={takeOver || (runsOn === "mine" && theirs)} onTakeOver={takeItOver} />
           )}
           <div className="flex items-center justify-between gap-3">
             <SaveButton pending={busy} disabled={busy}>
