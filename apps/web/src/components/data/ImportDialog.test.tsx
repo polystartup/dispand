@@ -71,6 +71,31 @@ test("a file is checked first, its columns matched, then imported with Jobs left
   expect(fake.rows.import).toHaveBeenLastCalledWith({ tableId: "tbl_1", file, map, dryRun: false, startJobs: false }, expect.anything());
 });
 
+test("a number column says how it writes numbers, and the columns stay while a check runs or fails", async () => {
+  const onClose = vi.fn();
+  const withPrice: FieldSchema[] = [...fields, { id: "f_price", name: "Price", type: "number", choices: [] }];
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ImportDialog tableId="tbl_1" name="Clients" fields={withPrice} onClose={onClose} />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  const guessed = [{ fieldId: "f_name" }, { fieldId: null }, { fieldId: "f_price" }];
+  fake.rows.import.mockResolvedValue({ ...preview(2, guessed), header: ["Name", "Due", "Price"] });
+  const file = new File(["Name,Due,Price\n"], "clients.csv", { type: "text/csv" });
+  await user.upload(screen.getByLabelText(/^CSV file \(/), file);
+  // Counted again with numbers as English writes them: "1,200" is twelve hundred.
+  const english = [{ fieldId: "f_name" }, { fieldId: null }, { fieldId: "f_price", numbers: "dot-decimal" }];
+  await waitFor(() => expect(fake.rows.import).toHaveBeenLastCalledWith({ tableId: "tbl_1", file, map: english, dryRun: true }, expect.anything()));
+  expect(screen.getByLabelText<HTMLSelectElement>("How “Price” writes numbers").value).toBe("dot-decimal");
+
+  fake.rows.import.mockRejectedValue(new Error("Offline."));
+  await user.selectOptions(screen.getByLabelText("How “Price” writes numbers"), "comma-decimal");
+  expect((await screen.findByRole("alert")).textContent).toBe("Offline.");
+  expect(screen.getByLabelText<HTMLSelectElement>("How “Price” writes numbers").value).toBe("comma-decimal");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: /^Import/ }).disabled).toBe(true);
+});
+
 test("a file the server refuses says why, and nothing can be imported", async () => {
   const { user } = setup();
   fake.rows.import.mockRejectedValue(new Error("An import takes at most 5000 rows: split the file."));

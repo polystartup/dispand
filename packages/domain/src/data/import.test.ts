@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { FieldSchema } from "./fields.ts";
-import { guessMap, isoDate, MAX_IMPORT_ROWS, mapProblem, readCsv, rowsOf } from "./import.ts";
+import { guessMap, isoDate, MAX_IMPORT_ROWS, mapProblem, plainNumber, readCsv, rowsOf } from "./import.ts";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 const field = (id: string, name: string, type: FieldSchema["type"], choices: FieldSchema["choices"] = []): FieldSchema => ({ id, name, type, choices });
@@ -60,6 +60,34 @@ test("dates day-first or month-first, ISO as it is", () => {
   expect(isoDate("3/12/2026", "day-first")).toBe("2026-12-03");
   expect(isoDate("3/12/26", "month-first")).toBe("2026-03-12");
   expect(isoDate("2026-12-03", "month-first")).toBe("2026-12-03");
+  // Two-digit years as spreadsheets read them.
+  expect(isoDate("12/03/85", "day-first")).toBe("1985-03-12");
+  expect(isoDate("1/2/29", "day-first")).toBe("2029-02-01");
+});
+
+test("a number that reads either way is never guessed: left unread without its column's format, read with it", () => {
+  for (const either of ["1,200", "12,500", "1.200", "-999.000"]) expect(plainNumber(either, undefined)).toBeNull();
+  expect(["3,5", "1200", "1,2345", "1.5"].map((n) => plainNumber(n, undefined))).toEqual(["3,5", "1200", "1,2345", "1.5"]);
+  const dot = ["1,200", "12,500", "1,200,000.50", "1.5", "1 200", "1,5"].map((n) => plainNumber(n, "dot-decimal"));
+  expect(dot).toEqual(["1200", "12500", "1200000.50", "1.5", "1200", null]);
+  const comma = ["1.200", "1.200,50", "3,5", "1.234.567", "1,200", "1.5"].map((n) => plainNumber(n, "comma-decimal"));
+  expect(comma).toEqual(["1200", "1200.50", "3.5", "1234567", "1.200", null]);
+});
+
+test("a US thousand isn't read as a decimal, and Dispand's own download imports back without its guard", () => {
+  const file = {
+    header: ["Name", "Price"],
+    separator: ",",
+    rows: [
+      ["'+33612345678", "1,200"],
+      ["'=SUM(A1)", "12,500"],
+    ],
+  };
+  expect(rowsOf(file, [{ fieldId: "f_name" }, { fieldId: "f_price" }], fields)).toEqual({
+    values: [{ f_name: "+33612345678" }, { f_name: "=SUM(A1)" }],
+    unreadable: [{ column: 1, count: 2, firstRow: 1 }],
+  });
+  expect(rowsOf(file, [{ fieldId: null }, { fieldId: "f_price", numbers: "dot-decimal" }], fields).values).toEqual([{ f_price: 1200 }, { f_price: 12500 }]);
 });
 
 test("turns rows into cells and counts, per column, the cells that can't be read", () => {

@@ -757,21 +757,14 @@ const importRows = memberProcedure
       }
       const startJobs = input.startJobs && table.primitive;
       if (startJobs) {
-        for (const [i, rowId] of rowIds.entries()) {
-          const set = Object.entries(values[i]!);
-          await recordEvent(tx, {
-            ownerId: context.actorId,
-            workspaceId,
-            tableId: table.id,
-            tableName: table.name,
-            rowId,
-            operation: "created",
-            changed: set.map(([id]) => id),
-            before: {},
-            after: Object.fromEntries(set),
-            actor,
-          });
-        }
+        await recordEvents(
+          tx,
+          { ownerId: context.actorId, workspaceId, tableId: table.id, tableName: table.name, operation: "created", actor },
+          rowIds.map((rowId, i) => {
+            const set = Object.entries(values[i]!);
+            return { rowId, changed: set.map(([id]) => id), before: {}, after: Object.fromEntries(set) };
+          }),
+        );
       }
       await recordAudit(tx, {
         ...calledBy(context),

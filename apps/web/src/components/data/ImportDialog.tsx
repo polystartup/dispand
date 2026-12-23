@@ -8,7 +8,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { orpc } from "../../lib/api.ts";
 import { selectClass } from "./NewFieldPopover.tsx";
 
-type Map = { fieldId: string | null; dates?: "day-first" | "month-first" }[];
+type Map = { fieldId: string | null; dates?: "day-first" | "month-first"; numbers?: "dot-decimal" | "comma-decimal" }[];
+type Preview = { header: string[]; rows: number; unreadable: { column: number; count: number; firstRow: number }[]; triggers: string[] };
 
 /**
  * "Import CSV": a file read on the server, its columns matched to fields, then every row added at
@@ -22,21 +23,30 @@ export function ImportDialog({ tableId, name, fields, onClose }: { tableId: stri
   const [startJobs, setStartJobs] = useState(false);
   const check = useMutation(orpc.rows.import.mutationOptions());
   const apply = useMutation(orpc.rows.import.mutationOptions({ onSuccess: onClose }));
-  const preview = check.data;
+  // The last dry run that answered: the columns stay while the next one is counted, or if it fails.
+  const [preview, setPreview] = useState<Preview | null>(null);
   const importable = fields.filter((f) => IMPORTABLE_TYPES.has(f.type));
-  const dateOrder: Map[number]["dates"] = i18n.language.startsWith("en") ? "month-first" : "day-first";
+  const english = i18n.language.startsWith("en");
+  const dateOrder: Map[number]["dates"] = english ? "month-first" : "day-first";
+  const numberFormat: Map[number]["numbers"] = english ? "dot-decimal" : "comma-decimal";
+  /** A column's entry for `field`, with how the person's language writes its dates or numbers. */
+  const entryFor = (field: FieldSchema | undefined): Map[number] => ({
+    fieldId: field?.id ?? null,
+    ...(field?.type === "date" ? { dates: dateOrder } : field?.type === "number" ? { numbers: numberFormat } : {}),
+  });
 
   const dryRun = (next: File, nextMap?: Map) => {
     apply.reset();
     check.mutate(
       { tableId, file: next, map: nextMap, dryRun: true },
       {
-        // The server's guess, with dates in the order of the person's language: counted again if that changes it.
+        // The server's guess, with dates and numbers written as in the person's language: counted again if that changes it.
         onSuccess: (p) => {
+          setPreview(p);
           if (nextMap) return;
-          const guessed: Map = p.map.map((m) => (m.dates ? { ...m, dates: dateOrder } : m));
+          const guessed: Map = p.map.map((m) => entryFor(importable.find((f) => f.id === m.fieldId)));
           setMap(guessed);
-          if (guessed.some((m, i) => m.dates !== p.map[i]!.dates)) dryRun(next, guessed);
+          if (guessed.some((m, i) => m.dates !== p.map[i]!.dates || m.numbers !== p.map[i]!.numbers)) dryRun(next, guessed);
         },
       },
     );
@@ -45,6 +55,7 @@ export function ImportDialog({ tableId, name, fields, onClose }: { tableId: stri
     setFile(next);
     setStartJobs(false);
     setMap(null);
+    setPreview(null);
     check.reset();
     if (next) dryRun(next);
   };
@@ -54,7 +65,7 @@ export function ImportDialog({ tableId, name, fields, onClose }: { tableId: stri
     dryRun(file!, next);
   };
   const error = (apply.error ?? check.error)?.message;
-  const ready = file && map && preview && !check.isPending && map.some((m) => m.fieldId !== null);
+  const ready = file && map && preview && !check.isPending && !check.isError && map.some((m) => m.fieldId !== null);
 
   return (
     <Dialog open onOpenChange={(open) => !open && !apply.isPending && onClose()}>
@@ -85,7 +96,7 @@ export function ImportDialog({ tableId, name, fields, onClose }: { tableId: stri
                       disabled={apply.isPending}
                       onChange={(e) => {
                         const next = importable.find((f) => f.id === e.target.value);
-                        change(c, { fieldId: next?.id ?? null, ...(next?.type === "date" ? { dates: dateOrder } : {}) });
+                        change(c, entryFor(next));
                       }}
                       className={selectClass}
                     >
@@ -96,17 +107,8 @@ export function ImportDialog({ tableId, name, fields, onClose }: { tableId: stri
                         </option>
                       ))}
                     </select>
-                    {field?.type === "date" && (
-                      <select
-                        aria-label={t("import.datesFor", { column: header || c + 1 })}
-                        value={map[c]!.dates ?? dateOrder}
-                        disabled={apply.isPending}
-                        onChange={(e) => change(c, { fieldId: field.id, dates: e.target.value as "day-first" | "month-first" })}
-                        className={selectClass}
-                      >
-                        <option value="day-first">{t("import.dayFirst")}</option>
-                        <option value="month-first">{t("import.monthFirst")}</option>
-                      </select>
+                    {field && (
+                      <WrittenAs field={field} column={header || c + 1} entry={map[c]!} disabled={apply.isPending} onChange={(entry) => change(c, entry)} />
                     )}
                   </div>
                 </div>
@@ -161,6 +163,33 @@ export function ImportDialog({ tableId, name, fields, onClose }: { tableId: stri
 }
 
 /** The bar's "Import CSV", and its dialog while open. */
+const WRITTEN = {
+  date: { key: "dates", label: "import.datesFor", options: { "day-first": "import.dayFirst", "month-first": "import.monthFirst" } },
+  number: { key: "numbers", label: "import.numbersFor", options: { "dot-decimal": "import.dotDecimal", "comma-decimal": "import.commaDecimal" } },
+} as const;
+
+/** How a date or number column writes its values; nothing for a field of another type. */
+function WrittenAs(props: { field: FieldSchema; column: string | number; entry: Map[number]; disabled: boolean; onChange: (entry: Map[number]) => void }) {
+  const { t } = useTranslation("data");
+  const written = props.field.type === "date" || props.field.type === "number" ? WRITTEN[props.field.type] : null;
+  if (!written) return null;
+  return (
+    <select
+      aria-label={t(written.label, { column: props.column })}
+      value={props.entry[written.key]}
+      disabled={props.disabled}
+      onChange={(e) => props.onChange({ fieldId: props.field.id, [written.key]: e.target.value })}
+      className={selectClass}
+    >
+      {Object.entries(written.options).map(([value, label]) => (
+        <option key={value} value={value}>
+          {t(label)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 export function ImportButton(props: { tableId: string; name: string; fields: FieldSchema[] }) {
   const { t } = useTranslation("data");
   const [open, setOpen] = useState(false);

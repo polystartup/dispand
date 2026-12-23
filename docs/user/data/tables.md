@@ -113,9 +113,11 @@ Press **Import CSV** above the grid to add rows from a CSV file, such as an expo
 
 1. Choose the file. Commas, semicolons and tabs are recognized, and so are files saved by older versions of Excel.
 2. For each column of the file, choose the field it fills, or **Leave out**. Columns named like a field are matched already. A files field or a link to a row can't be filled from a file, and a single select takes only the labels of its existing choices.
-3. For a date field, say whether the file writes dates **Day first** (31/12/2026) or **Month first** (12/31/2026).
+3. For a date field, say whether the file writes dates **Day first** (31/12/2026) or **Month first** (12/31/2026). A two-digit year is read as spreadsheets read it: 00 to 29 in the 2000s, 30 to 99 in the 1900s. For a number field, say whether the file writes **Dot for decimals** (1,234.5) or **Comma for decimals** (1.234,5): `1,200` is twelve hundred in the first and one point two in the second, so it is never guessed. Both follow your language at first.
 4. Read what will happen: how many rows will be added, and per column how many cells can't be read. Those cells are left empty.
 5. Press **Import**. Every row is added at once, or none if something fails.
+
+A file downloaded from Dispand imports back as it was: the apostrophe its download puts in front of `=`, `+`, `-` or `@` is taken away.
 
 If triggers start on new rows of this table, the dialog names them, and **Don't start Jobs for these rows** is ticked: imported rows then start no Job. Untick it to let each row start its Jobs, like a row added by hand.
 

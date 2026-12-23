@@ -243,7 +243,7 @@ test("import a CSV file: columns matched, a dry run, then every row at once", as
   await page.goto("/settings/data");
   await hydrated(page);
   await page.getByRole("button", { name: "New table" }).click();
-  await page.getByRole("textbox", { name: "Table name" }).fill("Clients");
+  await page.getByRole("textbox", { name: "Table name" }).fill("Imported clients");
   await page.getByRole("button", { name: "Create" }).click();
   await expect(page).toHaveURL(/\/settings\/data\/tbl_/);
   await addField(page, "Revenue", "Number");
@@ -254,6 +254,10 @@ test("import a CSV file: columns matched, a dry run, then every row at once", as
   const csv = "name;revenue;since;city\nÉlodie Martin;1200,50;03/04/2025;Lyon\nAcme;lots;12/31/2024;Paris\n";
   await dialog.getByLabel(/CSV file/).setInputFiles({ name: "clients.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
   await expect(dialog.getByRole("status")).toContainText("2 rows will be added.");
+  // English reads a dot as the decimal mark; this file writes a comma, as a person tells it.
+  const numbers = dialog.getByLabel("How “revenue” writes numbers");
+  await expect(numbers).toHaveValue("dot-decimal");
+  await numbers.selectOption("comma-decimal");
   await expect(dialog.getByRole("status")).toContainText("revenue: 1 cell can't be read (row 2): it will be left empty.");
   await expect(dialog.getByLabel("Field for “city”")).toHaveValue("");
   // English writes month first: both dates are read.

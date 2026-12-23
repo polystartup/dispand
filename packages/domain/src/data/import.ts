@@ -13,8 +13,15 @@ export const MAX_IMPORT_ROWS = 5_000;
 const SEPARATORS = [",", ";", "\t"];
 
 export const DateOrder = z.enum(["day-first", "month-first"]);
-/** Each column of the file, in order: the field it fills (none: left out) and, for a date field, how its dates are written. */
-export const ColumnMap = z.array(z.object({ fieldId: z.string().max(100).nullable(), dates: DateOrder.optional() })).max(MAX_FIELDS);
+/** How a number column writes its numbers: `1,234.5` (dot decimal) or `1.234,5` (comma decimal). */
+export const NumberFormat = z.enum(["dot-decimal", "comma-decimal"]);
+/**
+ * Each column of the file, in order: the field it fills (none: left out) and, for a date field, how its dates are written;
+ * for a number field, how its numbers are (none: a number that reads either way, `1,200`, is left unread).
+ */
+export const ColumnMap = z
+  .array(z.object({ fieldId: z.string().max(100).nullable(), dates: DateOrder.optional(), numbers: NumberFormat.optional() }))
+  .max(MAX_FIELDS);
 export type ColumnMap = z.infer<typeof ColumnMap>;
 
 export type CsvFile = { header: string[]; rows: string[][]; separator: string };
@@ -91,9 +98,30 @@ export function isoDate(text: string, order: z.infer<typeof DateOrder>): string 
   if (!m) return text;
   const [a, b, y] = [m[1]!, m[2]!, m[3]!];
   const [day, month] = order === "day-first" ? [a, b] : [b, a];
-  const year = y.length === 2 ? `20${y}` : y;
+  // Two digits as spreadsheets read them: 00 to 29 in the 2000s, 30 to 99 in the 1900s.
+  const year = y.length === 2 ? `${Number(y) < 30 ? "20" : "19"}${y}` : y;
   return `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
 }
+
+/** One separator then exactly three digits: a thousands separator or a decimal mark, `1,200` or `1.200`. */
+const EITHER_WAY = /^[+-]?\d{1,3}[.,]\d{3}$/;
+/** A number grouped by thousands, in each of the two formats. */
+const GROUPED = { "dot-decimal": /^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/, "comma-decimal": /^[+-]?\d{1,3}(\.\d{3})+(,\d+)?$/ };
+
+/**
+ * A number as `parseCellText` reads it (`1234.5`), from how its column writes numbers; null when it can't be told: a
+ * number that reads either way without a format, or a separator the format doesn't use where it is.
+ */
+export function plainNumber(text: string, format: z.infer<typeof NumberFormat> | undefined): string | null {
+  const t = text.replace(/\s/g, "");
+  if (!format) return EITHER_WAY.test(t) ? null : text;
+  const [thousands, decimal] = format === "dot-decimal" ? [",", "."] : [".", ","];
+  if (GROUPED[format].test(t)) return t.split(thousands).join("").replace(decimal, ".");
+  return t.includes(thousands) ? null : t.replace(decimal, ".");
+}
+
+/** Dispand's own download guards text starting with `=`, `+`, `-` or `@` with a `'` (`csv.ts`): read back, it goes. */
+const unguarded = (text: string) => text.replace(/^'(?=[=+\-@])/, "");
 
 export type Unreadable = { column: number; count: number; firstRow: number };
 
@@ -106,12 +134,13 @@ export function rowsOf(file: CsvFile, map: ColumnMap, fields: FieldSchema[]): { 
   const unreadable = new Map<number, Unreadable>();
   const values = file.rows.map((cells, r) => {
     const row: Record<string, Cell> = {};
-    map.forEach(({ fieldId, dates }, c) => {
+    map.forEach(({ fieldId, dates, numbers }, c) => {
       const field = fieldId === null ? undefined : byId.get(fieldId);
       if (!field) return;
       const text = cells[c] ?? "";
-      const parsed = parseCellText(field, field.type === "date" ? isoDate(text, dates ?? "day-first") : text);
-      if (parsed.ok) {
+      const plain = field.type === "date" ? isoDate(text, dates ?? "day-first") : field.type === "number" ? plainNumber(text, numbers) : unguarded(text);
+      const parsed = plain === null ? null : parseCellText(field, plain);
+      if (parsed?.ok) {
         if (parsed.value !== null) row[field.id] = parsed.value;
       } else {
         const seen = unreadable.get(c);
