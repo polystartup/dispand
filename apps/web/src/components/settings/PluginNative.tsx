@@ -1,5 +1,6 @@
 import { visibleText } from "@dispand/domain/visible-text";
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -7,7 +8,7 @@ import { api } from "../../lib/api.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { lineDiff } from "../../lib/line-diff.ts";
 import { LineDiff } from "../questions/LineDiff.tsx";
-import { acceptedScan, asScan, PluginScan, useLiveScan } from "./PluginScan.tsx";
+import { acceptedScan, asScan, PluginScan, restartScanPolls, useLiveScan } from "./PluginScan.tsx";
 
 export type NativeEntry = {
   key: string;
@@ -140,7 +141,12 @@ export function NativeApproveSheet({
       onApproved();
       onClose();
     });
-  const scanAgain = () => run(async () => setPreview(await api.plugins.nativePreview({ id, scanAgain: true })));
+  const queryClient = useQueryClient();
+  const scanAgain = () =>
+    run(async () => {
+      setPreview(await api.plugins.nativePreview({ id, scanAgain: true }));
+      await restartScanPolls(queryClient);
+    });
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent className="w-full overflow-y-auto bg-surface sm:max-w-lg">

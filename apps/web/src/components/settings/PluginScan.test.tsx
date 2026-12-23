@@ -4,7 +4,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { ScanFinding, ScanState } from "@dispand/domain";
+import type { ScanFinding, ScanKind, ScanState } from "@dispand/domain";
 import { createQueryClient } from "../../lib/query-client.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
@@ -135,7 +135,7 @@ test("while the scan runs Install stays off, the choice is offered, and ticks su
   await userEvent.click(screen.getByRole("checkbox", { name: /lint/ }));
   finish({ scan: scanned([], "clean") });
   await screen.findByText("Scan finished: nothing found in what we looked for.");
-  expect((screen.getByRole("checkbox", { name: /lint/ }) as HTMLInputElement).checked).toBe(false);
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /lint/ }).checked).toBe(false);
   expect((installButton() as HTMLButtonElement).disabled).toBe(false);
 });
 
@@ -185,13 +185,28 @@ test("malware blocks the version: no install, no choice, the false-positive addr
   expect(onClose).toHaveBeenCalled();
 });
 
-test("a member reads the scan with no choice and no Scan again", async () => {
+test("a member reads the scan with nothing to pick, no choice and no Scan again: only Close", async () => {
   workspace.role = "member";
   fake.plugins.preview.mockResolvedValue(preview({ status: "failed" }));
-  openInstall();
+  const onClose = openInstall();
   await screen.findByText("Only a manager can install plugins. Ask a manager of Acme.");
   expect(screen.queryByRole("button", { name: "Scan again" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Install without a scan…" })).toBeNull();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
+  await userEvent.click(screen.getAllByRole("button", { name: "Close" }).find((b) => b.textContent === "Close")!);
+  expect(onClose).toHaveBeenCalled();
+});
+
+test("a member reads an update's scan without its plan or Update", async () => {
+  workspace.role = "member";
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <PluginUpdateSheet id="plugin_1" name="Acme" preview={updatePreview(scanned([finding()]))} onClose={vi.fn()} onUpdated={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByText("Only a manager can update plugins. Ask a manager of Acme.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
 });
 
 test("a scan that changed under the press reads the entry again and says so", async () => {
@@ -229,7 +244,7 @@ test("the update sheet waits for the scan, and updates without one only through 
     </QueryClientProvider>,
   );
   expect(screen.getByText("Update turns on when the scan finishes.")).toBeTruthy();
-  expect((screen.getByRole("button", { name: "Update" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Update" }).disabled).toBe(true);
   await userEvent.click(screen.getByRole("button", { name: "Update without a scan…" }));
   await userEvent.click(screen.getByRole("button", { name: "Update without a scan" }));
   await waitFor(() => expect(fake.plugins.update.mock.calls[0]![0]).toMatchObject({ id: "plugin_1", scan: "unscanned" }));
@@ -252,7 +267,7 @@ test("native approval waits for a finished scan, with no unscanned choice", asyn
   );
   expect(screen.getByText("Approve turns on when the scan finishes.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /without a scan/ })).toBeNull();
-  expect((screen.getByRole("button", { name: /Approve/ }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: /Approve/ }).disabled).toBe(true);
 });
 
 test("a failed native scan offers Scan again, which reads the approval again", async () => {
@@ -270,9 +285,9 @@ test("a failed native scan offers Scan again, which reads the approval again", a
       <NativeApproveSheet plugin={{ id: "plugin_1", name: "Acme" }} preview={native({ status: "failed" }) as never} onClose={vi.fn()} onApproved={vi.fn()} />
     </QueryClientProvider>,
   );
-  expect((screen.getByRole("button", { name: /Approve/ }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: /Approve/ }).disabled).toBe(true);
   await userEvent.click(screen.getByRole("button", { name: "Scan again" }));
-  await waitFor(() => expect((screen.getByRole("button", { name: /Approve/ }) as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: /Approve/ }).disabled).toBe(false));
   expect(fake.plugins.nativePreview.mock.calls[0]![0]).toEqual({ id: "plugin_1", scanAgain: true });
 });
 
@@ -281,7 +296,7 @@ test("going on without a scan stays off while the form couldn't be sent", async 
   fake.plugins.scanOf.mockReturnValue(new Promise(() => undefined));
   openInstall();
   await userEvent.click(await screen.findByRole("button", { name: "Install without a scan…" }));
-  expect((screen.getByRole("button", { name: "Install without a scan" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Install without a scan" }).disabled).toBe(true);
 });
 
 test("Scan again that reads a different plan drops the choices made on the old one", async () => {
@@ -327,6 +342,33 @@ test("Scan again after the poll saw the scan fail follows the new scan, not the 
     </QueryClientProvider>,
   );
   await userEvent.click(await screen.findByRole("button", { name: "Scan again" }));
-  await waitFor(() => expect((screen.getByRole("button", { name: /Approve/ }) as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: /Approve/ }).disabled).toBe(false));
   expect(fake.plugins.scanOf).toHaveBeenCalledTimes(2);
+});
+
+test("Scan again on the install sheet after the poll saw the scan fail follows the new scan", async () => {
+  fake.plugins.preview.mockResolvedValue(preview({ status: "pending" }));
+  fake.plugins.scanOf.mockResolvedValueOnce({ scan: { status: "failed" } }).mockResolvedValue({ scan: scanned([], "clean") });
+  openInstall();
+  await userEvent.click(await screen.findByRole("button", { name: "Scan again" }));
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Install" }).disabled).toBe(false));
+  expect(fake.plugins.preview.mock.calls[1]![0]).toMatchObject({ scanAgain: true });
+});
+
+test("possible malware a second check couldn't confirm is a warning, first, in its own serious words", async () => {
+  const unconfirmed = finding({ kind: "unconfirmedMalware", severity: "note", file: "lib/x.js", line: 1, quote: "eval(x)" });
+  fake.plugins.preview.mockResolvedValue(preview(scanned([finding(), unconfirmed], "warnings")));
+  openInstall();
+  const title = await screen.findByText("Possible malware, not confirmed");
+  const items = screen.getAllByRole("listitem").filter((li) => /line \d/.test(li.textContent ?? ""));
+  expect(items[0]!.textContent).toContain("Possible malware, not confirmed");
+  expect(within(items[0]!).getByText("Warning")).toBeTruthy();
+  expect(title.closest("li")!.textContent).toContain("it couldn't be confirmed. Look closely before going on.");
+});
+
+test("every finding kind has its words in English and French", async () => {
+  // Typed: a kind missing from either file fails the typecheck.
+  const en: Record<ScanKind, string> = (await import("../../locales/en/plugins.json")).default.scan.kind;
+  const fr: Record<ScanKind, string> = (await import("../../locales/fr/plugins.json")).default.scan.kind;
+  expect(Object.keys(fr).sort()).toEqual(Object.keys(en).sort());
 });

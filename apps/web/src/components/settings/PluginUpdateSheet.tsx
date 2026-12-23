@@ -1,5 +1,6 @@
 import { visibleText } from "@dispand/domain/visible-text";
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -7,7 +8,7 @@ import { api } from "../../lib/api.ts";
 import { type RemovalChoice, RemovalChoices, removalPlan } from "./PluginRemoval.tsx";
 import { RunsNatively, useRun } from "./PluginNative.tsx";
 import { ReleaseNotes, startingTicks, TableChanges, UpdatePlan } from "./PluginUpdate.tsx";
-import { acceptedScan, asScan, PluginScan, scanAllows, useLiveScan } from "./PluginScan.tsx";
+import { acceptedScan, asScan, PluginScan, restartScanPolls, scanAllows, useLiveScan } from "./PluginScan.tsx";
 import { scanChanged } from "./PluginInstallSheet.tsx";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 
@@ -36,6 +37,7 @@ export function PluginUpdateSheet({
   const { t } = useTranslation(["plugins", "messages"]);
   // Read again by Scan again, or when its scan finished under a press: the same plan with its scan now.
   const [preview, setPreview] = useState(shownFirst);
+  const queryClient = useQueryClient();
   const live = useLiveScan(preview.digest, asScan(preview.scan));
   const scan = live.scan;
   const [take, setTake] = useState<string[]>([]);
@@ -55,10 +57,14 @@ export function PluginUpdateSheet({
       setTicked(startingTicks(next.tables));
     }
     setPreview(next);
+    await restartScanPolls(queryClient);
   };
   const fieldsToStem = stem.filter((k) => !k.startsWith("table:")).length;
   const { busy, error, setError, run } = useRun(t("update.failed"));
-  const blocked = scan?.status === "scanned" && scan.verdict === "malicious";
+  const workspace = useWorkspaces().current;
+  const manages = workspace?.role === "owner" || workspace?.role === "manager";
+  // Malware, or a member reading the scan: nothing to choose, only the scan and Close.
+  const readOnly = !!scan && !!preview.digest && (!manages || (scan.status === "scanned" && scan.verdict === "malicious"));
 
   const confirm = (unscanned = false) =>
     run(async () => {
@@ -88,11 +94,13 @@ export function PluginUpdateSheet({
             preview={preview}
             live={live}
             description={description}
+            manages={manages}
+            workspace={workspace?.name ?? ""}
             busy={busy}
             onScanAgain={() => void run(() => reread(true))}
             onUnscanned={() => void confirm(true)}
           />
-          {blocked ? (
+          {readOnly ? (
             <Button type="button" variant="secondary" onClick={onClose}>
               {t("blocked.close")}
             </Button>
@@ -173,6 +181,8 @@ function UpdateScan({
   preview,
   live,
   description,
+  manages,
+  workspace,
   busy,
   onScanAgain,
   onUnscanned,
@@ -180,25 +190,30 @@ function UpdateScan({
   preview: UpdatePreview;
   live: ReturnType<typeof useLiveScan>;
   description?: string | null;
+  manages: boolean;
+  workspace: string;
   busy: boolean;
   onScanAgain: () => void;
   onUnscanned: () => void;
 }) {
-  const role = useWorkspaces().current?.role;
+  const { t } = useTranslation("plugins");
   if (!live.scan || !preview.digest || !preview.by) return null;
   return (
-    <PluginScan
-      scan={live.scan}
-      by={preview.by}
-      digest={preview.digest}
-      says={description}
-      action="update"
-      manages={role === "owner" || role === "manager"}
-      runsCode={preview.runsNatively.after.length > 0}
-      unknown={live.unknown}
-      busy={busy}
-      onScanAgain={onScanAgain}
-      onUnscanned={onUnscanned}
-    />
+    <>
+      {!manages && <p className="text-[13px] text-muted">{t("member.update", { workspace })}</p>}
+      <PluginScan
+        scan={live.scan}
+        by={preview.by}
+        digest={preview.digest}
+        says={description}
+        action="update"
+        manages={manages}
+        runsCode={preview.runsNatively.after.length > 0}
+        unknown={live.unknown}
+        busy={busy}
+        onScanAgain={onScanAgain}
+        onUnscanned={onUnscanned}
+      />
+    </>
   );
 }

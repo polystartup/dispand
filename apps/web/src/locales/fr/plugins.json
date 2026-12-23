@@ -454,7 +454,8 @@
       "unpinned": "Installe des paquets à l’exécution, sans version fixe",
       "newHost": "Contacte une adresse que votre version ne contactait pas",
       "newRun": "Exécute quelque chose que votre version n’exécutait pas",
-      "newRead": "Lit quelque chose que votre version ne lisait pas"
+      "newRead": "Lit quelque chose que votre version ne lisait pas",
+      "unconfirmedMalware": "Logiciel malveillant possible, non confirmé"
     },
     "pending": {
       "title": "Analyse en cours",
@@ -479,6 +480,7 @@
       "unscannedUpdate": "Mettre à jour sans analyse…"
     },
     "finishedMeanwhile": "Son analyse s’est terminée pendant votre choix. Lisez ce qu’elle a trouvé, puis installez.",
+    "unconfirmedMalware": "Un premier examen a trouvé ici ce qui ressemble à un logiciel malveillant ; il n’a pas pu être confirmé. Regardez de près avant de continuer.",
     "tooLarge": "{{path}} (trop volumineux pour l’analyse)",
     "done": {
       "summary": "Analyse terminée : {{summary}}.",
@@ -507,6 +509,7 @@
     "close": "Fermer"
   },
   "member": {
-    "install": "Seul un responsable peut installer des plugins. Demandez à un responsable de {{workspace}}."
+    "install": "Seul un responsable peut installer des plugins. Demandez à un responsable de {{workspace}}.",
+    "update": "Seul un responsable peut mettre à jour des plugins. Demandez à un responsable de {{workspace}}."
   }
 }

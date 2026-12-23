@@ -54,7 +54,7 @@ const NOT_HERE = [undefined, /yz-axe\.spec\.ts (light |the sign-in page)/, /yz-a
 const main = [
   {
     name: "main-1",
-    testIgnore: specs("custom-setup", "consent-escalation", "invitation-workspaces", "assistant", "harness-choice", ...CHAINS.flat()),
+    testIgnore: specs("custom-setup", "consent-escalation", "invitation-workspaces", "plugin-scan", "assistant", "harness-choice", ...CHAINS.flat()),
     port: 3100,
   },
   ...CHAINS.map((chain, i) => ({

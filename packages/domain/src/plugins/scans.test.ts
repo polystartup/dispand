@@ -295,3 +295,12 @@ test("scanOf reads a digest's scan without asking: quotes for people, none for a
     m.remove();
   }
 });
+
+test("forJob carries possible malware no second check confirmed, without its line", () => {
+  const state = scanned("warnings");
+  if (state.status !== "scanned") throw new Error("scanned");
+  const unconfirmed = { kind: "unconfirmedMalware" as const, severity: "warning" as const, file: "lib/x.js", line: 1, quote: "secret-quote" };
+  const job = forJob({ ...state, report: { ...state.report, findings: [unconfirmed] } });
+  expect(JSON.stringify(job)).not.toContain("secret-quote");
+  expect(job).toMatchObject({ findings: [{ kind: "unconfirmedMalware", severity: "warning", file: "lib/x.js", line: 1 }] });
+});

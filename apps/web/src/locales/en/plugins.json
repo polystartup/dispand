@@ -454,7 +454,8 @@
       "unpinned": "Installs packages when it runs, without a fixed version",
       "newHost": "Contacts an address your version didn't",
       "newRun": "Runs something your version didn't",
-      "newRead": "Reads something your version didn't"
+      "newRead": "Reads something your version didn't",
+      "unconfirmedMalware": "Possible malware, not confirmed"
     },
     "pending": {
       "title": "Being scanned",
@@ -479,6 +480,7 @@
       "unscannedUpdate": "Update without a scan…"
     },
     "finishedMeanwhile": "Its scan finished while you were choosing. Read what it found, then install.",
+    "unconfirmedMalware": "A first review found what looks like malware here; it couldn't be confirmed. Look closely before going on.",
     "tooLarge": "{{path}} (too large to scan)",
     "done": {
       "summary": "Scan finished: {{summary}}.",
@@ -507,6 +509,7 @@
     "close": "Close"
   },
   "member": {
-    "install": "Only a manager can install plugins. Ask a manager of {{workspace}}."
+    "install": "Only a manager can install plugins. Ask a manager of {{workspace}}.",
+    "update": "Only a manager can update plugins. Ask a manager of {{workspace}}."
   }
 }

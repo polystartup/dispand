@@ -131,6 +131,7 @@ Some Dispand installs scan a plugin before it is installed or updated. Where you
 
 - **What it says it does**: the plugin's own description, then what the scan read of it (what runs on your runners, the addresses it contacts, what it reads).
 - **What we found**: each finding as a **Warning** or a **Note**, with its kind ("Sends data to an address its description doesn't mention"…), the file and line, and the line itself.
+- **Possible malware, not confirmed**: a warning, listed first, when the scan saw signs of malware that a second check couldn't confirm. Look closely before going on: the version isn't blocked, so the decision is yours.
 - "We looked for `<n>` risks and didn't find them": open it to see which. This isn't proof that the plugin is safe: you decide.
 - **Not checked**: files that aren't text, files too large to scan, and remote servers, whose code isn't in the plugin.
 

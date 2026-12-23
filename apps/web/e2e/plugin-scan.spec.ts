@@ -90,8 +90,16 @@ test("every state of a plugin's scan: the report, waiting, the unscanned choice,
 }) => {
   test.setTimeout(240_000);
   await signIn(page, owner);
-  await rpc(page, "marketplaces/add", { url: marketplace(test.info().outputPath("marketplace")) });
-  await openWorkspacePage(page, "Plugins");
+  // The app's earlier specs may have given the owner several workspaces: this one works in Engineering, by name.
+  const engineering = (await rpc<{ workspaceId: string; organizationId: string; name: string }[]>(page, "workspace/mine")).find(
+    (w) => w.name === "Engineering",
+  )!;
+  const added = await page.request.post("/api/rpc/marketplaces/add", {
+    headers: { "x-csrf-token": "orpc", "dispand-organization": engineering.organizationId, "dispand-workspace": engineering.workspaceId },
+    data: { json: { url: marketplace(test.info().outputPath("marketplace")) } },
+  });
+  expect(added.ok(), `marketplaces/add: ${added.status()}`).toBe(true);
+  await page.goto(`/settings/plugins?w=${engineering.workspaceId}`);
   await hydrated(page);
   await page.getByLabel("Search plugins").fill("acme-");
 
@@ -156,7 +164,7 @@ test("every state of a plugin's scan: the report, waiting, the unscanned choice,
   await expect(sheet).toBeHidden();
 
   // A member reads the scan, with no choice.
-  const [scope] = await rpc<{ workspaceId: string; organizationId: string }[]>(page, "workspace/managed");
+  const scope = { workspaceId: engineering.workspaceId, organizationId: engineering.organizationId };
   const { token } = await rpc<{ token: string }>(page, "workspace/invite", { ...scope, email: member.email, role: "member" });
   const joined = await page.request.post("/api/rpc/workspace/registerInvitation", {
     headers: { "x-csrf-token": "orpc" },

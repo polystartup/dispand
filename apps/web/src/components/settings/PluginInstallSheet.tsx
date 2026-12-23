@@ -13,7 +13,7 @@ import { refusal } from "../../lib/refusal.ts";
 import { box, Check, FormField, Section, toggled } from "./parts.tsx";
 import { useDefinitionPicks } from "./PluginDefinitionPicks.tsx";
 import { CommunityNote, RunsNatively } from "./PluginNative.tsx";
-import { acceptedScan, asScan, PluginScan, scanAllows, useLiveScan } from "./PluginScan.tsx";
+import { acceptedScan, asScan, PluginScan, restartScanPolls, scanAllows, useLiveScan } from "./PluginScan.tsx";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 
 type Preview = Awaited<ReturnType<typeof api.plugins.preview>>;
@@ -49,6 +49,7 @@ export function PluginInstallSheet({
     try {
       const read = await api.plugins.preview({ marketplaceId, entryName, scanAgain: true });
       queryClient.setQueryData(orpc.plugins.preview.queryKey({ input: { marketplaceId, entryName } }), read);
+      await restartScanPolls(queryClient);
     } catch (e) {
       setChanged(refusal(e, t("install.readFailed")));
     } finally {
@@ -198,8 +199,8 @@ function InstallForm({
       />
     </>
   );
-  // Malware: nothing to pick and no way to install it, only the block and Close.
-  if (scan?.status === "scanned" && scan.verdict === "malicious") {
+  // Malware, or a member reading the scan: nothing to pick and no way to install it, only the scan and Close.
+  if (scan && scanBlock && (!manages || (scan.status === "scanned" && scan.verdict === "malicious"))) {
     return (
       <div className="space-y-6">
         {scanBlock}

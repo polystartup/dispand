@@ -1,5 +1,5 @@
 import type { NotChecked, ScanArea, ScanFinding, ScanKind, ScanReport, ScanState } from "@dispand/domain";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { ChevronDown, Circle, Dot, Loader2, Octagon, TriangleAlert } from "lucide-react";
 import { Collapsible } from "radix-ui";
 import { useEffect, useId, useRef, useState } from "react";
@@ -24,6 +24,9 @@ const AREAS: [ScanArea, ScanKind[]][] = [
   ["changed", ["newHost", "newRun", "newRead"]],
 ];
 const WORST = { malicious: 0, warning: 1, note: 2 } as const;
+// Possible malware no second check confirmed: a warning, whatever it came with, and the first one.
+const UNCONFIRMED: ScanKind = "unconfirmedMalware";
+const rank = (f: ScanFinding) => (f.kind === UNCONFIRMED ? 0.5 : WORST[f.severity]);
 const SHOWN_NOTES = 3;
 const POLL_MS = 5000;
 const SLOW_MS = 10 * 60 * 1000;
@@ -41,22 +44,16 @@ export const acceptedScan = (scan: ScanState | undefined) => (scan?.status === "
  * The scan of a digest as it is now: the preview's, then read again every 5 seconds while it is pending, until it is
  * finished, failed or past a limit. `unknown`: the last read failed (the state shown is the last known).
  */
+/** After Scan again: what the polls kept of the last scan, a failure say, gives way to the new one. */
+export const restartScanPolls = (queryClient: QueryClient) => queryClient.resetQueries({ queryKey: orpc.plugins.scanOf.key() });
+
 export function useLiveScan(digest: string | undefined, initial: ScanState | undefined) {
   const pending = initial?.status === "pending";
-  const options = orpc.plugins.scanOf.queryOptions({ input: { digest: digest ?? "" } });
   const live = useQuery({
-    ...options,
+    ...orpc.plugins.scanOf.queryOptions({ input: { digest: digest ?? "" } }),
     enabled: !!digest && pending,
     refetchInterval: (query) => (!query.state.data?.scan || query.state.data.scan.status === "pending" ? POLL_MS : false),
     retry: false,
-  });
-  // Read again (Scan again): what the poll kept of the last scan, a failure say, gives way to the new one.
-  const queryClient = useQueryClient();
-  const shown = useRef(initial);
-  useEffect(() => {
-    if (shown.current === initial) return;
-    shown.current = initial;
-    if (pending) void queryClient.resetQueries({ queryKey: options.queryKey });
   });
   const read = live.data?.scan as ScanState | null | undefined;
   return { scan: pending && read ? read : initial, unknown: pending && live.isError };
@@ -142,7 +139,7 @@ export function PluginScan({
       ) : (
         <div
           onFocusCapture={() => (choiceHadFocus.current = true)}
-          onBlurCapture={(e) => (choiceHadFocus.current = e.relatedTarget === null || e.currentTarget.contains(e.relatedTarget as Node))}
+          onBlurCapture={(e) => (choiceHadFocus.current = e.relatedTarget === null || e.currentTarget.contains(e.relatedTarget))}
         >
           <Waiting
             status={scan.status}
@@ -191,8 +188,9 @@ function Finding({ finding }: { finding: ScanFinding }) {
     <li className="space-y-1 text-[13px]">
       <p className="flex flex-wrap items-baseline gap-x-2">
         <Severity severity={finding.severity} />
-        <span>{t(`scan.kind.${finding.kind}`)}</span>
+        <span className={finding.kind === UNCONFIRMED ? "font-medium" : undefined}>{t(`scan.kind.${finding.kind}`)}</span>
       </p>
+      {finding.kind === UNCONFIRMED && <p>{t("scan.unconfirmedMalware")}</p>}
       <p className="text-muted">{t("scan.line", { file: finding.file, line: finding.line })}</p>
       <code className="block rounded-lg bg-hover px-2 py-1 font-mono text-[12px] whitespace-pre-wrap [overflow-wrap:anywhere]">{finding.quote}</code>
     </li>
@@ -267,7 +265,7 @@ export function Report({ scan, by, says, headingRef }: { scan: Scanned; by: Scan
   const { t } = useTranslation("plugins");
   const id = useId();
   const { report } = scan;
-  const findings = [...report.findings].sort((a, b) => WORST[a.severity] - WORST[b.severity]);
+  const findings = report.findings.map((f): ScanFinding => (f.kind === UNCONFIRMED ? { ...f, severity: "warning" } : f)).sort((a, b) => rank(a) - rank(b));
   const notes = findings.filter((f) => f.severity === "note");
   const shown = [...findings.filter((f) => f.severity !== "note"), ...notes.slice(0, SHOWN_NOTES)];
   const found = new Set(findings.map((f) => f.kind));
