@@ -270,7 +270,7 @@ test("fires a due schedule trigger once and records the fire", async () => {
   expect(await jobsOf()).toHaveLength(1);
 });
 
-test("a trial of a one-at-a-time schedule, still going, skips none of its own firings, and names its person as its maker", async () => {
+test("a trial of a one-at-a-time schedule, still going, skips none of its own firings, and names its person as its maker and a trial as its cause", async () => {
   const { context, time, scheduler, engine, trigger, jobsOf, firesOf } = await triggerSetup();
   const trial = await engine.startFromInput(trigger.id, context.ownerId, { kind: "schedule", scheduledFor: "2026-11-05T09:30:00.000Z" }, { trial: true });
   const [made] = await context.db
@@ -278,6 +278,7 @@ test("a trial of a one-at-a-time schedule, still going, skips none of its own fi
     .from(audit)
     .where(and(eq(audit.action, "job.created"), eq(audit.jobId, trial)));
   expect(made!.actor).toEqual({ type: "user", userId: context.ownerId });
+  expect(made!.details).toMatchObject({ causeKind: "trial", firing: "schedule" });
   time.set("2026-11-05T11:00:10+01:00");
   expect(await scheduler.tick()).toHaveLength(1);
   expect(await firesOf()).toMatchObject([{ status: "started" }]);
