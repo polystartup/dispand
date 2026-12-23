@@ -236,6 +236,7 @@ const field = (id: string, name: string) => ({ id, tableId: "tbl_1", name, type:
 const clientFields = tableView({ id: "tbl_1", name: "Clients", fields: [field("fld_name", "Name"), field("fld_city", "City")] });
 
 test("TriggerSheet adds conditions to a table-change trigger, says in one sentence when it starts, and shows one that broke", async () => {
+  fake.jobs.tryChanges.mockResolvedValue([]);
   fake.triggers.create.mockResolvedValue(triggerRow());
   fake.tables.list.mockResolvedValue([clients]);
   const status = { ...field("fld_status", "Status"), type: "single-select" as const, choices: [{ id: "ok", label: "Approved", color: "green" }] };

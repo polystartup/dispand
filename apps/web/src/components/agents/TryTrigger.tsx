@@ -67,6 +67,10 @@ export function TryChange({ trigger }: { trigger: Trigger }) {
       <legend className="mb-1.5 text-[13px] font-medium text-muted">{t("try.change.legend")}</legend>
       {changes.isPending ? (
         <p className="text-[13px] text-muted">{t("try.change.loading")}</p>
+      ) : changes.error ? (
+        <p role="alert" className="text-[13px] text-danger">
+          {changes.error.message}
+        </p>
       ) : list.length === 0 ? (
         <p className="text-[13px] text-muted">{t("try.change.none")}</p>
       ) : (
