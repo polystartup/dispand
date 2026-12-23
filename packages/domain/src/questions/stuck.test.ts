@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq, inArray } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agentTools, runners, runs, tools } from "../db/schema.ts";
+import { agentTools, questions, runners, runs, stepRuns, tools } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { liveSession, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 
@@ -74,6 +74,22 @@ test("a runner that holds open Jobs back for 15 minutes is stuck for managers, r
   await owner.db.update(runners).set({ lastSeenAt: since }).where(eq(runners.id, runnerId));
   expect(await held(owner)).toEqual([{ id: runnerId, name: "Office-mac", since, jobs: 2, refused: false }]);
   expect(await held(member)).toEqual([]);
+  // One queued for a slot of its harness is held back too.
+  await owner.db.insert(runs).values({ id: "run_q", ...place, source: "agent", agentId: agent.id, version: 1, status: "running" });
+  await owner.db
+    .insert(stepRuns)
+    .values({ id: "run_q_step", runId: "run_q", nodeId: "job", status: "pending", harnessId: harness.id, queuedAt: new Date(), queueClass: "new" });
+  expect(await held(owner)).toMatchObject([{ jobs: 3 }]);
+  await owner.db.delete(runs).where(eq(runs.id, "run_q"));
+  // One whose Job waits for a person's answer waits for them, not the runner.
+  await owner.db.update(stepRuns).set({ status: "waiting" }).where(eq(stepRuns.id, "run_a_step"));
+  const payload = { kind: "permission" as const, toolName: "Bash", input: {}, canAlwaysAllow: false };
+  await owner.db
+    .insert(questions)
+    .values({ id: "q_wait", runId: "run_a", stepRunId: "run_a_step", placement: "notifications", kind: "approval", payload, status: "pending" });
+  expect(await held(owner)).toMatchObject([{ jobs: 1 }]);
+  await owner.db.delete(questions).where(eq(questions.id, "q_wait"));
+  await owner.db.update(stepRuns).set({ status: "running" }).where(eq(stepRuns.id, "run_a_step"));
   // Another person's conversation of their own: held back too, but how much private work there is isn't said.
   await liveSession(owner.db, { workspaceId: owner.workspaceId, ownerId: "bo" }, runnerId, agent.id, "run_p");
   await owner.db.update(runs).set({ conversationId: "run_p" }).where(eq(runs.id, "run_p"));

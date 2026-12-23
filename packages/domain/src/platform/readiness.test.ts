@@ -433,7 +433,7 @@ test("an agent that needs a runner is drafted, not dropped: it waits on the card
   await w.context.db
     .update(runners)
     .set({ lastSeenAt: new Date(Date.now() - 20 * 60_000) })
-    .where(eq(runners.id, w.harness.runnerId!));
+    .where(eq(runners.id, w.harness.runnerId));
   expect((await call(router.questions.stuck, undefined, { context: w.context })).runners).toMatchObject([{ id: w.harness.runnerId, jobs: 1 }]);
   expect(await setupRuns()).toEqual([]);
 });

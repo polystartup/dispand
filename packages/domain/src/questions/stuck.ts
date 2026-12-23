@@ -1,8 +1,8 @@
 import { servedProtocol } from "@dispand/runner-protocol";
-import { and, count, eq, inArray, isNull, lt, not, notInArray, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, lt, not, notInArray, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { agentSkills, agentTools, harnesses, runners, runs, skillPackageTools, stepRuns, tools, triggers, user } from "../db/schema.ts";
-import { idleChat } from "../engine/discovery.ts";
+import { agentSkills, agentTools, harnesses, questions, runners, runs, skillPackageTools, stepRuns, tools, triggers, user } from "../db/schema.ts";
+import { idleChat, queuedStep } from "../engine/discovery.ts";
 import { ACTIVE_STEP } from "../engine/step-status.ts";
 import { type RunReader, readableRun } from "../workspace/access.ts";
 import type { RunnerHub } from "../runners/hub.ts";
@@ -94,7 +94,8 @@ export function heldRunners(reader: RunReader, hub: Pick<RunnerHub, "isOnline">,
   return inSpan(traces, "questions.held_runners", {}, errorKind, async (span) => {
     if (role !== "owner" && role !== "manager") return [];
     const since = sql<Date>`coalesce(${runners.lastSeenAt}, ${runners.createdAt})`.mapWith(runners.createdAt);
-    // A step's runner is its session's, or its harness's while it waits to start.
+    // A step's runner is its session's, or its harness's while it waits to start (a session it had before isn't reopened there).
+    const runner = sql`case when ${stepRuns.status} = 'pending' then ${harnesses.runnerId} else coalesce(${stepRuns.runnerId}, ${harnesses.runnerId}) end`;
     const rows = await db
       .select({
         id: runners.id,
@@ -106,14 +107,17 @@ export function heldRunners(reader: RunReader, hub: Pick<RunnerHub, "isOnline">,
       .from(stepRuns)
       .innerJoin(runs, eq(runs.id, stepRuns.runId))
       .leftJoin(harnesses, eq(harnesses.id, stepRuns.harnessId))
-      .innerJoin(runners, eq(runners.id, sql`coalesce(${stepRuns.runnerId}, ${harnesses.runnerId})`))
+      .innerJoin(runners, eq(runners.id, runner))
       .where(
         and(
           eq(runs.workspaceId, workspaceId),
           eq(runners.workspaceId, workspaceId),
           notInArray(runs.status, ["succeeded", "failed"]),
-          inArray(stepRuns.status, ACTIVE_STEP),
+          // Queued for one of its harness's slots too.
+          or(inArray(stepRuns.status, ACTIVE_STEP), queuedStep),
           not(idleChat!),
+          // One that waits for a person's answer waits for them, not the runner (once answered, it does).
+          sql`not exists (select 1 from ${questions} where ${questions.stepRunId} = ${stepRuns.id} and ${questions.status} = 'pending')`,
           isNull(runners.revokedAt),
           lt(since, new Date(Date.now() - HELD_FOR_MS)),
         ),

@@ -1,6 +1,5 @@
 import { visibleDeep } from "@dispand/domain/visible-text";
 import { Link } from "@tanstack/react-router";
-
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "react-i18next";
 import type { api } from "../../lib/api.ts";
@@ -58,7 +57,8 @@ export function StuckSignIn({ tool: lost }: { tool: LostSignIn }) {
  * A runner that holds Jobs back, in the Inbox's Stuck group, for managers: how many Jobs wait for it, since when it is
  * offline or refused for its version, and Open the runner. It leaves by itself once the runner is back or the Jobs end.
  */
-export function StuckRunner({ runner }: { runner: HeldRunner }) {
+export function StuckRunner({ runner: held }: { runner: HeldRunner }) {
+  const runner = visibleDeep(held);
   const { t } = useTranslation("questions");
   const format = useFormat();
   // Only private conversations of others wait: how many isn't said.
