@@ -857,17 +857,22 @@ const importNew = memberProcedure
           position,
         }));
         await tx.insert(fieldsTable).values(fields);
-        return {
-          tableId: table!.id,
-          ...(await importInto(tx, context, table!.id, file, { map: fields.map((f) => ({ fieldId: f.id })), dryRun: false, startJobs: false })),
-        };
+        const map = fields.map((f) => ({ fieldId: f.id }));
+        // No preview here: a cell a text field can't hold refuses the whole file rather than being left out unseen.
+        const [first] = (await importInto(tx, context, table!.id, file, { map, dryRun: true, startJobs: false })).unreadable;
+        if (first)
+          throw new ORPCError(
+            "BAD_REQUEST",
+            message("data.import.unreadableNew", { column: fields[first.column]!.name, count: first.count, row: first.firstRow }),
+          );
+        return { tableId: table!.id, ...(await importInto(tx, context, table!.id, file, { map, dryRun: false, startJobs: false })) };
       })
       .catch((err: unknown) => {
         if (uniqueConstraint(err) !== null) throw new ORPCError("CONFLICT", message("data.table.nameTaken", { name: input.name }));
         throw err;
       });
     publish(context.dataEvents, result.tableId, result.rowIds);
-    return { tableId: result.tableId, added: result.rowIds.length, unreadable: result.unreadable };
+    return { tableId: result.tableId, added: result.rowIds.length };
   });
 
 export const rows = { list, get, create, update, editFiles, delete: remove, stream, import: importRows, importFile, importNew };
