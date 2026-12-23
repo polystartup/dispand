@@ -2632,6 +2632,8 @@ export type ReadingStatus = (typeof READING_STATUSES)[number];
 export type ReadingFacts = {
   uses: { element: string; use: { kind: string; id: string; name: string; ownerId: string | null }; via: string; edited: boolean }[];
   changed: string[];
+  /** The digest of each text the reading Job was shown whole, by `<use>|<field>`: what a fix's edit must still find. */
+  shown?: Record<string, string>;
 };
 /**
  * Stem's reading of one newer version of a plugin (`plugins/release-notes-job.ts`): one per plugin and target commit, whatever

@@ -217,6 +217,33 @@ test("each edit is checked: a use not listed, a page's or a right's field, an el
   expect(await draftsOf(s.ctx.db, done.runId!)).toHaveLength(1);
 });
 
+test("an edit holds only against the text Stem was shown: one edited while it read is refused", async () => {
+  const holder: { s?: Awaited<ReturnType<typeof setUp>> } = {};
+  const s = await setUp(async () => {
+    // Bo edits his agent while Stem reads.
+    await holder.s!.ctx.db.update(schema.agents).set({ systemPrompt: "Bo's newer words." }).where(eq(schema.agents.id, holder.s!.intake.id));
+    return {
+      toolCalls: [
+        {
+          id: "d",
+          name: "notes_propose",
+          args: {
+            outcome: "Plain words",
+            difference: "Drafting writes plainly now.",
+            edits: [{ use: `agent:${holder.s!.intake.id}`, field: "instructions", value: "Take in mail.", answers: `agent:${holder.s!.drafting.id}` }],
+          },
+        },
+      ],
+    };
+  }, say("Done."));
+  holder.s = s;
+  await s.follow();
+  const done = await s.ended();
+  const result = s.model.inputs[1]!.items.at(-1) as { isError: boolean; result: string };
+  expect(result).toMatchObject({ isError: true, result: expect.stringContaining("edited since you read it") });
+  expect(await draftsOf(s.ctx.db, done.runId!)).toHaveLength(0);
+});
+
 test("nothing used starts no Job and asks no model; the box off reads nothing; a version is read once whatever the retries", async () => {
   const s = await setUp();
   // Nothing in the workspace uses Drafting any more.

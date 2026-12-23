@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { DATA_OVERHEAD, TEXT } from "@dispand/runner-protocol";
 import { call, ORPCError } from "@orpc/server";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
@@ -67,7 +68,7 @@ const MAX_SHOWN = 4000;
 type App = Omit<PlatformApp, "approvedFix" | "autoUpdate">;
 type Place = { organizationId: string; workspaceId: string };
 
-const cut = (value: unknown) => {
+const cutText = (value: unknown) => {
   const text = typeof value === "string" ? value : JSON.stringify(value ?? null);
   return text.length > MAX_SHOWN ? `${text.slice(0, MAX_SHOWN)}…` : text;
 };
@@ -189,12 +190,17 @@ async function read(
     .where(eq(agents.id, stem.agentId));
   if (!harness || !readsOn(harness.kind)) return fail("harness");
   const used = new Set(uses.map((u) => u.element));
+  // A page is named to managers only (Settings › Plugins), never to the Job, whose trigger members may read: private pages stay so.
+  const { shown, digests } = await usesShown(
+    app.db,
+    uses.filter((u) => u.use.kind !== "page"),
+  );
   const outputs = {
     changes: JSON.stringify(
       {
         elements: plan.changes
           .filter((c) => used.has(`${c.kind}:${c.id}`))
-          .map((c) => ({ element: `${c.kind}:${c.id}`, name: c.name, field: c.field, before: cut(c.before), after: cut(c.after) })),
+          .map((c) => ({ element: `${c.kind}:${c.id}`, name: c.name, field: c.field, before: cutText(c.before), after: cutText(c.after) })),
         tables: plan.shownTables
           .filter((t) => used.has(`table:${t.tableId}`))
           .map((t) => ({ element: `table:${t.tableId}`, name: t.name, changes: t.changes })),
@@ -204,11 +210,11 @@ async function read(
       null,
       1,
     ),
-    uses: JSON.stringify(await usesShown(app.db, uses), null, 1),
+    uses: JSON.stringify(shown, null, 1),
     notes: (plan.read.changelog && version ? changelogSince(plan.read.changelog, row.version, version) : null) ?? "No release notes.",
   };
   const size = Object.values(outputs).reduce((n, v) => n + v.length + DATA_OVERHEAD, NOTES_PROMPT.length);
-  if (size > TEXT) return fail("tooLarge");
+  if (size > TEXT) return fail("too_large");
   const runId = await app.db.transaction(async (tx) => {
     const id = await app.engine.createJob(tx, {
       ownerId: by,
@@ -218,7 +224,10 @@ async function read(
     });
     // Steered as it is made: the author's notes are outside text from its first turn.
     await markSteered(tx, id, "release-notes");
-    await tx.update(pluginReadings).set({ runId: id }).where(eq(pluginReadings.id, readingId));
+    await tx
+      .update(pluginReadings)
+      .set({ runId: id, facts: { ...facts, shown: digests } })
+      .where(eq(pluginReadings.id, readingId));
     return id;
   });
   await app.engine.announceCheckpoints();
@@ -226,26 +235,36 @@ async function read(
   return "reading";
 }
 
-/** Each use as the Job reads it: what it is and why it is listed, and, for one a fix may change, the text it would change now. */
+/**
+ * Each use as the Job reads it: what it is and why it is listed, and, for one a fix may change, the text it would change
+ * now. With the digest of each text shown whole, by `<use>|<field>`: a fix holds only against the text the Job read.
+ */
 async function usesShown(db: App["db"], uses: ReadingFacts["uses"]) {
   const shown = [];
+  const digests: Record<string, string> = {};
+  const cut = (key: string, text: string) => {
+    if (text.length <= MAX_SHOWN) digests[key] = digestOf(text);
+    return cutText(text);
+  };
   for (const u of uses) {
     const key = `${u.use.kind}:${u.use.id}`;
     const base = { use: key, kind: u.use.kind, name: u.use.name, uses: u.element, via: u.via };
     if (u.use.kind === "agent") {
       const [a] = await db.select({ systemPrompt: agents.systemPrompt }).from(agents).where(eq(agents.id, u.use.id));
-      shown.push({ ...base, fields: { instructions: cut(a?.systemPrompt ?? "") } });
+      shown.push({ ...base, fields: { instructions: cut(`${key}|instructions`, a?.systemPrompt ?? "") } });
     } else if (u.use.kind === "trigger") {
       const [t] = await db.select({ instructions: triggers.instructions }).from(triggers).where(eq(triggers.id, u.use.id));
-      shown.push({ ...base, fields: { instructions: cut(t?.instructions ?? "") } });
+      shown.push({ ...base, fields: { instructions: cut(`${key}|instructions`, t?.instructions ?? "") } });
     } else if (u.use.kind === "workflow") {
       const def = await workflowDef(db, u.use.id);
-      const steps = (def?.steps ?? []).flatMap((s) => (s.type === "agent" ? [[`step:${s.id}`, cut(s.prompt)]] : []));
+      const steps = (def?.steps ?? []).flatMap((s) => (s.type === "agent" ? [[`step:${s.id}`, cut(`${key}|step:${s.id}`, s.prompt)]] : []));
       shown.push({ ...base, fields: Object.fromEntries(steps) });
     } else shown.push({ ...base, fields: {} });
   }
-  return shown;
+  return { shown, digests };
 }
+
+const digestOf = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /** A workflow's current definition and name. */
 async function workflowOf(db: App["db"], id: string) {
@@ -325,6 +344,10 @@ export async function draftFix(app: App, job: JobIdentity, input: unknown, tools
     for (const e of list) {
       const before = fieldOf(kind, current.input, e.field);
       if (before === null) return { ok: false, error: `${use} has no ${e.field}` };
+      // Against the text the Job was shown, whole: one edited since, or cut to show, is not the Job's to replace.
+      const read = reading.facts.shown?.[`${use}|${e.field}`];
+      if (!read) return { ok: false, error: `${use}'s ${e.field} is too long to change from a reading: describe the change in outcome instead` };
+      if (read !== digestOf(before)) return { ok: false, error: `${use}'s ${e.field} was edited since you read it: leave it out` };
       setField(kind, next, e.field, e.value);
       const mark = reading.facts.changed.includes(e.answers) ? "files" : "notes";
       drafted.push({ use: { kind, id }, field: e.field, before, after: e.value, answers: e.answers, mark });
