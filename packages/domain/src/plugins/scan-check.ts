@@ -35,7 +35,10 @@ export async function checkScan(context: ScanContext, read: EntryRead, where: Wh
   const finished = now?.status === "scanned" ? now : null;
   if (finished?.verdict === "malicious") throw new ORPCError("FORBIDDEN", message("plugins.scan.blocked", { plugin }));
   if (finished && (context.job || (typeof accepted === "object" && accepted.scanId === finished.scanId))) return { digest, unscanned: false };
-  if (context.job) throw new ORPCError("FORBIDDEN", message("plugins.scan.wait", { plugin }));
-  if (accepted === "unscanned" && (!finished || finished.verdict === "clean" || finished.verdict === "notes")) return { digest, unscanned: !finished };
-  throw new ORPCError("CONFLICT", message("plugins.scan.changed", { plugin }));
+  if (!context.job && accepted === "unscanned" && (!finished || finished.verdict === "clean" || finished.verdict === "notes"))
+    return { digest, unscanned: !finished };
+  // A Job waits for a finished scan; a person looks at the scan as it is now.
+  throw context.job
+    ? new ORPCError("FORBIDDEN", message("plugins.scan.wait", { plugin }))
+    : new ORPCError("CONFLICT", message("plugins.scan.changed", { plugin }));
 }
