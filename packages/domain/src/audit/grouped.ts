@@ -26,6 +26,8 @@ export type AuditGroup = {
   questionKind: string | null;
   decision: string | null;
   scope: string | null;
+  /** Why a call was refused (`callPlatformTool`). */
+  reason: string | null;
   n: number;
   /** The sum of their `items` (how many rows a delete removed), a row without it counting as one. */
   items: number;
@@ -61,6 +63,7 @@ export async function groupedAudit(
         questionKind: detail("questionKind"),
         decision: detail("decision"),
         scope: detail("scope"),
+        reason: detail("reason"),
         n: sql<number>`count(*)::int`,
         items: sql<number>`sum(coalesce((${audit.details}->>'items')::int, 1))::int`,
       })
@@ -75,6 +78,6 @@ export async function groupedAudit(
         ),
       )
       // By position: the details' expressions hold a parameter each, which the database wouldn't match twice.
-      .groupBy(sql`1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11`)
+      .groupBy(sql`1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12`)
   );
 }
