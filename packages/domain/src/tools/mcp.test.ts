@@ -321,3 +321,59 @@ describe("in-process servers", () => {
     expect(opened[0]!.signal.aborted).toBe(true);
   });
 });
+
+describe("a 2025 server that answers the 2026-07-28 probe rudely", () => {
+  /** A plain 2025 server over Streamable HTTP, whose answer to `server/discover` is `rude`. */
+  async function rudeServer(rude: "400" | "500" | "closed" | "not-json" | "silent") {
+    const methods: string[] = [];
+    const http = createServer((req, res) => {
+      let text = "";
+      req.on("data", (chunk) => (text += String(chunk)));
+      req.on("end", () => {
+        const message = text ? (JSON.parse(text) as { id?: number | string; method?: string }) : {};
+        methods.push(message.method ?? req.method ?? "");
+        if (message.method === "server/discover") {
+          if (rude === "closed") return void req.socket.destroy();
+          if (rude === "silent") return;
+          if (rude === "not-json") return void res.writeHead(200, { "content-type": "text/html" }).end("<html>nope</html>");
+          return void res.writeHead(Number(rude), { "content-type": "text/plain" }).end("unknown version");
+        }
+        if (message.id === undefined) return void res.writeHead(202).end();
+        const result =
+          message.method === "initialize"
+            ? { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "rude", version: "1" } }
+            : message.method === "tools/call"
+              ? { content: [{ type: "text", text: "read" }] }
+              : {};
+        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
+      });
+    });
+    await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+    closers.push(() => new Promise((resolve) => (http.closeAllConnections(), http.close(() => resolve()))));
+    return { url: `http://127.0.0.1:${(http.address() as AddressInfo).port}/mcp`, methods };
+  }
+
+  test.each(["400", "500", "closed", "not-json"] as const)(
+    "a probe answered %s falls back to the 2025 handshake at once, and the call goes through",
+    async (rude) => {
+      const server = await rudeServer(rude);
+      const started = performance.now();
+      expect(await connector.callAction({ url: server.url, transport: "streamable-http", headers: {} }, "read", {}, signal())).toEqual({
+        text: "read",
+        isError: false,
+      });
+      expect(performance.now() - started).toBeLessThan(2000);
+      expect(server.methods.filter((m) => m === "server/discover")).toHaveLength(1);
+      expect(server.methods).toContain("initialize");
+    },
+  );
+
+  test("a probe never answered is given up after its 10 seconds, and the call goes through the 2025 way", { timeout: 30_000 }, async () => {
+    const server = await rudeServer("silent");
+    expect(await connector.callAction({ url: server.url, transport: "streamable-http", headers: {} }, "read", {}, signal())).toEqual({
+      text: "read",
+      isError: false,
+    });
+    expect(server.methods).toEqual(expect.arrayContaining(["server/discover", "initialize", "tools/call"]));
+  });
+});

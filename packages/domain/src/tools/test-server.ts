@@ -1,8 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingHttpHeaders, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
-import { Server, type CallToolResult, type JSONRPCMessage, type Transport } from "@modelcontextprotocol/server";
+import { NodeStreamableHTTPServerTransport, toNodeHandler } from "@modelcontextprotocol/node";
+import {
+  createMcpHandler,
+  Server,
+  type CallToolResult,
+  type InputRequiredResult,
+  type JSONRPCMessage,
+  type ServerContext,
+  type Transport,
+} from "@modelcontextprotocol/server";
 
 /** One action of the fake server: what `tools/list` says, and what a call returns. */
 export type FakeAction = {
@@ -11,7 +19,8 @@ export type FakeAction = {
   inputSchema?: Record<string, unknown>;
   outputSchema?: Record<string, unknown>;
   annotations?: Record<string, unknown>;
-  call?: (args: Record<string, unknown>) => CallToolResult | Promise<CallToolResult>;
+  /** `context`: the request's, to ask the client for input (pushed on a 2025 connection, `input_required` on a 2026-07-28 one). */
+  call?: (args: Record<string, unknown>, context: ServerContext) => CallToolResult | InputRequiredResult | Promise<CallToolResult | InputRequiredResult>;
 };
 
 export type FakeMcp = {
@@ -28,6 +37,8 @@ export type FakeMcp = {
 type Options = {
   /** SSE only: requests the server sends the client as soon as the stream opens (`ping`, ids `srv-<n>`). */
   serverRequests?: number;
+  /** SSE only: a request the server sends right after it answers `initialize`, before the client goes on (ids `init-<n>`, `serverRequests` of them). */
+  afterInitialize?: { method: string; params?: Record<string, unknown> };
   /** Actions per `tools/list` page, the next one always announced (default: one page). */
   pageSize?: number;
   /**
@@ -44,6 +55,12 @@ type Options = {
   };
   /** Every request must carry `authorization: Bearer <apiKey>`, or gets a 401 (as an API-key server). */
   apiKey?: string;
+  /**
+   * Streamable HTTP only, how it serves: one server per request (default, 2025 only); `modern`, the SDK's
+   * handler, which speaks 2026-07-28 to a client that asks for it; `sessions`, one 2025 server per session,
+   * so it can push requests to the client and read the answers.
+   */
+  serving?: "modern" | "sessions";
 };
 
 function mcpServer(actions: FakeAction[], options: Options, pages: { count: number }): Server {
@@ -64,10 +81,10 @@ function mcpServer(actions: FakeAction[], options: Options, pages: { count: numb
       })),
     };
   });
-  server.setRequestHandler("tools/call", async (request) => {
+  server.setRequestHandler("tools/call", async (request, context) => {
     const action = actions.find((a) => a.name === request.params.name);
     if (!action?.call) return { content: [{ type: "text", text: `unknown action ${request.params.name}` }], isError: true };
-    return action.call(request.params.arguments ?? {});
+    return action.call(request.params.arguments ?? {}, context);
   });
   return server;
 }
@@ -97,6 +114,8 @@ export async function startFakeMcp(actions: FakeAction[], transport: "streamable
   const requests: IncomingHttpHeaders[] = [];
   const posted: JSONRPCMessage[] = [];
   const sse = new Map<string, LegacySseTransport>();
+  const sessions = new Map<string, NodeStreamableHTTPServerTransport>();
+  const modern = toNodeHandler(createMcpHandler(() => mcpServer(actions, options, pages)));
   const http = createServer((req, res) => {
     requests.push(req.headers);
     if (options.apiKey !== undefined && req.headers.authorization !== `Bearer ${options.apiKey}`) {
@@ -113,6 +132,21 @@ export async function startFakeMcp(actions: FakeAction[], transport: "streamable
         }
         const listing = options.oauth?.openListing === true && req.url !== metadataPath && (body as { method?: string } | undefined)?.method !== "tools/call";
         if (options.oauth && !listing && !protectedResource(req.url ?? "/", req.headers.authorization, res)) return;
+        if (options.serving === "modern") return await modern(req, res, body);
+        if (options.serving === "sessions") {
+          const id = req.headers["mcp-session-id"];
+          let t = typeof id === "string" ? sessions.get(id) : undefined;
+          if (!t) {
+            const opened = new NodeStreamableHTTPServerTransport({
+              sessionIdGenerator: randomUUID,
+              onsessioninitialized: (sid) => void sessions.set(sid, opened),
+            });
+            await mcpServer(actions, options, pages).connect(opened);
+            t = opened;
+          }
+          await t.handleRequest(req, res, body);
+          return;
+        }
         const server = mcpServer(actions, options, pages);
         const t = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined });
         await server.connect(t);
@@ -143,6 +177,11 @@ export async function startFakeMcp(actions: FakeAction[], transport: "streamable
       const message = JSON.parse(body) as JSONRPCMessage;
       posted.push(message);
       t.onmessage?.(message);
+      if (options.afterInitialize && "method" in message && message.method === "initialize") {
+        // Once the server's answer is written: the client reads both in one go, before its next request.
+        await new Promise((resolve) => setImmediate(resolve));
+        for (let i = 0; i < (options.serverRequests ?? 1); i++) await t.send({ jsonrpc: "2.0", id: `init-${i}`, ...options.afterInitialize });
+      }
     })().catch(() => {
       if (!res.headersSent) res.writeHead(500);
       res.end();

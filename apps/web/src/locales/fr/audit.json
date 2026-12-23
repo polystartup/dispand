@@ -243,6 +243,7 @@
     "decision": "Décision",
     "answeredBy": "Réponse de",
     "outcome": "Résultat",
+    "confirmation": "Demande de confirmation du serveur",
     "reason": "Raison",
     "operation": "Opération",
     "scope": "Portée",

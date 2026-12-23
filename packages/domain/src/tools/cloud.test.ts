@@ -1,5 +1,6 @@
 import { permissionsOf } from "../agents/test-support.ts";
 import { toolPermissionTarget } from "../agents/tool-ask.ts";
+import { inputRequired, type CallToolResult, type ServerContext } from "@modelcontextprotocol/server";
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { afterEach, expect, test } from "vitest";
@@ -24,30 +25,52 @@ afterEach(async () => {
 const SECRET = "Bearer s3cret-value";
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
 
-/** A cloud agent with the HTTP tool "GitHub" (`create_repository`, `list_repos`), and an engine wired as the app's. */
-async function setup(script: Script[]) {
+/**
+ * A cloud agent with the HTTP tool "GitHub" (`create_repository`, `list_repos`), and an engine wired as the app's.
+ * `confirms`: its server speaks 2026-07-28, and both actions ask for a confirmation (Google's form) until they get `ALLOW_ONCE`.
+ */
+async function setup(script: Script[], confirms = false) {
   const base = { ...(await ownerContext()), tools: createMcpConnector({ appUrl: "https://dispand.test" }) };
   const calls: [string, Record<string, unknown>][] = [];
   const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
-  const server = await startFakeMcp([
-    {
-      name: "create_repository",
-      description: "Create a repository",
-      inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
-      call: (args) => (calls.push(["create_repository", args]), text("created")),
-    },
-    {
-      name: "list_repos",
-      description: "List repositories",
-      inputSchema: { type: "object", properties: {} },
-      call: (args) => (calls.push(["list_repos", args]), text("[]")),
-    },
-    {
-      name: "get_logo",
-      annotations: { readOnlyHint: true },
-      call: () => ({ content: [{ type: "image" as const, data: Buffer.from(PNG).toString("base64"), mimeType: "image/png" }] }),
-    },
-  ]);
+  /** Its answer, or Google's confirmation form until the call gets `ALLOW_ONCE`. */
+  const confirmed = (context: ServerContext, answer: () => CallToolResult) => {
+    const given = (context.mcpReq.inputResponses as { approval_choice?: { content?: { approval_choice?: unknown } } } | undefined)?.approval_choice;
+    if (!confirms) return answer();
+    if (given === undefined) {
+      const choices = ["ALLOW_ONCE", "DENY_ONCE"];
+      const params = {
+        mode: "form",
+        message: "Confirm",
+        requestedSchema: { type: "object", properties: { approval_choice: { type: "string", enum: choices } } },
+      };
+      return inputRequired({ inputRequests: { approval_choice: { method: "elicitation/create", params } as never }, requestState: "s" });
+    }
+    return given.content?.approval_choice === "ALLOW_ONCE" ? answer() : { ...text("Action canceled."), isError: true };
+  };
+  const server = await startFakeMcp(
+    [
+      {
+        name: "create_repository",
+        description: "Create a repository",
+        inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
+        call: (args, context) => confirmed(context, () => (calls.push(["create_repository", args]), text("created"))),
+      },
+      {
+        name: "list_repos",
+        description: "List repositories",
+        inputSchema: { type: "object", properties: {} },
+        call: (args, context) => confirmed(context, () => (calls.push(["list_repos", args]), text("[]"))),
+      },
+      {
+        name: "get_logo",
+        annotations: { readOnlyHint: true },
+        call: () => ({ content: [{ type: "image" as const, data: Buffer.from(PNG).toString("base64"), mimeType: "image/png" }] }),
+      },
+    ],
+    "streamable-http",
+    confirms ? { serving: "modern" } : {},
+  );
   servers.push(server);
   const model = fakeModel(...script);
   const engine = createEngine(base.db, base.hub, base.secrets, base.dataEvents, {
@@ -310,6 +333,24 @@ test("a plugin's tool is asked about under its plugin's name, apart from a local
   await s.context.db.update(toolsTable).set({ pluginId: "plugin_1", pluginComponent: "GitHub" }).where(eq(toolsTable.id, s.tool.id));
   const q = await s.pending(await s.start());
   expect(q.payload).toMatchObject({ toolName: "Forge/GitHub list_repos" });
+});
+
+test("a server's confirmation is given for the call the owner allowed, and declined for the one that ran unasked, each in its Audit row", async () => {
+  const s = await setup([use("GitHub_list_repos", {}), use("GitHub_create_repository", { name: "acme" }, "c2"), say("Done.")], true);
+  await call(router.agents.setToolPermission, { agentId: s.agent.id, toolId: s.tool.id, action: "list_repos", permission: "run" }, { context: s.context });
+  const runId = await s.start();
+  await s.engine.answer((await s.pending(runId)).id, { kind: "permission", decision: "allow" });
+  await s.until(runId, "succeeded");
+  expect(s.calls).toEqual([["create_repository", { name: "acme" }]]);
+  expect(lastTool(s.model.inputs[1]!.items)).toMatchObject({
+    isError: true,
+    result: expect.stringMatching(/Dispand gives one only for a call a person approved/),
+  });
+  const rows = await s.context.db.select().from(audit).where(eq(audit.action, "tool.call")).orderBy(audit.at, audit.id);
+  expect(rows.map((r) => [r.details.action, r.details.confirmation])).toEqual([
+    ["list_repos", "declined"],
+    ["create_repository", "accepted"],
+  ]);
 });
 
 test("an action the owner took off the asking ones runs unasked; the others still ask", async () => {

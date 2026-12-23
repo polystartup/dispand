@@ -11,7 +11,10 @@ import type { ToolStep } from "../workflows/model.ts";
 import type { ToolSchema } from "../workflows/tool-steps.ts";
 import { coerceArguments, toolErrorText, toolOutputs, type ArgValue } from "./arguments.ts";
 import { stored } from "../messages/index.ts";
-import { ToolError, type ToolConnector, type ToolResult } from "./mcp.ts";
+import { ConfirmationDeclined, ToolError, type ToolConnector, type ToolResult } from "./mcp.ts";
+
+/** A tool's call: its result, or a short reason. `confirmation`: how Dispand answered the server's confirmation request, if it sent one. */
+export type ToolCalled = ({ ok: true; result: ToolResult } | { ok: false; error: string }) & { confirmation?: "accepted" | "declined" };
 import { enabledActions } from "./catalog.ts";
 import { connectionTarget, sameTool } from "./store.ts";
 
@@ -55,19 +58,21 @@ export class InstalledTools {
     return row ? { ...row, actions: enabledActions(row) } : null;
   }
 
-  /** Calls `action` of `tool` with `args` (the connector's deadline applies; `signal` cancels it). */
-  async call(
-    tool: Row,
-    action: string,
-    args: Record<string, unknown>,
-    signal: AbortSignal,
-  ): Promise<{ ok: true; result: ToolResult } | { ok: false; error: string }> {
+  /**
+   * Calls `action` of `tool` with `args` (the connector's deadline applies; `signal` cancels it).
+   * `approved`: a person approved this exact call just before it (`ToolConnector.callAction`).
+   */
+  async call(tool: Row, action: string, args: Record<string, unknown>, signal: AbortSignal, approved = false): Promise<ToolCalled> {
     // In a span with the tool and the action, and how it ended; never the arguments or the result.
     return traces.startActiveSpan("tool.call", { attributes: { "dispand.tool.id": tool.id, "dispand.tool.action": action } }, async (span) => {
       const started = performance.now();
-      const called = await this.callTool(tool, action, args, signal);
+      const called = await this.callTool(tool, action, args, signal, approved);
       const result = !called.ok ? "error" : called.result.isError ? "tool-error" : "ok";
       span.setAttribute("dispand.result", result);
+      if (called.confirmation) {
+        span.setAttribute("dispand.tool.confirmation", called.confirmation);
+        counts.counter("dispand.tool.confirmations").add(1, { "dispand.answer.decision": called.confirmation });
+      }
       if (!called.ok) recordError(span, "ToolCallFailed");
       span.end();
       counts.counter("dispand.tool.calls").add(1, { "dispand.result": result });
@@ -78,12 +83,7 @@ export class InstalledTools {
     });
   }
 
-  private async callTool(
-    tool: Row,
-    action: string,
-    args: Record<string, unknown>,
-    signal: AbortSignal,
-  ): Promise<{ ok: true; result: ToolResult } | { ok: false; error: string }> {
+  private async callTool(tool: Row, action: string, args: Record<string, unknown>, signal: AbortSignal, approved: boolean): Promise<ToolCalled> {
     try {
       const current = await this.find(tool.workspaceId, tool.id);
       if (!current) return { ok: false, error: stored("tools.call.gone") };
@@ -92,9 +92,14 @@ export class InstalledTools {
       if (tool.kind !== "http") return { ok: false, error: stored("tools.call.onRunner", { name: tool.name }) };
       // What was meant for one server, or one account, is never sent to another, nor to the one the tool just left.
       if (!sameTool(this.secrets, current, tool)) return { ok: false, error: stored("tools.changed") };
-      return { ok: true, result: await this.connector.callAction(connectionTarget(this.db, this.secrets, current), action, args, signal) };
+      const result = await this.connector.callAction(connectionTarget(this.db, this.secrets, current), action, args, signal, approved);
+      return { ok: true, result, ...(result.confirmed ? { confirmation: "accepted" as const } : {}) };
     } catch (error) {
-      if (error instanceof ToolError) return { ok: false, error: error.stored };
+      // A confirmation Dispand gave is kept even when the call then failed, a second one declined included.
+      if (error instanceof ToolError) {
+        const confirmation = error.confirmed ? "accepted" : error instanceof ConfirmationDeclined ? "declined" : undefined;
+        return { ok: false, error: error.stored, ...(confirmation ? { confirmation } : {}) };
+      }
       if (error instanceof SecretError) return { ok: false, error: stored("tools.call.headers", { name: tool.name }) };
       logError("tool call failed", error, { ref: tool.id });
       return { ok: false, error: stored("tools.call.failed", { name: tool.name }) };

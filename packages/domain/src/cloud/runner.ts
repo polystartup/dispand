@@ -66,7 +66,8 @@ export interface ToolCaller {
   specs(
     sessionId: string,
   ): Promise<{ key: string; label: string; spec: ToolSpec; ask?: false; always?: true; trace?: (args: unknown) => string | undefined }[]>;
-  call(sessionId: string, key: string, args: unknown, signal: AbortSignal): Promise<{ text: string; isError: boolean }>;
+  /** `approved`: the owner allowed this very call when it asked (a plain confirmation its tool's server asks for is theirs). */
+  call(sessionId: string, key: string, args: unknown, signal: AbortSignal, approved?: boolean): Promise<{ text: string; isError: boolean }>;
   /** The owner answered "always allow" for this tool: the caller makes it `ask: false` from now on, where that is kept. */
   allowAlways?(sessionId: string, key: string): Promise<void>;
 }
@@ -76,9 +77,9 @@ export interface ToolCaller {
 export function combineToolCallers(...callers: ToolCaller[]): ToolCaller {
   return {
     specs: async (sessionId) => (await Promise.all(callers.map((c) => c.specs(sessionId)))).flat(),
-    async call(sessionId, key, args, signal) {
+    async call(sessionId, key, args, signal, approved) {
       for (const caller of callers) {
-        if ((await caller.specs(sessionId)).some((s) => s.key === key)) return caller.call(sessionId, key, args, signal);
+        if ((await caller.specs(sessionId)).some((s) => s.key === key)) return caller.call(sessionId, key, args, signal, approved);
       }
       return { text: "This tool is not available.", isError: true };
     },
@@ -1003,7 +1004,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     if (run == null) return;
     let outcome: { text: string; isError: boolean };
     try {
-      outcome = await cancellable(execution.controller.signal, () => this.tools.call(id, run, call.args, execution.controller.signal));
+      outcome = await cancellable(execution.controller.signal, () => this.tools.call(id, run, call.args, execution.controller.signal, approved));
     } catch (err) {
       if (execution.controller.signal.aborted) return;
       logError("cloud tool call failed", err, { ref: id });

@@ -243,6 +243,7 @@
     "decision": "Decision",
     "answeredBy": "Answered by",
     "outcome": "Outcome",
+    "confirmation": "Server's confirmation request",
     "reason": "Reason",
     "operation": "Operation",
     "scope": "Scope",

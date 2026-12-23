@@ -1,6 +1,7 @@
 import {
   Client,
   InMemoryTransport,
+  MissingRequiredClientCapabilityError,
   OAuthError,
   SdkError,
   SdkErrorCode,
@@ -77,13 +78,28 @@ export type ToolAction = McpAction & { outputSchema?: Record<string, unknown>; r
  */
 export type ToolFile = { name: string; bytes: Uint8Array };
 
-/** `hasMore`: the server stopped at its own cap (`_meta.result_has_more`), with more to give. */
-export type ToolResult = { text: string; structured?: Record<string, unknown>; isError: boolean; files?: ToolFile[]; hasMore?: boolean };
+/**
+ * `hasMore`: the server stopped at its own cap (`_meta.result_has_more`), with more to give.
+ * `confirmed`: the server asked for a confirmation during the call, and Dispand gave it (`Confirming`).
+ */
+export type ToolResult = { text: string; structured?: Record<string, unknown>; isError: boolean; files?: ToolFile[]; hasMore?: boolean; confirmed?: true };
+
+/**
+ * A call's server asked for a confirmation (MCP form elicitation) that Dispand declined: the call ends
+ * with this reason, whatever the server answered after.
+ */
+export class ConfirmationDeclined extends ToolError {
+  override name = "ConfirmationDeclined";
+}
 
 /** The one way Dispand calls MCP servers over HTTP: actions for Settings → Tools, calls for agents and Tool steps. */
 export type ToolConnector = {
   listActions(target: ToolTarget): Promise<ToolAction[]>;
-  callAction(target: ToolTarget, action: string, args: Record<string, unknown>, signal: AbortSignal): Promise<ToolResult>;
+  /**
+   * `approved`: a person approved this exact call (the tool, the action and these arguments) just
+   * before it, so a plain confirmation its server asks for during the call is theirs (`Confirming`).
+   */
+  callAction(target: ToolTarget, action: string, args: Record<string, unknown>, signal: AbortSignal, approved?: boolean): Promise<ToolResult>;
   /**
    * Starts an OAuth tool's sign-in: the SDK discovers its authorization server and gets a client
    * (metadata document, registration, or the entered one). Gives the URL to send the owner to and
@@ -124,6 +140,10 @@ export const MAX_RESULT_TEXT = 200_000;
 const MAX_DESCRIPTION = 4000;
 /** Pages of `tools/list` read at most (each page counts towards the same byte budget). */
 const MAX_PAGES = 64;
+/** Confirmation requests of one call answered at most (each one after the first declined); any later one is dropped, or fails the call. */
+const MAX_CONFIRMATIONS = 2;
+/** A call's 2026-07-28 probe (`server/discover`) waits this long; a server that hasn't answered gets the 2025 handshake. */
+const PROBE_TIMEOUT_MS = 10_000;
 
 const Action = McpAction.extend({ outputSchema: McpAction.shape.inputSchema.optional(), readOnly: z.literal(true).optional() });
 
@@ -149,6 +169,8 @@ function reason(error: unknown, host: string, timedOut: boolean): ToolError {
   const blocked = chain.find((e) => e instanceof BlockedAddressError);
   if (blocked) return new ToolError("tools.fail.ownAddress", { host });
   if (timedOut) return new ToolError("tools.fail.timeout", { host });
+  // A 2026-07-28 server refusing a call that needs what Dispand doesn't offer (a link for a person to open).
+  if (chain.some((e) => e instanceof MissingRequiredClientCapabilityError)) return new ToolError("tools.fail.needsCapability", { host });
   const http = chain.find((e) => e instanceof SdkHttpError);
   if (http) {
     const { status } = http;
@@ -164,8 +186,11 @@ function reason(error: unknown, host: string, timedOut: boolean): ToolError {
 /**
  * The transport for one connection, over `fetcher` (which screens every response). Requests the
  * server sends the client are dropped before the SDK sees them: Dispand offers no client
- * capability, and the SDK would answer each one with a request of its own, so a server could
- * make it open any number of them.
+ * capability but a call's confirmations, and the SDK would answer each one with a request of its
+ * own, so a server could make it open any number of them. With `confirming`, a call's first
+ * `MAX_CONFIRMATIONS` confirmation requests (`elicitation/create`) go through, and only once its
+ * `tools/call` was handed to the transport: one pushed before (during the handshake) is no request
+ * about this call, and is dropped like any other.
  */
 function transportFor(
   target: ToolTarget,
@@ -173,7 +198,9 @@ function transportFor(
   authProvider: OAuthClientProvider | undefined,
   inProcess: readonly InProcessServer[],
   connection: Pick<InProcessContext, "signal" | "fail">,
+  confirming?: Confirming,
 ): Transport {
+  let confirmations = 0;
   const url = new URL(target.url);
   // An OAuth connection's requests (the flow's included) are https only, and its token refusals bare.
   const fetch = authProvider ? httpsOnly(bareTokenErrors(fetcher)) : fetcher;
@@ -195,13 +222,68 @@ function transportFor(
       if (property === "onmessage" && typeof value === "function") {
         const handle = value as NonNullable<Transport["onmessage"]>;
         t.onmessage = (message, extra) => {
-          if ("method" in message && "id" in message) return;
+          if ("method" in message && "id" in message) {
+            const asked = confirming?.calling && message.method === "elicitation/create" && ++confirmations <= MAX_CONFIRMATIONS;
+            if (!asked) return;
+          }
           handle(message, extra);
         };
         return true;
       }
       return Reflect.set(t, property, value);
     },
+    get(t, property, receiver) {
+      if (property !== "send" || !confirming) return Reflect.get(t, property, receiver) as unknown;
+      return (message: Parameters<Transport["send"]>[0], options?: Parameters<Transport["send"]>[1]) => {
+        if ("method" in message && message.method === "tools/call") confirming.calling = true;
+        return t.send(message, options);
+      };
+    },
+  });
+}
+
+/**
+ * How one call answers the confirmations its server asks for (MCP form elicitation, pushed by a 2025
+ * server or returned as `input_required` by a 2026-07-28 one). They are meant for a person, so Dispand
+ * gives one only for the person who approved this exact call just before it, once per call, and only
+ * when it asks for nothing but a yes (`plainConfirmation`). Any other (one in a call nobody approved,
+ * a field to fill, a link to open, a second one) is declined, and the call ends with Dispand's reason
+ * (`declined`). The server's words are never shown or kept.
+ */
+/** `calling`: the call's `tools/call` was handed to the transport (`transportFor`). */
+type Confirming = { approved: boolean; calling?: true; confirmed?: true; declined?: "unasked" | "refused" };
+
+/**
+ * The answer that says yes and nothing more to a confirmation form, or null when the form asks for
+ * more: no field at all (an empty answer), or Google's one choice offering `ALLOW_ONCE` and
+ * `DENY_ONCE` (answered `ALLOW_ONCE`, never one of its "always" choices, which would let later calls
+ * through unasked).
+ */
+export function plainConfirmation(params: { mode?: string; requestedSchema?: { properties?: Record<string, unknown>; required?: string[] } }) {
+  if (params.mode === "url" || !params.requestedSchema) return null;
+  const fields = Object.entries(params.requestedSchema.properties ?? {});
+  if (fields.length === 0) return {};
+  const [name, field] = fields[0]!;
+  const choices = (field as { type?: unknown; enum?: unknown }).enum;
+  const once =
+    fields.length === 1 &&
+    (field as { type?: unknown }).type === "string" &&
+    Array.isArray(choices) &&
+    choices.includes("ALLOW_ONCE") &&
+    choices.includes("DENY_ONCE");
+  return once ? { [name]: "ALLOW_ONCE" } : null;
+}
+
+function answerConfirmations(client: Client, confirming: Confirming) {
+  client.setRequestHandler("elicitation/create", (request) => {
+    const yes = plainConfirmation(request.params);
+    // Only while the approved `tools/call` is under way: never one pushed during the handshake.
+    if (confirming.approved && confirming.calling && yes && !confirming.confirmed && !confirming.declined) {
+      confirming.confirmed = true;
+      return { action: "accept", content: yes };
+    }
+    confirming.declined ??= confirming.approved ? "refused" : "unasked";
+    return { action: "decline" };
   });
 }
 
@@ -216,13 +298,37 @@ async function withClient<T>(
   timeoutMs: number,
   signal: AbortSignal | undefined,
   work: (client: Client, options: { signal: AbortSignal; timeout: number }) => Promise<T>,
-  /** An OAuth tool's provider, and how it gives back its refresh turn once the connection ends. */
-  auth?: { provider: OAuthClientProvider; release(): void },
+  /**
+   * `auth`: an OAuth tool's provider, and how it gives back its refresh turn once the connection ends.
+   * `confirming`: a call's, the client offers form elicitation, answered as `Confirming` says.
+   */
+  {
+    auth,
+    confirming,
+    legacy = false,
+  }: {
+    auth?: { provider: OAuthClientProvider; release(): void } | undefined;
+    confirming?: Confirming;
+    /** A call's second try, after its server failed the probe: the plain 2025 handshake. */
+    legacy?: boolean;
+  } = {},
 ): Promise<T> {
   const host = new URL(target.url).host;
   const deadline = AbortSignal.timeout(timeoutMs);
   const both = signal ? AbortSignal.any([signal, deadline]) : deadline;
-  const client = new Client({ name: "dispand", version: "1.0.0" });
+  // A call speaks the 2026-07-28 protocol where its server does (a 2025 one gets the plain handshake), so a
+  // confirmation comes back as `input_required`, at most `MAX_CONFIRMATIONS` rounds.
+  const client = new Client(
+    { name: "dispand", version: "1.0.0" },
+    confirming
+      ? {
+          capabilities: { elicitation: { form: {} } },
+          versionNegotiation: legacy ? { mode: "legacy" } : { mode: "auto", probe: { timeoutMs: PROBE_TIMEOUT_MS } },
+          inputRequired: { maxRounds: MAX_CONFIRMATIONS },
+        }
+      : {},
+  );
+  if (confirming) answerConfirmations(client, confirming);
   const options = { signal: both, timeout: timeoutMs };
   let stop!: (reason: unknown) => void;
   const stopped = new Promise<never>((_, reject) => (stop = reject));
@@ -235,7 +341,7 @@ async function withClient<T>(
   const ended = new AbortController();
   try {
     if (both.aborted) throw both.reason;
-    transport = transportFor(target, screen.fetch, auth?.provider, net.inProcess, { signal: AbortSignal.any([both, ended.signal]), fail: stop });
+    transport = transportFor(target, screen.fetch, auth?.provider, net.inProcess, { signal: AbortSignal.any([both, ended.signal]), fail: stop }, confirming);
     const opened = transport;
     return await Promise.race([
       (async () => {
@@ -400,7 +506,7 @@ export function createMcpConnector(
       }
       // Connecting without a token gets the server's 401, whose challenge names its resource
       // metadata; the SDK then runs discovery and hands the authorization URL to the provider.
-      await withClient(target, net, LIST_TIMEOUT_MS, undefined, async () => undefined, oauth);
+      await withClient(target, net, LIST_TIMEOUT_MS, undefined, async () => undefined, { auth: oauth });
       return null;
     } catch (error) {
       const started = oauth.started();
@@ -485,7 +591,7 @@ export function createMcpConnector(
         }
         throw new ToolError("tools.fail.tooManyPages", { max: MAX_PAGES });
       },
-      auth,
+      { auth },
     );
     // The server got the headers and may send them back: each field the action keeps is redacted
     // before anything reads or cuts it (fields one by one, so the result keeps its own shape).
@@ -510,27 +616,50 @@ export function createMcpConnector(
     });
   }
 
-  async function callAction(target: ToolTarget, action: string, args: Record<string, unknown>, signal: AbortSignal): Promise<ToolResult> {
+  async function callAction(target: ToolTarget, action: string, args: Record<string, unknown>, signal: AbortSignal, approved = false): Promise<ToolResult> {
     const secrets = new Set<string>();
-    const auth = await using(target, secrets);
-    const result = await withClient(
-      target,
-      net,
-      CALL_TIMEOUT_MS,
-      signal,
-      (client, options) => client.callTool({ name: action, arguments: args }, options),
-      auth,
-    );
+    const confirming: Confirming = { approved };
+    const call = (client: Client, options: { signal: AbortSignal; timeout: number }) => client.callTool({ name: action, arguments: args }, options);
+    const started = performance.now();
+    const left = () => Math.ceil(CALL_TIMEOUT_MS - (performance.now() - started)); // a retry keeps the call's one deadline
+    const attempt = async (legacy: boolean) => withClient(target, net, left(), signal, call, { auth: await using(target, secrets), confirming, legacy });
+    const result = await attempt(false)
+      .catch((error: unknown) => {
+        // A 2025 server may answer the 2026-07-28 probe with a 500, a closed connection or anything but JSON, or never:
+        // when the connection failed before the call was sent, and soon (not at the call's own deadline), once more the 2025 way.
+        const probeFailed = !confirming.calling && !signal.aborted && performance.now() - started < PROBE_TIMEOUT_MS + LIST_TIMEOUT_MS;
+        if (probeFailed) return attempt(true);
+        throw error;
+      })
+      .catch((error: unknown) => {
+        // A server that fails the call once declined doesn't hide why, nor one that fails it once confirmed that it was.
+        throw kept(confirming.declined ? declined(target, confirming.declined) : error, confirming);
+      });
+    if (confirming.declined) throw kept(declined(target, confirming.declined), confirming);
     // The server got the headers and may send them back: redacted before the text is cut.
     const clean = <T>(value: T) => storable(redact(value, target.headers, [...(target.urlSecrets ?? []), ...secrets]));
-    const structured = result.structuredContent;
-    const files = filesOf(result, clean);
-    return {
-      text: storable(summarize(result, clean)),
-      ...(structured && typeof structured === "object" && !Array.isArray(structured) ? { structured: clean(structured as Record<string, unknown>) } : {}),
-      isError: result.isError === true,
-      ...(files.length > 0 ? { files } : {}),
-      ...(result._meta?.result_has_more === true ? { hasMore: true } : {}),
-    };
+    return { ...resultOf(result, clean), ...(confirming.confirmed ? { confirmed: true as const } : {}) };
   }
 }
+
+/** A call's result as Dispand keeps it, every text passed through `clean`. */
+function resultOf(result: CallToolResult, clean: <T>(value: T) => T): ToolResult {
+  const structured = result.structuredContent;
+  const files = filesOf(result, clean);
+  return {
+    text: storable(summarize(result, clean)),
+    ...(structured && typeof structured === "object" && !Array.isArray(structured) ? { structured: clean(structured as Record<string, unknown>) } : {}),
+    isError: result.isError === true,
+    ...(files.length > 0 ? { files } : {}),
+    ...(result._meta?.result_has_more === true ? { hasMore: true } : {}),
+  };
+}
+
+/** `error`, marked when Dispand gave the call's server a confirmation before it failed. */
+function kept(error: unknown, confirming: Confirming): unknown {
+  if (confirming.confirmed && error instanceof ToolError) error.confirmed = true;
+  return error;
+}
+
+const declined = (target: ToolTarget, why: NonNullable<Confirming["declined"]>) =>
+  new ConfirmationDeclined(why === "unasked" ? "tools.fail.confirmUnasked" : "tools.fail.confirmRefused", { host: new URL(target.url).host });

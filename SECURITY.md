@@ -317,6 +317,11 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 
 - **An agent's tool reached by URL is called only after the owner approved that exact call**, or took the action off the asking ones.
   [`tools-mcp.test.ts`](packages/domain/src/platform/tools-mcp.test.ts): "refuses a call nobody approved, a denied one, and one whose arguments changed".
+- **A tool server's confirmation request is answered yes only for the person who approved that exact call, and only a plain yes, once**; any other is declined and the call fails with Dispand's reason.
+  [`confirmations.test.ts`](packages/domain/src/tools/confirmations.test.ts): "a person approved the call: Dispand answers ALLOW_ONCE alone, echoing the server's state, and the call goes through",
+  "a call that ran without asking is declined: nothing is sent, and the reason is Dispand's, never the server's words",
+  "an approved call whose form asks for more (%s) is declined", "a second confirmation after the first is declined: one approval answers one, and the first stays recorded";
+  [`tools-mcp.test.ts`](packages/domain/src/platform/tools-mcp.test.ts): "a server's confirmation is given for a call the owner approved, and declined for one that runs unasked, each in its Audit row".
 - **A tool's headers never follow it to another origin or transport.** A change of path or query keeps them.
   [`procedures.test.ts`](packages/domain/src/tools/procedures.test.ts): "a tool's headers never follow it to another address: a new origin starts without them".
 - **In production the server never calls its own addresses for a tool.**

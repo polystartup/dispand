@@ -137,6 +137,7 @@ function pollRun(
   config: PollConfig,
   status: Exclude<PollStatus, "calling">,
   found: number,
+  confirmation?: "accepted" | "declined",
 ): AuditEntry {
   return {
     workspaceId,
@@ -145,7 +146,7 @@ function pollRun(
     action: "poll.run",
     resource: { type: "trigger", id: trigger.id },
     result: status === "failed" ? "failed" : "ok",
-    details: { triggerId: trigger.id, toolId: config.toolId, action: config.action, status, found },
+    details: { triggerId: trigger.id, toolId: config.toolId, action: config.action, status, found, ...(confirmation ? { confirmation } : {}) },
   };
 }
 
@@ -683,6 +684,8 @@ export class Scheduler {
         const started = performance.now();
         let result: Exclude<PollStatus, "calling"> = "failed";
         let pages = 0;
+        // Its server's confirmation request, declined: a poll runs unasked.
+        let confirmation: "declined" | undefined;
         let token = c.token;
         // Jobs committed by earlier pages: returned even when a later one throws, so they go on.
         const runIds: string[] = [];
@@ -714,6 +717,7 @@ export class Scheduler {
             }
             const called = await this.polls.call(tool, action, token !== null && continuation ? { ...query, [continuation.argument]: token } : query);
             pages++;
+            if (!called.ok && called.confirmation === "declined") confirmation = "declined";
             const next = called.ok && continuation ? nextToken(called.data, continuation) : { token: null };
             const items = !called.ok ? { error: called.error } : "error" in next ? next : itemsOf(called.data, itemsPath, idPath);
             const more = called.ok && called.hasMore;
@@ -746,7 +750,7 @@ export class Scheduler {
             .catch(() => undefined);
           return runIds;
         } finally {
-          await recordAuditAfter(this.db, pollRun(c.workspaceId, c.trigger, c.trigger.config, result, totals.fresh));
+          await recordAuditAfter(this.db, pollRun(c.workspaceId, c.trigger, c.trigger.config, result, totals.fresh, confirmation));
           span.setAttribute("dispand.result", result);
           span.end();
           counts.counter("dispand.polls").add(1, { "dispand.tool.kind": kind, "dispand.result": result });

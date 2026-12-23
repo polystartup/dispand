@@ -149,7 +149,10 @@
       "runnerTimeout": "Le runner n’a pas répondu à temps.",
       "runnerOffline": "Le runner est hors ligne.",
       "notOnRunner": "Cet outil n’est pas encore sur un runner.",
-      "pollNeedsSignIn": "L’outil a besoin d’une connexion : son propriétaire saisit ses réglages, ou le connecte, sur sa page, dans Plugins › Outils."
+      "pollNeedsSignIn": "L’outil a besoin d’une connexion : son propriétaire saisit ses réglages, ou le connecte, sur sa page, dans Plugins › Outils.",
+      "confirmUnasked": "{{host}} a demandé une confirmation pendant cet appel. Dispand n’en donne que pour un appel qu’une personne a approuvé : il l’a refusée. Faites demander cette action avant usage sur la page de l’agent, puis relancez-la. L’étape Outil d’un flux ne peut pas utiliser cette action.",
+      "confirmRefused": "{{host}} a demandé plus qu’un oui pendant cet appel (des informations à remplir, un lien à ouvrir ou une deuxième confirmation). Seule une personne peut le donner, sur {{host}} directement : Dispand l’a refusé.",
+      "needsCapability": "{{host}} demande pour cet appel quelque chose que Dispand ne propose pas, comme un lien qu’une personne doit ouvrir : faites-le directement sur {{host}}."
     },
     "call": {
       "gone": "L’outil n’existe plus.",
