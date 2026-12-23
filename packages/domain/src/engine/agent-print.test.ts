@@ -63,7 +63,7 @@ const LEFT_OUT: Partial<Record<keyof typeof schema, Record<string, string>>> = {
       nativeRoot: ROW,
       layout: ROW,
     },
-    ...{ components: "what it offers: what was made of it is in", notImported: ROW, definitions: ROW, created: ROW, nativeSha: ROW, contentDigest: ROW },
+    ...{ components: "what it offers: what was made of it is in", notImported: ROW, definitions: ROW, created: ROW, nativeSha: ROW, contentDigest: ROW, autoUpdateBy: ROW },
     ...{ nativeWanted: ROW, nativeDeclined: ROW, installedAt: ROW, updatedAt: ROW },
   },
   workspaceSettings: { checkpoint: WORK, budgetTimeZone: WORK },

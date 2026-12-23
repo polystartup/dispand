@@ -70,7 +70,7 @@ const CHANGES = new Set(
     "create update save delete add remove set rename restore revert accept move write start stop share unshare install uninstall sync refresh sendChat",
     "setChatSelection steerQueued editQueued removeQueued interruptChat acknowledge answer setConsent mute letGoOn stopJobLimit subscribe unsubscribe",
     "revoke refreshClis installUpdate startEnrollment endSubscription setPinned setLimit setToolPermission setNativePlugins removeCliRule ensureAssistant draft",
-    "setFile removeFile setUp resetOverride addServer resolveConflict applyTableChange approveNative setScheduleEnabled saveLayout setPrimitive reorder",
+    "setFile removeFile setUp resetOverride addServer resolveConflict applyTableChange approveNative setAutoUpdate setScheduleEnabled saveLayout setPrimitive reorder",
     "retype editFiles upload hold authorize installFromCatalog addFromCatalog fillSettings tickSetupStep postponeSetup sendSetupStep setPollable setActionEnabled invite acceptInvitation",
     "registerInvitation revokeInvitation removePerson setCheckpoint setFilesLimit setStrictPermissions assign unassign removeMember archiveMember",
     "restoreMember transferOwnership setRetention deleteWorkspace stopJobs dropItems setBudget setJobLimit setTimeZone setPrice topUp approvePairing refusePairing replaceUrl setSignature",
