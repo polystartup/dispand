@@ -15,7 +15,7 @@ import {
   type OAuthClientProvider,
 } from "@modelcontextprotocol/client";
 import type { Server } from "@modelcontextprotocol/server";
-import { McpAction } from "@dispand/runner-protocol";
+import { marksReadOnly, McpAction } from "@dispand/runner-protocol";
 import { z } from "zod";
 import { MAX_ACTIONS, redact, screenedFetch } from "./inbound.ts";
 import { ToolError } from "./errors.ts";
@@ -66,7 +66,7 @@ export type ToolTarget = {
 
 /**
  * One action of a tool. `outputSchema`, when the server gives one, names the fields of a
- * structured result. `readOnly` is the server's own claim (`readOnlyHint`): it decides nothing
+ * structured result. `readOnly` is the server's own claim (`marksReadOnly`): it decides nothing
  * by itself, and only fills an agent's unasked actions when a person adds the tool to it.
  */
 export type ToolAction = McpAction & { outputSchema?: Record<string, unknown>; readOnly?: true };
@@ -496,7 +496,7 @@ export function createMcpConnector(
         description: clean(tool.description ?? "").slice(0, MAX_DESCRIPTION),
         inputSchema: clean(tool.inputSchema),
         ...(tool.outputSchema ? { outputSchema: clean(tool.outputSchema) } : {}),
-        ...(tool.annotations?.readOnlyHint === true ? { readOnly: true as const } : {}),
+        ...(marksReadOnly(tool.annotations) ? { readOnly: true as const } : {}),
       };
       const name = candidate.name.slice(0, 100);
       for (const schema of [candidate.inputSchema, candidate.outputSchema]) {

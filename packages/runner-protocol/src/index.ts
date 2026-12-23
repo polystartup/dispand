@@ -46,6 +46,7 @@ export {
   MEMORY_INDEX,
   MemoryFile,
   McpAction,
+  marksReadOnly,
   McpServerName,
   McpServerRef,
   PluginServer,

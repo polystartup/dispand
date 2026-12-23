@@ -145,6 +145,7 @@ test("discover redacts the server's env values from what it lists", async () => 
 test("discover says which actions the server marks read-only", async () => {
   expect(await discoverTool("echo", readOnly)).toEqual([expect.objectContaining({ name: "echo", readOnly: true })]);
   expect((await discoverTool("echo", echo))[0]).not.toHaveProperty("readOnly");
+  expect((await discoverTool("echo", openWorld))[0]).not.toHaveProperty("readOnly");
 });
 
 test("discover past its timeout replies with an error", async () => {
@@ -176,6 +177,7 @@ test("a Job's session gets both of Dispand's servers at the runner's own address
 });
 
 const readOnly = { ...echo, env: { ECHO_READ_ONLY: "1" } };
+const openWorld = { ...echo, env: { ECHO_READ_ONLY: "1", ECHO_OPEN_WORLD: "1" } };
 
 test("a poll's call of a read-only action returns its result", async () => {
   expect(await callTool("echo", readOnly, "echo", { text: "hi" })).toEqual({ content: [{ type: "text", text: "hi" }], isError: false, hasMore: false });
@@ -190,9 +192,14 @@ test("a result the server cut short at its own cap says so (`_meta.result_has_mo
 
 test("an action the server doesn't mark read-only is refused, whatever the call asks, unless the runner's config lists it", async () => {
   await expect(callTool("echo", echo, "echo", { text: "hi" })).rejects.toThrow(
-    "the action echo of echo isn't read-only, and this runner's config doesn't list it as pollable",
+    "the action echo of echo isn't read-only or reaches the open world, and this runner's config doesn't list it as pollable",
   );
   expect(await callTool("echo", { ...echo, pollable: ["echo"] }, "echo", { text: "hi" })).toMatchObject({ isError: false });
+});
+
+test("a read-only action that reaches the open world is refused too, unless the runner's config lists it", async () => {
+  await expect(callTool("echo", openWorld, "echo", { text: "hi" })).rejects.toThrow("isn't read-only or reaches the open world");
+  expect(await callTool("echo", { ...openWorld, pollable: ["echo"] }, "echo", { text: "hi" })).toMatchObject({ isError: false });
 });
 
 test("an empty pollable list forbids every call, read-only or not", async () => {

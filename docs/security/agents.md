@@ -628,7 +628,7 @@
   excluded from cloud specs and the Job tools endpoint, and refused at call time; every other
   enabled action asks as above. Both callers read current permissions at each call (an action put back asks from its next
   call on, in Jobs already running). When a person adds the tool to the agent, the actions nobody decided yet start as the
-  tool's server calls them: those it marks read-only (`readOnlyHint`) run, or, for a tool installed
+  tool's server calls them: those it marks read-only (`readOnlyHint`) and doesn't mark open-world (`openWorldHint`; `marksReadOnly`, a missing hint counting as closed) run, or, for a tool installed
   from the catalog, the actions its entry names that the server lists then (runner entries retain their declared names before discovery; `defaultUnasked`
   in `tools/catalog.ts`: Dispand's own choice, shipped with the code; an action the entry doesn't
   name asks, whatever the server's hint, so a catalog server can't make an action run unasked by

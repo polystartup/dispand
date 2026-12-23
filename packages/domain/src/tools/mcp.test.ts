@@ -244,9 +244,11 @@ test("ownAddresses covers loopback, link-local and the app's own subnets only", 
   for (const ip of ["10.1.2.3", "192.168.1.10", "140.82.112.3"]) expect(blocked.check(ip, "ipv4"), ip).toBe(false);
 });
 
-test("an action its server marks read-only is listed as such, and only then", async () => {
+test("an action its server marks read-only, and not open-world, is listed as such, and only then", async () => {
   const server = await fake([
     { ...echo, name: "search", annotations: { readOnlyHint: true } },
+    { ...echo, name: "local", annotations: { readOnlyHint: true, openWorldHint: false } },
+    { ...echo, name: "fetch", annotations: { readOnlyHint: true, openWorldHint: true } },
     { ...echo, name: "send", annotations: { readOnlyHint: false } },
     { ...echo, name: "plain" },
     { ...echo, name: "odd", annotations: { title: "Odd" } },
@@ -254,6 +256,9 @@ test("an action its server marks read-only is listed as such, and only then", as
   const actions = await connector.listActions({ url: server.url, transport: "streamable-http", headers: {} });
   expect(actions.map((a) => [a.name, a.readOnly])).toEqual([
     ["search", true],
+    ["local", true],
+    // It reaches the open world: it asks and isn't polled by default, like an action that writes.
+    ["fetch", undefined],
     ["send", undefined],
     ["plain", undefined],
     ["odd", undefined],

@@ -6,7 +6,16 @@ import { isAbsolute, resolve } from "node:path";
 import type { McpServerConfig } from "@anthropic-ai/claude-agent-sdk";
 import { Client, type Tool } from "@modelcontextprotocol/client";
 import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/client/stdio";
-import { JOB_SERVER_NAME, JOB_TOOLS_SERVER, mcpActionName, McpAction, type McpServerRef, type SessionToolPermissions, SHORT } from "@dispand/runner-protocol";
+import {
+  JOB_SERVER_NAME,
+  JOB_TOOLS_SERVER,
+  marksReadOnly,
+  mcpActionName,
+  McpAction,
+  type McpServerRef,
+  type SessionToolPermissions,
+  SHORT,
+} from "@dispand/runner-protocol";
 import { overlapping, type RunnerConfig } from "./config.ts";
 import type { JsonValue } from "./codex/protocol/serde_json/JsonValue.ts";
 import { cleanJson, FRAME_BUDGET, protocolString } from "./sanitize.ts";
@@ -281,7 +290,7 @@ function action(tool: Tool, secrets: string[]): McpAction {
     name,
     description: protocolString(redact(tool.description ?? "", secrets), SHORT),
     inputSchema,
-    ...(tool.annotations?.readOnlyHint === true ? { readOnly: true } : {}),
+    ...(marksReadOnly(tool.annotations) ? { readOnly: true } : {}),
   });
   if (!parsed.success) throw new DiscoverFailed(`the action ${name.slice(0, 100)} isn't valid`);
   return parsed.data;
@@ -346,7 +355,7 @@ export class CallFailed extends Error {
 
 /**
  * Calls one action of one of the machine's own MCP servers, for a poll: starts it as listing
- * does, and calls the action only if the server marks it read-only (`readOnlyHint`) or the
+ * does, and calls the action only if the server marks it read-only (`marksReadOnly`) or the
  * server's `pollable` in the runner's config names it; a `pollable` left empty forbids every
  * call. The reply is redacted of the server's `env` values and must fit a frame. The whole of it
  * ends at `timeoutMs`.
@@ -380,7 +389,7 @@ export async function callTool(
       (async () => {
         await client.connect(transport, { timeout: timeoutMs });
         if (!server.pollable?.includes(actionName)) {
-          // Read from the server itself: whatever the call asks, only what it marks read-only goes.
+          // Read from the server itself: whatever the call asks, only what it marks read-only (and not open-world) goes.
           let cursor: string | undefined;
           let found: Tool | undefined;
           for (let page = 0; page < MAX_PAGES && !found; page++) {
@@ -390,8 +399,10 @@ export async function callTool(
             if (!cursor) break;
           }
           if (!found) throw new CallFailed(`the MCP server ${name} has no action ${actionName.slice(0, 100)}`);
-          if (found.annotations?.readOnlyHint !== true)
-            throw new CallFailed(`the action ${actionName.slice(0, 100)} of ${name} isn't read-only, and this runner's config doesn't list it as pollable`);
+          if (!marksReadOnly(found.annotations))
+            throw new CallFailed(
+              `the action ${actionName.slice(0, 100)} of ${name} isn't read-only or reaches the open world, and this runner's config doesn't list it as pollable`,
+            );
         }
         return client.callTool({ name: actionName, arguments: args }, { timeout: timeoutMs });
       })(),

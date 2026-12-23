@@ -158,10 +158,20 @@ export const McpAction = z.object({
   name: id(),
   description: short(),
   inputSchema: jsonObject(64 * 1024),
-  /** The server's own claim (`readOnlyHint`): what a poll may read by default, and what runs unasked. */
+  /** The server's own claim (`marksReadOnly`): what a poll may read by default, and what runs unasked. */
   readOnly: z.literal(true).optional(),
 });
 export type McpAction = z.infer<typeof McpAction>;
+
+/**
+ * Whether a server's annotations mark an action read-only for Dispand's defaults: `readOnlyHint`
+ * set, and `openWorldHint` not set. An action that reaches the open world (a fetch, a search) can
+ * carry what a Job read out in its arguments, so it asks and isn't polled unless a person says so.
+ * A missing `openWorldHint` counts as closed, against the spec's default (open): servers rarely
+ * send it, and reading it as open would make nearly every read-only action ask.
+ */
+export const marksReadOnly = (annotations?: { readOnlyHint?: boolean; openWorldHint?: boolean }) =>
+  annotations?.readOnlyHint === true && annotations.openWorldHint !== true;
 
 /** The name of a scope's index among a Job's memory files: never an entry's (`isMemoryPath`). */
 export const MEMORY_INDEX = "MEMORY.md";
