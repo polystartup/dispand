@@ -95,7 +95,7 @@ test("a table deleted since, a call of Dispand's own tool, its questions and its
   );
   mount();
   const section = await screen.findByRole("region", { name: "What it did" });
-  expect(within(section).getByText("A deleted table: 2 deletes")).toBeTruthy();
+  expect(within(section).getByText("A deleted table: 2 deleted")).toBeTruthy();
   expect(within(section).getByText("pages_create: 1 done")).toBeTruthy();
   expect(within(section).getByText("Asked 2 questions, 1 answered")).toBeTruthy();
   expect(within(section).getByText("Consulted another agent 1 time")).toBeTruthy();

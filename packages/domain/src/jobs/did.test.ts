@@ -168,6 +168,18 @@ test("the Jobs list marks a finished Job on a model API that changed nothing, as
   const job = { runId: busy, ownerId: s.owner.ownerId, workspaceId: s.workspaceId, agentId: s.chat.agentId };
   expect(await callPlatformTool(s.owner, job, "rows_create", { tableId: leads.id, values: {} })).toMatchObject({ ok: true });
   await s.db.update(stepRuns).set({ harnessId: null }).where(eq(stepRuns.runId, noHarness));
+  // A dry run only counts: the Job that made one still changed nothing.
+  await recordAudit(s.db, {
+    workspaceId: s.workspaceId,
+    ownerId: s.owner.ownerId,
+    actor: { type: "job", runId: quiet },
+    agentId: s.chat.agentId,
+    jobId: quiet,
+    action: "platform.call",
+    result: "ok",
+    resource: { type: "workspace", id: null },
+    details: { tool: "fields_retype" },
+  });
   for (const id of [quiet, busy, noHarness]) await s.db.update(runs).set({ status: "succeeded", finishedAt: new Date() }).where(eq(runs.id, id));
 
   const listed = await call(router.runs.list, {}, { context: s.owner });

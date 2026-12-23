@@ -167,6 +167,8 @@ export async function unchangedJobs(
     .where(inArray(stepRuns.runId, ids));
   const onApi = new Set(sessions.filter((s) => (CLOUD_KINDS as readonly string[]).includes(s.kind)).map((s) => s.runId));
   const writes = await changingTools();
-  const changed = new Set((await groupedAudit(db, viewer, workspaceId, inArray(audit.jobId, ids))).filter(isChange(writes)).map((g) => g.jobId));
+  const changed = new Set(
+    (await groupedAudit(db, viewer, workspaceId, inArray(audit.jobId, ids))).filter((g) => !isDryRun(g) && isChange(writes)(g)).map((g) => g.jobId),
+  );
   return new Set(candidates.filter((j) => j.createdAt.getTime() >= keptSince && onApi.has(j.id) && !changed.has(j.id)).map((j) => j.id));
 }
