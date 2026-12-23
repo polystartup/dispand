@@ -7,7 +7,7 @@ import { agents, type JobCause, messages, questions, runs, stepRuns, triggers } 
 import { messageRow } from "../engine/message-parts.ts";
 import { isRunBound, messageView, questionView } from "../engine/views.ts";
 import { memberProcedure, notJob, signedInProcedure, type Admitted, type InitialContext } from "../rpc/context.ts";
-import { CHECK_SINCE_MS, countCheck, readPoll, trialProblem } from "../triggers/procedures.ts";
+import { CHECK_SINCE_MS, countCheck, readPoll, rebaselines, trialProblem } from "../triggers/procedures.ts";
 import type { KeptInput } from "../engine/kept-input.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { knownTimezone } from "../workflows/schedule.ts";
@@ -104,7 +104,18 @@ const tryTrigger = memberProcedure
       if (!item) throw new ORPCError("BAD_REQUEST", message("jobs.tryNoItem"));
       kept = { kind: "poll", itemId: item.id, content: item.content };
     }
-    const runId = await context.engine.startFromInput(trigger.id, context.actorId, kept, { trial: true }).catch(engineError);
+    const runId = await context.engine
+      .startFromInput(trigger.id, context.actorId, kept, {
+        trial: true,
+        // A poll's item only under the source that read it, now that the Job's transaction holds the trigger: an edit meanwhile refuses it.
+        inTx: async (tx) => {
+          const { config } = trigger;
+          if (config.kind !== "poll") return;
+          const [now] = await tx.select({ config: triggers.config }).from(triggers).where(eq(triggers.id, trigger.id));
+          if (!now || rebaselines({ config, enabled: true }, now.config, true)) throw new ORPCError("BAD_REQUEST", message("jobs.tryNoItem"));
+        },
+      })
+      .catch(engineError);
     return { runId };
   });
 

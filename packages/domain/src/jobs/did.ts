@@ -74,6 +74,9 @@ const isChange = (writes: Set<string>) => (g: AuditGroup) =>
 const isDryRun = (g: AuditGroup) =>
   g.action === "platform.call" && ((g.tool === "fields_retype" && !g.proposed) || (g.tool === "rows_import_file" && g.result === "ok" && g.items === 0));
 
+/** A steered Job's change sent to its person first (`callPlatformTool`): it waits for an approval, which counts it; never refused. */
+const ASKS_FIRST = new Set(["steered-asked", "steered-propose"]);
+
 const sum = (groups: AuditGroup[], keep: (g: AuditGroup) => boolean) => groups.filter(keep).reduce((n, g) => n + g.n, 0);
 
 /** What `run` did, as `viewer` may see it (`groupedAudit`): `tables` is a reading Job's. */
@@ -83,7 +86,9 @@ export async function jobDid(
   run: { id: string; workspaceId: string; createdAt: Date; conversationId: string | null },
   tableScope: TableScope = "all",
 ): Promise<JobDid> {
-  const groups = (await groupedAudit(db, viewer, run.workspaceId, eq(audit.jobId, run.id), tableScope)).filter((g) => !isDryRun(g));
+  const groups = (await groupedAudit(db, viewer, run.workspaceId, eq(audit.jobId, run.id), tableScope)).filter(
+    (g) => !ASKS_FIRST.has(g.reason ?? "") && !isDryRun(g),
+  );
   const writes = await changingTools();
 
   const byTable = new Map<string, TableDid>();

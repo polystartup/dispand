@@ -88,9 +88,11 @@ function starterOf(run: {
   agentId: string | null;
   person: string | null;
   cause: JobCause | null;
-  trigger: { type: string };
+  trigger: { type: string; trial?: unknown };
 }): string | null {
   if (run.conversationId) return run.conversationPerson;
+  // A trial is the start of whoever pressed Try: their question goes to them, as its Approvals do.
+  if (run.trigger.trial) return run.person;
   return (run.agentId ? startedByHand(run.cause) || run.cause?.kind === "page" : run.trigger.type === "manual") ? run.person : null;
 }
 

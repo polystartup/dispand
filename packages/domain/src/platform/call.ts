@@ -267,7 +267,8 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     // A steered Job changes nothing without an approved item, whatever the tool (`platform/steered.ts`), read at each call: a
     // Job that proposes lists it; any other gets this exact call stored as one item, for its person to approve.
     if (!taken && !steeredFree(tool.name, parsed.data) && (await isSteered(app.db, job.runId))) {
-      if (allowed(PROPOSE, rights)) return refuse("steered", STEERED_NEEDS_PROPOSAL);
+      // Sent to ask first, unless no proposal can hold it: then refused (`jobs/did.ts` counts only those).
+      if (allowed(PROPOSE, rights)) return refuse(proposable(tool) ? "steered-propose" : "steered", STEERED_NEEDS_PROPOSAL);
       if (!proposable(tool)) return refuse("steered", STEERED_REFUSED);
       const asked = await proposeCall(app, job, { tools: ALL_TOOLS.filter((t) => allowed(t, rights)), scope }, tool.name, parsed.data);
       if ("error" in asked) return refuse("invalid", asked.error);

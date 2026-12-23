@@ -43,7 +43,7 @@ On a manager's own Jobs, the page also shows the Job's [Audit](../workspace/audi
 
 ### What it did
 
-Everyone who can read a Job sees **What it did**, read from the Job's own [Audit](../workspace/audit.md) rows. What a tool did outside Dispand, such as a mail it sent, shows as a call, not as its effect. A write to your private memory shows only to you.
+Everyone who can read a Job sees **What it did**, read from the Job's own [Audit](../workspace/audit.md) rows. A change the Job had to ask its person for first, as a trial's changes do, counts under its approvals, not as a refused call, though Audit lists it as refused. What a tool did outside Dispand, such as a mail it sent, shows as a call, not as its effect. A write to your private memory shows only to you.
 
 When a Job finishes having changed nothing (a file it handed over counts as a change), the block says "Finished without changing anything." This is not a warning: a poll item that needed nothing is normal. Your work, the agent's **Jobs** tab and **Runs** mark such a Job "Changed nothing". Conversations don't get this line. On Claude Code or Codex it says "No row changed and no tool action through Dispand." instead, because Dispand doesn't see what the CLI did in its own shell or through its runner's own tools.
 

@@ -597,9 +597,14 @@ export class Engine {
    * Starts one Job of a trigger from `input` (`kept-input.ts`), for `ownerId`: no fire, item or event is recorded or
    * changed, and neither the hour's cap nor "one at a time" counts it. A `trial` may start while its trigger is off; it is
    * marked steered as it is made, so every change it wants waits for its person, and it runs on the workspace's credential
-   * (`ownActor`). Its caller checked who may start it.
+   * (`ownActor`). Its caller checked who may start it. `inTx` runs in the transaction that makes it, the trigger held.
    */
-  async startFromInput(triggerId: string, ownerId: string, input: KeptInput, { trial }: { trial: boolean }): Promise<string> {
+  async startFromInput(
+    triggerId: string,
+    ownerId: string,
+    input: KeptInput,
+    { trial, inTx }: { trial: boolean; inTx?: (tx: Tx, runId: string) => Promise<void> },
+  ): Promise<string> {
     const runId = await this.db.transaction(async (tx) => {
       const [trigger] = await tx
         .select({ id: triggers.id, agentId: triggers.agentId, config: triggers.config })
@@ -609,6 +614,7 @@ export class Engine {
       if (!start) throw new EngineError("NOT_FOUND", message("triggers.notFound"));
       const id = await this.createJob(tx, { ownerId, agentId: trigger.agentId, triggerId, ...start });
       if (trial) await markSteered(tx, id, "trial");
+      await inTx?.(tx, id);
       return id;
     });
     await this.announceCheckpoints();
