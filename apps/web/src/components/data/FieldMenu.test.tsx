@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ORPCError } from "@orpc/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -6,6 +7,8 @@ import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
+const { orpc } = await import("../../lib/api.ts");
+const { createQueryClient } = await import("../../lib/query-client.ts");
 const { FieldMenu } = await import("./FieldMenu.tsx");
 
 afterEach(() => {
@@ -51,6 +54,7 @@ test("a renamed choice keeps its id, so the rows that hold it keep it", async ()
       { id: "c_new", label: "Open" },
       { id: "c_done", label: "Done" },
     ],
+    choicesBefore: ["c_new", "c_done"],
   });
   await vi.waitFor(() => expect(onChanged).toHaveBeenCalled());
 });
@@ -77,7 +81,7 @@ test("a removed choice leaves the payload, and the dialog says its rows lose it"
   await user.click(await screen.findByRole("button", { name: "Remove “Done”" }));
   expect((await screen.findByRole("status")).textContent).toBe("Saving removes “Done”. Rows that hold a removed choice lose that value.");
   await user.click(screen.getByRole("button", { name: "Save choices" }));
-  expect(fake.fields.update.mock.calls[0]![0]).toEqual({ id: "f_status", choices: [{ id: "c_new", label: "New" }] });
+  expect(fake.fields.update.mock.calls[0]![0]).toEqual({ id: "f_status", choices: [{ id: "c_new", label: "New" }], choicesBefore: ["c_new", "c_done"] });
 });
 
 test("an existing choice can't be saved blank or under another's name: dropping it would clear its rows", async () => {
@@ -106,4 +110,29 @@ test("a removal that was cancelled is back when the dialog opens again", async (
   await user.keyboard("{Enter}");
   await user.click(await screen.findByRole("menuitem", { name: "Edit choices" }));
   expect((await screen.findByLabelText<HTMLInputElement>("Choice 2")).value).toBe("Done");
+});
+
+test("a choice a colleague adds while the dialog is open is never sent as seen: the save is refused and says why", async () => {
+  fake.fields.update.mockRejectedValue(new ORPCError("CONFLICT", { message: "The choices changed meanwhile." }));
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
+  const tableKey = orpc.tables.get.queryKey({ input: { id: "t_1" } });
+  client.setQueryData(tableKey, {} as never);
+  const menu = (field: typeof status) => (
+    <QueryClientProvider client={client}>
+      <FieldMenu field={field} fields={[field]} tableId="t_1" onChanged={() => {}} />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(menu(status));
+  const user = userEvent.setup();
+  screen.getByRole("button", { name: "Field menu: Status" }).focus();
+  await user.keyboard("{Enter}");
+  await user.click(await screen.findByRole("menuitem", { name: "Edit choices" }));
+  await user.type(await screen.findByLabelText("Choice 1"), "er");
+  rerender(menu({ ...status, choices: [...status.choices, { id: "c_late", label: "Late" }] }));
+  expect(screen.queryByRole("status")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Save choices" }));
+  expect(fake.fields.update.mock.calls[0]![0]).toMatchObject({ choicesBefore: ["c_new", "c_done"] });
+  expect((await screen.findByRole("alert")).textContent).toContain("The choices changed meanwhile.");
+  // Opened again, the dialog starts from the choices there are now.
+  expect(client.getQueryState(tableKey)?.isInvalidated).toBe(true);
 });

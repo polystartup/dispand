@@ -39,7 +39,7 @@
   (`data/events.ts`, one per app) as `schema` after its commit, plus
   `rows` with the changed row ids when cells changed. A retype converts every cell in that
   transaction (`dryRun` only counts what converts and what clears); removing a choice clears its
-  cells; deleting a field removes its key from every row. Bounds: table and field names
+  cells (`fields.update` with `choicesBefore`, the ids the list was made from, refuses with `CONFLICT` once the field has others); deleting a field removes its key from every row. Bounds: table and field names
   1-100 characters, unique case-insensitively per owner (tables) and per table (fields); 200
   fields per table; 100 choices per single select (labels 1-100, distinct ids and labels); text
   10 000 characters, long text 100 000, URL 2 000 (`http:`/`https:`). A table always keeps at

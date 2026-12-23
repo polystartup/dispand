@@ -123,6 +123,8 @@ const staleOnFailure: Partial<Record<OrpcPath, OrpcPath[]>> = {
   // Maybe another version came in since the dialog opened: choosing again is then among those there are now.
   "pages.restore": ["pages.versions", "pages.get"],
   "tools.fillSettings": ["tools.list", "tools.get"],
+  // Choices a colleague changed since the dialog opened: opened again, it starts from those there are now.
+  "fields.update": ["tables.get"],
   // A step its agent took back meanwhile.
   "tools.tickSetupStep": ["tools.setupReadiness", "questions.setups"],
   // A manager's step sent from another window, or done meanwhile.

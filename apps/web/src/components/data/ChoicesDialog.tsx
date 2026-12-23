@@ -37,18 +37,20 @@ export function choicesToSave(rows: Row[], existing: Row[]) {
 
 /**
  * A single select's choices: rename (the cells keep theirs), remove (the cells that hold it are cleared), add.
- * Mounted only while open, so each opening starts from the field as it is.
+ * Mounted only while open, so each opening starts from the field as it is, and stays on that list:
+ * the server refuses the save if a colleague added a choice since.
  */
 export function ChoicesDialog({ field, onClose, onDone }: { field: FieldSchema; onClose: () => void; onDone: () => void }) {
   const { t } = useTranslation("data");
-  const [rows, setRows] = useState<Row[]>(field.choices);
+  const [before] = useState<Row[]>(field.choices);
+  const [rows, setRows] = useState(before);
   const save = useMutation(orpc.fields.update.mutationOptions({ onSuccess: () => (onClose(), onDone()) }));
-  const { choices, invalid, removed } = choicesToSave(rows, field.choices);
-  const unchanged = choices.length === field.choices.length && choices.every((c, i) => c.id === field.choices[i]!.id && c.label === field.choices[i]!.label);
+  const { choices, invalid, removed } = choicesToSave(rows, before);
+  const unchanged = choices.length === before.length && choices.every((c, i) => c.id === before[i]!.id && c.label === before[i]!.label);
   const edit = (id: string, label: string) => setRows(rows.map((r) => (r.id === id ? { ...r, label } : r)));
   const submit = (e: SubmitEvent) => {
     e.preventDefault();
-    save.mutate({ id: field.id, choices });
+    save.mutate({ id: field.id, choices, choicesBefore: before.map((c) => c.id) });
   };
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>

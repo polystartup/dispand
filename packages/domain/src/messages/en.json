@@ -390,6 +390,7 @@
       "nameTaken": "A field is already called “{{name}}”.",
       "choicesOnlySelect": "Only a single select has choices.",
       "referenceOnly": "A reference field, and only it, names the table whose rows it holds.",
+      "choicesChanged": "The choices of “{{field}}” changed meanwhile, and nothing was saved. Open them again to edit the current ones.",
       "choiceRemoval": "Removing a choice clears the rows that use it: only the owner does that.",
       "retypeToReference": "Create a reference field instead: it names the table it refers to.",
       "isParent": "“{{field}}” is the table's parent: change the parent first.",

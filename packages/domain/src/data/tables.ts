@@ -414,10 +414,19 @@ const createField = memberProcedure.input(FieldInput).handler(async ({ input, co
  * `fields.update`'s change of a field already read under its table's lock, in the caller's
  * transaction (a plugin's approved table change runs it so, `plugins/resolve.ts`).
  */
-export async function updateFieldIn(tx: Tx, field: FieldRow, input: { name?: string; choices?: { id: string; label: string }[] }, byJob = false) {
+export async function updateFieldIn(
+  tx: Tx,
+  field: FieldRow,
+  input: { name?: string; choices?: { id: string; label: string }[]; choicesBefore?: string[] },
+  byJob = false,
+) {
   let cleared: string[] = [];
   if (input.choices) {
     if (field.type !== "single-select") throw new ORPCError("BAD_REQUEST", message("data.field.choicesOnlySelect"));
+    // A choice added since the caller read the list isn't one they removed.
+    const { choicesBefore } = input;
+    if (choicesBefore && field.choices.some((c) => !choicesBefore.includes(c.id)))
+      throw new ORPCError("CONFLICT", message("data.field.choicesChanged", { field: field.name }));
     const kept = new Set(input.choices.map((c) => c.id));
     const removed = field.choices.filter((c) => !kept.has(c.id)).map((c) => c.id);
     if (removed.length > 0) {
@@ -442,7 +451,18 @@ export async function updateFieldIn(tx: Tx, field: FieldRow, input: { name?: str
 
 /** Renames, or replaces a single select's choices; cells holding a removed choice are cleared. */
 const updateField = memberProcedure
-  .input(z.object({ id: z.string(), name: Name.optional(), choices: Choices.optional() }))
+  .input(
+    z.object({
+      id: z.string(),
+      name: Name.optional(),
+      choices: Choices.optional(),
+      choicesBefore: z
+        .array(Choice.shape.id)
+        .max(MAX_CHOICES)
+        .optional()
+        .describe("The ids of the choices the new list was made from: refused if the field has others by now, which it would remove"),
+    }),
+  )
   .handler(async ({ input, context }) => {
     const { field, cleared } = await context.db
       .transaction(async (tx) => {
