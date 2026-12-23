@@ -23,7 +23,11 @@ import {
   type PollCursor,
   type PollStatus,
   type ScheduleFireStatus,
+  rows as rowsTable,
 } from "../db/schema.ts";
+import type { Cell, FieldSchema } from "../data/fields.ts";
+import { queryProblem } from "../data/query.ts";
+import { fieldSchemas, valuesMeet } from "../data/rows.ts";
 import { newId } from "../ids.ts";
 import { type AuditEntry, recordAudit, recordAuditAfter } from "../audit/record.ts";
 import { errorKind, logError } from "../log.ts";
@@ -261,6 +265,31 @@ function watches(trigger: TriggerRow, event: Pick<EventRow, "tableId" | "operati
   const config = trigger.config;
   if (config.kind !== "primitive" || config.tableId !== event.tableId || !(config.operations as string[]).includes(event.operation)) return false;
   return event.operation !== "updated" || !config.fields || config.fields.some((f) => event.changedFieldIds.includes(f));
+}
+
+/**
+ * Whether the changed row's values say what a primitive trigger's conditions ask (none: any change does), read when the
+ * change is matched: on the row as it is now, or on its last values once deleted. A row gone since, or conditions its table
+ * no longer fits (a field deleted or retyped), start nothing. `row` keeps what one event's triggers read once.
+ */
+async function meetsConditions(
+  tx: Tx,
+  trigger: TriggerRow,
+  event: EventRow,
+  row: { fields?: FieldSchema[]; values?: Record<string, Cell> | null },
+): Promise<boolean> {
+  const config = trigger.config;
+  if (config.kind !== "primitive" || !config.conditions) return true;
+  row.fields ??= await fieldSchemas(tx, event.tableId);
+  if (queryProblem({ filters: config.conditions, sort: [] }, row.fields)) return false;
+  if (row.values === undefined) {
+    const [live] =
+      event.operation === "deleted"
+        ? [{ values: event.before }]
+        : await tx.select({ values: rowsTable.values }).from(rowsTable).where(eq(rowsTable.id, event.rowId));
+    row.values = live?.values ?? null;
+  }
+  return row.values !== null && valuesMeet(tx, row.fields, config.conditions, row.values);
 }
 
 /**
@@ -1179,7 +1208,9 @@ export class Scheduler {
       .for("update", { of: events, skipLocked: true });
     if (!due) return [];
     const { event } = due;
-    const matching = watching.filter((t) => watches(t, event));
+    const row = {};
+    const matching: TriggerRow[] = [];
+    for (const t of watching) if (watches(t, event) && (await meetsConditions(tx, t, event, row))) matching.push(t);
     const started: string[] = [];
     if (matching.length > 0) {
       // Its root's state is read once, here: every Job its triggers call for is made, even past

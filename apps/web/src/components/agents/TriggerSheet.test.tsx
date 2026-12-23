@@ -235,6 +235,47 @@ const clients = tableRow({ id: "tbl_1", name: "Clients", primitive: true, rowCou
 const field = (id: string, name: string) => ({ id, tableId: "tbl_1", name, type: "text" as const, choices: [], position: 0, referencesTableId: null });
 const clientFields = tableView({ id: "tbl_1", name: "Clients", fields: [field("fld_name", "Name"), field("fld_city", "City")] });
 
+test("TriggerSheet adds conditions to a table-change trigger, says in one sentence when it starts, and shows one that broke", async () => {
+  fake.triggers.create.mockResolvedValue(triggerRow());
+  fake.tables.list.mockResolvedValue([clients]);
+  const status = { ...field("fld_status", "Status"), type: "single-select" as const, choices: [{ id: "ok", label: "Approved", color: "green" }] };
+  fake.tables.get.mockResolvedValue(tableView({ id: "tbl_1", name: "Clients", fields: [field("fld_name", "Name"), status] }) as never);
+  const { user } = mount();
+  await user.type(screen.getByLabelText("Name"), "Approved");
+  await user.type(screen.getByLabelText("Instructions"), "Pay it.");
+  await user.click(screen.getByRole("radio", { name: "Table change" }));
+  await user.selectOptions(screen.getByLabelText("Table"), "tbl_1");
+  await user.click(await screen.findByRole("checkbox", { name: "Any field" }));
+  await user.click(screen.getByRole("checkbox", { name: "Status" }));
+  expect(screen.getByText("No condition: every change above starts a Job.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Add condition" }));
+  expect(fake.triggers.create).not.toHaveBeenCalled();
+  await user.selectOptions(screen.getByLabelText("Filter field"), "fld_status");
+  await user.selectOptions(screen.getByLabelText("Filter value"), "Approved");
+  expect(screen.getByText("A Job starts when a row is changed (a change to Status), and only if Status is Approved.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Create trigger" }));
+  expect(fake.triggers.create.mock.calls[0]![0]).toMatchObject({
+    config: {
+      kind: "primitive",
+      tableId: "tbl_1",
+      operations: ["updated"],
+      fields: ["fld_status"],
+      conditions: [{ fieldId: "fld_status", op: "is", value: "Approved" }],
+    },
+  });
+  cleanup();
+
+  const broken = JSON.stringify({ key: "data.query.fieldGone" });
+  mount(
+    triggerRow({
+      kind: "primitive",
+      config: { kind: "primitive", tableId: "tbl_1", operations: ["updated"], conditions: [{ fieldId: "fld_gone", op: "empty" }] },
+      conditionProblem: broken,
+    } as never),
+  );
+  expect((await screen.findByRole("alert")).textContent).toContain("A condition no longer fits the table");
+});
+
 test("TriggerSheet creates a table-change trigger on a primitive table: its changes, its fields and its hour's cap", async () => {
   fake.triggers.create.mockResolvedValue(triggerRow());
   fake.tables.list.mockResolvedValue([clients, { ...clients, id: "tbl_2", name: "Notes", primitive: false }]);

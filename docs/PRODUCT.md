@@ -41,6 +41,9 @@ Status: Prototype
   - A trigger that starts by itself (a schedule, a table change, a poll, a webhook) that an agent proposes is made
     **off**, unless its item says otherwise, and its approval card says so: a person turns it on. On the sheet a person
     chooses: **Create trigger** makes it on, **Create, off** makes it off.
+  - A Table change trigger may hold up to five **conditions** on the row's values, a table view's filters, all of which
+    must hold: read on the row when the change is matched, so "Status is Approved" with a change to Status starts a Job
+    when Status becomes Approved. A change that doesn't meet them starts nothing and leaves no trace.
   - A person can **try** a saved schedule or poll, on or off: one Job starts now for them, as the trigger would start it
     (a poll's on an item a read finds now). It is a trial: steered from its start, so every change it wants waits for
     their approval, run on the workspace's credential and never on a personal subscription. The trigger is unchanged.

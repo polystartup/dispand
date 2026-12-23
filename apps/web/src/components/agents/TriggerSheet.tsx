@@ -267,7 +267,14 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
             </>
           ) : starts === "change" ? (
             <>
-              <PrimitiveTriggerPanel config={change} rateCap={rateCap} events={trigger?.lastEvents ?? []} onChange={setChange} onRateCap={setRateCap} />
+              <PrimitiveTriggerPanel
+                config={change}
+                rateCap={rateCap}
+                events={trigger?.lastEvents ?? []}
+                conditionProblem={trigger && "conditionProblem" in trigger ? trigger.conditionProblem : null}
+                onChange={setChange}
+                onRateCap={setRateCap}
+              />
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeChange" />
               {trigger && <Enabled enabled={enabled} onChange={setEnabled} />}
             </>
