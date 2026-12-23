@@ -136,7 +136,11 @@ test("the lawyer: a fresh install's Stem sets up the whole workspace from one de
   await expect(page.getByText("One API key and we can start chatting.")).toBeVisible();
   await page.getByLabel("Provider").click();
   await page.getByRole("option", { name: "OpenAI-compatible" }).click();
-  await page.getByLabel("Base URL").fill(model.baseUrl);
+  // An open Select makes the page inert, and it is given back just after the list closes: a field filled before keeps nothing (WebKit).
+  const baseUrl = page.getByLabel("Base URL");
+  await expect(baseUrl).toBeVisible();
+  await expect(baseUrl.locator("xpath=ancestor-or-self::*[@inert]")).toHaveCount(0);
+  await baseUrl.fill(model.baseUrl);
   // Connect lists the server's one model and saves the harness on it, then makes Stem there: no second choice.
   await page.getByRole("button", { name: "Connect" }).click();
   const chat = page.getByRole("region", { name: "Stem" });
