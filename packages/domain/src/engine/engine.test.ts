@@ -3035,6 +3035,32 @@ test("a Job's CLI start carries its agent's skill packages and runner tools, and
   expect(JSON.stringify(starts()[0])).not.toContain("mcp.example.com");
 });
 
+test("a CLI's call of a runner tool reads as the tool and its action, as in the cloud; other names stay as the CLI gave them", async () => {
+  const { context, engine, agent, starts, runnerId } = await toolingSetup();
+  const action = { name: "browser_take_screenshot", description: "", inputSchema: { type: "object" } };
+  await context.db
+    .update(tools)
+    .set({ actions: [action] })
+    .where(eq(tools.id, "tool_fetch"));
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Go", instructions: "Work.", config: { kind: "manual", placement: "button" } },
+    { context },
+  );
+  const runId = await engine.startJob(trigger.id, context.ownerId);
+  await vi.waitFor(() => expect(starts()).toHaveLength(1));
+  const session = starts()[0]!.sessionId;
+  const server = runnerServerName({ id: "tool_fetch", runnerId, tool: "fetch" });
+  const names = [`mcp__${server}__${action.name}`, "Bash", `mcp__${server}__gone`, "mcp__job__submit_outputs"];
+  for (const [i, name] of names.entries()) await engine.onHarnessEvent(session, { type: "tool", name, status: "started" }, { runnerId, seq: 100 + i });
+  const rows = await context.db
+    .select({ text: messages.text })
+    .from(messages)
+    .where(and(eq(messages.runId, runId), eq(messages.role, "tool")))
+    .orderBy(messages.position);
+  expect(rows.map((r) => r.text)).toEqual(["Fetch browser_take_screenshot", "Bash", `mcp__${server}__gone`, "mcp__job__submit_outputs"]);
+});
+
 test("a workflow step's CLI start carries its agent's skills and runner tools too", async () => {
   const { engine, workflow, packageId, starts, runnerId } = await toolingSetup();
   await engine.startRun(workflow.id);

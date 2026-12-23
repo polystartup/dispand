@@ -182,6 +182,8 @@ So for such an action, leave **Ask before use** on, and answer each Approval wit
 
 Open a tool to see **Actions (n)**, each with its parameters (type, required, description).
 
+In a conversation's work and a Job's transcript, a call of an action reads as the tool's name and the action's, such as "Browser browser_take_screenshot", whether the agent runs in the cloud, on Claude Code or on Codex. A plugin's tool reads under its plugin's name. A call Dispand can't match to one of the agent's tools keeps the name its harness gave it.
+
 - **Refresh** lists the actions again. Actions that are no longer listed lose any "run without asking" setting. New actions start enabled and ask.
 - The checkbox in front of each action's name switches it on or off for the whole workspace: an action that is off reads "Disabled workspace-wide" and stops for agents, polls and workflows. See [Tool permissions](../inbox/permissions.md#workspace-wide-switches).
 - **What polls may read** lists the actions a [Poll trigger](../automate/triggers.md) may call on this tool, outside any Job and without asking. By default these are the actions the server marks read-only ("read-only, says the server") and not as reaching the open internet, or for a catalog tool the ones its entry names. An action can't be polled when it is "Not polled: disabled workspace-wide." or "Not polled: `<agents>` must ask before using it."
