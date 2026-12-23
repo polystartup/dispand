@@ -114,6 +114,8 @@ test("a write to a person's private memory shows to that person alone, never to 
   expect(await s.did(s.bo)).toMatchObject({ memoryWrites: 1, actions: [] });
   expect((await s.did(s.mia)).memoryWrites).toBe(1);
   expect((await s.did(s.owner)).memoryWrites).toBe(1);
+  // An agent reads it as a tool, and no Job sees a private memory write, its person's own Job included.
+  expect(await s.tool("jobs_did", { runId: s.chat.runId })).toMatchObject({ ok: true, output: { memoryWrites: 1, actions: [] } });
 });
 
 test("the Jobs list marks a finished Job on a model API that changed nothing, as its page says it", async () => {

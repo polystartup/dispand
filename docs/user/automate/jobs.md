@@ -23,7 +23,7 @@ A Job has a person: who wrote in the chat or pressed the button, or, for a sched
 - **Your work** (open the account menu, then **Your work**): every run of yours in this workspace, newest first, including the Jobs of the triggers you own. It lists workflow runs, Jobs and chats, each with its status, its spend, when it started and how long it took. Select **Load more** for older ones.
 - The agent's **Jobs** tab: each Job of the agent you may read, with the trigger that started it and, when it isn't yours, whose it is. A Job waiting on a consult shows "waiting on {agent}". The tab says "No Job yet" until a trigger fires.
 - The account menu, then **Workflows**, then the **Runs** tab: the workspace's latest runs you may read, workflow runs and Jobs, whoever started them. See [Workflows](workflows.md).
-- A Job card inside a chat, with **Open**.
+- A Job card inside a chat, with **Open**. Once the Job ends, the card says the rows it changed ("3 rows created, 12 changed"), or "Changed nothing".
 
 ## The Job page
 
@@ -45,6 +45,8 @@ On a manager's own Jobs, the page also shows the Job's [Audit](../workspace/audi
 Everyone who can read a Job sees **What it did**, read from the Job's own [Audit](../workspace/audit.md) rows. What a tool did outside Dispand, such as a mail it sent, shows as a call, not as its effect. A write to your private memory shows only to you.
 
 When a Job finishes having changed nothing, the block says "Finished without changing anything." This is not a warning: a poll item that needed nothing is normal. Your work, the agent's **Jobs** tab and **Runs** mark such a Job "Changed nothing". Conversations don't get this line. On Claude Code or Codex it says "No row changed and no tool action through Dispand." instead, because Dispand doesn't see what the CLI did in its own shell or through its runner's own tools.
+
+In a chat, you can ask Stem what a Job did, such as "what did last night's Job do": it reads the same counts.
 
 A Job that started before the Audit period of your [retention](../workspace/retention.md) settings says that not all of what it did is kept.
 

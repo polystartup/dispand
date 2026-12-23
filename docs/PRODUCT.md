@@ -322,6 +322,13 @@ Status: Prototype
     nothing and never pause. Agents with `configure` read the limits and the spend, and may
     propose a change of them; it is made only once a person who manages the workspace approves
     it. A proposal's spending changes come first, each with its before and after.
+- **What it did** (on every Job's page, for everyone who may read the Job): counted from the Job's own Audit rows, never
+  written for it: rows created, changed and deleted per table, each tool action with how often and how it ended, its
+  Questions and Approvals and their answers, memory written, consults and refused calls. A write to a person's private
+  memory counts for that person alone. A Job that finished having changed nothing says so, neutrally, and Your work, an
+  agent's Jobs tab and Runs mark it; not a conversation, nor a Job on Claude Code or Codex, whose own shell Dispand doesn't
+  see (its page says "No row changed and no tool action through Dispand"). A Job card in a chat says the rows it changed.
+  Agents with `configure` read it too (`jobs_did`), of their own tables.
 - **Audit** (sidebar, and a section of the page of a Job you started; only for the workspace's managers): what the agents' work did and met,
   newest first, 50 at a time. Today a Job's life: created (who or what made it), queued for its
   harness, started (on which harness and runner, or resumed), waiting for an answer, finished or
