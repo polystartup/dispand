@@ -45,7 +45,7 @@ app.dispand.com can't reach addresses on private networks: reach them through a 
 
 Dispand saves the tool, then lists its actions. If the listing fails, the tool is still saved and shows the reason. Fix the cause, then click **Refresh** on the tool.
 
-If you added the server without headers and it answers that you must sign in (a sign-in challenge that says where to sign in), Dispand saves it as an OAuth tool instead: it shows **Connect** at once, with "This server asks you to sign in: select Connect below. If it takes a key instead, choose Headers." This happens only when the tool is added, at an `https` address or one on this machine, and also for a tool an agent added by its address. A server that lets anyone list its actions and asks for a sign-in only on calls isn't detected: choose **OAuth sign-in** yourself.
+If you added the server without headers and it answers that you must sign in (a sign-in challenge that says where to sign in), Dispand saves it as an OAuth tool instead: it shows **Connect** at once, with "This server asks you to sign in: select Connect below. If it takes a key instead, choose Headers." This happens only when the tool is added, at an `https` address or one on this machine, and also for a tool an agent added by its address. A server that accepts the connection and asks for a sign-in only later (to list its actions, or on calls) isn't detected: choose **OAuth sign-in** yourself.
 
 Rules:
 
