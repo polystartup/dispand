@@ -147,7 +147,7 @@
   Notion and Linear declare the reads their signed-in listings mark (`SIGNED_IN_LISTING`); Slack its documented names, all asking. `hubspot` and
   `asana` need the owner's own client; `airtable`, `clickup`, `monday` and `todoist` register
   Dispand. Asana, ClickUp, monday.com and Todoist declare the reads their vendors mark (`evidence`:
-  Asana's and ClickUp's tool references, monday.com's and Todoist's server sources at a commit);
+  Asana's and ClickUp's tool references, monday.com's signed-in listing, Todoist's server source at a commit);
   HubSpot and Airtable declare their documented names, all asking. An entry with no scope (`hubspot`, `monday`: the server decides)
   sends none, in its registration or its authorization request. An entry Dispand serves itself is marked `inProcess`: its address may use a scheme of its own, and its reads need no `evidence`. An entry may name `unasked` (the actions that run unasked when
   a person gives the tool to an agent, `defaultUnasked`; every other action asks, whatever the server says),
