@@ -1486,7 +1486,7 @@ test("at 50 model calls in one turn the Job asks its person, and Go on starts th
   await engine.answer(q.id, { kind: "permission", decision: "allow" });
   await until(engine, runId, "succeeded");
   expect(model.inputs).toHaveLength(51);
-  expect(model.inputs[50]!.items.at(-1)).toEqual({ role: "user", text: TEXTS.wentOn });
+  expect(model.inputs[50]!.items.at(-1)).toEqual({ role: "user", text: TEXTS.wentOn, goOn: true });
 });
 
 test("Stop at the bound of model calls ends the Job as stopped by hand", async () => {

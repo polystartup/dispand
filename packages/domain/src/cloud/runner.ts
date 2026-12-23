@@ -1198,7 +1198,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
    */
   private async resolveTurnLimit(row: Row, answer: Answer) {
     if (answer.kind === "permission" && answer.decision !== "deny")
-      return this.write(row.id, { items: [...row.items, { role: "user", text: TEXTS.wentOn }], pending: null, status: "running" });
+      return this.write(row.id, { items: [...row.items, { role: "user", text: TEXTS.wentOn, goOn: true }], pending: null, status: "running" });
     // A message sent meanwhile (also one that answered this) starts the chat's next turn; without one, the chat waits for it.
     if (row.start.interactive && row.queued.length > 0) return this.write(row.id, { pending: null, status: "running" });
     if (row.start.interactive) return this.emit(row.id, { pending: null, status: "idle", turnId: null }, { type: "turn-end", turnId: row.turnId ?? undefined });
