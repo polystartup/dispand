@@ -421,6 +421,15 @@
     },
     "recent": "Recent"
   },
+  "doneWhen": {
+    "legend": "Done when",
+    "hint": "Checked when a Job ends. A Job that ends without it is failed: “Finished, but its result isn't there”.",
+    "wrote": "It added or changed a row in",
+    "anyTable": "No table to check",
+    "row": "The row that started it",
+    "addCondition": "Add a check on the row",
+    "broken": "This check is skipped until you fix it. {{reason}}"
+  },
   "escalations": {
     "title": "May escalate",
     "line": "It may ask these people a question outside a chat, when it needs a person's answer.",

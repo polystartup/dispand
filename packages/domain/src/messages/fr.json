@@ -502,13 +502,20 @@
       "noFields": "Un Job n’a pas de champs.",
       "noConditions": "Un Job n’a pas de valeurs sur lesquelles poser des conditions.",
       "argumentsTooLarge": "Les arguments dépassent 16 Kio.",
-      "pollSource": "Une interrogation nomme un serveur ou une entrée du catalogue, pas les deux."
+      "pollSource": "Une interrogation nomme un serveur ou une entrée du catalogue, pas les deux.",
+      "doneWhenEmpty": "Une vérification nomme une table, des conditions sur la ligne, ou les deux.",
+      "doneWhenChat": "Une conversation n’a pas de vérification de son résultat.",
+      "doneWhenRow": "Seul un déclencheur sur un changement de table vérifie la ligne qui l’a lancé, et pas quand une ligne est supprimée.",
+      "doneWhenTable": "L’agent ne peut pas modifier cette table : la vérification ferait échouer chaque Job."
     },
     "notWebhook": "Seul un déclencheur Webhook a une URL.",
     "checkThrottled": "Trop de vérifications : réessayez dans quelques minutes.",
     "try": {
       "personalOnly": "Cet agent ne fonctionne que sur un abonnement personnel, et un essai utilise l’identifiant de l’espace de travail : ajoutez une clé de l’espace de travail pour sa CLI sur le runner pour l’essayer.",
       "oldRunner": "Le runner de cet agent est trop ancien pour un essai : mettez le runner à jour pour l’essayer."
+    },
+    "doneWhen": {
+      "tableGone": "Sa table a été supprimée."
     }
   },
   "workflows": {
@@ -684,7 +691,12 @@
       "notNumber": "« {{text}} » n’est pas un nombre.",
       "loopNotList": "« {{list}} » n’est pas une liste (un tableau JSON).",
       "loopTooLong": "Les résultats de la boucle dépassent {{max}} caractères.",
-      "loopTooMany": "La liste compte {{items}} éléments ; cette boucle en traite {{max}} au plus."
+      "loopTooMany": "La liste compte {{items}} éléments ; cette boucle en traite {{max}} au plus.",
+      "doneWhen": {
+        "noRow": "Terminé, mais son résultat n’est pas là : il n’a ajouté ni modifié aucune ligne dans {{table}}.",
+        "rowUnmet": "Terminé, mais son résultat n’est pas là : la ligne qui l’a lancé ne répond pas à la vérification du déclencheur.",
+        "rowGone": "Terminé, mais son résultat n’est pas là : la ligne qui l’a lancé a été supprimée."
+      }
     },
     "poll": {
       "failed": "L’interrogation a échoué.",

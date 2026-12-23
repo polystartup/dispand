@@ -44,6 +44,10 @@ Status: Prototype
   - A Table change trigger may hold up to five **conditions** on the row's values, a table view's filters, all of which
     must hold: read on the row when the change is matched, so "Status is Approved" with a change to Status starts a Job
     when Status becomes Approved. A change that doesn't meet them starts nothing and leaves no trace.
+  - A trigger may say what each Job must leave behind (**Done when**): a row it added or changed in a named table, read
+    from the Job's own Audit rows, and for a Table change, conditions on the row that started it, read when the Job
+    ends. The server checks it, never a model. A Job that ends well without it is failed with its own message; a check
+    whose table or field was deleted is skipped and the sheet says so. A Job keeps the check it started with.
   - A person can **try** a saved schedule or poll, on or off: one Job starts now for them, as the trigger would start it
     (a poll's on an item a read finds now). It is a trial: steered from its start, so every change it wants waits for
     their approval, run on the workspace's credential and never on a personal subscription. The trigger is unchanged.

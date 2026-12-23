@@ -278,6 +278,40 @@ test("TriggerSheet adds conditions to a table-change trigger, says in one senten
   expect(screen.getByText("A deleted field")).toBeTruthy();
 });
 
+test("TriggerSheet sets what a Job must leave behind: a row in a table, the row that started it; one that broke says so", async () => {
+  fake.triggers.create.mockResolvedValue(triggerRow());
+  const reminders = tableRow({ id: "tbl_r", name: "Reminders" });
+  fake.tables.list.mockResolvedValue([clients, reminders]);
+  const status = { ...field("fld_status", "Status"), type: "single-select" as const, choices: [{ id: "ok", label: "Sent", color: "green" }] };
+  fake.tables.get.mockResolvedValue(tableView({ id: "tbl_1", name: "Clients", fields: [field("fld_name", "Name"), status] }) as never);
+  const { user } = mount();
+  await user.type(screen.getByLabelText("Name"), "Remind");
+  await user.type(screen.getByLabelText("Instructions"), "Add a reminder.");
+  // A chat has no check.
+  expect(screen.queryByRole("group", { name: "Done when" })).toBeNull();
+  await user.click(screen.getByRole("radio", { name: "Table change" }));
+  await user.selectOptions(screen.getByLabelText("Table"), "tbl_1");
+  const check = screen.getByRole("group", { name: "Done when" });
+  expect(check.getAttribute("aria-describedby")).toBe("trigger-done-when-hint");
+  await user.selectOptions(within(check).getByLabelText("It added or changed a row in"), "tbl_r");
+  await user.click(await within(check).findByRole("button", { name: "Add a check on the row" }));
+  await user.selectOptions(within(check).getByLabelText("Filter field"), "fld_status");
+  await user.selectOptions(within(check).getByLabelText("Filter value"), "Sent");
+  await user.click(screen.getByRole("button", { name: "Create trigger" }));
+  expect(fake.triggers.create.mock.calls[0]![0]).toMatchObject({
+    doneWhen: { wroteIn: "tbl_r", rowMeets: [{ fieldId: "fld_status", op: "is", value: "Sent" }] },
+  });
+  cleanup();
+
+  // A button's Jobs have no row: only the table is checked; a check a deletion broke is said, and kept as it is when saving.
+  fake.triggers.update.mockResolvedValue(triggerRow());
+  const saved = triggerRow({ doneWhen: { wroteIn: "tbl_gone" }, doneWhenProblem: JSON.stringify({ key: "triggers.doneWhen.tableGone" }) } as never);
+  const { user: again } = mount(saved);
+  expect((await screen.findByRole("alert")).textContent).toBe("This check is skipped until you fix it. Its table was deleted.");
+  await again.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.triggers.update.mock.calls[0]![0]).not.toHaveProperty("doneWhen");
+});
+
 test("TriggerSheet creates a table-change trigger on a primitive table: its changes, its fields and its hour's cap", async () => {
   fake.triggers.create.mockResolvedValue(triggerRow());
   fake.tables.list.mockResolvedValue([clients, { ...clients, id: "tbl_2", name: "Notes", primitive: false }]);
@@ -287,7 +321,11 @@ test("TriggerSheet creates a table-change trigger on a primitive table: its chan
   await user.type(screen.getByLabelText("Instructions"), "Welcome them.");
   await user.click(screen.getByRole("radio", { name: "Table change" }));
   // Only primitive tables are offered, and Questions and Approvals.
-  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Pick a table", "Another agent's Job", "Clients"]);
+  expect(
+    within(screen.getByLabelText("Table"))
+      .getAllByRole("option")
+      .map((o) => o.textContent),
+  ).toEqual(["Pick a table", "Another agent's Job", "Clients"]);
   await user.click(screen.getByRole("button", { name: "Create trigger" }));
   expect(screen.getByRole("alert").textContent).toBe("Pick the table whose changes start the Job");
   await user.selectOptions(screen.getByLabelText("Table"), "tbl_1");
