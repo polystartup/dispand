@@ -106,11 +106,11 @@ An item reaches the Inbox of every manager, and for a workflow run, of the perso
 - **Stop this Job**: "It ends now, before its next model call. What it did so far stays."
 - **Change the limit per Job**.
 
-A Job that a person's conversation consulted, and a workflow run, only their person can stop: the item says "Only the person it works for can stop it."
+A Job that a person's conversation consulted, and a workflow run, only their person can stop: the item says "Only the person it works for can stop it." Once the person who started a workflow run has left the workspace, a manager can stop it.
 
 ### Stop what waits
 
-On **Spending**, **See what waits** opens **What waits** and lists the Jobs, chats, consults, workflow runs and items held by a budget. **Stop these Jobs** ends them: they don't resume, their items stay done, and waiting items keep waiting. A member stops only their own. A manager also stops the workspace's Jobs, but not another person's workflow run, and nobody stops another person's chat: "A person's chat is stopped only by that person, from the chat."
+On **Spending**, **See what waits** opens **What waits** and lists the Jobs, chats, consults, workflow runs and items held by a budget. **Stop these Jobs** ends them: they don't resume, their items stay done, and waiting items keep waiting. A member stops only their own. A manager also stops the workspace's Jobs, but not another person's workflow run unless that person left the workspace, and nobody stops another person's chat: "A person's chat is stopped only by that person, from the chat."
 
 ### Warning at 80 percent
 

@@ -177,7 +177,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`sharing.test.ts`](packages/domain/src/workflows/sharing.test.ts) (who may, a late request, the open pages that close);
   [`shared-chat.test.ts`](packages/domain/src/engine/shared-chat.test.ts) (its sessions and their memory).
 - **A notice about spending, open or closed, is the workspace's: whoever manages it now reads it, and no one else.** It is addressed to nobody; the role is
-  asked at each read, answer and push (`isFor`, `spending/items.ts`), so whoever lost it reads none any more. A workflow run's limit per Job is its starter's too, who alone stops the run.
+  asked at each read, answer and push (`isFor`, `spending/items.ts`), so whoever lost it reads none any more. A workflow run's limit per Job is its starter's too, who alone stops the run while they may open the workspace.
   [`items.test.ts`](packages/domain/src/spending/items.test.ts): "a notice is the workspace's: each of those who manage it reads, counts and may answer it, no member does, and the first answer settles it for all",
   "a notice of any kind, closed or open, is read by whoever manages the workspace: not once they lost the role, and again once it is back";
   [`budget-item.test.ts`](packages/domain/src/spending/budget-item.test.ts): "an item opened again for a manager's own private chat says so to them, and to the others only that a private conversation paused, as each may read it now";
@@ -185,9 +185,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`job-items.test.ts`](packages/domain/src/spending/job-items.test.ts): "job limit item › a colleague's scheduled Job of Stem tells its manager only what every member reads on the Job",
   "job limit item › a Job a private conversation consulted says to a manager only that one paused: they let it spend more, and only its person stops it, shared or not".
 - **Reading a run gives no control of it.** What answers, stops, continues or acknowledges a run says itself who may, whoever reads it: a colleague's
-  workflow run is stopped, and its failure seen to, by its starter alone, and a Job answers in its inbox only what its own person's Jobs ask, outside conversations.
+  workflow run is stopped, and its failure seen to, by its starter alone (once they may no longer open the workspace, a person who manages it stops the run), and a Job answers in its inbox only what its own person's Jobs ask, outside conversations.
   [`run-controls.test.ts`](packages/domain/src/rpc/run-controls.test.ts): "everyone in the workspace reads a colleague's workflow run, and no one but them changes it: not a member, a manager or the owner";
   [`waits.test.ts`](packages/domain/src/spending/waits.test.ts): "waits › a member can't stop another person's Job through a group, and no one stops another person's chat or workflow run";
+  [`procedures.test.ts`](packages/domain/src/jobs/procedures.test.ts): "runs.stop: a manager stops the workflow run of someone who left the workspace or was deleted, never one of their conversations";
   [`failures.test.ts`](packages/domain/src/jobs/failures.test.ts): "a workflow run's failure is its person's alone to see to: a manager and the owner, who read the run, neither acknowledge it nor are told who did";
   [`inbox.test.ts`](packages/domain/src/questions/inbox.test.ts): "a colleague's Job of the same agent reads the workspace's Jobs, but neither finds nor answers in its inbox what another person's ask".
 - **A conversation's questions go to its person alone, then end unanswered.** The agent's creator and the organization's owner are never asked,

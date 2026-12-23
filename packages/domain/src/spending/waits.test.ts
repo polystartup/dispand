@@ -287,6 +287,15 @@ test("waits › a member can't stop another person's Job through a group, and no
   expect(await stop(mia, ["run_mia_chat"])).toEqual({ jobs: 1 });
 });
 
+test("waits › a manager stops the workflow run of someone who left the workspace", async () => {
+  const { owner } = await flood();
+  expect((await waits(owner)).workflowRuns).toMatchObject({ count: 1, runIds: [] });
+  await call(router.workspace.removePerson, { organizationId: owner.organizationId, workspaceId: owner.workspaceId, userId: "mia" }, { context: owner });
+  expect((await waits(owner)).workflowRuns).toMatchObject({ count: 1, runIds: ["run_workflow"] });
+  expect(await stop(owner, ["run_workflow"])).toEqual({ jobs: 1 });
+  expect(await statusOf(owner, "run_workflow")).toBe("failed");
+});
+
 test("waits › a manager neither sees nor stops a colleague's private conversation, nor what it consulted, only their count; a member isn't told there is one", async () => {
   const { owner, mia, harness } = await flood();
   const run = async (id: string, over: Partial<typeof runs.$inferInsert>, start?: object) => {

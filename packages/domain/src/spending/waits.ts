@@ -6,6 +6,7 @@ import { stored } from "../messages/index.ts";
 import { byOf, type HeldBy, heldByMark, lastPaused } from "./audit.ts";
 import { heldBy } from "./holds.ts";
 import { budgetOf } from "./items.ts";
+import { hasRole } from "../workspace/authorize.ts";
 import { takesItems } from "../triggers/model.ts";
 import { lockedZone } from "./periods.ts";
 import { type Applying, noRoom, periodState, type Subject } from "./scopes.ts";
@@ -169,11 +170,16 @@ const chatStep = sql`(coalesce((${stepRuns.start}->>'interactive')::boolean, fal
 
 /**
  * Whether `reader` may stop this paused run, of those they read (`readableRun`): their own, or, when they manage the
- * workspace, any but another person's conversation, what it consulted, or workflow run. Being readable, as a shared
- * conversation is, never makes a run theirs to stop.
+ * workspace, any but another person's conversation, what it consulted, or workflow run while they may open the workspace
+ * (`present`). Being readable, as a shared conversation is, never makes a run theirs to stop.
  */
-const mayStop = (reader: { id: string; manages: boolean }, r: { ownerId: string | null; conversationId: string | null; source: string; chat: boolean }) =>
-  r.ownerId === reader.id || (reader.manages && !r.conversationId && !r.chat && r.source !== "workflow");
+const mayStop = (
+  reader: { id: string; manages: boolean },
+  r: { ownerId: string | null; conversationId: string | null; source: string; chat: boolean; present: boolean },
+) => r.ownerId === reader.id || (reader.manages && !r.conversationId && !r.chat && (r.source !== "workflow" || !r.present));
+
+/** Whether a run's person may open its workspace now: false for one who left, was archived or was deleted. */
+export const personPresent = (db: Db | Tx) => sql<boolean>`${hasRole(db, runs.ownerId, runs.workspaceId)}`;
 
 /**
  * Whether `reader` may stop run `runId` (`mayStop`), read at use, whatever holds it: a Job's page asks this, and `runs.stop`
@@ -181,7 +187,13 @@ const mayStop = (reader: { id: string; manages: boolean }, r: { ownerId: string 
  */
 export async function mayStopRun(db: Db | Tx, reader: { id: string; manages: boolean }, runId: string): Promise<boolean> {
   const [r] = await db
-    .select({ ownerId: runs.ownerId, conversationId: runs.conversationId, source: runs.source, chat: sql<boolean>`coalesce(bool_or(${chatStep}), false)` })
+    .select({
+      ownerId: runs.ownerId,
+      conversationId: runs.conversationId,
+      source: runs.source,
+      chat: sql<boolean>`coalesce(bool_or(${chatStep}), false)`,
+      present: personPresent(db),
+    })
     .from(runs)
     .leftJoin(stepRuns, eq(stepRuns.runId, runs.id))
     .where(eq(runs.id, runId))
@@ -201,7 +213,14 @@ export async function stoppable(
   runIds: string[],
 ): Promise<string[]> {
   const rows = await tx
-    .select({ id: runs.id, ownerId: runs.ownerId, conversationId: runs.conversationId, source: runs.source, chat: sql<boolean>`bool_or(${chatStep})` })
+    .select({
+      id: runs.id,
+      ownerId: runs.ownerId,
+      conversationId: runs.conversationId,
+      source: runs.source,
+      chat: sql<boolean>`bool_or(${chatStep})`,
+      present: personPresent(tx),
+    })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
     .where(and(inArray(runs.id, runIds), eq(runs.workspaceId, workspaceId), inArray(runs.status, ACTIVE_RUN), reader.readable))
@@ -336,6 +355,7 @@ export async function whatWaits(
       conversationId: runs.conversationId,
       source: runs.source,
       chat: sql<boolean>`bool_or(${chatStep})`,
+      present: personPresent(db),
     })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))

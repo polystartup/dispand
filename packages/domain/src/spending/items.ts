@@ -147,8 +147,8 @@ export const isNotice = (q: StoredQuestion): q is NoticeRow => q.kind === "notic
 /**
  * Whether an Inbox item is `userId`'s, asked each time one is listed, counted, answered or pushed: the person a question is
  * addressed to; for a notice about the workspace's spending, whoever manages the workspace then, whatever addressee an older
- * version left on it. A workflow run's limit-per-Job item is its addressee's too, its starter's, who alone may stop it, whatever
- * their role. It reads what a notice is about, so in its workspace's scope only: `mayBeFor` is for a listing under SYSTEM.
+ * version left on it. A workflow run's limit-per-Job item is its addressee's too, its starter's, who alone may stop it while they may
+ * open the workspace, whatever their role. It reads what a notice is about, so in its workspace's scope only: `mayBeFor` is for a listing under SYSTEM.
  */
 export const isFor = (db: Db | Tx, userId: string | Column, workspaceId: string | Column) =>
   or(

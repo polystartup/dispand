@@ -79,7 +79,7 @@
   (`mayStop`, `spending/waits.ts`, read at use by `mayStopRun`), with their role in the run's workspace, never from a Job and never from another workspace's tab;
   a colleague's workflow run is stopped, from its page or at a budget, at its limit per Job (`itemJobs`,
   `spending/job-items.ts`) and its failure acknowledged (`mayAcknowledge`, `jobs/failures.ts`) by its starter alone, not by a manager
-  either; a conversation, and a Job it consulted, shared or not, is stopped by its person alone, from its page, at a budget and at a limit per Job alike; a Job's inbox gives it, outside conversations, only what its own person's Jobs ask (`ownInbox`).
+  either, but that a run whose starter may no longer open the workspace (`hasRole`: they left it, or were deleted), a conversation's aside, is a manager's to stop, so a schedule they left can't be stuck for good; a conversation, and a Job it consulted, shared or not, is stopped by its person alone, from its page, at a budget and at a limit per Job alike; a Job's inbox gives it, outside conversations, only what its own person's Jobs ask (`ownInbox`).
   A manager's stop is recorded as any stop: the Job's own `job.failed`, its reason `stopped`, which doesn't name who stopped it.
   The same condition (`readableRun`) serves the transcript, the steps, the lists, the search, the consults between runs
   and the Jobs tools (`jobs_list`, `jobs_get`, `jobs_show`). A run created without its pointer would be the workspace's, so the
@@ -100,7 +100,7 @@
   at the upgrade is given it.
   **A notice about spending is the workspace's: whoever manages it now reads it.** It is addressed to nobody, and an addressee an older version left on it gives nothing. Open or closed, it keeps a budget's amounts and the names of then,
   so each read, answer and push asks for that role again (`isFor`, `spending/items.ts`): whoever lost it since lists none, not even those
-  they closed. The first answer closes it for everyone, but for the Jobs at their limit per Job it left out, which wait for another. A workflow run's limit per Job is also its starter's, whatever their role: they alone stop the run, and a manager may raise its agent's limit.
+  they closed. The first answer closes it for everyone, but for the Jobs at their limit per Job it left out, which wait for another. A workflow run's limit per Job is also its starter's, whatever their role: they alone stop the run while they may open the workspace, and a manager may raise its agent's limit.
   What a notice says of a conversation is decided for each reader as they read it, so the same one tells a person of their own chat, and the others only that a private conversation paused. Of a Job in a conversation its reader can't open, an open
   limit per Job's item gives only what letting it spend more takes: its id, its limit and since when it is paused, never its spend, start or agent
   (`hiddenSource`); closed, only that a private conversation was concerned. The Jobs of a schedule or another trigger, Stem's included, are in no

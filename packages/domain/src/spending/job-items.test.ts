@@ -277,6 +277,22 @@ test("job limit item › a workflow's agent step at its limit opens an Approval 
   expect((await items(mia))[0]).toMatchObject({ answeredBy: { you: true } });
 });
 
+test("job limit item › the workflow run of someone who left the workspace is a manager's to stop", async () => {
+  const context = await ownerContext();
+  await personContext(context, "mia", "member");
+  const { job } = await clerk(context);
+  await job("run_flow", 5, { ownerId: "mia" });
+  await context.db
+    .update(runs)
+    .set({ source: "workflow", def: defaultWorkflowDef("start") })
+    .where(eq(runs.id, "run_flow"));
+  await reconcileJobLimits(context.db, context.workspaceId);
+  await call(router.workspace.removePerson, { organizationId: context.organizationId, workspaceId: context.workspaceId, userId: "mia" }, { context });
+  const [item] = await items(context);
+  expect(item!.jobLimit!.jobs).toMatchObject([{ runId: "run_flow", mayStop: true }]);
+  expect(await call(router.questions.stopJobLimit, { questionId: item!.id, runIds: ["run_flow"] }, { context })).toEqual({ jobs: 1 });
+});
+
 test("job limit item › every manager may answer it, a former one can't, and a second answer is told who gave the first", async () => {
   const owner = await ownerContext();
   const pat = await personContext(owner, "pat", "manager");

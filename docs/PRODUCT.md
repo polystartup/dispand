@@ -59,7 +59,7 @@ Status: Prototype
     a button or a dashboard's form started, a workflow's runs and past ones included: its agents' instructions as they were then (while the agent exists), prompts, outputs, transcripts and questions. "Runs" lists everyone's
     and says who started each; "Your work" lists yours. Someone else's opens read-only: answering its questions and going on with it stay with
     whoever could before, and stopping it with its person, or with a person who manages the workspace when no
-    conversation is behind it and it isn't their workflow run (`mayStop`).
+    conversation is behind it and it isn't their workflow run, unless they left the workspace (`mayStop`).
   - A chat says when **its agent moved** to another runner or model address: the next
     message takes the whole conversation there, or the first one after a pause while its session on the old runner is still open. It is a notice, and asks for no agreement.
   - An agent's schedule trigger set to **one at a time** skips a time that comes while its Job
@@ -318,7 +318,7 @@ Status: Prototype
     at once when the budget is raised or removed. What the Inbox tells of spending (80% of the month
     used, a budget reached, Jobs at their limit per Job) is the workspace's: everyone who manages
     it sees it, with a notification where they allowed them once work is held, and the first answer
-    settles it for all, with the name of who gave it; one about several Jobs stays open for the Jobs that answer left out. A workflow run at its limit per Job is also told to its starter, who alone can stop it. Steps on a person's own subscription cost
+    settles it for all, with the name of who gave it; one about several Jobs stays open for the Jobs that answer left out. A workflow run at its limit per Job is also told to its starter, who alone can stop it until they leave the workspace. Steps on a person's own subscription cost
     nothing and never pause, and a person's schedule that runs on it goes on firing; nor
     does a budget hold a model marked as not charging. Agents with `configure` read the limits and the spend, and may
     propose a change of them; it is made only once a person who manages the workspace approves

@@ -666,8 +666,8 @@ const manages = (context: Pick<InitialContext, "job">, role: Role | null) => !co
 
 /**
  * Stops a run or a Job still going: its open steps fail with "Stopped" and its sessions end. Its person's, or, for a
- * person who manages the run's workspace, any Job but another person's conversation, what it consulted or their
- * workflow run (`mayStopRun`).
+ * person who manages the run's workspace, any Job but another person's conversation, what it consulted or, while
+ * they may open the workspace, their workflow run (`mayStopRun`).
  */
 const stop = memberProcedure.input(z.object({ runId: z.string() })).handler(async ({ input, context }) => {
   const [run] = await context.db

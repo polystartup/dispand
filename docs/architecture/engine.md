@@ -612,7 +612,8 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   source's spending row. Who is on it is never stored but read at use, as the gate reads each step,
   and a hold (at the scheduler's next tick), a limit's change, an answer and an Inbox read each
   reconcile the items with it: a source with Jobs opens one, pushed once, and one with none left
-  closes. A workflow run's is also its starter's, its `addressee_id`, who alone stops the run.
+  closes. A workflow run's is also its starter's, its `addressee_id`, who alone stops the run
+  while they may open the workspace.
   "Let them go on, up to $X each" sets each shown Job's own limit (`runs.job_limit_cents`) and
   "Stop" stops them, each only for the Jobs it showed that are still on it, with
   `budget.jobLimitAnswered`; nothing but a person answers it. A Job a conversation consulted is

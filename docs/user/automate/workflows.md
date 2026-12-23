@@ -85,7 +85,7 @@ Choose the list under **For each item of**: it must be a JSON array from an earl
 
 Press the button on the page, send the first message in the chat, or wait for the schedule. Dispand checks the workflow first and refuses a run that has problems, such as an agent that no longer exists, a table that was deleted, or a reference to a step that doesn't run before.
 
-**Runs**, under **Workflows**, lists the workspace's runs you may read, and each workflow's own **Runs** tab lists its. A run opens on the same page as a [Job](jobs.md): the status, the steps in order with their transcripts and outputs, spend, and **Stop** on a run that is yours. A run is yours when you started it; a scheduled run is the schedule's owner's: whoever added the schedule, until someone takes it over. A loop shows its iterations as "Iteration 2 of 5".
+**Runs**, under **Workflows**, lists the workspace's runs you may read, and each workflow's own **Runs** tab lists its. A run opens on the same page as a [Job](jobs.md): the status, the steps in order with their transcripts and outputs, spend, and **Stop** on a run that is yours. A run is yours when you started it; a scheduled run is the schedule's owner's: whoever added the schedule, until someone takes it over. A manager also gets **Stop** on the run of someone who left the workspace. A loop shows its iterations as "Iteration 2 of 5".
 
 Each agent step counts against [budgets](budgets.md) and has its agent's limit per Job; the run has none of its own. A workflow run has no root cause, so [checkpoints](checkpoints.md) don't count it.
 
