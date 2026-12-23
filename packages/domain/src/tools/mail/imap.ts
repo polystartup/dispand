@@ -124,26 +124,42 @@ function uidOf(id: unknown, uidValidity: bigint | number): number {
 type Envelope = { from?: { name?: string; address?: string }[]; to?: { name?: string; address?: string }[]; subject?: string };
 const people = (list: Envelope["from"]) => (list ?? []).map((p) => (p.name ? `${p.name} <${p.address ?? ""}>` : (p.address ?? "")));
 
+/** HTML without its script, style and head elements; an element left open runs to the end. */
+function withoutBlocks(html: string): string {
+  const open = /<(script|style|head)\b/gi;
+  const close = /<\/(script|style|head)\b/gi;
+  let text = "";
+  let at = 0;
+  for (let found = open.exec(html); found; found = open.exec(html)) {
+    text += html.slice(at, found.index);
+    const name = found[1]!.toLowerCase();
+    close.lastIndex = open.lastIndex;
+    let shut = close.exec(html);
+    while (shut && shut[1]!.toLowerCase() !== name) shut = close.exec(html);
+    const end = shut ? html.indexOf(">", close.lastIndex) : -1;
+    at = end === -1 ? html.length : end + 1;
+    open.lastIndex = at;
+  }
+  return text + html.slice(at);
+}
+
 /** HTML as plain text, for an agent to read: tags dropped, blocks on lines of their own, the common entities decoded. */
 export function htmlText(html: string): string {
   const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
-  let text = html;
-  // Again until nothing changes, so that removing one tag can't join the pieces of another.
-  for (let last = ""; last !== text;) {
-    last = text;
-    text = text
-      .replace(/<(script|style|head)\b[\s\S]*?<\/\1\s*>/gi, "")
-      .replace(/<(br|\/p|\/div|\/li|\/tr|\/h\d)\b[^>]*>/gi, "\n")
-      .replace(/<[^>]*>/g, "");
-  }
-  return text
+  // Linear on any input: blocks found by one forward scan, tags matched up to the next `<`, then a stray `<` dropped.
+  return withoutBlocks(html)
+    .replace(/<(br|\/p|\/div|\/li|\/tr|\/h\d)\b[^<>]*>/gi, "\n")
+    .replace(/<[^<>]*>/g, "")
+    .replace(/</g, "")
     .replace(/&(#\d+|#x[\da-f]+|[a-z]+);/gi, (all, name: string) => {
       if (!name.startsWith("#")) return entities[name.toLowerCase()] ?? all;
       const code = /^#x/i.test(name) ? Number.parseInt(name.slice(2), 16) : Number(name.slice(1));
       // A code point out of Unicode's range is the replacement character, as browsers show it.
       return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "\ufffd";
     })
-    .replace(/[ \t]+\n/g, "\n")
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
