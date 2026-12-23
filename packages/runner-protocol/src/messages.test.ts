@@ -17,7 +17,7 @@ import {
   ServerToRunner,
   type SessionStart,
 } from "./index.ts";
-import { PROTOCOL_DIGEST } from "./messages.ts";
+import { marksReadOnly, PROTOCOL_DIGEST } from "./messages.ts";
 
 /**
  * Each server message by what it needs from the connection (protocol 43): every new one must be put here.
@@ -741,4 +741,13 @@ test("a plugin server carries a sha256 digest and only the standard's entry fiel
   ]) {
     expect(() => parseServerMessage(discover(bad))).toThrow(ProtocolError);
   }
+});
+
+test("an action counts as read-only only when its server marks it so and not open-world; a missing hint counts as closed", () => {
+  expect(marksReadOnly({ readOnlyHint: true })).toBe(true);
+  expect(marksReadOnly({ readOnlyHint: true, openWorldHint: false })).toBe(true);
+  expect(marksReadOnly({ readOnlyHint: true, openWorldHint: true })).toBe(false);
+  expect(marksReadOnly({ readOnlyHint: false })).toBe(false);
+  expect(marksReadOnly({})).toBe(false);
+  expect(marksReadOnly(undefined)).toBe(false);
 });
