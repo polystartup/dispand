@@ -21,7 +21,7 @@ import { authorize } from "../workspace/authorize.ts";
 import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
 import { signingSecretAad } from "./signatures.ts";
-import { ownershipAfter, personOfCall } from "../runners/grants.ts";
+import { ownershipAfter, ownershipChanges, personOfCall } from "../runners/grants.ts";
 
 /** The workspace's triggers: a trigger is its agent's. */
 const inWorkspace = (db: Db | Tx, workspaceId: string) =>
@@ -291,7 +291,7 @@ export async function recordTrigger(
   context: Parameters<typeof calledBy>[0],
   action: Extract<AuditAction, `trigger.${string}`>,
   row: Pick<Row, "id" | "agentId" | "name" | "kind">,
-  { instructions = false, fields }: { instructions?: boolean; fields?: number } = {},
+  { instructions = false, fields, owned = {} }: { instructions?: boolean; fields?: number; owned?: ReturnType<typeof ownershipChanges> } = {},
 ) {
   await recordAudit(tx, {
     ...calledBy(context),
@@ -303,6 +303,7 @@ export async function recordTrigger(
       triggerKind: row.kind,
       ...(instructions ? { instructions: "changed" as const } : {}),
       ...(fields === undefined ? {} : { fields }),
+      ...owned,
     },
   });
 }
@@ -406,6 +407,8 @@ const update = memberProcedure
           .set({ status: "refused", message: stored("engine.fire.changed") })
           .where(waiting);
       }
+      // Whoever saves it, it stays its owner's, but for the explicit acts (`ownershipAfter`).
+      const owned = await ownershipAfter(tx, context, previous, { takeOver: input.takeOver, workspaceKey: input.workspaceKey });
       const [updated] = await tx
         .update(triggersTable)
         .set({
@@ -424,8 +427,7 @@ const update = memberProcedure
             config: input.config,
           }),
           ...scheduleColumns(config, previous, enabled, now),
-          // Whoever saves it, it stays its owner's, but for the explicit acts (`ownershipAfter`).
-          ...(await ownershipAfter(tx, context, previous, { takeOver: input.takeOver, workspaceKey: input.workspaceKey })),
+          ...owned,
           changedBy: personOfCall(context) ?? context.actorId,
           updatedAt: now,
         })
@@ -435,6 +437,7 @@ const update = memberProcedure
       await recordTrigger(tx, context, "trigger.updated", updated!, {
         instructions: config.kind === "manual" && updated!.instructions !== previous.instructions,
         fields: Object.keys(input).filter((k) => k !== "id" && input[k as keyof typeof input] !== undefined).length,
+        owned: ownershipChanges(previous, owned),
       });
       return updated!;
     });

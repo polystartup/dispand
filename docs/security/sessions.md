@@ -104,7 +104,8 @@
   key (`workspace_key`) only by its owner's choice; both are refused from every door (`ownershipAfter`) unless the
   caller is that person, a Job's call counting only as the person who approved its item (re-read in the write's
   transaction), never its own; a schedule a Job makes with no approver starts on the key. Anyone who may edit it may
-  put it on the key. Words someone else wrote thus run in the owner's Jobs; such a Job, like every trigger's Job and
+  put it on the key. Schedules that existed before this rule kept their owner and run on that owner's subscription,
+  the ones an earlier check had kept off it included (we decided). Words someone else wrote thus run in the owner's Jobs; such a Job, like every trigger's Job and
   every scheduled or page-started workflow run, has its agent's rights only: its owner's manager role, private chats,
   private memory and files need a Job they started by hand (`personBehind` in `rpc/context.ts`, `workspace/access.ts`,
   `memory/read.ts`), and the owner's own share is their subscription, their Questions, and the consults their other

@@ -115,6 +115,12 @@ async function onSubscription(db: Db | Tx, run: RunFacts): Promise<boolean> {
   return !!s && !s.workspaceKey;
 }
 
+/** What a save changed of its owner and key, for its Audit row: kinds only. */
+export const ownershipChanges = (before: Ownership, after: Ownership) => ({
+  ...(before.ownerId === after.ownerId ? {} : { owner: "changed" as const }),
+  ...(before.workspaceKey === after.workspaceKey ? {} : { workspaceKey: after.workspaceKey ? ("on" as const) : ("off" as const) }),
+});
+
 /** The person a call acts as for the explicit acts below: their own call's, or a Job's approved item's approver; a Job's own call, nobody. */
 export const personOfCall = (context: { job?: unknown; approvedBy?: string; actorId: string }): string | null =>
   context.job ? (context.approvedBy ?? null) : context.actorId;
@@ -134,7 +140,12 @@ export type OwnershipAsk = { takeOver?: boolean; workspaceKey?: boolean };
  */
 export async function ownershipAfter(
   tx: Tx,
-  context: { job?: { ownerId: string }; approvedBy?: string; actorId: string; access: { organizationId: string; workspaceId: string } },
+  context: {
+    job?: { runId: string; ownerId: string; workspaceId: string; agentId: string };
+    approvedBy?: string;
+    actorId: string;
+    access: { organizationId: string; workspaceId: string };
+  },
   now: Ownership | null,
   ask: OwnershipAsk,
 ): Promise<Ownership> {

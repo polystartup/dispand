@@ -111,7 +111,9 @@
   their `job.created`. A runner session's calls of the runner's own MCP
   servers never reach the server: their permission prompts are its Approvals' rows. A trigger's
   life, in its change's transaction (`triggers/procedures.ts`): `trigger.created`, `trigger.updated`
-  (with `fields`, how many settings the call gave) and `trigger.deleted`, by the person or the Job,
+  (with `fields`, how many settings the call gave, and `owner` `changed` or `workspaceKey` `on`/`off` when a take-over
+  or the schedule's key changed them) and `trigger.deleted`, by the person or the Job; `trigger.workflowSchedule` for the
+  same change of a workflow's schedule, about the workflow;
   with the agent's id, the trigger's name and its kind (`triggerKind`), never its config or
   instructions, and `instructions` `changed` when a manual trigger's
   own did or, with `scope` `agent`, when the chat its agent opens on now has others; `trigger.deleted` only

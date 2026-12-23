@@ -63,7 +63,8 @@ import { conversationRunners } from "./conversation-runners.ts";
 import { share, sharingOf, unshare } from "./sharing.ts";
 import { toolIdsOf } from "./tool-steps.ts";
 import { conversations, TITLE_LENGTH } from "./conversations.ts";
-import { ownershipAfter, type OwnershipAsk } from "../runners/grants.ts";
+import { ownershipAfter, ownershipChanges, type OwnershipAsk, personOfCall } from "../runners/grants.ts";
+import { calledBy, recordAudit } from "../audit/record.ts";
 
 /** A member procedure's caller, as the run checks (`readableRun`) take a reader: its person is the actor. */
 const asReader = (context: Pick<InitialContext, "db" | "job"> & { actorId: string }): RunReader => ({
@@ -251,11 +252,13 @@ async function save(
   requireTables(tables, input.def);
   await requireTools(context.db, workspaceId, input.def);
   const ask = { takeOver: input.takeOver, workspaceKey: input.workspaceKey };
+  // Who saved its steps, shown to its schedule's owner: a Job's item's approver, else its person.
+  const saver = personOfCall(context) ?? context.actorId;
   const row = await context.db.transaction(async (tx) => {
     if (!workflow) {
       const id = newId("wf");
       const [row] = await tx.insert(workflowsTable).values({ id, ownerId: context.actorId, workspaceId, name: input.name, currentVersion: 1 }).returning();
-      await tx.insert(workflowVersions).values({ workflowId: id, version: 1, ownerId: context.actorId, def: input.def });
+      await tx.insert(workflowVersions).values({ workflowId: id, version: 1, ownerId: saver, def: input.def });
       await syncSchedule(tx, context, id, input.def, { ...ask, now });
       return row!;
     }
@@ -271,7 +274,7 @@ async function save(
     let version = current!.currentVersion;
     if (canonical(stored!.def) !== canonical(input.def)) {
       version += 1;
-      await tx.insert(workflowVersions).values({ workflowId: workflow.id, version, ownerId: context.actorId, def: input.def });
+      await tx.insert(workflowVersions).values({ workflowId: workflow.id, version, ownerId: saver, def: input.def });
     }
     const [row] = await tx
       .update(workflowsTable)
@@ -325,6 +328,9 @@ async function syncSchedule(
       .update(schedules)
       .set({ ...own, ...times })
       .where(eq(schedules.workflowId, workflowId));
+    const owned = ownershipChanges(existing, own);
+    if (Object.keys(owned).length)
+      await recordAudit(tx, { ...calledBy(context), action: "trigger.workflowSchedule", resource: { type: "workflow", id: workflowId }, details: owned });
     return;
   }
   await tx.insert(schedules).values({ workflowId, ...own, cron, timezone, nextFireAt: nextFireAfter(cron, timezone, now), lastCheckedAt: now });
