@@ -296,7 +296,7 @@ gives its key, in Dispand once the setup is in: a draft holds no credentials.
   - `PrepareFileUpload`: Prepare file upload
   - `CreateFile`: Create file
   - `SubmitToolFeedback`: Submit tool feedback
-- `catalog:hubspot`, HubSpot: Search, read and update CRM records, marketing and sales content, through HubSpot's hosted server, as the person who signs in. Signs in with the HubSpot client this install provides, or else an MCP connector you create in your HubSpot account. HubSpot built it for a signed-in person, not for unattended runs: no poll preset.
+- `catalog:hubspot`, HubSpot: Search, read and update CRM records, marketing and sales content, through HubSpot's hosted server, as the person who signs in. Signs in with the HubSpot client this install provides, or else an MCP connector you create in your HubSpot account. Until HubSpot verifies that client, connecting asks you to type “I accept the risk”. HubSpot built it for a signed-in person, not for unattended runs: no poll preset.
   - `get_user_details`: Get user details
   - `get_organization_details`: Get organization details
   - `discover_hubspot_schema`: Discover hubspot schema

@@ -610,7 +610,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     id: "hubspot",
     name: "HubSpot",
     description:
-      "Search, read and update CRM records, marketing and sales content, through HubSpot's hosted server, as the person who signs in. Signs in with the HubSpot client this install provides, or else an MCP connector you create in your HubSpot account. HubSpot built it for a signed-in person, not for unattended runs: no poll preset.",
+      "Search, read and update CRM records, marketing and sales content, through HubSpot's hosted server, as the person who signs in. Signs in with the HubSpot client this install provides, or else an MCP connector you create in your HubSpot account. Until HubSpot verifies that client, connecting asks you to type “I accept the risk”. HubSpot built it for a signed-in person, not for unattended runs: no poll preset.",
     url: "https://mcp.hubspot.com",
     transport: "streamable-http",
     headers: [],
