@@ -23,6 +23,7 @@ import type { ToolConnector } from "../tools/mcp.ts";
 import type { PrimitiveDefinition } from "../plugins/definitions.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import type { SkillsDirectory } from "../plugins/skills-directory.ts";
+import type { PluginScans } from "../plugins/scans.ts";
 
 /** What the web server gives every request. */
 export type InitialContext = {
@@ -37,6 +38,8 @@ export type InitialContext = {
   setup?: boolean;
   /** True where the install offers deleting a workspace (`organization.deleteWorkspace`); off by default: an install of one workspace never does. */
   deleteWorkspaces?: boolean;
+  /** What plugin content was found to do (`plugins/scans.ts`); absent, nothing is asked or checked. */
+  pluginScans?: PluginScans;
   engine: Engine;
   /** This process's scheduler, for how long ago it last ticked (`system.status`); absent where none is given. */
   scheduler?: Pick<Scheduler, "sinceTick">;

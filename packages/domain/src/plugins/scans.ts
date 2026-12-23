@@ -1,0 +1,113 @@
+import { createHash } from "node:crypto";
+import { canonicalHash } from "../platform/approvals.ts";
+import type { readEntry } from "./marketplace-procedures.ts";
+
+/**
+ * Plugin scans: an option an install may give `buildApp` (`pluginScans`) that tells what a read of
+ * a plugin's content was found to do. Previews show the scan of what they read, and every write
+ * that stores a read checks the scan of that read's own digest (`scan-check.ts`). A scan grants
+ * nothing: approvals, the runner's sandbox and community steering apply all the same. Without the
+ * option nothing is asked or checked.
+ */
+
+/** What a finding is about, from a fixed list: the card words each kind; no free text reaches a screen or a Job. */
+export const SCAN_KINDS = [
+  "fetched",
+  "obfuscated",
+  "destructive",
+  "persists",
+  "credentials",
+  "otherTools",
+  "conversation",
+  "unexplained",
+  "tracker",
+  "hide",
+  "skipApproval",
+  "leak",
+  "offDescription",
+  "aimedAtScan",
+  "invisible",
+  "vulnerable",
+  "maliciousPackage",
+  "unpinned",
+  "newHost",
+  "newRun",
+  "newRead",
+] as const;
+export type ScanKind = (typeof SCAN_KINDS)[number];
+export type ScanArea = "runs" | "reads" | "sends" | "tells" | "packages" | "changed";
+export type ScanSeverity = "note" | "warning" | "malicious";
+/** The worst finding's severity, or `clean` when nothing was found (never a claim that the content is safe). */
+export type ScanVerdict = "clean" | "notes" | "warnings" | "malicious";
+/** `quote`: the line itself, copied from the file (the package's own text: never given to a Job). */
+export type ScanFinding = { kind: ScanKind; severity: ScanSeverity; file: string; line: number; quote: string };
+export type ScanFacts = { hooks: number; servers: number; contacts: string[]; reads: string[]; installs: string[]; scripts: string[] };
+export type NotChecked = { path: string; reason: "binary" | "tooLarge" | "notRead" } | { host: string; reason: "remote" };
+export type ScanReport = { facts: ScanFacts; findings: ScanFinding[]; lookedFor: ScanKind[]; notChecked: NotChecked[]; partial: boolean };
+export type ScanState =
+  | { status: "scanned"; scanId: string; verdict: ScanVerdict; scanner: number; scannedAt: string; report: ScanReport }
+  | { status: "pending" | "failed" | "limited" };
+
+/** What a write says was accepted on the screen: the scan shown, or the manager's choice to go on without one. */
+export type ScanAccepted = { scanId: string } | "unscanned";
+
+/** A read of an entry, as `readEntry` returns it. */
+export type EntryRead = Awaited<ReturnType<typeof readEntry>>;
+
+/**
+ * Where a read came from. `listed`: its commit is the one the marketplace lists now, read right
+ * after a sync (never a commit a client named, never a skill site). `installed`: the digest of the
+ * installed content, for what an update changes. `again`: asked again after a failure or a limit.
+ */
+export type ScanAsk = {
+  organizationId: string;
+  marketplaceUrl: string;
+  entryName: string;
+  sha: string;
+  listed: boolean;
+  installed?: string;
+  again?: boolean;
+};
+
+export interface PluginScans {
+  /** The scan of this read's content; asks for one when there is none (or with `again`). */
+  stateOf(digest: string, read: EntryRead, ask: ScanAsk): Promise<ScanState>;
+  /** The scan of a digest, asking nothing: what a write checks. Null when none was ever asked for. */
+  scanOf(digest: string): Promise<ScanState | null>;
+  /** The newest listed commit of this marketplace entry with a finished, non-malicious scan. */
+  latestScanned(marketplaceUrl: string, entryName: string): Promise<{ sha: string; digest: string } | null>;
+}
+
+const hashed = (files: { path: string; content: Uint8Array | string }[] | undefined) =>
+  (files ?? [])
+    .map((f) => [f.path, createHash("sha256").update(f.content).digest("hex")] as const)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+
+/**
+ * The content digest of a read: what installing it stores (the contents as merged with the
+ * listing, the stdio files and the native files, each file by path and hash). Never its address,
+ * commit, plugin root or changelog: the same content read anywhere has one digest.
+ */
+export function readDigest(read: Pick<EntryRead, "contents" | "files" | "nativeFiles">): string {
+  const { contents } = read;
+  return canonicalHash({
+    contents: { ...contents, skills: contents.skills.map((s) => ({ ...s, files: hashed(s.files) })) },
+    files: hashed(read.files),
+    nativeFiles: hashed(read.nativeFiles),
+  });
+}
+
+/** What a Job may read of a scan: its verdict and its findings' kinds, severities and places, never the quoted line. */
+export function forJob(state: ScanState) {
+  if (state.status !== "scanned") return { status: state.status };
+  const { scanId, verdict, scanner, scannedAt, report } = state;
+  return {
+    status: state.status,
+    scanId,
+    verdict,
+    scanner,
+    scannedAt,
+    findings: report.findings.map(({ kind, severity, file, line }) => ({ kind, severity, file, line })),
+    partial: report.partial,
+  };
+}
