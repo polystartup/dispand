@@ -190,8 +190,9 @@ export async function writeRow(
       .from(rowsTable)
       .innerJoin(tablesTable, eq(tablesTable.id, rowsTable.tableId))
       .where(and(eq(rowsTable.id, value), eq(rowsTable.tableId, field.referencesTableId ?? ""), eq(tablesTable.workspaceId, input.workspaceId)))
-      // The referenced row only: its table isn't locked by a write to another table's row.
-      .for("share", { of: rowsTable });
+      // The referenced row only: its table isn't locked by a write to another table's row. Kept from being
+      // deleted, still open to edits: two rows saved at once, each naming the other, never wait on each other.
+      .for("key share", { of: rowsTable });
     if (!target) return { problem: say("data.row.noRow", { field: field.name }) };
   }
   const values = JSON.stringify(input.values);
@@ -224,7 +225,8 @@ export async function writeRow(
         .select({ values: rowsTable.values })
         .from(rowsTable)
         .where(and(eq(rowsTable.id, input.rowId), eq(rowsTable.tableId, table.id)))
-        .for("update")
+        // Not `update`, which a write naming this row would wait on.
+        .for("no key update")
     : [];
   const [row] = await tx
     .update(rowsTable)
@@ -583,7 +585,8 @@ export async function clearReferences(
       .from(rowsTable)
       .where(and(eq(rowsTable.tableId, field.tableId), inArray(cellAsText(field.id), deletedIds)))
       // Locked, and the condition checked again on the row as it is then: a cell repointed meanwhile is kept.
-      .for("update");
+      // Not `update`, which waits on a write naming both this row and a deleted one, itself waiting on the delete.
+      .for("no key update");
     // Children of a required parent keep it: the parent can't go while they exist.
     if (hits.length > 0 && table?.parentRequired && table.parentFieldId === field.id) {
       throw new ORPCError("CONFLICT", message("data.row.children", { count: hits.length, table: table.name }));

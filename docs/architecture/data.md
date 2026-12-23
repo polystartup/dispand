@@ -46,7 +46,7 @@
   least one field; the field at position 0 is its primary field; `tables.create` adds a
   `Name` text field. A `reference` field names a table (`fields.references_table_id`, set when it
   is created, never by a retype) and its cell holds the id of one of that table's rows.
-  `writeRow` checks the row exists in that table, the owner's, and holds it `FOR SHARE`;
+  `writeRow` checks the row exists in that table, the owner's, and holds it `FOR KEY SHARE`;
   deleting rows clears the references to them through `writeRow` in the same transaction
   (`clearReferences`); a table another table's reference field names can't be deleted.
   `rows.list` and `rows.get` give `references`, each named row's first field as text. A
