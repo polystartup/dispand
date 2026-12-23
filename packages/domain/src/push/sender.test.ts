@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { WebPushError } from "web-push";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { organizationMembers, pushSubscriptions, questions, user, workspaceMembers, workspaces } from "../db/schema.ts";
+import { organizationMembers, pushSubscriptions, questions, runs, user, workspaceMembers, workspaces } from "../db/schema.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { rendered } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
@@ -74,7 +74,7 @@ async function setup() {
     onTestFinished(() => s.stop());
     return s;
   };
-  return { context, ask, sent, send, failing, subscribe, sender, endpoint: (device: string) => `https://push.example.com/${device}` };
+  return { context, runId, ask, sent, send, failing, subscribe, sender, endpoint: (device: string) => `https://push.example.com/${device}` };
 }
 
 test("a new approval sends one payload of exactly the sentence, the count, the item's id and the number waiting, no question text", async () => {
@@ -88,6 +88,18 @@ test("a new approval sends one payload of exactly the sentence, the count, the i
   expect(Object.keys(sent[0]!.payload).sort()).toEqual(["count", "itemId", "text", "waiting"]);
   expect(sent[0]!.payload.text).toBe("Drafting needs your decision.");
   expect(JSON.stringify(sent)).not.toContain("Ship");
+});
+
+test("a trial's approval says it is a trial, and that what is approved happens for real", async () => {
+  const { context, runId, ask, sent, subscribe, sender } = await setup();
+  await context.db
+    .update(runs)
+    .set({ trigger: { type: "schedule", scheduledFor: "2026-12-23T09:00:00.000Z", trial: true } })
+    .where(eq(runs.id, runId));
+  await subscribe("phone");
+  await ask("approval");
+  await sender().flush();
+  expect(sent[0]!.payload.text).toBe("Drafting's trial needs your decision. Nothing happens unless you approve, and what you approve happens for real.");
 });
 
 test("a pending approval stops generating pushes after the subscriber loses access", async () => {

@@ -114,6 +114,7 @@ function waitingItems(db: Db) {
       kind: questions.kind,
       payload: questions.payload,
       route: questions.route,
+      trial: sql<boolean>`(${runs.trigger}->>'trial') is not null`,
       agentName: jobAgentNameSql,
       workflowName: workflows.name,
       subscriptionId: pushSubscriptions.id,
@@ -244,7 +245,7 @@ export class PushSender {
     return visibleText(await this.wordsOf(waiting, language, count));
   }
 
-  private async wordsOf({ kind, payload, ownerId, agentName, workflowName }: Waiting, language: Language, count: number): Promise<string> {
+  private async wordsOf({ kind, payload, ownerId, agentName, workflowName, trial }: Waiting, language: Language, count: number): Promise<string> {
     if (payload.kind === "notice" && payload.notice === "reached")
       return rendered(language, `inbox.budget.push.${payload.scope}`, {
         // By its agent's name then.
@@ -256,7 +257,10 @@ export class PushSender {
       if (hidden) return rendered(language, hidden === "gone" ? "inbox.jobLimit.pushGone" : "inbox.jobLimit.pushPrivate", { count });
       return rendered(language, "inbox.jobLimit.push", { agent: payload.agentName ?? "", count });
     }
-    return rendered(language, `push.${kind === "approval" ? "approval" : "question"}`, { agent: agentName ?? workflowName ?? "", count });
+    return rendered(language, `push.${kind === "approval" ? (trial ? "trialApproval" : "approval") : "question"}`, {
+      agent: agentName ?? workflowName ?? "",
+      count,
+    });
   }
 
   /** One push to one subscription for its waiting items (newest first): sent, gone (404 or 410: deleted), or failed (tried again). */

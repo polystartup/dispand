@@ -56,7 +56,7 @@ const question = (id: string, s: number, extra: Record<string, unknown> = {}) =>
 });
 const run = (messages: unknown[], questions: unknown[] = [], step = "running") =>
   ({
-    run: { id: "run_1", status: "running", error: null },
+    run: { id: "run_1", status: "running", error: null, trigger: { type: "chat" } },
     steps: [{ id: "s_chat", status: step, turnStatus: "unknown", turnId: null, interruptible: false, interactive: true, error: null }],
     messages,
     questions,

@@ -333,7 +333,7 @@
     "now": "Essayer maintenant",
     "item": "Essayer sur cet élément",
     "running": "Démarrage…",
-    "hint": "Démarre un Job maintenant, à partir du déclencheur tel qu’enregistré. Le déclencheur reste tel quel, et chaque modification que le Job veut faire attend votre approbation.",
+    "hint": "Lance un Job d’essai maintenant. Rien ne change sans votre approbation, et ce que vous approuvez se fait pour de vrai. Le déclencheur reste tel quel.",
     "change": {
       "legend": "Essayer sur un changement enregistré",
       "label": "Changement",
@@ -427,12 +427,12 @@
     "addCondition": "Ajouter une condition",
     "conditionBroken": "Une condition ne correspond plus à la table : ce déclencheur ne lance rien tant que vous ne la corrigez pas. {{reason}}",
     "sentence": {
-      "starts": "Un Job démarre quand {{what}}{{touched}}{{only}}.",
-      "created": "une ligne est créée",
-      "updated": "une ligne est modifiée",
-      "deleted": "une ligne est supprimée",
+      "starts": "Lance un Job quand une ligne de {{table}} est {{what}}{{touched}}{{only}}.",
+      "created": "ajoutée",
+      "updated": "modifiée",
+      "deleted": "supprimée",
       "fields": " (modification de {{fields}})",
-      "conditions": ", et seulement si {{conditions}}"
+      "conditions": ", mais seulement si {{conditions}}"
     },
     "recent": "Récents"
   },

@@ -56,6 +56,7 @@ const approval = (status: Question["status"], items: NonNullable<Question["updat
   agent: { id: "agent_stem", name: "Stem" },
   trigger: null,
   cause: null,
+  trial: false,
   outcome: null,
   soFar: { tools: [], others: 0 },
   run: { id: "run_1" },

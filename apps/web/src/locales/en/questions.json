@@ -1125,5 +1125,11 @@
       "toppedUp": "{{name}} let it spend {{amount}} more."
     }
   },
-  "hiddenText": "This holds characters that show as nothing; each is written out as ⟨U+…⟩. Approving sends it exactly as it is."
+  "hiddenText": "This holds characters that show as nothing; each is written out as ⟨U+…⟩. Approving sends it exactly as it is.",
+  "trial": {
+    "tag": "Trial",
+    "note": "Nothing happens unless you choose Do it for real, and then it really happens. If you skip it, the agent goes on without it.",
+    "doIt": "Do it for real",
+    "skip": "Skip"
+  }
 }

@@ -14,7 +14,7 @@ import { RunFailure } from "../components/runs/RunFailure.tsx";
 import { RunFiles } from "../components/runs/RunFiles.tsx";
 import { RunSteps } from "../components/runs/RunSteps.tsx";
 import { StopRun } from "../components/runs/StopRun.tsx";
-import { isTrial, TrialActions, TrialTag } from "../components/runs/RunTrial.tsx";
+import { isTrial, TrialBanner } from "../components/runs/RunTrial.tsx";
 import { Status } from "../components/workflow/Runs.tsx";
 import { nodesOf } from "@dispand/domain/workflows/model";
 import { orpc } from "../lib/api.ts";
@@ -148,13 +148,14 @@ function RunPage() {
         archived={!!workflow.data?.archived || workflow.isError}
         agentName={run.agentId ? agentNames.get(run.agentId) : undefined}
       />
+      {/* The person who tried the trigger turns it on, or tries it once more, from here. */}
+      {isTrial(run.trigger) && <TrialBanner canManage={canManage} triggerId={run.triggerId} trigger={run.trigger} startedAt={run.createdAt} />}
       <header className="mb-6">
         <h1 className="truncate text-[28px] font-semibold leading-tight tracking-tight">
           {workflow.data?.name ?? job.data?.trigger.field.label ?? t("page.run")}
         </h1>
         <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[14px] text-muted">
           <Status status={spending.data?.paused && !run.finishedAt ? "paused" : run.status} />
-          {isTrial(run.trigger) && <TrialTag />}
           <span>
             {run.workflowId ? ` · ${t("page.version", { version: run.version })}` : ""} · {t("page.started", { when: format.dateTimeSeconds(run.createdAt) })} ·{" "}
             {run.finishedAt ? t("page.took", { duration: format.duration(run.createdAt, run.finishedAt) }) : t("stillGoing")}
@@ -178,8 +179,6 @@ function RunPage() {
             <StopRun runId={run.id} status={run.status} />
           </div>
         )}
-        {/* The person who tried the trigger turns it on, or tries it once more, from here. */}
-        {canManage && isTrial(run.trigger) && run.triggerId && <TrialActions triggerId={run.triggerId} trigger={run.trigger} startedAt={run.createdAt} />}
         {run.error && (
           <p role="alert" className="mt-3 whitespace-pre-wrap rounded-xl bg-surface px-4 py-3 text-[14px] text-danger shadow-card">
             {stored(run.error)}

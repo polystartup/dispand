@@ -362,6 +362,8 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
               operation: r.eventOperation,
             })
           : null,
+      // A trial's Approvals say that what is approved happens for real.
+      trial: r.trial,
       kind: r.q.kind,
       outcome: outcomeOf(r.q, r.runStatus),
       soFar: soFar.get(r.q.id) ?? { tools: [], others: 0 },

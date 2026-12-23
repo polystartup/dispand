@@ -35,7 +35,7 @@ function mount({ primitive = true, onEvents = vi.fn(), agents = AGENTS } = {}) {
   fake.tables.list.mockResolvedValue([]);
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <TableTriggers tableId="table_1" fields={[status]} primitive={primitive} onEvents={onEvents} />
+      <TableTriggers tableId="table_1" tableName="Tickets" fields={[status]} primitive={primitive} onEvents={onEvents} />
     </QueryClientProvider>,
   );
   return userEvent.setup();
@@ -60,7 +60,7 @@ test("each line says its agent, whether it is on, what it watches, why it starts
   const approve = (await screen.findByRole("button", { name: "Approve" })).closest("li")!;
   expect(await within(approve).findByText(/Clerk/)).toBeTruthy();
   expect(within(approve).getByText("On")).toBeTruthy();
-  expect(within(approve).getByText("A Job starts when a row is changed (a change to Status).")).toBeTruthy();
+  expect(within(approve).getByText("Starts a Job when a row of Tickets is changed (a change to Status).")).toBeTruthy();
   // When the Job started, not when the change was recorded: it waited two hours.
   expect(within(approve).getByText(/Last Job: 12\/4\/26, 11:00/)).toBeTruthy();
   expect(within(approve).getByText(/succeeded/i)).toBeTruthy();
