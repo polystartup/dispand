@@ -239,7 +239,15 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
             </>
           ) : starts === "poll" ? (
             <>
-              <PollTriggerPanel agentId={agentId} config={poll} rateCap={rateCap} polls={trigger?.lastPolls ?? []} onChange={setPoll} onRateCap={setRateCap} />
+              <PollTriggerPanel
+                agentId={agentId}
+                triggerId={trigger?.id}
+                config={poll}
+                rateCap={rateCap}
+                polls={trigger?.lastPolls ?? []}
+                onChange={setPoll}
+                onRateCap={setRateCap}
+              />
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimePoll" />
               {trigger && <Enabled enabled={enabled} onChange={setEnabled} />}
             </>

@@ -459,7 +459,8 @@
       "argumentsTooLarge": "Les arguments dépassent 16 Kio.",
       "pollSource": "Une interrogation nomme un serveur ou une entrée du catalogue, pas les deux."
     },
-    "notWebhook": "Seul un déclencheur Webhook a une URL."
+    "notWebhook": "Seul un déclencheur Webhook a une URL.",
+    "checkThrottled": "Trop de vérifications : réessayez dans quelques minutes."
   },
   "workflows": {
     "notFound": "Ce workflow n’existe pas.",

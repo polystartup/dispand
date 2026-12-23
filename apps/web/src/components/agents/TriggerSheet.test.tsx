@@ -423,6 +423,30 @@ test("TriggerSheet edits a poll trigger as one, and shows what its latest polls 
   expect(fake.triggers.update.mock.calls[0]![0]).toMatchObject({ id: "trigger_1", rateCap: 5, enabled: true, config });
 });
 
+test("TriggerSheet checks a poll's settings as they stand: what it found and one item, gone once a setting changes, or what is wrong", async () => {
+  fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", tools: [toolEntry()] }));
+  fake.tools.pollable.mockResolvedValue([pollAction({ name: "list_mail", readOnly: true, allowed: true, pollable: true })]);
+  const since = new Date("2026-11-11T09:00:00Z");
+  fake.triggers.checkPoll.mockResolvedValueOnce({ since, ok: true, found: 2, noId: 1, tooLarge: 0, more: true, item: '{"id":"m1","subject":"Invoice 12"}' });
+  fake.triggers.checkPoll.mockResolvedValueOnce({ since, ok: false, message: JSON.stringify({ key: "tools.poll.noList", values: { path: "items" } }) });
+  const config = { kind: "poll", toolId: "tool_mail", action: "list_mail", arguments: { top: 10 }, itemsPath: "value", idPath: "id", interval: 300 };
+  const { user } = mount({ ...(triggerRow() as object), id: "trigger_1", kind: "poll", config, lastPolls: [] });
+  await screen.findByRole("option", { name: "list_mail" });
+  await user.click(screen.getByRole("button", { name: "Check" }));
+  expect(fake.triggers.checkPoll.mock.calls[0]![0]).toEqual({ agentId: "agent_1", triggerId: "trigger_1", config });
+  const status = screen.getByRole("status", { name: "Check result" });
+  await waitFor(() => expect(status.textContent).toContain("2 items since"));
+  expect(status.textContent).toContain("1 more has no id and would start nothing.");
+  expect(status.textContent).toContain("The check reads the first page only");
+  expect(status.textContent).toContain('"subject": "Invoice 12"');
+  await user.clear(screen.getByLabelText("Items at"));
+  expect(status.textContent).toBe("");
+  await user.type(screen.getByLabelText("Items at"), "items");
+  await user.click(screen.getByRole("button", { name: "Check" }));
+  await waitFor(() => expect(status.textContent).toContain("The result has no list at “items”."));
+  expect(fake.triggers.create).not.toHaveBeenCalled();
+});
+
 test("TriggerSheet fills a poll from the catalog preset of the tool picked, continuation included", async () => {
   fake.triggers.create.mockResolvedValue(triggerRow());
   fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", tools: [toolEntry({ toolId: "tool_outlook", name: "Outlook", kind: "runner" })] }));

@@ -2,7 +2,19 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, eventFires, fields, plugins, pollItems, polls, tables, triggerFires, triggers as triggersTable, WEBHOOK_SIGNATURES } from "../db/schema.ts";
+import {
+  agents,
+  eventFires,
+  fields,
+  plugins,
+  pollItems,
+  polls,
+  tables,
+  tools,
+  triggerFires,
+  triggers as triggersTable,
+  WEBHOOK_SIGNATURES,
+} from "../db/schema.ts";
 import { triggerHold } from "../spending/holds.ts";
 import { deleteTriggers } from "../spending/kept.ts";
 import { lockFires } from "../engine/step-rows.ts";
@@ -12,13 +24,16 @@ import { memberProcedure, notJob, type Admitted, type InitialContext } from "../
 import { readableIds } from "../workspace/access.ts";
 import { tableScope } from "../platform/rights.ts";
 import { pollProblem } from "../tools/pollable.ts";
+import { InstalledTools } from "../tools/executor.ts";
+import { signInOf } from "../tools/catalog.ts";
+import { fillLastPoll, itemsOf, nextToken, pollCaller } from "../tools/poll.ts";
 import { cronProblem, nextFireAfter } from "../workflows/schedule.ts";
 import { overriddenAfter, refuseOwnDelete, sameValue } from "../plugins/overrides.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import type { AuditAction } from "../audit/model.ts";
 import { pages, user, widgets, workspaces } from "../db/schema.ts";
 import { authorize } from "../workspace/authorize.ts";
-import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
+import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, PollConfig, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
 import { signingSecretAad } from "./signatures.ts";
 import { ownershipAfter, ownershipChanges, personOfCall } from "../runners/grants.ts";
@@ -559,4 +574,84 @@ const forms = memberProcedure.input(z.object({ id: z.string() })).handler(async 
   return triggerForms(context.db, context.access.workspaceId, input.id, context.actorId);
 });
 
-export const triggers = { create, update, delete: remove, list, get, replaceUrl, setSignature, forms };
+/** How far back a check asks for items: "since now" finds nothing on the mail presets. */
+export const CHECK_SINCE_MS = 24 * 60 * 60_000;
+const CHECK_WINDOW_MS = 10 * 60_000;
+const CHECKS_PER_WINDOW = 10;
+// shortcut: counted in this process only, per person; move to the database if several servers answer one workspace.
+const checksBy = new Map<string, number[]>();
+
+/**
+ * A poll's settings tried once, as the sheet holds them (saved or not): the action called under a
+ * real poll's rules (`pollProblem`, a tool waiting for its sign-in calls nothing), for items since
+ * a day ago, its first page only. It stores nothing, starts no Job and leaves the trigger's
+ * baseline alone. It says how many items it found, how many had no id, and one item as a Job
+ * would be told it, or what is wrong. A person's only: a Job is never told a poll's items here.
+ * Recorded as `poll.run` with `status: checked` and counts.
+ */
+const checkPoll = memberProcedure
+  .use(notJob)
+  .input(z.object({ agentId: z.string(), triggerId: z.string().optional(), config: PollConfig }))
+  .handler(async ({ input, context }) => {
+    const { db, actorId } = context;
+    const now = (context.now ?? (() => new Date()))();
+    const recent = (checksBy.get(actorId) ?? []).filter((t) => now.getTime() - t < CHECK_WINDOW_MS);
+    if (recent.length >= CHECKS_PER_WINDOW) throw new ORPCError("TOO_MANY_REQUESTS", message("triggers.checkThrottled"));
+    checksBy.set(actorId, [...recent, now.getTime()]);
+    const agent = await requireAgent(db, context.access.workspaceId, input.agentId);
+    if (input.triggerId) await find(db, context.access.workspaceId, input.triggerId);
+    const { toolId, action, arguments: args, itemsPath, idPath, continuation } = input.config;
+    const since = new Date(now.getTime() - CHECK_SINCE_MS);
+    const [tool] = await db
+      .select()
+      .from(tools)
+      .where(and(eq(tools.id, toolId), eq(tools.workspaceId, agent.workspaceId)));
+    const problem = await pollProblem(db, agent.id, toolId, action);
+    const refused = problem
+      ? stored(problem.key, problem.values)
+      : !tool
+        ? stored("tools.poll.gone")
+        : signInOf(tool) === "needed"
+          ? stored("tools.fail.pollNeedsSignIn")
+          : null;
+    let outcome: { ok: true; found: number; noId: number; tooLarge: number; more: boolean; item: string | null } | { ok: false; message: string };
+    if (refused || !tool) outcome = { ok: false, message: refused ?? stored("tools.poll.gone") };
+    else {
+      const called = await pollCaller(new InstalledTools(db, context.secrets, context.tools), context.hub).call(
+        tool,
+        action,
+        fillLastPoll(args, since.toISOString()) as Record<string, unknown>,
+      );
+      const polled = called.ok ? itemsOf(called.data, itemsPath, idPath) : { error: called.error };
+      if ("error" in polled) outcome = { ok: false, message: polled.error };
+      else {
+        const next = called.ok && continuation ? nextToken(called.data, continuation) : { token: null };
+        const first = polled.items.find((i) => !i.tooLarge);
+        outcome = {
+          ok: true,
+          found: polled.items.length,
+          noId: polled.noId,
+          tooLarge: polled.items.filter((i) => i.tooLarge).length,
+          more: (called.ok && called.hasMore) || ("token" in next && next.token !== null),
+          item: first ? first.content : null,
+        };
+      }
+    }
+    await recordAudit(db, {
+      ...calledBy(context),
+      action: "poll.run",
+      resource: input.triggerId ? { type: "trigger", id: input.triggerId } : { type: "agent", id: agent.id },
+      result: outcome.ok ? "ok" : refused ? "refused" : "failed",
+      details: {
+        agentId: agent.id,
+        ...(input.triggerId ? { triggerId: input.triggerId } : {}),
+        toolId,
+        action,
+        status: "checked",
+        found: outcome.ok ? outcome.found : 0,
+      },
+    });
+    return { since, ...outcome };
+  });
+
+export const triggers = { checkPoll, create, update, delete: remove, list, get, replaceUrl, setSignature, forms };

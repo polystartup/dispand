@@ -459,7 +459,8 @@
       "argumentsTooLarge": "The arguments are larger than 16 KiB.",
       "pollSource": "A poll names one server or one catalog entry, not both."
     },
-    "notWebhook": "Only a Webhook trigger has a URL."
+    "notWebhook": "Only a Webhook trigger has a URL.",
+    "checkThrottled": "Too many checks: try again in a few minutes."
   },
   "workflows": {
     "notFound": "This workflow doesn't exist.",

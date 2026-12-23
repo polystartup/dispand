@@ -1227,6 +1227,8 @@ export const NOT_TOOLS: string[] = [
   "triggers.replaceUrl",
   // Its signature check: a person's only, so no agent turns it off.
   "triggers.setSignature",
+  // A poll check: it shows what a tool read to a person, never to a Job.
+  "triggers.checkPoll",
   // A person's own profile: written by them, never by an agent.
   "profile.get",
   "profile.update",
