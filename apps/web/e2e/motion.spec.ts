@@ -45,6 +45,14 @@ for (const motion of ["no-preference", "reduce"] as const) {
     test.use({ viewport: { width: 390, height: 844 } });
     test.beforeEach(({ page }) => page.emulateMedia({ reducedMotion: motion }));
 
+    // Not a 0.01 ms transition: every element's `transition-property` is `all`, so one would start on any change of
+    // style and the old box would show until the next frame (a read just after a resize saw the previous size).
+    if (motion === "reduce")
+      test("a change of style lands at once: nothing transitions", async ({ page }) => {
+        await openApp(page);
+        await expect(page.locator("body")).toHaveCSS("transition-property", "none");
+      });
+
     test("Stem's first send fades its greeting as the message comes in, the composer kept focused; the turn's steps fold as it ends", async ({ page }) => {
       await openApp(page);
       const model = await startFakeModel(`motion-${motion}`);
