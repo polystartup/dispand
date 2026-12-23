@@ -10,6 +10,7 @@ import {
   SuggestionPrimitive,
   Tools,
   groupPartByType,
+  useAui,
   useAuiEvent,
   useAuiState,
   type AppendMessage,
@@ -65,6 +66,7 @@ import { ConversationPerson, useConversationPerson } from "./reader.ts";
 import { StemGreeting } from "../assistant/StemGreeting.tsx";
 import { StemMark } from "../assistant/StemMark.tsx";
 import { ReadAloud } from "./ReadAloud.tsx";
+import { readyMade } from "../../lib/ready-made.ts";
 
 type Question = RunSnapshot["questions"][number];
 
@@ -564,14 +566,31 @@ function Starters({ disabled }: { disabled: boolean }) {
     <div inert={hidden} aria-hidden={hidden} className="flex flex-wrap justify-center gap-2 px-4 inert:invisible short-chat:px-0">
       <ThreadPrimitive.Suggestions>
         {() => (
-          <SuggestionPrimitive.Trigger
-            send={false}
-            className="min-h-11 rounded-2xl bg-paper px-4 py-2 text-sm font-medium text-fg shadow-card hover:bg-soft focus-visible:outline-2 focus-visible:outline-accent short-chat:px-2"
-          >
+          <SuggestionPrimitive.Trigger send={false} className={STARTER}>
             <SuggestionPrimitive.Title />
           </SuggestionPrimitive.Trigger>
         )}
       </ThreadPrimitive.Suggestions>
+      <ReadyMadeStarters />
+    </div>
+  );
+}
+
+const STARTER =
+  "min-h-11 rounded-2xl bg-paper px-4 py-2 text-sm font-medium text-fg shadow-card hover:bg-soft focus-visible:outline-2 focus-visible:outline-accent short-chat:px-2";
+
+/** The ready-made setups, where there is room (`ready-room`): each fills the message box, never sends. Elsewhere the composer's button lists them. */
+function ReadyMadeStarters() {
+  const { t } = useTranslation("chat");
+  const aui = useAui();
+  return (
+    <div className="hidden basis-full flex-wrap justify-center gap-2 ready-room:flex">
+      <p className="basis-full pt-2 text-[13px] text-muted">{t("readyMadeHeading")}</p>
+      {readyMade(t).map((setup) => (
+        <button key={setup.id} type="button" className={STARTER} onClick={() => aui.composer.setText(setup.prompt)}>
+          {setup.title}
+        </button>
+      ))}
     </div>
   );
 }

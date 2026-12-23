@@ -3,6 +3,13 @@
 @import "./styles/tokens.css";
 @import "./styles/stem.css";
 
+/* Room for the ready-made setups under Stem's greeting; with less, they sit behind the composer's button. */
+@custom-variant ready-room {
+  @media (width >= 48rem) and (height >= 40rem) {
+    @slot;
+  }
+}
+
 @custom-variant short-auth {
   @media (height < 47rem) {
     @slot;
