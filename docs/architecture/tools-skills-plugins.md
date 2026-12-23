@@ -102,7 +102,8 @@
   The catalog (`tools/catalog.ts`) is a code constant: `github`
   (`https://api.githubcopilot.com/mcp/`) and `firecrawl` (`https://mcp.firecrawl.dev/v2/mcp`) are
   HTTP entries whose header templates (`Authorization: Bearer {token}`) are filled from the
-  owner's settings; `fetch` (`uvx mcp-server-fetch`) and `brave-search`
+  owner's settings; `tavily` and `exa` are OAuth entries whose authorization servers register
+  Dispand (`client: "registers"`), with no action declared, so every search asks; `fetch` (`uvx mcp-server-fetch`) and `brave-search`
   (`npx -y @brave/brave-search-mcp-server`, `BRAVE_API_KEY`) are runner entries. `tools.catalog`
   searches names and descriptions; `tools.installFromCatalog` creates an HTTP tool through the
   same `createTool` as `tools.create` (with `catalog_id`), or returns, for a runner entry, the

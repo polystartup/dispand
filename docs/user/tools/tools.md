@@ -128,6 +128,8 @@ An HTTP catalog tool added without its key (for example one an agent proposed) s
 | --- | --- | --- | --- |
 | GitHub | HTTP | Repositories, issues, pull requests and code search, as the account of the token | A personal access token |
 | Firecrawl | HTTP | Scrape, crawl, map and search the web | An API key (`fc-…`) |
+| Tavily | HTTP, OAuth | Web search, extract, crawl and map | A Tavily account: sign in with **Connect** |
+| Exa | HTTP, OAuth | Web search and page fetch | An Exa account: sign in with **Connect** |
 | Gmail | HTTP, OAuth | Mail through Google's hosted server, for Google Workspace accounts. Under **Mail**, **Google** | Your own Google client. See [Gmail](gmail.md) |
 | Gmail (on a runner) | Runner | Mail for any Google account | Your own Google client. See [Gmail](gmail.md) |
 | Microsoft mail | HTTP, OAuth | Outlook.com and Microsoft 365 mail through Microsoft Graph, called by Dispand; sending asks first. Under **Mail**, **Microsoft** | The install's Microsoft client, or your own Entra app. See [Microsoft mail](microsoft-mail.md) |
@@ -136,6 +138,8 @@ An HTTP catalog tool added without its key (for example one an agent proposed) s
 | Microsoft 365 mail | Runner | Outlook mail, reply drafts only | A sign-in on the runner's machine. See [Microsoft 365](microsoft-365.md) |
 | Fetch | Runner | Fetches a web page as Markdown | A runner |
 | Brave Search | Runner | Web, news, image and local search | A runner and a `BRAVE_API_KEY` |
+
+Firecrawl, Tavily and Exa spend the credits of your account with them at every call, and what they fetch can carry what the Job read: an agent asks before each call.
 
 GitHub acts as the token's account, with the token's permissions, for every agent you give the tool to. Give the token access only to the repositories and with the permissions those agents need: read access for what they read, write access for what they change, such as labels or comments on issues. See GitHub's [documentation on personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens).
 

@@ -1,5 +1,6 @@
 import type { PollContinuation } from "../triggers/model.ts";
-import { refusedListing, type ToolAction, type ToolTransport } from "./mcp.ts";
+import { refusedListing } from "./errors.ts";
+import type { ToolAction, ToolTransport } from "./mcp.ts";
 import { MAIL_SCHEME } from "./mail/address.ts";
 import { GMAIL_URL, GRAPH_URL, type OAuthRequest } from "./oauth-provider.ts";
 
@@ -160,6 +161,34 @@ export const CATALOG: readonly CatalogEntry[] = [
       write("firecrawl_crawl", "Crawl the pages under a site"),
       read("firecrawl_check_crawl_status", "Check the status of a crawl"),
     ],
+  }),
+  http({
+    id: "tavily",
+    name: "Tavily",
+    description:
+      "Search the web, and extract, crawl and map sites, for AI agents. Signs in to your Tavily account, with no client to enter; each call spends its credits and asks.",
+    url: "https://mcp.tavily.com/mcp/",
+    transport: "streamable-http",
+    headers: [],
+    settings: [],
+    // Tavily's authorization server registers Dispand; it has no narrower scope than these.
+    oauth: { scopes: ["openid", "offline_access"], params: {}, client: "registers" },
+    // Each call spends credits and can carry what the Job read: every action asks (none declared).
+    actions: [],
+  }),
+  http({
+    id: "exa",
+    name: "Exa",
+    description:
+      "Search the web and fetch pages, with Exa's search engine. Signs in to your Exa account, with no client to enter; each call spends its credits and asks.",
+    // `?login`: without it the server answers keyless at a free rate limit and never asks for a sign-in.
+    url: "https://mcp.exa.ai/mcp?login",
+    transport: "streamable-http",
+    headers: [],
+    settings: [],
+    oauth: { scopes: ["mcp:tools"], params: {}, client: "registers" },
+    // As Tavily's: every action asks.
+    actions: [],
   }),
   {
     id: "fetch",

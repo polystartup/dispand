@@ -38,6 +38,8 @@ gives its key, in Dispand once the setup is in: a draft holds no credentials.
   - `firecrawl_search`: Search the web, with optional content of the results
   - `firecrawl_crawl`: Crawl the pages under a site
   - `firecrawl_check_crawl_status` (reads): Check the status of a crawl
+- `catalog:tavily`, Tavily: Search the web, and extract, crawl and map sites, for AI agents. Signs in to your Tavily account, with no client to enter; each call spends its credits and asks.
+- `catalog:exa`, Exa: Search the web and fetch pages, with Exa's search engine. Signs in to your Exa account, with no client to enter; each call spends its credits and asks.
 - `catalog:gmail`, Gmail: Search and read mail, and draft replies, through Google's hosted Gmail server, for Google Workspace accounts; if it doesn't take yours, use Gmail (on a runner). Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client; its compose scope also allows sending, which asks by default.
   - `search_threads` (reads) (a poll trigger may read it): Search threads
   - `get_thread` (reads): Get a thread

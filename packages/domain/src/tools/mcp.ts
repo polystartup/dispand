@@ -41,20 +41,9 @@ import {
   type ProvidedClient,
 } from "./oauth-provider.ts";
 
-export { ToolError } from "./errors.ts";
+export { refusedListing, ToolError } from "./errors.ts";
 
 export { inboundProblem, MAX_MESSAGE_VALUES, MAX_RESPONSE_BYTES } from "./inbound.ts";
-
-/** Whether a listing failed because (the words of `toolError` for 401 and 403) the server refused it without credentials (401 or 403). */
-export const refusedListing = (actionsError: string | null) => {
-  if (actionsError === null) return false;
-  const text = storedText(actionsError);
-  return "key" in text
-    ? text.key === "tools.fail.needsScope" ||
-        (text.key === "tools.fail.refusedHeaders" && [401, 403].includes(Number(text.values?.status))) ||
-        text.key === "tools.fail.signInAsked"
-    : /refused the request \((?:401|403)\)/.test(actionsError);
-};
 
 /** Whether a listing was refused with a sign-in challenge that names the server's resource metadata (`tools.fail.signInAsked`). */
 export const signInAsked = (actionsError: string | null) => {
