@@ -254,3 +254,58 @@ test("native approval waits for a finished scan, with no unscanned choice", asyn
   expect(screen.queryByRole("button", { name: /without a scan/ })).toBeNull();
   expect((screen.getByRole("button", { name: /Approve/ }) as HTMLButtonElement).disabled).toBe(true);
 });
+
+test("a failed native scan offers Scan again, which reads the approval again", async () => {
+  const native = (scan: ScanState) => ({
+    sha: "b".repeat(40),
+    runsNatively: { before: [], after: [], changed: true },
+    reviewed: "n".repeat(64),
+    scan,
+    digest: DIGEST,
+    by: BY,
+  });
+  fake.plugins.nativePreview.mockResolvedValue(native(scanned([], "clean")) as never);
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <NativeApproveSheet plugin={{ id: "plugin_1", name: "Acme" }} preview={native({ status: "failed" }) as never} onClose={vi.fn()} onApproved={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  expect((screen.getByRole("button", { name: /Approve/ }) as HTMLButtonElement).disabled).toBe(true);
+  await userEvent.click(screen.getByRole("button", { name: "Scan again" }));
+  await waitFor(() => expect((screen.getByRole("button", { name: /Approve/ }) as HTMLButtonElement).disabled).toBe(false));
+  expect(fake.plugins.nativePreview.mock.calls[0]![0]).toEqual({ id: "plugin_1", scanAgain: true });
+});
+
+test("going on without a scan stays off while the form couldn't be sent", async () => {
+  fake.plugins.preview.mockResolvedValue({ ...preview({ status: "pending" }), skills: [] });
+  fake.plugins.scanOf.mockReturnValue(new Promise(() => undefined));
+  openInstall();
+  await userEvent.click(await screen.findByRole("button", { name: "Install without a scan…" }));
+  expect((screen.getByRole("button", { name: "Install without a scan" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+test("Scan again that reads a different plan drops the choices made on the old one", async () => {
+  const conflict = {
+    key: "agent:Drafting:systemPrompt",
+    kind: "agent",
+    id: "a",
+    name: "Drafting",
+    field: "systemPrompt",
+    old: "Draft.",
+    mine: "Mine.",
+    next: "Draft well.",
+  };
+  const first = { ...updatePreview({ status: "failed" }), conflicts: [conflict] } as UpdatePreview;
+  fake.plugins.updatePreview.mockResolvedValue({ ...first, reviewed: "v".repeat(64), scan: scanned([], "clean") } as UpdatePreview);
+  fake.plugins.update.mockResolvedValue({ sha: "b".repeat(40) });
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <PluginUpdateSheet id="plugin_1" name="Acme" preview={first} onClose={vi.fn()} onUpdated={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(screen.getByRole("radio", { name: "Take the plugin's" }));
+  await userEvent.click(screen.getByRole("button", { name: "Scan again" }));
+  await waitFor(() => expect(screen.getByRole<HTMLInputElement>("radio", { name: "Keep mine" }).checked).toBe(true));
+  await userEvent.click(screen.getByRole("button", { name: "Update" }));
+  await waitFor(() => expect(fake.plugins.update.mock.calls[0]![0]).toMatchObject({ reviewed: "v".repeat(64), take: [] }));
+});

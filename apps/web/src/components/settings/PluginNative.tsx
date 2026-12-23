@@ -96,9 +96,27 @@ export function RunsNatively({ after, before }: { after: NativeEntry[]; before?:
 export type NativePreview = Awaited<ReturnType<typeof api.plugins.nativePreview>>;
 
 /** Approving a plugin's current commit for native execution: what it runs, against the pinned revision, then Approve. Mount it only while open. */
+/** A sheet's action: busy while it runs, and its refusal (or `fallback`) shown once it fails. */
+export function useRun(fallback: string) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function run(action: () => Promise<unknown>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+    } catch (e) {
+      setError(refusal(e, fallback));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { busy, error, setError, run };
+}
+
 export function NativeApproveSheet({
   plugin: { id, name, description },
-  preview,
+  preview: shownFirst,
   onClose,
   onApproved,
 }: {
@@ -109,25 +127,20 @@ export function NativeApproveSheet({
   onApproved: () => void;
 }) {
   const { t } = useTranslation("plugins");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useRun(t("approveNative.failed"));
+  // Read again by Scan again: the same files, scanned anew.
+  const [preview, setPreview] = useState(shownFirst);
   const live = useLiveScan(preview.digest, asScan(preview.scan));
   const scan = live.scan;
   // Native code is approved only once scanned: no unscanned choice here.
   const allowed = !scan || (scan.status === "scanned" && scan.verdict !== "malicious");
-  async function approve() {
-    setBusy(true);
-    setError(null);
-    try {
+  const approve = () =>
+    run(async () => {
       await api.plugins.approveNative({ id, sha: preview.sha, reviewed: preview.reviewed, ...acceptedScan(scan) });
       onApproved();
       onClose();
-    } catch (e) {
-      setError(refusal(e, t("approveNative.failed")));
-    } finally {
-      setBusy(false);
-    }
-  }
+    });
+  const scanAgain = () => run(async () => setPreview(await api.plugins.nativePreview({ id, scanAgain: true })));
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent className="w-full overflow-y-auto bg-surface sm:max-w-lg">
@@ -137,7 +150,18 @@ export function NativeApproveSheet({
         </SheetHeader>
         <div className="space-y-5 px-6 pb-6">
           {scan && preview.digest && preview.by && (
-            <PluginScan scan={scan} by={preview.by} digest={preview.digest} says={description} action="native" manages runsCode unknown={live.unknown} />
+            <PluginScan
+              scan={scan}
+              by={preview.by}
+              digest={preview.digest}
+              says={description}
+              action="native"
+              manages
+              runsCode
+              unknown={live.unknown}
+              busy={busy}
+              onScanAgain={() => void scanAgain()}
+            />
           )}
           <RunsNatively before={preview.runsNatively.before} after={preview.runsNatively.after} />
           {error && (

@@ -4,12 +4,12 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { api } from "../../lib/api.ts";
-import { refusal } from "../../lib/refusal.ts";
 import { type RemovalChoice, RemovalChoices, removalPlan } from "./PluginRemoval.tsx";
-import { RunsNatively } from "./PluginNative.tsx";
+import { RunsNatively, useRun } from "./PluginNative.tsx";
 import { ReleaseNotes, startingTicks, TableChanges, UpdatePlan } from "./PluginUpdate.tsx";
 import { acceptedScan, asScan, PluginScan, scanAllows, useLiveScan } from "./PluginScan.tsx";
 import { scanChanged } from "./PluginInstallSheet.tsx";
+import { useWorkspaces } from "../../lib/workspace.tsx";
 
 export type UpdatePreview = Awaited<ReturnType<typeof api.plugins.updatePreview>>;
 
@@ -38,7 +38,6 @@ export function PluginUpdateSheet({
   const [preview, setPreview] = useState(shownFirst);
   const live = useLiveScan(preview.digest, asScan(preview.scan));
   const scan = live.scan;
-  const reread = async (scanAgain: boolean) => setPreview(await api.plugins.updatePreview({ id, scanAgain }));
   const [take, setTake] = useState<string[]>([]);
   const [stem, setStem] = useState<string[]>([]);
   // What the new version drops: what is in use is kept unless the owner says otherwise, as at an uninstall.
@@ -46,21 +45,20 @@ export function PluginUpdateSheet({
   const plan = removalPlan(preview.removals, removing);
   // Each table's changes, ticked as they start.
   const [ticked, setTicked] = useState(() => startingTicks(preview.tables));
-  const fieldsToStem = stem.filter((k) => !k.startsWith("table:")).length;
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const blocked = scan?.status === "scanned" && scan.verdict === "malicious";
-  async function run(action: () => Promise<unknown>) {
-    setBusy(true);
-    setError(null);
-    try {
-      await action();
-    } catch (e) {
-      setError(refusal(e, t("update.failed")));
-    } finally {
-      setBusy(false);
+  const reread = async (scanAgain: boolean) => {
+    const next = await api.plugins.updatePreview({ id, scanAgain });
+    if (next.reviewed !== preview.reviewed) {
+      // Read again, the plan itself changed: choices made on the old one don't carry over.
+      setTake([]);
+      setStem([]);
+      setRemoving({});
+      setTicked(startingTicks(next.tables));
     }
-  }
+    setPreview(next);
+  };
+  const fieldsToStem = stem.filter((k) => !k.startsWith("table:")).length;
+  const { busy, error, setError, run } = useRun(t("update.failed"));
+  const blocked = scan?.status === "scanned" && scan.verdict === "malicious";
 
   const confirm = (unscanned = false) =>
     run(async () => {
@@ -186,6 +184,7 @@ function UpdateScan({
   onScanAgain: () => void;
   onUnscanned: () => void;
 }) {
+  const role = useWorkspaces().current?.role;
   if (!live.scan || !preview.digest || !preview.by) return null;
   return (
     <PluginScan
@@ -194,7 +193,7 @@ function UpdateScan({
       digest={preview.digest}
       says={description}
       action="update"
-      manages
+      manages={role === "owner" || role === "manager"}
       runsCode={preview.runsNatively.after.length > 0}
       unknown={live.unknown}
       busy={busy}

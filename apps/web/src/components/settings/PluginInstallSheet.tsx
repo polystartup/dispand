@@ -176,6 +176,8 @@ function InstallForm({
   const { definitions } = preview;
   const defined = definitions.primitives.length + definitions.agents.length + definitions.triggers.length;
   const picked = skills.size + servers.size + agents.size;
+  // What the form needs before it can be sent, with a scan or without one.
+  const complete = (picked > 0 || defined > 0 || native) && (agents.size === 0 || !!harnessId);
   const runsCode = preview.mcpServers.some((s) => s.type === "stdio") || preview.runsNatively.length > 0;
   const scanBlock = scan && preview.digest && preview.by && (
     <>
@@ -190,6 +192,7 @@ function InstallForm({
         runsCode={runsCode}
         unknown={live.unknown}
         busy={install.isPending || again}
+        ready={complete}
         onScanAgain={onScanAgain}
         onUnscanned={() => void submit(true)}
       />
@@ -374,7 +377,7 @@ function InstallForm({
         </p>
       )}
       <div className="flex items-center gap-2">
-        <SaveButton pending={install.isPending} disabled={(picked === 0 && defined === 0 && !native) || (agents.size > 0 && !harnessId) || !scanAllows(scan)}>
+        <SaveButton pending={install.isPending} disabled={!complete || !scanAllows(scan)}>
           {install.isPending ? t("install.installing") : t("install.submit")}
         </SaveButton>
         <Button type="button" variant="ghost" onClick={onClose}>

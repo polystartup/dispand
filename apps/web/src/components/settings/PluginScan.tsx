@@ -79,6 +79,7 @@ export function PluginScan({
   runsCode,
   unknown = false,
   busy = false,
+  ready = true,
   onScanAgain,
   onUnscanned,
 }: Readonly<{
@@ -93,6 +94,8 @@ export function PluginScan({
   runsCode: boolean;
   unknown?: boolean;
   busy?: boolean;
+  /** Whether the form around it could be sent as it stands: going on without a scan sends it too. */
+  ready?: boolean;
   onScanAgain?: () => void;
   onUnscanned?: () => void;
 }>) {
@@ -139,6 +142,7 @@ export function PluginScan({
             runsCode={runsCode}
             by={by}
             busy={busy}
+            ready={ready}
             onScanAgain={onScanAgain}
             onUnscanned={onUnscanned}
           />
@@ -380,6 +384,7 @@ function Waiting({
   runsCode,
   by,
   busy,
+  ready,
   onScanAgain,
   onUnscanned,
 }: {
@@ -389,6 +394,7 @@ function Waiting({
   runsCode: boolean;
   by: ScanBy;
   busy: boolean;
+  ready: boolean;
   onScanAgain?: () => void;
   onUnscanned?: () => void;
 }) {
@@ -466,7 +472,7 @@ function Waiting({
                       variant="secondary"
                       className="min-h-11 whitespace-normal sm:min-h-0"
                       aria-describedby={`${id}-warning-text`}
-                      disabled={busy}
+                      disabled={busy || !ready}
                       onClick={onUnscanned}
                     >
                       {t(update ? "unscanned.submitUpdate" : "unscanned.submit")}
