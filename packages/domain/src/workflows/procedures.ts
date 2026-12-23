@@ -135,7 +135,7 @@ async function scheduleOwnership({ db, ownerId: readerId }: RunReader, schedule:
   const [named] = ownerId ? await db.select({ name: user.name }).from(user).where(eq(user.id, ownerId)) : [];
   const member = !!named && !!current && (await authorize(db, ownerId!, current.organizationId, current.workspaceId));
   return {
-    owner: member ? { name: named!.name, you: ownerId === readerId } : null,
+    owner: member ? { name: named.name, you: ownerId === readerId } : null,
     ...(current?.by && current.name && current.by !== ownerId ? { changedBy: { name: current.name, at: current.at } } : {}),
   };
 }
