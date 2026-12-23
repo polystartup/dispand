@@ -42,6 +42,7 @@ import { readableIds, readableRun, type RunReader } from "../workspace/access.ts
 import { type Access, authorize, hasRole } from "../workspace/authorize.ts";
 import { awaitingPersonalConsent } from "./consent.ts";
 import { pluginScanWords } from "../plugins/scan-notices.ts";
+import { lostSignIns } from "./stuck.ts";
 import { answerItem, inbox, ofWorkspace } from "./answer.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
 import { JOB } from "../triggers/model.ts";
@@ -117,7 +118,8 @@ async function pendingCount(context: Parameters<typeof checkListed>[0] & Pick<Ru
     .where(waitingFor(context.db, context.actorId, context.access.workspaceId));
   const failed = await failureItemsOf({ db: context.db, job: context.job, ownerId: context.actorId }, context.access.workspaceId);
   const setups = await setupsWaiting(context, context.actorId, context.access);
-  return { count: row!.n + failed + setups.length };
+  const stuck = await lostSignIns(context.db, context.actorId, context.access);
+  return { count: row!.n + failed + setups.length + stuck.length };
 }
 
 /** The most done items the Inbox lists (every open one is listed). */
@@ -432,6 +434,9 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
 /** The caller's setups that wait for them, one per conversation: no Question, so none is listed as one or sent as a push. */
 const setups = memberProcedure.use(notJob).handler(({ context }) => setupsWaiting(context, context.actorId, context.access));
 
+/** The Inbox's Stuck group (`questions/stuck.ts`): the tools whose sign-in stopped working, for whoever signed each in and managers. */
+const stuck = memberProcedure.use(notJob).handler(async ({ context }) => ({ signIns: await lostSignIns(context.db, context.actorId, context.access) }));
+
 const countPending = memberProcedure.handler(({ context }) => pendingCount(context));
 
 /** The pending count as it is, then again after every change while the client listens. */
@@ -654,4 +659,4 @@ const stopJobLimit = memberProcedure
     return { jobs: stopped.length };
   });
 
-export const questions = { list, notices, setups, count: countPending, stream, answer, consent, acknowledge, mute, letGoOn, stopJobLimit };
+export const questions = { list, notices, setups, stuck, count: countPending, stream, answer, consent, acknowledge, mute, letGoOn, stopJobLimit };

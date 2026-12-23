@@ -800,6 +800,23 @@
     "finished": "Nothing is left for you to do in this setup.",
     "loadFailed": "Could not load your setups."
   },
+  "stuck": {
+    "section": "Stuck",
+    "tag": "Stuck",
+    "loadFailed": "Could not load what is stuck.",
+    "signIn": {
+      "line": "{{tool}}'s sign-in stopped working.",
+      "agents_one": "{{count}} agent",
+      "agents_other": "{{count}} agents",
+      "triggers_one": "{{count}} trigger",
+      "triggers_other": "{{count}} triggers",
+      "uses_one": "{{what}} uses it.",
+      "uses_other": "{{what}} use it.",
+      "by": "Signed in by {{name}}, {{when}}.",
+      "at": "Signed in on {{when}}.",
+      "action": "Sign in again"
+    }
+  },
   "failure": {
     "section": "Failed",
     "tag": "Failed",

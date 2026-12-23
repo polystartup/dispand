@@ -800,6 +800,23 @@
     "finished": "Il ne vous reste rien à faire dans cette mise en place.",
     "loadFailed": "Impossible de charger vos mises en place."
   },
+  "stuck": {
+    "section": "Bloqué",
+    "tag": "Bloqué",
+    "loadFailed": "Impossible de charger ce qui est bloqué.",
+    "signIn": {
+      "line": "La connexion de {{tool}} ne fonctionne plus.",
+      "agents_one": "{{count}} agent",
+      "agents_other": "{{count}} agents",
+      "triggers_one": "{{count}} déclencheur",
+      "triggers_other": "{{count}} déclencheurs",
+      "uses_one": "{{what}} l’utilise.",
+      "uses_other": "{{what}} l’utilisent.",
+      "by": "Connecté par {{name}}, le {{when}}.",
+      "at": "Connecté le {{when}}.",
+      "action": "Se reconnecter"
+    }
+  },
   "failure": {
     "section": "En échec",
     "tag": "Échec",

@@ -88,7 +88,7 @@ async function finishFlow(
   const store = oauthStore(app.db, app.secrets, row, async (tx) => {
     [done.connected] = await tx
       .update(toolsTable)
-      .set({ oauthStatus: "connected", signedInAt: new Date(), actionsError: null })
+      .set({ oauthStatus: "connected", signedInAt: new Date(), signedInBy: ownerId, actionsError: null })
       .where(eq(toolsTable.id, row.id))
       .returning();
     await recordSignedIn(tx, { workspaceId: row.workspaceId, ownerId, actor: { type: "user", userId: ownerId } }, row.id);

@@ -314,6 +314,7 @@ export const toolRow = (given: Partial<Outputs["tools"]["list"][number]> = {}): 
   providedClient: false,
   signIn: "none",
   signInPath: "/settings/tools/tool_mail",
+  signedIn: null,
   actions: [],
   disabled: [],
   actionsError: null,

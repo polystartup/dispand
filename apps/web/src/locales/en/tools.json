@@ -82,7 +82,9 @@
     "providedClient": "Uses the Google client this install provides. If Google refuses your account, enter your own client instead.",
     "providedMicrosoft": "Uses the Microsoft client this install provides. With a work or school account, your organization's administrator may have to approve Dispand first; a personal Outlook.com account needs no approval.",
     "needed": "{{tool}} needs you to sign in",
-    "signInTo": "Sign in to {{tool}}"
+    "signInTo": "Sign in to {{tool}}",
+    "signedInBy": "Signed in by {{name}}, {{when}}.",
+    "signedInAt": "Signed in on {{when}}."
   },
   "sheet": {
     "signInKind": {
