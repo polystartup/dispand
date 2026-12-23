@@ -126,7 +126,7 @@ export function ChatComposer({
   const aui = useAui();
   const text = useAuiState((s) => s.composer.text);
   const canSend = useAuiState((s) => s.composer.canSend);
-  // A new conversation that offers starters is Stem's: the ready-made setups are listed here where its greeting has no room.
+  // A new conversation that offers starters is Stem's: the ready-made setups are listed here where its greeting has no room, until a draft starts.
   const offersReadyMade = useAuiState((s) => s.thread.suggestions.length > 0) && !runId;
   const running = useAuiState((s) => s.thread.isRunning);
   // Cancel also cancels local submission; our API only interrupts an established turn.
@@ -216,7 +216,7 @@ export function ChatComposer({
                 <MessageSquarePlus aria-hidden />
               </Button>
             )}
-            {offersReadyMade && open && <ReadyMadeMenu />}
+            {offersReadyMade && open && !text && <ReadyMadeMenu />}
             {dictation.button}
             <ComposerPrimitive.AddAttachment
               multiple
