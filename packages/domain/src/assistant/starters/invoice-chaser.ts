@@ -4,7 +4,8 @@ export const invoiceChaser: Starter = {
   id: "invoice-chaser",
   title: "Chase unpaid invoices",
   line: "Each weekday morning the overdue invoices get a polite reminder written, firmer as the delay grows.",
-  needs: "Tables only: the reminder is written in the invoice's row. With Gmail connected (Gmail only for now), it becomes a mail that asks before it is sent.",
+  needs:
+    "Tables only: the reminder is written in the invoice's row. With Gmail connected (Gmail only for now; a Google Workspace account), it becomes a mail that asks before it is sent.",
   questions: [
     "After how many days past due should the first reminder go? (default: 7)",
     "How should reminders sound: friendly or firm? (default: friendly, firmer from the second one)",

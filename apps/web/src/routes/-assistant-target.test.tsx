@@ -12,6 +12,8 @@ vi.mock("../components/assistant/AssistantChat.tsx", () => ({
     </button>
   ),
 }));
+// A ready-made setup's link needs the chat sessions: none here.
+vi.mock("../lib/ready-made.ts", () => ({ useReadyMadeLink: () => {} }));
 const { Route: Assistant } = await import("./_app.assistant.tsx");
 afterEach(cleanup);
 

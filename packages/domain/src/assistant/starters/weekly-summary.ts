@@ -4,7 +4,7 @@ export const weeklySummary: Starter = {
   id: "weekly-summary",
   title: "Weekly business summary",
   line: "Every Monday morning, a short summary of last week from your tables: what came in, what's late, what changed, and three things to look at.",
-  needs: "Tables only: it reads the tables you choose and writes one row a week.",
+  needs: "Tables only. Its agent can change any table; its instructions tell it to read the tables you choose and add one row a week to Weekly summaries.",
   questions: [
     "Which tables should the summary cover? (default: all of them)",
     "What matters most each week? (default: new clients, late work, money in and out)",
@@ -35,7 +35,8 @@ export const weeklySummary: Starter = {
           "You write the business's weekly summary from its tables. You change no table but Weekly summaries.",
           "Cover these tables: [tables]. What matters most: [what matters].",
           "Each run: read the rows created and changed in the last seven days, and the rows whose dates passed without being done.",
-          'Add one row to Weekly summaries: Name, the week ("Week of 21 Dec"); Summary, at most ten short lines; To look at, three things, each naming the row it is about; Made, today.',
+          'Add one row to Weekly summaries: Name, the week in the person\'s language (such as "Week of 21 Dec"); Summary, at most ten short lines; To look at, three things, each naming the row it is about; Made, today.',
+          "When nothing changed in the week, still add the week's row and say so in one line.",
           "Every figure you give comes from rows you read: never estimate.",
         ].join("\n"),
       },

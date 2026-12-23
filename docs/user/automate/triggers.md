@@ -125,7 +125,7 @@ A tool is asked for its list every few minutes. Each new item starts a Job, and 
 
 1. Under **Tool**, pick one of the agent's tools. A catalog tool with a poll preset (the mail tools below) fills in the rest for you ("Filled in from the tool's catalog entry: change what you need.").
 2. Under **Action**, pick an action. Only actions that polls may read are listed: read-only, and no agent asks before using them. If there is none, the sheet says "No action of this tool may be read by a poll: let polls read one on the tool's page."
-3. Set **Arguments (JSON)**: a JSON object, at most 16 KiB. In a value, `{{lastPoll}}` stands for when the newest item was found, and `{{lastPollEpoch}}` for that time in seconds since 1970.
+3. Set **Arguments (JSON)**: a JSON object, at most 16 KiB. In a value, `{{lastPoll}}` stands for when the newest item was found, `{{lastPollEpoch}}` for that time in seconds since 1970, and `{{lastPollDay}}` for the day before it (`2026-11-11`), for a search that lists new items late.
 4. Set **Items at**: where the list is in the result, keys separated by dots (`value`, `data.items`). Leave it empty when the result is the list.
 5. Set **Item id at**: what identifies an item within it (`id` by default).
 6. Set **Every (minutes)**: from 1 to 1440, default 5.

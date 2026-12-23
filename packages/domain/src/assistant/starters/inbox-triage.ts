@@ -4,7 +4,8 @@ export const inboxTriage: Starter = {
   id: "inbox-triage",
   title: "Triage my inbox and draft replies",
   line: "Each new mail is sorted into To answer, To read or Ignore, and the ones to answer get a reply drafted in Gmail to check and send.",
-  needs: "Gmail, connected once the setup is in (Gmail only for now). Nothing is ever sent: replies stay drafts in Gmail.",
+  needs:
+    "Gmail, connected once the setup is in (Gmail only for now; a Google Workspace account: a personal Gmail address needs Gmail on a runner, added by hand). Nothing is ever sent: replies stay drafts in Gmail.",
   questions: [
     "What kinds of mail matter most to you? (default: clients and suppliers)",
     "How should replies sound: friendly, formal or short? (default: friendly)",
@@ -64,6 +65,7 @@ export const inboxTriage: Starter = {
           arguments: { query: "in:inbox after:{{lastPollEpoch}}", pageSize: 50 },
           itemsPath: "threads",
           idPath: "id",
+          continuation: { path: "nextPageToken", argument: "pageToken" },
           interval: 300,
         },
       },

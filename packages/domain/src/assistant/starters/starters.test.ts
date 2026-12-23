@@ -2,6 +2,7 @@ import { call } from "@orpc/server";
 import { expect, test } from "vitest";
 import { previewDraft } from "../../plugins/setup-draft.ts";
 import { router } from "../../rpc/router.ts";
+import { fillLastPoll } from "../../tools/poll.ts";
 import { ownerContext } from "../../runners/test-support.ts";
 import { STARTERS } from "./index.ts";
 
@@ -23,6 +24,19 @@ test.each(STARTERS.map((s) => [s.id, s] as const))("%s asks two or three questio
   expect(starter.questions.length).toBeLessThanOrEqual(3);
   const placeholders = new Set(JSON.stringify(starter.draft).match(/\[[a-z ]+\]/g));
   for (const p of placeholders) expect(starter.fit, p).toContain(p);
+});
+
+test("the GitHub issue poll asks for issues created since a day before the last one found, not for every one updated", () => {
+  const github = STARTERS.find((s) => s.id === "github-issue-triage")!;
+  const config = github.draft.triggers![0]!.config as { action: string; arguments: Record<string, unknown>; itemsPath: string; idPath: string };
+  expect(config).toMatchObject({ action: "search_issues", itemsPath: "items", idPath: "id" });
+  expect(fillLastPoll(config.arguments, "2026-11-12T09:00:00.000Z")).toMatchObject({ query: "is:issue is:open created:>=2026-11-11" });
+  expect(config.arguments).not.toHaveProperty("since");
+});
+
+test("the inbox poll pages through every new thread, not only the first 50", () => {
+  const inbox = STARTERS.find((s) => s.id === "inbox-triage")!;
+  expect(inbox.draft.triggers![0]!.config).toMatchObject({ continuation: { path: "nextPageToken", argument: "pageToken" } });
 });
 
 test("the ids are unique, and starters_get lists them and gives one whole", async () => {
