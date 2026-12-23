@@ -2,7 +2,7 @@
 import "../../test/jsdom-shims.ts";
 import type { FieldSchema } from "@dispand/domain/data/fields";
 import { focusManager, onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, configure, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, configure, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
@@ -296,5 +296,39 @@ describe("rows read again while a cell is edited", () => {
     } finally {
       focusManager.setFocused(undefined);
     }
+  });
+});
+
+describe("deleting more rows than one call takes", () => {
+  const many = Array.from({ length: 600 }, (_, i) => ({ ...saved, id: `row_${i}`, values: { f_name: `Row ${i}` } }));
+  const ids = many.map((r) => r.id);
+  const deleteAll = async () => {
+    const user = setup([text("f_name", "Name")], undefined, undefined, undefined, many);
+    await screen.findByText("Row 599");
+    await user.click(screen.getByLabelText("Select all rows"));
+    await user.click(screen.getByText("Delete 600 rows"));
+    return { user, dialog: within(await screen.findByRole("dialog")) };
+  };
+
+  test("sends them in batches of 500", async () => {
+    const { user, dialog } = await deleteAll();
+    fake.rows.delete.mockResolvedValue(undefined);
+    await user.click(dialog.getByText("Delete"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(fake.rows.delete.mock.calls.map(([input]) => input)).toEqual([{ ids: ids.slice(0, 500) }, { ids: ids.slice(500) }]);
+    expect(screen.queryAllByRole("gridcell")).toEqual([]);
+  });
+
+  test("a batch refused says why in the dialog, and the rows already deleted are gone", async () => {
+    const { user, dialog } = await deleteAll();
+    fake.rows.delete.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("a row has children"));
+    await user.click(dialog.getByText("Delete"));
+    expect((await dialog.findByRole("alert")).textContent).toBe("Could not delete the rows: a row has children");
+    expect(dialog.getByText("Delete 100 rows?")).toBeTruthy();
+    expect(document.querySelectorAll("[role=gridcell]")).toHaveLength(100);
+    // Opened again, it starts without the last reason.
+    await user.click(dialog.getByText("Cancel"));
+    await user.click(screen.getByText("Delete 100 rows"));
+    expect(within(await screen.findByRole("dialog")).queryByRole("alert")).toBeNull();
   });
 });

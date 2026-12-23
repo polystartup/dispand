@@ -23,6 +23,8 @@ import { patchListRows, rowWrites, setListCell } from "./row-writes.ts";
 import { ViewBar } from "./ViewBar.tsx";
 
 const PAGE = 100;
+/** `rows.delete` takes this many ids. */
+const MAX_DELETE = 500;
 
 type Page = Awaited<ReturnType<typeof api.rows.list>>;
 type Row = Page["rows"][number];
@@ -230,15 +232,20 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
 
   const remove = useMutation({
     ...rowWrites(tableId),
-    mutationFn: (ids: string[]) => api.rows.delete({ ids }),
-    onSuccess: (_, ids) => {
+    mutationFn: async (ids: string[]) => {
+      for (let i = 0; i < ids.length; i += MAX_DELETE) {
+        const batch = ids.slice(i, i + MAX_DELETE);
+        await api.rows.delete({ ids: batch });
+        // Each batch leaves the grid once deleted, even when a later one is refused.
+        const gone = new Set(batch);
+        patchRows((list) => list.filter((r) => !gone.has(r.id)), -batch.length);
+      }
+    },
+    onSuccess: () => {
       setSelection({});
       setConfirmDelete(false);
       setActive(null);
-      const gone = new Set(ids);
-      patchRows((list) => list.filter((r) => !gone.has(r.id)), -ids.length);
     },
-    onError: (err) => setError(t("grid.deleteFailed", { message: err.message })),
   });
 
   const columns = useMemo<ColumnDef<typeof features, Row>[]>(
@@ -344,7 +351,7 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
       <div className="flex min-h-9 flex-wrap items-center gap-3">
         <ViewBar fields={fields} query={query} onChange={onQueryChange} shown={total} total={filtered ? (all.data?.total ?? total) : total} />
         {selectedIds.length > 0 && (
-          <Button variant="outline" size="sm" onClick={() => setConfirmDelete(true)}>
+          <Button variant="outline" size="sm" onClick={() => (remove.reset(), setConfirmDelete(true))}>
             <Trash2 /> {t("grid.deleteRows", { count: selectedIds.length })}
           </Button>
         )}
@@ -497,6 +504,11 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
         <DialogContent>
           <DialogTitle>{t("grid.deleteTitle", { count: selectedIds.length })}</DialogTitle>
           <DialogDescription>{t("grid.irreversible")}</DialogDescription>
+          {remove.error && (
+            <p role="alert" className="text-[13px] text-danger">
+              {t("grid.deleteFailed", { message: remove.error.message })}
+            </p>
+          )}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
               {t("grid.cancel")}
