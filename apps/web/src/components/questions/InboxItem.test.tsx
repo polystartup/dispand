@@ -93,8 +93,6 @@ test("a done Approval says what came of the answer", () => {
   for (const [outcome, words] of [
     ["done", "Done."],
     ["failed", "The tool answered with an error."],
-    ["notYet", "Allowed, not made yet."],
-    ["notDone", "Not done: the Job ended before it could."],
     ["reached", "The answer reached the agent."],
     ["ended", "The Job ended before the answer reached it."],
   ]) {

@@ -13,10 +13,10 @@ import { type About, approvalWords, checkpointInput, checkpointKind, QuestionFor
 
 export type InboxEntry = Awaited<ReturnType<typeof api.questions.list>>[number];
 
-/** What came of an allowed Approval (`outcomeOf`): done or failed for a call Dispand makes, else whether the answer reached the agent. */
+/** What came of an allowed Approval (`outcomeOf`): done or failed for a call Dispand made, else whether the answer reached the agent. */
 function OutcomeLine({ outcome }: { outcome: NonNullable<InboxEntry["outcome"]> }) {
   const { t } = useTranslation("questions");
-  return <p className={`text-[13px] ${outcome === "failed" || outcome === "notDone" ? "text-danger" : "text-muted"}`}>{t(`outcome.${outcome}`)}</p>;
+  return <p className={`text-[13px] ${outcome === "failed" ? "text-danger" : "text-muted"}`}>{t(`outcome.${outcome}`)}</p>;
 }
 
 /** What started an unattended Job (`causeView`): when, and for a row change which table and how; null for any other start. */

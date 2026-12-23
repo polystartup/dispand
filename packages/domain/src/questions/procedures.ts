@@ -139,19 +139,18 @@ function causeView(
 }
 
 /**
- * What came of an allowed Approval, for Done. A call Dispand makes itself (an installed tool's action) says whether it
- * was done or failed (`questions.outcome`), or that it wasn't made: not yet, or never once its run ended. Any other
- * (a CLI's own command, an agent's request in words) only whether the answer reached the agent: Dispand never learns
- * what it did then. Null for what waits, a denial, a checkpoint, a proposal (its items say) and a plugin update.
+ * What came of an allowed Approval, for Done. A call Dispand made itself (an installed tool's action, from a CLI
+ * session or a cloud agent) says whether it was done or failed (`questions.outcome`). Any other, and one whose result
+ * Dispand didn't record (a runner's own tool, a call a remembered answer let run, one cut by a restart), says only
+ * whether the answer reached the agent: never that the call didn't run. Null for what waits, a denial, a checkpoint,
+ * a proposal (its items say) and a plugin update.
  */
-function outcomeOf(q: QuestionRow, runStatus: RunStatus): "done" | "failed" | "notYet" | "notDone" | "reached" | "ended" | null {
+function outcomeOf(q: QuestionRow, runStatus: RunStatus): "done" | "failed" | "reached" | "ended" | null {
   if (q.kind !== "approval" || q.status !== "answered" || q.rootId || q.proposalId) return null;
   if (q.answer?.kind !== "permission" || q.answer.decision === "deny" || (q.answeredBy?.type === "user" && q.answeredBy.replied)) return null;
   if (q.payload.kind === "permission" && q.payload.toolName === PLUGIN_UPDATE) return null;
-  const ended = !ACTIVE_RUN.includes(runStatus);
   if (q.outcome) return q.outcome;
-  if (q.about?.toolId) return ended ? "notDone" : "notYet";
-  return q.deliveredAt ? "reached" : ended ? "ended" : null;
+  return q.deliveredAt ? "reached" : ACTIVE_RUN.includes(runStatus) ? null : "ended";
 }
 
 /** An agent's inbox: the consults addressed to it, which a Job of it answers. */

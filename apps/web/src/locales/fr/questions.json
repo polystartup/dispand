@@ -23,8 +23,6 @@
   "outcome": {
     "done": "Fait.",
     "failed": "L’outil a répondu par une erreur.",
-    "notYet": "Permis, pas encore fait.",
-    "notDone": "Pas fait : le Job s’est terminé avant.",
     "reached": "La réponse est parvenue à l’agent.",
     "ended": "Le Job s’est terminé avant que la réponse lui parvienne."
   },

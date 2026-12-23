@@ -1106,7 +1106,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       logError("cloud tool call failed", err, { ref: id });
       outcome = { text: "The tool call failed.", isError: true };
     }
-    if (approved) await this.recordOutcome(id, !outcome.isError);
+    // Kept apart from the call: a failed write never stops its result reaching the session.
+    if (approved) await this.recordOutcome(id, !outcome.isError).catch((err: unknown) => logError("approval outcome not recorded", err, { ref: id }));
     // A stopped session keeps its state as the stop left it.
     await this.active(id, execution, async () => {
       const record = !outcome.isError && recordCall ? recordResultOf(outcome) : undefined;
