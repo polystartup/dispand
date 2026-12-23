@@ -1,7 +1,8 @@
 import { call } from "@orpc/server";
 import { eq, inArray } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agentTools, questions, runners, runs, stepRuns, tools } from "../db/schema.ts";
+import { agentTools, polls, questions, runners, runs, stepRuns, tools, triggers } from "../db/schema.ts";
+import { NEEDS_SIGN_IN_POLL } from "../engine/scheduler.ts";
 import { router } from "../rpc/router.ts";
 import { liveSession, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 
@@ -110,4 +111,64 @@ test("a runner that holds open Jobs back for 15 minutes is stuck for managers, r
   expect(await held(owner)).toMatchObject([{ jobs: 1 }]);
   link.online = true;
   expect(await held(owner)).toEqual([]);
+});
+
+test("a poll whose last 3 polls failed or were skipped is stuck for its person and managers, until one goes through or it is off", async () => {
+  const owner = await ownerContext();
+  const dee = await personContext(owner, "dee", "member");
+  const bo = await personContext(owner, "bo", "member");
+  const { runnerId } = await runnerWithClis(owner);
+  const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context: owner });
+  await owner.db.insert(triggers).values({ id: "trg_orders", ownerId: "dee", agentId: agent.id, kind: "poll", name: "New orders", config: {} } as never);
+  let n = 0;
+  const poll = async (status: "polled" | "failed" | "skipped" | "calling") => {
+    const at = new Date(Date.UTC(2026, 11, 23, 9, n++));
+    await owner.db.insert(polls).values({ id: `poll_${n}`, triggerId: "trg_orders", at, status });
+    return at;
+  };
+  const stuck = async (context: typeof owner) => (await call(router.questions.stuck, undefined, { context })).polls;
+  await poll("polled");
+  await poll("failed");
+  await poll("failed");
+  expect(await stuck(owner)).toEqual([]);
+  const last = await poll("skipped");
+  // One under way doesn't count yet.
+  await poll("calling");
+  const item = { id: "trg_orders", name: "New orders", agentId: agent.id, failed: false, at: last };
+  expect(await stuck(dee)).toEqual([item]);
+  expect(await stuck(owner)).toEqual([item]);
+  expect(await stuck(bo)).toEqual([]);
+  // All three failed, not skipped.
+  await poll("failed");
+  await poll("failed");
+  expect(await stuck(dee)).toMatchObject([{ failed: false }]);
+  await poll("failed");
+  expect(await stuck(dee)).toMatchObject([{ failed: true }]);
+  await owner.db.update(triggers).set({ enabled: false }).where(eq(triggers.id, "trg_orders"));
+  expect(await stuck(owner)).toEqual([]);
+  await owner.db.update(triggers).set({ enabled: true }).where(eq(triggers.id, "trg_orders"));
+  await poll("polled");
+  expect(await stuck(owner)).toEqual([]);
+  // Skipped for its tool's lost sign-in: the sign-in's own item says what to do, for whoever has it.
+  await owner.db.insert(tools).values({
+    id: "tool_mail",
+    workspaceId: owner.workspaceId,
+    name: "Mail",
+    kind: "http",
+    auth: "oauth",
+    oauthStatus: "reauthorize",
+    signedInBy: "bo",
+  } as never);
+  await owner.db
+    .update(triggers)
+    .set({ config: { toolId: "tool_mail" } as never })
+    .where(eq(triggers.id, "trg_orders"));
+  for (let i = 0; i < 3; i++)
+    await owner.db
+      .insert(polls)
+      .values({ id: `poll_s${i}`, triggerId: "trg_orders", at: new Date(Date.UTC(2026, 11, 23, 10, i)), status: "skipped", message: NEEDS_SIGN_IN_POLL });
+  expect(await stuck(owner)).toEqual([]);
+  // Its person, who didn't sign the tool in, has no such item: the poll stays theirs.
+  expect(await stuck(dee)).toMatchObject([{ id: "trg_orders" }]);
 });

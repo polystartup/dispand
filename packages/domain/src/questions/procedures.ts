@@ -42,7 +42,7 @@ import { readableIds, readableRun, type RunReader } from "../workspace/access.ts
 import { type Access, authorize, hasRole } from "../workspace/authorize.ts";
 import { awaitingPersonalConsent } from "./consent.ts";
 import { pluginScanWords } from "../plugins/scan-notices.ts";
-import { heldRunners, lostSignIns } from "./stuck.ts";
+import { failingPolls, heldRunners, lostSignIns } from "./stuck.ts";
 import { answerItem, inbox, ofWorkspace } from "./answer.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
 import { JOB } from "../triggers/model.ts";
@@ -120,6 +120,7 @@ async function pendingCount(context: Parameters<typeof checkListed>[0] & Pick<Ru
   const setups = await setupsWaiting(context, context.actorId, context.access);
   const stuck =
     (await lostSignIns(context.db, context.actorId, context.access)).length +
+    (await failingPolls(context.db, context.actorId, context.access)).length +
     (await heldRunners({ db: context.db, job: context.job, ownerId: context.actorId }, context.hub, context.access)).length;
   return { count: row!.n + failed + setups.length + stuck };
 }
@@ -436,10 +437,11 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
 /** The caller's setups that wait for them, one per conversation: no Question, so none is listed as one or sent as a push. */
 const setups = memberProcedure.use(notJob).handler(({ context }) => setupsWaiting(context, context.actorId, context.access));
 
-/** The Inbox's Stuck group (`questions/stuck.ts`): the tools whose sign-in stopped working, for whoever signed each in and managers, and the runners that hold work back, for managers. */
+/** The Inbox's Stuck group (`questions/stuck.ts`): the tools whose sign-in stopped working, for whoever signed each in and managers, the runners that hold work back, for managers, and the polls that keep failing, for their person and managers. */
 const stuck = memberProcedure.use(notJob).handler(async ({ context }) => ({
   signIns: await lostSignIns(context.db, context.actorId, context.access),
   runners: await heldRunners({ db: context.db, job: context.job, ownerId: context.actorId }, context.hub, context.access),
+  polls: await failingPolls(context.db, context.actorId, context.access),
 }));
 
 const countPending = memberProcedure.handler(({ context }) => pendingCount(context));
