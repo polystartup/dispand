@@ -11,7 +11,7 @@ import { NoticeItem } from "../components/questions/NoticeItem.tsx";
 import { Empty } from "../components/settings/parts.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { notificationPermission } from "../components/shell/NotificationsBell.tsx";
-import { NotifyPrompt } from "../components/shell/NotifyPrompt.tsx";
+import { NotifyPrompt, PUSH_ON } from "../components/shell/NotifyPrompt.tsx";
 import { api, orpc } from "../lib/api.ts";
 import { useFormat } from "../lib/format.ts";
 import { loadPart } from "../lib/chunk-reload.ts";
@@ -297,6 +297,17 @@ function BrowserOptIn() {
       })
       .catch(() => setState("off"));
   }, []);
+  // Turned on from the prompt at the top of this page (`NotifyPrompt`): on here too, with this browser in the list.
+  const { refetch } = devices;
+  useEffect(() => {
+    const on = (e: Event) => {
+      setMine((e as CustomEvent<string>).detail);
+      setState("granted");
+      void refetch();
+    };
+    window.addEventListener(PUSH_ON, on);
+    return () => window.removeEventListener(PUSH_ON, on);
+  }, [refetch]);
   if (state === null) return null;
   const turnOn = async () => {
     setFailed(null);

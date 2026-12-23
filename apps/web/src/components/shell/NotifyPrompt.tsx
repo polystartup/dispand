@@ -4,6 +4,9 @@ import { Button } from "@/components/ui/button";
 import { answerPrompt, currentSubscription, promptAnswered, pushSupported, turnedOff, turnOnDevice } from "../../lib/push.ts";
 import { notificationPermission } from "./NotificationsBell.tsx";
 
+/** Said on the window once this browser is turned on from the prompt, with its device id: the Inbox's own section follows. */
+export const PUSH_ON = "dispand-push-on";
+
 /**
  * Asks once, in place, whether this device should tell its person when something needs them: on the setup card of work
  * that starts by itself, and at the top of the Inbox. Shown only where Turn on can work (a browser that can get pushes,
@@ -35,6 +38,7 @@ export function NotifyPrompt({ className }: { className?: string }) {
       answerPrompt();
       setShown(false);
       setSaid(id ? "on" : null);
+      if (id) window.dispatchEvent(new CustomEvent(PUSH_ON, { detail: id }));
     } catch {
       setSaid("failed");
     }
