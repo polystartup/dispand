@@ -89,6 +89,35 @@ gives its key, in Dispand once the setup is in: a draft holds no credentials.
   - `batch_clear_values`: Clear values in one or more ranges
   - `update_spreadsheet`: Update spreadsheet content
   - `copy_sheet_to_another_spreadsheet`: Copy sheet to another spreadsheet
+- `catalog:slack`, Slack: Search and read messages, channels and people, and post messages, through Slack's hosted server, as the person who signs in. Signs in with a Slack app you create, internal to your workspace.
+  - `slack_get_file_upload_url`: Get file upload url
+  - `slack_complete_file_upload`: Complete file upload
+- `catalog:notion`, Notion: Search, read, create and update pages and databases, through Notion's hosted server. Signs in to your Notion workspace, with no client to enter.
+  - `notion-search`: Search
+  - `notion-fetch`: Fetch
+  - `notion-get-comments`: Get comments
+  - `notion-get-users`: Get users
+  - `notion-get-teams`: Get teams
+  - `notion-get-groups`: Get groups
+  - `notion-get-self`: Get self
+  - `notion-list-pages`: List pages
+  - `notion-list-page-backlinks`: List page backlinks
+  - `notion-query-data-sources`: Query data sources
+  - `notion-query-meeting-notes`: Query meeting notes
+  - `notion-get-file-content`: Get file content
+  - `notion-view-version`: View version
+  - `notion-get-version-changes`: Get version changes
+  - `notion-calendar-list-events`: Calendar list events
+  - `notion-delete-pages`: Delete pages
+  - `notion-delete-databases`: Delete databases
+  - `notion-resolve-suggested-edit`: Resolve suggested edit
+- `catalog:linear`, Linear: Read, create and update issues, projects and comments, through Linear's hosted server. Signs in to your Linear workspace, with no client to enter.
+  - `list_issues`: List issues
+  - `list_cycles`: List cycles
+  - `list_users`: List users
+  - `list_teams`: List teams
+  - `get_team`: Get team
+  - `list_customer_needs`: List customer needs
 - `catalog:gmail`, Gmail: Search and read mail, and draft replies, through Google's hosted Gmail server, for Google Workspace accounts; if it doesn't take yours, use Gmail (on a runner). Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client; its compose scope also allows sending, which asks by default.
   - `search_threads` (reads) (a poll trigger may read it): Search threads
   - `get_thread` (reads): Get a thread

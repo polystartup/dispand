@@ -142,7 +142,9 @@
   only) are runner entries, pinned. `google-calendar`, `google-drive`, `google-docs` and `google-sheets` are
   OAuth HTTP entries for Google's other hosted Workspace servers, as `gmail` (`client: "google"`,
   `docs/services/google-workspace.md`); their actions are those servers' listings, which answer
-  without a token (`evidence`), and Drive's poll preset reads files created since the last poll. An entry Dispand serves itself is marked `inProcess`: its address may use a scheme of its own, and its reads need no `evidence`. An entry may name `unasked` (the actions that run unasked when
+  without a token (`evidence`), and Drive's poll preset reads files created since the last poll. `notion` and `linear` register Dispand (`client: "registers"`);
+  `slack` needs the owner's own internal Slack app (`client: "own"`, `docs/services/slack.md`).
+  The three declare their documented action names, all asking: their vendors publish no read-only marks. An entry Dispand serves itself is marked `inProcess`: its address may use a scheme of its own, and its reads need no `evidence`. An entry may name `unasked` (the actions that run unasked when
   a person gives the tool to an agent, `defaultUnasked`; every other action asks, whatever the server says),
   `pollable` (written to `tools.pollable` at install) and `poll`, a poll trigger's preset that the
   trigger sheet fills in when the tool is picked. A runner tool created from the catalog's "Pick
