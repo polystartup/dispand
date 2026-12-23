@@ -819,6 +819,7 @@
     "runner": {
       "line_one": "{{count}} Job attend le runner {{runner}}.",
       "line_other": "{{count}} Jobs attendent le runner {{runner}}.",
+      "private": "Du travail attend le runner {{runner}}.",
       "offline": "Il est hors ligne depuis le {{when}}.",
       "refused": "Depuis le {{when}}, il ne peut pas se connecter avant d’être mis à jour.",
       "action": "Ouvrir le runner"

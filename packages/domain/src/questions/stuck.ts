@@ -1,8 +1,10 @@
 import { servedProtocol } from "@dispand/runner-protocol";
-import { and, count, countDistinct, eq, inArray, isNull, lt, notInArray, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, lt, not, notInArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { agentSkills, agentTools, harnesses, runners, runs, skillPackageTools, stepRuns, tools, triggers, user } from "../db/schema.ts";
+import { idleChat } from "../engine/discovery.ts";
 import { ACTIVE_STEP } from "../engine/step-status.ts";
+import { type RunReader, readableRun } from "../workspace/access.ts";
 import type { RunnerHub } from "../runners/hub.ts";
 import { errorKind } from "../log.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
@@ -83,16 +85,24 @@ export const HELD_FOR_MS = 15 * 60_000;
 
 /**
  * For the workspace's managers, the runners that hold work back: not connected (offline, or refused for its protocol
- * version) for `HELD_FOR_MS` or more while open Jobs have a step on them, each with how many, and since when (its last
- * disconnection, or its pairing if it never connected). None for anyone else.
+ * version) for `HELD_FOR_MS` or more while open Jobs have a step on them (a chat whose turn ended waits for nobody), each with
+ * how many of those Jobs the reader may read (only those: how much private work there is isn't said), and since when (its
+ * last disconnection, or its pairing if it never connected). None for anyone else.
  */
-export function heldRunners(db: Db, hub: Pick<RunnerHub, "isOnline">, { workspaceId, role }: Pick<Access, "workspaceId" | "role">) {
+export function heldRunners(reader: RunReader, hub: Pick<RunnerHub, "isOnline">, { workspaceId, role }: Pick<Access, "workspaceId" | "role">) {
+  const { db } = reader;
   return inSpan(traces, "questions.held_runners", {}, errorKind, async (span) => {
     if (role !== "owner" && role !== "manager") return [];
     const since = sql<Date>`coalesce(${runners.lastSeenAt}, ${runners.createdAt})`.mapWith(runners.createdAt);
     // A step's runner is its session's, or its harness's while it waits to start.
     const rows = await db
-      .select({ id: runners.id, name: runners.name, since, protocolVersion: runners.protocolVersion, jobs: countDistinct(runs.id) })
+      .select({
+        id: runners.id,
+        name: runners.name,
+        since,
+        protocolVersion: runners.protocolVersion,
+        jobs: sql<number>`count(distinct case when ${readableRun(reader)} then ${runs.id} end)`.mapWith(Number),
+      })
       .from(stepRuns)
       .innerJoin(runs, eq(runs.id, stepRuns.runId))
       .leftJoin(harnesses, eq(harnesses.id, stepRuns.harnessId))
@@ -103,6 +113,7 @@ export function heldRunners(db: Db, hub: Pick<RunnerHub, "isOnline">, { workspac
           eq(runners.workspaceId, workspaceId),
           notInArray(runs.status, ["succeeded", "failed"]),
           inArray(stepRuns.status, ACTIVE_STEP),
+          not(idleChat!),
           isNull(runners.revokedAt),
           lt(since, new Date(Date.now() - HELD_FOR_MS)),
         ),

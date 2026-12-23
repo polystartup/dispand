@@ -61,7 +61,8 @@ export function StuckSignIn({ tool: lost }: { tool: LostSignIn }) {
 export function StuckRunner({ runner }: { runner: HeldRunner }) {
   const { t } = useTranslation("questions");
   const format = useFormat();
-  const line = t("stuck.runner.line", { count: runner.jobs, runner: runner.name });
+  // Only private conversations of others wait: how many isn't said.
+  const line = runner.jobs ? t("stuck.runner.line", { count: runner.jobs, runner: runner.name }) : t("stuck.runner.private", { runner: runner.name });
   return (
     <article aria-label={line} className="rounded-3xl bg-paper p-4 sm:p-6 text-[14px] shadow-card">
       <p className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">

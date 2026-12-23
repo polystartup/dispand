@@ -50,7 +50,8 @@ function Inbox() {
   // Your own failures and notices, not an agent's inbox's.
   const failures = useQuery({ ...orpc.runs.failures.queryOptions(), enabled: !actor });
   const failed = actor ? [] : (failures.data ?? []);
-  const stuckList = useQuery({ ...orpc.questions.stuck.queryOptions(), enabled: !actor });
+  // Read again each minute too: a runner becomes stuck by time alone, which no Inbox change says.
+  const stuckList = useQuery({ ...orpc.questions.stuck.queryOptions(), enabled: !actor, refetchInterval: 60_000 });
   const stuckCount = actor ? 0 : (stuckList.data?.signIns.length ?? 0) + (stuckList.data?.runners.length ?? 0);
   const toldList = useQuery({ ...orpc.questions.notices.queryOptions({ input: { status: "all" } }), enabled: !actor });
   const told = actor ? [] : (toldList.data ?? []);
