@@ -1,4 +1,4 @@
-import { type UseQueryResult, useQuery } from "@tanstack/react-query";
+import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { z } from "zod";
@@ -189,6 +189,11 @@ function Inbox() {
 /** The Stuck group (`questions.stuck`): what can't go on by itself, each item with its one way out. */
 function StuckGroup({ list }: { list: UseQueryResult<{ signIns: LostSignIn[]; runners: HeldRunner[] }> }) {
   const { t } = useTranslation("questions");
+  const queryClient = useQueryClient();
+  // A runner becomes stuck by time alone, which no Inbox change says: the bell is counted again when the list changes.
+  useEffect(() => {
+    if (list.data) void queryClient.invalidateQueries({ queryKey: orpc.questions.count.key() });
+  }, [list.data, queryClient]);
   const lost = list.data?.signIns ?? [];
   const held = list.data?.runners ?? [];
   if (list.error && !list.data) return <NotLoaded>{t("stuck.loadFailed")}</NotLoaded>;
