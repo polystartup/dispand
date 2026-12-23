@@ -18,11 +18,14 @@ export function useEnrolled(): boolean {
   return !!subscriptions.data?.some((e) => e.mine);
 }
 
-/** What the field shows first: what it runs on now; a new one, your subscription when you have one. */
+/**
+ * What the field shows first: what it runs on now. A new one, or one whose owner left (saved, it becomes yours), your subscription
+ * when you have one.
+ */
 export function firstChoice(current: Ownership | null, enrolled: boolean): RunsOnChoice {
-  if (!current) return enrolled ? "mine" : "key";
-  if (current.workspaceKey) return "key";
-  return current.owner?.you ? "mine" : current.owner ? "owner" : "key";
+  if (current?.workspaceKey) return "key";
+  if (current?.owner) return current.owner.you ? "mine" : "owner";
+  return enrolled ? "mine" : "key";
 }
 
 /**
@@ -32,7 +35,8 @@ export function firstChoice(current: Ownership | null, enrolled: boolean): RunsO
 export function ownershipAsk(current: Ownership | null, choice: RunsOnChoice, takeOver: boolean, enrolled: boolean) {
   if (!current) return choice === "key" && enrolled ? { workspaceKey: true } : {};
   const ask: { takeOver?: true; workspaceKey?: boolean } = takeOver || (choice === "mine" && !current.owner?.you) ? { takeOver: true } : {};
-  if (choice === "key" && !current.workspaceKey) ask.workspaceKey = true;
+  // Without an owner or a subscription of yours it already runs on the key: nothing to pin.
+  if (choice === "key" && !current.workspaceKey && (current.owner || enrolled)) ask.workspaceKey = true;
   if (choice === "mine" && current.workspaceKey) ask.workspaceKey = false;
   return ask;
 }

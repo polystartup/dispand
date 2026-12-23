@@ -678,7 +678,9 @@ test("TriggerSheet › on someone else's schedule, picking your subscription say
   expect(field.textContent).toBe("Ada's subscription");
   await user.click(field);
   await user.click(await screen.findByRole("option", { name: "Your subscription" }));
-  expect(screen.getByText("Saving with your subscription makes this schedule yours, not Ada's: its future Jobs and their approval requests come to you.")).toBeTruthy();
+  expect(
+    screen.getByText("Saving with your subscription makes this schedule yours, not Ada's: its future Jobs and their approval requests come to you."),
+  ).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.triggers.update.mock.calls[0]![0]).toMatchObject({ takeOver: true });
   expect(fake.triggers.update.mock.calls[0]![0]).not.toHaveProperty("workspaceKey");
@@ -716,4 +718,20 @@ test("TriggerSheet › its owner takes it off the key; Make it mine takes over a
   await again.user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.triggers.update.mock.calls[1]![0]).toMatchObject({ takeOver: true });
   expect(fake.triggers.update.mock.calls[1]![0]).not.toHaveProperty("workspaceKey");
+});
+
+test("TriggerSheet › Keep it theirs undoes picking your subscription, and Make it mine shows it on yours", async () => {
+  fake.runners.subscriptions.mockResolvedValue(mine);
+  fake.triggers.update.mockResolvedValue(triggerRow());
+  const { user } = mount(triggerRow({ ...daily, owner: { name: "Ada", you: false }, workspaceKey: false } as never));
+  const field = screen.getByRole("combobox", { name: "Runs on" });
+  await user.click(field);
+  await user.click(await screen.findByRole("option", { name: "Your subscription" }));
+  await user.click(screen.getByRole("button", { name: "Keep it theirs" }));
+  expect(field.textContent).toBe("Ada's subscription");
+  await user.click(screen.getByRole("button", { name: "Make it mine" }));
+  expect(field.textContent).toBe("Your subscription");
+  await user.click(screen.getByRole("button", { name: "Keep it theirs" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.triggers.update.mock.calls[0]![0]).not.toHaveProperty("takeOver");
 });
