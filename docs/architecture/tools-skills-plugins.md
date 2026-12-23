@@ -155,7 +155,7 @@
   two Fin Operator reads its annotation table marks, Zapier the reads its signed-in listing marks but `execute_zapier_read_action`, which asks. `gitlab`, `sentry` and `supabase`
   register Dispand; `supabase`'s address carries `?read_only=true` (SQL as a read-only Postgres
   user), and `context7` is an open server (keyless, rate-limited). Sentry and Supabase declare the
-  reads their sources mark, at a commit; Context7 its listing's two, its docs query asking. An entry Dispand serves itself is marked `inProcess`: its address may use a scheme of its own, and its reads need no `evidence`. An entry may name `unasked` (the actions that run unasked when
+  reads their sources mark, at a commit; Context7 its listing's two, both asking (each takes the agent's question). An entry Dispand serves itself is marked `inProcess`: its address may use a scheme of its own, and its reads need no `evidence`. An entry may name `unasked` (the actions that run unasked when
   a person gives the tool to an agent, `defaultUnasked`; every other action asks, whatever the server says),
   `pollable` (written to `tools.pollable` at install) and `poll`, a poll trigger's preset that the
   trigger sheet fills in when the tool is picked. A runner tool created from the catalog's "Pick
