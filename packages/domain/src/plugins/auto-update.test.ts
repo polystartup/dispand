@@ -77,11 +77,11 @@ async function setUp() {
 
   const states: Record<string, ScanState> = {};
   /** Run while a move reads the new version (its preview asks for its scan): what a person does meanwhile. */
-  const during: { then?: () => Promise<unknown> } = {};
+  const during: { then?: () => Promise<unknown>; check?: (digest: string) => Promise<unknown> } = {};
   const offer: { latest: { sha: string; digest: string } | null } = { latest: null };
   const scans: PluginScans = {
     stateOf: async (digest) => (await during.then?.(), states[digest] ?? { status: "pending" }),
-    scanOf: async (digest) => states[digest] ?? null,
+    scanOf: async (digest) => (await during.check?.(digest), states[digest] ?? null),
     latestScanned: async () => offer.latest,
   };
   const ctx = { ...plain, pluginScans: scans };
@@ -104,7 +104,7 @@ async function setUp() {
       .select({ actor: schema.audit.actor, details: schema.audit.details })
       .from(schema.audit)
       .where(and(eq(schema.audit.action, action as never), eq(schema.audit.resourceId, pluginId)));
-  return { ctx, plain, pluginId, files, row, publish, move, rows, states, during, remove: () => (fx.remove(), void server.close()) };
+  return { ctx, plain, pluginId, files, row, publish, move, rows, states, during, offer, remove: () => (fx.remove(), void server.close()) };
 }
 
 const edited = (file: string, from: string, to: string) => {
@@ -222,6 +222,18 @@ test("a move applies only while auto-update is still on as its manager, from the
     s.during.then = () => s.ctx.db.update(schema.plugins).set({ contentDigest: "by-hand" }).where(eq(schema.plugins.id, s.pluginId));
     expect(await s.move(sha)).toMatchObject({ failed: { key: "plugins.auto.moved" } });
     expect((await s.row()).sha).toBe(before);
+    // Its manager demoted once the update is past its gate (while it checks the new version's scan): nothing moves, and it turns itself off.
+    s.during.then = undefined;
+    s.states["by-hand"] = scanned("installed");
+    await call(router.plugins.setAutoUpdate, { id: s.pluginId, on: false }, { context: s.ctx });
+    const manager = { ...(await personContext(s.ctx, "user_manager", "manager")), gitFileUrls: true, pluginScans: s.ctx.pluginScans };
+    await call(router.plugins.setAutoUpdate, { id: s.pluginId, on: true }, { context: manager });
+    s.during.check = async (digest) => {
+      if (digest === s.offer.latest?.digest)
+        await s.ctx.db.update(schema.workspaceMembers).set({ role: "member" }).where(eq(schema.workspaceMembers.userId, "user_manager"));
+    };
+    expect(await s.move(sha)).toBe("off");
+    expect(await s.row()).toMatchObject({ sha: before, autoUpdateBy: null });
   } finally {
     s.remove();
   }

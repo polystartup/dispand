@@ -47,6 +47,7 @@ import { readEntry, findMarketplace, syncMarketplace } from "./marketplace-proce
 import { lockElements, removeElements, Choices } from "./uninstall-procedures.ts";
 import { fromDirectory } from "./community.ts";
 import { agentsWithTables } from "../platform/rights.ts";
+import { authorize } from "../workspace/authorize.ts";
 import { atCommit, checkScan, Commit, ScanChoice, type ScanContext, scannedVersion, shownScan } from "./scan-check.ts";
 
 type UpdateContext = ScanContext & { db: Db; access: { workspaceId: string } };
@@ -601,6 +602,9 @@ export const update = managerProcedure
         const auto = context.autoUpdate;
         if (auto && (locked.autoUpdateBy !== auto.by || locked.contentDigest !== auto.contentDigest))
           throw new ORPCError("CONFLICT", message("plugins.auto.moved", { plugin: row.name }));
+        // And as a manager still, read in the transaction that writes: a demotion during the read stops it.
+        const role = auto && (await authorize(tx, auto.by, context.access.organizationId, context.access.workspaceId));
+        if (auto && role !== "owner" && role !== "manager") throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
         // What leaves, worked out again with the plugin's elements locked: removed only as the screen showed it.
         let out: Awaited<ReturnType<typeof removeElements>> = [];
         if (shown.leaving.size) {
