@@ -365,3 +365,54 @@ test("a refinement's message key reads as its English sentence in a definition's
   });
   expect(reasons(got)).toEqual(["definition com.dispand/triggers/big.json: config.arguments: The arguments are larger than 16 KiB."]);
 });
+
+test("a trigger's done-when check is skipped when it can't hold: in a chat, on deleted or unwatched rows, or in a skipped table", async () => {
+  const got = await read({
+    "com.dispand/primitives/clients.json": clients,
+    "com.dispand/primitives/orphan.json": json({
+      name: "Orphan",
+      primitive: true,
+      fields: [{ name: "Owner", type: "reference", references: "Elsewhere" }],
+      parent: { field: "Owner", required: true },
+    }),
+    "com.dispand/agents/helper.md": agentMd("name: Helper"),
+    "com.dispand/triggers/chat.json": json({
+      agent: "Helper",
+      name: "In chat",
+      config: { kind: "manual", placement: "chat" },
+      doneWhen: { wroteIn: "Clients" },
+    }),
+    "com.dispand/triggers/deleted.json": json({
+      agent: "Helper",
+      name: "On a deleted client",
+      config: { kind: "primitive", table: "Clients", operations: ["deleted"] },
+      doneWhen: { rowMeets: [{ fieldId: "Email", op: "not-empty" }] },
+    }),
+    "com.dispand/triggers/button.json": json({
+      agent: "Helper",
+      name: "Button",
+      config: { kind: "manual", placement: "button" },
+      doneWhen: { rowMeets: [{ fieldId: "Email", op: "not-empty" }] },
+    }),
+    "com.dispand/triggers/orphan.json": json({
+      agent: "Helper",
+      name: "Writes an orphan",
+      config: { kind: "manual", placement: "button" },
+      doneWhen: { wroteIn: "Orphan" },
+    }),
+    "com.dispand/triggers/ok.json": json({
+      agent: "Helper",
+      name: "Writes a client",
+      config: { kind: "manual", placement: "button" },
+      doneWhen: { wroteIn: "Clients" },
+    }),
+  });
+  expect(names(got)).toEqual({ agents: ["Helper"], primitives: ["Clients"], triggers: ["Writes a client"] });
+  expect(reasons(got)).toEqual([
+    "definition com.dispand/primitives/orphan.json: Its parent table “Elsewhere” isn't a primitive of the plugin",
+    "definition com.dispand/triggers/button.json: Only a Table change trigger checks the row that started it, and not when a row is deleted.",
+    "definition com.dispand/triggers/chat.json: A chat has no check on its result.",
+    "definition com.dispand/triggers/deleted.json: Only a Table change trigger checks the row that started it, and not when a row is deleted.",
+    "definition com.dispand/triggers/orphan.json: Its table “Orphan” is a definition of the plugin that wasn't read",
+  ]);
+});
