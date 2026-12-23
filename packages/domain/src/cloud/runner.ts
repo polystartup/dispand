@@ -36,6 +36,7 @@ import {
   SUBMIT_OUTPUTS,
   submitOutputsSpec,
   TEXTS,
+  TURN_LIMIT,
 } from "./builtins.ts";
 import { contextTooLong, createModelClient, failureOf, retryDelay } from "./clients.ts";
 import {
@@ -53,7 +54,8 @@ import {
 import { contextBudget, DEFAULT_BASE_URLS, outputCap } from "./models.ts";
 import { recordCall, tokensOfSize } from "../spending/ledger.ts";
 import { type Price, priceOf } from "../spending/prices.ts";
-import { type Gate, type HeldCall, releaseReservation, releaseStepReservations } from "../spending/reservations.ts";
+import { type Gate, type HeldCall, jobSpent, releaseReservation, releaseStepReservations } from "../spending/reservations.ts";
+import { STOPPED } from "../engine/errors.ts";
 import { readSkill, sessionSkills, skillsPrompt } from "../skills/cloud.ts";
 import { toolNames } from "./tool-names.ts";
 
@@ -181,7 +183,7 @@ async function cancellable<T>(signal: AbortSignal, work: () => Promise<T>): Prom
   }
 }
 
-/** Model calls in one turn (from a user message to the model's answer), as a bound on runaway tool loops. */
+/** Model calls in one turn (from a user message to the model's answer), as a bound on runaway tool loops: at it, the person is asked whether it goes on. */
 export const MAX_CALLS_PER_TURN = 50;
 
 /** Why a model call failed, in a few words: never the provider's body or the key. */
@@ -450,6 +452,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       if (!row) return false;
       // An answer to a question the session no longer waits on finds nothing to resolve.
       if (row.status !== "waiting" || row.pending?.questionId !== questionId) return true;
+      if (!row.pending.callId) return (await this.resolveTurnLimit(row, answer), true);
       const call = nextCall(row.items);
       if (!call) return true;
       await this.resolve(row, call, row.pending.payload, answer, by);
@@ -723,10 +726,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     });
     const sinceUser = items.length - 1 - items.findLastIndex((x) => x.role === "user");
     const calls = items.slice(-sinceUser || items.length).filter((x) => x.role === "assistant").length;
-    if (sinceUser > 0 && calls >= MAX_CALLS_PER_TURN) {
-      await this.active(id, execution, () => this.emit(id, { status: "done" }, { type: "error", message: stored("cloud.fail.tooManyCalls") }));
-      return;
-    }
+    if (sinceUser > 0 && calls >= MAX_CALLS_PER_TURN) return this.askToGoOn(row, execution, calls);
 
     let harness: ClientHarness & { systemPrompt: string };
     try {
@@ -1062,6 +1062,47 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         .update(questions)
         .set({ outcome: ok ? "done" : "failed" })
         .where(eq(questions.id, asked.id));
+  }
+
+  /**
+   * At `MAX_CALLS_PER_TURN`: the session waits on an Approval for its Job's person (`resolveTurnLimit`), with no time
+   * limit; nothing is lost meanwhile. A consulted Job doesn't ask: its asker waits on it, so it ends, and the asker goes
+   * on knowing why.
+   */
+  private async askToGoOn(row: Row, execution: Execution, calls: number): Promise<undefined> {
+    const id = row.id;
+    const [run] = await this.db
+      .select({ runId: runs.id, source: runs.source, cause: runs.cause })
+      .from(stepRuns)
+      .innerJoin(runs, eq(runs.id, stepRuns.runId))
+      .where(eq(stepRuns.id, row.stepRunId));
+    counts.counter("dispand.model.turn_limits", { description: "Turns of a cloud session that reached the bound of model calls" }).add(1);
+    if (!run || run.cause?.kind === "consult") {
+      await this.active(id, execution, () => this.emit(id, { status: "done" }, { type: "error", message: stored("cloud.fail.tooManyCalls") }));
+      return;
+    }
+    const spentMicros = await jobSpent(this.db, run, row.stepRunId);
+    const questionId = newId("cq");
+    const payload: QuestionPayload = {
+      kind: "permission",
+      toolName: TURN_LIMIT,
+      input: { calls, spentMicros, chat: row.start.interactive },
+      canAlwaysAllow: false,
+    };
+    await this.active(id, execution, () => this.emit(id, { status: "waiting", pending: { questionId, payload } }, questionEvent(questionId, payload)!));
+  }
+
+  /**
+   * The person answered the Approval asked at `MAX_CALLS_PER_TURN`. Go on: one user item starts the count again and the
+   * turn goes on. Stop: a Job ends as stopped by hand (no failure to tell them of), a chat's turn ends. Call it locked.
+   */
+  private async resolveTurnLimit(row: Row, answer: Answer) {
+    if (answer.kind === "permission" && answer.decision !== "deny")
+      return this.write(row.id, { items: [...row.items, { role: "user", text: TEXTS.wentOn }], pending: null, status: "running" });
+    // A message sent meanwhile (also one that answered this) starts the chat's next turn; without one, the chat waits for it.
+    if (row.start.interactive && row.queued.length > 0) return this.write(row.id, { pending: null, status: "running" });
+    if (row.start.interactive) return this.emit(row.id, { pending: null, status: "idle", turnId: null }, { type: "turn-end", turnId: row.turnId ?? undefined });
+    return this.emit(row.id, { pending: null, status: "done" }, { type: "error", message: STOPPED });
   }
 
   /** The owner (or, `by`, an agent) answered the question the session waits on, for `call`. Call it locked. */
