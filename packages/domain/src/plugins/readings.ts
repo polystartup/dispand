@@ -1,4 +1,4 @@
-import { and, count, eq, isNotNull, sql } from "drizzle-orm";
+import { and, count, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, pluginReadings, plugins, proposals, questions, triggers, workflows, workflowVersions, workspaceSettings, workspaces } from "../db/schema.ts";
@@ -34,8 +34,9 @@ export async function closeNotesJob(tx: Tx, runId: string, readingId: string, st
     .returning();
   if (!row) return [];
   // Installed already (an update by hand while Stem read): its drafts are asked now.
-  const [installed] = await tx.select({ sha: plugins.sha }).from(plugins).where(eq(plugins.id, row.pluginId));
-  const asked = n && installed?.sha === row.sha ? await askNotesFixes(tx, row.pluginId) : [];
+  // Under the plugin's lock, as an update takes it: one installing this version now is seen, or sees these drafts.
+  const [installed] = await tx.select({ sha: plugins.sha }).from(plugins).where(eq(plugins.id, row.pluginId)).for("update");
+  const asked = n && installed?.sha === row.sha ? await askNotesFixes(tx, row.pluginId, row.id) : [];
   await recordNotesRead(tx, row, { type: "job", runId }, n, asked.length);
   return asked;
 }
@@ -68,7 +69,7 @@ export async function workflowOf(db: Db | Tx, id: string) {
     .select({ name: workflows.name, def: workflowVersions.def })
     .from(workflows)
     .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion)))
-    .where(eq(workflows.id, id));
+    .where(and(eq(workflows.id, id), isNull(workflows.archivedAt)));
   return w ?? null;
 }
 
@@ -82,13 +83,13 @@ async function textNow(tx: Tx, { use, field }: NotesDraft["edits"][number]): Pro
 
 /**
  * Decision B: the fixes Stem drafted are asked of their people once their version is installed, never before. Run in the
- * transaction that installs a version (`update`), and as a reading ends when its version is installed already. Each
- * draft of the installed commit becomes an Approval in its person's Inbox: the owner of the uses it edits while they may
- * still open the workspace, else whom the reading Job's Approvals go to (`addresseeOf`: the manager who set Stem to read,
+ * transaction that installs a version (`update`), and as a reading ends when its version is installed already (`readingId`:
+ * that reading's drafts alone). Each draft of the installed commit becomes an Approval in its person's Inbox: the owner
+ * of the uses it edits while they may still open the workspace, else whom the reading Job's Approvals go to (`addresseeOf`: the manager who set Stem to read,
  * then the organization's owner). A draft of another commit (a version skipped or left behind), or whose text was edited
  * since Stem read it, is dropped: nobody saw it. A count per outcome; the questions made, for the caller to announce.
  */
-export async function askNotesFixes(tx: Tx, pluginId: string): Promise<QuestionRow[]> {
+export async function askNotesFixes(tx: Tx, pluginId: string, readingId?: string): Promise<QuestionRow[]> {
   const [plugin] = await tx
     .select({ sha: plugins.sha, workspaceId: plugins.workspaceId, organizationId: workspaces.organizationId })
     .from(plugins)
@@ -98,7 +99,13 @@ export async function askNotesFixes(tx: Tx, pluginId: string): Promise<QuestionR
   const drafts = await tx
     .select({ id: proposals.id, runId: proposals.runId, notes: proposals.notes })
     .from(proposals)
-    .where(and(eq(proposals.status, "draft"), sql`${proposals.notes} ->> 'pluginId' = ${pluginId}`))
+    .where(
+      and(
+        eq(proposals.status, "draft"),
+        sql`${proposals.notes} ->> 'pluginId' = ${pluginId}`,
+        readingId ? sql`${proposals.notes} ->> 'readingId' = ${readingId}` : undefined,
+      ),
+    )
     .for("update");
   const asked: QuestionRow[] = [];
   for (const draft of drafts) {
