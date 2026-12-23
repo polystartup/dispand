@@ -5,6 +5,8 @@ data in two named volumes. It runs on any host with Docker Compose, behind a rev
 terminates TLS. To try it on your own computer, `npx dispand self-host` writes this project with its
 secrets, starts it on `127.0.0.1` and opens the owner's sign-up (see
 [One command, on this machine](../docs/user/self-hosting/install.md#one-command-on-this-machine)).
+`compose.https.yaml` is an override that serves it at `https://<DISPAND_HOST>` with Caddy in the
+project; `npx dispand self-host --domain <name>` writes it as `compose.override.yaml`.
 The guide is in the user docs, in `docs/user/self-hosting/`:
 
 - [Install with Docker Compose](../docs/user/self-hosting/install.md)

@@ -11,6 +11,9 @@ terminates HTTPS for `DISPAND_HOST` and forwards requests to port 3000. This pag
 reverse proxy must do, gives a Caddy example, and says how to close port 3000 to everything but the
 proxy.
 
+`npx dispand self-host --domain <name>` sets up such a proxy for you: Caddy, in the Compose project
+(see [With a domain name](install.md#with-a-domain-name)). This page is for a proxy of your own.
+
 ## What the proxy must do
 
 | Requirement | Why |
@@ -72,7 +75,9 @@ dispand.example.com {
 ```
 
 For a Caddy in a container, use `reverse_proxy app:3000`: see
-[A proxy in a container](#a-proxy-in-a-container).
+[A proxy in a container](#a-proxy-in-a-container). `deploy/compose.https.yaml` is that setup, ready to
+use: copy it next to `compose.yaml` as `compose.override.yaml`, set `DISPAND_HOST`, and run
+`docker compose up -d`. It is what `npx dispand self-host --domain` writes.
 
 :::caution[Behind a CDN or another proxy]
 When Caddy sits behind a CDN or another proxy, `{remote_host}` is that proxy's address, so every

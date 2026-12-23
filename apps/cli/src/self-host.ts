@@ -2,11 +2,15 @@
 // reference Compose project (`deploy/compose.yaml`, as this release has it), an override that keeps it on
 // this machine's loopback, and a `.env` of secrets made here; starts it, waits for its health check and
 // opens the owner's sign-up page. An install already there is started or opened, never rewritten.
+// With `--domain`, the override is `deploy/compose.https.yaml` instead: Caddy, published on ports 80 and 443,
+// serves the name over HTTPS with a certificate it gets and renews; an install on this machine only gains it.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, linkSync, openSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
-import { homedir, platform, userInfo } from "node:os";
+import { lookup } from "node:dns/promises";
+import { closeSync, existsSync, linkSync, openSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { request } from "node:https";
+import { connect, createServer } from "node:net";
+import { homedir, networkInterfaces, platform, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { command, preflight, type Out, type Result } from "./check.ts";
@@ -54,12 +58,36 @@ export type HostIo = Out & {
   ask: ((question: string) => Promise<string>) | undefined;
   /** False when no browser could be started. */
   open(url: string): Promise<boolean>;
+  /** Whether nothing listens on `port` here. */
   portFree(port: number): Promise<boolean>;
+  /** The addresses `name` resolves to here; none when it doesn't. */
+  resolve(name: string): Promise<string[]>;
+  /** This machine's own addresses, loopback left out. */
+  addresses(): string[];
+  /** Whether `https://<host>/api/health`, asked of this machine's port 443, answers 200 with a valid certificate within `seconds`. */
+  secure(host: string, seconds: number): Promise<boolean>;
   /** Bytes free where `path` (or its closest existing parent) lives; undefined when unknown. */
   freeBytes(path: string): number | undefined;
 };
 
-export type SelfHostOptions = { dir: string; port: number; project: string; platform: string; composeYaml: string };
+/**
+ * `domain`: the name to serve over HTTPS, from `--domain`. `httpsOverride`: `deploy/compose.https.yaml` as this
+ * release has it, written as the override of an install with a domain.
+ */
+export type SelfHostOptions = {
+  dir: string;
+  port: number;
+  project: string;
+  platform: string;
+  composeYaml: string;
+  httpsOverride: string;
+  domain?: string | undefined;
+};
+
+/** A name a certificate can be issued for: lowercase labels, the last one not a number (so no IP address). */
+export const DOMAIN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+/** How long the certificate gets to arrive after the start: Caddy asks for it at once. */
+const CERT_SECONDS = 120;
 
 export function atLeast(version: string, min: string) {
   const a = version.replace(/^v/, "").split(/[.+-]/).map(Number);
@@ -78,14 +106,14 @@ export function readEnv(text: string) {
 }
 
 /** Secrets as `install.md` makes them: the database password in hex (it goes in a URL), the key 32 bytes in base64. */
-function newEnv(project: string, port: number) {
+function newEnv(project: string, port: number, host = "127.0.0.1") {
   const b64 = (n: number) => randomBytes(n).toString("base64");
   return [
     "# Written by npx dispand self-host. It holds the keys to everything this install stores: keep a copy apart",
     "# from your backups, and never replace it once the install has started.",
     `COMPOSE_PROJECT_NAME=${project}`,
     `DISPAND_PORT=${port}`,
-    "DISPAND_HOST=127.0.0.1",
+    `DISPAND_HOST=${host}`,
     `DISPAND_AUTH_SECRET=${b64(32)}`,
     `DISPAND_SECRET_KEY=${b64(32)}`,
     `DISPAND_SETUP_CODE=${randomBytes(24).toString("base64url")}`,
@@ -98,15 +126,15 @@ function newEnv(project: string, port: number) {
 const STAGED = /^(\.env|compose\.yaml|compose\.override\.yaml)\.\d+\.tmp$/;
 
 /**
- * Never over an existing file (one there is from this install, or the person's). Written whole beside it,
- * then linked in, so a run cut short leaves it whole or absent. `secret`: readable by this account only
- * before anything is written to it.
+ * Never over an existing file (one there is from this install, or the person's), unless `replace`. Written whole
+ * beside it, then linked (or renamed) in, so a run cut short leaves it whole: absent, as it was, or new.
+ * `secret`: readable by this account only before anything is written to it.
  */
-async function writeOnce(io: HostIo, platform: string, path: string, text: string, secret = false) {
-  if (existsSync(path)) return;
+async function writeOnce(io: HostIo, platform: string, path: string, text: string, { secret = false, replace = false } = {}) {
+  if (!replace && existsSync(path)) return;
   const tmp = `${path}.${process.pid}.tmp`;
   // Written through the handle made with it, so a file put in its place meanwhile never gets the text.
-  const fd = openSync(tmp, "wx", secret ? 0o600 : 0o644);
+  let fd = openSync(tmp, "wx", secret ? 0o600 : 0o644);
   try {
     // On Windows the mode is ignored: only this account keeps access, or nothing is written.
     if (secret && platform === "win32") {
@@ -115,9 +143,12 @@ async function writeOnce(io: HostIo, platform: string, path: string, text: strin
         throw new Stop(`Couldn't make ${path} readable by your account only (icacls): nothing was written. Choose another folder with --dir.`);
     }
     writeFileSync(fd, text);
-    linkSync(tmp, path);
-  } finally {
     closeSync(fd);
+    fd = -1;
+    if (replace) renameSync(tmp, path);
+    else linkSync(tmp, path);
+  } finally {
+    if (fd >= 0) closeSync(fd);
     rmSync(tmp, { force: true });
   }
 }
@@ -231,8 +262,48 @@ async function services(io: HostIo, dir: string) {
     .flatMap((line) => JSON.parse(line) as object | object[]) as { Service: string; State: string; Health?: string }[];
 }
 
+/** Whether `host` resolves to an address of this machine, which the certificate needs. */
+async function nameCheck(io: HostIo, host: string): Promise<Result> {
+  const found = await io.resolve(host);
+  if (!found.length)
+    return {
+      status: "problem",
+      found: `${host} doesn't resolve to an address yet, so no certificate can be issued for it.`,
+      fix: "Point its DNS record (A, and AAAA for IPv6) to this machine's public address, wait until it resolves, then run this again.",
+    };
+  const mine = io.addresses();
+  const elsewhere = found.filter((address) => !mine.includes(address));
+  if (!elsewhere.length) return { status: "ok", found: `${host} points to this machine (${found.join(", ")})` };
+  // Behind a router or a cloud's NAT, the public address is on neither interface: only the person knows.
+  return {
+    status: "warning",
+    found: `${host} points to ${elsewhere.join(", ")}, which isn't an address of this machine.`,
+    fix: "If that address is your router's or your cloud's and it forwards ports 80 and 443 here, go on. Otherwise correct the name's DNS record: the certificate can't arrive until it points here.",
+  };
+}
+
+/** Ports 80 and 443, which Caddy publishes: free, or held by this install's own Caddy. */
+async function httpsPortsCheck(io: HostIo, running: { Service: string; State: string }[]): Promise<Result> {
+  // Its own Caddy holds them on a rerun.
+  if (running.some((s) => s.Service === "caddy" && s.State === "running")) return { status: "ok", found: "Caddy is running on ports 80 and 443" };
+  const taken = [];
+  for (const p of [80, 443]) if (!(await io.portFree(p))) taken.push(p);
+  if (!taken.length) return { status: "ok", found: "Ports 80 and 443 are free" };
+  return {
+    status: "problem",
+    found: `${taken.length > 1 ? "Ports 80 and 443 are" : `Port ${taken[0]} is`} taken by another program: Caddy needs 80 and 443 to get the certificate and serve Dispand.`,
+    fix: `Stop that program (a web server already on this machine?), or put Dispand behind it instead: ${DOCS}/reverse-proxy.md`,
+  };
+}
+
+/** `.env`'s text with `DISPAND_HOST` set to `host`, every other line kept. */
+function withHost(text: string, host: string) {
+  const line = `DISPAND_HOST=${host}`;
+  return /^\s*DISPAND_HOST=.*$/m.test(text) ? text.replace(/^\s*DISPAND_HOST=.*$/m, line) : `${text.replace(/\n?$/, "\n")}${line}\n`;
+}
+
 export async function selfHost(io: HostIo, options: SelfHostOptions) {
-  const { dir, platform, composeYaml } = options;
+  const { dir, platform, composeYaml, httpsOverride, domain } = options;
   let { port, project } = options;
 
   const envPath = join(dir, ".env");
@@ -243,6 +314,15 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
     port = Number(existing.DISPAND_PORT);
     project = existing.COMPOSE_PROJECT_NAME!;
   }
+  const overridePath = join(dir, "compose.override.yaml");
+  const override = existing && existsSync(overridePath) ? readFileSync(overridePath, "utf8") : undefined;
+  // Ours by its first line, so a release's newer file, or the person's additions below it, still count.
+  const httpsInstall = override?.split("\n")[0] === httpsOverride.split("\n")[0];
+  /** Served by our Caddy: asked now, or so installed. */
+  const https = Boolean(domain) || httpsInstall;
+  const host = domain ?? (https ? existing?.DISPAND_HOST : undefined);
+  /** The override of an install on this machine only, as this command wrote it: replaced to add the domain. */
+  const toHttps = Boolean(domain) && override === OVERRIDE;
   let docker = false;
   let daemon = false;
   let appRunning = false;
@@ -257,7 +337,12 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
     // An install's own compose.yaml, kept as it is, names the images it starts.
     async () =>
       docker
-        ? imagesCheck(io, existing && existsSync(join(dir, "compose.yaml")) ? readFileSync(join(dir, "compose.yaml"), "utf8") : composeYaml, existing)
+        ? imagesCheck(
+            io,
+            (existing && existsSync(join(dir, "compose.yaml")) ? readFileSync(join(dir, "compose.yaml"), "utf8") : composeYaml) +
+              (httpsInstall ? override : https ? httpsOverride : ""),
+            existing,
+          )
         : undefined,
     async (): Promise<Result> => {
       if (missing.length)
@@ -266,10 +351,23 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
           found: `${envPath} lacks ${missing.join(", ")}. This never makes new secrets for an install that may hold data.`,
           fix: "Restore your copy of that file.",
         };
+      // Never over the person's own changes: they may hold their own proxy.
+      if (existing && domain && override !== undefined && !toHttps && !httpsInstall)
+        return {
+          status: "problem",
+          found: `${overridePath} holds changes of yours, so this won't replace it to serve ${domain}.`,
+          fix: `Move it aside and run this again (its changes are then yours to add back), or serve Dispand through your own proxy: ${DOCS}/reverse-proxy.md`,
+        };
       if (existing)
         return {
           status: "ok",
-          found: keeps ? `Dispand is installed in ${dir}: it keeps its port ${port} and project ${project}` : `Dispand is installed in ${dir}`,
+          found:
+            (!keeps
+              ? `Dispand is installed in ${dir}`
+              : https
+                ? `Dispand is installed in ${dir}: it keeps its project ${project}`
+                : `Dispand is installed in ${dir}: it keeps its port ${port} and project ${project}`) +
+            (domain && existing.DISPAND_HOST !== domain ? `, and gains https://${domain}: its data and secrets stay` : ""),
         };
       if (daemon) {
         const label = `label=com.docker.compose.project=${project}`;
@@ -295,10 +393,13 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
         return { status: "problem", found: `${dir} isn't empty and holds no Dispand install.`, fix: "Choose another folder with --dir." };
       return { status: "ok", found: `Installs in ${dir}` };
     },
-    async (): Promise<Result | undefined> => {
+    async () => (host ? nameCheck(io, host) : undefined),
+    async (): Promise<Result | Result[] | undefined> => {
       // Without Compose, an install's state can't be read: its own port would look taken. Its Compose problem already stops.
       if (existing && !docker) return undefined;
-      appRunning = existing ? (await services(io, dir)).some((s) => s.Service === "app" && s.State === "running") : false;
+      const running = existing ? await services(io, dir) : [];
+      appRunning = running.some((s) => s.Service === "app" && s.State === "running");
+      if (https) return httpsPortsCheck(io, running);
       if (appRunning) return { status: "ok", found: `Dispand is running on port ${port}` };
       if (await io.portFree(port)) return { status: "ok", found: `Port ${port} is free` };
       return existing
@@ -333,10 +434,12 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
   }
   for (const file of readdirSync(dir)) if (STAGED.test(file)) rmSync(join(dir, file), { force: true });
-  if (!existing) await writeOnce(io, platform, envPath, newEnv(project, port), true);
+  if (!existing) await writeOnce(io, platform, envPath, newEnv(project, port, domain), { secret: true });
+  else if (domain && existing.DISPAND_HOST !== domain)
+    await writeOnce(io, platform, envPath, withHost(readFileSync(envPath, "utf8"), domain), { secret: true, replace: true });
   // Missing after a run cut short; else kept as they are, with the person's changes.
   await writeOnce(io, platform, join(dir, "compose.yaml"), composeYaml);
-  await writeOnce(io, platform, join(dir, "compose.override.yaml"), OVERRIDE);
+  await writeOnce(io, platform, overridePath, https ? httpsOverride : OVERRIDE, { replace: toHttps });
 
   io.say(appRunning ? "Dispand is running: checking its health." : "Starting Dispand. The first time, it downloads its images: a few minutes.");
   const up = await io.run("docker", ["compose", "up", "--detach", "--wait", "--wait-timeout", String(WAIT_SECONDS)], { cwd: dir });
@@ -353,19 +456,39 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
     );
   }
 
+  await opened(io, { dir, envPath, address: https ? `https://${host}` : `http://127.0.0.1:${port}`, https });
+}
+
+/** With a domain, waits for its certificate; then opens the owner's sign-up and says what is where. */
+async function opened(io: HostIo, { dir, envPath, address, https }: { dir: string; envPath: string; address: string; https: boolean }) {
+  if (https) {
+    io.say(`Waiting for ${address} and its certificate.`);
+    const secure = await io.secure(new URL(address).hostname, CERT_SECONDS);
+    if (!secure)
+      throw new Stop(
+        [
+          `Dispand is running, but ${address} didn't answer with a valid certificate within ${CERT_SECONDS / 60} minutes. Its data and secrets are kept.`,
+          "Most often the name doesn't point to this machine yet, or ports 80 and 443 can't be reached from the internet. Caddy keeps",
+          "trying on its own; read why it can't get the certificate, then run this again:",
+          `  cd "${dir}" && docker compose logs caddy`,
+          `Help: ${DOCS}/troubleshooting.md`,
+        ].join("\n"),
+      );
+  }
+
   // `/setup` until the owner exists (a run cut short may not have got there), then the app sends it to the sign-in page.
-  const url = `http://127.0.0.1:${port}/setup`;
+  const url = `${address}/setup`;
   const opened = await io.open(url);
   io.say(
     [
       "",
-      `Dispand is running at http://127.0.0.1:${port}, on this machine only. ${opened ? `Opened ${url} in your browser.` : `Open ${url} in your browser.`}`,
+      `Dispand is running at ${address}${https ? "" : ", on this machine only"}. ${opened ? `Opened ${url} in your browser.` : `Open ${url} in your browser.`}`,
       "The first visit creates the owner account. It asks for a setup code: it is DISPAND_SETUP_CODE in",
       `  ${envPath}`,
       "Open that file to copy it. It isn't shown here, so it stays out of your terminal.",
       "",
       `Files: ${dir}`,
-      "  compose.yaml, compose.override.yaml (this machine only), .env (the secrets, readable only by you).",
+      `  compose.yaml, compose.override.yaml (${https ? `Caddy, for ${address}` : "this machine only"}), .env (the secrets, readable only by you).`,
       "  Keep a copy of .env apart from your backups: without it the data can't be opened.",
       `From ${dir}:`,
       "  Stop:    docker compose stop",
@@ -373,19 +496,52 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
       `  Update:  docker compose pull && docker compose up -d   (see ${DOCS}/upgrade.md)`,
       `  Back up: ${DOCS}/backup.md`,
       "  Remove:  docker compose down   (keeps the data; docker compose down --volumes deletes it for good)",
-      `To reach it from other machines, put HTTPS in front of it: ${DOCS}/reverse-proxy.md`,
-      "Next, add a runner for agents that use Claude Code or Codex: npx dispand runner",
+      ...(https
+        ? [`Next, add a runner for agents that use Claude Code or Codex: npx dispand runner --server ${address}`]
+        : [
+            // A runner pairs with an https:// address only, so `npx dispand runner` can't join this one yet.
+            "To reach it from other machines, and to add runners for Claude Code or Codex, it needs an https:// address:",
+            "  with a name pointing to this machine, run this again with --domain <name>,",
+            `  or put your own HTTPS proxy in front of it: ${DOCS}/reverse-proxy.md`,
+          ]),
     ].join("\n"),
   );
 }
 
-/** Whether nothing listens on `port` on 127.0.0.1. */
+/** Whether nothing listens on `port` on 127.0.0.1. Below 1024, where only root may listen, whether nothing answers there. */
 async function portFree(port: number) {
   return new Promise<boolean>((resolve) => {
     const server = createServer();
-    server.once("error", () => resolve(false));
+    server.once("error", (error: NodeJS.ErrnoException) => {
+      if (error.code !== "EACCES") return resolve(false);
+      const socket = connect({ port, host: "127.0.0.1" });
+      socket.once("connect", () => (socket.destroy(), resolve(false)));
+      socket.once("error", () => resolve(true));
+    });
     server.listen({ port, host: "127.0.0.1", exclusive: true }, () => server.close(() => resolve(true)));
   });
+}
+
+/** One try of `https://<host>/api/health` on this machine's port 443: no hairpin through a router needed. */
+function healthy(host: string) {
+  return new Promise<boolean>((resolve) => {
+    const req = request({ host: "127.0.0.1", port: 443, servername: host, headers: { host }, path: "/api/health", timeout: 5000 }, (res) => {
+      res.resume();
+      resolve(res.statusCode === 200);
+    });
+    req.once("timeout", () => req.destroy());
+    req.once("error", () => resolve(false));
+    req.end();
+  });
+}
+
+async function secure(host: string, seconds: number) {
+  const end = Date.now() + seconds * 1000;
+  for (;;) {
+    if (await healthy(host)) return true;
+    if (Date.now() > end) return false;
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+  }
 }
 
 const hostIo = (interactive: boolean, io: Io, isAmbient: (name: string) => boolean): HostIo => ({
@@ -409,25 +565,46 @@ const hostIo = (interactive: boolean, io: Io, isAmbient: (name: string) => boole
   paint: io.paint,
   portFree,
   freeBytes,
+  resolve: (name) =>
+    lookup(name, { all: true }).then(
+      (found) => found.map((a) => a.address),
+      () => [],
+    ),
+  addresses: () =>
+    Object.values(networkInterfaces())
+      .flat()
+      .flatMap((a) => (a && !a.internal ? [a.address] : [])),
+  secure,
 });
 
-/** `deploy/compose.yaml` as this release has it, put in by `build.ts`. */
+/** `deploy/compose.yaml` and `deploy/compose.https.yaml` as this release has them, put in by `build.ts`. */
 declare const COMPOSE_YAML: string;
+declare const HTTPS_OVERRIDE: string;
 
-/** `npx dispand self-host [--dir <folder>] [--port <port>] [--project <name>]`. */
+/** `npx dispand self-host [--dir <folder>] [--port <port>] [--project <name>] [--domain <name>]`. */
 export const run: Run = async (args, io: Io) => {
-  const { values } = parseArgs({ args, options: { dir: { type: "string" }, port: { type: "string" }, project: { type: "string" } } });
+  const { values } = parseArgs({
+    args,
+    options: { dir: { type: "string" }, port: { type: "string" }, project: { type: "string" }, domain: { type: "string" } },
+  });
+  const domain = values.domain?.trim().toLowerCase().replace(/\.$/, "");
+  if (domain !== undefined && !DOMAIN.test(domain))
+    throw new Stop(`${values.domain} isn't a domain name: give the name only, such as dispand.example.com, without https:// or a port.`);
+  // With a domain, Caddy publishes 80 and 443 and the app no port of its own.
+  if (domain && values.port) throw new Stop("--port is for an install on this machine only: with --domain, Dispand is served on ports 80 and 443.");
   const port = Number(values.port ?? 3000);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Stop(`${values.port} isn't a port: choose one from 1 to 65535.`);
   const project = values.project ?? "dispand";
   // Compose's own rule for project names.
   if (!/^[a-z0-9][a-z0-9_-]*$/.test(project)) throw new Stop(`${project} isn't a Compose project name: lowercase letters, digits, - and _.`);
   const dir = resolve(values.dir ?? join(homedir(), ".dispand", "server"));
-  await selfHost(hostIo(Boolean(process.stdin.isTTY), io, ambient(COMPOSE_YAML + OVERRIDE)), {
+  await selfHost(hostIo(Boolean(process.stdin.isTTY), io, ambient(COMPOSE_YAML + OVERRIDE + HTTPS_OVERRIDE)), {
     dir,
     port,
     project,
     platform: platform(),
     composeYaml: COMPOSE_YAML,
+    httpsOverride: HTTPS_OVERRIDE,
+    domain,
   });
 };

@@ -68,5 +68,8 @@ in that `.env`. An install already in the folder is started or opened, never rew
 short resumes with its secrets.
 
 Options: `--dir <folder>` (default `~/.dispand/server`), `--port <port>` (default `3000`), `--project
-<Compose project name>` (default `dispand`). Without a terminal it asks nothing. The guide:
+<Compose project name>` (default `dispand`), `--domain <name>`: served at `https://<name>` instead, by
+Caddy on ports 80 and 443 ([`deploy/compose.https.yaml`](../../deploy/compose.https.yaml) as the override),
+after checking the name resolves here and the ports are free; an install without a domain gains it,
+keeping its data. Without a terminal it asks nothing. The guide:
 [One command, on this machine](../../docs/user/self-hosting/install.md#one-command-on-this-machine).

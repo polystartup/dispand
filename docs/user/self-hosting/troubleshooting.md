@@ -125,6 +125,21 @@ minutes or less.
 Responses are buffered, or the read timeout is under 30 seconds. Turn buffering off and raise the
 timeout above 30 seconds. See [HTTPS and reverse proxy](reverse-proxy.md#what-the-proxy-must-do).
 
+### The certificate doesn't arrive
+
+`npx dispand self-host --domain` says that the address "didn't answer with a valid certificate", or
+the browser warns about the certificate. In the install's folder, `docker compose logs caddy` says
+why Caddy couldn't get it. Most often:
+
+- The name doesn't point to this machine yet: its DNS record is missing, wrong, or not yet seen
+  everywhere. An AAAA record (IPv6) that points elsewhere fails as well, even when the A record is
+  right.
+- Ports 80 and 443 aren't reachable from the internet: a firewall of the machine or of the cloud,
+  or a router that doesn't forward them.
+
+Caddy keeps trying on its own, waiting longer each time. Once fixed, run the command again: it keeps
+the install and waits for the certificate.
+
 ### A runner can't connect
 
 The proxy must pass WebSockets on `/runner/ws` with the `Authorization` and `Dispand-Protocol`
