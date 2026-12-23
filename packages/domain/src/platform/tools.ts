@@ -343,26 +343,47 @@ async function definitionChecked(app: PlatformApp, job: JobIdentity, input: unkn
  * subscription. Applying it checks again, with the person who approved it (`runners/grants.ts`).
  */
 async function runsOnShown(app: PlatformApp, job: JobIdentity, input: unknown, of: "trigger" | "workflow"): Promise<unknown> {
-  const { id, takeOver, workspaceKey } = input as { id?: string; takeOver?: true; workspaceKey?: boolean };
-  if (!id || (takeOver === undefined && workspaceKey === undefined)) return undefined;
+  const { id, takeOver, workspaceKey, def } = input as { id?: string; takeOver?: true; workspaceKey?: boolean; def?: WorkflowDef };
+  // A workflow's schedule made by this save is its approver's: said on the card, whatever the item asks.
+  const scheduled = of === "workflow" && def?.trigger.type === "schedule";
+  if (!id) return scheduled ? { newSchedule: true } : undefined;
+  if (takeOver === undefined && workspaceKey === undefined && !scheduled) return undefined;
   const [row] =
     of === "trigger"
       ? await app.db
-          .select({ ownerId: triggers.ownerId, workspaceKey: triggers.workspaceKey, name: user.name, organizationId: workspaces.organizationId })
+          .select({
+            ownerId: triggers.ownerId,
+            workspaceKey: triggers.workspaceKey,
+            name: user.name,
+            organizationId: workspaces.organizationId,
+            schedule: sql<boolean>`${triggers.kind} = 'schedule'`,
+          })
           .from(triggers)
           .innerJoin(agents, eq(agents.id, triggers.agentId))
           .innerJoin(workspaces, eq(workspaces.id, agents.workspaceId))
           .leftJoin(user, eq(user.id, triggers.ownerId))
           .where(and(eq(triggers.id, id), eq(agents.workspaceId, job.workspaceId)))
       : await app.db
-          .select({ ownerId: schedules.ownerId, workspaceKey: schedules.workspaceKey, name: user.name, organizationId: workspaces.organizationId })
+          .select({
+            ownerId: schedules.ownerId,
+            workspaceKey: schedules.workspaceKey,
+            name: user.name,
+            organizationId: workspaces.organizationId,
+            schedule: sql<boolean>`true`,
+          })
           .from(schedules)
           .innerJoin(workflowsTable, eq(workflowsTable.id, schedules.workflowId))
           .innerJoin(workspaces, eq(workspaces.id, workflowsTable.workspaceId))
           .leftJoin(user, eq(user.id, schedules.ownerId))
           .where(and(eq(schedules.workflowId, id), eq(workflowsTable.workspaceId, job.workspaceId)));
-  if (!row) return undefined;
+  if (!row) return scheduled ? { newSchedule: true } : undefined;
+  if (takeOver === undefined && workspaceKey === undefined) return undefined;
   const owner = row.ownerId && row.name && (await authorize(app.db, row.ownerId, row.organizationId, job.workspaceId)) ? row.name : null;
+  // Only a schedule's Jobs use a subscription: another trigger taken over changes whose its Jobs are, nothing else.
+  if (!row.schedule) return { owner };
+  // What a schedule taken over runs on is said, not read from the schedule when it is applied: what the card shows is what is approved.
+  if (takeOver && workspaceKey === undefined)
+    return "taking a schedule over says what it runs on then: workspaceKey: false for the approver's subscription, or true for the workspace's model key.";
   if (workspaceKey === false && !takeOver && owner && row.ownerId !== (await addresseeOf(app.db, job.runId)))
     return `only ${owner} may take this schedule off the workspace's model key, for their own subscription, by approving it themselves. With takeOver: true it becomes the approver's instead, on their subscription.`;
   return { runsOn: { owner, workspaceKey: row.workspaceKey } };

@@ -228,6 +228,11 @@ test("Runs on in a proposal: its owner approves their own subscription; someone 
   await approveAs(db, asked, "jane");
   expect(await s.tool("proposal_apply", { proposalId: asked })).toMatchObject({ ok: true });
   expect(await row()).toMatchObject({ ownerId: context.ownerId, workspaceKey: true });
+  // Taking it over says what it runs on then, so the card shows what is approved.
+  expect(await s.propose([{ tool: "triggers_update", input: { id: daily.id, takeOver: true } }], janes)).toMatchObject({
+    ok: false,
+    error: expect.stringMatching(/taking a schedule over says what it runs on/),
+  });
   // Taking it over is hers to approve: it becomes Jane's, on her subscription.
   const mine = s.idOf(await s.propose([{ tool: "triggers_update", input: { id: daily.id, takeOver: true, workspaceKey: false } }], janes));
   await approveAs(db, mine, "jane");

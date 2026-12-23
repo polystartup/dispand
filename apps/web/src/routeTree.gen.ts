@@ -8,1229 +8,1240 @@
 // You should NOT make any changes in this file as it will be overwritten.
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
-import { Route as rootRouteImport } from "./routes/__root";
-import { Route as AppRouteImport } from "./routes/_app";
-import { Route as InvitationRouteImport } from "./routes/invitation";
-import { Route as LoginRouteImport } from "./routes/login";
-import { Route as ResetPasswordRouteImport } from "./routes/reset-password";
-import { Route as SetupRouteImport } from "./routes/setup";
-import { Route as AppIndexRouteImport } from "./routes/_app.index";
-import { Route as AppAssistantRouteImport } from "./routes/_app.assistant";
-import { Route as AppAuditRouteImport } from "./routes/_app.audit";
-import { Route as AppHelpRouteImport } from "./routes/_app.help";
-import { Route as AppInboxRouteImport } from "./routes/_app.inbox";
-import { Route as AppNotificationsRouteImport } from "./routes/_app.notifications";
-import { Route as AppPairRouteImport } from "./routes/_app.pair";
-import { Route as AppUsageRouteImport } from "./routes/_app.usage";
-import { Route as AppWorkRouteImport } from "./routes/_app.work";
-import { Route as ApiHealthRouteImport } from "./routes/api/health";
-import { Route as ConnectHandleRouteImport } from "./routes/connect/$handle";
-import { Route as ConnectAuthorizeRouteImport } from "./routes/connect/authorize";
-import { Route as FilesIdRouteImport } from "./routes/files/$id";
-import { Route as McpIndexRouteImport } from "./routes/mcp/index";
-import { Route as HooksSecretRouteImport } from "./routes/hooks/$secret";
-import { Route as McpJobRouteImport } from "./routes/mcp/job";
-import { Route as OauthCallbackRouteImport } from "./routes/oauth/callback";
-import { Route as OauthMetadataRouteImport } from "./routes/oauth/metadata";
-import { Route as RunnerPairRouteImport } from "./routes/runner/pair";
-import { Route as RunnerPairCollectRouteImport } from "./routes/runner/pair-collect";
-import { Route as RunnerUpdateRouteImport } from "./routes/runner/update";
-import { Route as DotwellKnownOauthProtectedResourceMcpRouteImport } from "./routes/[.]well-known/oauth-protected-resource/mcp";
-import { Route as AppPPageIdRouteImport } from "./routes/_app.p.$pageId";
-import { Route as AppSettingsConnectedAppsRouteImport } from "./routes/_app.settings.connected-apps";
-import { Route as AppSettingsMemoryRouteImport } from "./routes/_app.settings.memory";
-import { Route as AppSettingsPagesRouteImport } from "./routes/_app.settings.pages";
-import { Route as AppSettingsPeopleRouteImport } from "./routes/_app.settings.people";
-import { Route as AppSettingsSkillsRouteImport } from "./routes/_app.settings.skills";
-import { Route as AppSettingsSpendingRouteImport } from "./routes/_app.settings.spending";
-import { Route as AppSettingsSystemRouteImport } from "./routes/_app.settings.system";
-import { Route as AppSettingsToolsRouteImport } from "./routes/_app.settings.tools";
-import { Route as ApiAuthSplatRouteImport } from "./routes/api/auth.$";
-import { Route as ApiRpcSplatRouteImport } from "./routes/api/rpc.$";
-import { Route as ConnectRequestHandleRouteImport } from "./routes/connect/request.$handle";
-import { Route as McpJobFilesRouteImport } from "./routes/mcp/job_.files";
-import { Route as McpJobToolsRouteImport } from "./routes/mcp/job_.tools";
-import { Route as RunnerAttachmentsIdRouteImport } from "./routes/runner/attachments.$id";
-import { Route as RunnerNativePluginsPluginIdRouteImport } from "./routes/runner/native-plugins.$pluginId";
-import { Route as RunnerPackagesIdRouteImport } from "./routes/runner/packages.$id";
-import { Route as RunnerPluginsToolIdRouteImport } from "./routes/runner/plugins.$toolId";
-import { Route as DotwellKnownOauthAuthorizationServerApiAuthRouteImport } from "./routes/[.]well-known/oauth-authorization-server/api/auth";
-import { Route as AppSettingsAgentsIndexRouteImport } from "./routes/_app.settings.agents.index";
-import { Route as AppSettingsAgentsIdRouteImport } from "./routes/_app.settings.agents.$id";
-import { Route as AppSettingsAgentsNewRouteImport } from "./routes/_app.settings.agents.new";
-import { Route as AppSettingsDataIndexRouteImport } from "./routes/_app.settings.data.index";
-import { Route as AppSettingsDataTableIdRouteImport } from "./routes/_app.settings.data.$tableId";
-import { Route as AppSettingsHarnessesIndexRouteImport } from "./routes/_app.settings.harnesses.index";
-import { Route as AppSettingsHarnessesRunnersRouteImport } from "./routes/_app.settings.harnesses.runners";
-import { Route as AppSettingsPluginsIndexRouteImport } from "./routes/_app.settings.plugins.index";
-import { Route as AppSettingsPluginsInstalledRouteImport } from "./routes/_app.settings.plugins.installed";
-import { Route as AppSettingsWorkflowsIndexRouteImport } from "./routes/_app.settings.workflows.index";
-import { Route as AppSettingsWorkflowsIdRouteImport } from "./routes/_app.settings.workflows.$id";
-import { Route as AppSettingsWorkflowsIdRunsRouteImport } from "./routes/_app.settings.workflows.$id_.runs";
-import { Route as AppSettingsWorkflowsRunsIndexRouteImport } from "./routes/_app.settings.workflows.runs.index";
-import { Route as AppSettingsWorkflowsRunsRunIdRouteImport } from "./routes/_app.settings.workflows.runs.$runId";
+import { Route as rootRouteImport } from './routes/__root'
+import { Route as AppRouteImport } from './routes/_app'
+import { Route as InvitationRouteImport } from './routes/invitation'
+import { Route as LoginRouteImport } from './routes/login'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as SetupRouteImport } from './routes/setup'
+import { Route as AppIndexRouteImport } from './routes/_app.index'
+import { Route as AppAssistantRouteImport } from './routes/_app.assistant'
+import { Route as AppAuditRouteImport } from './routes/_app.audit'
+import { Route as AppHelpRouteImport } from './routes/_app.help'
+import { Route as AppInboxRouteImport } from './routes/_app.inbox'
+import { Route as AppNotificationsRouteImport } from './routes/_app.notifications'
+import { Route as AppPairRouteImport } from './routes/_app.pair'
+import { Route as AppUsageRouteImport } from './routes/_app.usage'
+import { Route as AppWorkRouteImport } from './routes/_app.work'
+import { Route as ApiHealthRouteImport } from './routes/api/health'
+import { Route as ConnectHandleRouteImport } from './routes/connect/$handle'
+import { Route as ConnectAuthorizeRouteImport } from './routes/connect/authorize'
+import { Route as FilesIdRouteImport } from './routes/files/$id'
+import { Route as HooksSecretRouteImport } from './routes/hooks/$secret'
+import { Route as McpIndexRouteImport } from './routes/mcp/index'
+import { Route as McpJobRouteImport } from './routes/mcp/job'
+import { Route as OauthCallbackRouteImport } from './routes/oauth/callback'
+import { Route as OauthMetadataRouteImport } from './routes/oauth/metadata'
+import { Route as RunnerPairRouteImport } from './routes/runner/pair'
+import { Route as RunnerPairCollectRouteImport } from './routes/runner/pair-collect'
+import { Route as RunnerUpdateRouteImport } from './routes/runner/update'
+import { Route as DotwellKnownOauthProtectedResourceMcpRouteImport } from './routes/[.]well-known/oauth-protected-resource/mcp'
+import { Route as AppPPageIdRouteImport } from './routes/_app.p.$pageId'
+import { Route as AppSettingsConnectedAppsRouteImport } from './routes/_app.settings.connected-apps'
+import { Route as AppSettingsMemoryRouteImport } from './routes/_app.settings.memory'
+import { Route as AppSettingsPagesRouteImport } from './routes/_app.settings.pages'
+import { Route as AppSettingsPeopleRouteImport } from './routes/_app.settings.people'
+import { Route as AppSettingsSkillsRouteImport } from './routes/_app.settings.skills'
+import { Route as AppSettingsSpendingRouteImport } from './routes/_app.settings.spending'
+import { Route as AppSettingsSystemRouteImport } from './routes/_app.settings.system'
+import { Route as AppSettingsToolsRouteImport } from './routes/_app.settings.tools'
+import { Route as ApiAuthSplatRouteImport } from './routes/api/auth.$'
+import { Route as ApiRpcSplatRouteImport } from './routes/api/rpc.$'
+import { Route as ConnectRequestHandleRouteImport } from './routes/connect/request.$handle'
+import { Route as McpJobFilesRouteImport } from './routes/mcp/job_.files'
+import { Route as McpJobToolsRouteImport } from './routes/mcp/job_.tools'
+import { Route as RunnerAttachmentsIdRouteImport } from './routes/runner/attachments.$id'
+import { Route as RunnerNativePluginsPluginIdRouteImport } from './routes/runner/native-plugins.$pluginId'
+import { Route as RunnerPackagesIdRouteImport } from './routes/runner/packages.$id'
+import { Route as RunnerPluginsToolIdRouteImport } from './routes/runner/plugins.$toolId'
+import { Route as DotwellKnownOauthAuthorizationServerApiAuthRouteImport } from './routes/[.]well-known/oauth-authorization-server/api/auth'
+import { Route as AppSettingsAgentsIndexRouteImport } from './routes/_app.settings.agents.index'
+import { Route as AppSettingsAgentsIdRouteImport } from './routes/_app.settings.agents.$id'
+import { Route as AppSettingsAgentsNewRouteImport } from './routes/_app.settings.agents.new'
+import { Route as AppSettingsDataIndexRouteImport } from './routes/_app.settings.data.index'
+import { Route as AppSettingsDataTableIdRouteImport } from './routes/_app.settings.data.$tableId'
+import { Route as AppSettingsHarnessesIndexRouteImport } from './routes/_app.settings.harnesses.index'
+import { Route as AppSettingsHarnessesRunnersRouteImport } from './routes/_app.settings.harnesses.runners'
+import { Route as AppSettingsPluginsIndexRouteImport } from './routes/_app.settings.plugins.index'
+import { Route as AppSettingsPluginsInstalledRouteImport } from './routes/_app.settings.plugins.installed'
+import { Route as AppSettingsWorkflowsIndexRouteImport } from './routes/_app.settings.workflows.index'
+import { Route as AppSettingsWorkflowsIdRouteImport } from './routes/_app.settings.workflows.$id'
+import { Route as AppSettingsWorkflowsIdRunsRouteImport } from './routes/_app.settings.workflows.$id_.runs'
+import { Route as AppSettingsWorkflowsRunsIndexRouteImport } from './routes/_app.settings.workflows.runs.index'
+import { Route as AppSettingsWorkflowsRunsRunIdRouteImport } from './routes/_app.settings.workflows.runs.$runId'
 
 const AppRoute = AppRouteImport.update({
-  id: "/_app",
+  id: '/_app',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const InvitationRoute = InvitationRouteImport.update({
-  id: "/invitation",
-  path: "/invitation",
+  id: '/invitation',
+  path: '/invitation',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const LoginRoute = LoginRouteImport.update({
-  id: "/login",
-  path: "/login",
+  id: '/login',
+  path: '/login',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
-  id: "/reset-password",
-  path: "/reset-password",
+  id: '/reset-password',
+  path: '/reset-password',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const SetupRoute = SetupRouteImport.update({
-  id: "/setup",
-  path: "/setup",
+  id: '/setup',
+  path: '/setup',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const AppIndexRoute = AppIndexRouteImport.update({
-  id: "/",
-  path: "/",
+  id: '/',
+  path: '/',
   getParentRoute: () => AppRoute,
-} as any);
+} as any)
 const AppAssistantRoute = AppAssistantRouteImport.update({
-  id: "/assistant",
-  path: "/assistant",
+  id: '/assistant',
+  path: '/assistant',
   getParentRoute: () => AppRoute,
-} as any);
+} as any)
 const AppAuditRoute = AppAuditRouteImport.update({
-  id: "/audit",
-  path: "/audit",
+  id: '/audit',
+  path: '/audit',
   getParentRoute: () => AppRoute,
-} as any);
+} as any)
 const AppHelpRoute = AppHelpRouteImport.update({
-  id: "/help",
-  path: "/help",
+  id: '/help',
+  path: '/help',
   getParentRoute: () => AppRoute,
-} as any);
+} as any)
 const AppInboxRoute = AppInboxRouteImport.update({
-  id: "/inbox",
-  path: "/inbox",
+  id: '/inbox',
+  path: '/inbox',
   getParentRoute: () => AppRoute,
-} as any);
+} as any)
 const AppNotificationsRoute = AppNotificationsRouteImport.update({
-  id: "/notifications",
-  path: "/notifications",
+  id: '/notifications',
+  path: '/notifications',
   getParentRoute: () => AppRoute,
-} as any);
+} as any)
 const AppPairRoute = AppPairRouteImport.update({
-  id: "/pair",
-  path: "/pair",
+  id: '/pair',
+  path: '/pair',
   getParentRoute: () => AppRoute,
-} as any);
+} as any)
 const AppUsageRoute = AppUsageRouteImport.update({
-  id: "/usage",
-  path: "/usage",
+  id: '/usage',
+  path: '/usage',
   getParentRoute: () => AppRoute,
-} as any);
+} as any)
 const AppWorkRoute = AppWorkRouteImport.update({
-  id: "/work",
-  path: "/work",
+  id: '/work',
+  path: '/work',
   getParentRoute: () => AppRoute,
-} as any);
+} as any)
 const ApiHealthRoute = ApiHealthRouteImport.update({
-  id: "/api/health",
-  path: "/api/health",
+  id: '/api/health',
+  path: '/api/health',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const ConnectHandleRoute = ConnectHandleRouteImport.update({
-  id: "/connect/$handle",
-  path: "/connect/$handle",
+  id: '/connect/$handle',
+  path: '/connect/$handle',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const ConnectAuthorizeRoute = ConnectAuthorizeRouteImport.update({
-  id: "/connect/authorize",
-  path: "/connect/authorize",
+  id: '/connect/authorize',
+  path: '/connect/authorize',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const FilesIdRoute = FilesIdRouteImport.update({
-  id: "/files/$id",
-  path: "/files/$id",
+  id: '/files/$id',
+  path: '/files/$id',
   getParentRoute: () => rootRouteImport,
-} as any);
-const McpIndexRoute = McpIndexRouteImport.update({
-  id: "/mcp/",
-  path: "/mcp/",
-  getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const HooksSecretRoute = HooksSecretRouteImport.update({
-  id: "/hooks/$secret",
-  path: "/hooks/$secret",
+  id: '/hooks/$secret',
+  path: '/hooks/$secret',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
+const McpIndexRoute = McpIndexRouteImport.update({
+  id: '/mcp/',
+  path: '/mcp/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const McpJobRoute = McpJobRouteImport.update({
-  id: "/mcp/job",
-  path: "/mcp/job",
+  id: '/mcp/job',
+  path: '/mcp/job',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const OauthCallbackRoute = OauthCallbackRouteImport.update({
-  id: "/oauth/callback",
-  path: "/oauth/callback",
+  id: '/oauth/callback',
+  path: '/oauth/callback',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const OauthMetadataRoute = OauthMetadataRouteImport.update({
-  id: "/oauth/metadata",
-  path: "/oauth/metadata",
+  id: '/oauth/metadata',
+  path: '/oauth/metadata',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const RunnerPairRoute = RunnerPairRouteImport.update({
-  id: "/runner/pair",
-  path: "/runner/pair",
+  id: '/runner/pair',
+  path: '/runner/pair',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const RunnerPairCollectRoute = RunnerPairCollectRouteImport.update({
-  id: "/runner/pair-collect",
-  path: "/runner/pair-collect",
+  id: '/runner/pair-collect',
+  path: '/runner/pair-collect',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const RunnerUpdateRoute = RunnerUpdateRouteImport.update({
-  id: "/runner/update",
-  path: "/runner/update",
+  id: '/runner/update',
+  path: '/runner/update',
   getParentRoute: () => rootRouteImport,
-} as any);
-const DotwellKnownOauthProtectedResourceMcpRoute = DotwellKnownOauthProtectedResourceMcpRouteImport.update({
-  id: "/.well-known/oauth-protected-resource/mcp",
-  path: "/.well-known/oauth-protected-resource/mcp",
-  getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
+const DotwellKnownOauthProtectedResourceMcpRoute =
+  DotwellKnownOauthProtectedResourceMcpRouteImport.update({
+    id: '/.well-known/oauth-protected-resource/mcp',
+    path: '/.well-known/oauth-protected-resource/mcp',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const AppPPageIdRoute = AppPPageIdRouteImport.update({
-  id: "/p/$pageId",
-  path: "/p/$pageId",
+  id: '/p/$pageId',
+  path: '/p/$pageId',
   getParentRoute: () => AppRoute,
-} as any);
-const AppSettingsConnectedAppsRoute = AppSettingsConnectedAppsRouteImport.update({
-  id: "/settings/connected-apps",
-  path: "/settings/connected-apps",
-  getParentRoute: () => AppRoute,
-} as any);
+} as any)
+const AppSettingsConnectedAppsRoute =
+  AppSettingsConnectedAppsRouteImport.update({
+    id: '/settings/connected-apps',
+    path: '/settings/connected-apps',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppSettingsMemoryRoute = AppSettingsMemoryRouteImport.update({
-  id: "/settings/memory",
-  path: "/settings/memory",
+  id: '/settings/memory',
+  path: '/settings/memory',
   getParentRoute: () => AppRoute,
-} as any);
+} as any)
 const AppSettingsPagesRoute = AppSettingsPagesRouteImport.update({
-  id: "/settings/pages",
-  path: "/settings/pages",
+  id: '/settings/pages',
+  path: '/settings/pages',
   getParentRoute: () => AppRoute,
-} as any);
+} as any)
 const AppSettingsPeopleRoute = AppSettingsPeopleRouteImport.update({
-  id: "/settings/people",
-  path: "/settings/people",
+  id: '/settings/people',
+  path: '/settings/people',
   getParentRoute: () => AppRoute,
-} as any);
+} as any)
 const AppSettingsSkillsRoute = AppSettingsSkillsRouteImport.update({
-  id: "/settings/skills",
-  path: "/settings/skills",
+  id: '/settings/skills',
+  path: '/settings/skills',
   getParentRoute: () => AppRoute,
-} as any);
+} as any)
 const AppSettingsSpendingRoute = AppSettingsSpendingRouteImport.update({
-  id: "/settings/spending",
-  path: "/settings/spending",
+  id: '/settings/spending',
+  path: '/settings/spending',
   getParentRoute: () => AppRoute,
-} as any);
+} as any)
 const AppSettingsSystemRoute = AppSettingsSystemRouteImport.update({
-  id: "/settings/system",
-  path: "/settings/system",
+  id: '/settings/system',
+  path: '/settings/system',
   getParentRoute: () => AppRoute,
-} as any);
+} as any)
 const AppSettingsToolsRoute = AppSettingsToolsRouteImport.update({
-  id: "/settings/tools",
-  path: "/settings/tools",
+  id: '/settings/tools',
+  path: '/settings/tools',
   getParentRoute: () => AppRoute,
-} as any);
+} as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
-  id: "/api/auth/$",
-  path: "/api/auth/$",
+  id: '/api/auth/$',
+  path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const ApiRpcSplatRoute = ApiRpcSplatRouteImport.update({
-  id: "/api/rpc/$",
-  path: "/api/rpc/$",
+  id: '/api/rpc/$',
+  path: '/api/rpc/$',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const ConnectRequestHandleRoute = ConnectRequestHandleRouteImport.update({
-  id: "/connect/request/$handle",
-  path: "/connect/request/$handle",
+  id: '/connect/request/$handle',
+  path: '/connect/request/$handle',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const McpJobFilesRoute = McpJobFilesRouteImport.update({
-  id: "/mcp/job_/files",
-  path: "/mcp/job/files",
+  id: '/mcp/job_/files',
+  path: '/mcp/job/files',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const McpJobToolsRoute = McpJobToolsRouteImport.update({
-  id: "/mcp/job_/tools",
-  path: "/mcp/job/tools",
+  id: '/mcp/job_/tools',
+  path: '/mcp/job/tools',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const RunnerAttachmentsIdRoute = RunnerAttachmentsIdRouteImport.update({
-  id: "/runner/attachments/$id",
-  path: "/runner/attachments/$id",
+  id: '/runner/attachments/$id',
+  path: '/runner/attachments/$id',
   getParentRoute: () => rootRouteImport,
-} as any);
-const RunnerNativePluginsPluginIdRoute = RunnerNativePluginsPluginIdRouteImport.update({
-  id: "/runner/native-plugins/$pluginId",
-  path: "/runner/native-plugins/$pluginId",
-  getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
+const RunnerNativePluginsPluginIdRoute =
+  RunnerNativePluginsPluginIdRouteImport.update({
+    id: '/runner/native-plugins/$pluginId',
+    path: '/runner/native-plugins/$pluginId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const RunnerPackagesIdRoute = RunnerPackagesIdRouteImport.update({
-  id: "/runner/packages/$id",
-  path: "/runner/packages/$id",
+  id: '/runner/packages/$id',
+  path: '/runner/packages/$id',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const RunnerPluginsToolIdRoute = RunnerPluginsToolIdRouteImport.update({
-  id: "/runner/plugins/$toolId",
-  path: "/runner/plugins/$toolId",
+  id: '/runner/plugins/$toolId',
+  path: '/runner/plugins/$toolId',
   getParentRoute: () => rootRouteImport,
-} as any);
-const DotwellKnownOauthAuthorizationServerApiAuthRoute = DotwellKnownOauthAuthorizationServerApiAuthRouteImport.update({
-  id: "/.well-known/oauth-authorization-server/api/auth",
-  path: "/.well-known/oauth-authorization-server/api/auth",
-  getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
+const DotwellKnownOauthAuthorizationServerApiAuthRoute =
+  DotwellKnownOauthAuthorizationServerApiAuthRouteImport.update({
+    id: '/.well-known/oauth-authorization-server/api/auth',
+    path: '/.well-known/oauth-authorization-server/api/auth',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const AppSettingsAgentsIndexRoute = AppSettingsAgentsIndexRouteImport.update({
-  id: "/settings/agents/",
-  path: "/settings/agents/",
+  id: '/settings/agents/',
+  path: '/settings/agents/',
   getParentRoute: () => AppRoute,
-} as any);
+} as any)
 const AppSettingsAgentsIdRoute = AppSettingsAgentsIdRouteImport.update({
-  id: "/settings/agents/$id",
-  path: "/settings/agents/$id",
+  id: '/settings/agents/$id',
+  path: '/settings/agents/$id',
   getParentRoute: () => AppRoute,
-} as any);
+} as any)
 const AppSettingsAgentsNewRoute = AppSettingsAgentsNewRouteImport.update({
-  id: "/settings/agents/new",
-  path: "/settings/agents/new",
+  id: '/settings/agents/new',
+  path: '/settings/agents/new',
   getParentRoute: () => AppRoute,
-} as any);
+} as any)
 const AppSettingsDataIndexRoute = AppSettingsDataIndexRouteImport.update({
-  id: "/settings/data/",
-  path: "/settings/data/",
+  id: '/settings/data/',
+  path: '/settings/data/',
   getParentRoute: () => AppRoute,
-} as any);
+} as any)
 const AppSettingsDataTableIdRoute = AppSettingsDataTableIdRouteImport.update({
-  id: "/settings/data/$tableId",
-  path: "/settings/data/$tableId",
+  id: '/settings/data/$tableId',
+  path: '/settings/data/$tableId',
   getParentRoute: () => AppRoute,
-} as any);
-const AppSettingsHarnessesIndexRoute = AppSettingsHarnessesIndexRouteImport.update({
-  id: "/settings/harnesses/",
-  path: "/settings/harnesses/",
-  getParentRoute: () => AppRoute,
-} as any);
-const AppSettingsHarnessesRunnersRoute = AppSettingsHarnessesRunnersRouteImport.update({
-  id: "/settings/harnesses/runners",
-  path: "/settings/harnesses/runners",
-  getParentRoute: () => AppRoute,
-} as any);
+} as any)
+const AppSettingsHarnessesIndexRoute =
+  AppSettingsHarnessesIndexRouteImport.update({
+    id: '/settings/harnesses/',
+    path: '/settings/harnesses/',
+    getParentRoute: () => AppRoute,
+  } as any)
+const AppSettingsHarnessesRunnersRoute =
+  AppSettingsHarnessesRunnersRouteImport.update({
+    id: '/settings/harnesses/runners',
+    path: '/settings/harnesses/runners',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppSettingsPluginsIndexRoute = AppSettingsPluginsIndexRouteImport.update({
-  id: "/settings/plugins/",
-  path: "/settings/plugins/",
+  id: '/settings/plugins/',
+  path: '/settings/plugins/',
   getParentRoute: () => AppRoute,
-} as any);
-const AppSettingsPluginsInstalledRoute = AppSettingsPluginsInstalledRouteImport.update({
-  id: "/settings/plugins/installed",
-  path: "/settings/plugins/installed",
-  getParentRoute: () => AppRoute,
-} as any);
-const AppSettingsWorkflowsIndexRoute = AppSettingsWorkflowsIndexRouteImport.update({
-  id: "/settings/workflows/",
-  path: "/settings/workflows/",
-  getParentRoute: () => AppRoute,
-} as any);
+} as any)
+const AppSettingsPluginsInstalledRoute =
+  AppSettingsPluginsInstalledRouteImport.update({
+    id: '/settings/plugins/installed',
+    path: '/settings/plugins/installed',
+    getParentRoute: () => AppRoute,
+  } as any)
+const AppSettingsWorkflowsIndexRoute =
+  AppSettingsWorkflowsIndexRouteImport.update({
+    id: '/settings/workflows/',
+    path: '/settings/workflows/',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppSettingsWorkflowsIdRoute = AppSettingsWorkflowsIdRouteImport.update({
-  id: "/settings/workflows/$id",
-  path: "/settings/workflows/$id",
+  id: '/settings/workflows/$id',
+  path: '/settings/workflows/$id',
   getParentRoute: () => AppRoute,
-} as any);
-const AppSettingsWorkflowsIdRunsRoute = AppSettingsWorkflowsIdRunsRouteImport.update({
-  id: "/settings/workflows/$id_/runs",
-  path: "/settings/workflows/$id/runs",
-  getParentRoute: () => AppRoute,
-} as any);
-const AppSettingsWorkflowsRunsIndexRoute = AppSettingsWorkflowsRunsIndexRouteImport.update({
-  id: "/settings/workflows/runs/",
-  path: "/settings/workflows/runs/",
-  getParentRoute: () => AppRoute,
-} as any);
-const AppSettingsWorkflowsRunsRunIdRoute = AppSettingsWorkflowsRunsRunIdRouteImport.update({
-  id: "/settings/workflows/runs/$runId",
-  path: "/settings/workflows/runs/$runId",
-  getParentRoute: () => AppRoute,
-} as any);
+} as any)
+const AppSettingsWorkflowsIdRunsRoute =
+  AppSettingsWorkflowsIdRunsRouteImport.update({
+    id: '/settings/workflows/$id_/runs',
+    path: '/settings/workflows/$id/runs',
+    getParentRoute: () => AppRoute,
+  } as any)
+const AppSettingsWorkflowsRunsIndexRoute =
+  AppSettingsWorkflowsRunsIndexRouteImport.update({
+    id: '/settings/workflows/runs/',
+    path: '/settings/workflows/runs/',
+    getParentRoute: () => AppRoute,
+  } as any)
+const AppSettingsWorkflowsRunsRunIdRoute =
+  AppSettingsWorkflowsRunsRunIdRouteImport.update({
+    id: '/settings/workflows/runs/$runId',
+    path: '/settings/workflows/runs/$runId',
+    getParentRoute: () => AppRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
-  "/": typeof AppIndexRoute;
-  "/invitation": typeof InvitationRoute;
-  "/login": typeof LoginRoute;
-  "/reset-password": typeof ResetPasswordRoute;
-  "/setup": typeof SetupRoute;
-  "/assistant": typeof AppAssistantRoute;
-  "/audit": typeof AppAuditRoute;
-  "/help": typeof AppHelpRoute;
-  "/inbox": typeof AppInboxRoute;
-  "/notifications": typeof AppNotificationsRoute;
-  "/pair": typeof AppPairRoute;
-  "/usage": typeof AppUsageRoute;
-  "/work": typeof AppWorkRoute;
-  "/api/health": typeof ApiHealthRoute;
-  "/connect/$handle": typeof ConnectHandleRoute;
-  "/connect/authorize": typeof ConnectAuthorizeRoute;
-  "/files/$id": typeof FilesIdRoute;
-  "/hooks/$secret": typeof HooksSecretRoute;
-  "/mcp/job": typeof McpJobRoute;
-  "/oauth/callback": typeof OauthCallbackRoute;
-  "/oauth/metadata": typeof OauthMetadataRoute;
-  "/runner/pair": typeof RunnerPairRoute;
-  "/runner/pair-collect": typeof RunnerPairCollectRoute;
-  "/runner/update": typeof RunnerUpdateRoute;
-  "/mcp/": typeof McpIndexRoute;
-  "/.well-known/oauth-protected-resource/mcp": typeof DotwellKnownOauthProtectedResourceMcpRoute;
-  "/p/$pageId": typeof AppPPageIdRoute;
-  "/settings/connected-apps": typeof AppSettingsConnectedAppsRoute;
-  "/settings/memory": typeof AppSettingsMemoryRoute;
-  "/settings/pages": typeof AppSettingsPagesRoute;
-  "/settings/people": typeof AppSettingsPeopleRoute;
-  "/settings/skills": typeof AppSettingsSkillsRoute;
-  "/settings/spending": typeof AppSettingsSpendingRoute;
-  "/settings/system": typeof AppSettingsSystemRoute;
-  "/settings/tools": typeof AppSettingsToolsRoute;
-  "/api/auth/$": typeof ApiAuthSplatRoute;
-  "/api/rpc/$": typeof ApiRpcSplatRoute;
-  "/connect/request/$handle": typeof ConnectRequestHandleRoute;
-  "/mcp/job/files": typeof McpJobFilesRoute;
-  "/mcp/job/tools": typeof McpJobToolsRoute;
-  "/runner/attachments/$id": typeof RunnerAttachmentsIdRoute;
-  "/runner/native-plugins/$pluginId": typeof RunnerNativePluginsPluginIdRoute;
-  "/runner/packages/$id": typeof RunnerPackagesIdRoute;
-  "/runner/plugins/$toolId": typeof RunnerPluginsToolIdRoute;
-  "/.well-known/oauth-authorization-server/api/auth": typeof DotwellKnownOauthAuthorizationServerApiAuthRoute;
-  "/settings/agents/$id": typeof AppSettingsAgentsIdRoute;
-  "/settings/agents/new": typeof AppSettingsAgentsNewRoute;
-  "/settings/data/$tableId": typeof AppSettingsDataTableIdRoute;
-  "/settings/harnesses/runners": typeof AppSettingsHarnessesRunnersRoute;
-  "/settings/plugins/installed": typeof AppSettingsPluginsInstalledRoute;
-  "/settings/workflows/$id": typeof AppSettingsWorkflowsIdRoute;
-  "/settings/agents/": typeof AppSettingsAgentsIndexRoute;
-  "/settings/data/": typeof AppSettingsDataIndexRoute;
-  "/settings/harnesses/": typeof AppSettingsHarnessesIndexRoute;
-  "/settings/plugins/": typeof AppSettingsPluginsIndexRoute;
-  "/settings/workflows/": typeof AppSettingsWorkflowsIndexRoute;
-  "/settings/workflows/$id/runs": typeof AppSettingsWorkflowsIdRunsRoute;
-  "/settings/workflows/runs/$runId": typeof AppSettingsWorkflowsRunsRunIdRoute;
-  "/settings/workflows/runs/": typeof AppSettingsWorkflowsRunsIndexRoute;
+  '/': typeof AppIndexRoute
+  '/invitation': typeof InvitationRoute
+  '/login': typeof LoginRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/setup': typeof SetupRoute
+  '/assistant': typeof AppAssistantRoute
+  '/audit': typeof AppAuditRoute
+  '/help': typeof AppHelpRoute
+  '/inbox': typeof AppInboxRoute
+  '/notifications': typeof AppNotificationsRoute
+  '/pair': typeof AppPairRoute
+  '/usage': typeof AppUsageRoute
+  '/work': typeof AppWorkRoute
+  '/api/health': typeof ApiHealthRoute
+  '/connect/$handle': typeof ConnectHandleRoute
+  '/connect/authorize': typeof ConnectAuthorizeRoute
+  '/files/$id': typeof FilesIdRoute
+  '/hooks/$secret': typeof HooksSecretRoute
+  '/mcp/job': typeof McpJobRoute
+  '/oauth/callback': typeof OauthCallbackRoute
+  '/oauth/metadata': typeof OauthMetadataRoute
+  '/runner/pair': typeof RunnerPairRoute
+  '/runner/pair-collect': typeof RunnerPairCollectRoute
+  '/runner/update': typeof RunnerUpdateRoute
+  '/mcp/': typeof McpIndexRoute
+  '/.well-known/oauth-protected-resource/mcp': typeof DotwellKnownOauthProtectedResourceMcpRoute
+  '/p/$pageId': typeof AppPPageIdRoute
+  '/settings/connected-apps': typeof AppSettingsConnectedAppsRoute
+  '/settings/memory': typeof AppSettingsMemoryRoute
+  '/settings/pages': typeof AppSettingsPagesRoute
+  '/settings/people': typeof AppSettingsPeopleRoute
+  '/settings/skills': typeof AppSettingsSkillsRoute
+  '/settings/spending': typeof AppSettingsSpendingRoute
+  '/settings/system': typeof AppSettingsSystemRoute
+  '/settings/tools': typeof AppSettingsToolsRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/rpc/$': typeof ApiRpcSplatRoute
+  '/connect/request/$handle': typeof ConnectRequestHandleRoute
+  '/mcp/job/files': typeof McpJobFilesRoute
+  '/mcp/job/tools': typeof McpJobToolsRoute
+  '/runner/attachments/$id': typeof RunnerAttachmentsIdRoute
+  '/runner/native-plugins/$pluginId': typeof RunnerNativePluginsPluginIdRoute
+  '/runner/packages/$id': typeof RunnerPackagesIdRoute
+  '/runner/plugins/$toolId': typeof RunnerPluginsToolIdRoute
+  '/.well-known/oauth-authorization-server/api/auth': typeof DotwellKnownOauthAuthorizationServerApiAuthRoute
+  '/settings/agents/$id': typeof AppSettingsAgentsIdRoute
+  '/settings/agents/new': typeof AppSettingsAgentsNewRoute
+  '/settings/data/$tableId': typeof AppSettingsDataTableIdRoute
+  '/settings/harnesses/runners': typeof AppSettingsHarnessesRunnersRoute
+  '/settings/plugins/installed': typeof AppSettingsPluginsInstalledRoute
+  '/settings/workflows/$id': typeof AppSettingsWorkflowsIdRoute
+  '/settings/agents/': typeof AppSettingsAgentsIndexRoute
+  '/settings/data/': typeof AppSettingsDataIndexRoute
+  '/settings/harnesses/': typeof AppSettingsHarnessesIndexRoute
+  '/settings/plugins/': typeof AppSettingsPluginsIndexRoute
+  '/settings/workflows/': typeof AppSettingsWorkflowsIndexRoute
+  '/settings/workflows/$id/runs': typeof AppSettingsWorkflowsIdRunsRoute
+  '/settings/workflows/runs/$runId': typeof AppSettingsWorkflowsRunsRunIdRoute
+  '/settings/workflows/runs/': typeof AppSettingsWorkflowsRunsIndexRoute
 }
 export interface FileRoutesByTo {
-  "/invitation": typeof InvitationRoute;
-  "/login": typeof LoginRoute;
-  "/reset-password": typeof ResetPasswordRoute;
-  "/setup": typeof SetupRoute;
-  "/assistant": typeof AppAssistantRoute;
-  "/audit": typeof AppAuditRoute;
-  "/help": typeof AppHelpRoute;
-  "/inbox": typeof AppInboxRoute;
-  "/notifications": typeof AppNotificationsRoute;
-  "/pair": typeof AppPairRoute;
-  "/usage": typeof AppUsageRoute;
-  "/work": typeof AppWorkRoute;
-  "/api/health": typeof ApiHealthRoute;
-  "/connect/$handle": typeof ConnectHandleRoute;
-  "/connect/authorize": typeof ConnectAuthorizeRoute;
-  "/files/$id": typeof FilesIdRoute;
-  "/hooks/$secret": typeof HooksSecretRoute;
-  "/mcp/job": typeof McpJobRoute;
-  "/oauth/callback": typeof OauthCallbackRoute;
-  "/oauth/metadata": typeof OauthMetadataRoute;
-  "/runner/pair": typeof RunnerPairRoute;
-  "/runner/pair-collect": typeof RunnerPairCollectRoute;
-  "/runner/update": typeof RunnerUpdateRoute;
-  "/": typeof AppIndexRoute;
-  "/mcp": typeof McpIndexRoute;
-  "/.well-known/oauth-protected-resource/mcp": typeof DotwellKnownOauthProtectedResourceMcpRoute;
-  "/p/$pageId": typeof AppPPageIdRoute;
-  "/settings/connected-apps": typeof AppSettingsConnectedAppsRoute;
-  "/settings/memory": typeof AppSettingsMemoryRoute;
-  "/settings/pages": typeof AppSettingsPagesRoute;
-  "/settings/people": typeof AppSettingsPeopleRoute;
-  "/settings/skills": typeof AppSettingsSkillsRoute;
-  "/settings/spending": typeof AppSettingsSpendingRoute;
-  "/settings/system": typeof AppSettingsSystemRoute;
-  "/settings/tools": typeof AppSettingsToolsRoute;
-  "/api/auth/$": typeof ApiAuthSplatRoute;
-  "/api/rpc/$": typeof ApiRpcSplatRoute;
-  "/connect/request/$handle": typeof ConnectRequestHandleRoute;
-  "/mcp/job/files": typeof McpJobFilesRoute;
-  "/mcp/job/tools": typeof McpJobToolsRoute;
-  "/runner/attachments/$id": typeof RunnerAttachmentsIdRoute;
-  "/runner/native-plugins/$pluginId": typeof RunnerNativePluginsPluginIdRoute;
-  "/runner/packages/$id": typeof RunnerPackagesIdRoute;
-  "/runner/plugins/$toolId": typeof RunnerPluginsToolIdRoute;
-  "/.well-known/oauth-authorization-server/api/auth": typeof DotwellKnownOauthAuthorizationServerApiAuthRoute;
-  "/settings/agents/$id": typeof AppSettingsAgentsIdRoute;
-  "/settings/agents/new": typeof AppSettingsAgentsNewRoute;
-  "/settings/data/$tableId": typeof AppSettingsDataTableIdRoute;
-  "/settings/harnesses/runners": typeof AppSettingsHarnessesRunnersRoute;
-  "/settings/plugins/installed": typeof AppSettingsPluginsInstalledRoute;
-  "/settings/workflows/$id": typeof AppSettingsWorkflowsIdRoute;
-  "/settings/agents": typeof AppSettingsAgentsIndexRoute;
-  "/settings/data": typeof AppSettingsDataIndexRoute;
-  "/settings/harnesses": typeof AppSettingsHarnessesIndexRoute;
-  "/settings/plugins": typeof AppSettingsPluginsIndexRoute;
-  "/settings/workflows": typeof AppSettingsWorkflowsIndexRoute;
-  "/settings/workflows/$id/runs": typeof AppSettingsWorkflowsIdRunsRoute;
-  "/settings/workflows/runs/$runId": typeof AppSettingsWorkflowsRunsRunIdRoute;
-  "/settings/workflows/runs": typeof AppSettingsWorkflowsRunsIndexRoute;
+  '/invitation': typeof InvitationRoute
+  '/login': typeof LoginRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/setup': typeof SetupRoute
+  '/assistant': typeof AppAssistantRoute
+  '/audit': typeof AppAuditRoute
+  '/help': typeof AppHelpRoute
+  '/inbox': typeof AppInboxRoute
+  '/notifications': typeof AppNotificationsRoute
+  '/pair': typeof AppPairRoute
+  '/usage': typeof AppUsageRoute
+  '/work': typeof AppWorkRoute
+  '/api/health': typeof ApiHealthRoute
+  '/connect/$handle': typeof ConnectHandleRoute
+  '/connect/authorize': typeof ConnectAuthorizeRoute
+  '/files/$id': typeof FilesIdRoute
+  '/hooks/$secret': typeof HooksSecretRoute
+  '/mcp/job': typeof McpJobRoute
+  '/oauth/callback': typeof OauthCallbackRoute
+  '/oauth/metadata': typeof OauthMetadataRoute
+  '/runner/pair': typeof RunnerPairRoute
+  '/runner/pair-collect': typeof RunnerPairCollectRoute
+  '/runner/update': typeof RunnerUpdateRoute
+  '/': typeof AppIndexRoute
+  '/mcp': typeof McpIndexRoute
+  '/.well-known/oauth-protected-resource/mcp': typeof DotwellKnownOauthProtectedResourceMcpRoute
+  '/p/$pageId': typeof AppPPageIdRoute
+  '/settings/connected-apps': typeof AppSettingsConnectedAppsRoute
+  '/settings/memory': typeof AppSettingsMemoryRoute
+  '/settings/pages': typeof AppSettingsPagesRoute
+  '/settings/people': typeof AppSettingsPeopleRoute
+  '/settings/skills': typeof AppSettingsSkillsRoute
+  '/settings/spending': typeof AppSettingsSpendingRoute
+  '/settings/system': typeof AppSettingsSystemRoute
+  '/settings/tools': typeof AppSettingsToolsRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/rpc/$': typeof ApiRpcSplatRoute
+  '/connect/request/$handle': typeof ConnectRequestHandleRoute
+  '/mcp/job/files': typeof McpJobFilesRoute
+  '/mcp/job/tools': typeof McpJobToolsRoute
+  '/runner/attachments/$id': typeof RunnerAttachmentsIdRoute
+  '/runner/native-plugins/$pluginId': typeof RunnerNativePluginsPluginIdRoute
+  '/runner/packages/$id': typeof RunnerPackagesIdRoute
+  '/runner/plugins/$toolId': typeof RunnerPluginsToolIdRoute
+  '/.well-known/oauth-authorization-server/api/auth': typeof DotwellKnownOauthAuthorizationServerApiAuthRoute
+  '/settings/agents/$id': typeof AppSettingsAgentsIdRoute
+  '/settings/agents/new': typeof AppSettingsAgentsNewRoute
+  '/settings/data/$tableId': typeof AppSettingsDataTableIdRoute
+  '/settings/harnesses/runners': typeof AppSettingsHarnessesRunnersRoute
+  '/settings/plugins/installed': typeof AppSettingsPluginsInstalledRoute
+  '/settings/workflows/$id': typeof AppSettingsWorkflowsIdRoute
+  '/settings/agents': typeof AppSettingsAgentsIndexRoute
+  '/settings/data': typeof AppSettingsDataIndexRoute
+  '/settings/harnesses': typeof AppSettingsHarnessesIndexRoute
+  '/settings/plugins': typeof AppSettingsPluginsIndexRoute
+  '/settings/workflows': typeof AppSettingsWorkflowsIndexRoute
+  '/settings/workflows/$id/runs': typeof AppSettingsWorkflowsIdRunsRoute
+  '/settings/workflows/runs/$runId': typeof AppSettingsWorkflowsRunsRunIdRoute
+  '/settings/workflows/runs': typeof AppSettingsWorkflowsRunsIndexRoute
 }
 export interface FileRoutesById {
-  __root__: typeof rootRouteImport;
-  "/_app": typeof AppRouteWithChildren;
-  "/invitation": typeof InvitationRoute;
-  "/login": typeof LoginRoute;
-  "/reset-password": typeof ResetPasswordRoute;
-  "/setup": typeof SetupRoute;
-  "/_app/assistant": typeof AppAssistantRoute;
-  "/_app/audit": typeof AppAuditRoute;
-  "/_app/help": typeof AppHelpRoute;
-  "/_app/inbox": typeof AppInboxRoute;
-  "/_app/notifications": typeof AppNotificationsRoute;
-  "/_app/pair": typeof AppPairRoute;
-  "/_app/usage": typeof AppUsageRoute;
-  "/_app/work": typeof AppWorkRoute;
-  "/api/health": typeof ApiHealthRoute;
-  "/connect/$handle": typeof ConnectHandleRoute;
-  "/connect/authorize": typeof ConnectAuthorizeRoute;
-  "/files/$id": typeof FilesIdRoute;
-  "/hooks/$secret": typeof HooksSecretRoute;
-  "/mcp/job": typeof McpJobRoute;
-  "/oauth/callback": typeof OauthCallbackRoute;
-  "/oauth/metadata": typeof OauthMetadataRoute;
-  "/runner/pair": typeof RunnerPairRoute;
-  "/runner/pair-collect": typeof RunnerPairCollectRoute;
-  "/runner/update": typeof RunnerUpdateRoute;
-  "/_app/": typeof AppIndexRoute;
-  "/mcp/": typeof McpIndexRoute;
-  "/.well-known/oauth-protected-resource/mcp": typeof DotwellKnownOauthProtectedResourceMcpRoute;
-  "/_app/p/$pageId": typeof AppPPageIdRoute;
-  "/_app/settings/connected-apps": typeof AppSettingsConnectedAppsRoute;
-  "/_app/settings/memory": typeof AppSettingsMemoryRoute;
-  "/_app/settings/pages": typeof AppSettingsPagesRoute;
-  "/_app/settings/people": typeof AppSettingsPeopleRoute;
-  "/_app/settings/skills": typeof AppSettingsSkillsRoute;
-  "/_app/settings/spending": typeof AppSettingsSpendingRoute;
-  "/_app/settings/system": typeof AppSettingsSystemRoute;
-  "/_app/settings/tools": typeof AppSettingsToolsRoute;
-  "/api/auth/$": typeof ApiAuthSplatRoute;
-  "/api/rpc/$": typeof ApiRpcSplatRoute;
-  "/connect/request/$handle": typeof ConnectRequestHandleRoute;
-  "/mcp/job_/files": typeof McpJobFilesRoute;
-  "/mcp/job_/tools": typeof McpJobToolsRoute;
-  "/runner/attachments/$id": typeof RunnerAttachmentsIdRoute;
-  "/runner/native-plugins/$pluginId": typeof RunnerNativePluginsPluginIdRoute;
-  "/runner/packages/$id": typeof RunnerPackagesIdRoute;
-  "/runner/plugins/$toolId": typeof RunnerPluginsToolIdRoute;
-  "/.well-known/oauth-authorization-server/api/auth": typeof DotwellKnownOauthAuthorizationServerApiAuthRoute;
-  "/_app/settings/agents/$id": typeof AppSettingsAgentsIdRoute;
-  "/_app/settings/agents/new": typeof AppSettingsAgentsNewRoute;
-  "/_app/settings/data/$tableId": typeof AppSettingsDataTableIdRoute;
-  "/_app/settings/harnesses/runners": typeof AppSettingsHarnessesRunnersRoute;
-  "/_app/settings/plugins/installed": typeof AppSettingsPluginsInstalledRoute;
-  "/_app/settings/workflows/$id": typeof AppSettingsWorkflowsIdRoute;
-  "/_app/settings/agents/": typeof AppSettingsAgentsIndexRoute;
-  "/_app/settings/data/": typeof AppSettingsDataIndexRoute;
-  "/_app/settings/harnesses/": typeof AppSettingsHarnessesIndexRoute;
-  "/_app/settings/plugins/": typeof AppSettingsPluginsIndexRoute;
-  "/_app/settings/workflows/": typeof AppSettingsWorkflowsIndexRoute;
-  "/_app/settings/workflows/$id_/runs": typeof AppSettingsWorkflowsIdRunsRoute;
-  "/_app/settings/workflows/runs/$runId": typeof AppSettingsWorkflowsRunsRunIdRoute;
-  "/_app/settings/workflows/runs/": typeof AppSettingsWorkflowsRunsIndexRoute;
+  __root__: typeof rootRouteImport
+  '/_app': typeof AppRouteWithChildren
+  '/invitation': typeof InvitationRoute
+  '/login': typeof LoginRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/setup': typeof SetupRoute
+  '/_app/assistant': typeof AppAssistantRoute
+  '/_app/audit': typeof AppAuditRoute
+  '/_app/help': typeof AppHelpRoute
+  '/_app/inbox': typeof AppInboxRoute
+  '/_app/notifications': typeof AppNotificationsRoute
+  '/_app/pair': typeof AppPairRoute
+  '/_app/usage': typeof AppUsageRoute
+  '/_app/work': typeof AppWorkRoute
+  '/api/health': typeof ApiHealthRoute
+  '/connect/$handle': typeof ConnectHandleRoute
+  '/connect/authorize': typeof ConnectAuthorizeRoute
+  '/files/$id': typeof FilesIdRoute
+  '/hooks/$secret': typeof HooksSecretRoute
+  '/mcp/job': typeof McpJobRoute
+  '/oauth/callback': typeof OauthCallbackRoute
+  '/oauth/metadata': typeof OauthMetadataRoute
+  '/runner/pair': typeof RunnerPairRoute
+  '/runner/pair-collect': typeof RunnerPairCollectRoute
+  '/runner/update': typeof RunnerUpdateRoute
+  '/_app/': typeof AppIndexRoute
+  '/mcp/': typeof McpIndexRoute
+  '/.well-known/oauth-protected-resource/mcp': typeof DotwellKnownOauthProtectedResourceMcpRoute
+  '/_app/p/$pageId': typeof AppPPageIdRoute
+  '/_app/settings/connected-apps': typeof AppSettingsConnectedAppsRoute
+  '/_app/settings/memory': typeof AppSettingsMemoryRoute
+  '/_app/settings/pages': typeof AppSettingsPagesRoute
+  '/_app/settings/people': typeof AppSettingsPeopleRoute
+  '/_app/settings/skills': typeof AppSettingsSkillsRoute
+  '/_app/settings/spending': typeof AppSettingsSpendingRoute
+  '/_app/settings/system': typeof AppSettingsSystemRoute
+  '/_app/settings/tools': typeof AppSettingsToolsRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/rpc/$': typeof ApiRpcSplatRoute
+  '/connect/request/$handle': typeof ConnectRequestHandleRoute
+  '/mcp/job_/files': typeof McpJobFilesRoute
+  '/mcp/job_/tools': typeof McpJobToolsRoute
+  '/runner/attachments/$id': typeof RunnerAttachmentsIdRoute
+  '/runner/native-plugins/$pluginId': typeof RunnerNativePluginsPluginIdRoute
+  '/runner/packages/$id': typeof RunnerPackagesIdRoute
+  '/runner/plugins/$toolId': typeof RunnerPluginsToolIdRoute
+  '/.well-known/oauth-authorization-server/api/auth': typeof DotwellKnownOauthAuthorizationServerApiAuthRoute
+  '/_app/settings/agents/$id': typeof AppSettingsAgentsIdRoute
+  '/_app/settings/agents/new': typeof AppSettingsAgentsNewRoute
+  '/_app/settings/data/$tableId': typeof AppSettingsDataTableIdRoute
+  '/_app/settings/harnesses/runners': typeof AppSettingsHarnessesRunnersRoute
+  '/_app/settings/plugins/installed': typeof AppSettingsPluginsInstalledRoute
+  '/_app/settings/workflows/$id': typeof AppSettingsWorkflowsIdRoute
+  '/_app/settings/agents/': typeof AppSettingsAgentsIndexRoute
+  '/_app/settings/data/': typeof AppSettingsDataIndexRoute
+  '/_app/settings/harnesses/': typeof AppSettingsHarnessesIndexRoute
+  '/_app/settings/plugins/': typeof AppSettingsPluginsIndexRoute
+  '/_app/settings/workflows/': typeof AppSettingsWorkflowsIndexRoute
+  '/_app/settings/workflows/$id_/runs': typeof AppSettingsWorkflowsIdRunsRoute
+  '/_app/settings/workflows/runs/$runId': typeof AppSettingsWorkflowsRunsRunIdRoute
+  '/_app/settings/workflows/runs/': typeof AppSettingsWorkflowsRunsIndexRoute
 }
 export interface FileRouteTypes {
-  fileRoutesByFullPath: FileRoutesByFullPath;
+  fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    | "/"
-    | "/invitation"
-    | "/login"
-    | "/reset-password"
-    | "/setup"
-    | "/assistant"
-    | "/audit"
-    | "/help"
-    | "/inbox"
-    | "/notifications"
-    | "/pair"
-    | "/usage"
-    | "/work"
-    | "/api/health"
-    | "/connect/$handle"
-    | "/connect/authorize"
-    | "/files/$id"
-    | "/hooks/$secret"
-    | "/mcp/job"
-    | "/oauth/callback"
-    | "/oauth/metadata"
-    | "/runner/pair"
-    | "/runner/pair-collect"
-    | "/runner/update"
-    | "/mcp/"
-    | "/.well-known/oauth-protected-resource/mcp"
-    | "/p/$pageId"
-    | "/settings/connected-apps"
-    | "/settings/memory"
-    | "/settings/pages"
-    | "/settings/people"
-    | "/settings/skills"
-    | "/settings/spending"
-    | "/settings/system"
-    | "/settings/tools"
-    | "/api/auth/$"
-    | "/api/rpc/$"
-    | "/connect/request/$handle"
-    | "/mcp/job/files"
-    | "/mcp/job/tools"
-    | "/runner/attachments/$id"
-    | "/runner/native-plugins/$pluginId"
-    | "/runner/packages/$id"
-    | "/runner/plugins/$toolId"
-    | "/.well-known/oauth-authorization-server/api/auth"
-    | "/settings/agents/$id"
-    | "/settings/agents/new"
-    | "/settings/data/$tableId"
-    | "/settings/harnesses/runners"
-    | "/settings/plugins/installed"
-    | "/settings/workflows/$id"
-    | "/settings/agents/"
-    | "/settings/data/"
-    | "/settings/harnesses/"
-    | "/settings/plugins/"
-    | "/settings/workflows/"
-    | "/settings/workflows/$id/runs"
-    | "/settings/workflows/runs/$runId"
-    | "/settings/workflows/runs/";
-  fileRoutesByTo: FileRoutesByTo;
+    | '/'
+    | '/invitation'
+    | '/login'
+    | '/reset-password'
+    | '/setup'
+    | '/assistant'
+    | '/audit'
+    | '/help'
+    | '/inbox'
+    | '/notifications'
+    | '/pair'
+    | '/usage'
+    | '/work'
+    | '/api/health'
+    | '/connect/$handle'
+    | '/connect/authorize'
+    | '/files/$id'
+    | '/hooks/$secret'
+    | '/mcp/job'
+    | '/oauth/callback'
+    | '/oauth/metadata'
+    | '/runner/pair'
+    | '/runner/pair-collect'
+    | '/runner/update'
+    | '/mcp/'
+    | '/.well-known/oauth-protected-resource/mcp'
+    | '/p/$pageId'
+    | '/settings/connected-apps'
+    | '/settings/memory'
+    | '/settings/pages'
+    | '/settings/people'
+    | '/settings/skills'
+    | '/settings/spending'
+    | '/settings/system'
+    | '/settings/tools'
+    | '/api/auth/$'
+    | '/api/rpc/$'
+    | '/connect/request/$handle'
+    | '/mcp/job/files'
+    | '/mcp/job/tools'
+    | '/runner/attachments/$id'
+    | '/runner/native-plugins/$pluginId'
+    | '/runner/packages/$id'
+    | '/runner/plugins/$toolId'
+    | '/.well-known/oauth-authorization-server/api/auth'
+    | '/settings/agents/$id'
+    | '/settings/agents/new'
+    | '/settings/data/$tableId'
+    | '/settings/harnesses/runners'
+    | '/settings/plugins/installed'
+    | '/settings/workflows/$id'
+    | '/settings/agents/'
+    | '/settings/data/'
+    | '/settings/harnesses/'
+    | '/settings/plugins/'
+    | '/settings/workflows/'
+    | '/settings/workflows/$id/runs'
+    | '/settings/workflows/runs/$runId'
+    | '/settings/workflows/runs/'
+  fileRoutesByTo: FileRoutesByTo
   to:
-    | "/invitation"
-    | "/login"
-    | "/reset-password"
-    | "/setup"
-    | "/assistant"
-    | "/audit"
-    | "/help"
-    | "/inbox"
-    | "/notifications"
-    | "/pair"
-    | "/usage"
-    | "/work"
-    | "/api/health"
-    | "/connect/$handle"
-    | "/connect/authorize"
-    | "/files/$id"
-    | "/hooks/$secret"
-    | "/mcp/job"
-    | "/oauth/callback"
-    | "/oauth/metadata"
-    | "/runner/pair"
-    | "/runner/pair-collect"
-    | "/runner/update"
-    | "/"
-    | "/mcp"
-    | "/.well-known/oauth-protected-resource/mcp"
-    | "/p/$pageId"
-    | "/settings/connected-apps"
-    | "/settings/memory"
-    | "/settings/pages"
-    | "/settings/people"
-    | "/settings/skills"
-    | "/settings/spending"
-    | "/settings/system"
-    | "/settings/tools"
-    | "/api/auth/$"
-    | "/api/rpc/$"
-    | "/connect/request/$handle"
-    | "/mcp/job/files"
-    | "/mcp/job/tools"
-    | "/runner/attachments/$id"
-    | "/runner/native-plugins/$pluginId"
-    | "/runner/packages/$id"
-    | "/runner/plugins/$toolId"
-    | "/.well-known/oauth-authorization-server/api/auth"
-    | "/settings/agents/$id"
-    | "/settings/agents/new"
-    | "/settings/data/$tableId"
-    | "/settings/harnesses/runners"
-    | "/settings/plugins/installed"
-    | "/settings/workflows/$id"
-    | "/settings/agents"
-    | "/settings/data"
-    | "/settings/harnesses"
-    | "/settings/plugins"
-    | "/settings/workflows"
-    | "/settings/workflows/$id/runs"
-    | "/settings/workflows/runs/$runId"
-    | "/settings/workflows/runs";
+    | '/invitation'
+    | '/login'
+    | '/reset-password'
+    | '/setup'
+    | '/assistant'
+    | '/audit'
+    | '/help'
+    | '/inbox'
+    | '/notifications'
+    | '/pair'
+    | '/usage'
+    | '/work'
+    | '/api/health'
+    | '/connect/$handle'
+    | '/connect/authorize'
+    | '/files/$id'
+    | '/hooks/$secret'
+    | '/mcp/job'
+    | '/oauth/callback'
+    | '/oauth/metadata'
+    | '/runner/pair'
+    | '/runner/pair-collect'
+    | '/runner/update'
+    | '/'
+    | '/mcp'
+    | '/.well-known/oauth-protected-resource/mcp'
+    | '/p/$pageId'
+    | '/settings/connected-apps'
+    | '/settings/memory'
+    | '/settings/pages'
+    | '/settings/people'
+    | '/settings/skills'
+    | '/settings/spending'
+    | '/settings/system'
+    | '/settings/tools'
+    | '/api/auth/$'
+    | '/api/rpc/$'
+    | '/connect/request/$handle'
+    | '/mcp/job/files'
+    | '/mcp/job/tools'
+    | '/runner/attachments/$id'
+    | '/runner/native-plugins/$pluginId'
+    | '/runner/packages/$id'
+    | '/runner/plugins/$toolId'
+    | '/.well-known/oauth-authorization-server/api/auth'
+    | '/settings/agents/$id'
+    | '/settings/agents/new'
+    | '/settings/data/$tableId'
+    | '/settings/harnesses/runners'
+    | '/settings/plugins/installed'
+    | '/settings/workflows/$id'
+    | '/settings/agents'
+    | '/settings/data'
+    | '/settings/harnesses'
+    | '/settings/plugins'
+    | '/settings/workflows'
+    | '/settings/workflows/$id/runs'
+    | '/settings/workflows/runs/$runId'
+    | '/settings/workflows/runs'
   id:
-    | "__root__"
-    | "/_app"
-    | "/invitation"
-    | "/login"
-    | "/reset-password"
-    | "/setup"
-    | "/_app/assistant"
-    | "/_app/audit"
-    | "/_app/help"
-    | "/_app/inbox"
-    | "/_app/notifications"
-    | "/_app/pair"
-    | "/_app/usage"
-    | "/_app/work"
-    | "/api/health"
-    | "/connect/$handle"
-    | "/connect/authorize"
-    | "/files/$id"
-    | "/hooks/$secret"
-    | "/mcp/job"
-    | "/oauth/callback"
-    | "/oauth/metadata"
-    | "/runner/pair"
-    | "/runner/pair-collect"
-    | "/runner/update"
-    | "/_app/"
-    | "/mcp/"
-    | "/.well-known/oauth-protected-resource/mcp"
-    | "/_app/p/$pageId"
-    | "/_app/settings/connected-apps"
-    | "/_app/settings/memory"
-    | "/_app/settings/pages"
-    | "/_app/settings/people"
-    | "/_app/settings/skills"
-    | "/_app/settings/spending"
-    | "/_app/settings/system"
-    | "/_app/settings/tools"
-    | "/api/auth/$"
-    | "/api/rpc/$"
-    | "/connect/request/$handle"
-    | "/mcp/job_/files"
-    | "/mcp/job_/tools"
-    | "/runner/attachments/$id"
-    | "/runner/native-plugins/$pluginId"
-    | "/runner/packages/$id"
-    | "/runner/plugins/$toolId"
-    | "/.well-known/oauth-authorization-server/api/auth"
-    | "/_app/settings/agents/$id"
-    | "/_app/settings/agents/new"
-    | "/_app/settings/data/$tableId"
-    | "/_app/settings/harnesses/runners"
-    | "/_app/settings/plugins/installed"
-    | "/_app/settings/workflows/$id"
-    | "/_app/settings/agents/"
-    | "/_app/settings/data/"
-    | "/_app/settings/harnesses/"
-    | "/_app/settings/plugins/"
-    | "/_app/settings/workflows/"
-    | "/_app/settings/workflows/$id_/runs"
-    | "/_app/settings/workflows/runs/$runId"
-    | "/_app/settings/workflows/runs/";
-  fileRoutesById: FileRoutesById;
+    | '__root__'
+    | '/_app'
+    | '/invitation'
+    | '/login'
+    | '/reset-password'
+    | '/setup'
+    | '/_app/assistant'
+    | '/_app/audit'
+    | '/_app/help'
+    | '/_app/inbox'
+    | '/_app/notifications'
+    | '/_app/pair'
+    | '/_app/usage'
+    | '/_app/work'
+    | '/api/health'
+    | '/connect/$handle'
+    | '/connect/authorize'
+    | '/files/$id'
+    | '/hooks/$secret'
+    | '/mcp/job'
+    | '/oauth/callback'
+    | '/oauth/metadata'
+    | '/runner/pair'
+    | '/runner/pair-collect'
+    | '/runner/update'
+    | '/_app/'
+    | '/mcp/'
+    | '/.well-known/oauth-protected-resource/mcp'
+    | '/_app/p/$pageId'
+    | '/_app/settings/connected-apps'
+    | '/_app/settings/memory'
+    | '/_app/settings/pages'
+    | '/_app/settings/people'
+    | '/_app/settings/skills'
+    | '/_app/settings/spending'
+    | '/_app/settings/system'
+    | '/_app/settings/tools'
+    | '/api/auth/$'
+    | '/api/rpc/$'
+    | '/connect/request/$handle'
+    | '/mcp/job_/files'
+    | '/mcp/job_/tools'
+    | '/runner/attachments/$id'
+    | '/runner/native-plugins/$pluginId'
+    | '/runner/packages/$id'
+    | '/runner/plugins/$toolId'
+    | '/.well-known/oauth-authorization-server/api/auth'
+    | '/_app/settings/agents/$id'
+    | '/_app/settings/agents/new'
+    | '/_app/settings/data/$tableId'
+    | '/_app/settings/harnesses/runners'
+    | '/_app/settings/plugins/installed'
+    | '/_app/settings/workflows/$id'
+    | '/_app/settings/agents/'
+    | '/_app/settings/data/'
+    | '/_app/settings/harnesses/'
+    | '/_app/settings/plugins/'
+    | '/_app/settings/workflows/'
+    | '/_app/settings/workflows/$id_/runs'
+    | '/_app/settings/workflows/runs/$runId'
+    | '/_app/settings/workflows/runs/'
+  fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
-  AppRoute: typeof AppRouteWithChildren;
-  InvitationRoute: typeof InvitationRoute;
-  LoginRoute: typeof LoginRoute;
-  ResetPasswordRoute: typeof ResetPasswordRoute;
-  SetupRoute: typeof SetupRoute;
-  ApiHealthRoute: typeof ApiHealthRoute;
-  ConnectHandleRoute: typeof ConnectHandleRoute;
-  ConnectAuthorizeRoute: typeof ConnectAuthorizeRoute;
-  FilesIdRoute: typeof FilesIdRoute;
-  HooksSecretRoute: typeof HooksSecretRoute;
-  McpJobRoute: typeof McpJobRoute;
-  OauthCallbackRoute: typeof OauthCallbackRoute;
-  OauthMetadataRoute: typeof OauthMetadataRoute;
-  RunnerPairRoute: typeof RunnerPairRoute;
-  RunnerPairCollectRoute: typeof RunnerPairCollectRoute;
-  RunnerUpdateRoute: typeof RunnerUpdateRoute;
-  McpIndexRoute: typeof McpIndexRoute;
-  DotwellKnownOauthProtectedResourceMcpRoute: typeof DotwellKnownOauthProtectedResourceMcpRoute;
-  ApiAuthSplatRoute: typeof ApiAuthSplatRoute;
-  ApiRpcSplatRoute: typeof ApiRpcSplatRoute;
-  ConnectRequestHandleRoute: typeof ConnectRequestHandleRoute;
-  McpJobFilesRoute: typeof McpJobFilesRoute;
-  McpJobToolsRoute: typeof McpJobToolsRoute;
-  RunnerAttachmentsIdRoute: typeof RunnerAttachmentsIdRoute;
-  RunnerNativePluginsPluginIdRoute: typeof RunnerNativePluginsPluginIdRoute;
-  RunnerPackagesIdRoute: typeof RunnerPackagesIdRoute;
-  RunnerPluginsToolIdRoute: typeof RunnerPluginsToolIdRoute;
-  DotwellKnownOauthAuthorizationServerApiAuthRoute: typeof DotwellKnownOauthAuthorizationServerApiAuthRoute;
+  AppRoute: typeof AppRouteWithChildren
+  InvitationRoute: typeof InvitationRoute
+  LoginRoute: typeof LoginRoute
+  ResetPasswordRoute: typeof ResetPasswordRoute
+  SetupRoute: typeof SetupRoute
+  ApiHealthRoute: typeof ApiHealthRoute
+  ConnectHandleRoute: typeof ConnectHandleRoute
+  ConnectAuthorizeRoute: typeof ConnectAuthorizeRoute
+  FilesIdRoute: typeof FilesIdRoute
+  HooksSecretRoute: typeof HooksSecretRoute
+  McpJobRoute: typeof McpJobRoute
+  OauthCallbackRoute: typeof OauthCallbackRoute
+  OauthMetadataRoute: typeof OauthMetadataRoute
+  RunnerPairRoute: typeof RunnerPairRoute
+  RunnerPairCollectRoute: typeof RunnerPairCollectRoute
+  RunnerUpdateRoute: typeof RunnerUpdateRoute
+  McpIndexRoute: typeof McpIndexRoute
+  DotwellKnownOauthProtectedResourceMcpRoute: typeof DotwellKnownOauthProtectedResourceMcpRoute
+  ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiRpcSplatRoute: typeof ApiRpcSplatRoute
+  ConnectRequestHandleRoute: typeof ConnectRequestHandleRoute
+  McpJobFilesRoute: typeof McpJobFilesRoute
+  McpJobToolsRoute: typeof McpJobToolsRoute
+  RunnerAttachmentsIdRoute: typeof RunnerAttachmentsIdRoute
+  RunnerNativePluginsPluginIdRoute: typeof RunnerNativePluginsPluginIdRoute
+  RunnerPackagesIdRoute: typeof RunnerPackagesIdRoute
+  RunnerPluginsToolIdRoute: typeof RunnerPluginsToolIdRoute
+  DotwellKnownOauthAuthorizationServerApiAuthRoute: typeof DotwellKnownOauthAuthorizationServerApiAuthRoute
 }
 
-declare module "@tanstack/react-router" {
+declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    "/_app": {
-      id: "/_app";
-      path: "";
-      fullPath: "/";
-      preLoaderRoute: typeof AppRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/invitation": {
-      id: "/invitation";
-      path: "/invitation";
-      fullPath: "/invitation";
-      preLoaderRoute: typeof InvitationRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/login": {
-      id: "/login";
-      path: "/login";
-      fullPath: "/login";
-      preLoaderRoute: typeof LoginRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/reset-password": {
-      id: "/reset-password";
-      path: "/reset-password";
-      fullPath: "/reset-password";
-      preLoaderRoute: typeof ResetPasswordRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/setup": {
-      id: "/setup";
-      path: "/setup";
-      fullPath: "/setup";
-      preLoaderRoute: typeof SetupRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/_app/": {
-      id: "/_app/";
-      path: "/";
-      fullPath: "/";
-      preLoaderRoute: typeof AppIndexRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/assistant": {
-      id: "/_app/assistant";
-      path: "/assistant";
-      fullPath: "/assistant";
-      preLoaderRoute: typeof AppAssistantRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/audit": {
-      id: "/_app/audit";
-      path: "/audit";
-      fullPath: "/audit";
-      preLoaderRoute: typeof AppAuditRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/help": {
-      id: "/_app/help";
-      path: "/help";
-      fullPath: "/help";
-      preLoaderRoute: typeof AppHelpRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/inbox": {
-      id: "/_app/inbox";
-      path: "/inbox";
-      fullPath: "/inbox";
-      preLoaderRoute: typeof AppInboxRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/notifications": {
-      id: "/_app/notifications";
-      path: "/notifications";
-      fullPath: "/notifications";
-      preLoaderRoute: typeof AppNotificationsRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/pair": {
-      id: "/_app/pair";
-      path: "/pair";
-      fullPath: "/pair";
-      preLoaderRoute: typeof AppPairRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/usage": {
-      id: "/_app/usage";
-      path: "/usage";
-      fullPath: "/usage";
-      preLoaderRoute: typeof AppUsageRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/work": {
-      id: "/_app/work";
-      path: "/work";
-      fullPath: "/work";
-      preLoaderRoute: typeof AppWorkRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/api/health": {
-      id: "/api/health";
-      path: "/api/health";
-      fullPath: "/api/health";
-      preLoaderRoute: typeof ApiHealthRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/connect/$handle": {
-      id: "/connect/$handle";
-      path: "/connect/$handle";
-      fullPath: "/connect/$handle";
-      preLoaderRoute: typeof ConnectHandleRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/connect/authorize": {
-      id: "/connect/authorize";
-      path: "/connect/authorize";
-      fullPath: "/connect/authorize";
-      preLoaderRoute: typeof ConnectAuthorizeRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/files/$id": {
-      id: "/files/$id";
-      path: "/files/$id";
-      fullPath: "/files/$id";
-      preLoaderRoute: typeof FilesIdRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/mcp/": {
-      id: "/mcp/";
-      path: "/mcp";
-      fullPath: "/mcp/";
-      preLoaderRoute: typeof McpIndexRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/hooks/$secret": {
-      id: "/hooks/$secret";
-      path: "/hooks/$secret";
-      fullPath: "/hooks/$secret";
-      preLoaderRoute: typeof HooksSecretRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/mcp/job": {
-      id: "/mcp/job";
-      path: "/mcp/job";
-      fullPath: "/mcp/job";
-      preLoaderRoute: typeof McpJobRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/oauth/callback": {
-      id: "/oauth/callback";
-      path: "/oauth/callback";
-      fullPath: "/oauth/callback";
-      preLoaderRoute: typeof OauthCallbackRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/oauth/metadata": {
-      id: "/oauth/metadata";
-      path: "/oauth/metadata";
-      fullPath: "/oauth/metadata";
-      preLoaderRoute: typeof OauthMetadataRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/runner/pair": {
-      id: "/runner/pair";
-      path: "/runner/pair";
-      fullPath: "/runner/pair";
-      preLoaderRoute: typeof RunnerPairRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/runner/pair-collect": {
-      id: "/runner/pair-collect";
-      path: "/runner/pair-collect";
-      fullPath: "/runner/pair-collect";
-      preLoaderRoute: typeof RunnerPairCollectRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/runner/update": {
-      id: "/runner/update";
-      path: "/runner/update";
-      fullPath: "/runner/update";
-      preLoaderRoute: typeof RunnerUpdateRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/.well-known/oauth-protected-resource/mcp": {
-      id: "/.well-known/oauth-protected-resource/mcp";
-      path: "/.well-known/oauth-protected-resource/mcp";
-      fullPath: "/.well-known/oauth-protected-resource/mcp";
-      preLoaderRoute: typeof DotwellKnownOauthProtectedResourceMcpRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/_app/p/$pageId": {
-      id: "/_app/p/$pageId";
-      path: "/p/$pageId";
-      fullPath: "/p/$pageId";
-      preLoaderRoute: typeof AppPPageIdRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/settings/connected-apps": {
-      id: "/_app/settings/connected-apps";
-      path: "/settings/connected-apps";
-      fullPath: "/settings/connected-apps";
-      preLoaderRoute: typeof AppSettingsConnectedAppsRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/settings/memory": {
-      id: "/_app/settings/memory";
-      path: "/settings/memory";
-      fullPath: "/settings/memory";
-      preLoaderRoute: typeof AppSettingsMemoryRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/settings/pages": {
-      id: "/_app/settings/pages";
-      path: "/settings/pages";
-      fullPath: "/settings/pages";
-      preLoaderRoute: typeof AppSettingsPagesRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/settings/people": {
-      id: "/_app/settings/people";
-      path: "/settings/people";
-      fullPath: "/settings/people";
-      preLoaderRoute: typeof AppSettingsPeopleRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/settings/skills": {
-      id: "/_app/settings/skills";
-      path: "/settings/skills";
-      fullPath: "/settings/skills";
-      preLoaderRoute: typeof AppSettingsSkillsRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/settings/spending": {
-      id: "/_app/settings/spending";
-      path: "/settings/spending";
-      fullPath: "/settings/spending";
-      preLoaderRoute: typeof AppSettingsSpendingRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/settings/system": {
-      id: "/_app/settings/system";
-      path: "/settings/system";
-      fullPath: "/settings/system";
-      preLoaderRoute: typeof AppSettingsSystemRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/settings/tools": {
-      id: "/_app/settings/tools";
-      path: "/settings/tools";
-      fullPath: "/settings/tools";
-      preLoaderRoute: typeof AppSettingsToolsRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/api/auth/$": {
-      id: "/api/auth/$";
-      path: "/api/auth/$";
-      fullPath: "/api/auth/$";
-      preLoaderRoute: typeof ApiAuthSplatRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/api/rpc/$": {
-      id: "/api/rpc/$";
-      path: "/api/rpc/$";
-      fullPath: "/api/rpc/$";
-      preLoaderRoute: typeof ApiRpcSplatRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/connect/request/$handle": {
-      id: "/connect/request/$handle";
-      path: "/connect/request/$handle";
-      fullPath: "/connect/request/$handle";
-      preLoaderRoute: typeof ConnectRequestHandleRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/mcp/job_/files": {
-      id: "/mcp/job_/files";
-      path: "/mcp/job/files";
-      fullPath: "/mcp/job/files";
-      preLoaderRoute: typeof McpJobFilesRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/mcp/job_/tools": {
-      id: "/mcp/job_/tools";
-      path: "/mcp/job/tools";
-      fullPath: "/mcp/job/tools";
-      preLoaderRoute: typeof McpJobToolsRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/runner/attachments/$id": {
-      id: "/runner/attachments/$id";
-      path: "/runner/attachments/$id";
-      fullPath: "/runner/attachments/$id";
-      preLoaderRoute: typeof RunnerAttachmentsIdRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/runner/native-plugins/$pluginId": {
-      id: "/runner/native-plugins/$pluginId";
-      path: "/runner/native-plugins/$pluginId";
-      fullPath: "/runner/native-plugins/$pluginId";
-      preLoaderRoute: typeof RunnerNativePluginsPluginIdRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/runner/packages/$id": {
-      id: "/runner/packages/$id";
-      path: "/runner/packages/$id";
-      fullPath: "/runner/packages/$id";
-      preLoaderRoute: typeof RunnerPackagesIdRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/runner/plugins/$toolId": {
-      id: "/runner/plugins/$toolId";
-      path: "/runner/plugins/$toolId";
-      fullPath: "/runner/plugins/$toolId";
-      preLoaderRoute: typeof RunnerPluginsToolIdRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/.well-known/oauth-authorization-server/api/auth": {
-      id: "/.well-known/oauth-authorization-server/api/auth";
-      path: "/.well-known/oauth-authorization-server/api/auth";
-      fullPath: "/.well-known/oauth-authorization-server/api/auth";
-      preLoaderRoute: typeof DotwellKnownOauthAuthorizationServerApiAuthRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/_app/settings/agents/": {
-      id: "/_app/settings/agents/";
-      path: "/settings/agents";
-      fullPath: "/settings/agents/";
-      preLoaderRoute: typeof AppSettingsAgentsIndexRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/settings/agents/$id": {
-      id: "/_app/settings/agents/$id";
-      path: "/settings/agents/$id";
-      fullPath: "/settings/agents/$id";
-      preLoaderRoute: typeof AppSettingsAgentsIdRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/settings/agents/new": {
-      id: "/_app/settings/agents/new";
-      path: "/settings/agents/new";
-      fullPath: "/settings/agents/new";
-      preLoaderRoute: typeof AppSettingsAgentsNewRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/settings/data/": {
-      id: "/_app/settings/data/";
-      path: "/settings/data";
-      fullPath: "/settings/data/";
-      preLoaderRoute: typeof AppSettingsDataIndexRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/settings/data/$tableId": {
-      id: "/_app/settings/data/$tableId";
-      path: "/settings/data/$tableId";
-      fullPath: "/settings/data/$tableId";
-      preLoaderRoute: typeof AppSettingsDataTableIdRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/settings/harnesses/": {
-      id: "/_app/settings/harnesses/";
-      path: "/settings/harnesses";
-      fullPath: "/settings/harnesses/";
-      preLoaderRoute: typeof AppSettingsHarnessesIndexRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/settings/harnesses/runners": {
-      id: "/_app/settings/harnesses/runners";
-      path: "/settings/harnesses/runners";
-      fullPath: "/settings/harnesses/runners";
-      preLoaderRoute: typeof AppSettingsHarnessesRunnersRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/settings/plugins/": {
-      id: "/_app/settings/plugins/";
-      path: "/settings/plugins";
-      fullPath: "/settings/plugins/";
-      preLoaderRoute: typeof AppSettingsPluginsIndexRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/settings/plugins/installed": {
-      id: "/_app/settings/plugins/installed";
-      path: "/settings/plugins/installed";
-      fullPath: "/settings/plugins/installed";
-      preLoaderRoute: typeof AppSettingsPluginsInstalledRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/settings/workflows/": {
-      id: "/_app/settings/workflows/";
-      path: "/settings/workflows";
-      fullPath: "/settings/workflows/";
-      preLoaderRoute: typeof AppSettingsWorkflowsIndexRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/settings/workflows/$id": {
-      id: "/_app/settings/workflows/$id";
-      path: "/settings/workflows/$id";
-      fullPath: "/settings/workflows/$id";
-      preLoaderRoute: typeof AppSettingsWorkflowsIdRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/settings/workflows/$id_/runs": {
-      id: "/_app/settings/workflows/$id_/runs";
-      path: "/settings/workflows/$id/runs";
-      fullPath: "/settings/workflows/$id/runs";
-      preLoaderRoute: typeof AppSettingsWorkflowsIdRunsRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/settings/workflows/runs/": {
-      id: "/_app/settings/workflows/runs/";
-      path: "/settings/workflows/runs";
-      fullPath: "/settings/workflows/runs/";
-      preLoaderRoute: typeof AppSettingsWorkflowsRunsIndexRouteImport;
-      parentRoute: typeof AppRoute;
-    };
-    "/_app/settings/workflows/runs/$runId": {
-      id: "/_app/settings/workflows/runs/$runId";
-      path: "/settings/workflows/runs/$runId";
-      fullPath: "/settings/workflows/runs/$runId";
-      preLoaderRoute: typeof AppSettingsWorkflowsRunsRunIdRouteImport;
-      parentRoute: typeof AppRoute;
-    };
+    '/_app': {
+      id: '/_app'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof AppRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/invitation': {
+      id: '/invitation'
+      path: '/invitation'
+      fullPath: '/invitation'
+      preLoaderRoute: typeof InvitationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/setup': {
+      id: '/setup'
+      path: '/setup'
+      fullPath: '/setup'
+      preLoaderRoute: typeof SetupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_app/': {
+      id: '/_app/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof AppIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/assistant': {
+      id: '/_app/assistant'
+      path: '/assistant'
+      fullPath: '/assistant'
+      preLoaderRoute: typeof AppAssistantRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/audit': {
+      id: '/_app/audit'
+      path: '/audit'
+      fullPath: '/audit'
+      preLoaderRoute: typeof AppAuditRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/help': {
+      id: '/_app/help'
+      path: '/help'
+      fullPath: '/help'
+      preLoaderRoute: typeof AppHelpRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/inbox': {
+      id: '/_app/inbox'
+      path: '/inbox'
+      fullPath: '/inbox'
+      preLoaderRoute: typeof AppInboxRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/notifications': {
+      id: '/_app/notifications'
+      path: '/notifications'
+      fullPath: '/notifications'
+      preLoaderRoute: typeof AppNotificationsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/pair': {
+      id: '/_app/pair'
+      path: '/pair'
+      fullPath: '/pair'
+      preLoaderRoute: typeof AppPairRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/usage': {
+      id: '/_app/usage'
+      path: '/usage'
+      fullPath: '/usage'
+      preLoaderRoute: typeof AppUsageRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/work': {
+      id: '/_app/work'
+      path: '/work'
+      fullPath: '/work'
+      preLoaderRoute: typeof AppWorkRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/api/health': {
+      id: '/api/health'
+      path: '/api/health'
+      fullPath: '/api/health'
+      preLoaderRoute: typeof ApiHealthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/connect/$handle': {
+      id: '/connect/$handle'
+      path: '/connect/$handle'
+      fullPath: '/connect/$handle'
+      preLoaderRoute: typeof ConnectHandleRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/connect/authorize': {
+      id: '/connect/authorize'
+      path: '/connect/authorize'
+      fullPath: '/connect/authorize'
+      preLoaderRoute: typeof ConnectAuthorizeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/files/$id': {
+      id: '/files/$id'
+      path: '/files/$id'
+      fullPath: '/files/$id'
+      preLoaderRoute: typeof FilesIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/hooks/$secret': {
+      id: '/hooks/$secret'
+      path: '/hooks/$secret'
+      fullPath: '/hooks/$secret'
+      preLoaderRoute: typeof HooksSecretRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mcp/': {
+      id: '/mcp/'
+      path: '/mcp'
+      fullPath: '/mcp/'
+      preLoaderRoute: typeof McpIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mcp/job': {
+      id: '/mcp/job'
+      path: '/mcp/job'
+      fullPath: '/mcp/job'
+      preLoaderRoute: typeof McpJobRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/callback': {
+      id: '/oauth/callback'
+      path: '/oauth/callback'
+      fullPath: '/oauth/callback'
+      preLoaderRoute: typeof OauthCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/metadata': {
+      id: '/oauth/metadata'
+      path: '/oauth/metadata'
+      fullPath: '/oauth/metadata'
+      preLoaderRoute: typeof OauthMetadataRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/runner/pair': {
+      id: '/runner/pair'
+      path: '/runner/pair'
+      fullPath: '/runner/pair'
+      preLoaderRoute: typeof RunnerPairRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/runner/pair-collect': {
+      id: '/runner/pair-collect'
+      path: '/runner/pair-collect'
+      fullPath: '/runner/pair-collect'
+      preLoaderRoute: typeof RunnerPairCollectRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/runner/update': {
+      id: '/runner/update'
+      path: '/runner/update'
+      fullPath: '/runner/update'
+      preLoaderRoute: typeof RunnerUpdateRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/.well-known/oauth-protected-resource/mcp': {
+      id: '/.well-known/oauth-protected-resource/mcp'
+      path: '/.well-known/oauth-protected-resource/mcp'
+      fullPath: '/.well-known/oauth-protected-resource/mcp'
+      preLoaderRoute: typeof DotwellKnownOauthProtectedResourceMcpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_app/p/$pageId': {
+      id: '/_app/p/$pageId'
+      path: '/p/$pageId'
+      fullPath: '/p/$pageId'
+      preLoaderRoute: typeof AppPPageIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/connected-apps': {
+      id: '/_app/settings/connected-apps'
+      path: '/settings/connected-apps'
+      fullPath: '/settings/connected-apps'
+      preLoaderRoute: typeof AppSettingsConnectedAppsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/memory': {
+      id: '/_app/settings/memory'
+      path: '/settings/memory'
+      fullPath: '/settings/memory'
+      preLoaderRoute: typeof AppSettingsMemoryRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/pages': {
+      id: '/_app/settings/pages'
+      path: '/settings/pages'
+      fullPath: '/settings/pages'
+      preLoaderRoute: typeof AppSettingsPagesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/people': {
+      id: '/_app/settings/people'
+      path: '/settings/people'
+      fullPath: '/settings/people'
+      preLoaderRoute: typeof AppSettingsPeopleRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/skills': {
+      id: '/_app/settings/skills'
+      path: '/settings/skills'
+      fullPath: '/settings/skills'
+      preLoaderRoute: typeof AppSettingsSkillsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/spending': {
+      id: '/_app/settings/spending'
+      path: '/settings/spending'
+      fullPath: '/settings/spending'
+      preLoaderRoute: typeof AppSettingsSpendingRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/system': {
+      id: '/_app/settings/system'
+      path: '/settings/system'
+      fullPath: '/settings/system'
+      preLoaderRoute: typeof AppSettingsSystemRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/tools': {
+      id: '/_app/settings/tools'
+      path: '/settings/tools'
+      fullPath: '/settings/tools'
+      preLoaderRoute: typeof AppSettingsToolsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/api/auth/$': {
+      id: '/api/auth/$'
+      path: '/api/auth/$'
+      fullPath: '/api/auth/$'
+      preLoaderRoute: typeof ApiAuthSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/rpc/$': {
+      id: '/api/rpc/$'
+      path: '/api/rpc/$'
+      fullPath: '/api/rpc/$'
+      preLoaderRoute: typeof ApiRpcSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/connect/request/$handle': {
+      id: '/connect/request/$handle'
+      path: '/connect/request/$handle'
+      fullPath: '/connect/request/$handle'
+      preLoaderRoute: typeof ConnectRequestHandleRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mcp/job_/files': {
+      id: '/mcp/job_/files'
+      path: '/mcp/job/files'
+      fullPath: '/mcp/job/files'
+      preLoaderRoute: typeof McpJobFilesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mcp/job_/tools': {
+      id: '/mcp/job_/tools'
+      path: '/mcp/job/tools'
+      fullPath: '/mcp/job/tools'
+      preLoaderRoute: typeof McpJobToolsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/runner/attachments/$id': {
+      id: '/runner/attachments/$id'
+      path: '/runner/attachments/$id'
+      fullPath: '/runner/attachments/$id'
+      preLoaderRoute: typeof RunnerAttachmentsIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/runner/native-plugins/$pluginId': {
+      id: '/runner/native-plugins/$pluginId'
+      path: '/runner/native-plugins/$pluginId'
+      fullPath: '/runner/native-plugins/$pluginId'
+      preLoaderRoute: typeof RunnerNativePluginsPluginIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/runner/packages/$id': {
+      id: '/runner/packages/$id'
+      path: '/runner/packages/$id'
+      fullPath: '/runner/packages/$id'
+      preLoaderRoute: typeof RunnerPackagesIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/runner/plugins/$toolId': {
+      id: '/runner/plugins/$toolId'
+      path: '/runner/plugins/$toolId'
+      fullPath: '/runner/plugins/$toolId'
+      preLoaderRoute: typeof RunnerPluginsToolIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/.well-known/oauth-authorization-server/api/auth': {
+      id: '/.well-known/oauth-authorization-server/api/auth'
+      path: '/.well-known/oauth-authorization-server/api/auth'
+      fullPath: '/.well-known/oauth-authorization-server/api/auth'
+      preLoaderRoute: typeof DotwellKnownOauthAuthorizationServerApiAuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_app/settings/agents/': {
+      id: '/_app/settings/agents/'
+      path: '/settings/agents'
+      fullPath: '/settings/agents/'
+      preLoaderRoute: typeof AppSettingsAgentsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/agents/$id': {
+      id: '/_app/settings/agents/$id'
+      path: '/settings/agents/$id'
+      fullPath: '/settings/agents/$id'
+      preLoaderRoute: typeof AppSettingsAgentsIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/agents/new': {
+      id: '/_app/settings/agents/new'
+      path: '/settings/agents/new'
+      fullPath: '/settings/agents/new'
+      preLoaderRoute: typeof AppSettingsAgentsNewRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/data/': {
+      id: '/_app/settings/data/'
+      path: '/settings/data'
+      fullPath: '/settings/data/'
+      preLoaderRoute: typeof AppSettingsDataIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/data/$tableId': {
+      id: '/_app/settings/data/$tableId'
+      path: '/settings/data/$tableId'
+      fullPath: '/settings/data/$tableId'
+      preLoaderRoute: typeof AppSettingsDataTableIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/harnesses/': {
+      id: '/_app/settings/harnesses/'
+      path: '/settings/harnesses'
+      fullPath: '/settings/harnesses/'
+      preLoaderRoute: typeof AppSettingsHarnessesIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/harnesses/runners': {
+      id: '/_app/settings/harnesses/runners'
+      path: '/settings/harnesses/runners'
+      fullPath: '/settings/harnesses/runners'
+      preLoaderRoute: typeof AppSettingsHarnessesRunnersRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/plugins/': {
+      id: '/_app/settings/plugins/'
+      path: '/settings/plugins'
+      fullPath: '/settings/plugins/'
+      preLoaderRoute: typeof AppSettingsPluginsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/plugins/installed': {
+      id: '/_app/settings/plugins/installed'
+      path: '/settings/plugins/installed'
+      fullPath: '/settings/plugins/installed'
+      preLoaderRoute: typeof AppSettingsPluginsInstalledRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/workflows/': {
+      id: '/_app/settings/workflows/'
+      path: '/settings/workflows'
+      fullPath: '/settings/workflows/'
+      preLoaderRoute: typeof AppSettingsWorkflowsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/workflows/$id': {
+      id: '/_app/settings/workflows/$id'
+      path: '/settings/workflows/$id'
+      fullPath: '/settings/workflows/$id'
+      preLoaderRoute: typeof AppSettingsWorkflowsIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/workflows/$id_/runs': {
+      id: '/_app/settings/workflows/$id_/runs'
+      path: '/settings/workflows/$id/runs'
+      fullPath: '/settings/workflows/$id/runs'
+      preLoaderRoute: typeof AppSettingsWorkflowsIdRunsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/workflows/runs/': {
+      id: '/_app/settings/workflows/runs/'
+      path: '/settings/workflows/runs'
+      fullPath: '/settings/workflows/runs/'
+      preLoaderRoute: typeof AppSettingsWorkflowsRunsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/workflows/runs/$runId': {
+      id: '/_app/settings/workflows/runs/$runId'
+      path: '/settings/workflows/runs/$runId'
+      fullPath: '/settings/workflows/runs/$runId'
+      preLoaderRoute: typeof AppSettingsWorkflowsRunsRunIdRouteImport
+      parentRoute: typeof AppRoute
+    }
   }
 }
 
 interface AppRouteChildren {
-  AppAssistantRoute: typeof AppAssistantRoute;
-  AppAuditRoute: typeof AppAuditRoute;
-  AppHelpRoute: typeof AppHelpRoute;
-  AppInboxRoute: typeof AppInboxRoute;
-  AppNotificationsRoute: typeof AppNotificationsRoute;
-  AppPairRoute: typeof AppPairRoute;
-  AppUsageRoute: typeof AppUsageRoute;
-  AppWorkRoute: typeof AppWorkRoute;
-  AppIndexRoute: typeof AppIndexRoute;
-  AppPPageIdRoute: typeof AppPPageIdRoute;
-  AppSettingsConnectedAppsRoute: typeof AppSettingsConnectedAppsRoute;
-  AppSettingsMemoryRoute: typeof AppSettingsMemoryRoute;
-  AppSettingsPagesRoute: typeof AppSettingsPagesRoute;
-  AppSettingsPeopleRoute: typeof AppSettingsPeopleRoute;
-  AppSettingsSkillsRoute: typeof AppSettingsSkillsRoute;
-  AppSettingsSpendingRoute: typeof AppSettingsSpendingRoute;
-  AppSettingsSystemRoute: typeof AppSettingsSystemRoute;
-  AppSettingsToolsRoute: typeof AppSettingsToolsRoute;
-  AppSettingsAgentsIdRoute: typeof AppSettingsAgentsIdRoute;
-  AppSettingsAgentsNewRoute: typeof AppSettingsAgentsNewRoute;
-  AppSettingsDataTableIdRoute: typeof AppSettingsDataTableIdRoute;
-  AppSettingsHarnessesRunnersRoute: typeof AppSettingsHarnessesRunnersRoute;
-  AppSettingsPluginsInstalledRoute: typeof AppSettingsPluginsInstalledRoute;
-  AppSettingsWorkflowsIdRoute: typeof AppSettingsWorkflowsIdRoute;
-  AppSettingsAgentsIndexRoute: typeof AppSettingsAgentsIndexRoute;
-  AppSettingsDataIndexRoute: typeof AppSettingsDataIndexRoute;
-  AppSettingsHarnessesIndexRoute: typeof AppSettingsHarnessesIndexRoute;
-  AppSettingsPluginsIndexRoute: typeof AppSettingsPluginsIndexRoute;
-  AppSettingsWorkflowsIndexRoute: typeof AppSettingsWorkflowsIndexRoute;
-  AppSettingsWorkflowsIdRunsRoute: typeof AppSettingsWorkflowsIdRunsRoute;
-  AppSettingsWorkflowsRunsRunIdRoute: typeof AppSettingsWorkflowsRunsRunIdRoute;
-  AppSettingsWorkflowsRunsIndexRoute: typeof AppSettingsWorkflowsRunsIndexRoute;
+  AppAssistantRoute: typeof AppAssistantRoute
+  AppAuditRoute: typeof AppAuditRoute
+  AppHelpRoute: typeof AppHelpRoute
+  AppInboxRoute: typeof AppInboxRoute
+  AppNotificationsRoute: typeof AppNotificationsRoute
+  AppPairRoute: typeof AppPairRoute
+  AppUsageRoute: typeof AppUsageRoute
+  AppWorkRoute: typeof AppWorkRoute
+  AppIndexRoute: typeof AppIndexRoute
+  AppPPageIdRoute: typeof AppPPageIdRoute
+  AppSettingsConnectedAppsRoute: typeof AppSettingsConnectedAppsRoute
+  AppSettingsMemoryRoute: typeof AppSettingsMemoryRoute
+  AppSettingsPagesRoute: typeof AppSettingsPagesRoute
+  AppSettingsPeopleRoute: typeof AppSettingsPeopleRoute
+  AppSettingsSkillsRoute: typeof AppSettingsSkillsRoute
+  AppSettingsSpendingRoute: typeof AppSettingsSpendingRoute
+  AppSettingsSystemRoute: typeof AppSettingsSystemRoute
+  AppSettingsToolsRoute: typeof AppSettingsToolsRoute
+  AppSettingsAgentsIdRoute: typeof AppSettingsAgentsIdRoute
+  AppSettingsAgentsNewRoute: typeof AppSettingsAgentsNewRoute
+  AppSettingsDataTableIdRoute: typeof AppSettingsDataTableIdRoute
+  AppSettingsHarnessesRunnersRoute: typeof AppSettingsHarnessesRunnersRoute
+  AppSettingsPluginsInstalledRoute: typeof AppSettingsPluginsInstalledRoute
+  AppSettingsWorkflowsIdRoute: typeof AppSettingsWorkflowsIdRoute
+  AppSettingsAgentsIndexRoute: typeof AppSettingsAgentsIndexRoute
+  AppSettingsDataIndexRoute: typeof AppSettingsDataIndexRoute
+  AppSettingsHarnessesIndexRoute: typeof AppSettingsHarnessesIndexRoute
+  AppSettingsPluginsIndexRoute: typeof AppSettingsPluginsIndexRoute
+  AppSettingsWorkflowsIndexRoute: typeof AppSettingsWorkflowsIndexRoute
+  AppSettingsWorkflowsIdRunsRoute: typeof AppSettingsWorkflowsIdRunsRoute
+  AppSettingsWorkflowsRunsRunIdRoute: typeof AppSettingsWorkflowsRunsRunIdRoute
+  AppSettingsWorkflowsRunsIndexRoute: typeof AppSettingsWorkflowsRunsIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -1266,9 +1277,9 @@ const AppRouteChildren: AppRouteChildren = {
   AppSettingsWorkflowsIdRunsRoute: AppSettingsWorkflowsIdRunsRoute,
   AppSettingsWorkflowsRunsRunIdRoute: AppSettingsWorkflowsRunsRunIdRoute,
   AppSettingsWorkflowsRunsIndexRoute: AppSettingsWorkflowsRunsIndexRoute,
-};
+}
 
-const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren);
+const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
@@ -1288,7 +1299,8 @@ const rootRouteChildren: RootRouteChildren = {
   RunnerPairCollectRoute: RunnerPairCollectRoute,
   RunnerUpdateRoute: RunnerUpdateRoute,
   McpIndexRoute: McpIndexRoute,
-  DotwellKnownOauthProtectedResourceMcpRoute: DotwellKnownOauthProtectedResourceMcpRoute,
+  DotwellKnownOauthProtectedResourceMcpRoute:
+    DotwellKnownOauthProtectedResourceMcpRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiRpcSplatRoute: ApiRpcSplatRoute,
   ConnectRequestHandleRoute: ConnectRequestHandleRoute,
@@ -1298,15 +1310,18 @@ const rootRouteChildren: RootRouteChildren = {
   RunnerNativePluginsPluginIdRoute: RunnerNativePluginsPluginIdRoute,
   RunnerPackagesIdRoute: RunnerPackagesIdRoute,
   RunnerPluginsToolIdRoute: RunnerPluginsToolIdRoute,
-  DotwellKnownOauthAuthorizationServerApiAuthRoute: DotwellKnownOauthAuthorizationServerApiAuthRoute,
-};
-export const routeTree = rootRouteImport._addFileChildren(rootRouteChildren)._addFileTypes<FileRouteTypes>();
+  DotwellKnownOauthAuthorizationServerApiAuthRoute:
+    DotwellKnownOauthAuthorizationServerApiAuthRoute,
+}
+export const routeTree = rootRouteImport
+  ._addFileChildren(rootRouteChildren)
+  ._addFileTypes<FileRouteTypes>()
 
-import type { getRouter } from "./router.tsx";
-import type { createStart } from "@tanstack/react-start";
-declare module "@tanstack/react-start" {
+import type { getRouter } from './router.tsx'
+import type { createStart } from '@tanstack/react-start'
+declare module '@tanstack/react-start' {
   interface Register {
-    ssr: true;
-    router: Awaited<ReturnType<typeof getRouter>>;
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
   }
 }
