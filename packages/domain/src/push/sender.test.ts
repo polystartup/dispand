@@ -192,6 +192,34 @@ test("a browser someone else signs in on gets their pushes from then on, never t
   expect((await call(router.push.list, undefined, { context: bo })).devices).toHaveLength(1);
 });
 
+test("a device removed from the list stays removed: its next refresh says so and makes no row", async () => {
+  const { context, ask, sent, subscribe, sender, endpoint } = await setup();
+  await subscribe("phone");
+  await subscribe("laptop");
+  const keys = { p256dh: "p256dh-key", auth: "auth-key" };
+  const { devices } = await call(router.push.list, undefined, { context });
+  const phone = await call(router.push.refresh, { endpoint: endpoint("phone"), keys, language: "en" }, { context });
+  expect(phone.id).toBe(devices.at(-1)!.id);
+  await call(router.push.remove, { id: phone.id! }, { context });
+  expect(await call(router.push.refresh, { endpoint: endpoint("phone"), keys, language: "en" }, { context })).toEqual({ id: null });
+  expect((await call(router.push.list, undefined, { context })).devices.map((d) => d.id)).toEqual([devices[0]!.id]);
+  await ask();
+  await sender().flush();
+  expect(sent.map((x) => x.endpoint)).toEqual([endpoint("laptop")]);
+});
+
+test("another person can't remove or refresh someone's device", async () => {
+  const { context, subscribe, endpoint } = await setup();
+  await subscribe("phone");
+  const [device] = (await call(router.push.list, undefined, { context })).devices;
+  const other = await personContext(context, "user_bob", "member");
+  await call(router.push.remove, { id: device!.id }, { context: other });
+  expect(await call(router.push.refresh, { endpoint: endpoint("phone"), keys: { p256dh: "x", auth: "y" }, language: "fr" }, { context: other })).toEqual({
+    id: null,
+  });
+  expect((await call(router.push.list, undefined, { context })).devices).toEqual([expect.objectContaining({ id: device!.id, language: "en" })]);
+});
+
 test("three items within the window send one push with count 3, naming the newest", async () => {
   const { context, ask, sent, subscribe, sender } = await setup();
   await subscribe("phone");

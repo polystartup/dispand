@@ -23,6 +23,28 @@ With browser notifications on, your browser alerts you when an agent asks, even 
 
 The section then reads "On: this browser tells you when an agent asks, even with no Dispand tab open." Turn them on in each browser you use. They are per person and per browser.
 
+### On a phone
+
+On Android, open Dispand in Chrome and turn notifications on as above.
+
+On an iPhone or iPad, Safari sends notifications only to Dispand added to your Home Screen:
+
+1. Open Dispand in Safari.
+2. Tap **Share**, then **Add to Home Screen**.
+3. Open Dispand from your Home Screen and sign in.
+4. Open the **Inbox** and select **Turn on** under **Browser notifications**.
+
+In Safari on an iPhone or iPad, the section says these steps instead of a **Turn on** button.
+
+### Your devices
+
+Under **Devices that get notifications**, the section lists each browser that gets them, such as "Chrome on Android · since Dec 12, 2026". The one you are using is marked **This browser**.
+
+- **Turn off** stops notifications in this browser. Select **Turn on** to get them again.
+- **Remove** takes a device off the list, for example a phone you no longer use. It gets no notification from then on, and doesn't come back by itself: turn notifications on again on that device to add it back.
+
+The list shows even in a browser that can't get notifications, so you can remove a device from any browser.
+
 ### What is sent
 
 - A new Question or Approval of yours, asked after you turned notifications on in that browser. Managers also get one for a spending item: a budget that holds work, or a Job at its limit per Job. Consults between agents, failures, setup items and the warning at 80% of a budget aren't sent.
@@ -40,6 +62,8 @@ If your session ends without signing out and someone else signs in on that brows
 
 - **"Blocked in this browser's settings."** You refused notifications. Allow them for the site in your browser's settings, then reload.
 - **"Notifications could not be turned on in this browser. Try again."** Retry. If it persists, check your browser blocks nothing for this site.
+- **"That didn't go through. Try again."** Turning off or removing a device failed, for example offline. Nothing changed: retry.
+- **"On iPhone or iPad: tap Share, then Add to Home Screen…"** You are in Safari on an iPhone or iPad. Follow [On a phone](#on-a-phone).
 - **"Browser notifications need HTTPS or localhost. The bell still counts what waits."** The page isn't served over HTTPS, or this browser has no notifications. The Inbox count still works.
 
 :::self-hosted
