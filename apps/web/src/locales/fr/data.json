@@ -204,5 +204,27 @@
     "downloadFailed": "Impossible de télécharger les lignes : {{message}}",
     "downloadCut_one": "Seule la première ligne a été téléchargée.",
     "downloadCut_other": "Seules les {{count}} premières lignes ont été téléchargées."
+  },
+  "import": {
+    "open": "Importer un CSV",
+    "title": "Importer des lignes dans « {{name}} »",
+    "description": "Choisissez un fichier CSV et indiquez le champ que remplit chaque colonne. Rien n’est ajouté avant d’appuyer sur Importer.",
+    "file": "Fichier CSV (virgule, point-virgule ou tabulation ; jusqu’à 5 000 lignes et 10 Mio)",
+    "columns": "Colonnes du fichier",
+    "untitled": "Colonne {{n}}",
+    "fieldFor": "Champ pour « {{column}} »",
+    "datesFor": "Comment « {{column}} » écrit les dates",
+    "leaveOut": "Ne pas importer",
+    "dayFirst": "Jour d’abord (31/12/2026)",
+    "monthFirst": "Mois d’abord (12/31/2026)",
+    "rows_one": "{{count}} ligne sera ajoutée.",
+    "rows_other": "{{count}} lignes seront ajoutées.",
+    "unreadable_one": "{{column}} : {{count}} cellule illisible (ligne {{row}}) : elle restera vide.",
+    "unreadable_other": "{{column}} : {{count}} cellules illisibles (la première ligne {{row}}) : elles resteront vides.",
+    "triggers": "Les nouvelles lignes de cette table lancent ces déclencheurs : {{names}}.",
+    "noJobs": "Ne pas lancer de Jobs pour ces lignes",
+    "cancel": "Annuler",
+    "apply_one": "Importer {{count}} ligne",
+    "apply_other": "Importer {{count}} lignes"
   }
 }

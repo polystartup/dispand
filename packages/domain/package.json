@@ -73,6 +73,7 @@
     "imapflow": "2.15.1",
     "nodemailer": "11.1.0",
     "openai": "^7.74.1",
+    "papaparse": "^5.7.2",
     "pdfjs-dist": "^6.5.438",
     "pg": "^8.23.1",
     "postal-mime": "4.3.0",
@@ -86,6 +87,7 @@
   "devDependencies": {
     "@modelcontextprotocol/node": "^2.1.2",
     "@types/node": "^26.6.12",
+    "@types/papaparse": "^5.5.3",
     "@types/pg": "^8.23.1",
     "@types/ws": "^8.18.2",
     "@vitest/coverage-v8": "^5.1.2",
