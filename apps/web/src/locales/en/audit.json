@@ -219,6 +219,7 @@
     "rowId": "Row",
     "eventId": "Event",
     "memoryId": "Memory",
+    "attachmentId": "File",
     "setupStepId": "Setup step",
     "grantId": "Grant",
     "enrollmentId": "Subscription enrollment",

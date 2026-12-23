@@ -153,16 +153,21 @@ function filePart(file: ChatFile): OpenAI.Chat.ChatCompletionContentPart {
   return { type: "text", text: "text" in input ? input.text : "" };
 }
 
-// A tool message holds text only: the files tools read come after the run of tool messages, in a user message of their
-// own, since nothing may come between an assistant's tool calls and their results.
+// A tool message holds text only: a text file a tool read joins its result, as the tool's output; an image comes after
+// the run of tool messages, in a user message of its own, since nothing may come between an assistant's tool calls and
+// their results.
 function toMessages(items: ChatItem[]): Message[] {
   const out: Message[] = [];
   let read: OpenAI.Chat.ChatCompletionContentPart[] = [];
   for (const [i, item] of items.entries()) {
-    out.push(...toMessage(item));
-    if (item.role === "tool" && item.files?.length) read.push(...item.files.map(filePart));
+    if (item.role === "tool" && item.files?.length) {
+      const parts = item.files.map(filePart);
+      const texts = parts.flatMap((p) => (p.type === "text" ? [p.text] : []));
+      out.push({ role: "tool", tool_call_id: item.callId, content: [item.result, ...texts].join("\n\n") });
+      read.push(...parts.filter((p) => p.type !== "text"));
+    } else out.push(...toMessage(item));
     if (read.length > 0 && items[i + 1]?.role !== "tool") {
-      out.push({ role: "user", content: [{ type: "text", text: "The files read by the tool calls above:" }, ...read] });
+      out.push({ role: "user", content: [{ type: "text", text: "The images read by the tool calls above:" }, ...read] });
       read = [];
     }
   }

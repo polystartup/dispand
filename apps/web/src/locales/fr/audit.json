@@ -219,6 +219,7 @@
     "rowId": "Ligne",
     "eventId": "Événement",
     "memoryId": "Mémoire",
+    "attachmentId": "Fichier",
     "setupStepId": "Étape de mise en place",
     "grantId": "Autorisation",
     "enrollmentId": "Inscription de l’abonnement",
