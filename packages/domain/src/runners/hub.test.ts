@@ -26,7 +26,7 @@ import { type NumberedInput, RunnerHub } from "./hub.ts";
 import { handleRunnerFile } from "./attachments.ts";
 import { personalSwitch } from "./grants.ts";
 import { upgradeRunner } from "./upgrade.ts";
-import { jobIdentity, ownerContext, pairRunner, personContext, pgliteClient, recordScopes } from "./test-support.ts";
+import { jobIdentity, ownerContext, pairRunner, personContext, pgliteClient, recordScopes, refusing } from "./test-support.ts";
 import { currentScope, inScope, SYSTEM } from "../db/scope.ts";
 import { ORGANIZATION_HEADER } from "../workspace/authorize.ts";
 
@@ -1385,7 +1385,7 @@ test("refreshClis persists a correlated replacement report and keeps the last in
   expect(listed?.clis).toEqual(report);
 });
 
-test("sendFile takes the file only its own runner uploads while the request waits, once, and is traced", async () => {
+test("handBackFile takes the file only its own runner uploads while the request waits, once, and is traced", async () => {
   const telemetry = await captureTelemetry();
   const { context, runnerId, token, url } = await pairedRunner();
   const laptop = await pairRunner(context, "Laptop");
@@ -1401,11 +1401,15 @@ test("sendFile takes the file only its own runner uploads while the request wait
     );
   // Nothing waits yet: no upload is taken.
   expect((await upload("req_1", token)).status).toBe(404);
-  const sent = context.hub.sendFile(runnerId, { type: "files.send", requestId: "req_1", sessionId: "ses_1", path: "out/a.csv" });
+  const sent = context.hub.handBackFile(runnerId, { type: "files.send", requestId: "req_1", sessionId: "ses_1", path: "out/a.csv" });
   expect(await runner.next()).toEqual({ type: "files.send", requestId: "req_1", sessionId: "ses_1", path: "out/a.csv" });
   // Another runner's token can't deliver this runner's file, an unknown token isn't a runner, and a second upload isn't taken.
   expect((await upload("req_1", laptop.token, "forged")).status).toBe(404);
   expect((await upload("req_1", "rt_nobody")).status).toBe(401);
+  // While the install refuses the runner's organization, nothing is taken.
+  const lift = refusing(context.db, context.organizationId, { key: "organization.refused", link: "/elsewhere" });
+  expect((await upload("req_1", token)).status).toBe(403);
+  lift();
   expect((await upload("req_1", token)).status).toBe(204);
   expect((await upload("req_1", token, "again")).status).toBe(404);
   runner.send({ type: "files.sent", requestId: "req_1" });
@@ -1414,16 +1418,16 @@ test("sendFile takes the file only its own runner uploads while the request wait
   expect((await upload("req_1", token)).status).toBe(404);
 
   // A refusal, and a reply that says sent with nothing uploaded: the agent is told why.
-  const refused = context.hub.sendFile(runnerId, { type: "files.send", requestId: "req_2", sessionId: "ses_1", path: "x" });
+  const refused = context.hub.handBackFile(runnerId, { type: "files.send", requestId: "req_2", sessionId: "ses_1", path: "x" });
   await runner.next();
   runner.send({ type: "files.sent", requestId: "req_2", error: "No such file." });
   expect(await refused).toEqual({ error: "No such file." });
-  const empty = context.hub.sendFile(runnerId, { type: "files.send", requestId: "req_3", sessionId: "ses_1", path: "x" });
+  const empty = context.hub.handBackFile(runnerId, { type: "files.send", requestId: "req_3", sessionId: "ses_1", path: "x" });
   await runner.next();
   runner.send({ type: "files.sent", requestId: "req_3" });
   expect(await empty).toEqual({ error: "The runner didn't hand over the file." });
   // A runner offline fails it.
-  await expect(context.hub.sendFile(laptop.runnerId, { type: "files.send", requestId: "req_4", sessionId: "ses_2", path: "x" })).rejects.toThrow();
+  await expect(context.hub.handBackFile(laptop.runnerId, { type: "files.send", requestId: "req_4", sessionId: "ses_2", path: "x" })).rejects.toThrow();
   const spans = telemetry.spans().filter((span) => span.name === "runner.files_send");
   expect(spans.map((span) => span.attributes["dispand.result"])).toEqual(["ok", "refused", "refused", "failed"]);
 });

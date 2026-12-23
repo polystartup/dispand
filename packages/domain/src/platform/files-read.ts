@@ -174,7 +174,7 @@ export async function fileFromRunner(app: PlatformApp, runId: string, path: stri
   if (!session?.sessionId || !session.runnerId) return { error: NO_SENDER, result: "no-session" };
   if ((session.protocol ?? 0) < FILES_SEND_PROTOCOL) return { error: OLD_SENDER, result: "old-runner" };
   try {
-    const sent = await app.hub.sendFile(session.runnerId, { type: "files.send", requestId: newId("req"), sessionId: session.sessionId, path });
+    const sent = await app.hub.handBackFile(session.runnerId, { type: "files.send", requestId: newId("req"), sessionId: session.sessionId, path });
     return "bytes" in sent ? sent : { error: sent.error, result: "refused" };
   } catch (err) {
     if (err instanceof RunnerRequestFailed) return { error: UNREACHED, result: "unreached" };
