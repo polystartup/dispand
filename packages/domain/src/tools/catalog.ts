@@ -1254,7 +1254,7 @@ export const CATALOG: readonly CatalogEntry[] = [
       read("render_sentry_chart", "Render sentry chart"),
       read("search_agent_conversations", "Search agent conversations"),
       read("search_agent_names", "Search agent names"),
-      read("search_docs", "Search docs"),
+      read("search_docs", "Search docs", { ask: true }),
       read("search_issue_events", "Search issue events"),
       read("search_issues", "Search issues"),
       read("whoami", "Whoami"),
