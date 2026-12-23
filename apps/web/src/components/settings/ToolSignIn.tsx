@@ -61,7 +61,9 @@ export function ToolSignIn({ status, clientId, busy, providedClient, catalogId, 
         </p>
       )}
       {providedClient && name === undefined && !open && (
-        <p className="text-[13px] text-muted">{t(catalogId === "microsoft-mail" ? "signIn.providedMicrosoft" : "signIn.providedClient")}</p>
+        <p className="text-[13px] text-muted">
+          {t(catalogId === "microsoft-mail" || catalogId === "microsoft-calendar" ? "signIn.providedMicrosoft" : "signIn.providedClient")}
+        </p>
       )}
       {open ? (
         <div className="space-y-3">

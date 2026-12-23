@@ -12,7 +12,7 @@ import { stored } from "../messages/index.ts";
 import type { SecretBox } from "../secrets.ts";
 import { ToolError } from "./errors.ts";
 import { refusedListing, type ToolConnector } from "./mcp.ts";
-import { clientDocumentUrl, clientMetadata } from "./oauth-provider.ts";
+import { clientDocumentUrl, clientMetadata, fixedDiscovery } from "./oauth-provider.ts";
 import { oauthStep, oauthStore, openState, sealState, stateHash } from "./oauth-store.ts";
 import { refreshActions, toolTarget } from "./store.ts";
 import type { Engine } from "../engine/engine.ts";
@@ -106,9 +106,7 @@ async function finishFlow(
   // Microsoft refuses a work account whose organization hasn't approved the app: its administrator's step, said in plain words.
   if (params.has("error"))
     return fail(
-      stored(
-        row.catalogId === "microsoft-mail" ? "tools.fail.microsoftRefused" : pending.provided ? "tools.fail.providedClientRefused" : "tools.fail.signInRefused",
-      ),
+      stored(fixedDiscovery(row) ? "tools.fail.microsoftRefused" : pending.provided ? "tools.fail.providedClientRefused" : "tools.fail.signInRefused"),
     );
   try {
     await oauthStep("callback", row.id, () => app.tools.finishAuthorization({ ...toolTarget(row, app.secrets), oauth: store }, pending, params));

@@ -60,6 +60,7 @@ vi.mock("@dispand/domain", () => ({
   createMcpConnector: () => ({}),
   graphMailServer: () => ({}),
   imapServer: () => ({}),
+  graphCalendarServer: () => ({}),
   memoryRateLimits: () => ({}),
   guardedFetch: () => fetch,
   ownAddresses: () => ({}),

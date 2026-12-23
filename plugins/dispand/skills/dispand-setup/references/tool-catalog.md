@@ -52,6 +52,15 @@ gives its key, in Dispand once the setup is in: a draft holds no credentials.
   - `get_attachment` (reads): Get an attachment
   - `create_draft`: Create a draft
   - `send_message`: Send a message
+- `catalog:microsoft-calendar`, Microsoft calendar: List calendars and events, read an event and find free time, for Outlook.com and Microsoft 365 accounts, through Microsoft Graph, called by Dispand itself. Creates, changes and deletes events and answers invitations too; each of those asks by default. Signs in with the Microsoft client your install provides, if any, or with your own Microsoft Entra app.
+  - `list_calendars` (reads): List calendars
+  - `list_events` (reads): List events in a time range
+  - `get_event` (reads): Get an event
+  - `find_free_time` (reads): Find free time
+  - `create_event`: Create an event
+  - `update_event`: Change an event
+  - `delete_event`: Delete an event
+  - `respond_to_event`: Answer an invitation
 - `catalog:imap`, Mail (IMAP): Search, read and draft mail in a mailbox by IMAP, and send it unless the install turns sending off, signed in with an app password: iCloud, Yahoo, Fastmail, GMX, Orange, Free, your company's server and others. Dispand connects to it itself. Agents in this workspace can read the mailbox you connect and save drafts in it.
   - `search_messages` (reads) (a poll trigger may read it): Search messages
   - `get_message` (reads): Read a message
