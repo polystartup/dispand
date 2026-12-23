@@ -352,6 +352,13 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
           found: `${envPath} lacks ${missing.join(", ")}. This never makes new secrets for an install that may hold data.`,
           fix: "Restore your copy of that file.",
         };
+      // A name but no override: Caddy cut short, or the person's own proxy. Either guess could open or break a way in.
+      if (existing && !domain && override === undefined && existing.DISPAND_HOST && existing.DISPAND_HOST !== "127.0.0.1")
+        return {
+          status: "problem",
+          found: `${envPath} serves Dispand at ${existing.DISPAND_HOST}, but ${overridePath} is missing, so this can't tell how it is reached.`,
+          fix: `To serve it with Caddy, run this again with ${command(`--domain ${existing.DISPAND_HOST}`)}. For your own proxy, put your compose.override.yaml back.`,
+        };
       // Never over the person's own changes: they may hold their own proxy.
       if (existing && domain && override !== undefined && !toHttps && !httpsInstall)
         return {

@@ -116,7 +116,9 @@ An install made without `--domain` gains one the same way, with its data and sec
 command again with `--domain`. It replaces `compose.override.yaml` only when the file is as the
 command wrote it; with changes of yours in it, it stops and changes nothing. Once an install has a
 domain, running the command again, with or without `--domain`, keeps it. To move to another name,
-run it with the new one.
+run it with the new one. If `.env` names a domain but `compose.override.yaml` is missing, the command
+stops rather than guess how the install is reached: run it with `--domain` to serve it with Caddy, or
+put your own override back.
 
 To upgrade, `docker compose pull` and `docker compose up -d` update Caddy with the app. The command
 never rewrites your `compose.override.yaml`: when a release changes `deploy/compose.https.yaml`, copy

@@ -325,16 +325,18 @@ test("domain names: a name, never an address, a URL or anything that would break
     expect(DOMAIN.test(bad)).toBe(false);
 });
 
-test("a domain install cut short before its override gets Caddy's back from a rerun with --domain, never from .env alone", async () => {
+test("a domain in .env without its override stops, without guessing; a rerun with --domain restores Caddy", async () => {
   const dir = newDir();
   await selfHost(fake().io, { ...options(dir), domain: "dispand.example.com" });
   rmSync(join(dir, "compose.override.yaml"));
-  const { io, opened } = fake();
-  await selfHost(io, options(dir));
-  expect(readFileSync(join(dir, "compose.override.yaml"), "utf8")).toBe(OVERRIDE);
+  const { io, said, runs } = fake();
+  await expect(selfHost(io, options(dir))).rejects.toThrow("Nothing was changed");
+  expect(flat(said)).toContain("run this again with --domain dispand.example.com");
+  expect(existsSync(join(dir, "compose.override.yaml"))).toBe(false);
+  expect(runs.some((r) => r.cmd.startsWith("docker compose up"))).toBe(false);
+
   const again = fake();
   await selfHost(again.io, { ...options(dir), domain: "dispand.example.com" });
   expect(readFileSync(join(dir, "compose.override.yaml"), "utf8")).toBe(HTTPS);
   expect(again.opened).toEqual(["https://dispand.example.com/setup"]);
-  expect(opened).toHaveLength(1);
 });
