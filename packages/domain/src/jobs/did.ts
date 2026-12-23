@@ -38,6 +38,10 @@ export type JobDid = {
 };
 
 const ROW_WRITES = { rows_create: "created", rows_update: "changed", rows_delete: "deleted" } as const;
+/** Tools with neither `write` nor `grant` that still act: a Stem Job's decision on a plugin's field, an answer another Job goes on with. */
+const ALSO_CHANGING = ["plugin_decide", "questions_answer"];
+/** `fields_retype`'s dry run only counts: a real one always runs from an approved item, whose proposal its row names. */
+const isDryRun = (g: AuditGroup) => g.action === "platform.call" && g.tool === "fields_retype" && !g.proposed;
 const sum = (groups: AuditGroup[], keep: (g: AuditGroup) => boolean) => groups.filter(keep).reduce((n, g) => n + g.n, 0);
 
 /** What `run` did, as `viewer` may see it (`groupedAudit`): `tables` is a reading Job's. */
@@ -47,11 +51,15 @@ export async function jobDid(
   run: { id: string; workspaceId: string; createdAt: Date; conversationId: string | null },
   tableScope: TableScope = "all",
 ): Promise<JobDid> {
-  const groups = await groupedAudit(db, viewer, run.workspaceId, eq(audit.jobId, run.id), tableScope);
+  const groups = (await groupedAudit(db, viewer, run.workspaceId, eq(audit.jobId, run.id), tableScope)).filter((g) => !isDryRun(g));
   // Loaded when read: the tools' list holds the router, which holds this procedure.
   const { ALL_TOOLS } = await import("../platform/call.ts");
   // Memory writes are counted from their own rows alone, which leave out another person's private memory.
-  const writes = new Set(ALL_TOOLS.filter((t) => (t.write || t.grant) && !(t.name in ROW_WRITES) && !t.name.startsWith("memory_")).map((t) => t.name));
+  const writes = new Set(
+    ALL_TOOLS.filter((t) => (t.write || t.grant) && !(t.name in ROW_WRITES) && !t.name.startsWith("memory_"))
+      .map((t) => t.name)
+      .concat(ALSO_CHANGING),
+  );
 
   const byTable = new Map<string, TableDid>();
   const actions = new Map<string, ActionDid>();

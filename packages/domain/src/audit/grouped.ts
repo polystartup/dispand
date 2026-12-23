@@ -24,6 +24,8 @@ export type AuditGroup = {
   questionKind: string | null;
   decision: string | null;
   scope: string | null;
+  /** Whether the call ran from an approved item, or asked for one (its row names the proposal). */
+  proposed: boolean;
   n: number;
 };
 
@@ -56,6 +58,7 @@ export async function groupedAudit(
         questionKind: detail("questionKind"),
         decision: detail("decision"),
         scope: detail("scope"),
+        proposed: sql<boolean>`${audit.details} ? 'proposalId'`,
         n: sql<number>`count(*)::int`,
       })
       .from(audit)
@@ -69,6 +72,6 @@ export async function groupedAudit(
         ),
       )
       // By position: the details' expressions hold a parameter each, which the database wouldn't match twice.
-      .groupBy(sql`1, 2, 3, 4, 5, 6, 7, 8, 9, 10`)
+      .groupBy(sql`1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11`)
   );
 }

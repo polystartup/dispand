@@ -82,3 +82,21 @@ test("a conversation, or a Job whose oldest rows are gone, gets no mark", async 
   expect(await screen.findByText(/not all of what it did is kept/)).toBeTruthy();
   expect(screen.queryByText("Finished without changing anything.")).toBeNull();
 });
+
+test("a table deleted since, a call of Dispand's own tool, its questions and its consults each get their line", async () => {
+  fake.jobs.did.mockResolvedValue(
+    did({
+      changed: true,
+      tables: [{ tableId: "t1", name: null, created: 0, changed: 0, deleted: 2, refused: 0, failed: 0 }],
+      actions: [{ name: "pages_create", action: null, ok: 1, failed: 0, refused: 0 }],
+      questions: { asked: 2, answered: 1 },
+      consults: 1,
+    }),
+  );
+  mount();
+  const section = await screen.findByRole("region", { name: "What it did" });
+  expect(within(section).getByText("A deleted table: 2 deletes")).toBeTruthy();
+  expect(within(section).getByText("pages_create: 1 done")).toBeTruthy();
+  expect(within(section).getByText("Asked 2 questions, 1 answered")).toBeTruthy();
+  expect(within(section).getByText("Consulted another agent 1 time")).toBeTruthy();
+});

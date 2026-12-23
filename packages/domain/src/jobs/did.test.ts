@@ -1,6 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
+import { recordAudit } from "../audit/record.ts";
 import { recordToolCall } from "../audit/tool-call.ts";
 import { organizations, runs } from "../db/schema.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
@@ -58,6 +59,36 @@ test("a Job's page counts what it did per table and per tool action, from its Au
   expect(did).toMatchObject({ kept: true, ranOn: "cli", changed: true, refused: 1, memoryWrites: 0, consults: 0 });
 });
 
+test("a Job's page counts its questions and approvals by how they were answered, and the row writes refused or failed", async () => {
+  const s = await setup();
+  const row = {
+    workspaceId: s.workspaceId,
+    ownerId: s.ana.ownerId,
+    actor: { type: "job" as const, runId: s.chat.runId },
+    agentId: s.chat.agentId,
+    jobId: s.chat.runId,
+  };
+  const ask = (action: "question.asked" | "question.answered", questionKind: string, decision?: string) =>
+    recordAudit(s.db, { ...row, action, resource: { type: "question", id: newId("question") }, details: { questionKind, ...(decision ? { decision } : {}) } });
+  await ask("question.asked", "question");
+  await ask("question.asked", "question");
+  await ask("question.answered", "question");
+  for (const decision of ["allow", "allow-always", "deny"]) {
+    await ask("question.asked", "approval");
+    await ask("question.answered", "approval", decision);
+  }
+  const write = (result: "refused" | "failed", tableId: string) =>
+    recordAudit(s.db, { ...row, action: "platform.call", result, resource: { type: "table", id: tableId }, details: { tool: "rows_create", tableId } });
+  await write("refused", "table_gone");
+  await write("failed", "table_gone");
+
+  const did = await s.did(s.ana);
+  expect(did.questions).toEqual({ asked: 2, answered: 1 });
+  expect(did.approvals).toEqual({ asked: 3, allowed: 2, denied: 1 });
+  expect(did.tables).toEqual([{ tableId: "table_gone", name: null, created: 0, changed: 0, deleted: 0, refused: 1, failed: 1 }]);
+  expect(did).toMatchObject({ refused: 1, changed: false });
+});
+
 test("a Job that changed nothing says so, and one older than the Audit's period says it isn't all kept", async () => {
   const s = await setup();
   expect(await s.did(s.ana)).toMatchObject({ changed: false, tables: [], actions: [], kept: true });
@@ -67,6 +98,36 @@ test("a Job that changed nothing says so, and one older than the Audit's period 
     .where(eq(runs.id, s.chat.runId));
   await s.db.update(organizations).set({ auditRetentionDays: 1 });
   expect(await s.did(s.ana)).toMatchObject({ kept: false });
+});
+
+test("a dry run of a field's retype changed nothing; a Stem Job's decision and an answer another Job goes on with did", async () => {
+  const s = await setup();
+  const call = (tool: string, extra: object = {}) =>
+    recordAudit(s.db, {
+      workspaceId: s.workspaceId,
+      ownerId: s.ana.ownerId,
+      actor: { type: "job" as const, runId: s.chat.runId },
+      agentId: s.chat.agentId,
+      jobId: s.chat.runId,
+      action: "platform.call",
+      result: "ok",
+      resource: { type: "workspace", id: null },
+      details: { tool, ...extra },
+    });
+  await call("fields_retype");
+  expect(await s.did(s.ana)).toMatchObject({ actions: [], changed: false });
+  await call("fields_retype", { proposalId: "proposal_1", item: 0 });
+  await call("plugin_decide");
+  await call("questions_answer");
+  const did = await s.did(s.ana);
+  expect(did.actions.map((a) => [a.name, a.ok])).toEqual(
+    expect.arrayContaining([
+      ["fields_retype", 1],
+      ["plugin_decide", 1],
+      ["questions_answer", 1],
+    ]),
+  );
+  expect(did).toMatchObject({ changed: true });
 });
 
 test("a write to a person's private memory shows to that person alone, never to another reader of the run", async () => {
