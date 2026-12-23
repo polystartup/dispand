@@ -555,6 +555,16 @@ test("an Approval says what its Job did before asking: its tool calls by name, m
     ],
     others: 0,
   });
+  // As a CLI records a server's tool: the same call.
+  await context.db.update(messages).set({ text: "mcp__job__Bash" }).where(eq(messages.id, "m_5"));
+  await context.db
+    .update(questions)
+    .set({ payload: { ...permission, toolName: "Bash" } })
+    .where(eq(questions.id, question.id));
+  expect((await soFar()).tools).toEqual([
+    { name: "Read", count: 2 },
+    { name: "Bash", count: 1 },
+  ]);
   // A newest call of another tool is one the Job made: counted.
   await context.db.update(messages).set({ text: "Grep" }).where(eq(messages.id, "m_5"));
   expect((await soFar()).tools).toEqual([
