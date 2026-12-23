@@ -4,6 +4,7 @@ import type { Db } from "../db/client.ts";
 import { attachments, runs, stepRuns } from "../db/schema.ts";
 import { attachmentBytes } from "../data/files.ts";
 import type { FileStore } from "../data/file-store.ts";
+import { MAX_FILE_INPUT_BYTES } from "../cloud/model-client.ts";
 import { onCloudHarness } from "../engine/steering.ts";
 import { meter, tracer } from "../telemetry/index.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
@@ -46,16 +47,6 @@ export async function readableFiles(db: Db, job: Pick<JobIdentity, "runId" | "wo
   return found.filter((f) => (f.tableId === null ? f.jobId === job.runId : data && (rights.tables === "all" || rights.tables.includes(f.tableId))));
 }
 
-/** The table a call names, for its Audit row and the table check: none for a Job's file, `null` for one that isn't the workspace's. */
-export async function fileTables(db: Db, workspaceId: string, input: unknown): Promise<(string | null)[]> {
-  const [found] = await db
-    .select({ tableId: attachments.tableId })
-    .from(attachments)
-    .where(and(eq(attachments.id, (input as z.infer<typeof ReadFileInput>).attachmentId), eq(attachments.workspaceId, workspaceId)));
-  if (!found) return [null];
-  return found.tableId === null ? [] : [found.tableId];
-}
-
 export function readFileTool(app: PlatformApp, job: JobIdentity, input: z.infer<typeof ReadFileInput>, rights: Rights): Promise<ToolResult> {
   return traces.startActiveSpan("files.read", { attributes: { "dispand.job.id": job.runId } }, async (span): Promise<ToolResult> => {
     let result = "not-found";
@@ -90,24 +81,38 @@ export const readFileDetails = (_input: unknown, output: unknown) => {
 /**
  * The bytes of the files `files_read` gave a cloud session, for one model call: only those its Job
  * may read now (`readableFiles`), so a file whose table the agent lost, or a Job that is over,
- * sends none. The others are missing, and the model reads that the file is no longer available.
+ * sends none: the model reads that the file is no longer available. `ids` come newest first, and
+ * only as many are read as one call may carry (by their stored sizes): the older ones are
+ * `omitted`, never loaded, however many files the Job read.
  */
-export async function toolFileBytes(db: Db, store: FileStore, sessionId: string, ids: string[]): Promise<Map<string, Uint8Array>> {
-  if (ids.length === 0) return new Map();
+export async function toolFileBytes(
+  db: Db,
+  store: FileStore,
+  sessionId: string,
+  ids: string[],
+): Promise<{ bytes: Map<string, Uint8Array>; omitted: Set<string> }> {
+  const none = { bytes: new Map<string, Uint8Array>(), omitted: new Set<string>() };
+  if (ids.length === 0) return none;
   const [job] = await db
     .select({ runId: runs.id, workspaceId: runs.workspaceId, agentId: runs.agentId })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
     .where(and(eq(stepRuns.sessionId, sessionId), eq(runs.source, "agent")));
-  if (!job?.agentId) return new Map();
+  if (!job?.agentId) return none;
   const identity = { ...job, agentId: job.agentId };
   const rights = await rightsOf(db, identity);
-  if (!rights) return new Map();
-  const readable = await readableFiles(db, identity, rights, ids);
-  return attachmentBytes(
-    db,
-    store,
-    identity.workspaceId,
-    readable.map((f) => f.id),
-  );
+  if (!rights) return none;
+  const size = new Map((await readableFiles(db, identity, rights, ids)).map((f) => [f.id, f.size]));
+  const read: string[] = [];
+  let left = MAX_FILE_INPUT_BYTES;
+  for (const id of new Set(ids)) {
+    const bytes = size.get(id);
+    if (bytes === undefined) continue;
+    if (bytes > left) none.omitted.add(id);
+    else {
+      left -= bytes;
+      read.push(id);
+    }
+  }
+  return { bytes: await attachmentBytes(db, store, identity.workspaceId, read), omitted: none.omitted };
 }

@@ -719,20 +719,23 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     const items = kept.map((x): ChatItem => (x.role === "user" && x.id ? { ...x, id: undefined } : x));
     const idsOf = (role: "user" | "tool") => items.flatMap((x) => (x.role === role ? (x.files ?? []).map((f) => f.id) : []));
     const userIds = idsOf("user");
-    const toolIds = idsOf("tool");
+    // Newest first: the files read last are the ones a call carries when they can't all go.
+    const toolIds = idsOf("tool").reverse();
     if (userIds.length === 0 && toolIds.length === 0) return items;
     const none = new Map<string, Uint8Array>();
     const userBytes = this.files ? await attachmentBytes(this.db, this.files, workspaceId, userIds) : none;
-    const toolBytes = this.files ? await toolFileBytes(this.db, this.files, sessionId, toolIds) : none;
-    const withBytes = (files: ChatFile[], bytes: Map<string, Uint8Array>) =>
-      files.map((f) => ({ id: f.id, name: f.name, ...(bytes.has(f.id) ? { bytes: bytes.get(f.id) } : {}) }));
+    const tool = this.files ? await toolFileBytes(this.db, this.files, sessionId, toolIds) : { bytes: none, omitted: new Set<string>() };
+    const withBytes = (files: ChatFile[], bytes: Map<string, Uint8Array>, omitted = new Set<string>()): ChatFile[] =>
+      files.map((f) =>
+        omitted.has(f.id) ? { id: f.id, name: f.name, omitted: true } : { id: f.id, name: f.name, ...(bytes.has(f.id) ? { bytes: bytes.get(f.id) } : {}) },
+      );
     // OpenAI-compatible servers get no PDF (`openai-chat.ts`).
     return budgetFiles(
       items.map((x) =>
         x.role === "user" && x.files?.length
           ? { ...x, files: withBytes(x.files, userBytes) }
           : x.role === "tool" && x.files?.length
-            ? { ...x, files: withBytes(x.files, toolBytes) }
+            ? { ...x, files: withBytes(x.files, tool.bytes, tool.omitted) }
             : x,
       ),
       { pdf: kind !== "openai-compatible" },
