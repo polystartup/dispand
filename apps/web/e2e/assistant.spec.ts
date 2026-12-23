@@ -132,6 +132,9 @@ test("the lawyer: a fresh install's Stem sets up the whole workspace from one de
   await page.getByLabel("Password").fill("correct horse battery");
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(/\/assistant\?run=new$/);
+  // A ready-made setup's link, followed before there is a Stem: its words wait through the key form, unsent.
+  await page.goto("/assistant?starter=invoice-chaser");
+  await expect(page).toHaveURL(/\/assistant\?run=new$/);
   await hydrated(page);
   await expect(page.getByText("One API key and we can start chatting.")).toBeVisible();
   await page.getByLabel("Provider").click();
@@ -145,6 +148,8 @@ test("the lawyer: a fresh install's Stem sets up the whole workspace from one de
   await page.getByRole("button", { name: "Connect" }).click();
   const chat = page.getByRole("region", { name: "Stem" });
   await expect(chat.getByText("Describe your business or use case and how you'd like to automate it.")).toBeVisible();
+  await expect(chat.getByLabel("Message", { exact: true })).toHaveValue("Set up the ready-made setup “Chase unpaid invoices” (invoice-chaser).");
+  await chat.getByLabel("Message", { exact: true }).fill("");
 
   // What the model reads with harnesses_limits and agents_get, known to the script up front.
   ids.cloud = (await rpc<{ id: string }[]>(page, "harnesses/list"))[0]!.id;
