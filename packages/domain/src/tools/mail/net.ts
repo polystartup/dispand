@@ -1,0 +1,51 @@
+import { lookup as dnsLookup } from "node:dns/promises";
+import { type BlockList, isIP } from "node:net";
+import { ToolError } from "../errors.ts";
+
+/** One connection per call, closed after it, within this deadline. */
+export const MAIL_DEADLINE_MS = 30_000;
+
+export type MailServerOptions = {
+  /** The addresses a connection must never reach: `ownAddresses()` in production. */
+  blocked: BlockList;
+  /** Tests: the addresses a name resolves to (default: the system's resolver). */
+  lookup?: (host: string) => Promise<string[]>;
+  /** Tests: the port a reserved one is reached at, on the throwaway server. */
+  ports?: Partial<Record<number, number>>;
+  /** Tests: a certificate authority to trust besides the system's (operators use `NODE_EXTRA_CA_CERTS`). */
+  ca?: string;
+  /** `DISPAND_MAIL_SMTP=off`: no `send_message`, for an install whose network blocks the SMTP ports. */
+  smtp?: boolean;
+};
+
+const systemLookup = async (host: string) => (await dnsLookup(host, { all: true })).map((a) => a.address);
+const blockedIp = (blocked: BlockList, ip: string) => blocked.check(ip, isIP(ip) === 6 ? "ipv6" : "ipv4");
+
+/**
+ * The host's address to connect to: resolved once, every address it has checked against `blocked`
+ * (a name that also resolves to one of Dispand's own addresses is refused whole), and the socket
+ * then connects to the checked IP, so a second answer can't send it elsewhere.
+ */
+export async function checkedAddress(host: string, options: Pick<MailServerOptions, "blocked" | "lookup">): Promise<string> {
+  let addresses: string[];
+  try {
+    addresses = await (options.lookup ?? systemLookup)(host);
+  } catch {
+    throw new ToolError("tools.fail.unreachable", { host });
+  }
+  if (addresses.length === 0) throw new ToolError("tools.fail.unreachable", { host });
+  if (addresses.some((ip) => blockedIp(options.blocked, ip))) throw new ToolError("tools.fail.ownAddress", { host });
+  return addresses[0]!;
+}
+
+/** A failure as Dispand says it: never the server's own words (a banner, a NO or BAD reply). */
+export function mailReason(error: unknown, host: string): ToolError {
+  if (error instanceof ToolError) return error;
+  const e = (error ?? {}) as { authenticationFailed?: boolean; tlsFailed?: boolean; code?: string; cause?: unknown };
+  if (e.authenticationFailed) return new ToolError("tools.fail.mailSignIn", { host });
+  if (e.tlsFailed) return new ToolError("tools.fail.mailNoTls", { host });
+  const code = String(e.code ?? (e.cause as { code?: string } | undefined)?.code ?? "");
+  if (/CERT|SELF_SIGNED|SIGNATURE|ALTNAME|ISSUER/.test(code)) return new ToolError("tools.fail.mailCertificate", { host });
+  if (/TIMEOUT|ETIMEDOUT/.test(code)) return new ToolError("tools.fail.timeout", { host });
+  return new ToolError("tools.fail.unreachable", { host });
+}

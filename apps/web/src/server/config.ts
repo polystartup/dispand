@@ -45,6 +45,8 @@ export type ServerConfig = {
   googleClient?: { client_id: string; client_secret: string };
   /** The same for the catalog's Microsoft mail tool (`MICROSOFT_OAUTH_CLIENT_ID` and `MICROSOFT_OAUTH_CLIENT_SECRET`). */
   microsoftClient?: { client_id: string; client_secret: string };
+  /** Whether mailboxes connected by IMAP may send (`DISPAND_MAIL_SMTP`, `on` by default, `off` where the network blocks SMTP). */
+  mailSmtp: boolean;
 };
 
 export const DEFAULT_SKILLS_DIRECTORY = "https://skills.sh";
@@ -100,6 +102,8 @@ export function loadServerConfig(
   const microsoftSecret = env.MICROSOFT_OAUTH_CLIENT_SECRET?.trim() || undefined;
   if ((microsoftId === undefined) !== (microsoftSecret === undefined))
     throw new Error("MICROSOFT_OAUTH_CLIENT_ID and MICROSOFT_OAUTH_CLIENT_SECRET must be set together, or neither");
+  const smtp = env.DISPAND_MAIL_SMTP?.trim() || "on";
+  if (smtp !== "on" && smtp !== "off") throw new Error("DISPAND_MAIL_SMTP must be on or off");
   const skillsDirectory = parsed ? `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}` : null;
   return {
     mode,
@@ -118,6 +122,7 @@ export function loadServerConfig(
     ...(hopMs ? { starterHopMs: Number(hopMs) } : {}),
     ...(traceUrl ? { traceUrl } : {}),
     skillsDirectory,
+    mailSmtp: smtp === "on",
     ...(googleId && googleSecret ? { googleClient: { client_id: googleId, client_secret: googleSecret } } : {}),
     ...(microsoftId && microsoftSecret ? { microsoftClient: { client_id: microsoftId, client_secret: microsoftSecret } } : {}),
   };

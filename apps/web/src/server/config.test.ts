@@ -23,6 +23,7 @@ test("production loads every setting and turns the rate limit on", () => {
     filesDir: "/data/files",
     gitFileUrls: false,
     skillsDirectory: "https://skills.sh",
+    mailSmtp: true,
   });
   expect(loadServerConfig({ ...full, PORT: "8080", HOST: "0.0.0.0" }, "production")).toMatchObject({
     port: 8080,
@@ -125,6 +126,13 @@ test("DISPAND_SKILLS_DIRECTORY is skills.sh when unset, off when empty, and an h
   );
   for (const bad of ["http://skills.example", "https://user:pass@skills.example", "https://skills.example/?q=1", "skills.example"])
     expect(() => loadServerConfig({ ...full, DISPAND_SKILLS_DIRECTORY: bad }, "production"), bad).toThrow("DISPAND_SKILLS_DIRECTORY");
+});
+
+test("DISPAND_MAIL_SMTP is on by default, off when set so, and nothing else", () => {
+  expect(loadServerConfig(full, "production").mailSmtp).toBe(true);
+  expect(loadServerConfig({ ...full, DISPAND_MAIL_SMTP: " off " }, "production").mailSmtp).toBe(false);
+  expect(loadServerConfig({ ...full, DISPAND_MAIL_SMTP: "on" }, "production").mailSmtp).toBe(true);
+  expect(() => loadServerConfig({ ...full, DISPAND_MAIL_SMTP: "no" }, "production")).toThrow("DISPAND_MAIL_SMTP");
 });
 
 test.each([

@@ -1,61 +1,18 @@
-import { lookup as dnsLookup } from "node:dns/promises";
-import { BlockList, isIP } from "node:net";
 import { Server, type CallToolResult, type Tool } from "@modelcontextprotocol/server";
 import { ImapFlow } from "imapflow";
-import { createTransport } from "nodemailer";
 import PostalMime from "postal-mime";
 import { ToolError } from "../errors.ts";
 import type { InProcessContext, InProcessServer, ToolTarget } from "../mcp.ts";
 import { IMAP_ENTRY, parseMailUrl, type Server as MailServerAddress } from "./address.ts";
+import { checkedAddress, MAIL_DEADLINE_MS, mailReason, type MailServerOptions } from "./net.ts";
+import { type Built, compose, sendSmtp } from "./smtp.ts";
 
-/** One connection per call, closed after it: its deadline, and what it may read. */
-export const MAIL_DEADLINE_MS = 30_000;
+export { checkedAddress, MAIL_DEADLINE_MS, mailReason, type MailServerOptions };
+
+/** One connection per call, closed after it, within MAIL_DEADLINE_MS: what it may read. */
 export const MAIL_BUDGET_BYTES = 16 * 1024 * 1024;
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 export const PAGE_SIZE = 50;
-
-export type MailServerOptions = {
-  /** The addresses a connection must never reach: `ownAddresses()` in production. */
-  blocked: BlockList;
-  /** Tests: the addresses a name resolves to (default: the system's resolver). */
-  lookup?: (host: string) => Promise<string[]>;
-  /** Tests: the port a reserved one is reached at, on the throwaway server. */
-  ports?: Partial<Record<number, number>>;
-  /** Tests: a certificate authority to trust besides the system's (operators use `NODE_EXTRA_CA_CERTS`). */
-  ca?: string;
-};
-
-const systemLookup = async (host: string) => (await dnsLookup(host, { all: true })).map((a) => a.address);
-const blockedIp = (blocked: BlockList, ip: string) => blocked.check(ip, isIP(ip) === 6 ? "ipv6" : "ipv4");
-
-/**
- * The host's address to connect to: resolved once, every address it has checked against `blocked`
- * (a name that also resolves to one of Dispand's own addresses is refused whole), and the socket
- * then connects to the checked IP, so a second answer can't send it elsewhere.
- */
-export async function checkedAddress(host: string, options: Pick<MailServerOptions, "blocked" | "lookup">): Promise<string> {
-  let addresses: string[];
-  try {
-    addresses = await (options.lookup ?? systemLookup)(host);
-  } catch {
-    throw new ToolError("tools.fail.unreachable", { host });
-  }
-  if (addresses.length === 0) throw new ToolError("tools.fail.unreachable", { host });
-  if (addresses.some((ip) => blockedIp(options.blocked, ip))) throw new ToolError("tools.fail.ownAddress", { host });
-  return addresses[0]!;
-}
-
-/** A failure as Dispand says it: never the server's own words (a banner, a NO or BAD reply). */
-export function mailReason(error: unknown, host: string): ToolError {
-  if (error instanceof ToolError) return error;
-  const e = (error ?? {}) as { authenticationFailed?: boolean; tlsFailed?: boolean; code?: string; cause?: unknown };
-  if (e.authenticationFailed) return new ToolError("tools.fail.mailSignIn", { host });
-  if (e.tlsFailed) return new ToolError("tools.fail.mailNoTls", { host });
-  const code = String(e.code ?? (e.cause as { code?: string } | undefined)?.code ?? "");
-  if (/CERT|SELF_SIGNED|SIGNATURE|ALTNAME|ISSUER/.test(code)) return new ToolError("tools.fail.mailCertificate", { host });
-  if (/TIMEOUT|ETIMEDOUT/.test(code)) return new ToolError("tools.fail.timeout", { host });
-  return new ToolError("tools.fail.unreachable", { host });
-}
 
 /** Runs `work` on one IMAP connection, signed in, then closes it. Any failure ends the call with a reason of Dispand's own. */
 async function withImap<T>(
@@ -63,7 +20,7 @@ async function withImap<T>(
   target: ToolTarget,
   context: InProcessContext,
   options: MailServerOptions,
-  work: (client: ImapFlow) => Promise<T>,
+  work: (client: ImapFlow, signal: AbortSignal) => Promise<T>,
 ): Promise<T> {
   const signal = AbortSignal.any([context.signal, AbortSignal.timeout(MAIL_DEADLINE_MS)]);
   let client: ImapFlow | undefined;
@@ -94,7 +51,7 @@ async function withImap<T>(
     // Its errors also arrive as events: the call's own catch reports them.
     client.on("error", () => undefined);
     await client.connect();
-    return await work(client);
+    return await work(client, signal);
   } catch (error) {
     const reason =
       signal.aborted && !(error instanceof ToolError) ? new ToolError("tools.fail.timeout", { host: server.host }) : mailReason(error, server.host);
@@ -234,6 +191,24 @@ const TOOLS: Tool[] = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
+  {
+    name: "send_message",
+    description:
+      "Send a message now through the mailbox's SMTP server, and keep a copy in Sent. With `replyToMessageId`, a reply: to its sender and with its subject unless given.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        to: { type: "string", description: "Recipients, comma-separated." },
+        cc: { type: "string", description: "Copy recipients, comma-separated." },
+        subject: { type: "string" },
+        body: { type: "string", description: "The text of the message." },
+        replyToMessageId: { type: "string", description: "The id of the message it replies to, as search_messages gives it." },
+        folder: { type: "string", description: "The folder of the message it replies to, INBOX by default." },
+      },
+      required: ["body"],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+  },
 ];
 
 const text = (value: unknown, fallback = "") => (typeof value === "string" ? value : fallback);
@@ -327,26 +302,24 @@ async function getAttachment(client: ImapFlow, args: Record<string, unknown>): P
   };
 }
 
-/** The folder drafts go to: the one the server marks `\Drafts`, else a top-level Drafts, made if missing as mail apps do. */
-async function draftsFolder(client: ImapFlow): Promise<string> {
+/** The folder for `use`: the one the server marks so, else a top-level one by `name`, made if missing as mail apps do. */
+async function specialFolder(client: ImapFlow, use: "\\Drafts" | "\\Sent", name: "Drafts" | "Sent"): Promise<string> {
   const folders = await client.list();
-  const found = folders.find((f) => f.specialUse === "\\Drafts") ?? folders.find((f) => /^drafts$/i.test(f.path));
+  const found = folders.find((f) => f.specialUse === use) ?? folders.find((f) => f.path.toLowerCase() === name.toLowerCase());
   if (found) return found.path;
-  await client.mailboxCreate("Drafts");
-  return "Drafts";
+  await client.mailboxCreate(name);
+  return name;
 }
 
-/** A message built as nodemailer would send it, without sending it. */
-async function compose(message: Parameters<ReturnType<typeof createTransport>["sendMail"]>[0]): Promise<Buffer> {
-  const built = await createTransport({ streamTransport: true, buffer: true }).sendMail(message); // NOSONAR: builds the message in memory, connects to nothing
-  return built.message as Buffer;
-}
+/** What an action may do besides IMAP: who the mail is from, and sending it within the call's deadline. */
+type Mailbox = { from: string; signal: AbortSignal; send: (built: Built, signal: AbortSignal) => Promise<void>; savesSent: boolean };
 
-async function createDraft(client: ImapFlow, args: Record<string, unknown>, from: string): Promise<CallToolResult> {
+/** A new message, or a reply in its thread (to its sender, with its subject, unless given), built within the budget. */
+async function outgoing(client: ImapFlow, args: Record<string, unknown>, from: string) {
   const original = args.replyToMessageId === undefined ? undefined : (await read(client, { id: args.replyToMessageId, folder: args.folder })).parsed;
   const subject = text(args.subject, original ? `Re: ${(original.subject ?? "").replace(/^re:\s*/i, "")}` : "");
   const to = text(args.to, original ? (original.replyTo?.[0] ?? original.from)?.address : "");
-  const raw = await compose({
+  const built = await compose({
     from,
     to,
     cc: text(args.cc),
@@ -356,18 +329,41 @@ async function createDraft(client: ImapFlow, args: Record<string, unknown>, from
       ? { inReplyTo: original.messageId, references: [...(original.references ?? "").split(/\s+/).filter(Boolean), original.messageId] }
       : {}),
   });
-  if (raw.byteLength > MAIL_BUDGET_BYTES) throw new ToolError("tools.fail.mailTooLarge", { max: "16 MiB" });
-  const folder = await draftsFolder(client);
-  await client.append(folder, raw, ["\\Draft", "\\Seen"]);
+  if (built.raw.byteLength > MAIL_BUDGET_BYTES) throw new ToolError("tools.fail.mailTooLarge", { max: "16 MiB" });
+  return { built, to, subject };
+}
+
+async function createDraft(client: ImapFlow, args: Record<string, unknown>, box: Mailbox): Promise<CallToolResult> {
+  const { built, to, subject } = await outgoing(client, args, box.from);
+  const folder = await specialFolder(client, "\\Drafts", "Drafts");
+  await client.append(folder, built.raw, ["\\Draft", "\\Seen"]);
   return json({ folder, to, subject });
 }
 
-type Action = (client: ImapFlow, args: Record<string, unknown>, from: string) => Promise<CallToolResult>;
+async function sendMessage(client: ImapFlow, args: Record<string, unknown>, box: Mailbox): Promise<CallToolResult> {
+  const { built, to, subject } = await outgoing(client, args, box.from);
+  if (built.envelope.to.length === 0) throw new ToolError("tools.fail.mailNoRecipient");
+  await box.send(built, box.signal);
+  // Sent: a copy where the mail app shows it, unless the provider keeps one itself. Once sent, a
+  // copy that fails is said, never a failure an agent would retry by sending again.
+  const copied =
+    box.savesSent ||
+    (await specialFolder(client, "\\Sent", "Sent")
+      .then((folder) => client.append(folder, built.raw, ["\\Seen"]))
+      .then(
+        () => true,
+        () => false,
+      ));
+  return json({ sent: true, to, subject, ...(copied ? {} : { sentCopy: false }) });
+}
+
+type Action = (client: ImapFlow, args: Record<string, unknown>, box: Mailbox) => Promise<CallToolResult>;
 const ACTIONS: Record<string, Action> = {
   search_messages: search,
   get_message: getMessage,
   get_attachment: getAttachment,
   create_draft: createDraft,
+  send_message: sendMessage,
 };
 
 /**
@@ -383,17 +379,25 @@ export function imapServer(options: MailServerOptions): InProcessServer {
     publicHeaders: ["address", "user"],
     open(target, context) {
       const address = parseMailUrl(target.url)!;
+      // An install that sends no mail lists no send_message, and refuses it like any unlisted action.
+      const listed = options.smtp === false ? TOOLS.filter((tool) => tool.name !== "send_message") : TOOLS;
       const server = new Server({ name: "dispand-imap", version: "1.0.0" }, { capabilities: { tools: {} } });
       server.setRequestHandler("tools/list", async () => {
         await withImap(address.imap, target, context, options, async () => undefined);
-        return { tools: TOOLS };
+        return { tools: listed };
       });
       server.setRequestHandler("tools/call", async (request) => {
         const { name } = request.params;
-        const action = Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : undefined;
+        const action = Object.hasOwn(ACTIONS, name) && listed.some((tool) => tool.name === name) ? ACTIONS[name] : undefined;
         if (!action) return { content: [{ type: "text", text: `No action ${name}.` }], isError: true };
-        return withImap(address.imap, target, context, options, (client) =>
-          action(client, request.params.arguments ?? {}, target.headers.address ?? target.headers.user ?? ""),
+        return withImap(address.imap, target, context, options, (client, signal) =>
+          action(client, request.params.arguments ?? {}, {
+            from: target.headers.address ?? target.headers.user ?? "",
+            signal,
+            send: (built: Built, deadline: AbortSignal) => sendSmtp(address.smtp, target, options, deadline, built),
+            // Gmail keeps what its SMTP server sends in Sent itself.
+            savesSent: address.smtp.host === "smtp.gmail.com",
+          }),
         );
       });
       return server;

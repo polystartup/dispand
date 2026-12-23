@@ -34,6 +34,8 @@ services:
       DISPAND_TRACE_URL: ${DISPAND_TRACE_URL:-}
       # Unset is skills.sh; set empty, the skill search is off.
       DISPAND_SKILLS_DIRECTORY: ${DISPAND_SKILLS_DIRECTORY-https://skills.sh}
+      # off where the network blocks SMTP (465 and 587): IMAP mailboxes then read and draft only.
+      DISPAND_MAIL_SMTP: ${DISPAND_MAIL_SMTP:-on}
       # The Google OAuth client the catalog's Gmail tool signs in with when a workspace enters none; both or neither.
       GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
       GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
