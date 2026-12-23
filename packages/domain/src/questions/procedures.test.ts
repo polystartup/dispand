@@ -555,6 +555,13 @@ test("an Approval says what its Job did before asking: its tool calls by name, m
     ],
     others: 0,
   });
+  // A newest call of another tool is one the Job made: counted.
+  await context.db.update(messages).set({ text: "Grep" }).where(eq(messages.id, "m_5"));
+  expect((await soFar()).tools).toEqual([
+    { name: "Read", count: 2 },
+    { name: "Bash", count: 1 },
+    { name: "Grep", count: 1 },
+  ]);
 });
 
 test("an approval asked in words is told back in words to a session that was restarted", () => {

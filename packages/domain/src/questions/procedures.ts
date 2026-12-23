@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { Answer } from "@dispand/runner-protocol";
-import { and, count, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, isNull, lte, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import {
@@ -160,18 +160,26 @@ const SO_FAR_SHOWN = 5;
 /**
  * What each Approval's Job did before asking: its tool calls by name, most used first, `SO_FAR_SHOWN` of them and
  * how many other tools. The call it asks about was recorded as it started, just before it asked (a cloud agent's
- * call, a CLI's tool use): its Job's newest call then is not counted. Retention empties a call's name: not counted.
+ * call, a CLI's tool use): the Job's newest call is left out when it has the asked tool's name. Retention empties a
+ * call's name: not counted.
  */
 async function soFarOf(db: Db, questionIds: string[]) {
   const soFar = new Map<string, { tools: { name: string; count: number }[]; others: number }>();
   if (!questionIds.length) return soFar;
-  const asked = sql`(select "last"."id" from "messages" as "last" where "last"."run_id" = ${questionsTable.runId} and "last"."role" = 'tool'
-    and "last"."created_at" <= ${questionsTable.createdAt} order by "last"."created_at" desc, "last"."position" desc limit 1)`;
+  const before = and(eq(messages.runId, questionsTable.runId), eq(messages.role, "tool"), lte(messages.createdAt, questionsTable.createdAt));
+  // Each Approval's newest call, read once (`distinct on`), and left out when it is the call asked about.
+  const newest = await db
+    .selectDistinctOn([questionsTable.id], { id: messages.id, name: messages.text, asked: sql<string | null>`${questionsTable.payload} ->> 'toolName'` })
+    .from(questionsTable)
+    .innerJoin(messages, before)
+    .where(inArray(questionsTable.id, questionIds))
+    .orderBy(questionsTable.id, desc(messages.createdAt), desc(messages.position));
+  const asked = newest.filter((m) => m.name === m.asked).map((m) => m.id);
   const counted = await db
     .select({ id: questionsTable.id, name: messages.text, count: count() })
     .from(questionsTable)
-    .innerJoin(messages, and(eq(messages.runId, questionsTable.runId), eq(messages.role, "tool"), lte(messages.createdAt, questionsTable.createdAt)))
-    .where(and(inArray(questionsTable.id, questionIds), ne(messages.text, ""), sql`${messages.id} <> ${asked}`))
+    .innerJoin(messages, before)
+    .where(and(inArray(questionsTable.id, questionIds), ne(messages.text, ""), asked.length ? notInArray(messages.id, asked) : undefined))
     .groupBy(questionsTable.id, messages.text)
     .orderBy(desc(count()), messages.text);
   for (const c of counted) {
