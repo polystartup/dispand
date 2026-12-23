@@ -71,6 +71,8 @@ import { scopeOf } from "../platform/rights.ts";
 import { issueJobToken } from "../platform/token.ts";
 import type { SecretBox } from "../secrets.ts";
 import { jobDef } from "./job-def.ts";
+import { type KeptInput, startOf } from "./kept-input.ts";
+import { markSteered } from "./steering.ts";
 import { closeStemJob } from "../plugins/resolve.ts";
 import { consultProblem, lockConsults } from "./consults.ts";
 import { nextActions, outputsFor } from "./next-actions.ts";
@@ -577,6 +579,29 @@ export class Engine {
     return runId;
   }
 
+  /**
+   * Starts one Job of a trigger from `input` (`kept-input.ts`), for `ownerId`: no fire, item or event is recorded or
+   * changed, and neither the hour's cap nor "one at a time" counts it. A `trial` may start while its trigger is off; it is
+   * marked steered as it is made, so every change it wants waits for its person, and it runs on the workspace's credential
+   * (`ownActor`). Its caller checked who may start it.
+   */
+  async startFromInput(triggerId: string, ownerId: string, input: KeptInput, { trial }: { trial: boolean }): Promise<string> {
+    const runId = await this.db.transaction(async (tx) => {
+      const [trigger] = await tx
+        .select({ id: triggers.id, agentId: triggers.agentId, config: triggers.config })
+        .from(triggers)
+        .where(eq(triggers.id, triggerId));
+      const start = trigger && startOf(trigger, input, trial);
+      if (!start) throw new EngineError("NOT_FOUND", message("triggers.notFound"));
+      const id = await this.createJob(tx, { ownerId, agentId: trigger.agentId, triggerId, ...start });
+      if (trial) await markSteered(tx, id, "trial");
+      return id;
+    });
+    await this.announceCheckpoints();
+    await this.continueRun(runId);
+    return runId;
+  }
+
   /** Asks again about each checkpoint nobody is asked about (`Checkpoints.askAgain`). */
   askCheckpointsAgain(): Promise<void> {
     return this.checkpoints.askAgain();
@@ -627,7 +652,15 @@ export class Engine {
     if (!agent || (given && given.workspaceId !== agent.workspaceId)) throw new EngineError("NOT_FOUND", message("agent.notFound"));
     // A consult's and a Stem Job's firing is no trigger: the consult's root is the asking Job's; a Stem Job's, the owner's hand-off.
     // A connector conversation is Stem's chat, from its chat trigger.
-    if (firing.type === "consult" ? triggerId || !given : firing.type === "stem" ? !!triggerId : !trigger || (!trigger.enabled && firing.type !== "connector"))
+    // A trial of a trigger that is off is how a person tries it before turning it on.
+    const trial = "trial" in firing && firing.trial === true;
+    if (
+      firing.type === "consult"
+        ? triggerId || !given
+        : firing.type === "stem"
+          ? !!triggerId
+          : !trigger || (!trigger.enabled && firing.type !== "connector" && !trial)
+    )
       throw new EngineError("NOT_FOUND", message("triggers.notFound"));
     const root =
       given ??

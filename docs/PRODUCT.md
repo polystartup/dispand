@@ -41,6 +41,9 @@ Status: Prototype
   - A trigger that starts by itself (a schedule, a table change, a poll, a webhook) that an agent proposes is made
     **off**, unless its item says otherwise, and its approval card says so: a person turns it on. On the sheet a person
     chooses: **Create trigger** makes it on, **Create, off** makes it off.
+  - A person can **try** a saved schedule or poll, on or off: one Job starts now for them, as the trigger would start it
+    (a poll's on an item a read finds now). It is a trial: steered from its start, so every change it wants waits for
+    their approval, run on the workspace's credential and never on a personal subscription. The trigger is unchanged.
   - Any agent may have a trigger on **other agents' Jobs** (created, finished, or failed or
     stopped): its Job is told the other Job's id, agent and status, never its result or error,
     which it reads only through `jobs_get` if it may. It reacts to the workspace's Jobs and to shared conversations,

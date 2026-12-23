@@ -10,6 +10,8 @@ import { selectClass } from "../data/NewFieldPopover.tsx";
 import { FormField } from "../settings/parts.tsx";
 import { useStored } from "@/lib/message";
 import { waitsForBudget } from "../settings/AgentSpending.tsx";
+import type { Trigger } from "./TriggerList.tsx";
+import { TryTrigger } from "./TryTrigger.tsx";
 
 /** A poll's settings as the sheet edits them: the arguments as the JSON text typed; the continuation as a preset gave it. */
 export type PollForm = {
@@ -31,7 +33,7 @@ export type PollRecord = { at: Date; status: string; found: number; fresh: numbe
  */
 export function PollTriggerPanel({
   agentId,
-  triggerId,
+  trigger,
   config,
   rateCap,
   polls,
@@ -39,7 +41,8 @@ export function PollTriggerPanel({
   onRateCap,
 }: {
   agentId: string;
-  triggerId?: string;
+  /** The saved trigger, when editing one. */
+  trigger?: Trigger;
   config: PollForm;
   rateCap: number;
   polls: PollRecord[];
@@ -142,7 +145,7 @@ export function PollTriggerPanel({
       <FormField label={t("poll.idAt")} htmlFor="trigger-id-path" hint={t("poll.idAtHint")}>
         <Input id="trigger-id-path" value={config.idPath} maxLength={200} onChange={(e) => onChange({ ...config, idPath: e.target.value })} />
       </FormField>
-      <PollCheck agentId={agentId} triggerId={triggerId} config={config} />
+      <PollCheck agentId={agentId} trigger={trigger} config={config} />
       {config.continuation && (
         <p className="text-[13px] text-muted">
           <Trans
@@ -212,9 +215,10 @@ function useItemText() {
 
 /**
  * Check: the poll's settings as the sheet holds them, tried once for items since a day ago. It saves nothing and starts no
- * Job. Its result describes these settings only: once one changes, it is gone.
+ * Job. Its result describes these settings only: once one changes, it is gone. On a saved trigger, the item it shows can be
+ * tried (`TryTrigger`).
  */
-function PollCheck({ agentId, triggerId, config }: { agentId: string; triggerId?: string; config: PollForm }) {
+function PollCheck({ agentId, trigger, config }: { agentId: string; trigger?: Trigger; config: PollForm }) {
   const { t } = useTranslation("agents");
   const format = useFormat();
   const stored = useStored();
@@ -232,7 +236,7 @@ function PollCheck({ agentId, triggerId, config }: { agentId: string; triggerId?
     const { toolId, action, itemsPath, idPath, interval, continuation } = config;
     check.mutate({
       agentId,
-      ...(triggerId ? { triggerId } : {}),
+      ...(trigger ? { triggerId: trigger.id } : {}),
       config: {
         kind: "poll",
         toolId,
@@ -277,6 +281,7 @@ function PollCheck({ agentId, triggerId, config }: { agentId: string; triggerId?
                   </pre>
                 </div>
               )}
+              {trigger && result.itemId !== null && <TryTrigger trigger={trigger} itemId={result.itemId} label={t("try.item")} />}
             </>
           ) : (
             <p className="text-danger">{stored(result.message)}</p>

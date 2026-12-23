@@ -46,7 +46,16 @@ test("a check calls the action once for items since a day ago, says what it foun
   const { context, calls, clerk, config } = await setup();
   const checked = await call(router.triggers.checkPoll, { agentId: clerk.id, config }, { context });
   const since = new Date(NOW.getTime() - CHECK_SINCE_MS);
-  expect(checked).toEqual({ since, ok: true, found: 2, noId: 1, tooLarge: 0, more: false, item: JSON.stringify({ id: "m1", subject: "Invoice 12" }) });
+  expect(checked).toEqual({
+    since,
+    ok: true,
+    found: 2,
+    noId: 1,
+    tooLarge: 0,
+    more: false,
+    item: JSON.stringify({ id: "m1", subject: "Invoice 12" }),
+    itemId: "m1",
+  });
   expect(calls).toEqual([{ filter: `receivedDateTime gt ${since.toISOString()}` }]);
   // Nothing stored: no trigger, no poll, no item, no Job.
   for (const table of [triggers, polls, pollItems, runs]) expect(await context.db.select().from(table)).toEqual([]);

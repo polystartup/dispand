@@ -6,7 +6,10 @@ import type { Db, Tx } from "../db/client.ts";
 import { agents, type JobCause, messages, questions, runs, stepRuns, triggers } from "../db/schema.ts";
 import { messageRow } from "../engine/message-parts.ts";
 import { isRunBound, messageView, questionView } from "../engine/views.ts";
-import { memberProcedure, signedInProcedure, type Admitted, type InitialContext } from "../rpc/context.ts";
+import { memberProcedure, notJob, signedInProcedure, type Admitted, type InitialContext } from "../rpc/context.ts";
+import { CHECK_SINCE_MS, readPoll, trialProblem } from "../triggers/procedures.ts";
+import type { KeptInput } from "../engine/kept-input.ts";
+import { calledBy, recordAudit } from "../audit/record.ts";
 import { knownTimezone } from "../workflows/schedule.ts";
 import { engineError, runQuestion } from "../workflows/procedures.ts";
 import { jobAgentNameSql } from "./agent-name.ts";
@@ -61,6 +64,47 @@ const start = memberProcedure
       .from(stepRuns)
       .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, trigger.id)));
     return { runId, ...(chat?.sessionId ? { chatSessionId: chat.sessionId } : {}) };
+  });
+
+/**
+ * Tries a Schedule or Poll trigger once, on or off: one Job starts now for the person who pressed, marked a trial
+ * (`Engine.startFromInput`): every change it wants waits for them, and it runs on the workspace's credential. A schedule's
+ * starts as if it fired now; a poll's on one item a read of the poll finds now (`readPoll`, items since a day ago, as a
+ * check): `itemId`'s, or the first. Nothing of the trigger's polls, fires or cap changes. A person's only, never a Job's.
+ */
+const tryTrigger = memberProcedure
+  .use(notJob)
+  .input(z.object({ triggerId: z.string(), itemId: z.string().max(500).optional() }))
+  .handler(async ({ input, context }) => {
+    const [found] = await context.db
+      .select({ trigger: triggers, workspaceId: agents.workspaceId })
+      .from(triggers)
+      .innerJoin(agents, eq(agents.id, triggers.agentId))
+      .where(and(eq(triggers.id, input.triggerId), eq(agents.workspaceId, context.access.workspaceId)));
+    if (!found) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
+    const { trigger } = found;
+    if (trigger.config.kind !== "schedule" && trigger.config.kind !== "poll") throw new ORPCError("BAD_REQUEST", message("jobs.tryKinds"));
+    const refused = await trialProblem(context.db, trigger.agentId);
+    if (refused) throw new ORPCError("BAD_REQUEST", message(refused));
+    const now = (context.now ?? (() => new Date()))();
+    let kept: KeptInput;
+    if (trigger.config.kind === "schedule") kept = { kind: "schedule", scheduledFor: now.toISOString() };
+    else {
+      const read = await readPoll(context, { id: trigger.agentId, workspaceId: found.workspaceId }, trigger.config, new Date(now.getTime() - CHECK_SINCE_MS));
+      // Its read is a call of the tool outside any Job: recorded as a poll's, with how many items it found.
+      await recordAudit(context.db, {
+        ...calledBy(context),
+        action: "poll.run",
+        resource: { type: "trigger", id: trigger.id },
+        result: read.ok ? "ok" : read.refused ? "refused" : "failed",
+        details: { agentId: trigger.agentId, triggerId: trigger.id, toolId: trigger.config.toolId, status: "tried", found: read.ok ? read.items.length : 0 },
+      });
+      const item = read.ok ? read.items.find((i) => (input.itemId === undefined || i.id === input.itemId) && !i.tooLarge) : undefined;
+      if (!item) throw new ORPCError("BAD_REQUEST", message("jobs.tryNoItem"));
+      kept = { kind: "poll", itemId: item.id, content: item.content };
+    }
+    const runId = await context.engine.startFromInput(trigger.id, context.actorId, kept, { trial: true }).catch(engineError);
+    return { runId };
   });
 
 /** A Job's definition, as it was created: what its run page and its conversation name the steps from. */
@@ -238,4 +282,4 @@ const did = signedInProcedure.input(z.object({ runId: z.string() })).handler(({ 
   }),
 );
 
-export const jobs = { start, def, consults, list, get, did };
+export const jobs = { start, try: tryTrigger, def, consults, list, get, did };

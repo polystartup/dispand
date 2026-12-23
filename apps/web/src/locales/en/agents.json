@@ -321,6 +321,12 @@
     "delete": "Delete trigger",
     "oneAtATimeWebhook": "A delivery that comes while this trigger's Job is still going waits for it to end."
   },
+  "try": {
+    "now": "Try it now",
+    "item": "Try it on this item",
+    "running": "Starting…",
+    "hint": "Starts one Job now, from the trigger as saved. The trigger stays as it is, and every change the Job wants waits for your approval."
+  },
   "poll": {
     "calling": "Calling the tool…",
     "baseline": "First poll: {{found}} item(s) recorded, no Job",
