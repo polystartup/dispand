@@ -30,6 +30,9 @@ export function SubscriptionUsage({ timeZone }: { timeZone: string }) {
   const [range, setRange] = useState<Range>("month");
   const read = useQuery({ ...orpc.spending.shares.queryOptions({ input: rangeOf(range, timeZone) }), placeholderData: keepPreviousData });
   const shares = read.data;
+  // The figures keep the range they were read for while another one loads.
+  const [shown, setShown] = useState<Range>("month");
+  if (shares && !read.isPlaceholderData && shown !== range) setShown(range);
   return (
     <SpendingFold
       id="spending-subscriptions"
@@ -39,7 +42,7 @@ export function SubscriptionUsage({ timeZone }: { timeZone: string }) {
           ? t("shares.brief", {
               tokens: format.number(tokensOf(shares.total), COMPACT),
               value: format.money.spend(shares.total.valueMicros),
-              range: t(`usage.range.${range}`),
+              range: t(`usage.range.${shown}`),
             })
           : read.isError
             ? t("shares.failedBrief")
@@ -66,7 +69,7 @@ export function SubscriptionUsage({ timeZone }: { timeZone: string }) {
           {t("shares.failed")}
         </p>
       ) : shares ? (
-        <ShareRows shares={shares} range={range} />
+        <ShareRows shares={shares} range={shown} />
       ) : (
         <p className="text-[14px] text-muted">{t("shares.reading")}</p>
       )}
