@@ -318,6 +318,8 @@ async function view(context: Caller, row: Row) {
     rateCap,
     config,
     ...(nextFireAt ? { nextFireAt } : {}),
+    // When a person last saved it: a trial's page offers to turn it on only while it is as it was tried.
+    updatedAt: row.updatedAt,
     // Who its Jobs are, so who gets their approval requests first: its owner, whoever edits it (`ownershipAfter`). A chat's or
     // a button's are whoever starts them, so none is named.
     ...(kind === "manual" ? {} : { owner: await ownerOf(context, row) }),

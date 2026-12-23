@@ -36,7 +36,7 @@ To try a schedule, a poll or a table change, saved and on or off, open it and se
 
 A trial is tagged **Trial** in the agent's **Jobs** tab, in **Runs** and on its page. On its page, you who tried it can:
 
-- Select **Turn it on**, while the trigger is off. It starts from now: a schedule runs at its next time, a poll records what exists and starts no Job for it, this trial's item included, and changes made to a table while the trigger was off start no Job.
+- Select **Turn it on**, while the trigger is off. It starts from now: a schedule runs at its next time, a poll records what exists and starts no Job for it, this trial's item included, and changes made to a table while the trigger was off start no Job, except one made in the last few seconds. If the trigger was changed since the trial, the page asks you to try it once more first.
 - Select **Try once more**, on the same input: now for a schedule, the same item for a poll (if the poll no longer finds it, the page says so), the same change for a table change.
 
 A trigger that an agent proposes, Stem included, and that starts by itself is made off, unless the proposal says otherwise: its approval card says "Off until you turn it on." Turn it on once you are ready.

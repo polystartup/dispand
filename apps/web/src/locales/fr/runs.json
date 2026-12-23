@@ -212,7 +212,8 @@
     "from": {
       "schedule": "Il s’exécute à sa prochaine heure planifiée.",
       "poll": "L’interrogation part de maintenant : les éléments arrivés depuis, celui-ci compris, ne lancent aucun Job.",
-      "change": "Les changements faits pendant qu’il était désactivé ne lancent aucun Job : seuls les suivants le font."
-    }
+      "change": "Les changements faits pendant qu’il était désactivé ne lancent aucun Job, sauf ceux des dernières secondes : seuls les suivants le font."
+    },
+    "changed": "Il a été modifié depuis cet essai : essayez-le encore avant de l’activer."
   }
 }
