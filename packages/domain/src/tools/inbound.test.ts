@@ -36,6 +36,23 @@ test("an event stream is checked event by event, and passed on unchanged", async
   expect(s.refused()).toMatchObject({ key: "tools.fail.serverTooManyActions", values: { max: 200 } });
 });
 
+test("a long event in small chunks passes in linear time", async () => {
+  const event = `data: ${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { text: "x".repeat(8 * 1024 * 1024) } })}\n\n`;
+  const bytes = new TextEncoder().encode(event);
+  let at = 0;
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (at >= bytes.length) return controller.close();
+      controller.enqueue(bytes.subarray(at, (at += 1024)));
+    },
+  });
+  const s = screen(serving(body, "text/event-stream"));
+  const started = performance.now();
+  expect(await (await s.fetch("http://x/mcp")).text()).toBe(event);
+  // Rescanning the unfinished line at every chunk took tens of seconds here.
+  expect(performance.now() - started).toBeLessThan(10_000);
+});
+
 test("JSON is checked whatever the declared media type, as the SDK reads it", async () => {
   const big = JSON.stringify({ jsonrpc: "2.0", id: 1, result: { tools: new Array(201).fill({}) } });
   for (const type of ["Application/JSON", 'application/json; profile="text/event-stream"', "text/plain", ""]) {

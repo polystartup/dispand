@@ -90,7 +90,8 @@ type Emit = (text: string) => void;
 
 /** Server-sent events, each passed on whole once its data is checked as one message. */
 function checkEvents() {
-  let pending = "";
+  /** The unfinished line, in pieces joined once it ends: rejoining at every chunk costs the square of its size. */
+  let pending: string[] = [];
   let lines: string[] = [];
   let data: string[] = [];
   const line = (text: string, emit: Emit) => {
@@ -106,12 +107,17 @@ function checkEvents() {
   };
   return {
     push(chunk: string, emit: Emit) {
-      const split = (pending + chunk).split(/\r\n|\r|\n/);
-      pending = split.pop() ?? "";
+      if (!/[\r\n]/.test(chunk)) {
+        pending.push(chunk);
+        return;
+      }
+      const split = (pending.join("") + chunk).split(/\r\n|\r|\n/);
+      pending = [split.pop() ?? ""];
       for (const text of split) line(text, emit);
     },
     end(emit: Emit) {
-      if (pending) line(pending, emit);
+      const rest = pending.join("");
+      if (rest) line(rest, emit);
       line("", emit);
     },
   };
