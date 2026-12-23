@@ -101,7 +101,7 @@ const preview = memberProcedure
     const entry = findEntry(market, input.entryName);
     const where = { marketplaceUrl: market.url, entryName: entry.name, sha: read.sha, listed: listed(entry, sha), ...(input.scanAgain ? { again: true } : {}) };
     const shown = await shownScan(context, read, where);
-    return { ...preview, ...shown, ...(sha ? {} : await scannedVersion(context, market, entry, read, shown.scan)) };
+    return { ...preview, ...shown, ...(sha ? {} : await scannedVersion(context, market, entry, { sha: read.sha, ...shown })) };
   });
 
 /** A read's commit came from the marketplace's own listing (the stored one) or the tip of its ref: not a commit asked for, not a skill site. */

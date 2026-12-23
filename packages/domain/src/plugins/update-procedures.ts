@@ -448,7 +448,7 @@ export const updatePreview = memberProcedure
     const shown = await shownScan(context, plan.read, { ...plan.where, ...(input.scanAgain ? { again: true } : {}) });
     return {
       ...shown,
-      ...(input.sha ? {} : await scannedVersion(context, plan.market, plan.entry, plan.read, shown.scan, installedOf(row))),
+      ...(input.sha ? {} : await scannedVersion(context, plan.market, plan.entry, { sha: plan.read.sha, ...shown }, installedOf(row))),
       sha,
       conflicts,
       changes,

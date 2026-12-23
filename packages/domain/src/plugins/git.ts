@@ -27,7 +27,7 @@ export type FetchGitOptions = {
 export type Checkout = { dir: string; sha: string; links: string[]; descends?: boolean; cleanup(): Promise<void> };
 
 /** How far back `descends` looks: an older ancestor is not established. */
-export const HISTORY_DEPTH = 500;
+const HISTORY_DEPTH = 500;
 
 const SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 const REF = /^(?!-)[A-Za-z0-9._/-]{1,200}$/;

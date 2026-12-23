@@ -14,7 +14,7 @@ export const Commit = z.string().regex(/^[0-9a-f]{40}$/);
 
 export type ScanContext = { pluginScans?: PluginScans; job?: unknown; gitFileUrls?: boolean; access: { organizationId: string } };
 /** An installed plugin's commit (null: none kept) and when it was installed or last updated: what an update may move on from. */
-export type Installed = { sha: string | null; at: Date };
+type Installed = { sha: string | null; at: Date };
 type Where = Omit<ScanAsk, "organizationId">;
 
 /** What a preview adds of the scan of its read: nothing without the option; for a Job, no quoted line (`forJob`). */
@@ -86,13 +86,12 @@ export async function scannedVersion(
   context: ScanContext,
   market: MarketplaceRow,
   entry: MarketplaceEntry,
-  read: { sha: string },
-  scan: { status: string } | undefined,
+  newest: { sha: string; scan?: { status: string } },
   installed?: Installed,
 ) {
-  if (!context.pluginScans || !scan || scan.status === "scanned") return {};
+  if (!context.pluginScans || !newest.scan || newest.scan.status === "scanned") return {};
   const latest = await offered(context, market, entry, installed);
-  if (!latest || latest.sha === read.sha) return {};
+  if (!latest || latest.sha === newest.sha) return {};
   const state = await context.pluginScans.scanOf(latest.digest);
   if (state?.status !== "scanned" || state.verdict === "malicious") return {};
   return { scannedVersion: { sha: latest.sha, scan: context.job ? forJob(state) : state } };
