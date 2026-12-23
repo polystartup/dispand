@@ -10,6 +10,7 @@ import {
   OutputField,
   parseRunnerMessage,
   parseServerMessage,
+  RunFilePath,
   PERMISSION_INPUT,
   PROTOCOL_VERSION,
   ProtocolError,
@@ -43,6 +44,7 @@ const KINDS = {
   "tool.discover": "request",
   "tool.call": "request",
   "files.fetch": "request",
+  "files.send": "request",
   ack: "reply",
   "grant.checked": "reply",
   "subscription.enrolled": "enrollment",
@@ -751,4 +753,22 @@ test("an action counts as read-only only when its server marks it so and not ope
   expect(marksReadOnly({ readOnlyHint: false })).toBe(false);
   expect(marksReadOnly({})).toBe(false);
   expect(marksReadOnly(undefined)).toBe(false);
+});
+
+test("a file to hand over is named by a plain path inside the run folder, never in the runner's own .dispand", () => {
+  for (const path of ["report.pdf", "out/q4/report.pdf", ".hidden/notes.md", "dispand/x"]) expect(RunFilePath.safeParse(path).success).toBe(true);
+  for (const path of [
+    "",
+    "/etc/passwd",
+    "../up.txt",
+    "out/../../up",
+    "./x",
+    "out//x",
+    "out/",
+    "a\\b",
+    "a\0b",
+    ".dispand/attachments/att_1/file.pdf",
+    "x".repeat(1025),
+  ])
+    expect(RunFilePath.safeParse(path).success, path).toBe(false);
 });

@@ -37,7 +37,7 @@ import type { NativePlugins } from "./plugins.ts";
 import { removeMemoryFiles, writeMemoryFiles } from "./memory.ts";
 import { usageStore } from "./usage.ts";
 import { withKeptWindows } from "./plan-limits.ts";
-import { copyAttachments } from "./attachments.ts";
+import { AttachmentsRefused, copyAttachments, readRunFile, uploadRunFile } from "./attachments.ts";
 import { dispandFetch, type Meter } from "./sandbox/egress.ts";
 import { NATIVE_PLUGINS, type Sandbox, TOOL_NEEDS_GVISOR, type Worker } from "./sandbox/worker.ts";
 import { connectTools, type SessionTools } from "./sandbox/tools.ts";
@@ -65,6 +65,7 @@ type SessionMessage = Exclude<
       | "tool.discover"
       | "tool.call"
       | "files.fetch"
+      | "files.send"
       | "plugin.request"
       | "models.request"
       | "commands.request"
@@ -601,6 +602,27 @@ export class Sessions {
     // A fixed reason, never `copyAttachments`' own words: they can name the runner's folders.
     const error = !session || !cwd || gone() ? "This session isn't running on its runner any more." : failed ? "The runner couldn't copy the file." : undefined;
     return { type: "files.fetched", requestId: msg.requestId, ...(error ? { error } : {}) };
+  }
+
+  /**
+   * Hands Dispand the file a session's agent made in its run folder (`files.send`, protocol 59): read anchored there
+   * (`readRunFile`: a regular file, reached without a link), then uploaded for this request. Refused in a fixed sentence
+   * with a fixed reason, never the error's own words.
+   */
+  async sendFile(msg: Extract<ServerToRunner, { type: "files.send" }>): Promise<Extract<RunnerToServer, { type: "files.sent" }>> {
+    const cwd = this.live.has(msg.sessionId) && !this.stopping.has(msg.sessionId) ? this.folders.get(msg.sessionId) : undefined;
+    const skills = this.options.skills;
+    let error: string | undefined;
+    if (!cwd) error = "This session isn't running on its runner any more.";
+    else if (!skills) error = "This runner has no way to send files to Dispand.";
+    else
+      error = await readRunFile(cwd, msg.path)
+        .then((bytes) => uploadRunFile(skills.server, skills.token, msg.requestId, bytes, this.closing.signal))
+        .then(
+          () => undefined,
+          (err: unknown) => `The runner couldn't hand over the file: ${err instanceof AttachmentsRefused ? err.message : "it couldn't be read or sent"}.`,
+        );
+    return { type: "files.sent", requestId: msg.requestId, ...(error ? { error } : {}) };
   }
 
   /** Fetches a plugin's server, checked against this machine's record, ready to start. */
