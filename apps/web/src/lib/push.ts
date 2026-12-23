@@ -102,6 +102,7 @@ export async function refreshDevice(subscription: PushSubscription): Promise<str
   });
   if (!id) {
     setTurnedOff(true);
+    showBadge(0);
     await subscription.unsubscribe().catch(() => {});
   }
   return id;
@@ -118,12 +119,12 @@ export async function turnOffDevice(): Promise<void> {
 }
 
 /**
- * The app icon's badge (Home Screen app, installed app): how many items wait, cleared at 0, and never once notifications are
- * turned off here, as no push would keep it current. Browsers without badges ignore it.
+ * The app icon's badge (Home Screen app, installed app): how many items wait, cleared at 0. Shown only where the person allowed
+ * notifications and didn't turn them off here: outside the app, it is one. Browsers without badges ignore it.
  */
 export function showBadge(count: number): void {
   try {
-    if (count > 0 && turnedOff()) return;
+    if (count > 0 && (turnedOff() || !("Notification" in window) || Notification.permission !== "granted")) return;
     if (!("setAppBadge" in navigator)) return;
     void (count > 0 ? navigator.setAppBadge(count) : navigator.clearAppBadge()).catch(() => {});
   } catch {
@@ -165,6 +166,8 @@ export function answerPrompt() {
 
 /** Signing out: the server forgets this browser, then the browser drops its subscription. Never blocks signing out. */
 export async function unsubscribeDevice(): Promise<void> {
+  // The next person on this device never sees the last one's count.
+  showBadge(0);
   try {
     const subscription = await currentSubscription();
     if (!subscription) return;
