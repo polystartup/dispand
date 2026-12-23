@@ -273,8 +273,8 @@ test("an approval says what came of its call: done, or failed when the tool answ
   const listed = await s.approve(`mcp__job_tools__${list}`, {});
   const failed = await s.approve(`mcp__job_tools__${create}`, { title: "Fail" });
   const outcomes = async () => Object.fromEntries((await call(router.questions.list, { status: "all" }, { context: s.context })).map((q) => [q.id, q.outcome]));
-  // Allowed, the call not made yet: nothing to say beyond the answer reaching the agent.
-  expect(await outcomes()).not.toMatchObject({ [listed]: "done" });
+  // Allowed, the call not made yet and the answer not received by the runner: nothing to say.
+  expect(await outcomes()).toMatchObject({ [listed]: null, [failed]: null });
   await s.client.callTool({ name: list, arguments: {} });
   expect((await s.client.callTool({ name: create, arguments: { title: "Fail" } })).isError).toBe(true);
   expect(await outcomes()).toMatchObject({ [listed]: "done", [failed]: "failed" });
