@@ -82,6 +82,22 @@ test("one that changed something first lists what may happen twice, its refusals
   expect(navigate).not.toHaveBeenCalled();
 });
 
+test("when what it did can't be read, or isn't all kept, the press asks first and says so", async () => {
+  fake.jobs.did.mockRejectedValue(new Error("down"));
+  mount();
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Run again" }).disabled).toBe(false));
+  fireEvent.click(screen.getByRole("button", { name: "Run again" }));
+  expect(screen.getByText("What it did isn't all known: running it again may repeat some of it.")).toBeTruthy();
+  expect(fake.jobs.rerun).not.toHaveBeenCalled();
+  cleanup();
+  fake.jobs.did.mockResolvedValue(did({ kept: false }));
+  mount();
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Run again" }).disabled).toBe(false));
+  fireEvent.click(screen.getByRole("button", { name: "Run again" }));
+  expect(screen.getByRole("button", { name: "Run it again" })).toBeTruthy();
+  expect(screen.queryByRole("list")).toBeNull();
+});
+
 test("each Job links to the other, and one that can't run again shows no button", () => {
   mount({ of: "run_0", by: "run_2", can: false });
   expect(screen.getByRole("link", { name: "Runs again a failed Job: open it" }).getAttribute("href")).toBe("/runs/run_0");
