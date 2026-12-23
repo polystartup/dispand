@@ -18,6 +18,7 @@ import {
   tables as tablesTable,
   tools as toolsTable,
   triggers as triggersTable,
+  user,
   CREATED_KINDS,
 } from "../db/schema.ts";
 import { newId } from "../ids.ts";
@@ -49,6 +50,8 @@ import { uninstallPreview, uninstall } from "./uninstall-procedures.ts";
 import { tableChangesOf, applyTableChange, updatePreview, update, handToStem, approveNative, nativePreview } from "./update-procedures.ts";
 import { nativeReview } from "./native-code.ts";
 import { fromDirectory } from "./community.ts";
+import { autoUpdateOf, setAutoUpdate } from "./auto-update.ts";
+import type { PluginScans } from "./scans.ts";
 import { atCommit, checkScan, Commit, ScanChoice, scannedVersion, shownScan } from "./scan-check.ts";
 
 /**
@@ -403,6 +406,18 @@ function definitionsView(row: PluginRow, named: Record<CreatedKind, Named[]>) {
 /** `a` and then those of `b` it doesn't hold, by id. */
 export const merged = (a: Named[], b: Named[]) => [...a, ...b.filter((n) => !a.some((m) => m.id === n.id))];
 
+/** With plugin scans, each marketplace plugin's update by itself (`autoUpdateOf`), by plugin id; nothing without them. */
+async function autoUpdates(db: Db, scans: PluginScans | undefined, rows: PluginRow[], markets: { id: string; kind: string }[]) {
+  if (!scans) return null;
+  const ids = [...new Set(rows.flatMap((r) => (r.autoUpdateBy ? [r.autoUpdateBy] : [])))];
+  const names = new Map(
+    ids.length ? (await db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, ids))).map((u) => [u.id, u.name]) : [],
+  );
+  const auto = new Map<string, Awaited<ReturnType<typeof autoUpdateOf>>>();
+  for (const r of rows) auto.set(r.id, await autoUpdateOf(scans, r, markets.find((m) => m.id === r.marketplaceId)?.kind === "well-known", names));
+  return auto;
+}
+
 export const list = memberProcedure.handler(async ({ context }) => {
   const rows = await context.db.select().from(pluginsTable).where(eq(pluginsTable.workspaceId, context.access.workspaceId)).orderBy(asc(pluginsTable.name));
   const ids = rows.map((r) => r.id);
@@ -435,6 +450,7 @@ export const list = memberProcedure.handler(async ({ context }) => {
         .orderBy(asc(agentsTable.name))
     : [];
   const created = await createdNames(context.db, context.access.workspaceId, rows);
+  const auto = await autoUpdates(context.db, context.pluginScans, rows, markets);
   return rows.map((r) => {
     const named = created.get(r.id)!;
     if (r.source === "generated") {
@@ -476,6 +492,7 @@ export const list = memberProcedure.handler(async ({ context }) => {
       marketplace: markets.find((m) => m.id === r.marketplaceId)?.name ?? "",
       url: r.url,
       sha: r.sha,
+      ...(auto ? { autoUpdate: auto.get(r.id)! } : {}),
       nativeBehind,
       community: r.community,
       updatedAt: r.updatedAt,
@@ -709,4 +726,5 @@ export const plugins = {
   applyTableChange,
   approveNative,
   nativePreview,
+  setAutoUpdate,
 };

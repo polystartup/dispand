@@ -670,7 +670,8 @@ export const update = managerProcedure
         await markCommunity(tx, row, url);
         if (scanned.unscanned) await recordUnscanned(tx, context, row.id, "update");
         // One row for the update: counts, never names or content (what it removes writes its own rows too).
-        await recordPluginLife(tx, context, "plugin.updated", row.id, {
+        // An update by itself (`plugins/auto-update.ts`) says so, as the manager who turned it on.
+        await recordPluginLife(tx, context, context.actingFor ? "plugin.autoUpdated" : "plugin.updated", row.id, {
           added: shown.additions.length,
           dropped: shown.removals.filter((e) => input.choices[e.key] !== "keep").length,
           kept: shown.removals.filter((e) => input.choices[e.key] === "keep").length,

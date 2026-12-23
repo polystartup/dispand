@@ -2211,6 +2211,8 @@ export const plugins = pgTable(
     digest: text("digest"),
     /** The content digest of the read it was installed or last updated from (`plugins/scans.ts`'s `readDigest`); null before it was kept. */
     contentDigest: text("content_digest"),
+    /** With plugin scans: the manager who set it to follow its latest scanned version by itself (`plugins/auto-update.ts`), as whom it moves; null: off. */
+    autoUpdateBy: text("auto_update_by").references(() => user.id, { onDelete: "set null" }),
     /**
      * The content digest of its native revision (`@dispand/runner-protocol/digest`), over
      * `plugin_native_files`: what a conversation granted it mounts in the container runner. Moved by

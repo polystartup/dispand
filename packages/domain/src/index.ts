@@ -60,6 +60,7 @@ export { guardedFetch, ownAddresses } from "./tools/network.ts";
 export { imapServer } from "./tools/mail/imap.ts";
 export type { SkillsDirectory } from "./plugins/skills-directory.ts";
 export { readDigest, forJob, SCAN_KINDS } from "./plugins/scans.ts";
+export { quietUpdate, type AutoOutcome, type AutoWait } from "./plugins/auto-update.ts";
 export type {
   EntryRead,
   NotChecked,

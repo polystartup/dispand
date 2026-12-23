@@ -125,7 +125,10 @@
       "nativeWanted": "Native install of a plugin requested",
       "nativeDeclined": "Native plugin removed from a CLI: no longer ticked there",
       "nativeDeclineCleared": "Native plugin installed again on a CLI it was removed from",
-      "unscanned": "Plugin installed or updated before its scan finished"
+      "unscanned": "Plugin installed or updated before its scan finished",
+      "autoUpdated": "Plugin updated by itself",
+      "autoOn": "Plugin set to update by itself",
+      "autoOff": "Plugin no longer updates by itself"
     },
     "workspace": {
       "created": "Workspace created",

@@ -69,6 +69,12 @@ export type InitialContext = {
    * a request ever carries it.
    */
   job?: { runId: string; ownerId: string; workspaceId: string; agentId: string };
+  /**
+   * The person an automatic act runs as, without a session: a plugin's update by itself, as the manager who turned it on
+   * (`plugins/auto-update.ts`). The workspace comes from `headers`, set there, and `member` reads the person's role in it
+   * live. Never a person's own act (`notJob` refuses it). Server-owned; never built from request input.
+   */
+  actingFor?: string;
   /** Server-owned bindings of a reviewed agent grant; never built from request input. */
   approvedToolTargets?: { toolId: string; target: string; strictTarget?: string }[];
   /** The workflow as it was when the item that saves it was proposed (`workflows_save`): the save refuses one changed since. Server-owned. */
@@ -302,6 +308,10 @@ async function identify(context: InitialContext): Promise<{ ownerId: string; job
     if (placed?.workspaceId !== context.job.workspaceId) throw noWorkspace();
     return { ownerId: context.job.ownerId, jobPlace: placed };
   }
+  if (context.actingFor) {
+    annotate({ "dispand.owner.id": context.actingFor });
+    return { ownerId: context.actingFor, jobPlace: undefined };
+  }
   const { headers, response: session } = await context.auth.api.getSession({
     headers: context.headers,
     returnHeaders: true,
@@ -396,12 +406,12 @@ export const orgOwner = signedIn.concat(async ({ context, next }) => {
 });
 
 /**
- * Refuses a Job: what follows is a person's own act, from their own session, never an agent's.
+ * Refuses a Job: what follows is a person's own act, from their own session, never an agent's (nor an automatic one, `actingFor`).
  * It comes after the gate that admits the caller, so whoever may not call at all gets that gate's
  * answer first. The one way a procedure refuses a Job as such (`rpc/scopes.test.ts`).
  */
 export const notJob = os.$context<InitialContext>().middleware(({ context, next }) => {
-  if (context.job) throw new ORPCError("FORBIDDEN", message("auth.personOnly"));
+  if (context.job || context.actingFor) throw new ORPCError("FORBIDDEN", message("auth.personOnly"));
   return next();
 });
 

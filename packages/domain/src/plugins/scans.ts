@@ -42,7 +42,8 @@ export type ScanVerdict = "clean" | "notes" | "warnings" | "malicious";
 /** `quote`: the line itself, copied from the file (the package's own text: never given to a Job). */
 export type ScanFinding = { kind: ScanKind; severity: ScanSeverity; file: string; line: number; quote: string };
 export type ScanFacts = { hooks: number; servers: number; contacts: string[]; reads: string[]; installs: string[]; scripts: string[] };
-export type NotChecked = { path: string; reason: "binary" | "tooLarge" | "notRead" } | { host: string; reason: "remote" };
+/** `sha256`: the file's bytes, so a later version's scan can tell a file not scanned that changed from one that didn't. */
+export type NotChecked = { path: string; sha256: string; reason: "binary" | "tooLarge" | "notRead" } | { host: string; reason: "remote" };
 export type ScanReport = { facts: ScanFacts; findings: ScanFinding[]; lookedFor: ScanKind[]; notChecked: NotChecked[]; partial: boolean };
 export type ScanState =
   | { status: "scanned"; scanId: string; verdict: ScanVerdict; scanner: number; scannedAt: string; report: ScanReport }
