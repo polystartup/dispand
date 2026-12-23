@@ -256,6 +256,8 @@ test("an install on this machine gains a domain with its secrets and data, and a
   expect(readFileSync(join(dir, "compose.override.yaml"), "utf8")).toBe(HTTPS);
   expect(flat(said)).toContain("gains https://dispand.example.com: its data and secrets stay");
   expect(runs.map((r) => r.cmd).some((cmd) => /volume rm|down/.test(cmd))).toBe(false);
+  // Its network gains IPv6: the containers are made anew on it, not restarted.
+  expect(runs.find((r) => r.cmd.startsWith("docker compose up"))?.cmd).toContain("--force-recreate");
   expect(readdirSync(dir).sort()).toEqual([".env", "compose.override.yaml", "compose.yaml"]);
 
   // Its own Caddy holds 80 and 443; run with or without --domain, the install stays as it is.
@@ -265,6 +267,7 @@ test("an install on this machine gains a domain with its secrets and data, and a
     const again = fake({ "docker compose ps": { code: 0, out: withCaddy } }, { portTaken: true });
     await selfHost(again.io, { ...options(dir), domain });
     expect(flat(again.said)).toContain("Caddy is running on ports 80 and 443");
+    expect(again.runs.find((r) => r.cmd.startsWith("docker compose up"))?.cmd).not.toContain("--force-recreate");
     expect(again.opened).toEqual(["https://dispand.example.com/setup"]);
     expect(readFileSync(join(dir, ".env"), "utf8")).toBe(envText);
     expect(readFileSync(join(dir, "compose.override.yaml"), "utf8")).toBe(HTTPS);

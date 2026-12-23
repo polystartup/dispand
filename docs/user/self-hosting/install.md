@@ -98,7 +98,9 @@ Replace `dispand.example.com` with your name, without `https://`. Then the comma
    ports 80 and 443 here;
 2. writes `deploy/compose.https.yaml` of its release as `compose.override.yaml`: it adds
    [Caddy](https://caddyserver.com) to the project, the only service published (on ports 80 and 443),
-   and publishes no port of the app. Caddy does what [the proxy must do](reverse-proxy.md#what-the-proxy-must-do);
+   and publishes no port of the app. Caddy does what [the proxy must do](reverse-proxy.md#what-the-proxy-must-do).
+   It also turns IPv6 on for the project's network, so that each IPv6 visitor keeps their own address
+   for the sign-in limit, which needs Docker Engine 27 or later (on a machine without IPv6 too);
 3. sets `DISPAND_HOST` to the name in `.env`, starts the project, and waits up to 2 minutes for
    `https://dispand.example.com` to answer with a valid certificate, which Caddy gets from Let's
    Encrypt on its own;

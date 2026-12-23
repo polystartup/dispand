@@ -77,7 +77,9 @@ dispand.example.com {
 For a Caddy in a container, use `reverse_proxy app:3000`: see
 [A proxy in a container](#a-proxy-in-a-container). `deploy/compose.https.yaml` is that setup, ready to
 use: copy it next to `compose.yaml` as `compose.override.yaml`, set `DISPAND_HOST`, and run
-`docker compose up -d`. It is what `npx dispand self-host --domain` writes.
+`docker compose up -d --force-recreate`. It is what `npx dispand self-host --domain` writes. It turns
+IPv6 on for the project's network, so that IPv6 visitors reach Caddy with their own address rather
+than all sharing one sign-in limit; this needs Docker Engine 27 or later.
 
 :::caution[Behind a CDN or another proxy]
 When Caddy sits behind a CDN or another proxy, `{remote_host}` is that proxy's address, so every

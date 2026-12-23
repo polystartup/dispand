@@ -45,6 +45,12 @@ configs:
         }
       }
 
+networks:
+  default:
+    # With IPv6 on the network, Docker forwards IPv6 visitors to Caddy with their own address: without it, they all
+    # arrive as the network's gateway and share one sign-in limit. Docker gives the network its own private prefix.
+    enable_ipv6: true
+
 volumes:
   caddy-data:
   caddy-config:

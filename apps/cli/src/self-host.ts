@@ -450,7 +450,10 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
   await writeOnce(io, platform, overridePath, https ? httpsOverride : OVERRIDE, { replace: toHttps });
 
   io.say(appRunning ? "Dispand is running: checking its health." : "Starting Dispand. The first time, it downloads its images: a few minutes.");
-  const up = await io.run("docker", ["compose", "up", "--detach", "--wait", "--wait-timeout", String(WAIT_SECONDS)], { cwd: dir });
+  // Gaining Caddy rebuilds the project's network (IPv6 on): restarted rather than recreated, the containers would keep
+  // a stale name resolver and the app would no longer find PostgreSQL.
+  const recreate = toHttps ? ["--force-recreate"] : [];
+  const up = await io.run("docker", ["compose", "up", "--detach", "--wait", "--wait-timeout", String(WAIT_SECONDS), ...recreate], { cwd: dir });
   if (up.code !== 0) {
     const bad = (await services(io, dir)).filter((s) => s.State !== "running" || (s.Health && s.Health !== "healthy"));
     const names = bad.length ? bad.map((s) => s.Service) : ["app"];
