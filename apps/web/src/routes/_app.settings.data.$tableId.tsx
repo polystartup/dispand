@@ -129,6 +129,7 @@ function TablePage() {
         <TabsPrimitive.Content value="rows">
           <Grid
             tableId={tableId}
+            name={table.data.name}
             fields={table.data.fields}
             selectedField={search.field}
             onSchemaChanged={schemaChanged}

@@ -197,6 +197,11 @@
     "rows": "Lignes",
     "loadFailed": "Impossible de charger les lignes.",
     "newRow": "Nouvelle ligne",
-    "loadMore": "Charger plus"
+    "loadMore": "Charger plus",
+    "download": "Télécharger en CSV",
+    "downloading": "Préparation…",
+    "downloadFailed": "Impossible de télécharger les lignes : {{message}}",
+    "downloadCut_one": "Seule la première ligne a été téléchargée.",
+    "downloadCut_other": "Seules les {{count}} premières lignes ont été téléchargées."
   }
 }

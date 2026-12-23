@@ -197,6 +197,11 @@
     "rows": "Rows",
     "loadFailed": "Could not load the rows.",
     "newRow": "New row",
-    "loadMore": "Load more"
+    "loadMore": "Load more",
+    "download": "Download CSV",
+    "downloading": "Preparing…",
+    "downloadFailed": "Could not download the rows: {{message}}",
+    "downloadCut_one": "Only the first {{count}} row was downloaded.",
+    "downloadCut_other": "Only the first {{count}} rows were downloaded."
   }
 }

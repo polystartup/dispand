@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { axeViolations } from "./axe.ts";
 import { hydrated } from "./hydrated.ts";
@@ -229,6 +230,12 @@ test("sort, filter, row detail and files", async ({ page }) => {
   const res = await page.request.get(src!);
   expect(res.headers()["content-type"]).toBe("image/png");
   await shots(page, "sorted-filtered-grid");
+
+  // Download CSV: the rows in the sort shown, files by their name, a byte order mark for Excel.
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download CSV" }).click()]);
+  expect(download.suggestedFilename()).toBe("Launches.csv");
+  const csv = readFileSync((await download.path())!, "utf8");
+  expect(csv).toBe("\uFEFFName,Score,Mission statement,Logo\r\n" + "Other,9,,\r\n" + 'Dispand,5,Let agents do the busywork.,"logo.png, evil.svg"\r\n');
 });
 
 // A confirmed edit tints its cell once (Grid's `[data-confirmed]`): never on load, and not with reduced motion.
