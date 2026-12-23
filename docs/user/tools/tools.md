@@ -148,7 +148,7 @@ An HTTP catalog tool added without its key (for example one an agent proposed) s
 
 Firecrawl and Tavily spend the credits of your account with them at every call. What Firecrawl, Tavily and Exa fetch can carry what the Job read, so an agent asks before each of their calls.
 
-Slack, Notion and Linear don't publish which of their actions only read, so every action of theirs asks until a person sets it to run without asking.
+Slack doesn't publish which of its actions only read, so every Slack action asks until a person sets it to run without asking. Notion's and Linear's reads, the actions their servers mark read-only, run without asking; their other actions ask.
 
 For **Slack**, create an app at [api.slack.com/apps](https://api.slack.com/apps) in your Slack workspace, internal to it. Under **OAuth & Permissions**, add Dispand's callback as a redirect URL (see [Connect a tool with OAuth](#connect-a-tool-with-oauth)) and the user token scopes the install screen lists. Then enter the app's client ID and client secret on the tool's page and click **Connect**. Slack lets only apps internal to a workspace, or listed on its Marketplace, use its server.
 
