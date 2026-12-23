@@ -6,10 +6,10 @@ import { upgradeRunner } from "@dispand/domain/upgrade";
 import { MAX_RESULT_BODY_BYTES } from "@dispand/runner-protocol";
 import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
 import { serve as listen, type Server, type ServerMiddleware } from "srvx";
-import { staticMiddleware } from "srvx/static";
 
 // For the production entry, which reads its settings through the bundle like the rest of the server.
 export { loadServerConfig } from "./server/config.ts";
+import { clientFiles } from "./server/client-files.ts";
 import { withPageSecurity } from "./server/page-security.ts";
 import type { App, BuildOptions } from "./server/app.ts";
 import type { ServerConfig } from "./server/config.ts";
@@ -100,7 +100,7 @@ export async function serve(
     gracefulShutdown: false,
     node: { keepAliveTimeout: IDLE_CONNECTION_MS },
     // The client files are next to this bundle's directory (`dist/server` and `dist/client`).
-    middleware: [refuseLargeBodies, ...middleware, staticMiddleware({ dir: fileURLToPath(new URL("../client", import.meta.url)) })],
+    middleware: [refuseLargeBodies, ...middleware, ...clientFiles(fileURLToPath(new URL("../client", import.meta.url)))],
     fetch: entry.fetch,
   });
   await server.ready();
