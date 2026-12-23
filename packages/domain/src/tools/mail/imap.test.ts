@@ -12,6 +12,7 @@ import { FakeAdapter } from "../../engine/test-support.ts";
 import { router } from "../../rpc/router.ts";
 import { asCli, ownerContext, runnerWithClis } from "../../runners/test-support.ts";
 import { catalogEntry } from "../catalog.ts";
+import { ToolError } from "../errors.ts";
 import { InstalledTools } from "../executor.ts";
 import { createMcpConnector, type ToolTarget } from "../mcp.ts";
 import { ownAddresses } from "../network.ts";
@@ -320,8 +321,11 @@ describe("sending", () => {
       [{ code: "ESOCKET", originalCode: "ERR_TLS_CERT_ALTNAME_INVALID" }, "tools.fail.mailCertificate"],
       [{ code: "ETIMEDOUT" }, "tools.fail.timeout"],
       [{ code: "ECONNECTION" }, "tools.fail.unreachable"],
+      [undefined, "tools.fail.unreachable"],
     ];
     for (const [error, key] of reasons) expect(smtpReason(error, "smtp.test").say).toEqual({ key, values: { host: "smtp.test" } });
+    // A reason of Dispand's own (an own address, a timeout) stays as it is.
+    expect(smtpReason(new ToolError("tools.fail.ownAddress", { host: "smtp.test" }), "other.test").say.key).toBe("tools.fail.ownAddress");
   });
 });
 
@@ -399,6 +403,9 @@ describe("refusals", () => {
 
   test("Dispand's own addresses are refused, when any address of the name is one; the name is resolved once and the socket goes to the checked IP", async () => {
     const own = connector({ blocked: ownAddresses() });
+    await expect(connector({ blocked: ownAddresses(), lookup: async () => ["::1"] }).tools.listActions(target())).rejects.toMatchObject({
+      say: { key: "tools.fail.ownAddress" },
+    });
     await expect(own.tools.listActions(target())).rejects.toMatchObject({ say: { key: "tools.fail.ownAddress", values: { host: "mail.test" } } });
     const blocked = new BlockList();
     blocked.addSubnet("198.18.0.0", 15, "ipv4");

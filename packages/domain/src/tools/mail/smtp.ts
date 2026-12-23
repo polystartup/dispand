@@ -10,8 +10,8 @@ export type Built = { raw: Buffer; envelope: { from: string; to: string[] } };
 /** A message built as nodemailer would send it, without sending it. */
 export async function compose(message: Parameters<ReturnType<typeof createTransport>["sendMail"]>[0]): Promise<Built> {
   const built = await createTransport({ streamTransport: true, buffer: true }).sendMail(message); // NOSONAR: builds the message in memory, connects to nothing
-  const envelope = built.envelope as { from: string | false; to: string[] };
-  return { raw: built.message as Buffer, envelope: { from: envelope.from || "", to: envelope.to } };
+  // Its sender is always set: every message here has a From.
+  return { raw: built.message as Buffer, envelope: built.envelope as Built["envelope"] };
 }
 
 /** A failure as Dispand says it, from nodemailer's codes: never the server's own words. */
@@ -58,7 +58,7 @@ export async function sendSmtp(
   signal.addEventListener("abort", stop, { once: true });
   try {
     const info = await transport.sendMail({ envelope: built.envelope, raw: built.raw });
-    return (info.rejected ?? []).map(String);
+    return info.rejected.map(String);
   } catch (error) {
     throw signal.aborted ? new ToolError("tools.fail.timeout", { host: server.host }) : smtpReason(error, server.host);
   } finally {
