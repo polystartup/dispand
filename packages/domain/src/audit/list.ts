@@ -52,7 +52,7 @@ export function jobView(tables: TableScope): (SQL | undefined)[] {
 
 /**
  * What a Job reads (`readable`, its `readableRun`): a row that names a run, by its Job, its Job actor, its resource or the
- * consulted Job in its details, only if it can read that run. A Job a manager starts would otherwise put a private
+ * consulted Job or the Job run again in its details, only if it can read that run. A Job a manager starts would otherwise put a private
  * conversation's rows in a transcript every member reads. A run's record stays as long as its rows
  * (`retention/records.ts`), so a run no longer there was a deleted person's: its rows are left out too.
  */
@@ -63,6 +63,7 @@ export function readableRows(readable: SQL): SQL {
     may(sql`${audit.actor}->>'runId'`),
     may(sql`case when ${audit.resourceType} = 'job' then ${audit.resourceId} end`),
     may(sql`${audit.details}->>'consultedJobId'`),
+    may(sql`${audit.details}->>'rerunOfJobId'`),
   )!;
 }
 

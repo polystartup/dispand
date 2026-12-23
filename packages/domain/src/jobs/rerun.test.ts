@@ -1,0 +1,125 @@
+import { call } from "@orpc/server";
+import { and, eq } from "drizzle-orm";
+import { expect, onTestFinished, test } from "vitest";
+import { audit, runs, triggers } from "../db/schema.ts";
+import { CliHarnessAdapter } from "../engine/cli-harness.ts";
+import { Engine } from "../engine/engine.ts";
+import { STOPPED } from "../engine/errors.ts";
+import { hourRoom, startOf } from "../engine/kept-input.ts";
+import { router } from "../rpc/router.ts";
+import { ownActor } from "../runners/grants.ts";
+import { harnessIn, ownerContext, personContext, recordingHub } from "../runners/test-support.ts";
+
+/** Clerk, an agent with a button and a poll trigger, and the people around it: Ana and Bo members, Mia a manager. */
+async function setup() {
+  const base = await ownerContext();
+  const { db, workspaceId } = base;
+  const engine = new Engine(db, new CliHarnessAdapter(db, recordingHub([]), base.secrets), undefined, undefined, undefined, base.secrets);
+  onTestFinished(() => engine.stop());
+  const owner = { ...base, engine };
+  const ana = await personContext(owner, "ana", "member");
+  const bo = await personContext(owner, "bo", "member");
+  const mia = await personContext(owner, "mia", "manager");
+  const { harnessId } = await harnessIn(db, workspaceId, owner.ownerId);
+  const clerk = await call(router.agents.create, { name: "Clerk", harnessId, systemPrompt: "" }, { context: owner });
+  const button = await call(
+    router.triggers.create,
+    { agentId: clerk.id, name: "Go", instructions: "Do it.", config: { kind: "manual", placement: "button" } },
+    { context: owner },
+  );
+  const runOf = async (runId: string) => (await db.select().from(runs).where(eq(runs.id, runId)))[0]!;
+  const fail = (runId: string, error = "boom") => db.update(runs).set({ status: "failed", error, finishedAt: new Date() }).where(eq(runs.id, runId));
+  const rerun = (runId: string, as: typeof ana) => call(router.jobs.rerun, { runId }, { context: as });
+  return { owner, ana, bo, mia, db, engine, clerk, button, runOf, fail, rerun };
+}
+
+test("its person runs a failed button Job again: one new Job, the failure seen to, and one Audit row naming both", async () => {
+  const s = await setup();
+  const { runId: failed } = await call(router.jobs.start, { triggerId: s.button.id, timezone: "Europe/Paris" }, { context: s.ana });
+  await s.fail(failed);
+  const { runId } = await s.rerun(failed, s.ana);
+  expect(await s.runOf(runId)).toMatchObject({
+    ownerId: s.ana.ownerId,
+    triggerId: s.button.id,
+    rerunOf: failed,
+    cause: { kind: "user", depth: 0 },
+    trigger: { type: "manual", timezone: "Europe/Paris" },
+  });
+  expect((await s.runOf(runId)).trigger).not.toHaveProperty("byOther");
+  expect(await ownActor(s.db, await s.runOf(runId), "claude-code")).toBe(s.ana.ownerId);
+  expect((await s.runOf(runId)).rootId).not.toBe((await s.runOf(failed)).rootId);
+  expect(await s.runOf(failed)).toMatchObject({ status: "failed", failureAcknowledgedBy: s.ana.ownerId });
+  const [row] = await s.db
+    .select()
+    .from(audit)
+    .where(and(eq(audit.action, "job.rerun"), eq(audit.jobId, runId)));
+  expect(row).toMatchObject({ ownerId: s.ana.ownerId, details: { triggerId: s.button.id, rerunOfJobId: failed } });
+  await expect(s.rerun(failed, s.ana)).rejects.toMatchObject({ data: { key: "jobs.rerunDone" } });
+});
+
+test("a manager runs a member's failed Job again as theirs, on the workspace's credential; another member may not", async () => {
+  const s = await setup();
+  const { runId: failed } = await call(router.jobs.start, { triggerId: s.button.id }, { context: s.ana });
+  await s.fail(failed);
+  await expect(s.rerun(failed, s.bo)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  const { runId } = await s.rerun(failed, s.mia);
+  expect(await s.runOf(runId)).toMatchObject({ ownerId: s.ana.ownerId, rerunOf: failed, trigger: { type: "manual", byOther: true } });
+  expect(await ownActor(s.db, await s.runOf(runId), "claude-code")).toBeNull();
+  expect(await s.runOf(failed)).toMatchObject({ failureAcknowledgedBy: s.mia.ownerId });
+});
+
+test("a Job that didn't fail by itself, or whose trigger is off, changed or gone, or whose input was removed, can't run again", async () => {
+  const s = await setup();
+  const start = async () => (await call(router.jobs.start, { triggerId: s.button.id }, { context: s.ana })).runId;
+  const refused = (key: string) => ({ data: { key } });
+  const running = await start();
+  await expect(s.rerun(running, s.ana)).rejects.toMatchObject(refused("jobs.rerunNotFailed"));
+  const stopped = await start();
+  await s.fail(stopped, STOPPED);
+  await expect(s.rerun(stopped, s.ana)).rejects.toMatchObject(refused("jobs.rerunNotFailed"));
+  const removed = await start();
+  await s.fail(removed);
+  await s.db.update(runs).set({ contentRemovedAt: new Date() }).where(eq(runs.id, removed));
+  await expect(s.rerun(removed, s.ana)).rejects.toMatchObject(refused("jobs.rerunRemoved"));
+  const failed = await start();
+  await s.fail(failed);
+  await s.db.update(triggers).set({ enabled: false }).where(eq(triggers.id, s.button.id));
+  await expect(s.rerun(failed, s.ana)).rejects.toMatchObject(refused("jobs.rerunOff"));
+  await s.db
+    .update(triggers)
+    .set({ enabled: true, config: { kind: "schedule", cron: "0 8 * * *", timezone: "UTC" } })
+    .where(eq(triggers.id, s.button.id));
+  await expect(s.rerun(failed, s.ana)).rejects.toMatchObject(refused("jobs.rerunChanged"));
+  await s.db.delete(triggers).where(eq(triggers.id, s.button.id));
+  await expect(s.rerun(failed, s.ana)).rejects.toMatchObject(refused("jobs.rerunGone"));
+});
+
+test("a webhook Job runs again on the delivery it was given, and counts toward its trigger's Jobs per hour", async () => {
+  const s = await setup();
+  const hook = await call(
+    router.triggers.create,
+    { agentId: s.clerk.id, name: "Hook", instructions: "Read it.", config: { kind: "webhook" } },
+    { context: s.owner },
+  );
+  await s.db.update(triggers).set({ rateCap: 1 }).where(eq(triggers.id, hook.id));
+  const outputs = { delivery_id: "d1", content_type: "application/json", body: "{}" };
+  const failed = await s.engine.startFromInput(hook.id, s.owner.ownerId, { kind: "webhook", itemId: "d1", outputs }, { trial: false });
+  await s.fail(failed);
+  const [row] = await s.db.select().from(triggers).where(eq(triggers.id, hook.id));
+  expect(await hourRoom(s.db, row!, new Date())).toBe(1);
+  const { runId } = await s.rerun(failed, s.owner);
+  expect(await s.runOf(runId)).toMatchObject({ cause: { kind: "webhook", itemId: "d1" }, trigger: { type: "webhook", itemId: "d1", outputs } });
+  expect(await hourRoom(s.db, row!, new Date())).toBe(0);
+  await s.fail(runId);
+  await expect(s.rerun(runId, s.owner)).rejects.toMatchObject({ data: { key: "jobs.rerunNoRoom" } });
+});
+
+test("a table change's input starts an event Job; a trial is of a schedule or a poll alone", () => {
+  const trigger = { id: "trigger_t", config: { kind: "primitive" as const, tableId: "table_t", operations: ["created" as const] } };
+  const input = { kind: "event" as const, eventId: "event_e", outputs: { row_id: "row_r" } };
+  expect(startOf(trigger, input, false, true)).toEqual({
+    cause: { kind: "event", eventId: "event_e", depth: 0 },
+    firing: { type: "event", eventId: "event_e", outputs: { row_id: "row_r" }, byOther: true },
+  });
+  expect(startOf(trigger, input, true)).toBeNull();
+});

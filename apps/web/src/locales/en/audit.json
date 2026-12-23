@@ -39,7 +39,8 @@
       "finished": "Job finished",
       "failed": "Job failed",
       "skipped": "No Job started",
-      "failureAcknowledged": "Failure acknowledged"
+      "failureAcknowledged": "Failure acknowledged",
+      "rerun": "Failed Job run again"
     },
     "checkpoint": {
       "reached": "Checkpoint reached",
@@ -216,6 +217,7 @@
     "rootId": "Root cause",
     "questionId": "Question",
     "consultedJobId": "Consulted Job",
+    "rerunOfJobId": "Job run again",
     "proposalId": "Proposal",
     "toolId": "Tool id",
     "tableId": "Table id",
