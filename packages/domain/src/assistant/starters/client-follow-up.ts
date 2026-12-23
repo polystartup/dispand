@@ -10,7 +10,7 @@ export const clientFollowUp: Starter = {
     "Do some clients need more attention? (default: none; they get High priority and come up twice as soon)",
     "When do you plan your week? (default: Monday at 9:00)",
   ],
-  fit: "Put the delay where the agent's instructions say [days]. Set the schedule's cron from the third answer, in the person's time zone.",
+  fit: "Put the delay where the agent's instructions say [days]. Set the schedule's cron from the third answer, in the person's time zone. If the person says which clients need more attention, write that in the instructions and tell the person to set Priority to High on those rows.",
   draft: {
     business: "Client follow-up",
     tables: [

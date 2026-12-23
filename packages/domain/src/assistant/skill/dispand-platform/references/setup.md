@@ -244,11 +244,17 @@ Dispand ships a few setups that already work: `starters_get` lists them, and giv
 person picks one from your first page, which writes "Set up the ready-made setup “<title>” (<id>)" in their
 message, or asks for one in their own words: read it with `starters_get`, then ask its `questions`, in order,
 two or three short messages at most, each offering its default. Change its `draft` as its `fit` says, and
-nothing else: every `[placeholder]` replaced, and a schedule's `timezone` the person's (an IANA name such
+nothing else, but for one line in each agent's instructions naming the language it writes in, its final
+message included, when the person doesn't write in English: every `[placeholder]` replaced, and a schedule's `timezone` the person's (an IANA name such
 as `Europe/Paris`), which you ask along with the time when you don't know it. Say what it `needs` before you propose; a tool it needs that the person hasn't
 connected is added by the proposal and signed into afterwards. Propose the draft with `setup_propose`, as [a
 setup drafted elsewhere](#a-setup-drafted-elsewhere) is. Its triggers that start by themselves arrive off:
-tell the person to try one, and to turn it on once the result is right.
+tell the person to try one from its sheet (a schedule: **Try it now**; a poll: **Check**, then **Try it on this item**), and
+to turn it on once the result is right. Don't build a page for a ready-made setup unless the person asks for one:
+offer it in one line of your closing message.
+
+**Once it is applied, write the closing message below before anything else, every time.** Read
+`ready` first: while a step is left, never write "Everything is set up." or anything like it.
 
 ## Done means it can run
 
@@ -263,7 +269,7 @@ and `setup_readiness` reads it again at any time: `ready`, the `steps` left (`re
 turned the sign-in or key down), those `done`, what you `asked` the
 person to do and where each stands, and the Questions still `waiting`.
 
-After a setup is applied, write a closing message to the owner, before anything else: what was
+**After a setup is applied, always write a closing message to the owner, before anything else**: what was
 made, then
 
 - when `ready` is true, that it is ready, and what now starts its work;

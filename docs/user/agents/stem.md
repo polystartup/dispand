@@ -66,7 +66,7 @@ Stem knows a few setups that already work, and can start you from one: ask it fo
 - **Client follow-up reminders**: each week, the clients to call back, with why and a suggested message.
 - **GitHub issue triage**: labels suggested, duplicates found and a first answer drafted for each new issue; labels and comments ask first.
 
-Stem asks two or three questions to fit the setup to your business, then proposes it like any other setup. Its triggers that start by themselves arrive off: try one, and turn it on once the result is right.
+Stem asks two or three questions to fit the setup to your business, then proposes it like any other setup. Its triggers that start by themselves arrive off: try one from its sheet (**Try it now** for a schedule; **Check**, then **Try it on this item** for a poll), and turn it on once the result is right.
 
 ## Setup steps
 
