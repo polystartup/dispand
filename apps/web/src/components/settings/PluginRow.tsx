@@ -66,7 +66,7 @@ export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: 
   const role = useWorkspaces().current?.role;
   const manages = role === "owner" || role === "manager";
   // An update that needs the owner's eyes: what it would change, shown before it is applied.
-  const [reviewing, setReviewing] = useState<UpdatePreview | null>(null);
+  const [reviewing, setReviewing] = useState<(UpdatePreview & { at?: string }) | null>(null);
   const [looking, setLooking] = useState(false);
   const updated = (result: { sha: string; failed?: { name: string; reason: Text }[] }) => {
     void refresh();
@@ -153,7 +153,21 @@ export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: 
           </Button>
         </div>
       </div>
-      <RowScan plugin={p} manages={manages} onRemove={() => setRemoving(true)} />
+      <RowScan
+        plugin={p}
+        manages={manages}
+        onRemove={() => setRemoving(true)}
+        onUpdateTo={(sha) =>
+          void run(async () => {
+            setLooking(true);
+            try {
+              setReviewing({ ...(await api.plugins.updatePreview({ id: p.id, sha })), at: sha });
+            } finally {
+              setLooking(false);
+            }
+          }, t("row.updateFailed"))
+        }
+      />
       {p.sha !== null && <AutoUpdate plugin={p} manages={manages} onChanged={refresh} />}
       <Newer plugin={p} />
       {p.sha !== null && (
@@ -318,6 +332,7 @@ export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: 
           name={p.name}
           description={p.description}
           preview={reviewing}
+          at={reviewing.at}
           onClose={() => setReviewing(null)}
           onUpdated={(result, applied) => {
             updated(result);

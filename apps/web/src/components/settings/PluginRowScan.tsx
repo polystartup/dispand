@@ -33,7 +33,24 @@ function ReportDisclosure({ scan, by }: { scan: Scanned; by: ScanBy }) {
 }
 
 /** Malware in the installed version: before every other line, what still works, and what a manager can do. */
-function MalwareBlock({ scan, by, withheld, manages, onRemove }: { scan: Scanned; by?: ScanBy; withheld?: boolean; manages: boolean; onRemove: () => void }) {
+function MalwareBlock({
+  scan,
+  by,
+  withheld,
+  newer,
+  manages,
+  onRemove,
+  onUpdateTo,
+}: {
+  scan: Scanned;
+  by?: ScanBy;
+  withheld?: boolean;
+  /** A newer version with a finished scan and no malware, offered in its place. */
+  newer: string | null;
+  manages: boolean;
+  onRemove: () => void;
+  onUpdateTo: (sha: string) => void;
+}) {
   const { t } = useTranslation("plugins");
   const { list } = useFormat();
   const id = useId();
@@ -49,9 +66,16 @@ function MalwareBlock({ scan, by, withheld, manages, onRemove }: { scan: Scanned
       <p>{t(withheld ? "row.malware.textNative" : "row.malware.text", { kinds })}</p>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {manages ? (
-          <Button size="sm" variant="outline" className="text-danger" onClick={onRemove}>
-            {t("row.remove")}
-          </Button>
+          <>
+            <Button size="sm" variant="outline" className="text-danger" onClick={onRemove}>
+              {t("row.remove")}
+            </Button>
+            {newer && (
+              <Button size="sm" variant="outline" onClick={() => onUpdateTo(newer)}>
+                <Trans t={t} i18nKey="row.malware.update" values={{ sha: newer.slice(0, 7) }} components={[<span className="font-mono" />]} />
+              </Button>
+            )}
+          </>
         ) : (
           <p className="text-muted">{t("row.malware.told")}</p>
         )}
@@ -80,14 +104,34 @@ function Withheld({ plugin: p, manages }: { plugin: Plugin; manages: boolean }) 
  * The installed version's scan on its row, only where the install scans plugins: the malware block, else the scan line
  * with its report, or why there is none; the native code withheld from new sessions; a version that can't be scanned again.
  */
-export function RowScan({ plugin: p, manages, onRemove }: { plugin: Plugin; manages: boolean; onRemove: () => void }) {
+export function RowScan({
+  plugin: p,
+  manages,
+  onRemove,
+  onUpdateTo,
+}: {
+  plugin: Plugin;
+  manages: boolean;
+  onRemove: () => void;
+  onUpdateTo: (sha: string) => void;
+}) {
   const { t } = useTranslation("plugins");
   const format = useFormat();
   const summary = useScanSummary();
   if (!("scan" in p) || p.scan === undefined) return null;
   const scan = p.scan;
   if (scan?.status === "scanned" && scan.verdict === "malicious")
-    return <MalwareBlock scan={scan} by={p.scannedBy} withheld={p.nativeWithheld} manages={manages} onRemove={onRemove} />;
+    return (
+      <MalwareBlock
+        scan={scan}
+        by={p.scannedBy}
+        withheld={p.nativeWithheld}
+        newer={p.availableSha !== p.sha ? p.availableSha : null}
+        manages={manages}
+        onRemove={onRemove}
+        onUpdateTo={onUpdateTo}
+      />
+    );
   return (
     <>
       {scan?.status === "scanned" ? (

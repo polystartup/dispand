@@ -186,3 +186,28 @@ test("set to update by itself while it can't move, the switch shows it on and a 
   mount({ ...plugin, autoUpdate: { by: { id: "u1", name: "Ada" }, scanned: true, unavailable: "stopped" } });
   expect(screen.queryByText("Updates by itself")).toBeNull();
 });
+
+test("malware with a newer scanned version offers Update to it, which opens the update sheet at that commit", async () => {
+  const newer = "9b1e0d2".padEnd(40, "0");
+  fake.plugins.scanOf.mockResolvedValue({ scan: scanned("clean"), by: BY });
+  fake.plugins.updatePreview.mockResolvedValue({
+    sha: newer,
+    conflicts: [],
+    changes: [],
+    additions: [],
+    later: [],
+    removals: [],
+    tables: [],
+    reviewed: "u".repeat(64),
+    releaseNotes: { from: plugin.sha, to: newer, version: null, text: null },
+    runsNatively: { before: [], after: [], changed: false, code: false },
+    names: {},
+    scan: scanned("clean"),
+    digest: "d".repeat(64),
+    by: BY,
+  } as never);
+  mount({ ...plugin, scan: malware, scannedBy: BY, nativeWithheld: false, availableSha: newer });
+  await userEvent.click(screen.getByRole("button", { name: "Update to 9b1e0d2" }));
+  await waitFor(() => expect(fake.plugins.updatePreview).toHaveBeenCalledWith({ id: "plugin_1", sha: newer }));
+  expect(await screen.findByRole("heading", { name: "Update Acme Deploy to 9b1e0d2" })).toBeTruthy();
+});

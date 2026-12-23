@@ -13,7 +13,7 @@ import { refusal } from "../../lib/refusal.ts";
 import { box, Check, FormField, Section, toggled } from "./parts.tsx";
 import { type DefinitionPick, useDefinitionPicks } from "./PluginDefinitionPicks.tsx";
 import { CommunityNote, RunsNatively } from "./PluginNative.tsx";
-import { acceptedScan, asScan, PluginScan, restartScanPolls, scanAllows, useLiveScan } from "./PluginScan.tsx";
+import { acceptedScan, asScan, asScanned, PluginScan, restartScanPolls, scanAllows, useLiveScan } from "./PluginScan.tsx";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 
 type Preview = Awaited<ReturnType<typeof api.plugins.preview>>;
@@ -38,9 +38,12 @@ export function PluginInstallSheet({
 }) {
   const { t } = useTranslation("plugins");
   const queryClient = useQueryClient();
+  // The earlier scanned version, once the manager picked it: read and installed at that commit.
+  const [at, setAt] = useState<string | undefined>();
+  const input = { marketplaceId, entryName, ...(at ? { sha: at } : {}) };
   // Read once per opening, and again only on a CONFLICT (`reread`): an install's invalidation of the plugins
   // queries doesn't fetch the repository again under the open sheet, and a closed sheet keeps no copy for the next opening to show unread.
-  const preview = useQuery({ ...orpc.plugins.preview.queryOptions({ input: { marketplaceId, entryName } }), retry: false, staleTime: "static", gcTime: 0 });
+  const preview = useQuery({ ...orpc.plugins.preview.queryOptions({ input }), retry: false, staleTime: "static", gcTime: 0 });
   // A plugin changed since it was read: read it again, so the owner reviews what is there now.
   const [changed, setChanged] = useState<string | null>(null);
   const reread = (message: string) => {
@@ -52,8 +55,8 @@ export function PluginInstallSheet({
   const scanAgain = async () => {
     setAgain(true);
     try {
-      const read = await api.plugins.preview({ marketplaceId, entryName, scanAgain: true });
-      queryClient.setQueryData(orpc.plugins.preview.queryKey({ input: { marketplaceId, entryName } }), read);
+      const read = await api.plugins.preview({ ...input, scanAgain: true });
+      queryClient.setQueryData(orpc.plugins.preview.queryKey({ input }), read);
       await restartScanPolls(queryClient);
     } catch (e) {
       setChanged(refusal(e, t("install.readFailed")));
@@ -65,7 +68,7 @@ export function PluginInstallSheet({
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent className="w-full overflow-y-auto bg-surface sm:max-w-lg">
         <SheetHeader className="px-6 pt-6">
-          <SheetTitle className="text-[20px] tracking-tight">{t("install.title", { name: entryName })}</SheetTitle>
+          <SheetTitle className="text-[20px] tracking-tight">{at ? t("install.titleAt", { name: entryName, sha: at.slice(0, 7) }) : t("install.title", { name: entryName })}</SheetTitle>
           <SheetDescription>{t("install.description")}</SheetDescription>
         </SheetHeader>
         <div className="px-6 pb-6">
@@ -83,6 +86,8 @@ export function PluginInstallSheet({
               picked={picked}
               again={again}
               onScanAgain={() => void scanAgain()}
+              at={at}
+              onOffered={setAt}
               marketplaceId={marketplaceId}
               entryName={entryName}
               preview={preview.data}
@@ -110,6 +115,8 @@ function InstallForm({
   picked: preset,
   again,
   onScanAgain,
+  at,
+  onOffered,
   onClose,
   onChanged,
 }: {
@@ -120,6 +127,9 @@ function InstallForm({
   picked?: Picked;
   again: boolean;
   onScanAgain: () => void;
+  /** The commit read, when the manager picked the earlier scanned version. */
+  at?: string;
+  onOffered: (sha: string) => void;
   onClose: () => void;
   onChanged: (message: string) => void;
 }) {
@@ -154,6 +164,7 @@ function InstallForm({
       const result = await install.mutateAsync({
         marketplaceId,
         entryName,
+        ...(at ? { sha: at } : {}),
         skills: preview.skills.map((s) => s.name).filter((n) => skills.has(n)),
         mcpServers,
         reviewed: preview.reviewed,
@@ -191,6 +202,7 @@ function InstallForm({
   const scanBlock = scan && preview.digest && preview.by && (
     <>
       {!manages && <p className="text-[13px] text-muted">{t("member.install", { workspace: workspace?.name ?? "" })}</p>}
+      {at && scan.status !== "scanned" && <p className="text-[13px]">{t("scan.choice.relisted")}</p>}
       <PluginScan
         scan={scan}
         by={preview.by}
@@ -202,8 +214,10 @@ function InstallForm({
         unknown={live.unknown}
         busy={install.isPending || again}
         ready={complete}
+        offered={asScanned(preview.scannedVersion)}
         onScanAgain={onScanAgain}
         onUnscanned={() => void submit(true)}
+        onOffered={() => preview.scannedVersion && onOffered(preview.scannedVersion.sha)}
       />
     </>
   );

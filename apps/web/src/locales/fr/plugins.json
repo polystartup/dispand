@@ -75,7 +75,8 @@
     "notImportedNote": "Dispand n’importe jamais ce qui exécuterait du code que vous n’avez pas approuvé, ni des fichiers qu’une compétence ne peut pas contenir.",
     "installing": "Installation…",
     "submit": "Installer",
-    "cancel": "Annuler"
+    "cancel": "Annuler",
+    "titleAt": "Installer {{name}} · {{sha}}"
   },
   "discover": {
     "title": "Découvrir",
@@ -192,7 +193,8 @@
       "title": "Logiciel malveillant trouvé dans la version installée",
       "text": "Une analyse de la version installée a trouvé un logiciel malveillant : {{kinds}}. Il est toujours installé, et les agents qui en disposent l’utilisent encore. Retirez-le maintenant, sauf si vous savez pourquoi c’est une erreur.",
       "textNative": "Une analyse de la version installée a trouvé un logiciel malveillant : {{kinds}}. Sa version native ne se charge plus dans les nouvelles sessions ; les sessions déjà en cours la gardent jusqu’à leur fin. Ses compétences restent aux agents qui en disposent. Retirez-le maintenant, sauf si vous savez pourquoi c’est une erreur.",
-      "told": "Les responsables ont été prévenus."
+      "told": "Les responsables ont été prévenus.",
+      "update": "Mettre à jour en <0>{{sha}}</0>"
     },
     "withheld": {
       "works": "Ses compétences, agents et outils fonctionnent toujours ; les sessions déjà en cours gardent son code natif jusqu’à leur fin.",
@@ -355,7 +357,8 @@
     "updating": "Mise à jour…",
     "submit": "Mettre à jour",
     "cancel": "Annuler",
-    "stemTable": "{{assistant}} choisit lesquels de ces changements s’appliquent après la mise à jour. Celui qui retire des valeurs attend votre approbation ; ce qu’il écarte est refusé, comme une case non cochée."
+    "stemTable": "{{assistant}} choisit lesquels de ces changements s’appliquent après la mise à jour. Celui qui retire des valeurs attend votre approbation ; ce qu’il écarte est refusé, comme une case non cochée.",
+    "titleAt": "Mettre à jour {{name}} en {{sha}}"
   },
   "skillSheet": {
     "notText": "{{path}} n’est pas du texte : il peut être retiré, pas modifié ici",
@@ -499,7 +502,14 @@
       "waitUpdateOnly": "Mettre à jour s’active quand l’analyse se termine.",
       "waitNative": "Approuver s’active quand l’analyse se termine.",
       "unscanned": "Installer sans analyse…",
-      "unscannedUpdate": "Mettre à jour sans analyse…"
+      "unscannedUpdate": "Mettre à jour sans analyse…",
+      "scanned": "Installer la version analysée",
+      "scannedUpdate": "Mettre à jour vers la version analysée",
+      "scannedDetail": "{{sha}} · analysée le {{date}} · {{summary}}",
+      "scannedNote": "Une version antérieure, dont l’analyse est terminée. Mettre à jour proposera la plus récente une fois analysée.",
+      "wait": "Ou attendez : Installer s’active quand l’analyse se termine.",
+      "waitUpdate": "Ou attendez : Mettre à jour s’active quand l’analyse se termine.",
+      "relisted": "Cette version se lit autrement avec la liste actuelle de la marketplace : son analyse ne s’applique donc pas."
     },
     "finishedMeanwhile": "Son analyse s’est terminée pendant votre choix. Lisez ce qu’elle a trouvé, puis continuez.",
     "unconfirmedMalware": "Un premier examen a trouvé ici ce qui ressemble à un logiciel malveillant ; il n’a pas pu être confirmé. Regardez de près avant de continuer.",
