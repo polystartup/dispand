@@ -348,3 +348,29 @@ test("the store keeps each CLI session's totals in a file of its own, and nothin
   expect(readdirSync(dir)).toEqual(["0b6e3c2a-1d4f-4e8a-9c7b-5a2f8e1d3c90.json"]);
   expect(statSync(join(dir, readdirSync(dir)[0]!)).mode & 0o777).toBe(0o600);
 });
+
+test("a forwarded call: OpenAI's JSON usage takes its cached input out of the input, and a cut stream is an estimate", async () => {
+  const { forwardedCall } = await import("./usage.ts");
+  const json = forwardedCall("openai");
+  json.chunk(
+    Buffer.from(
+      JSON.stringify({ object: "response", model: "gpt-5.2", usage: { input_tokens: 100, input_tokens_details: { cached_tokens: 60 }, output_tokens: 9 } }),
+    ),
+  );
+  expect(json.end()).toEqual({
+    type: "usage",
+    login: "key",
+    models: [{ model: "gpt-5.2", input: 40, cacheRead: 60, cacheWrite: 0, cacheWrite1h: 0, output: 9 }],
+  });
+  const cut = forwardedCall("anthropic");
+  cut.events(true);
+  cut.chunk(Buffer.from(`data: ${JSON.stringify({ type: "message_start", message: { model: "claude-sonnet-4-6", usage: { input_tokens: 50 } } })}\n\n`));
+  const report = cut.end()!;
+  expect(report.estimated).toBe(true);
+  expect(report.models[0]).toMatchObject({ model: "claude-sonnet-4-6", input: 50 });
+  expect(report.models[0]!.output).toBeGreaterThan(0);
+  // Cut before a frame: the request's size, under no model.
+  const early = forwardedCall("openai");
+  early.sent(3000);
+  expect(early.end()!.models[0]).toMatchObject({ model: "unknown", input: 1000, output: 0 });
+});

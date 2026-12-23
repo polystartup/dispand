@@ -108,3 +108,54 @@ test("a malformed request target gets a 400, and the forwarder keeps serving", a
     server.close();
   }
 });
+
+test("each charged call through the forwarder is reported by its provider's counts, and none goes out once held", async () => {
+  const { createServer } = await import("node:http");
+  const listen = async (s: import("node:http").Server) => {
+    await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
+    return `http://127.0.0.1:${(s.address() as { port: number }).port}`;
+  };
+  const sse = [
+    {
+      type: "message_start",
+      message: {
+        model: "claude-haiku-4-5-20251001",
+        usage: { input_tokens: 10, cache_read_input_tokens: 4, cache_creation_input_tokens: 6, cache_creation: { ephemeral_1h_input_tokens: 2 } },
+      },
+    },
+    { type: "content_block_delta", delta: { text: "hi" } },
+    { type: "message_delta", usage: { output_tokens: 7 } },
+    { type: "message_stop" },
+  ];
+  const provider = createServer((req, res) => {
+    req.resume();
+    if (req.url === "/v1/messages/count_tokens") return void res.end('{"input_tokens":3}');
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    // Split mid-line: a frame across two chunks is read whole.
+    const body = sse.map((f) => `event: ${f.type}\ndata: ${JSON.stringify(f)}\n\n`).join("");
+    res.write(body.slice(0, 40));
+    res.end(body.slice(40));
+  });
+  let held = false;
+  const reports: unknown[] = [];
+  const forwarder = createServer(
+    modelForwarder({ anthropic: "k" }, new Set(), { anthropic: await listen(provider) }, { held: () => held, used: (r) => reports.push(r) }),
+  );
+  const base = await listen(forwarder);
+  const post = (path: string) => fetch(`${base}/anthropic${path}`, { method: "POST", body: "{}" });
+  try {
+    await (await post("/v1/messages")).text();
+    await (await post("/v1/messages/count_tokens")).text();
+    await vi.waitFor(() => expect(reports).toHaveLength(1));
+    expect(reports[0]).toEqual({
+      type: "usage",
+      login: "key",
+      models: [{ model: "claude-haiku-4-5", input: 10, cacheRead: 4, cacheWrite: 6, cacheWrite1h: 2, output: 7 }],
+    });
+    held = true;
+    expect((await post("/v1/messages")).status).toBe(403);
+  } finally {
+    forwarder.close();
+    provider.close();
+  }
+});

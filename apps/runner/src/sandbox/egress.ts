@@ -13,7 +13,9 @@ import { BlockList, connect, isIP, type LookupFunction, type Socket } from "node
 import { networkInterfaces } from "node:os";
 import { Readable } from "node:stream";
 import { promisify } from "node:util";
+import type { HarnessEvent } from "@dispand/runner-protocol";
 import { Told } from "../failure.ts";
+import { forwardedCall } from "../usage.ts";
 
 const run = promisify(execFile);
 
@@ -249,6 +251,9 @@ export async function checkDestination(url: URL, hostAddresses: HostAddresses): 
     throw new Told(`the address of the MCP server at ${url.host} is refused on this runner`);
 }
 
+/** The session's side of its forwarder: whether a limit holds it, and where each call's report goes. */
+export type Meter = { held(): boolean; used(report: Extract<HarnessEvent, { type: "usage" }> | undefined): void };
+
 export type EgressOptions = {
   /** The worker's network name: created here, removed at close. */
   network: string;
@@ -264,6 +269,7 @@ export type EgressOptions = {
    * runner's model forwarder, so the worker's only transport is that relay (no CONNECT, no key).
    */
   relay?: (req: IncomingMessage, res: ServerResponse) => void;
+  meter?: Meter;
   docker?: string;
 };
 
@@ -282,7 +288,7 @@ export type Egress = {
  * origin, with the runner's key in place of whatever the worker sent, never following a redirect.
  * Each request's abort is in `aborts` while it runs, so the route's end cuts it.
  */
-export function modelForwarder(keys: ModelKeys, aborts: Set<AbortController>, origins?: Partial<Record<Provider, string>>) {
+export function modelForwarder(keys: ModelKeys, aborts: Set<AbortController>, origins?: Partial<Record<Provider, string>>, meter?: Meter) {
   return async (req: IncomingMessage, res: ServerResponse) => {
     let url: URL;
     try {
@@ -295,7 +301,8 @@ export function modelForwarder(keys: ModelKeys, aborts: Set<AbortController>, or
     const key = provider ? keys[name as Provider] : undefined;
     const path = `/${rest.join("/")}`;
     // Only a configured provider's model operations: nothing else is sent with its key.
-    if (!provider || !key || req.method !== "POST" || !(provider.operations as readonly string[]).includes(path)) {
+    // Held at a limit: no call goes out on the runner's key until the session ends.
+    if (!provider || !key || req.method !== "POST" || !(provider.operations as readonly string[]).includes(path) || meter?.held()) {
       return void res.writeHead(403).end();
     }
     const headers: Record<string, string> = {};
@@ -305,6 +312,9 @@ export function modelForwarder(keys: ModelKeys, aborts: Set<AbortController>, or
     res.once("close", () => abort.abort());
     try {
       const origin = origins?.[name as Provider] ?? provider.origin;
+      // Counting tokens costs nothing: every other operation is a call its provider charges.
+      const counted = meter && !path.endsWith("/count_tokens") ? forwardedCall(name as Provider) : undefined;
+      if (counted) req.on("data", (b: Buffer) => counted.sent(b.length));
       const upstream = await fetch(`${origin}${path}${url.search}`, {
         method: "POST",
         headers: { ...headers, ...provider.auth(key) },
@@ -320,8 +330,15 @@ export function modelForwarder(keys: ModelKeys, aborts: Set<AbortController>, or
         if (!DROPPED.has(k) && k !== "content-encoding") out[k] = v;
       });
       res.writeHead(upstream.status, out);
+      // A refused call (4xx, 5xx) isn't charged; a counted one is reported once, when it ends or is cut.
+      const call = counted && upstream.ok ? counted : undefined;
+      if (call) {
+        call.events(upstream.headers.get("content-type")?.startsWith("text/event-stream") ?? false);
+        res.once("close", () => meter!.used(call.end()));
+      }
       if (upstream.body)
         Readable.fromWeb(upstream.body as never)
+          .on("data", (b: Buffer) => call?.chunk(b))
           .on("error", () => res.destroy())
           .pipe(res);
       else res.end();
@@ -372,7 +389,7 @@ export async function openEgress(o: EgressOptions): Promise<Egress> {
   );
   const sockets = new Set<Socket>();
   const aborts = new Set<AbortController>();
-  const server = createServer(o.relay ?? modelForwarder(o.keys, aborts, o.origins));
+  const server = createServer(o.relay ?? modelForwarder(o.keys, aborts, o.origins, o.meter));
   const removeNetwork = async () => {
     await run(docker, ["network", "disconnect", "-f", o.network, self], { env: dockerEnv }).catch(() => undefined);
     await run(docker, ["network", "rm", o.network], { env: dockerEnv }).catch(() => undefined);

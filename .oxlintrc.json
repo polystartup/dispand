@@ -321,11 +321,11 @@
     { "files": ["apps/runner/src/plugins.ts"], "rules": { "max-lines-per-function": ["error", { "max": 177, "skipBlankLines": true, "skipComments": true }] } },
     {
       "files": ["apps/runner/src/sandbox/worker.ts"],
-      "rules": { "max-lines-per-function": ["error", { "max": 153, "skipBlankLines": true, "skipComments": true }] }
+      "rules": { "max-lines-per-function": ["error", { "max": 155, "skipBlankLines": true, "skipComments": true }] }
     },
     {
       "files": ["apps/runner/src/sessions.ts"],
-      "rules": { "max-lines-per-function": ["error", { "max": 327, "skipBlankLines": true, "skipComments": true }] }
+      "rules": { "max-lines-per-function": ["error", { "max": 328, "skipBlankLines": true, "skipComments": true }] }
     },
     {
       "files": ["apps/web/src/components/agents/PollTriggerPanel.tsx"],

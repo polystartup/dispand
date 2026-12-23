@@ -399,6 +399,8 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`claude-code.test.ts`](apps/runner/src/claude-code.test.ts): "a package that doesn't match the lockfile's integrity hash is never installed".
 - **A worker's only route is its supervisor.**
   [`egress.test.ts`](apps/runner/test/sandbox/egress.test.ts): "reaches no metadata, host, supervisor or other worker address, by any form or name; a public host, and the model forwarder".
+- **Every charged call a worker sends on the runner's model key is counted, and none goes out once a limit holds its session.**
+  [`egress.test.ts`](apps/runner/src/sandbox/egress.test.ts): "each charged call through the forwarder is reported by its provider's counts, and none goes out once held".
 - **A personal subscription is spent only on its subscriber's own work, and never enters a worker.** Their own work: a Job
   or chat they start by hand, a workflow run they start themselves (not a page's code or a Job) and a consult whose
   every Job up its chain is theirs, the first one started by hand.

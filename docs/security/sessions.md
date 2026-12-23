@@ -41,7 +41,11 @@
   keys (`modelKeys`, set on the machine with `dispand-runner model-key`) are never in a worker:
   the supervisor forwards only a configured provider's model operations (Anthropic's
   `/v1/messages` and `count_tokens`, OpenAI's `/v1/responses`) to that provider's own origin,
-  replacing the worker's credentials with the key, and never follows a redirect. When the
+  replacing the worker's credentials with the key, and never follows a redirect. Every charged call it forwards (all but `count_tokens`) is reported as the session's
+  usage from the provider's own counts in the response (`forwardedCall`, `apps/runner/src/usage.ts`), or as an
+  estimate when it is cut before they come, so a process in the worker other than the CLI can't spend the key
+  unseen; the CLI's own reports are then dropped, as they count the same calls. Once the server holds the
+  session at a limit, the forwarder refuses every call (403) until the session ends. When the
   worker ends, its listener, every connection through it and its network go.
   Every process the runner starts is classified in `apps/runner/src/sandbox/launch-sites.test.ts`:
   in the image, a session's CLI, command and model discovery each run in a worker, and a

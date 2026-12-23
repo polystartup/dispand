@@ -37,7 +37,7 @@ If a Codex harness needs the key, run the command with `openai` on the same runn
 
 ### Why workers never see the key
 
-Each conversation runs in its own worker. The supervisor adds the key itself, on the provider's model requests only (Anthropic `/v1/messages` and `count_tokens`, OpenAI `/v1/responses`), sent to the provider's own address with no redirects followed. A worker's CLI is signed in to nothing. See [Sandbox and what a runner may do](sandbox.md).
+Each conversation runs in its own worker. The supervisor adds the key itself, on the provider's model requests only (Anthropic `/v1/messages` and `count_tokens`, OpenAI `/v1/responses`), sent to the provider's own address with no redirects followed. The supervisor counts every such request by the provider's own figures, whatever in the conversation made it, and refuses them once a budget or a Job's limit pauses the work. A worker's CLI is signed in to nothing. See [Sandbox and what a runner may do](sandbox.md).
 
 ### If the key is missing
 

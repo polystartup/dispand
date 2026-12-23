@@ -1585,3 +1585,38 @@ test("hello lists a session from the moment its start is taken; a refused start 
   await sessions.receive({ type: "session.send", sessionId: "ses_3", n: 3, text: "Hello" });
   expect(events.filter(([id]) => id === "ses_3")).toEqual([["ses_3", SESSION_NOT_RUNNING]]);
 });
+
+test("a worker's forwarder reports its calls in place of the CLI's own reports, and a hold makes it refuse", async () => {
+  const { events, sessions } = await setup();
+  let release!: () => void;
+  const ending = new Promise<void>((r) => (release = r));
+  const modelUsage = { "claude-sonnet-4-6": { inputTokens: 5, outputTokens: 5, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } };
+  const query = (({ prompt }: { prompt: AsyncIterable<SDKUserMessage> }) => {
+    async function* script(): AsyncGenerator<SDKMessage> {
+      await prompt[Symbol.asyncIterator]().next();
+      yield { type: "system", subtype: "init", session_id: "cli-1" } as SDKMessage;
+      yield { type: "result", subtype: "success", result: "ok", session_id: "cli-1", modelUsage } as unknown as SDKMessage;
+      await ending;
+    }
+    return Object.assign(script(), { interrupt: vi.fn(async () => undefined), setMcpServers: vi.fn(async () => ({ added: [], removed: [], errors: {} })) });
+  }) as unknown as typeof import("@anthropic-ai/claude-agent-sdk").query;
+  (sessions as unknown as { options: SessionsOptions }).options.claude = { query };
+  const worker = vi.fn(async () => ({ claudeConfigDir: "/c", codexHome: "/x", launch: vi.fn(), probe: vi.fn(), command: vi.fn(), remove: async () => {} }));
+  (sessions as unknown as { options: SessionsOptions }).options.sandbox = { runtime: "runsc", worker } as unknown as Sandbox;
+  void sessions.handle({ type: "session.start", start: start("ses_1", "run_a") });
+  await waitFor(() => expect(events).toContainEqual(["ses_1", { type: "result", text: "ok" }]));
+  // The CLI reported its call: dropped, as the forwarder counts it.
+  expect(events.filter(([, e]) => e.type === "usage")).toEqual([]);
+  const { meter } = (worker.mock.calls[0] as unknown[])[3] as { meter: import("./sandbox/egress.ts").Meter };
+  const report = {
+    type: "usage" as const,
+    login: "key" as const,
+    models: [{ model: "claude-sonnet-4-6", input: 5, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, output: 5 }],
+  };
+  meter.used(report);
+  expect(events).toContainEqual(["ses_1", report]);
+  expect(meter.held()).toBe(false);
+  await sessions.handle({ type: "session.interrupt", sessionId: "ses_1", hold: "budget" });
+  expect(meter.held()).toBe(true);
+  release();
+});

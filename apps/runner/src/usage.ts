@@ -343,3 +343,79 @@ export function usageStore(dir: string) {
     },
   };
 }
+
+/** A provider's usage object, Anthropic's or OpenAI's Responses API's. */
+type ProviderUsage = {
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
+  cache_creation?: { ephemeral_1h_input_tokens?: number } | null;
+  input_tokens_details?: { cached_tokens?: number } | null;
+};
+type ProviderFrame = { type?: string; model?: string; usage?: ProviderUsage; message?: ProviderFrame; response?: ProviderFrame };
+/** At most this much of a JSON response is kept to read its usage: past it, the call is estimated. */
+const MAX_JSON = 4 * 1024 * 1024;
+
+/**
+ * A call the supervisor forwards to a provider with the runner's key (`sandbox/egress.ts`), read as
+ * its response streams by, JSON or server-sent events: one report of what it used, by its provider's
+ * own counts, once it ends. A call cut before its provider said (or in a shape it doesn't read) is
+ * an estimate: the input it saw, else the request's size, and the output from the bytes streamed.
+ */
+export function forwardedCall(provider: "anthropic" | "openai") {
+  let events = false;
+  let model: string | undefined;
+  let tokens: Tokens | undefined;
+  let done = false;
+  let sent = 0;
+  let streamed = 0;
+  let text = "";
+  const take = (f: ProviderFrame) => {
+    const inner = f.message ?? f.response ?? f;
+    if (typeof inner.model === "string") model = provider === "anthropic" ? keyOf(inner.model) : inner.model.slice(0, MAX_USAGE_MODEL);
+    const u = inner.usage ?? (f.type === "message_delta" ? f.usage : undefined);
+    if (!u) return;
+    if (f.type === "message_delta") return void (tokens && ((tokens.output = u.output_tokens ?? tokens.output), (done = true)));
+    const writes = u.cache_creation_input_tokens ?? 0;
+    const hour = Math.min(writes, u.cache_creation?.ephemeral_1h_input_tokens ?? 0);
+    const cached = u.input_tokens_details?.cached_tokens ?? 0;
+    tokens =
+      provider === "anthropic"
+        ? {
+            input: u.input_tokens ?? 0,
+            cacheRead: u.cache_read_input_tokens ?? 0,
+            cacheWrite5m: writes - hour,
+            cacheWrite1h: hour,
+            output: u.output_tokens ?? 0,
+          }
+        : { ...NONE, input: Math.max(0, (u.input_tokens ?? 0) - cached), cacheRead: cached, output: u.output_tokens ?? 0 };
+    // Anthropic's stream gives its output in `message_delta`; any other usage is the call's whole.
+    done = f.type !== "message_start";
+  };
+  const parse = (s: string) => {
+    try {
+      take(JSON.parse(s) as ProviderFrame);
+    } catch {
+      // Not a frame this reads (a ping, a comment): it counts nothing.
+    }
+  };
+  return {
+    sent: (bytes: number) => void (sent += bytes),
+    /** Its response is a stream of server-sent events, else one JSON body. */
+    events: (stream: boolean) => void (events = stream),
+    chunk(b: Buffer) {
+      streamed += b.length;
+      if (!events) return void (text.length < MAX_JSON && (text += b.toString()));
+      const lines = (text + b.toString()).split("\n");
+      text = lines.pop()!.slice(0, MAX_JSON);
+      for (const line of lines) if (line.startsWith("data:")) parse(line.slice(5));
+    },
+    /** The call's report, once its response ended or was cut. */
+    end(): Usage | undefined {
+      if (!events && text.length < MAX_JSON) parse(text);
+      const counted = done ? tokens! : { ...(tokens ?? { ...NONE, input: tokensOf(sent) }), output: Math.max(tokens?.output ?? 0, tokensOf(streamed)) };
+      return usage(new Map([[model ?? "unknown", counted]]), "key", !done);
+    },
+  };
+}
