@@ -116,6 +116,8 @@ export const TOOL_READERS: Record<string, (s: Ids) => unknown[]> = {
       w === "workspace" ? { scope: w } : (w as object),
     ),
   setup_readiness: () => [{}],
+  // These conversations hold no file: another Job's and a private conversation's are refused in `platform/files-read.test.ts`.
+  files_read: () => [{ attachmentId: "att_missing" }],
   pages_list: () => [{}],
   pages_get: () => [{ id: "page_missing" }],
 };

@@ -38,6 +38,17 @@ When a tool of an agent returns images, audio or other files, Dispand keeps them
 - A tool result keeps at most 20 files of 10 MiB each. Past that, none of the result's files are kept and the agent is told why.
 - Files of a Job that no table and no message took are removed one to two hours after the Job ends.
 
+## Files agents read
+
+An agent on a cloud harness reads a file with its `files_read` tool, as it reads a file you attach to a chat: images, PDFs and text files, within the same limits (see [Attach a file to a chat](#attach-a-file-to-a-chat)). It reads:
+
+- a file in a **Files** cell of a table it works on, when its agent has **Work on data** on that table;
+- a file one of its tools returned to the same Job, such as a mail's attachment.
+
+Any other file, of another Job, of a table outside its agent's or of a private conversation, is answered as a file that does not exist. Dispand checks again at each model call that the agent may still read the file: once its agent loses the table, or the file is removed, the agent is told the file is no longer available. The Audit records each read with the file's id and size, never its name or content.
+
+Agents on Claude Code or Codex can't read these files yet. Stem doesn't have the tool, so neither has an AI app connected to the workspace.
+
 When a conversation's content passes the organization's content retention, its messages lose their files too, except the files a table took. See [Data retention](../workspace/retention.md).
 
 ## Where you open files

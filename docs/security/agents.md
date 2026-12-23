@@ -76,7 +76,8 @@
   instructions by design; memory, guidance kept for later Jobs (its procedures among it), bounded
   as the memory bullets below say; a workflow's agent step outputs, which its author chains for the
   next step to act on; and tool results and tool descriptions, which reach the model in its
-  provider's own channels for them. A block binds no model and changes nothing an agent may do:
+  provider's own channels for them, a file `files_read` gives the model among them: it is as much
+  outside text as the row or the tool result it came from, and steers no more than they do, as we decided. A block binds no model and changes nothing an agent may do:
   its rights do ([attackers.md](attackers.md)).
 - **A session gets its agent's skills and tools, and no more.** For a Job, what its snapshot
   holds and the agent still has (on a runner, a skill taken away stays until the session ends, a tool is refused as soon as the runner is told); for a workflow run, the agent's as they are. A tool reached by
@@ -443,6 +444,13 @@
   inside a workspace everything is shared, and table scopes bound what an agent reads directly,
   not what it is told by an actor it may ask. Questions and Approvals start no Job: there is no
   trigger on them. A person may read an agent's inbox, read-only, in the Inbox.
+- **A Job reads only the files it may, at every use.** `files_read` (`platform/files-read.ts`) gives a cloud
+  session a file of a table within the Job's tables when its rights hold `data`, or a file of that Job itself (a tool's,
+  or a message's), never another Job's, a table's outside its tables or a held chat file: every other id gets "Not found",
+  the answer of an id that names nothing. The bytes are never stored in the transcript: each model call reads them again
+  through the same check, with the Job's rights as they are then (`toolFileBytes`), so a file the Job lost stops at the
+  next call. Stem doesn't hold the tool: a connected AI app holds exactly Stem's tools and has no model call of ours
+  to carry a file. Its Audit row holds the file's id and size.
 - **A Job writes memory only where its agent's self-learning says, and only as itself.** The
   memory tools (`memory/tools.ts`) are the Job's own: `memory_read` reads the workspace's
   memory, its own agent's, its tables' (with `data`) and another agent's only with

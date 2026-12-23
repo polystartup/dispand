@@ -48,8 +48,11 @@ export type JobIdentity = {
 };
 
 /** Bundles, the tables they apply to, and where the Job may write memory. */
-/** `only`: the only tools of Dispand's the Job may call, whatever its bundles (a Stem Job). */
-export type Rights = { bundles: string[]; tables: TableScope; selfLearning: MemoryTarget[]; only?: string[] };
+/**
+ * `only`: the only tools of Dispand's the Job may call, whatever its bundles (a Stem Job). `stem`: its agent is the
+ * workspace's Stem, whose tools a connected AI app holds too.
+ */
+export type Rights = { bundles: string[]; tables: TableScope; selfLearning: MemoryTarget[]; only?: string[]; stem?: true };
 
 /** Both lists narrowed to what is in each: "all" only when both are. */
 export function narrow(a: TableScope, b: TableScope): TableScope {
@@ -72,6 +75,7 @@ export async function rightsOf(db: Db | Tx, job: Pick<JobIdentity, "runId" | "wo
       bundles: agents.bundles,
       dataTables: tableScope,
       selfLearning: agents.selfLearning,
+      builtIn: agents.builtIn,
     })
     .from(runs)
     .innerJoin(agents, eq(agents.id, runs.agentId))
@@ -84,13 +88,16 @@ export async function rightsOf(db: Db | Tx, job: Pick<JobIdentity, "runId" | "wo
     tables: narrow(snapshot?.tables ?? "all", row.dataTables),
     selfLearning: (snapshot?.selfLearning ?? []).filter((t) => row.selfLearning.includes(t)),
     ...(snapshot?.only ? { only: snapshot.only } : {}),
+    ...(row.builtIn === "assistant" ? { stem: true as const } : {}),
   };
 }
 
 /** What a new Job of `agentId` would hold now (`rightsOf` reads a Job's): the listing a connector shows of its agent. */
 export async function agentRights(db: Db | Tx, agentId: string): Promise<Rights | null> {
   const [agent] = await agentsWithTables(db).where(eq(agents.id, agentId));
-  return agent ? { bundles: agent.bundles, tables: agent.dataTables, selfLearning: agent.selfLearning } : null;
+  return agent
+    ? { bundles: agent.bundles, tables: agent.dataTables, selfLearning: agent.selfLearning, ...(agent.builtIn === "assistant" ? { stem: true as const } : {}) }
+    : null;
 }
 
 /**

@@ -7,7 +7,7 @@ export type ToolSpec = { name: string; description: string; inputSchema: Record<
 export type ToolCall = { id: string; name: string; args: unknown };
 
 /**
- * A file attached to a user message: its attachment and name, with its bytes read for each model
+ * A file attached to a user message, or read by a tool (`files_read`): its attachment and name, with its bytes read for each model
  * call (never stored in the transcript). `omitted`: left out of this call by `budgetFiles`.
  */
 export type ChatFile = { id: string; name: string; bytes?: Uint8Array; omitted?: true; pages?: number };
@@ -19,7 +19,8 @@ export type ChatItem =
   | { role: "assistant"; text: string; toolCalls: ToolCall[]; raw: unknown }
   // An interrupted stream has text, but no completed provider output or executable tool calls.
   | { role: "assistant"; text: string; toolCalls: []; raw?: never }
-  | { role: "tool"; callId: string; name: string; result: string; isError: boolean };
+  // `files`: what `files_read` read, sent with its result.
+  | { role: "tool"; callId: string; name: string; result: string; isError: boolean; files?: ChatFile[] };
 
 export type ModelTurn = {
   text: string;
@@ -166,7 +167,7 @@ export async function budgetFiles(items: ChatItem[], options: { pdf: boolean } =
   const out = [...items];
   for (let i = out.length - 1; i >= 0; i--) {
     const item = out[i]!;
-    if (item.role !== "user" || !item.files?.length) continue;
+    if ((item.role !== "user" && item.role !== "tool") || !item.files?.length) continue;
     const files = [...item.files];
     for (let j = files.length - 1; j >= 0; j--) {
       const f = files[j]!;
@@ -219,7 +220,7 @@ function itemTokens(item: ChatItem, pdf: boolean): number {
   if (item.role === "user") return ITEM_TOKENS + textTokens(item.text) + (item.files ?? []).reduce((n, f) => n + fileTokens(f, pdf), 0);
   // Its raw content is what is sent: thinking and tool calls included.
   if (item.role === "assistant") return ITEM_TOKENS + textTokens(item.raw === undefined ? item.text : JSON.stringify(item.raw));
-  return ITEM_TOKENS + textTokens(item.result);
+  return ITEM_TOKENS + textTokens(item.result) + (item.files ?? []).reduce((n, f) => n + fileTokens(f, pdf), 0);
 }
 
 export const OMITTED_TEXT = "[Earlier messages of this conversation are left out here: with them, it would no longer fit what the model takes in one call.]";

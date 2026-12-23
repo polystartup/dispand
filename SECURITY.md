@@ -128,6 +128,12 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`assistant.spec.ts`](apps/web/e2e/assistant.spec.ts) (end to end): "a generated artifact shows as a card, runs only after Run, in a frame that reaches nothing" and
   "a running artifact's WebRTC reaches no server in Chromium, the only browser that applies the page's connection list".
   [`show.test.ts`](packages/domain/src/artifacts/show.test.ts): "each person lets an artifact run for themselves, for that version alone, and takes it back".
+- **A Job reads only the files it may, checked at every use**: a file of a table it works on with Work on data, or one of
+  its own Job; any other is answered as one that does not exist, and each model call reads the right again.
+  [`files-read.test.ts`](packages/domain/src/platform/files-read.test.ts): "a file of a table outside the agent's, of another Job, held for a chat, or no file at all: the same words",
+  "without Work on data, a table's file is refused as if it weren't there",
+  "the right is read at every model call: once the agent loses the table, the file is no longer sent" and
+  "Stem has no files_read, so neither has a connected AI app".
 - **File downloads never run in the app's origin**: only a sniffed raster image is shown inline.
   [`files.test.ts`](apps/web/src/server/files.test.ts): "an SVG or HTML named .png is served as a download, never inline".
 - **First-run setup creates the initial owner** only with the setup code, and only once.

@@ -118,6 +118,15 @@ function toInput(items: ChatItem[]): ResponseInputItem[] {
     // An empty answer is left out: an assistant message needs content.
     if (item.role === "assistant")
       return item.raw !== undefined ? (item.raw as ResponseInputItem[]) : item.text.trim() ? [{ role: "assistant", content: item.text }] : [];
+    // A file a tool read goes in its output, after the output's text.
+    if (item.files?.length)
+      return [
+        {
+          type: "function_call_output",
+          call_id: item.callId,
+          output: [{ type: "input_text", text: item.result }, ...(item.files.map(filePart) as OpenAI.Responses.ResponseFunctionCallOutputItemList)],
+        },
+      ];
     return [{ type: "function_call_output", call_id: item.callId, output: item.result }];
   });
 }

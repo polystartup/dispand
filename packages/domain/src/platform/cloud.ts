@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { ToolCaller } from "../cloud/runner.ts";
-import { recordToolSpec, withRecordResult } from "../cloud/record-result.ts";
+import { recordToolSpec, withRecordResult, withToolFiles } from "../cloud/record-result.ts";
 import type { RowDetails } from "../data/rows.ts";
 import type { RecordResult } from "../messages/record-result.ts";
 import type { Db } from "../db/client.ts";
@@ -76,6 +76,10 @@ export function platformToolCaller(app: () => PlatformApp): ToolCaller {
       const result = await callPlatformTool(app(), job, key.slice(PREFIX.length), args);
       if (!result.ok) return { text: result.error, isError: true };
       const outcome = { text: JSON.stringify(result.output ?? null), isError: false };
+      if (key === `${PREFIX}files_read`) {
+        const read = result.output as { attachmentId: string; name: string };
+        return withToolFiles(outcome, [{ id: read.attachmentId, name: read.name }]);
+      }
       return key === `${PREFIX}rows_get` ? withRecordResult(outcome, recordOf(result.output as RowDetails)) : outcome;
     },
   };
