@@ -29,7 +29,7 @@ To remove a step, select it and choose **Delete step**: the steps before it conn
 
 - **Button**: you give the button a name. It starts a run.
 - **Chat**: you pick an agent and write the prompt ("What the agent should find out in the chat."). A person talks to the agent in a chat, and the later steps run on what it found out. A run started by a chat is a conversation, private to that person until they share it.
-- **Schedule**: the same **Repeat**, **Timezone**, **Next runs** and **Paused** settings as an agent's Schedule trigger. See [Triggers](triggers.md#schedule). A scheduled workflow never starts while one of its runs is still going: that time is recorded as "Skipped: a run was still going".
+- **Schedule**: the same **Repeat**, **Timezone**, **Next runs**, **Paused** and **Runs on** settings as an agent's Schedule trigger. See [Triggers](triggers.md#schedule). The panel says whose its runs are; **Make it mine** takes the schedule over, and a new **Runs on** choice takes effect when you choose **Apply**. A scheduled workflow never starts while one of its runs is still going: that time is recorded as "Skipped: a run was still going".
 
 A workflow with a button or a chat has no **Start** button of its own in the editor. Once an edit is saved and no issue is left, a banner says "Workflow saved." and offers **Add to a page**. This puts a **Workflow form** widget on a [page](../data/pages.md): people start the run from there. You can also add the widget from a page, with **Add widget**, then **Workflow form**.
 
@@ -81,7 +81,7 @@ Choose the list under **For each item of**: it must be a JSON array from an earl
 
 Press the button on the page, send the first message in the chat, or wait for the schedule. Dispand checks the workflow first and refuses a run that has problems, such as an agent that no longer exists, a table that was deleted, or a reference to a step that doesn't run before.
 
-**Runs**, under **Workflows**, lists the workspace's runs you may read, and each workflow's own **Runs** tab lists its. A run opens on the same page as a [Job](jobs.md): the status, the steps in order with their transcripts and outputs, spend, and **Stop** on a run that is yours. A run is yours when you started it; a scheduled run is the person's who created the workflow. A loop shows its iterations as "Iteration 2 of 5".
+**Runs**, under **Workflows**, lists the workspace's runs you may read, and each workflow's own **Runs** tab lists its. A run opens on the same page as a [Job](jobs.md): the status, the steps in order with their transcripts and outputs, spend, and **Stop** on a run that is yours. A run is yours when you started it; a scheduled run is the schedule's owner's: whoever added the schedule, until someone takes it over. A loop shows its iterations as "Iteration 2 of 5".
 
 Each agent step counts against [budgets](budgets.md) and has its agent's limit per Job; the run has none of its own. A workflow run has no root cause, so [checkpoints](checkpoints.md) don't count it.
 

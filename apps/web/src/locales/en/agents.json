@@ -235,7 +235,10 @@
     "new": "Its Jobs will be yours: you receive their approval requests first.",
     "yours": "Its Jobs are yours: you receive their approval requests first.",
     "theirs": "Its Jobs are {{name}}'s: they receive their approval requests first. Saving your changes keeps it theirs.",
-    "nobody": "Its owner left. Once you save, its future Jobs are yours, and their approval requests come to you first."
+    "nobody": "Its owner left. Once you save, its future Jobs are yours, and their approval requests come to you first.",
+    "makeMine": "Make it mine",
+    "takingOver": "Once you save, it is yours: its future Jobs, their approval requests and, for a schedule, your subscription.",
+    "keep": "Keep it theirs"
   },
   "deleteTrigger": {
     "title": "Delete {{name}}?",
@@ -506,5 +509,24 @@
         "hmac": "The sender signs the body with HMAC-SHA256 and sends X-Signature: sha256=<hex>."
       }
     }
+  },
+  "runsOn": {
+    "label": "Runs on",
+    "mine": "Your subscription",
+    "owner": "{{name}}'s subscription",
+    "key": "Workspace model key",
+    "mineHint": "Its Jobs use your subscription, even after someone else edits it, its agent or its instructions.",
+    "ownerHint": "Its Jobs use {{name}}'s subscription, even after you edit it. Only {{name}} can put it back once it leaves.",
+    "takesOver": "Saving with your subscription makes this schedule yours, not {{name}}'s: its future Jobs and their approval requests come to you.",
+    "keyHint": "Its Jobs use the workspace's model key.",
+    "enroll": "Its Jobs use the workspace's model key. Once you enroll your Claude or ChatGPT subscription on a runner, your schedules run on it.",
+    "changedBy": "Last changed by {{name}}, {{when}}"
+  },
+  "schedule": {
+    "yours": "Its runs are yours: you receive their approval requests first. Edits by others leave it yours.",
+    "theirs": "Its runs are {{name}}'s: they receive their approval requests first, and your edits leave it theirs.",
+    "nobody": "Its owner left: once you edit it, its runs are yours.",
+    "apply": "Apply",
+    "failed": "Couldn't change it. Try again."
   }
 }

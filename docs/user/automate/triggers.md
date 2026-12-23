@@ -73,12 +73,13 @@ The Job starts by itself, on a schedule.
 3. For **Custom**, type a **Cron** expression of five fields: minute hour day month weekday, for example `*/15 9-17 * * 1-5`. Use numbers, not `H`.
 4. Check the **Timezone**. A new schedule starts at 09:00 every day (`0 9 * * *`) in the budget time zone, or in your browser's until a manager sets one.
 5. **Next runs** shows the next three times in that zone, and **Recent** shows the latest fires.
+6. Under **Runs on**, pick **Your subscription** (offered once you enroll one on a runner), or **Workspace model key**. On someone else's schedule, their subscription (for example **Ada's subscription**) keeps it on theirs.
 
 A cron expression or time zone that can't fire is shown but never saved: the sheet says "Fix the schedule first".
 
 After downtime, the times a schedule missed collapse into one fire, for the latest of them. If a schedule reaches a budget, it waits and then fires once for its latest time.
 
-A scheduled Job never runs on a subscription enrolled on a runner. On a CLI harness it runs on the runner's model key, or on a bare install on the machine's own CLI login: see [Model keys and machine logins](../runners/credentials.md). The runner must also be online at the scheduled time. A Job for a runner that is off, such as a laptop that sleeps, waits and starts when the runner reconnects, so for work on a schedule, use a machine that stays on. See [Runners](../runners/index.md).
+A schedule's Jobs run on its owner's [subscription](../runners/subscriptions.md) when they have one enrolled on the runner, even after someone else edits the schedule, its agent or its instructions; the sheet says who changed it last. Otherwise, and when **Runs on** is **Workspace model key**, they run on the runner's model key, or on a bare install on the machine's own CLI login: see [Model keys and machine logins](../runners/credentials.md). Anyone who can edit the schedule can put it on the model key; only its owner takes it back. Picking **Your subscription** on someone else's schedule makes it yours when you save: its future Jobs and their approval requests come to you. **Make it mine**, next to the owner's name above **Save**, does the same for any trigger that starts by itself, without changing what it runs on. The runner must also be online at the scheduled time. A Job for a runner that is off, such as a laptop that sleeps, waits and starts when the runner reconnects, so for work on a schedule, use a machine that stays on. See [Runners](../runners/index.md).
 
 ## Table change
 
