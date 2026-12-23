@@ -125,6 +125,7 @@ test("where the install scans plugins, a proposed install carries its digest and
     stateOf: async () => scan,
     scanOf: async () => scan,
     latestScanned: async () => null,
+    malicious: async () => new Set(),
     blocked: async () => false,
   };
   const w = await world({ pluginScans });
