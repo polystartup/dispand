@@ -64,6 +64,15 @@ function Editor({ workflow }: { workflow: Workflow }) {
   const [getKey] = useState(() => orpc.workflows.get.queryKey({ input: { id: workflow.id } }));
   // The schedule's state and fires come with the saved workflow; pausing refreshes them.
   const pause = useMutation(orpc.workflows.setScheduleEnabled.mutationOptions());
+  // Its schedule taken over, or what it runs on changed: after the edits waiting to save, with the current steps.
+  const own = useMutation({
+    mutationFn: async (ask: { takeOver?: true; workspaceKey?: boolean }) => {
+      await saver.flush();
+      const { name: typed, def: now } = current.current;
+      return api.workflows.update({ id: workflow.id, name: typed.trim() || workflow.name, def: now, ...ask });
+    },
+    onSuccess: (saved) => cache(saved),
+  });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const remove = useMutation(
     orpc.workflows.delete.mutationOptions({
@@ -212,6 +221,7 @@ function Editor({ workflow }: { workflow: Workflow }) {
               schedule={workflow.schedule}
               fires={workflow.fires}
               onPause={(enabled) => pause.mutate({ id: workflow.id, enabled })}
+              ownership={{ apply: (ask) => own.mutate(ask), busy: own.isPending, failed: own.isError }}
               tables={tables}
               tableList={tableList.data ?? []}
               onChange={setDef}

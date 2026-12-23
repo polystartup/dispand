@@ -18,6 +18,7 @@ import { ScheduleTriggerPanel } from "../workflow/panels/ScheduleTriggerPanel.ts
 import { type PollForm, PollTriggerPanel } from "./PollTriggerPanel.tsx";
 import { type ChangeConfig, PrimitiveTriggerPanel } from "./PrimitiveTriggerPanel.tsx";
 import { WebhookTriggerPanel } from "./WebhookTriggerPanel.tsx";
+import { firstChoice, type Ownership, ownershipAsk, RunsOn, type RunsOnChoice, useEnrolled } from "./RunsOn.tsx";
 import type { Trigger } from "./TriggerList.tsx";
 import { Switch } from "@/components/ui/switch";
 
@@ -81,6 +82,13 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
     setStarts(s);
   }
   const [oneAtATime, setOneAtATime] = useState(trigger?.concurrency === "one-at-a-time");
+  // Whose it is and what a schedule runs on: changed only by these explicit choices, never by saving.
+  const enrolled = useEnrolled();
+  const current: Ownership | null =
+    trigger && "owner" in trigger ? { owner: trigger.owner, workspaceKey: trigger.workspaceKey, changedBy: trigger.changedBy } : null;
+  const [picked, setPicked] = useState<RunsOnChoice | null>(null);
+  const runsOn = picked ?? firstChoice(current, enrolled);
+  const [takeOver, setTakeOver] = useState(false);
   const [enabled, setEnabled] = useState(trigger?.enabled ?? true);
   const [problem, setProblem] = useState<string | null>(null);
   const busy = create.isPending || update.isPending;
@@ -135,8 +143,9 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
                 ? { kind: "webhook" as const }
                 : { kind: "manual" as const, placement: starts },
     };
-    if (trigger) update.mutate({ id: trigger.id, ...fields, enabled });
-    else create.mutate({ agentId, ...fields });
+    const ask = starts === "schedule" ? ownershipAsk(current, runsOn, takeOver, enrolled) : takeOver ? { takeOver: true as const } : {};
+    if (trigger) update.mutate({ id: trigger.id, ...fields, enabled, ...ask });
+    else create.mutate({ agentId, ...fields, ...("workspaceKey" in ask ? { workspaceKey: ask.workspaceKey } : {}) });
   }
 
   return (
@@ -244,6 +253,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
                 onPause={setEnabled}
               />
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeSchedule" />
+              <RunsOn id="trigger-runs-on" current={current} choice={runsOn} onChoice={setPicked} />
             </>
           ) : (
             trigger && <Enabled enabled={enabled} onChange={setEnabled} />
@@ -253,7 +263,9 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
               {error}
             </p>
           )}
-          {starts !== "chat" && starts !== "button" && <Recipient trigger={trigger} />}
+          {starts !== "chat" && starts !== "button" && (
+            <Recipient trigger={trigger} takeOver={takeOver || (runsOn === "mine" && !!current?.owner && !current.owner.you)} onTakeOver={setTakeOver} />
+          )}
           <div className="flex items-center justify-between gap-3">
             <SaveButton pending={busy} disabled={busy}>
               {trigger ? t("sheet.save") : t("sheet.createButton")}
@@ -271,12 +283,37 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
   );
 }
 
-/** Who an automatic trigger's Jobs are, so who receives their approval requests first: saving leaves them theirs. */
-function Recipient({ trigger }: { trigger?: Trigger }) {
+/**
+ * Who an automatic trigger's Jobs are, so who receives their approval requests first: saving leaves them theirs. "Make it mine" by
+ * someone else's name takes it over on save, as picking your subscription in "Runs on" does.
+ */
+function Recipient({ trigger, takeOver, onTakeOver }: { trigger?: Trigger; takeOver: boolean; onTakeOver: (takeOver: boolean) => void }) {
   const { t } = useTranslation("agents");
   const owner = trigger && "owner" in trigger ? trigger.owner : null;
+  if (trigger && takeOver) {
+    return (
+      <p className="-mt-2 text-[13px] text-muted">
+        {t("recipient.takingOver")}{" "}
+        <Button type="button" variant="link" className="h-auto p-0 text-[13px]" onClick={() => onTakeOver(false)}>
+          {t("recipient.keep")}
+        </Button>
+      </p>
+    );
+  }
   const key = !trigger ? "new" : owner?.you ? "yours" : owner ? "theirs" : "nobody";
-  return <p className="-mt-2 text-[13px] text-muted">{t(`recipient.${key}`, { name: owner?.name })}</p>;
+  return (
+    <p className="-mt-2 text-[13px] text-muted">
+      {t(`recipient.${key}`, { name: owner?.name })}
+      {key === "theirs" && (
+        <>
+          {" "}
+          <Button type="button" variant="link" className="h-auto p-0 text-[13px]" onClick={() => onTakeOver(true)}>
+            {t("recipient.makeMine")}
+          </Button>
+        </>
+      )}
+    </p>
+  );
 }
 
 /** Whether the trigger is on: off, it starts no Job. */

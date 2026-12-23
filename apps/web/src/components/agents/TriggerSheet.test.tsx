@@ -664,3 +664,56 @@ test("TriggerSheet › an automatic trigger says whose its Jobs are, and that sa
   await user.click(screen.getByRole("radio", { name: "Schedule" }));
   expect(screen.getByText("Its Jobs will be yours: you receive their approval requests first.")).toBeTruthy();
 });
+
+const mine = [{ id: "enr_1", runnerId: "r1", harness: "codex" as const, mine: true, createdAt: new Date() }];
+const daily = { kind: "schedule", enabled: true, config: { kind: "schedule", cron: "0 9 * * *", timezone: "Europe/Paris" } } as const;
+
+test("TriggerSheet › on someone else's schedule, picking your subscription says it takes it over, and saving asks for that", async () => {
+  fake.runners.subscriptions.mockResolvedValue(mine);
+  fake.triggers.update.mockResolvedValue(triggerRow());
+  const changedBy = { name: "Bo", at: new Date("2026-12-20T10:00:00Z") };
+  const { user } = mount(triggerRow({ ...daily, owner: { name: "Ada", you: false }, workspaceKey: false, changedBy } as never));
+  expect(screen.getByText(/^Last changed by Bo, /)).toBeTruthy();
+  const field = screen.getByRole("combobox", { name: "Runs on" });
+  expect(field.textContent).toBe("Ada's subscription");
+  await user.click(field);
+  await user.click(await screen.findByRole("option", { name: "Your subscription" }));
+  expect(screen.getByText("Saving with your subscription makes this schedule yours, not Ada's: its future Jobs and their approval requests come to you.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.triggers.update.mock.calls[0]![0]).toMatchObject({ takeOver: true });
+  expect(fake.triggers.update.mock.calls[0]![0]).not.toHaveProperty("workspaceKey");
+});
+
+test("TriggerSheet › anyone puts a schedule on the workspace key; its owner's subscription isn't offered back to someone else", async () => {
+  fake.runners.subscriptions.mockResolvedValue([]);
+  fake.triggers.update.mockResolvedValue(triggerRow());
+  const { user } = mount(triggerRow({ ...daily, owner: { name: "Ada", you: false }, workspaceKey: false } as never));
+  await user.click(screen.getByRole("combobox", { name: "Runs on" }));
+  expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual(["Ada's subscription", "Workspace model key"]);
+  await user.click(screen.getByRole("option", { name: "Workspace model key" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.triggers.update.mock.calls[0]![0]).toMatchObject({ workspaceKey: true });
+  cleanup();
+  mount(triggerRow({ ...daily, owner: { name: "Ada", you: false }, workspaceKey: true } as never));
+  await userEvent.setup().click(screen.getByRole("combobox", { name: "Runs on" }));
+  expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual(["Workspace model key"]);
+});
+
+test("TriggerSheet › its owner takes it off the key; Make it mine takes over any automatic trigger without touching the key", async () => {
+  fake.runners.subscriptions.mockResolvedValue(mine);
+  fake.triggers.update.mockResolvedValue(triggerRow());
+  const { user } = mount(triggerRow({ ...daily, owner: { name: "Me", you: true }, workspaceKey: true } as never));
+  await user.click(screen.getByRole("combobox", { name: "Runs on" }));
+  await user.click(await screen.findByRole("option", { name: "Your subscription" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.triggers.update.mock.calls[0]![0]).toMatchObject({ workspaceKey: false });
+  expect(fake.triggers.update.mock.calls[0]![0]).not.toHaveProperty("takeOver");
+  cleanup();
+  const webhook = { kind: "webhook" as const, config: { kind: "webhook" } as never, webhookUrlAt: null, lastDeliveries: [], webhookSignature: null };
+  const again = mount(triggerRow({ ...webhook, owner: { name: "Ada", you: false } } as never));
+  await again.user.click(screen.getByRole("button", { name: "Make it mine" }));
+  expect(screen.getByText(/Once you save, it is yours/)).toBeTruthy();
+  await again.user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.triggers.update.mock.calls[1]![0]).toMatchObject({ takeOver: true });
+  expect(fake.triggers.update.mock.calls[1]![0]).not.toHaveProperty("workspaceKey");
+});

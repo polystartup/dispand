@@ -235,7 +235,10 @@
     "new": "Ses Jobs seront les vôtres : vous recevez leurs demandes d’approbation en premier.",
     "yours": "Ses Jobs sont les vôtres : vous recevez leurs demandes d’approbation en premier.",
     "theirs": "Ses Jobs sont ceux de {{name}}, qui reçoit leurs demandes d’approbation en premier. Enregistrer vos modifications le laisse à {{name}}.",
-    "nobody": "Son propriétaire est parti. Une fois enregistré par vous, ses prochains Jobs sont les vôtres, et leurs demandes d’approbation vous arrivent en premier."
+    "nobody": "Son propriétaire est parti. Une fois enregistré par vous, ses prochains Jobs sont les vôtres, et leurs demandes d’approbation vous arrivent en premier.",
+    "makeMine": "Le prendre pour moi",
+    "takingOver": "Une fois enregistré, il est à vous : ses prochains Jobs, leurs demandes d’approbation et, pour une planification, votre abonnement.",
+    "keep": "Le laisser à son propriétaire"
   },
   "deleteTrigger": {
     "title": "Supprimer {{name}} ?",
@@ -506,5 +509,24 @@
         "hmac": "L'expéditeur signe le corps en HMAC-SHA256 et envoie X-Signature: sha256=<hex>."
       }
     }
+  },
+  "runsOn": {
+    "label": "S’exécute sur",
+    "mine": "Votre abonnement",
+    "owner": "L’abonnement de {{name}}",
+    "key": "Clé de modèle de l’espace de travail",
+    "mineHint": "Ses Jobs utilisent votre abonnement, même quand quelqu’un d’autre le modifie, ou modifie son agent ou ses instructions.",
+    "ownerHint": "Ses Jobs utilisent l’abonnement de {{name}}, même après vos modifications. Seul(e) {{name}} peut l’y remettre une fois qu’il en sort.",
+    "takesOver": "Enregistrer avec votre abonnement fait de cette planification la vôtre, et non plus celle de {{name}} : ses prochains Jobs et leurs demandes d’approbation vous reviennent.",
+    "keyHint": "Ses Jobs utilisent la clé de modèle de l’espace de travail.",
+    "enroll": "Ses Jobs utilisent la clé de modèle de l’espace de travail. Une fois votre abonnement Claude ou ChatGPT inscrit sur un runner, vos planifications l’utilisent.",
+    "changedBy": "Modifié en dernier par {{name}}, {{when}}"
+  },
+  "schedule": {
+    "yours": "Ses exécutions sont les vôtres : vous recevez leurs demandes d’approbation en premier. Les modifications des autres vous le laissent.",
+    "theirs": "Ses exécutions sont celles de {{name}}, qui reçoit leurs demandes d’approbation en premier ; vos modifications le lui laissent.",
+    "nobody": "Son propriétaire est parti : une fois modifié par vous, ses exécutions sont les vôtres.",
+    "apply": "Appliquer",
+    "failed": "Impossible de le modifier. Réessayez."
   }
 }
