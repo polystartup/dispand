@@ -490,7 +490,7 @@ async function run(args: string[]) {
       if (msg.type === "tool.discover") return discover(msg.requestId, msg.tool);
       if (msg.type === "tool.call") return call(msg.requestId, msg.tool, msg.action, msg.arguments);
       if (msg.type === "files.fetch" || msg.type === "files.send")
-        return void (msg.type === "files.fetch" ? sessions.fetchFiles(msg) : sessions.sendFile(msg)).then((reply) => conn.reply(reply));
+        return void (msg.type === "files.fetch" ? sessions.fetchFiles(msg) : sessions.handBackFile(msg)).then((reply) => conn.reply(reply));
       // In order per session (`Sessions.handle`): one session's slow start holds up no other.
       sessions.receive(msg).catch((err: unknown) => console.error("dispand-runner:", err));
     },

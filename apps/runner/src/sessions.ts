@@ -609,7 +609,7 @@ export class Sessions {
    * (`readRunFile`: a regular file, reached without a link), then uploaded for this request. Refused in a fixed sentence
    * with a fixed reason, never the error's own words.
    */
-  async sendFile(msg: Extract<ServerToRunner, { type: "files.send" }>): Promise<Extract<RunnerToServer, { type: "files.sent" }>> {
+  async handBackFile(msg: Extract<ServerToRunner, { type: "files.send" }>): Promise<Extract<RunnerToServer, { type: "files.sent" }>> {
     const session = this.live.get(msg.sessionId);
     const gone = () => this.live.get(msg.sessionId) !== session || this.stopping.has(msg.sessionId);
     const cwd = session && !gone() ? this.folders.get(msg.sessionId) : undefined;
