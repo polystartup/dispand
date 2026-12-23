@@ -578,6 +578,22 @@ test("at most one e-mail an hour: what comes meanwhile goes in the next one, onc
   expect(mails.map((m) => m.text.split("\n")[0])).toEqual(["Drafting has a question for you.", "Drafting needs your decision."]);
 });
 
+test("an e-mailed trial's approval says it is a trial, as its push does", async () => {
+  const s = await setup();
+  const { mails, sender, verify } = mailing(s);
+  await verify();
+  await call(router.notifications.update, { email: true }, { context: { ...s.context, noticeEmail: async () => {} } });
+  await s.context.db
+    .update(runs)
+    .set({ trigger: { type: "schedule", scheduledFor: "2026-12-23T09:00:00.000Z", trial: true } })
+    .where(eq(runs.id, s.runId));
+  await s.ask("approval");
+  await sender.flush();
+  expect(mails[0]!.text.split("\n")[0]).toBe(
+    "Drafting's trial needs your decision. Nothing happens unless you approve, and what you approve happens for real.",
+  );
+});
+
 test("an item not in the last e-mail goes in the next, however long ago it was asked", async () => {
   const s = await setup();
   const { mails, sender, verify } = mailing(s);

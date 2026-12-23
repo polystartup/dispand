@@ -1,4 +1,4 @@
-import { and, desc, eq, exists, gt, gte, isNull, ne, not, or, sql } from "drizzle-orm";
+import { and, desc, eq, exists, gt, gte, inArray, isNull, ne, not, or, sql } from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client.ts";
 import { agents, emailDeliveries, emailFailureDeliveries, notificationSettings, questions, runs, spending, user, workflows, workspaces } from "../db/schema.ts";
@@ -202,7 +202,18 @@ export async function sendEmails(
       const { organizationId } = settled.find((i) => i.workspaceId === workspaceId)!;
       if (await authorize(db, ownerId, organizationId, workspaceId)) allowed.add(workspaceId);
     }
-    const items = settled.filter((i) => allowed.has(i.workspaceId));
+    // And whether each waiting item is still for them now, as a push checks it (`waitingKind.theirs`): a manager made member gets no budget notice.
+    const stillFor = new Set<string>();
+    for (const workspaceId of allowed) {
+      const ids = settled.filter((i) => !i.failed && i.workspaceId === workspaceId).map((i) => i.itemId);
+      if (ids.length === 0) continue;
+      const rows = await db
+        .select({ id: questions.id })
+        .from(questions)
+        .where(and(inArray(questions.id, ids), isFor(db, ownerId, workspaceId)));
+      for (const row of rows) stillFor.add(row.id);
+    }
+    const items = settled.filter((i) => allowed.has(i.workspaceId) && (i.failed || stillFor.has(i.itemId)));
     if (items.length > 0 && !(await emailOne(db, send, appUrl, items, [...allowed]))) failed = true;
   }
   return { failed, retryIn };
@@ -220,6 +231,14 @@ async function emailOne(db: Db, send: NoticeEmail, appUrl: string, items: Row[],
         and(
           eq(notificationSettings.userId, ownerId),
           newest.emailedAt ? eq(notificationSettings.emailedAt, newest.emailedAt) : isNull(notificationSettings.emailedAt),
+          // Still on, and still to the verified address read: a switch turned off or an address changed meanwhile wins.
+          eq(notificationSettings.email, true),
+          exists(
+            new QueryBuilder()
+              .select({ one: sql`1` })
+              .from(user)
+              .where(and(eq(user.id, ownerId), eq(user.email, newest.to), eq(user.emailVerified, true))),
+          ),
         ),
       )
       .returning({ userId: notificationSettings.userId });
