@@ -454,10 +454,12 @@ async function withClient<T>(
   const screen = screenedFetch(net.fetch, (error) => stop(error));
   // Without a sign-in, a 401 whose challenge names the server's resource metadata says it wants an OAuth sign-in:
   // read from the answer the connection already got, through the same screened fetch, never a request of its own.
+  // Only while connecting: a sign-in started from Connect meets the same challenge there, not one a later request gets.
   let challenged = false;
+  let connected = false;
   const watched: typeof fetch = async (input, init) => {
     const response = await screen.fetch(input, init);
-    if (response.status === 401 && extractWWWAuthenticateParams(response).resourceMetadataUrl) challenged = true;
+    if (!connected && response.status === 401 && extractWWWAuthenticateParams(response).resourceMetadataUrl) challenged = true;
     return response;
   };
   const onAbort = () => stop(both.reason);
@@ -479,6 +481,7 @@ async function withClient<T>(
     return await Promise.race([
       (async () => {
         await client.connect(opened, options);
+        connected = true;
         return work(client, options);
       })(),
       stopped,

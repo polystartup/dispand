@@ -550,7 +550,7 @@ export async function createTool(context: Pick<InitialContext, "db" | "secrets" 
   });
   // A tool waiting for its sign-in (an OAuth tool, a catalog tool without its key) lists its actions once signed in.
   if (row.auth === "oauth" || signInOf(row) === "needed") return view(context, row);
-  return view(context, await offerSignIn(context.db, await refreshActions(context.db, context.secrets, context.tools, row)));
+  return view(context, await offerSignIn(context, await refreshActions(context.db, context.secrets, context.tools, row)));
 }
 
 /**
@@ -558,7 +558,7 @@ export async function createTool(context: Pick<InitialContext, "db" | "secrets" 
  * resource metadata (`signInAsked`): saved as an OAuth tool waiting for its sign-in, so it shows Connect at once. Only
  * at an https or loopback address (where an OAuth tool may be), and never a plugin's or a catalog entry's tool.
  */
-async function offerSignIn(db: Db, row: Row): Promise<Row> {
+async function offerSignIn(context: Pick<InitialContext, "db" | "job"> & Admitted, row: Row): Promise<Row> {
   const eligible =
     signInAsked(row.actionsError) &&
     row.auth === "none" &&
@@ -568,11 +568,25 @@ async function offerSignIn(db: Db, row: Row): Promise<Row> {
     row.url !== null &&
     secureAddress(new URL(row.url));
   if (!eligible) return row;
-  // Unless it changed since: then it stays as it is now.
-  const [updated] = await db
-    .update(toolsTable)
-    .set({ auth: "oauth", oauthStatus: "authorize", actionsError: null })
-    .where(and(eq(toolsTable.id, row.id), eq(toolsTable.auth, "none"), eq(toolsTable.actionsError, row.actionsError!)))
-    .returning();
+  // Only the tool that was challenged, as it was: one edited since (another address or transport, a key) stays as it is now.
+  const updated = await context.db.transaction(async (tx) => {
+    const [changed] = await tx
+      .update(toolsTable)
+      .set({ auth: "oauth", oauthStatus: "authorize", actionsError: null })
+      .where(
+        and(
+          eq(toolsTable.id, row.id),
+          eq(toolsTable.auth, "none"),
+          eq(toolsTable.url, row.url!),
+          eq(toolsTable.transport, row.transport!),
+          isNull(toolsTable.urlSealed),
+          eq(toolsTable.actionsError, row.actionsError!),
+        ),
+      )
+      .returning();
+    if (changed)
+      await recordAudit(tx, { ...calledBy(context), action: "tool.updated", resource: { type: "tool", id: row.id }, details: { operation: "sign-in-asked" } });
+    return changed;
+  });
   return updated ?? row;
 }

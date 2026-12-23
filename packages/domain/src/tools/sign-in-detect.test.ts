@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { tools } from "../db/schema.ts";
+import { audit, tools } from "../db/schema.ts";
 import { storedText } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext } from "../runners/test-support.ts";
@@ -35,6 +35,9 @@ test("a tool added by its address whose server asks for a sign-in is saved as a 
   const tool = await call(router.tools.add, { name: "Notes", url: "https://mcp.example.com/mcp", transport: "streamable-http" }, { context });
   expect(tool).toMatchObject({ auth: "oauth", oauthStatus: "authorize" });
   expect(await stored(tool.id)).toMatchObject({ auth: "oauth", oauthStatus: "authorize", actionsError: null });
+  // Recorded as a change of the tool, with no address.
+  const rows = await context.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "tool.updated"));
+  expect(rows.map((r) => r.details)).toEqual([{ operation: "sign-in-asked" }]);
   // Found from the listing's own answer: no request but the listing's.
   expect(server.seen.every((r) => r.endsWith(" https://mcp.example.com/mcp"))).toBe(true);
 });
@@ -62,4 +65,29 @@ test("only a new tool with no headers at an https or local address: one with hea
   expect(storedText(row.actionsError!)).toMatchObject({ key: "tools.fail.signInAsked" });
   const local = await call(router.tools.add, { name: "Local", url: "http://localhost:4100/mcp", transport: "streamable-http" }, { context });
   expect((await stored(local.id)).auth).toBe("oauth");
+});
+
+test("a challenge to a request after connecting (the listing itself) isn't taken for a sign-in Connect could start", async () => {
+  const base = await ownerContext();
+  // Initialization goes through; only tools/list is refused with a challenge.
+  const fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const req = new Request(input, init);
+    if (req.method !== "POST") return new Response(null, { status: 405 });
+    const message = JSON.parse(await req.text()) as { id?: number; method: string; params?: { protocolVersion?: string } };
+    if (message.id === undefined) return new Response(null, { status: 202 });
+    if (message.method === "initialize")
+      return Response.json({
+        jsonrpc: "2.0",
+        id: message.id,
+        result: { protocolVersion: message.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "x", version: "1" } },
+      });
+    return new Response(null, {
+      status: 401,
+      headers: { "www-authenticate": `Bearer resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource"` },
+    });
+  };
+  const context = { ...base, tools: createMcpConnector({ appUrl: "https://dispand.test", fetch }) };
+  const tool = await call(router.tools.add, { name: "Later", url: "https://mcp.example.com/mcp", transport: "streamable-http" }, { context });
+  const [row] = await context.db.select().from(tools).where(eq(tools.id, tool.id));
+  expect(row!.auth).toBe("none");
 });
