@@ -146,10 +146,9 @@ function withoutBlocks(html: string): string {
 /** HTML as plain text, for an agent to read: tags dropped, blocks on lines of their own, the common entities decoded. */
 export function htmlText(html: string): string {
   const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
-  // Linear on any input: blocks found by one forward scan, tags matched up to the next `<`, then a stray `<` dropped.
+  // Linear on any input: blocks found by one forward scan, a tag matched up to the next `<`, a stray `<` dropped.
   return withoutBlocks(html)
-    .replace(/<(br|\/p|\/div|\/li|\/tr|\/h\d)\b[^<>]*>/gi, "\n")
-    .replace(/<[^<>]*>|</g, "")
+    .replace(/<(?:(br|\/p|\/div|\/li|\/tr|\/h\d)\b)?[^<>]*>|</gi, (_, block?: string) => (block ? "\n" : ""))
     .replace(/&(#\d+|#x[\da-f]+|[a-z]+);/gi, (all, name: string) => {
       if (!name.startsWith("#")) return entities[name.toLowerCase()] ?? all;
       const code = /^#x/i.test(name) ? Number.parseInt(name.slice(2), 16) : Number(name.slice(1));

@@ -161,7 +161,7 @@ describe("reading a mailbox", () => {
 test("HTML becomes text: blocks on their own lines, entities decoded, an out-of-range one replaced", () => {
   expect(htmlText("<style>x{}</style><p>One &amp; two</p><p>&#x1F600; &#1114112; &bogus;</p>")).toBe("One & two\n\u{1F600} \ufffd &bogus;");
   expect(htmlText("<scr<script>x</script>ipt>alert(1)</script>")).not.toContain("<");
-  expect(htmlText("<HEAD><title>t</title><header>h</header></head><b>Bold</b> a < b<style>x")).toBe("Bold a  b");
+  expect(htmlText("<HEAD><title>t</title><header>h</header></head><b>Bold</b> a < b<br/>c</span><brx>d<style>x")).toBe("Bold a  b\ncd");
 });
 
 test("HTML becomes text in linear time, whatever a sender crafts", () => {
