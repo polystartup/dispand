@@ -1,5 +1,6 @@
 import {
   Client,
+  InMemoryTransport,
   OAuthError,
   SdkError,
   SdkErrorCode,
@@ -13,6 +14,7 @@ import {
   auth as startAuthorization,
   type OAuthClientProvider,
 } from "@modelcontextprotocol/client";
+import type { Server } from "@modelcontextprotocol/server";
 import { McpAction } from "@dispand/runner-protocol";
 import { z } from "zod";
 import { MAX_ACTIONS, redact, screenedFetch } from "./inbound.ts";
@@ -94,6 +96,21 @@ export type ToolConnector = {
   providesClient?(tool: { catalogId?: string | null; url: string | null }): boolean;
 };
 
+/**
+ * An MCP server Dispand runs itself for one catalog entry (mail over IMAP, Microsoft Graph), reached
+ * through the same client as any HTTP tool, over an in-memory pair. It is picked by the tool's
+ * catalog entry and its exact address together, never by the address alone: a custom tool naming the
+ * same address gets no server. `open` makes a server for one connection: `signal` ends with the
+ * connection (its deadline, a cancel), `fetch` is the connector's network policy, screened, and
+ * `authProvider` the tool's sign-in, if it has one. The server keeps its own byte budget, and its
+ * errors are short reasons of its own: nothing a remote server said.
+ */
+export type InProcessServer = {
+  catalogId: string;
+  serves(url: string): boolean;
+  open(target: ToolTarget, context: { signal: AbortSignal; fetch: typeof fetch; authProvider?: OAuthClientProvider }): Server;
+};
+
 /** Each schema, as JSON. */
 export const MAX_SCHEMA_BYTES = 64 * 1024;
 export const LIST_TIMEOUT_MS = 30_000;
@@ -146,12 +163,29 @@ function reason(error: unknown, host: string, timedOut: boolean): ToolError {
  * capability, and the SDK would answer each one with a request of its own, so a server could
  * make it open any number of them.
  */
-function transportFor(target: ToolTarget, fetcher: typeof fetch, authProvider?: OAuthClientProvider): Transport {
+function transportFor(
+  target: ToolTarget,
+  fetcher: typeof fetch,
+  authProvider: OAuthClientProvider | undefined,
+  inProcess: readonly InProcessServer[],
+  signal: AbortSignal,
+): Transport {
   const url = new URL(target.url);
   // An OAuth connection's requests (the flow's included) are https only, and its token refusals bare.
   const fetch = authProvider ? httpsOnly(bareTokenErrors(fetcher)) : fetcher;
-  const options = { requestInit: { headers: target.headers }, fetch, redirectPolicy: "same-origin" as const, ...(authProvider ? { authProvider } : {}) };
-  const inner: Transport = target.transport === "sse" ? new SSEClientTransport(url, options) : new StreamableHTTPClientTransport(url, options);
+  const own = inProcess.find((s) => s.catalogId === target.catalogId && s.serves(target.url));
+  let inner: Transport;
+  if (own) {
+    const [client, server] = InMemoryTransport.createLinkedPair();
+    // The server ends with the connection: closing the client side closes its side too.
+    void own.open(target, { signal, fetch, ...(authProvider ? { authProvider } : {}) }).connect(server);
+    inner = client;
+  } else {
+    // Only an in-process server answers an address that isn't http(s): a custom tool naming one reaches nothing.
+    if (url.protocol !== "https:" && url.protocol !== "http:") throw new ToolError("tools.fail.unreachable", { host: url.host });
+    const options = { requestInit: { headers: target.headers }, fetch, redirectPolicy: "same-origin" as const, ...(authProvider ? { authProvider } : {}) };
+    inner = target.transport === "sse" ? new SSEClientTransport(url, options) : new StreamableHTTPClientTransport(url, options);
+  }
   return new Proxy(inner, {
     set(t, property, value: unknown) {
       if (property === "onmessage" && typeof value === "function") {
@@ -173,7 +207,8 @@ function transportFor(target: ToolTarget, fetcher: typeof fetch, authProvider?: 
  */
 async function withClient<T>(
   target: ToolTarget,
-  base: typeof fetch,
+  /** The network policy, and the servers Dispand runs itself. */
+  net: { fetch: typeof fetch; inProcess: readonly InProcessServer[] },
   timeoutMs: number,
   signal: AbortSignal | undefined,
   work: (client: Client, options: { signal: AbortSignal; timeout: number }) => Promise<T>,
@@ -188,15 +223,17 @@ async function withClient<T>(
   let stop!: (reason: unknown) => void;
   const stopped = new Promise<never>((_, reject) => (stop = reject));
   stopped.catch(() => undefined);
-  const screen = screenedFetch(base, (error) => stop(error));
-  const transport = transportFor(target, screen.fetch, auth?.provider);
+  const screen = screenedFetch(net.fetch, (error) => stop(error));
   const onAbort = () => stop(both.reason);
   both.addEventListener("abort", onAbort, { once: true });
+  let transport: Transport | undefined;
   try {
     if (both.aborted) throw both.reason;
+    transport = transportFor(target, screen.fetch, auth?.provider, net.inProcess, both);
+    const opened = transport;
     return await Promise.race([
       (async () => {
-        await client.connect(transport, options);
+        await client.connect(opened, options);
         return work(client, options);
       })(),
       stopped,
@@ -210,7 +247,7 @@ async function withClient<T>(
   } finally {
     both.removeEventListener("abort", onAbort);
     await client.close().catch(() => undefined);
-    await transport.close().catch(() => undefined);
+    await transport?.close().catch(() => undefined);
     auth?.release();
   }
 }
@@ -316,8 +353,11 @@ export function httpsOnly(inner: typeof fetch): typeof fetch {
  * callback and the client metadata document). `providedClient` is the install's OAuth client for
  * the catalog's Gmail server (`ProvidedClient`), offered to that server's sign-in only.
  */
-export function createMcpConnector(opts: { fetch?: typeof fetch; appUrl?: string; providedClient?: ProvidedClient } = {}): ToolConnector {
+export function createMcpConnector(
+  opts: { fetch?: typeof fetch; appUrl?: string; providedClient?: ProvidedClient; inProcess?: readonly InProcessServer[] } = {},
+): ToolConnector {
   const fetcher = opts.fetch ?? fetch;
+  const net = { fetch: fetcher, inProcess: opts.inProcess ?? [] };
   return {
     listActions,
     callAction,
@@ -353,7 +393,7 @@ export function createMcpConnector(opts: { fetch?: typeof fetch; appUrl?: string
       }
       // Connecting without a token gets the server's 401, whose challenge names its resource
       // metadata; the SDK then runs discovery and hands the authorization URL to the provider.
-      await withClient(target, fetcher, LIST_TIMEOUT_MS, undefined, async () => undefined, oauth);
+      await withClient(target, net, LIST_TIMEOUT_MS, undefined, async () => undefined, oauth);
       return null;
     } catch (error) {
       const started = oauth.started();
@@ -392,7 +432,9 @@ export function createMcpConnector(opts: { fetch?: typeof fetch; appUrl?: string
     const host = new URL(target.url).host;
     const oauth = provider(target, target.oauth, { kind: "finish", pending }, new Set());
     const screen = screenedFetch(fetcher, () => undefined);
-    const transport = transportFor(target, screen.fetch, oauth.provider) as StreamableHTTPClientTransport | SSEClientTransport;
+    // `finishAuth` is the HTTP transport's own: an in-process server's sign-in isn't finished here.
+    const transport = transportFor(target, screen.fetch, oauth.provider, [], AbortSignal.timeout(LIST_TIMEOUT_MS)) as
+      StreamableHTTPClientTransport | SSEClientTransport;
     const finished = (async () => {
       // Through the proxy: `finishAuth` is the transport's own.
       await (transport as unknown as { finishAuth(p: URLSearchParams): Promise<void> }).finishAuth(params);
@@ -420,7 +462,7 @@ export function createMcpConnector(opts: { fetch?: typeof fetch; appUrl?: string
     const auth = await using(target, secrets);
     const tools = await withClient(
       target,
-      fetcher,
+      net,
       LIST_TIMEOUT_MS,
       undefined,
       async (client, options) => {
@@ -466,7 +508,7 @@ export function createMcpConnector(opts: { fetch?: typeof fetch; appUrl?: string
     const auth = await using(target, secrets);
     const result = await withClient(
       target,
-      fetcher,
+      net,
       CALL_TIMEOUT_MS,
       signal,
       (client, options) => client.callTool({ name: action, arguments: args }, options),
