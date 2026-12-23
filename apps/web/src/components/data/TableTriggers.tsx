@@ -10,7 +10,7 @@ import { useStored } from "@/lib/message";
 import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { Empty, List } from "../settings/parts.tsx";
-import { StartsWhen } from "../agents/PrimitiveTriggerPanel.tsx";
+import { StartsWhen, useChangeWords } from "../agents/PrimitiveTriggerPanel.tsx";
 import type { Trigger } from "../agents/TriggerList.tsx";
 import { TriggerSheet } from "../agents/TriggerSheet.tsx";
 import { Status } from "../workflow/Runs.tsx";
@@ -36,9 +36,10 @@ export function TableTriggers({
   /** Opens the table's Events and parent. */
   onEvents: () => void;
 }) {
-  const { t, i18n } = useTranslation(["data", "agents"]);
+  const { t } = useTranslation(["data", "agents"]);
   const format = useFormat();
   const stored = useStored();
+  const changeWords = useChangeWords();
   const triggers = useQuery(tableTriggers(tableId));
   const agents = useQuery(orpc.agents.list.queryOptions());
   const [open, setOpen] = useState<Trigger | undefined>(undefined);
@@ -82,9 +83,10 @@ export function TableTriggers({
           {add && <div className="mb-4 flex justify-end">{add}</div>}
           <List>
             {triggers.data.map((tr) => {
-              // How its last Job ended, if the reader may open it; else what its last change did.
+              // How its last Job ended, if the reader may open it; and what its last change did, without one or when that started nothing now.
               const job = tr.lastEvents.find((e) => e.runStatus);
               const last = tr.lastEvents[0];
+              const lastChange = last && (!job || last.status === "out-of-scope" || last.status === "refused") ? last : null;
               const why = tr.conditionProblem
                 ? t("agents:change.conditionBroken", { reason: stored(tr.conditionProblem) ?? "" })
                 : tr.enabled && tr.waitingForBudget
@@ -107,22 +109,14 @@ export function TableTriggers({
                   </span>
                   {tr.config.kind === "primitive" && <StartsWhen config={tr.config} fields={fields} />}
                   {why && <span className="text-[13px] text-danger">{why}</span>}
-                  {job ? (
+                  {job && (
                     <span className="inline-flex flex-wrap items-center gap-x-2 text-[13px] text-muted">
-                      {t("triggers.lastJob", { when: when(job.at) })}
+                      {t("triggers.lastJob", { when: when(job.startedAt!) })}
                       <Status status={job.runStatus!} />
                     </span>
-                  ) : (
-                    last && (
-                      <span className="text-[13px] text-muted">
-                        {t("triggers.lastChange", {
-                          when: when(last.at),
-                          status: i18n.exists(`agents:change.status.${last.status}`)
-                            ? t(`agents:change.status.${last.status}` as never)
-                            : t("agents:change.refused", { message: stored(last.message) ?? "" }),
-                        })}
-                      </span>
-                    )
+                  )}
+                  {lastChange && (
+                    <span className="text-[13px] text-muted">{t("triggers.lastChange", { when: when(lastChange.at), status: changeWords(lastChange) })}</span>
                   )}
                 </li>
               );
@@ -158,7 +152,9 @@ type Agent = { id: string; name: string; plugin?: { name: string } | null; bundl
 function AgentPicker({ tableId, agents, onPick, onCancel }: { tableId: string; agents: Agent[]; onPick: (id: string) => void; onCancel: () => void }) {
   const { t } = useTranslation("data");
   const able = agents.filter((a) => a.bundles.includes("data") && (a.dataTables === "all" || a.dataTables.includes(tableId)));
-  const [picked, setPicked] = useState(able[0]?.id ?? "");
+  // The first one able until another is picked: the agents may arrive after the dialog opens.
+  const [chosen, setPicked] = useState<string | undefined>(undefined);
+  const picked = chosen ?? able[0]?.id ?? "";
   return (
     <form
       className="grid gap-4"

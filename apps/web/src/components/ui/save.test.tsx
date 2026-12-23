@@ -89,13 +89,14 @@ test("SaveStatus › stands alone for a control that saves as it is used", () =>
   expect(live().textContent).toBe("Saved");
 });
 
-// Not saves: a chat message, a sign-in, an answer, a budget top-up, an API key check, a pairing code looked up, a manager's step sent, an AI host's Connect. Any other form
+// Not saves: a chat message, a sign-in, an answer, a budget top-up, an API key check, a pairing code looked up, a manager's step sent, an AI host's Connect, the agent picked for a table's new trigger. Any other form
 // button of the app is a `SaveButton`, so no form saves in silence.
 const NOT_SAVES = [
   "components/auth/AuthCard.tsx",
   "components/chat/ChatSpending.tsx",
   "components/chat/Composer.tsx",
   "components/chat/SetupPart.tsx",
+  "components/data/TableTriggers.tsx",
   "components/questions/JobLimitItem.tsx",
   "components/questions/NoticeItem.tsx",
   "components/questions/QuestionForm.tsx",

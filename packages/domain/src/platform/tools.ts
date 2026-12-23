@@ -746,7 +746,11 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     "configure",
     "Lists an agent's triggers: what starts its Jobs (a button, a chat, a schedule), with their instructions. With tableId instead of agentId, every agent's Table change triggers watching that table.",
     {
-      tables: none,
+      // A table's triggers: only a table the Job may read, so another one's existence isn't told.
+      tables: async (_db, _workspaceId, input) => {
+        const tableId = (input as { tableId?: unknown } | null)?.tableId;
+        return typeof tableId === "string" ? [tableId] : [];
+      },
       filter: englishStored,
     },
   ),

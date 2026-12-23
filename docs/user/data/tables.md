@@ -118,7 +118,7 @@ The **Triggers** tab, beside **Rows**, lists what a change to this table starts:
 - the trigger's name, its agent, and **On** or **Off**;
 - what it watches, in a sentence: "A Job starts when a row is changed (a change to Status), and only if Status is Approved.";
 - why it starts nothing now, when it is so: "Waiting for a budget", or "A condition no longer fits the table" with the reason;
-- its last Job: when it started and how it ended (only a Job you may open). Without one, what its last change did, for example "Last change: …, Skipped: the agent may not read this".
+- its last Job: when it started and how it ended (only a Job you may open). Without one, or when its last change started nothing because its agent may not or was refused, what that change did, for example "Last change: …, Skipped: the agent may not read this".
 
 Select a line to open the trigger, as from its agent's **Triggers** tab. Select **New trigger**, pick the agent, then **Continue**: the trigger form opens on **Table change** with this table chosen (see [Triggers](../automate/triggers.md)). Only agents with **Work on data** on this table are offered; if none has it, the dialog says so.
 

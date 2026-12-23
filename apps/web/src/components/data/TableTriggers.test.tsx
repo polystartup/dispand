@@ -24,12 +24,14 @@ const change = (extra: object = {}) => ({
   ...extra,
 });
 
-function mount({ primitive = true, onEvents = vi.fn() } = {}) {
-  fake.agents.list.mockResolvedValue([
-    agentRow({ id: "agent_1", name: "Clerk", bundles: ["data"], dataTables: ["table_1"] }),
-    agentRow({ id: "agent_2", name: "Auditor", bundles: ["data"], dataTables: "all" }),
-    agentRow({ id: "agent_3", name: "Writer", bundles: [], dataTables: [] }),
-  ]);
+const AGENTS = [
+  agentRow({ id: "agent_1", name: "Clerk", bundles: ["data"], dataTables: ["table_1"] }),
+  agentRow({ id: "agent_2", name: "Auditor", bundles: ["data"], dataTables: "all" }),
+  agentRow({ id: "agent_3", name: "Writer", bundles: [], dataTables: [] }),
+];
+
+function mount({ primitive = true, onEvents = vi.fn(), agents = AGENTS } = {}) {
+  fake.agents.list.mockResolvedValue(agents);
   fake.tables.list.mockResolvedValue([]);
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -46,7 +48,9 @@ test("each line says its agent, whether it is on, what it watches, why it starts
       name: "Approve",
       kind: "primitive",
       config: change(),
-      lastEvents: [{ eventId: "event_1", at: new Date(2026, 11, 4, 9), status: "started", runId: "run_1", runStatus: "succeeded" }],
+      lastEvents: [
+        { eventId: "event_1", at: new Date(2026, 11, 4, 9), status: "started", runId: "run_1", runStatus: "succeeded", startedAt: new Date(2026, 11, 4, 11) },
+      ],
     }),
     triggerRow({ id: "trigger_2", agentId: "agent_2", name: "Audit", kind: "primitive", config: change(), enabled: false }),
     triggerRow({ id: "trigger_3", name: "Held", kind: "primitive", config: change(), waitingForBudget: true }),
@@ -57,7 +61,8 @@ test("each line says its agent, whether it is on, what it watches, why it starts
   expect(await within(approve).findByText(/Clerk/)).toBeTruthy();
   expect(within(approve).getByText("On")).toBeTruthy();
   expect(within(approve).getByText("A Job starts when a row is changed (a change to Status).")).toBeTruthy();
-  expect(within(approve).getByText(/Last Job: /)).toBeTruthy();
+  // When the Job started, not when the change was recorded: it waited two hours.
+  expect(within(approve).getByText(/Last Job: 12\/4\/26, 11:00/)).toBeTruthy();
   expect(within(approve).getByText(/succeeded/i)).toBeTruthy();
   expect(within(screen.getByRole("button", { name: "Audit" }).closest("li")!).getByText("Off")).toBeTruthy();
   expect(within(screen.getByRole("button", { name: "Held" }).closest("li")!).getByText("Waiting for a budget")).toBeTruthy();
@@ -95,4 +100,89 @@ test("a table whose changes aren't events says so and opens Events and parent, w
   expect(screen.queryByRole("button", { name: "New trigger" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Events and parent" }));
   expect(onEvents).toHaveBeenCalled();
+});
+
+test("a broken condition says why the trigger starts nothing; with no Job to open, the line says what its last change did", async () => {
+  fake.triggers.list.mockResolvedValue([
+    triggerRow({
+      id: "trigger_1",
+      name: "Broken",
+      kind: "primitive",
+      config: change(),
+      conditionProblem: JSON.stringify({ text: "Status was deleted." }),
+      lastEvents: [{ eventId: "event_1", at: new Date(2026, 11, 4, 9), status: "skipped-same-agent" }],
+    }),
+    triggerRow({
+      id: "trigger_2",
+      name: "Refused",
+      kind: "primitive",
+      config: change(),
+      lastEvents: [{ eventId: "event_2", at: new Date(2026, 11, 4, 9), status: "refused", message: JSON.stringify({ key: "spending.waitingAt.agent" }) }],
+    }),
+  ]);
+  mount();
+  const broken = (await screen.findByRole("button", { name: "Broken" })).closest("li")!;
+  expect(within(broken).getByText(/A condition no longer fits the table/)).toBeTruthy();
+  expect(within(broken).getByText(/Skipped: this agent's own Job made the change/)).toBeTruthy();
+  const refused = screen.getByRole("button", { name: "Refused" }).closest("li")!;
+  expect(within(refused).getByText(/Refused: Waiting: its agent reached its budget/)).toBeTruthy();
+});
+
+test("a change a budget holds or dropped says so, as the trigger's sheet does; one its agent may no longer read shows beside an older Job", async () => {
+  const at = new Date(2026, 11, 4, 9);
+  fake.triggers.list.mockResolvedValue([
+    triggerRow({
+      id: "trigger_1",
+      name: "Held",
+      kind: "primitive",
+      config: change(),
+      lastEvents: [{ eventId: "event_1", at, status: "deferred", message: JSON.stringify({ key: "spending.waitingAt.agent" }) }],
+    }),
+    triggerRow({
+      id: "trigger_2",
+      name: "Dropped",
+      kind: "primitive",
+      config: change(),
+      lastEvents: [{ eventId: "event_2", at, status: "stopped", message: JSON.stringify({ key: "spending.stoppedAtBudget" }) }],
+    }),
+    triggerRow({
+      id: "trigger_3",
+      name: "Lost access",
+      kind: "primitive",
+      config: change(),
+      lastEvents: [
+        { eventId: "event_4", at, status: "out-of-scope" },
+        { eventId: "event_3", at, status: "started", runId: "run_1", runStatus: "succeeded", startedAt: at },
+      ],
+    }),
+  ]);
+  mount();
+  const line = async (name: string) => (await screen.findByRole("button", { name })).closest("li")!;
+  expect(within(await line("Held")).getByText(/Waiting: its agent reached its budget/)).toBeTruthy();
+  expect(within(await line("Dropped")).getByText(/Stopped: its work was stopped at a budget/)).toBeTruthy();
+  const lost = await line("Lost access");
+  expect(within(lost).getByText(/Last Job/)).toBeTruthy();
+  expect(within(lost).getByText(/Skipped: the agent may not read this/)).toBeTruthy();
+});
+
+test("a list that can't be read says so", async () => {
+  fake.triggers.list.mockRejectedValue(new Error("down"));
+  mount();
+  expect((await screen.findByRole("alert")).textContent).toBe("Could not load the triggers.");
+});
+
+test("Cancel closes the agent picker without opening a form", async () => {
+  fake.triggers.list.mockResolvedValue([]);
+  const user = mount();
+  await user.click(await screen.findByRole("button", { name: "New trigger" }));
+  await user.click(await screen.findByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("combobox", { name: "Agent" })).toBeNull();
+  expect(screen.queryByRole("radio", { name: "Table change" })).toBeNull();
+});
+
+test("with no agent that may read the table, the picker says how to give one", async () => {
+  fake.triggers.list.mockResolvedValue([]);
+  const user = mount({ agents: [AGENTS[2]!] });
+  await user.click(await screen.findByRole("button", { name: "New trigger" }));
+  expect(await screen.findByText(/No agent may read this table yet/)).toBeTruthy();
 });
