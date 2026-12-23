@@ -19,6 +19,7 @@ import {
   forManagers,
   Id,
   IRREVERSIBLE,
+  madeOff,
   nameOf,
   namesAt,
   namesForeign,
@@ -270,15 +271,7 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
       {item.tool === "workflows_save" ? (
         <WorkflowEffects kind={kind} def={input.def as WorkflowDef} {...at} />
       ) : (
-        kind === "running" && (
-          <>
-            <Starts input={input} before={item.before} {...at} />
-            {/* A Job's trigger that starts by itself is made off unless its item says otherwise (`triggers.create`). */}
-            {item.tool === "triggers_create" && (input.config as { kind?: string } | undefined)?.kind !== "manual" && input.enabled !== true && (
-              <p className="mt-1 font-medium">{t("proposal.offUntil")}</p>
-            )}
-          </>
-        )
+        kind === "running" && <Starts input={input} before={item.before} {...at} />
       )}
       {/* Third-party text becomes instructions: every Job of the agents given it asks before each change. */}
       {kind === "instructions" && (
@@ -445,7 +438,7 @@ function Schedules({ proposal }: { proposal: ProposalView }) {
       {schedules.map(({ item, i }) => {
         const input = (item.input ?? {}) as Record<string, unknown>;
         const { cron, timezone } = (input.config ?? item.before?.config ?? {}) as { cron?: string; timezone?: string };
-        const off = item.tool === "triggers_create" ? input.enabled !== true : (input.enabled ?? item.before?.enabled) === false;
+        const off = item.tool === "triggers_create" ? madeOff(item) : (input.enabled ?? item.before?.enabled) === false;
         const name = nameOf(item, proposal.names);
         return (
           <Fold

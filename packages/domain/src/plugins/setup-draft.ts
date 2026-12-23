@@ -505,7 +505,7 @@ function draftItems(
     const { name, instructions, concurrency, rateCap, enabled } = t;
     items.push({
       tool: "triggers_create",
-      input: { agentId: agentOf.get(t.agent.toLowerCase())!, name, instructions, concurrency, rateCap, config, enabled },
+      input: { agentId: agentOf.get(t.agent.toLowerCase())!, name, instructions, concurrency, rateCap, config, ...(enabled === undefined ? {} : { enabled }) },
     });
   }
 

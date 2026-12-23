@@ -200,7 +200,7 @@ test("each kind says what matters for it: recipients, what is lost for good, cos
           { tool: "workspace_set_checkpoint", input: { checkpoint: 50, before: 20 }, refs: [], used: false },
           {
             tool: "triggers_create",
-            input: { agentId: "agent_1", name: "New row", config: { kind: "primitive", tableId: "table_1", operations: ["created"] } },
+            input: { agentId: "agent_1", name: "New row", enabled: true, config: { kind: "primitive", tableId: "table_1", operations: ["created"] } },
             refs: ["agentId"],
             used: false,
           },
@@ -234,8 +234,6 @@ test("each kind says what matters for it: recipients, what is lost for good, cos
   expect(screen.getByText("This can't be undone.")).toBeTruthy();
   expect(screen.getByText(/after 50 Jobs.*\(now 20\)/)).toBeTruthy();
   expect(screen.getByText("When a row is created")).toBeTruthy();
-  // A trigger a Job makes that starts by itself, its item not saying on.
-  expect(screen.getByText("Off until you turn it on.")).toBeTruthy();
   expect(screen.getByText("It turns on.")).toBeTruthy();
   expect(screen.getByText("Other change")).toBeTruthy();
   expect(screen.getByText("something_new")).toBeTruthy();

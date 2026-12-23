@@ -1217,7 +1217,8 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => (Cons
   agents_draft: () => [],
   harnesses_set_limit: () => ["costs"],
   workspace_set_checkpoint: () => ["costs"],
-  triggers_create: (input) => (starts(input.config) && input.enabled !== false ? ["running"] : []),
+  // A Job's trigger that starts by itself is made off unless the item turns it on (`triggers.create`).
+  triggers_create: (input) => (starts(input.config) && input.enabled === true ? ["running"] : []),
   // As it will be: its enabled state and config, where the item doesn't give them, as they are now.
   // Turned on with values the person can't read here (another member's trigger): it may start, so it says so.
   triggers_update: (input, before) =>

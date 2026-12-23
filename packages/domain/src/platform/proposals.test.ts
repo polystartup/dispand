@@ -153,7 +153,9 @@ test("every write a proposal may list has its consequences classified", () => {
       .filter((name) => !(name in CONSEQUENCES)),
   ).toEqual([]);
   const at = (tool: string, input: unknown) => consequencesOf([{ tool, input }]).map((c) => c.kind);
-  expect(at("triggers_create", { config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } })).toEqual(["running"]);
+  // Made off unless the item turns it on.
+  expect(at("triggers_create", { config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } })).toEqual([]);
+  expect(at("triggers_create", { enabled: true, config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } })).toEqual(["running"]);
   expect(at("triggers_create", { config: { kind: "manual", placement: "chat" } })).toEqual([]);
   expect(at("triggers_update", { id: "t", enabled: false, config: { kind: "schedule", cron: "0 9 * * 1", timezone: "UTC" } })).toEqual([]);
   const schedule = { kind: "schedule", cron: "0 9 * * 1", timezone: "UTC" };
