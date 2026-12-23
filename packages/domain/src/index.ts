@@ -1,3 +1,4 @@
+import "./tools/dispatcher.ts";
 export { closeDb, createDb, DatabaseLocked, lockDatabase, migrateDb, openDb, pingDb, type DatabaseLock, type Db } from "./db/client.ts";
 export { currentScope, inScope, shared, SYSTEM, type Ambient, type OrganizationRefusal, type Scope, type Tenancy } from "./db/scope.ts";
 export { newId } from "./ids.ts";
