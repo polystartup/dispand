@@ -32,6 +32,8 @@ export async function fetchAttachment(server: string, token: string, attachmentI
   const url = new URL(`${RUNNER_ATTACHMENTS_PATH}/${encodeURIComponent(attachmentId)}`, server);
   if (sessionId) url.searchParams.set("session", sessionId);
   try {
+    // the server is the Dispand address in the runner's own config, the path's id encoded (a Semgrep SSRF false positive)
+    // nosemgrep
     res = await fetch(url, {
       headers: { authorization: `Bearer ${token}` },
       redirect: "error",

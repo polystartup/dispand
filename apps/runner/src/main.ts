@@ -473,8 +473,10 @@ async function run(args: string[]) {
         );
         return;
       }
-      if (msg.type === "plugin.request")
-        return void plugins.request(msg.operation).then((report) => conn.reply({ type: "plugin.replied", requestId: msg.requestId, report }));
+      if (msg.type === "plugin.request") {
+        void plugins.request(msg.operation).then((report) => conn.reply({ type: "plugin.replied", requestId: msg.requestId, report }));
+        return;
+      }
       if (msg.type === "tool.discover") return discover(msg.requestId, msg.tool);
       if (msg.type === "tool.call") return call(msg.requestId, msg.tool, msg.action, msg.arguments);
       if (msg.type === "files.fetch") return void sessions.fetchFiles(msg).then((reply) => conn.reply(reply));

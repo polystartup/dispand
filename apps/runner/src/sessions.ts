@@ -570,10 +570,7 @@ export class Sessions {
     const cwd = this.folders.get(msg.sessionId);
     const gone = () => this.live.get(msg.sessionId) !== session || this.stopping.has(msg.sessionId);
     const skills = this.options.skills;
-    const failed =
-      !session ||
-      !cwd ||
-      (await copyAttachments(cwd, msg.files, skills && { ...skills, sessionId: msg.sessionId }, gone, this.closing.signal).catch(() => true));
+    const failed = !session || !cwd || (await copyAttachments(cwd, msg.files, skills && { ...skills, sessionId: msg.sessionId }, gone, this.closing.signal));
     // A fixed reason, never `copyAttachments`' own words: they can name the runner's folders.
     const error = !session || !cwd || gone() ? "This session isn't running on its runner any more." : failed ? "The runner couldn't copy the file." : undefined;
     return { type: "files.fetched", requestId: msg.requestId, ...(error ? { error } : {}) };
