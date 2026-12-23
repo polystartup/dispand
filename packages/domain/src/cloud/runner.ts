@@ -452,7 +452,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       if (!row) return false;
       // An answer to a question the session no longer waits on finds nothing to resolve.
       if (row.status !== "waiting" || row.pending?.questionId !== questionId) return true;
-      if (!row.pending.callId) return (await this.resolveTurnLimit(row, answer), true);
+      // Absent, not empty: an OpenAI-compatible endpoint may send a tool call with an empty id.
+      if (row.pending.callId === undefined) return (await this.resolveTurnLimit(row, answer), true);
       const call = nextCall(row.items);
       if (!call) return true;
       await this.resolve(row, call, row.pending.payload, answer, by);
