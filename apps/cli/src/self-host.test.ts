@@ -324,3 +324,13 @@ test("domain names: a name, never an address, a URL or anything that would break
   for (const bad of ["localhost", "192.0.2.1", "https://a.example", "a.example:443", "a.example\nX=1", "a.example {", "-a.example", "A.EXAMPLE"])
     expect(DOMAIN.test(bad)).toBe(false);
 });
+
+test("a domain install cut short before its override resumes with Caddy, even run without --domain", async () => {
+  const dir = newDir();
+  await selfHost(fake().io, { ...options(dir), domain: "dispand.example.com" });
+  rmSync(join(dir, "compose.override.yaml"));
+  const { io, opened } = fake();
+  await selfHost(io, options(dir));
+  expect(readFileSync(join(dir, "compose.override.yaml"), "utf8")).toBe(HTTPS);
+  expect(opened).toEqual(["https://dispand.example.com/setup"]);
+});

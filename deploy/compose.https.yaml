@@ -21,6 +21,9 @@ services:
       - NET_BIND_SERVICE
     security_opt:
       - no-new-privileges:true
+    environment:
+      # Read by the Caddyfile; here, a new name also recreates Caddy, which a config's content alone may not.
+      DISPAND_HOST: ${DISPAND_HOST:?}
     configs:
       - source: caddyfile
         target: /etc/caddy/Caddyfile
@@ -34,7 +37,7 @@ configs:
     # HTTP/2 and 3, WebSockets, TLS 1.3 with X25519MLKEM768, no body limit, no read timeout and a 2-minute
     # idle keep-alive are Caddy's defaults; the rest is what reverse-proxy.md asks for.
     content: |
-      ${DISPAND_HOST:?} {
+      {$$DISPAND_HOST} {
         header Strict-Transport-Security "max-age=31536000"
         reverse_proxy app:3000 {
           header_up X-Real-IP {remote_host}

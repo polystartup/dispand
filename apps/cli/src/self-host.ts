@@ -318,8 +318,8 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
   const override = existing && existsSync(overridePath) ? readFileSync(overridePath, "utf8") : undefined;
   // Ours by its first line, so a release's newer file, or the person's additions below it, still count.
   const httpsInstall = override?.split("\n")[0] === httpsOverride.split("\n")[0];
-  /** Served by our Caddy: asked now, or so installed. */
-  const https = Boolean(domain) || httpsInstall;
+  /** Served by our Caddy: asked now, or so installed; a run cut short before its override had a name in `.env`. */
+  const https = Boolean(domain) || httpsInstall || (override === undefined && Boolean(existing?.DISPAND_HOST) && existing?.DISPAND_HOST !== "127.0.0.1");
   const host = domain ?? (https ? existing?.DISPAND_HOST : undefined);
   /** The override of an install on this machine only, as this command wrote it: replaced to add the domain. */
   const toHttps = Boolean(domain) && override === OVERRIDE;
