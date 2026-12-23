@@ -113,7 +113,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
   };
   const choices = STARTS.filter((s) => !trigger || KINDS[trigger.kind]!.includes(s));
 
-  function save(form: HTMLFormElement) {
+  function save(form: HTMLFormElement, off = false) {
     if (!name.trim()) return setProblem(t("sheet.problem.name"));
     // The schedule panel keeps what is typed while it can't be saved: never save another schedule than the one shown.
     if (form.querySelector('[aria-invalid="true"]')) return setProblem(t("sheet.problem.schedule"));
@@ -156,7 +156,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
     };
     const ask = starts === "schedule" ? ownershipAsk(current, runsOn, takeOver, enrolled) : takeOver ? { takeOver: true as const } : {};
     if (trigger) update.mutate({ id: trigger.id, ...fields, enabled, ...ask });
-    else create.mutate({ agentId, ...fields, ...("workspaceKey" in ask ? { workspaceKey: ask.workspaceKey } : {}) });
+    else create.mutate({ agentId, ...fields, ...("workspaceKey" in ask ? { workspaceKey: ask.workspaceKey } : {}), ...(off ? { enabled: false } : {}) });
   }
 
   return (
@@ -188,7 +188,8 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
-            save(e.currentTarget);
+            // "Create, off": the trigger is made off, to try it before it starts by itself.
+            save(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter?.dataset.off === "true");
           }}
         >
           <FormField label={t("sheet.name")} htmlFor="trigger-name">
@@ -285,12 +286,22 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
           {starts !== "chat" && starts !== "button" && (
             <Recipient trigger={trigger} takeOver={takeOver || (runsOn === "mine" && theirs)} onTakeOver={takeItOver} />
           )}
-          <div className="flex items-center justify-between gap-3">
+          {!trigger && starts !== "chat" && starts !== "button" && (
+            <p id="trigger-create-off-hint" className="text-[13px] text-muted">
+              {t("sheet.createOffHint")}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-3">
             <SaveButton pending={busy} disabled={busy}>
               {trigger ? t("sheet.save") : t("sheet.createButton")}
             </SaveButton>
+            {!trigger && starts !== "chat" && starts !== "button" && (
+              <Button type="submit" variant="outline" data-off="true" disabled={busy} aria-describedby="trigger-create-off-hint">
+                {t("sheet.createOff")}
+              </Button>
+            )}
             {trigger && !trigger.plugin && (
-              <Button ref={deleteButton} type="button" variant="ghost" className="text-danger" disabled={busy} onClick={() => setDeleting(true)}>
+              <Button ref={deleteButton} type="button" variant="ghost" className="ml-auto text-danger" disabled={busy} onClick={() => setDeleting(true)}>
                 {t("sheet.delete")}
               </Button>
             )}

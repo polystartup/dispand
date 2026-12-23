@@ -16,7 +16,7 @@ export const ROW_OPERATIONS = ["created", "updated", "deleted"] as const;
 
 /**
  * Whether a write checks a trigger's config: a schedule's or a manual one's always; a primitive or poll one only when it is on
- * once written, so it can always be turned off, even once what it watches changed under it. Made, a trigger is on.
+ * once written, so it can always be turned off, even once what it watches changed under it.
  */
 export function configChecked(config: { kind: string }, enabled: boolean): boolean {
   return enabled || config.kind === "schedule" || config.kind === "manual";
@@ -129,4 +129,12 @@ export const TriggerFields = z.object({
   /** A primitive, poll or webhook trigger's most Jobs in an hour; past it, events and items wait their turn. */
   rateCap: RateCap.default(60),
   config: TriggerConfig,
+  /**
+   * Whether it is on once made: a person's choice on the sheet, on when left out. Made by a Job (an approved proposal, a drafted
+   * setup), a trigger that starts by itself is off when left out, until a person turns it on (`startsByItself`).
+   */
+  enabled: z.boolean().optional(),
 });
+
+/** Whether a trigger's Jobs start without anyone pressing anything: every kind but a chat or a button. */
+export const startsByItself = (kind: string): boolean => kind !== "manual";

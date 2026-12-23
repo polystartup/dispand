@@ -709,7 +709,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   tool(
     "triggers.create",
     "configure",
-    `Creates a trigger for an agent: what starts a Job and what the agent is told then. On a table's changes, fields takes the fields' names. ${NEEDS_PROPOSAL}`,
+    `Creates a trigger for an agent: what starts a Job and what the agent is told then. On a table's changes, fields takes the fields' names. A trigger that starts by itself (a schedule, a table change, a poll, a webhook) is made off unless enabled is true: leave it off, so the person tries it and turns it on. ${NEEDS_PROPOSAL}`,
     {
       tables: async (_db, _workspaceId, input) => watchedBy((input as { config?: unknown })?.config),
       grant: true,

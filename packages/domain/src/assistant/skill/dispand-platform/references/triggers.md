@@ -25,6 +25,10 @@ tool.
 A primitive, poll or webhook trigger starts at most `rateCap` Jobs an hour (60 by default); events and
 items past it wait their turn.
 
+A trigger that starts by itself (a schedule, a table change, a poll, a webhook) is made off when
+you create it, unless your item says `enabled: true`. Leave it off: the person tries it first and
+turns it on themselves, and the card says "Off until you turn it on".
+
 Creating, changing or deleting a trigger is a proposal item (see setup.md). Turning off a
 trigger of your own agent, with no other change in the call, is not: call `triggers_update`
 with its id and `enabled: false`. Turning it back on is a proposal item again.

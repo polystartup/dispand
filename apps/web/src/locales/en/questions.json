@@ -637,6 +637,7 @@
     },
     "pollsEvery": "Polls <0/> every {{minutes}} minutes",
     "turnsOn": "It turns on.",
+    "offUntil": "Off until you turn it on.",
     "pollSends": "Each poll calls {{action}} with:",
     "reviewAll_one": "Review {{count}} change",
     "reviewAll_other": "Review {{count}} changes",

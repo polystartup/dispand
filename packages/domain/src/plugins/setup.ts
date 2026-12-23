@@ -583,8 +583,8 @@ async function agentSetup(
       }
       config = { ...rest, toolId };
     } else config = t.config;
-    const { name, instructions, concurrency, rateCap } = t;
-    items.push({ tool: "triggers_create", input: { agentId, name, instructions, concurrency, rateCap, config }, from: key });
+    const { agent: _agent, config: _config, ...fields } = t;
+    items.push({ tool: "triggers_create", input: { agentId, ...fields, config }, from: key });
   }
   return { items, waiting };
 }

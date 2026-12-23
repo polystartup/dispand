@@ -119,6 +119,8 @@ test("one approved proposal adds a catalog tool, sets a flag and makes a poll be
         agentId: { $item: 1 },
         name: "New mail",
         instructions: "Read it.",
+        // Made on: an approved trigger that starts by itself is otherwise made off.
+        enabled: true,
         config: { kind: "poll", toolId: { $item: 0 }, action: "list_mail", arguments: {}, itemsPath: "items", idPath: "id", interval: 300 },
       },
     },
@@ -185,6 +187,8 @@ test("a tool added by URL whose listing fails is not pollable until it lists", a
         agentId: { $item: 1 },
         name: "New mail",
         instructions: "Read it.",
+        // Made on: an approved trigger that starts by itself is otherwise made off.
+        enabled: true,
         config: { kind: "poll", toolId: { $item: 0 }, action: "list_mail", arguments: {}, itemsPath: "items", idPath: "id", interval: 300 },
       },
     },

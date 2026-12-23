@@ -38,6 +38,9 @@ Status: Prototype
     real hour: twice in a repeated hour, never in a skipped one.
   - A schedule that falls due while a run of the same workflow is still going is **skipped**,
     and the skip shows in the workflow's recent fires.
+  - A trigger that starts by itself (a schedule, a table change, a poll, a webhook) that an agent proposes is made
+    **off**, unless its item says otherwise, and its approval card says so: a person turns it on. On the sheet a person
+    chooses: **Create trigger** makes it on, **Create, off** makes it off.
   - Any agent may have a trigger on **other agents' Jobs** (created, finished, or failed or
     stopped): its Job is told the other Job's id, agent and status, never its result or error,
     which it reads only through `jobs_get` if it may. It reacts to the workspace's Jobs and to shared conversations,

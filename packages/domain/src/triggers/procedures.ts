@@ -33,7 +33,7 @@ import { calledBy, recordAudit } from "../audit/record.ts";
 import type { AuditAction } from "../audit/model.ts";
 import { pages, user, widgets, workspaces } from "../db/schema.ts";
 import { authorize } from "../workspace/authorize.ts";
-import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, PollConfig, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
+import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, PollConfig, RateCap, startsByItself, TriggerConfig, TriggerFields } from "./model.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
 import { signingSecretAad } from "./signatures.ts";
 import { ownershipAfter, ownershipChanges, personOfCall } from "../runners/grants.ts";
@@ -356,6 +356,8 @@ const create = memberProcedure
     checkInstructions(input.config, input.instructions);
     const now = (context.now ?? (() => new Date()))();
     const { agentId, name, instructions, concurrency, rateCap, config } = input;
+    // A Job's trigger that starts by itself waits for a person to turn it on, unless the approved call said otherwise.
+    const enabled = input.enabled ?? !(context.job && startsByItself(config.kind));
     const row = await context.db.transaction(async (tx) => {
       // A plugin's trigger names its plugin: held before the agent, as the plugin's update and removal take them.
       if (context.pluginElement) await tx.select({ id: plugins.id }).from(plugins).where(eq(plugins.id, context.pluginElement.pluginId)).for("key share");
@@ -375,7 +377,8 @@ const create = memberProcedure
           concurrency,
           rateCap,
           config,
-          ...scheduleColumns(config, null, true, now),
+          enabled,
+          ...scheduleColumns(config, null, enabled, now),
           // Made as a plugin's element: these are the plugin's values, and a later change of one is an override.
           ...(context.pluginElement
             ? {
