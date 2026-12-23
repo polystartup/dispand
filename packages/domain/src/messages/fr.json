@@ -503,6 +503,7 @@
       "noConditions": "Un Job n’a pas de valeurs sur lesquelles poser des conditions.",
       "argumentsTooLarge": "Les arguments dépassent 16 Kio.",
       "pollSource": "Une interrogation nomme un serveur ou une entrée du catalogue, pas les deux.",
+      "agentOrTable": "Indiquez un agent ou une table, pas les deux.",
       "doneWhenEmpty": "Une vérification nomme une table, des conditions sur la ligne, ou les deux.",
       "doneWhenChat": "Une conversation n’a pas de vérification de son résultat.",
       "doneWhenRow": "Seul un déclencheur sur un changement de table vérifie la ligne qui l’a lancé, et pas quand une ligne est supprimée.",

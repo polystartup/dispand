@@ -14,6 +14,9 @@
   "table": {
     "tab": {
       "rows": "Rows",
+      "triggers": "Triggers",
+      "triggersCount_one": "Triggers ({{count}})",
+      "triggersCount_other": "Triggers ({{count}})",
       "memory": "Memory"
     },
     "failed": "Could not load this table.",
@@ -233,5 +236,19 @@
     "newTitle": "Import a CSV file as a new table",
     "newDescription": "Each column of the file's first row becomes a text field, and every other row a row. You can change the fields' types afterwards.",
     "create": "Import as a new table"
+  },
+  "triggers": {
+    "emptyTitle": "No trigger on this table",
+    "emptyText": "A trigger starts an agent's Job when a row here is created, changed or deleted.",
+    "notEvents": "Changes to this table aren't events yet, so no trigger can start from them.",
+    "on": "On",
+    "off": "Off",
+    "lastJob": "Last Job: {{when}}",
+    "lastChange": "Last change: {{when}}, {{status}}",
+    "pickTitle": "New trigger",
+    "pickText": "Which agent does the work? Only agents that may read this table can watch it.",
+    "agent": "Agent",
+    "noAgent": "No agent may read this table yet: in an agent's settings, turn on Work on data for it.",
+    "continue": "Continue"
   }
 }

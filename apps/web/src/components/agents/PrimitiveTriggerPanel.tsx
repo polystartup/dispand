@@ -174,7 +174,7 @@ export function PrimitiveTriggerPanel({
 }
 
 /** When a Table change trigger starts, in one sentence: its changes, the fields a change must touch, and its conditions. */
-function StartsWhen({ config, fields }: { config: ChangeConfig; fields: FieldSchema[] }) {
+export function StartsWhen({ config, fields }: { config: ChangeConfig; fields: FieldSchema[] }) {
   const { t, i18n } = useTranslation("agents");
   const { t: td } = useTranslation("data");
   const list = (items: string[], type: "conjunction" | "disjunction") => new Intl.ListFormat(i18n.language, { type }).format(items);

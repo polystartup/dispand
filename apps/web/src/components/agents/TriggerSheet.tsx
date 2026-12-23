@@ -31,26 +31,29 @@ const STARTS: Starts[] = ["chat", "button", "schedule", "change", "poll", "webho
 const KINDS: Record<string, Starts[]> = { manual: ["chat", "button"], schedule: ["schedule"], primitive: ["change"], poll: ["poll"], webhook: ["webhook"] };
 
 type Config = Trigger["config"];
-const startsOf = (config?: Config): Starts =>
-  !config ? "chat" : config.kind === "manual" ? config.placement : config.kind === "primitive" ? "change" : config.kind;
+const startsOf = (config?: Config, tableId?: string): Starts =>
+  !config ? (tableId ? "change" : "chat") : config.kind === "manual" ? config.placement : config.kind === "primitive" ? "change" : config.kind;
 const pollOf = (config?: Config): PollForm =>
   config?.kind === "poll"
     ? { ...config, arguments: JSON.stringify(config.arguments, null, 2) }
     : { toolId: "", action: "", arguments: "{}", itemsPath: "", idPath: "id", interval: 300 };
-const changeOf = (config?: Config): ChangeConfig => (config?.kind === "primitive" ? config : { tableId: "", operations: ["updated"] });
+const changeOf = (config?: Config, tableId?: string): ChangeConfig =>
+  config?.kind === "primitive" ? config : { tableId: tableId ?? "", operations: ["updated"] };
 const scheduleOf = (config?: Config) => (config?.kind === "schedule" ? { cron: config.cron, timezone: config.timezone } : { cron: "0 9 * * *", timezone: "" });
 
 type Props = {
   agentId: string;
   /** The trigger being edited; absent when creating. */
   trigger?: Trigger;
+  /** A new trigger's table: it starts on Table change, this table chosen (from the table's Triggers tab). */
+  tableId?: string;
   onClose: () => void;
 };
 
 const segment = "min-h-11 rounded-lg py-1.5 text-[13px] font-medium transition";
 
 /** Creates or edits one of an agent's triggers. A trigger keeps its kind: manual (chat or button), schedule or table change. Mount it only while open. */
-export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
+export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Props) {
   const { t } = useTranslation("agents");
   const done = () => onClose();
   // A webhook trigger just created stays open, on its URL: it is shown once.
@@ -63,9 +66,9 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
   const reset = useMutation(orpc.plugins.resetOverride.mutationOptions({ onSuccess: (_done, { field }) => takePlugins(field) }));
   const [name, setName] = useState(trigger?.name ?? "");
   const [instructions, setInstructions] = useState(trigger?.instructions ?? "");
-  const [starts, setStarts] = useState(startsOf(trigger?.config));
+  const [starts, setStarts] = useState(startsOf(trigger?.config, tableId));
   const [poll, setPoll] = useState(pollOf(trigger?.config));
-  const [change, setChange] = useState(changeOf(trigger?.config));
+  const [change, setChange] = useState(changeOf(trigger?.config, tableId));
   const [rateCap, setRateCap] = useState(trigger?.rateCap ?? 60);
   const zone = useScheduleTimezone();
   // A new one's zone is taken when Schedule is picked, and kept from then on.

@@ -13,17 +13,18 @@ import { PrimitiveDialog } from "../components/data/PrimitiveDialog.tsx";
 import { RowDetail } from "../components/data/RowDetail.tsx";
 import { MemoryPanel } from "../components/memory/MemoryPanel.tsx";
 import { StateTabs } from "../components/settings/Tabs.tsx";
+import { TableTriggers, tableTriggers } from "../components/data/TableTriggers.tsx";
 import { type DataSearch, parseDataSearch, toDataSearch } from "../lib/data-search.ts";
 import { orpc } from "../lib/api.ts";
 import { refused } from "../lib/run-watch.ts";
 
-const TABS = ["rows", "memory"] as const;
+const TABS = ["rows", "triggers", "memory"] as const;
 
 export const Route = createFileRoute("/_app/settings/data/$tableId")({
   // Kept as given; `parseDataSearch` drops what doesn't parse, so an old link still opens the table.
   validateSearch: (search: Record<string, unknown>): DataSearch => ({
     ...(search.q !== undefined && { q: typeof search.q === "string" ? search.q : JSON.stringify(search.q) }),
-    ...(search.tab === "memory" && { tab: search.tab }),
+    ...((search.tab === "memory" || search.tab === "triggers") && { tab: search.tab }),
     ...(typeof search.memory === "string" && { memory: search.memory }),
     ...(typeof search.field === "string" && { field: search.field }),
     ...(typeof search.row === "string" && { row: search.row }),
@@ -39,6 +40,7 @@ function TablePage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate({ from: Route.fullPath });
   const table = useQuery(orpc.tables.get.queryOptions({ input: { id: tableId } }));
+  const triggers = useQuery(tableTriggers(tableId));
   const [name, setName] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [settingEvents, setSettingEvents] = useState(false);
@@ -123,9 +125,11 @@ function TablePage() {
       )}
       <StateTabs
         label={t("table.tabs")}
-        tabs={TABS.map((tab) => [tab, t(`table.tab.${tab}`)] as const)}
+        tabs={TABS.map(
+          (tab) => [tab, tab === "triggers" && triggers.data ? t("table.tab.triggersCount", { count: triggers.data.length }) : t(`table.tab.${tab}`)] as const,
+        )}
         selected={search.tab ?? "rows"}
-        onSelect={(next) => void navigate({ search: (prev) => ({ ...prev, tab: next === "memory" ? next : undefined, memory: undefined }) })}
+        onSelect={(next) => void navigate({ search: (prev) => ({ ...prev, tab: next === "rows" ? undefined : next, memory: undefined }) })}
       >
         <TabsPrimitive.Content value="rows">
           <Grid
@@ -140,6 +144,9 @@ function TablePage() {
             requiredParent={table.data.parent?.required ? table.data.fields.find((f) => f.id === table.data.parent!.fieldId) : undefined}
           />
           {row && <RowDetail key={row} tableId={tableId} rowId={row} fields={table.data.fields} onClose={() => openRow(undefined)} />}
+        </TabsPrimitive.Content>
+        <TabsPrimitive.Content value="triggers">
+          <TableTriggers tableId={tableId} fields={table.data.fields} primitive={table.data.primitive} onEvents={() => setSettingEvents(true)} />
         </TabsPrimitive.Content>
         <TabsPrimitive.Content value="memory">
           <MemoryPanel

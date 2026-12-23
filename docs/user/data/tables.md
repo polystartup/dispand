@@ -111,6 +111,21 @@ Both rights apply to the same tables: **All tables** or **Only these tables**, u
 
 Every table also has a **Memory** tab, which holds what agents learned about it (see [Memory](../agents/memory.md)).
 
+## Triggers of a table
+
+The **Triggers** tab, beside **Rows**, lists what a change to this table starts: every agent's **Table change** trigger that watches it, oldest first. Its name shows how many there are, for example **Triggers (3)**. Each line shows:
+
+- the trigger's name, its agent, and **On** or **Off**;
+- what it watches, in a sentence: "A Job starts when a row is changed (a change to Status), and only if Status is Approved.";
+- why it starts nothing now, when it is so: "Waiting for a budget", or "A condition no longer fits the table" with the reason;
+- its last Job: when it started and how it ended (only a Job you may open). Without one, what its last change did, for example "Last change: …, Skipped: the agent may not read this".
+
+Select a line to open the trigger, as from its agent's **Triggers** tab. Select **New trigger**, pick the agent, then **Continue**: the trigger form opens on **Table change** with this table chosen (see [Triggers](../automate/triggers.md)). Only agents with **Work on data** on this table are offered; if none has it, the dialog says so.
+
+A poll that writes into the table, or an agent that only has the table, is not listed: neither starts when a row changes. Workflows start only by hand or on a schedule, so none is listed either.
+
+While the table's changes aren't events, the tab says "Changes to this table aren't events yet, so no trigger can start from them." and offers **Events and parent**, the same setting as in the table's menu (see [Events and parent](#events-and-parent)). **New trigger** shows once they are.
+
 ### Import a CSV file
 
 Press **Import CSV** above the grid to add rows from a CSV file, such as an export from Excel, Google Sheets or another tool.

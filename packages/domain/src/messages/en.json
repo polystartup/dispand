@@ -503,6 +503,7 @@
       "noConditions": "A Job has no values to set conditions on.",
       "argumentsTooLarge": "The arguments are larger than 16 KiB.",
       "pollSource": "A poll names one server or one catalog entry, not both.",
+      "agentOrTable": "Give an agent or a table, not both.",
       "doneWhenEmpty": "A check names a table, or conditions on the row, or both.",
       "doneWhenChat": "A chat has no check on its result.",
       "doneWhenRow": "Only a Table change trigger checks the row that started it, and not when a row is deleted.",
