@@ -2259,6 +2259,8 @@ export const tools = pgTable(
     actions: jsonb("actions").$type<ToolAction[]>().notNull().default([]),
     disabled: jsonb("disabled").$type<string[]>().notNull().default([]),
     actionsError: text("actions_error"),
+    // The actions the last listing that succeeded left out, each one's schema being over the limit (`MAX_SCHEMA_BYTES`).
+    actionsLeftOut: jsonb("actions_left_out").$type<string[]>().notNull().default([]),
     // The actions a poll may read, set by the owner; null: the ones the server marks read-only.
     // An action some agent must ask before using is never polled, whatever this says (`tools/pollable.ts`).
     pollable: jsonb("pollable").$type<string[]>(),

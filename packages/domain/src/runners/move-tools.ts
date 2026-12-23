@@ -67,7 +67,14 @@ export async function moveRunnerTools(context: Context, source: { id: string }, 
         if (reasons.some((r) => r !== "poll" || !abandoned)) return { reasons };
         const [row] = await tx
           .update(tools)
-          .set({ runnerId: target.id, actions: [], refreshedAt: null, catalogId: null, permissionRevision: sql`${tools.permissionRevision} + 1` })
+          .set({
+            runnerId: target.id,
+            actions: [],
+            actionsLeftOut: [],
+            refreshedAt: null,
+            catalogId: null,
+            permissionRevision: sql`${tools.permissionRevision} + 1`,
+          })
           .where(eq(tools.id, tool.id))
           .returning();
         await askAgain(tx, tool.id);

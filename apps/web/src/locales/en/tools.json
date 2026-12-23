@@ -129,6 +129,8 @@
     "saveAddress": "Save the new address before connecting: the sign-in is for the server the tool is saved with.",
     "actions": "Actions ({{count}})",
     "refresh": "Refresh",
+    "leftOut_one": "Left out: {{names}}. Its schema is larger than 64 KiB, the most Dispand keeps for one action, so no agent, poll or workflow can use it.",
+    "leftOut_other": "Left out: {{names}}. Each one's schema is larger than 64 KiB, the most Dispand keeps for one action, so no agent, poll or workflow can use them.",
     "actionsNote": "Disabling stops an action for agents, polls and workflows. Re-enabling keeps each agent's permissions; CLI sessions need a new session.",
     "noAction": "No action listed.",
     "enable": "Enable {{tool}} {{action}} workspace-wide",

@@ -32,6 +32,7 @@ const tool = {
   actions: [],
   disabled: [],
   actionsError: "The files of the plugin law-firm have the digest sha256:b, not sha256:a that this runner allowed.",
+  actionsLeftOut: [],
   runnerId: "runner_1",
   runnerTool: null,
   plugin: { id: "plugin_1", name: "law-firm" },

@@ -129,7 +129,6 @@
       "needsClient": "Le serveur d’autorisation de {{host}} ne prend en charge ni les documents de métadonnées du client ni l’enregistrement : saisissez l’identifiant client qu’il vous a donné.",
       "tooManyActions": "Le serveur propose plus de {{max}} actions.",
       "tooManyPages": "Le serveur liste ses actions sur plus de {{max}} pages.",
-      "schemaLarge": "Le schéma de l’action « {{name}} » dépasse 64 Kio.",
       "actionInvalid": "L’action « {{name}} » n’est pas valide : {{problem}}",
       "tooLarge": "{{host}} a envoyé plus de 16 Mio.",
       "tooManyValues": "{{host}} a envoyé un message trop volumineux pour être lu.",

@@ -157,7 +157,7 @@ See [Files](../data/files.md).
 | Tool address (URL) | 2,000 characters | Fixed |
 | Headers per tool | 20, each value one line of at most 4,000 characters | Fixed |
 | Actions a tool server may list | 200, in at most 64 pages | Fixed |
-| Size of one action's schema | 64 KiB | Fixed |
+| Size of one action's schema | 64 KiB; a larger action is left out, named on the tool's page | Fixed |
 | Waiting for a tool server's list of actions | 30 seconds | Fixed |
 | Waiting for a tool call | 5 minutes | Fixed |
 | What a tool server may send in one listing or one call | 16 MiB | Fixed |

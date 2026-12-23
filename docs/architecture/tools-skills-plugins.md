@@ -10,7 +10,8 @@
   optional `outputSchema`) and `actions_error`, the short reason the last one failed. Names are
   unique case-insensitively per owner. `ToolConnector` (`tools/mcp.ts`, `createMcpConnector`,
   `context.tools`) is the one way to call an MCP server over HTTP: `listActions` (30 s, at most
-  200 actions, 64 KiB per schema) and `callAction` (5 min; text parts joined, others as
+  200 actions; an action whose schema is over 64 KiB is left out alone, its name kept in
+  `tools.actions_left_out` and shown on the tool's page) and `callAction` (5 min; text parts joined, others as
   `[image]`/`[resource <uri>]`, cut at 200,000 characters with "[truncated]", NUL and lone
   surrogates made storable), one SDK client (`@modelcontextprotocol/client` v2) per listing or
   call. Its errors are `ToolError`s with a reason made here (host, status), never the server's

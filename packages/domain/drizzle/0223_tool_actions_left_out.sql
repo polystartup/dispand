@@ -1,0 +1,1 @@
+ALTER TABLE "tools" ADD COLUMN "actions_left_out" jsonb DEFAULT '[]'::jsonb NOT NULL;

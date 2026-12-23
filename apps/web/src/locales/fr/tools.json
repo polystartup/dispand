@@ -129,6 +129,8 @@
     "saveAddress": "Enregistrez la nouvelle adresse avant de vous connecter : la connexion vaut pour le serveur avec lequel l’outil est enregistré.",
     "actions": "Actions ({{count}})",
     "refresh": "Actualiser",
+    "leftOut_one": "Laissée de côté : {{names}}. Son schéma dépasse 64 Kio, le maximum que Dispand garde pour une action : aucun agent, sondage ni workflow ne peut l’utiliser.",
+    "leftOut_other": "Laissées de côté : {{names}}. Le schéma de chacune dépasse 64 Kio, le maximum que Dispand garde pour une action : aucun agent, sondage ni workflow ne peut les utiliser.",
     "actionsNote": "Désactiver arrête une action pour les agents, les sondages et les workflows. Réactiver garde les permissions de chaque agent ; les sessions CLI demandent une nouvelle session.",
     "noAction": "Aucune action listée.",
     "enable": "Activer {{tool}} {{action}} pour tout l’espace de travail",

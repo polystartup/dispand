@@ -311,6 +311,7 @@ export const toolRow = (given: Partial<Outputs["tools"]["list"][number]> = {}): 
   actions: [],
   disabled: [],
   actionsError: null,
+  actionsLeftOut: [],
   refreshedAt: null,
   catalogId: null,
   runnerId: null,

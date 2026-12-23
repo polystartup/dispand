@@ -72,7 +72,8 @@ export type ToolTarget = {
  * structured result. `readOnly` is the server's own claim (`marksReadOnly`): it decides nothing
  * by itself, and only fills an agent's unasked actions when a person adds the tool to it.
  */
-export type ToolAction = McpAction & { outputSchema?: Record<string, unknown>; readOnly?: true };
+/** `leftOut`: listed, but its schema is over `MAX_SCHEMA_BYTES`; the store keeps only its name (`actionsLeftOut`). */
+export type ToolAction = McpAction & { outputSchema?: Record<string, unknown>; readOnly?: true; leftOut?: true };
 
 /**
  * A file in a result's content (an image, audio, an embedded resource's blob): its bytes as the server
@@ -147,7 +148,11 @@ const MAX_CONFIRMATIONS = 2;
 /** A call's 2026-07-28 probe (`server/discover`) waits this long; a server that hasn't answered gets the 2025 handshake. */
 const PROBE_TIMEOUT_MS = 10_000;
 
-const Action = McpAction.extend({ outputSchema: McpAction.shape.inputSchema.optional(), readOnly: z.literal(true).optional() });
+const Action = McpAction.extend({
+  outputSchema: McpAction.shape.inputSchema.optional(),
+  readOnly: z.literal(true).optional(),
+  leftOut: z.literal(true).optional(),
+});
 
 /** NUL and lone surrogates become U+FFFD, so the value fits Postgres text and JSONB. */
 function storable<T>(value: T): T {
@@ -621,12 +626,11 @@ export function createMcpConnector(opts: ConnectorOptions = {}): ToolConnector {
         ...(marksReadOnly(tool.annotations) ? { readOnly: true as const } : {}),
       };
       const name = candidate.name.slice(0, 100);
-      for (const schema of [candidate.inputSchema, candidate.outputSchema]) {
-        if (schema !== undefined && JSON.stringify(schema).length > MAX_SCHEMA_BYTES) {
-          throw new ToolError("tools.fail.schemaLarge", { name });
-        }
-      }
-      const parsed = Action.safeParse(candidate);
+      // An action too large to keep is left out alone, its whole name checked as any other's: the server's other actions stay usable.
+      const tooLarge = [candidate.inputSchema, candidate.outputSchema].some(
+        (schema) => schema !== undefined && JSON.stringify(schema).length > MAX_SCHEMA_BYTES,
+      );
+      const parsed = Action.safeParse(tooLarge ? { name: candidate.name, description: "", inputSchema: { type: "object" }, leftOut: true } : candidate);
       if (!parsed.success) throw new ToolError("tools.fail.actionInvalid", { name, problem: z.prettifyError(parsed.error).slice(0, 200) });
       return parsed.data;
     });
