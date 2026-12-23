@@ -338,7 +338,7 @@ async function draftsFolder(client: ImapFlow): Promise<string> {
 
 /** A message built as nodemailer would send it, without sending it. */
 async function compose(message: Parameters<ReturnType<typeof createTransport>["sendMail"]>[0]): Promise<Buffer> {
-  const built = await createTransport({ streamTransport: true, buffer: true }).sendMail(message);
+  const built = await createTransport({ streamTransport: true, buffer: true }).sendMail(message); // NOSONAR: builds the message in memory, connects to nothing
   return built.message as Buffer;
 }
 

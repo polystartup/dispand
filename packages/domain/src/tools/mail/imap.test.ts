@@ -214,6 +214,14 @@ describe("drafting", () => {
     // Nothing went out: the only messages are the ones delivered and the drafts.
     expect(await rawOf("INBOX", "Re: Budget")).toBeUndefined();
 
+    // A tool saved before its address was kept drafts from its user, which is the address by default.
+    const older = target({ headers: { user: mail.user, password: mail.password } });
+    const untitled = await tools.callAction(older, "create_draft", { to: "sam@mail.test", body: "No subject" }, signal());
+    expect(untitled.structured).toMatchObject({ folder: "Drafts", subject: "" });
+    await expect(
+      tools.callAction(target(), "create_draft", { to: "sam@mail.test", subject: "Huge", body: "x".repeat(17 * 1024 * 1024) }, signal()),
+    ).rejects.toMatchObject({ say: { key: "tools.fail.mailTooLarge" } });
+
     await expect(tools.callAction(target(), "create_draft", { replyToMessageId: "1:999999", body: "x" }, signal())).rejects.toMatchObject({
       say: { key: "tools.fail.messageNotFound" },
     });
