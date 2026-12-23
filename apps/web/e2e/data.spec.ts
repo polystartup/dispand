@@ -238,6 +238,25 @@ test("sort, filter, row detail and files", async ({ page }) => {
   expect(csv).toBe("\uFEFFName,Score,Mission statement,Logo\r\n" + "Other,9,,\r\n" + 'Dispand,5,Let agents do the busywork.,"logo.png, evil.svg"\r\n');
 });
 
+test("import a CSV file as a new table: one text field per column, every row", async ({ page }) => {
+  await openApp(page);
+  await page.goto("/settings/data");
+  await hydrated(page);
+  await page.getByRole("button", { name: "Import CSV" }).click();
+  const dialog = page.getByRole("dialog");
+  const csv = "Company,Contact,,Company\nAcme,Ada,x,again\nNorthwind,Grace,,\n";
+  await dialog.getByLabel(/^CSV file \(/).setInputFiles({ name: "Leads import.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  await expect(dialog.getByLabel("Table name")).toHaveValue("Leads import");
+  expect(await axeViolations(page)).toEqual([]);
+  await shots(page, "import-new-table");
+  await dialog.getByRole("button", { name: "Import as a new table" }).click();
+  await expect(page).toHaveURL(/\/settings\/data\/tbl_/);
+  await expect.poll(() => headers(page)).toEqual(expect.arrayContaining(["Company", "Contact", "Column 3", "Company 2"]));
+  await expect(cell(page, "Company", 1)).toHaveText("Northwind");
+  await expect(cell(page, "Company 2", 0)).toHaveText("again");
+  await expect(page.getByText("2 rows", { exact: true })).toBeVisible();
+});
+
 test("import a CSV file: columns matched, a dry run, then every row at once", async ({ page }) => {
   await openApp(page);
   await page.goto("/settings/data");

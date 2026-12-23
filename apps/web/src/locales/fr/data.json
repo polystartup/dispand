@@ -224,6 +224,9 @@
     "noJobs": "Ne pas lancer de Jobs pour ces lignes",
     "cancel": "Annuler",
     "apply_one": "Importer {{count}} ligne",
-    "apply_other": "Importer {{count}} lignes"
+    "apply_other": "Importer {{count}} lignes",
+    "newTitle": "Importer un fichier CSV comme nouvelle table",
+    "newDescription": "Chaque colonne de la première ligne du fichier devient un champ texte, et chaque autre ligne une ligne. Vous pourrez changer le type des champs ensuite.",
+    "create": "Importer comme nouvelle table"
   }
 }

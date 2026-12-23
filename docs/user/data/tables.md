@@ -18,6 +18,10 @@ The table starts with one text field called Name. Names hold 1 to 100 characters
 
 The list shows each table with its number of rows.
 
+### Start from a CSV file
+
+To make a table from a spreadsheet, click **Import CSV** next to **New table**, choose the file and click **Import as a new table**. The table is named after the file; change the name before importing if you want. Each column of the file's first row becomes a text field, named after it (an empty name becomes "Column 3", a repeated one "Company 2"), and every other row becomes a row. The table opens once its rows are in, or nothing is made at all. Change a field's type afterwards, for example to Number or Date: the cells it can't read are shown before anything changes. The same limits apply as for [an import into a table](#import-a-csv-file).
+
 ## Fields
 
 Click the plus button at the right end of the field headers, type a **Field name**, pick a **Type** and click **Add field**.

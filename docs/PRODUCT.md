@@ -363,7 +363,7 @@ Status: Prototype
     table its rows belong to, field management (add, rename, reorder, retype,
     delete), sort and filter, a row detail and image upload, a CSV download of the rows
     the filter and sort show, and a CSV import that matches columns to fields and says, before
-    anything is added, how many rows come in and which cells can't be read. A retype shows how many cells
+    anything is added, how many rows come in and which cells can't be read, or makes a new table from the file's header. A retype shows how many cells
     would be cleared before anything changes. Data steps in a workflow create, update and find
     rows, and what they take from upstream is added to the agents' expected outputs. Grid and
     Table widgets show a table's rows on any page and update live; pages are made, renamed, pinned

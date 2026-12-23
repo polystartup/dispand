@@ -393,6 +393,25 @@ test("rows.import refuses a table whose rows need a parent: a CSV file can't nam
   await expect(call(router.rows.import, { tableId: table.id, file, dryRun: true }, { context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
 });
 
+test("rows.importNew makes a table from the file's header, every field text, with every row; a name taken makes nothing", async () => {
+  const context = await ownerContext();
+  const file = new File(["Client;;client;Due\nAcme;x;y;31/12/2026\nBeta;;;\n"], "clients.csv");
+  const made = await call(router.rows.importNew, { name: "Clients", file }, { context });
+  expect(made).toMatchObject({ added: 2, unreadable: [] });
+  const table = await call(router.tables.get, { id: made.tableId }, { context });
+  expect(table.fields.map((f) => [f.name, f.type])).toEqual([
+    ["Client", "text"],
+    ["Column 2", "text"],
+    ["client 2", "text"],
+    ["Due", "text"],
+  ]);
+  const listed = await call(router.rows.list, { tableId: table.id }, { context });
+  expect(listed.rows.map((r) => r.values[table.fields[3]!.id])).toEqual(["31/12/2026", undefined]);
+  expect((await context.db.select().from(audit).where(eq(audit.action, "table.imported"))).map((r) => r.details)).toMatchObject([{ items: 2, fields: 4, events: 0 }]);
+  await expect(call(router.rows.importNew, { name: "clients", file }, { context })).rejects.toMatchObject({ code: "CONFLICT" });
+  expect(await call(router.tables.list, {}, { context })).toHaveLength(1);
+});
+
 test("rows.import refuses a file over 10 MiB before reading it, and a map naming another table's field", async () => {
   const context = await ownerContext();
   const { table } = await projects(context);

@@ -1322,6 +1322,7 @@ export const NOT_TOOLS: string[] = [
   "files.hold",
   // A person's CSV file: it travels with the call, which an agent can't make (`rows_import_file` is theirs).
   "rows.import",
+  "rows.importNew",
   "rows.editFiles",
   "rows.stream",
   // The pages the person sees: their own, and the ones agents built for the workspace.

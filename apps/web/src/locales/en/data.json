@@ -224,6 +224,9 @@
     "noJobs": "Don't start Jobs for these rows",
     "cancel": "Cancel",
     "apply_one": "Import {{count}} row",
-    "apply_other": "Import {{count}} rows"
+    "apply_other": "Import {{count}} rows",
+    "newTitle": "Import a CSV file as a new table",
+    "newDescription": "Each column of the file's first row becomes a text field, and every other row a row. You can change the fields' types afterwards.",
+    "create": "Import as a new table"
   }
 }

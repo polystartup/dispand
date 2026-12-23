@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Empty, List } from "../components/settings/parts.tsx";
 import { DataTabs } from "../components/settings/ResourceTabs.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
+import { ImportTableButton } from "../components/data/ImportDialog.tsx";
 import { orpc } from "../lib/api.ts";
 import { qualifiedName } from "@dispand/domain/plugins/names";
 
@@ -33,7 +34,7 @@ function Tables() {
     create.mutate({ name: name.trim() });
   };
 
-  const newTable = naming ? (
+  const form = naming ? (
     <form onSubmit={submit} className="flex flex-wrap items-center gap-2">
       <Input
         aria-label={t("tables.name")}
@@ -54,6 +55,12 @@ function Tables() {
     <Button onClick={() => setNaming(true)}>
       <Plus /> {t("tables.new")}
     </Button>
+  );
+  const newTable = (
+    <div className="flex flex-wrap items-center gap-2">
+      {form}
+      <ImportTableButton />
+    </div>
   );
 
   return (

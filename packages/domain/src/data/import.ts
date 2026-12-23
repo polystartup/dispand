@@ -3,6 +3,7 @@ import { z } from "zod";
 import { type Message, say } from "../messages/index.ts";
 import { type Cell, type FieldSchema, IMPORTABLE_TYPES, parseCellText } from "./fields.ts";
 import { MAX_FIELDS } from "./tables.ts";
+import { storableText } from "../text.ts";
 
 // A CSV file read into a table's rows (`rows.import`). Pure: the procedure reads the file, this
 // turns its bytes into cells, and says which cells couldn't be read, without writing anything.
@@ -122,4 +123,17 @@ export function rowsOf(file: CsvFile, map: ColumnMap, fields: FieldSchema[]): { 
     return row;
   });
   return { values, unreadable: [...unreadable.values()] };
+}
+
+/** A new table's field names from a header: each column's own, trimmed and storable, or "Column N" when empty, made unique (as fields are, ignoring case). */
+export function fieldNames(header: string[]): string[] {
+  const seen = new Set<string>();
+  return header.map((column, i) => {
+    // Cut first, then made storable: a cut can split a surrogate pair.
+    const base = storableText((column || `Column ${i + 1}`).slice(0, 95));
+    let name = base;
+    for (let n = 2; seen.has(name.toLowerCase()); n++) name = `${base} ${n}`;
+    seen.add(name.toLowerCase());
+    return name;
+  });
 }
