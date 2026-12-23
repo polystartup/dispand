@@ -5,7 +5,7 @@ sidebar:
   order: 3
 ---
 
-Dispand tells you about items waiting for you in two ways. It sends no e-mail notifications. You choose what you hear about, and how, under **Notifications** in [Your profile](../workspace/account.md#your-profile).
+Dispand tells you about items waiting for you with the Inbox count, browser notifications and, where your install sends mail, e-mail. You choose what you hear about, and how, under **Notifications** in [Your profile](../workspace/account.md#your-profile).
 
 ## The Inbox count
 
@@ -20,7 +20,7 @@ With browser notifications on, your browser alerts you when something needs you,
 Open the account menu and select **Your profile**. Under **Notifications**:
 
 - **Tell me when** has two switches: **An approval or question waits for me** and **A Job of mine fails**. Both are on to start.
-- **Tell me by** has **Notifications on my devices**, on to start, with the browser's own settings below it.
+- **Tell me by** has **Notifications on my devices**, on to start, with the browser's own settings below it, and **E-mail to** *your address*, off to start (see [E-mail](#e-mail)).
 
 Each switch saves as you flip it, and the page says "Saved.". With a switch off, nothing of that kind is sent to any of your devices; turned on again, what still waits goes out as one notification. The Inbox links there at the bottom: "Choose what you hear about and how in Your profile."
 
@@ -71,7 +71,21 @@ Signing out removes that browser's subscription, and so does **Switch account** 
 
 If your session ends without signing out and someone else signs in on that browser, its notifications become theirs once they open the **Inbox**. To get yours there again, sign in and open the **Inbox**.
 
-### If it doesn't work
+## E-mail
+
+With **E-mail to** *your address* on in **Your profile**, Dispand e-mails you what you chose under **Tell me when**:
+
+- What came after you turned it on, each item once, and at most one e-mail an hour. What comes in the meantime goes in the next one. A failing schedule or trigger is mailed once until you acknowledge its failure in the Inbox.
+- The same sentence as the notification, for the newest item, such as "A Job of *agent* failed.", then how many items wait for you, with a link to the Inbox. It is in the language you chose under **Language**, else in English.
+- Never a question's text, an answer, a proposal, an amount or why a Job failed.
+- A link to **Your profile** to turn it off. Replies to the address it comes from aren't read.
+
+The switch shows only where it can reach you. Otherwise the section says why:
+
+- "This Dispand doesn't send e-mail. Turn on notifications on your devices instead." Your install has no way to send mail.
+- "Your e-mail address isn't verified, so nothing is sent to it."
+
+## If it doesn't work
 
 - **"Blocked in this browser's settings."** You refused notifications. Allow them for the site in your browser's settings, then reload.
 - **"Notifications could not be turned on in this browser. Try again."** Retry. If it persists, check your browser blocks nothing for this site.
@@ -80,7 +94,7 @@ If your session ends without signing out and someone else signs in on that brows
 - **"Browser notifications need HTTPS or localhost. The bell still counts what waits."** The page isn't served over HTTPS, or this browser has no notifications. The Inbox count still works.
 
 :::self-hosted
-Browser notifications need the app served over HTTPS, or opened at `localhost`. A plain HTTP install can't turn them on. Set up HTTPS first: see [HTTPS and reverse proxy](../self-hosting/reverse-proxy.md). The server sends each notification through your browser vendor's push service, so it needs outbound HTTPS access to the internet. Dispand sends no e-mail: it alerts you through the Inbox count and browser notifications.
+Browser notifications need the app served over HTTPS, or opened at `localhost`. A plain HTTP install can't turn them on. Set up HTTPS first: see [HTTPS and reverse proxy](../self-hosting/reverse-proxy.md). The server sends each notification through your browser vendor's push service, so it needs outbound HTTPS access to the internet. A self-hosted install sends no e-mail: **Your profile** says so instead of offering it, and Dispand alerts you through the Inbox count and browser notifications.
 :::
 
 :::hosted

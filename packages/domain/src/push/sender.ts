@@ -7,12 +7,14 @@ import { detached, eachScope, inScope, type Scope, SYSTEM } from "../db/scope.ts
 import { ANY_WORKSPACE, type Engine } from "../engine/engine.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { failureItemsOf, failureNeedsYou, sourceOf, unacknowledgedFailure } from "../jobs/failures.ts";
-import { pushes } from "../notifications/settings.ts";
+import { emailTargets, sendEmails } from "../notifications/email.ts";
+import { type NoticeEmail, pushes } from "../notifications/settings.ts";
 import { errorKind, logError } from "../log.ts";
 import { type Language, rendered } from "../messages/index.ts";
 import type { SecretBox } from "../secrets.ts";
 import { waitingTotal } from "../questions/procedures.ts";
-import { hiddenSource, isFor, mayBeFor } from "../spending/items.ts";
+import { isFor, mayBeFor } from "../spending/items.ts";
+import { asked, itemText, ofItem, toldKinds } from "./items.ts";
 import { inSpan, meter, recordError, tracer } from "../telemetry/index.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { visibleText } from "../visible-text.ts";
@@ -74,17 +76,17 @@ type Options = {
   send?: Send;
   windowMs?: number;
   retryMs?: number;
+  /** Notices by e-mail too, where the install sends mail (`notifications/email.ts`): how, and the app's address for its links. */
+  email?: { send: NoticeEmail; appUrl: string };
 };
 
 /**
  * What may wait: a pending Inbox item (never a consult) that a device made before it was asked, of a person it may be for
  * (`mayBeFor`), hasn't got. Read across workspaces under SYSTEM, so by ids and kinds only.
  */
-const unsent = and(eq(questions.status, "pending"), ne(questions.kind, "consult"), isNull(pushDeliveries.questionId));
+const unsent = and(asked, isNull(pushDeliveries.questionId));
 /** What waits, read in a workspace's scope: of the notices, only a reached budget's item and a limit-per-Job item are pushed. */
-const waiting = and(unsent, or(ne(questions.kind, "notice"), sql`${questions.payload}->>'notice' in ('reached', 'jobLimit')`));
-/** An item's workspace: its run's, or, for a notice, its spending row's. */
-const ofItem = eq(workspaces.id, sql`coalesce(${runs.workspaceId}, ${spending.workspaceId})`);
+const waiting = and(unsent, toldKinds);
 /**
  * The devices an item goes to, read on every flush: its addressee's; for a notice, each of those who manage its workspace now.
  * `shortcut: each notice waiting is compared with every device; join the workspace's members first once there are thousands of both.`
@@ -333,8 +335,20 @@ export class PushSender {
     return inSpan(traces, "push.flush", {}, errorKind, async (span) => {
       let items = 0;
       const outcomes: string[] = [];
+      let retryIn: number | undefined;
+      const { email } = this.options;
+      // A scope both lists is worked once.
+      const targets = async (db: Db) => {
+        const all = [...(await pushTargets(db)), ...(email ? await emailTargets(db) : [])];
+        return [...new Map(all.map((t) => [`${t.workspaceId}\u0000${t.userId}`, t])).values()];
+      };
       // Per workspace and recipient (`eachScope`); once, as is, on a single-tenant database.
-      await eachScope(this.db, pushTargets, async () => {
+      await eachScope(this.db, targets, async () => {
+        if (email) {
+          const mailed = await sendEmails(this.db, email.send, email.appUrl, (item) => this.stillTheirs(item));
+          if (mailed.failed) outcomes.push("failed");
+          if (mailed.retryIn !== undefined) retryIn = Math.min(retryIn ?? mailed.retryIn, mailed.retryIn);
+        }
         const waiting = await waitingItems(this.db);
         const failed = await failedItems(this.db);
         items += waiting.length + failed.length;
@@ -349,7 +363,9 @@ export class PushSender {
         );
       });
       span.setAttribute("dispand.push.items", items);
-      if (items === 0) {
+      // A person held back by the hour gets their e-mail once it is up.
+      if (retryIn !== undefined) this.wake(retryIn);
+      if (items === 0 && !outcomes.includes("failed")) {
         // Nothing waits: a streak of failures is over.
         this.failures = 0;
         return;
@@ -359,13 +375,18 @@ export class PushSender {
     });
   }
 
+  /** Whether an escalation is still the person's (`checkEscalation`); one whose addressee may no longer be asked moves on now. */
+  private async stillTheirs(item: { itemId: string; ownerId: string }): Promise<boolean> {
+    return (await this.engine.checkEscalation(item.itemId, { type: "scheduler" })) === item.ownerId;
+  }
+
   /** What waits in the Inbox: an escalation still theirs, and an item still for them. */
   private readonly waitingKind: Kind<Waiting> = {
     settle: async (waiting) => {
       // Check at use, on every flush, retries included: an escalation whose addressee may no longer
       // be asked moves on (`checkEscalation`), and reaches its new addressee on the next flush instead.
       const items: Waiting[] = [];
-      for (const item of waiting) if (!item.route || (await this.engine.checkEscalation(item.itemId, { type: "scheduler" })) === item.ownerId) items.push(item);
+      for (const item of waiting) if (!item.route || (await this.stillTheirs(item))) items.push(item);
       return items;
     },
     theirs: async (items, to) => {
@@ -384,7 +405,8 @@ export class PushSender {
       const ids = new Set(theirs.map((q) => q.id));
       return items.filter((i) => ids.has(i.itemId));
     },
-    text: (newest, language, count) => this.textOf(newest, language, count),
+    // Names an agent or a workflow chose: their hidden characters written out, as on every screen.
+    text: async (newest, language, count) => visibleText(await itemText(this.db, newest, language, count)),
     record: (items) =>
       this.db
         .insert(pushDeliveries)
@@ -419,30 +441,6 @@ export class PushSender {
         .values(items.map((i) => ({ runId: i.itemId, subscriptionId: i.subscriptionId })))
         .onConflictDoUpdate({ target: [pushFailureDeliveries.runId, pushFailureDeliveries.subscriptionId], set: { sentAt: sql`now()` } }),
   };
-
-  /** What a push for `count` items says, by the newest: whose budget holds work or whose limit per Job is reached, never an amount nor whether a budget was spent, nor a Job hidden from its recipient. */
-  private async textOf(waiting: Waiting, language: Language, count: number): Promise<string> {
-    // Names an agent or a workflow chose: their hidden characters written out, as on every screen.
-    return visibleText(await this.wordsOf(waiting, language, count));
-  }
-
-  private async wordsOf({ kind, payload, ownerId, agentName, workflowName, trial }: Waiting, language: Language, count: number): Promise<string> {
-    if (payload.kind === "notice" && payload.notice === "reached")
-      return rendered(language, `inbox.budget.push.${payload.scope}`, {
-        // By its agent's name then.
-        agent: (payload.scope === "trigger" ? payload.agentName : payload.name) ?? "",
-        count,
-      });
-    if (payload.kind === "notice" && payload.notice === "jobLimit") {
-      const hidden = await hiddenSource(this.db, payload, ownerId);
-      if (hidden) return rendered(language, hidden === "gone" ? "inbox.jobLimit.pushGone" : "inbox.jobLimit.pushPrivate", { count });
-      return rendered(language, "inbox.jobLimit.push", { agent: payload.agentName ?? "", count });
-    }
-    return rendered(language, `push.${kind === "approval" ? (trial ? "trialApproval" : "approval") : "question"}`, {
-      agent: agentName ?? workflowName ?? "",
-      count,
-    });
-  }
 
   /** One push to one subscription for its waiting items (newest first): sent, gone (404 or 410: deleted), or failed (tried again). */
   private async sendOne<T extends Item>(group: T[], vapid: { publicKey: string; privateKey: string }, kind: Kind<T>): Promise<string> {

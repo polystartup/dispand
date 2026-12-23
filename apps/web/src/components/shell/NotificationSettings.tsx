@@ -6,11 +6,11 @@ import { box } from "../settings/parts.tsx";
 import { orpc } from "../../lib/api.ts";
 import { DeviceNotices } from "./DeviceNotices.tsx";
 
-type Key = "waiting" | "jobFailed" | "push";
+type Key = "waiting" | "jobFailed" | "push" | "email";
 
 /**
  * Your profile › Notifications: what the person hears about (something waits for them, a Job of theirs failed) and how
- * (their devices). Each switch saves as it is flipped. Theirs in every workspace.
+ * (their devices, their e-mail where the install sends it). Each switch saves as it is flipped. Theirs in every workspace.
  */
 export function NotificationSettings() {
   const { t } = useTranslation("shell");
@@ -18,7 +18,9 @@ export function NotificationSettings() {
   const settings = useQuery(orpc.notifications.get.queryOptions());
   const devices = useQuery(orpc.push.list.queryOptions());
   const save = useMutation(
-    orpc.notifications.update.mutationOptions({ onSuccess: (data) => queryClient.setQueryData(orpc.notifications.get.queryKey(), data) }),
+    orpc.notifications.update.mutationOptions({
+      onSuccess: (data) => queryClient.setQueryData(orpc.notifications.get.queryKey(), (old) => old && { ...old, ...data }),
+    }),
   );
   // What each switch shows and saves.
   const bound = (key: Key) => ({
@@ -29,6 +31,8 @@ export function NotificationSettings() {
   const waiting = bound("waiting");
   const jobFailed = bound("jobFailed");
   const push = bound("push");
+  const email = bound("email");
+  const mail = settings.data?.mail;
   const legend = "mb-1 text-[13px] font-medium text-muted";
   return (
     <section aria-labelledby="notifications" className="space-y-4">
@@ -56,6 +60,9 @@ export function NotificationSettings() {
             <DeviceNotices />
           </div>
         </Row>
+        {mail === "ready" && <Row label={t("notifications.email", { email: settings.data?.address })} {...email} />}
+        {/* Where it can't reach the person, why, with what to do instead. */}
+        {(mail === "noMail" || mail === "unverified") && <p className="py-2 text-[13px] text-muted">{t(`notifications.${mail}`)}</p>}
       </fieldset>
       <p role="status" className="text-[13px] text-muted">
         {save.isSuccess ? t("notifications.saved") : ""}

@@ -1089,5 +1089,16 @@
   },
   "help": {
     "pageNotFound": "This page is not in the guide of this version."
+  },
+  "notifications": {
+    "noEmail": "E-mail can't reach you here: this install sends none, or your address isn't verified."
+  },
+  "email": {
+    "subject_one": "Dispand: something waits for you",
+    "subject_other": "Dispand: {{count}} items wait for you",
+    "waiting_one": "1 item waits for you in Dispand:",
+    "waiting_other": "{{count}} items wait for you in Dispand:",
+    "off": "You get this e-mail because e-mail notifications are on in Your profile. Turn them off there:",
+    "noReply": "Replies to this address aren't read."
   }
 }

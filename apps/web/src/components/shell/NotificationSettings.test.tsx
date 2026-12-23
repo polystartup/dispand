@@ -23,8 +23,8 @@ function show() {
 }
 
 test("Notifications › what to hear about and how, each switch saved as it is flipped, and a word when no device gets them", async () => {
-  fake.notifications.get.mockResolvedValue({ waiting: true, jobFailed: true, push: true });
-  fake.notifications.update.mockResolvedValue({ waiting: true, jobFailed: false, push: true });
+  fake.notifications.get.mockResolvedValue({ waiting: true, jobFailed: true, push: true, email: false, mail: "noMail", address: "ada@example.com" });
+  fake.notifications.update.mockResolvedValue({ waiting: true, jobFailed: false, push: true, email: false });
   fake.push.list.mockResolvedValue({ publicKey: "AAAA", devices: [] });
   show();
   const section = await screen.findByRole("region", { name: "Notifications" });
@@ -42,7 +42,7 @@ test("Notifications › what to hear about and how, each switch saved as it is f
 });
 
 test("Notifications › a switch the server didn't save stays as it was and says so", async () => {
-  fake.notifications.get.mockResolvedValue({ waiting: true, jobFailed: true, push: true });
+  fake.notifications.get.mockResolvedValue({ waiting: true, jobFailed: true, push: true, email: false, mail: "noMail", address: "ada@example.com" });
   fake.notifications.update.mockRejectedValue(new Error("offline"));
   fake.push.list.mockResolvedValue({ publicKey: "AAAA", devices: [] });
   show();
@@ -51,4 +51,27 @@ test("Notifications › a switch the server didn't save stays as it was and says
   await userEvent.click(waiting);
   expect((await screen.findByRole("alert")).textContent).toBe("That didn't save. Try again.");
   expect(waiting.checked).toBe(true);
+});
+
+test("Notifications › e-mail: a switch with the address where it can go, else why not and what to do instead", async () => {
+  const settings = { waiting: true, jobFailed: true, push: true, email: false, address: "ada@example.com" };
+  fake.notifications.get.mockResolvedValue({ ...settings, mail: "ready" });
+  fake.notifications.update.mockResolvedValue({ waiting: true, jobFailed: true, push: true, email: true });
+  fake.push.list.mockResolvedValue({ publicKey: "AAAA", devices: [] });
+  show();
+  const email = await screen.findByRole<HTMLInputElement>("switch", { name: "E-mail to ada@example.com" });
+  await vi.waitFor(() => expect(email.disabled).toBe(false));
+  expect(email.checked).toBe(false);
+  await userEvent.click(email);
+  expect(fake.notifications.update.mock.calls[0]![0]).toEqual({ email: true });
+  await vi.waitFor(() => expect(email.checked).toBe(true));
+  cleanup();
+  fake.notifications.get.mockResolvedValue({ ...settings, mail: "noMail" });
+  show();
+  expect(await screen.findByText("This Dispand doesn't send e-mail. Turn on notifications on your devices instead.")).toBeTruthy();
+  expect(screen.queryByRole("switch", { name: /E-mail/ })).toBeNull();
+  cleanup();
+  fake.notifications.get.mockResolvedValue({ ...settings, mail: "unverified" });
+  show();
+  expect(await screen.findByText("Your e-mail address isn't verified, so nothing is sent to it.")).toBeTruthy();
 });
