@@ -62,7 +62,7 @@ function useFirstMeetingFocus(firstMeeting: boolean | undefined, typing: boolean
 }
 
 /** The ready-made setups, behind a button in the composer's row: it takes no height of its own on a small screen. Each fills the message box, never sends. */
-function ReadyMadeMenu({ draft }: { draft: boolean }) {
+function ReadyMadeMenu({ draft }: Readonly<{ draft: boolean }>) {
   const { t } = useTranslation("chat");
   const aui = useAui();
   return (
