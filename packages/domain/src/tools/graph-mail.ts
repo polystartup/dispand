@@ -16,7 +16,7 @@ export const PAGE_SIZE = 50;
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
 const SUMMARY = "id,conversationId,subject,from,toRecipients,receivedDateTime,bodyPreview,hasAttachments,isRead";
-const MESSAGE = "id,conversationId,internetMessageId,subject,from,toRecipients,ccRecipients,receivedDateTime,body,hasAttachments";
+const MESSAGE = `${SUMMARY},internetMessageId,ccRecipients,body`;
 
 /** A refusal said in Dispand's words. */
 class Refusal extends Error {}
@@ -116,7 +116,7 @@ export function graphMailServer(): InProcessServer {
       server.registerTool(
         "search_messages",
         {
-          description: `Search the mailbox, newest first, ${PAGE_SIZE} a page. Without a query, lists a folder (the inbox by default). \`since\` keeps messages received at or after that time. Pass \`next\` back as \`pageToken\` for the next page.`,
+          description: `Search the mailbox, newest first, ${PAGE_SIZE} a page: a query searches every folder unless one is given; without a query, lists a folder (the inbox by default). \`since\` keeps messages received at or after that time. Pass \`next\` back as \`pageToken\` for the next page.`,
           inputSchema: z.object({
             query: z.string().max(500).optional().describe("Words to search for (subject, body, people)"),
             folder: z.string().max(200).optional().describe("A folder: inbox (default), sentitems, drafts, archive, or a folder id"),
@@ -135,7 +135,9 @@ export function graphMailServer(): InProcessServer {
               params.set("$orderby", "receivedDateTime desc");
               if (since) params.set("$filter", `receivedDateTime ge ${new Date(since).toISOString()}`);
             }
-            url = `${GRAPH_URL}/mailFolders/${segment(folder ?? "inbox")}/messages?${params.toString()}`;
+            // A query without a folder searches the whole mailbox; a listing without one is the inbox.
+            const where = folder === undefined && query ? "" : `/mailFolders/${segment(folder ?? "inbox")}`;
+            url = `${GRAPH_URL}${where}/messages?${params.toString()}`;
           }
           const page = await json<{ value?: GraphMessage[]; "@odata.nextLink"?: string }>(url);
           const from = since ? Date.parse(since) : undefined;

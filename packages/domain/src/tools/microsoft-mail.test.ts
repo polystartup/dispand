@@ -79,11 +79,17 @@ function fakeMicrosoft() {
       if (!token || !access.has(token))
         return Response.json({ error: { code: "InvalidAuthenticationToken", message: `token ${token} expired` } }, { status: 401 });
       const path = url.pathname.slice("/v1.0/me".length);
+      if (path === "/messages" && url.searchParams.get("$search") === '"older"') return Response.json({ value: [messages[1]] });
       if (path === "/mailFolders/inbox/messages") {
         if (url.searchParams.get("$skiptoken") === "2") return Response.json({ value: [messages[1]] });
         return Response.json({ value: [messages[0]], "@odata.nextLink": `${GRAPH_URL}/mailFolders/inbox/messages?$skiptoken=2` });
       }
-      if (path === "/messages/m1") return Response.json({ ...messages[1], body: { contentType: "text", content: `Hello (${req.headers.get("prefer")})` } });
+      if (path === "/messages/m1")
+        return Response.json({
+          ...messages[1],
+          isRead: url.searchParams.get("$select")?.includes("isRead"),
+          body: { contentType: "text", content: `Hello (${req.headers.get("prefer")})` },
+        });
       if (path === "/messages/m1/attachments") return Response.json({ value: attachments });
       const attachment = attachments.find((a) => path === `/messages/m1/attachments/${a.id}`);
       if (attachment) return Response.json(attachment);
@@ -194,9 +200,13 @@ test("connecting with the install's client: Microsoft's fixed endpoints, its sec
   expect(search).toMatchObject({ ok: true, result: { isError: false, structured: { messages: [{ id: "m2", from: "Ada <ada@example.com>" }] } } });
   const next = search.result.structured?.next as string;
   expect(await callAction(s, "search_messages", { pageToken: next })).toMatchObject({ result: { structured: { messages: [{ id: "m1" }] } } });
+  // A query searches every folder.
+  expect(await callAction(s, "search_messages", { query: "older" })).toMatchObject({ result: { structured: { messages: [{ id: "m1" }] } } });
   // HTML bodies come as text: Graph is asked for it.
   expect(await callAction(s, "get_message", { id: "m1" })).toMatchObject({
-    result: { structured: { body: 'Hello (outlook.body-content-type="text")', attachments: [{ id: "a1", name: "note.txt" }, { id: "a2" }, { id: "a3" }] } },
+    result: {
+      structured: { isRead: true, body: 'Hello (outlook.body-content-type="text")', attachments: [{ id: "a1", name: "note.txt" }, { id: "a2" }, { id: "a3" }] },
+    },
   });
   const file = await callAction(s, "get_attachment", { messageId: "m1", attachmentId: "a1" });
   expect(file).toMatchObject({ ok: true, result: { isError: false } });

@@ -8,7 +8,7 @@ polls as any HTTP tool. No runner, and no server of Microsoft's beyond Graph and
 - **Address.** The tool's address is `https://graph.microsoft.com/v1.0/me`. Only a tool made
   from this catalog entry, at exactly this address, is served in process; a custom tool naming it
   is an ordinary HTTP tool and gets neither the server nor the install's client.
-- **Actions.** `search_messages` (query, folder, since, page token; newest first, 50 a page),
+- **Actions.** `search_messages` (query over every folder or one, folder, since, page token; newest first, 50 a page),
   `get_message` (headers, the body as text, which Graph converts when asked, the attachment list),
   `get_attachment` (one file attachment, at most 10 MiB). All three only read and run unasked.
 - **Errors.** Graph's own error text never reaches the agent: each refusal is a short reason of

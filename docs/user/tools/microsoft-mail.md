@@ -13,7 +13,7 @@ Anyone in the workspace whose agents are given the tool can read the mailbox it 
 
 | Action | Does | Asks first by default |
 | --- | --- | --- |
-| `search_messages` | Searches the mailbox or lists a folder (the inbox by default), newest first, 50 a page. `since` keeps messages received at or after a time. | No |
+| `search_messages` | Searches every folder, or the one you name, for words; without words, lists a folder (the inbox by default). Newest first, 50 a page. `since` keeps messages received at or after a time. | No |
 | `get_message` | Reads one message: its headers, its body as text, and its attachments' names, types and sizes. | No |
 | `get_attachment` | Gets one attachment as a file, at most 10 MiB. Attached messages and links aren't files. | No |
 
@@ -56,7 +56,7 @@ To provide one, register an app in Microsoft Entra as in [Use your own Microsoft
 Without a provided client, register an app of your own in the [Microsoft Entra admin center](https://entra.microsoft.com):
 
 1. Open **Entra ID**, then **App registrations**, then **New registration**.
-2. Name it, and for **Supported account types** choose accounts in any organizational directory and personal Microsoft accounts. Choose only your organization's directory if only your organization's accounts will connect.
+2. Name it, and for **Supported account types** choose accounts in any organizational directory and personal Microsoft accounts. Dispand signs in at Microsoft's endpoint for all accounts, which refuses an app limited to one organization's directory.
 3. Under **Redirect URI**, choose **Web** and enter your Dispand address followed by `/oauth/callback`, such as `https://dispand.example.com/oauth/callback`.
 4. Click **Register**, and copy the **Application (client) ID**.
 5. Open **API permissions**, click **Add a permission**, then **Microsoft Graph**, then **Delegated permissions**. Add `Mail.ReadWrite`, `Mail.Send`, `offline_access` and `User.Read`.
