@@ -189,7 +189,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
           onSubmit={(e) => {
             e.preventDefault();
             // "Create, off": the trigger is made off, to try it before it starts by itself.
-            save(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter?.dataset.off === "true");
+            save(e.currentTarget, e.nativeEvent.submitter?.dataset.off === "true");
           }}
         >
           <FormField label={t("sheet.name")} htmlFor="trigger-name">
@@ -296,9 +296,9 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
               {trigger ? t("sheet.save") : t("sheet.createButton")}
             </SaveButton>
             {!trigger && starts !== "chat" && starts !== "button" && (
-              <Button type="submit" variant="outline" data-off="true" disabled={busy} aria-describedby="trigger-create-off-hint">
+              <SaveButton variant="outline" data-off="true" disabled={busy} aria-describedby="trigger-create-off-hint">
                 {t("sheet.createOff")}
-              </Button>
+              </SaveButton>
             )}
             {trigger && !trigger.plugin && (
               <Button ref={deleteButton} type="button" variant="ghost" className="ml-auto text-danger" disabled={busy} onClick={() => setDeleting(true)}>
