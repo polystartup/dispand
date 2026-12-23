@@ -136,6 +136,8 @@ const usageRow = (over: Partial<UsageRow> = {}): UsageRow => ({
 });
 const usageOf = (over: Partial<Usage> = {}): Usage => ({ timeZone: "UTC", from: "2026-12-01", to: "2026-12-22", keptFrom: "2026-12-01", rows: [], ...over });
 
+const daysBetween = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 86_400_000;
+
 type Shares = Awaited<ReturnType<typeof fake.spending.shares>>;
 /** A share of the subscriptions' value: 1M tokens in, 200K out, worth `dollars` at list price. */
 const part = (dollars: number, share: number | null, over: Partial<Shares["total"]> = {}): Shares["total"] => ({
@@ -980,7 +982,7 @@ test("Subscription usage › the total, each person expanding to their subscript
     }),
   );
   open(spendingOf({ timeZone: "UTC" }));
-  expect(await screen.findByText("5.2M tokens · $57.00 at list price")).toBeTruthy();
+  expect(await screen.findByText("5.2M tokens · $57.00 at list price · This month")).toBeTruthy();
   expect(fake.spending.shares.mock.calls[0]![0]).toEqual({ from: expect.stringMatching(/-01$/), to: expect.any(String) });
   expect(await tableRows("Subscription usage by person")).toEqual([
     ["All subscriptions1 call without a price, at the highest rates", "100%", "5.2M", "$57.00"],
@@ -1019,4 +1021,37 @@ test("Subscription usage › a member reads their own row and everyone else's as
   fake.spending.shares.mockResolvedValue(sharesOf());
   open(spendingOf({ timeZone: "UTC" }));
   expect(await screen.findByText("No work on Claude or ChatGPT subscriptions this month.")).toBeTruthy();
+});
+
+test("Subscription usage › starts on this month, reads again for another range and keeps the old figures until then", async () => {
+  const user = userEvent.setup();
+  fake.spending.shares.mockResolvedValueOnce(sharesOf({ total: part(10, 1) }));
+  open(spendingOf({ timeZone: "UTC" }));
+  expect(await screen.findByText("1.2M tokens · $10.00 at list price · This month")).toBeTruthy();
+  expect(fake.spending.shares.mock.calls[0]![0]).toEqual({ from: expect.stringMatching(/-01$/), to: expect.any(String) });
+  let release: (s: Shares) => void = () => {};
+  fake.spending.shares.mockReturnValueOnce(new Promise<Shares>((r) => (release = r)));
+  await user.click(screen.getByRole("combobox", { name: "Subscription usage dates" }));
+  await user.click(await screen.findByRole("option", { name: "Last 30 days" }));
+  await vi.waitFor(() => expect(fake.spending.shares).toHaveBeenCalledTimes(2));
+  const asked = fake.spending.shares.mock.calls[1]![0] as { from: string; to: string };
+  expect(daysBetween(asked.from, asked.to)).toBe(29);
+  expect(screen.getByText(/\$10\.00 at list price/)).toBeTruthy();
+  release(sharesOf({ total: part(20, 1) }));
+  expect(await screen.findByText("1.2M tokens · $20.00 at list price · Last 30 days")).toBeTruthy();
+});
+
+test("Subscription usage › an empty range names its dates", async () => {
+  const user = userEvent.setup();
+  open(spendingOf({ timeZone: "UTC" }));
+  expect(await screen.findByText("No work on Claude or ChatGPT subscriptions this month.")).toBeTruthy();
+  await user.click(screen.getByRole("combobox", { name: "Subscription usage dates" }));
+  await user.click(await screen.findByRole("option", { name: "Last 7 days" }));
+  expect(await screen.findByText("No work on Claude or ChatGPT subscriptions in the last 7 days.")).toBeTruthy();
+});
+
+test("Subscription usage › says when the days asked for are no longer kept", async () => {
+  fake.spending.shares.mockResolvedValue(sharesOf({ from: "2026-12-01", keptFrom: "2026-12-10", total: part(10, 1) }));
+  open(spendingOf({ timeZone: "UTC" }));
+  expect(await screen.findByText("Days before Dec 10 are no longer kept.")).toBeTruthy();
 });

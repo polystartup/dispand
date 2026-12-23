@@ -1,13 +1,15 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cliLabels } from "../settings/parts.tsx";
-import { rangeOf } from "./days.ts";
+import { type Range, RANGES, rangeOf } from "./days.ts";
 import { PlanLimits } from "./PlanLimits.tsx";
 import { cell, numberCell, SpendingFold, SpendingTable } from "./Table.tsx";
+import { Coverage } from "./WorkspaceUsage.tsx";
 
 type Shares = Awaited<ReturnType<typeof api.spending.shares>>;
 type Part = Shares["total"];
@@ -17,7 +19,7 @@ const COMPACT = { notation: "compact", maximumFractionDigits: 1 } as const;
 const tokensOf = (p: Part) => p.inputTokens + p.outputTokens;
 
 /**
- * Subscription usage: this month's work on Claude and ChatGPT subscriptions in this workspace,
+ * Subscription usage: the work, for the dates chosen (this month at first), on Claude and ChatGPT subscriptions in this workspace,
  * personal and shared, as shares of its value at list price, by person then by subscription.
  * None of it is charged; only shared plans count toward the budget. The server names people
  * only to whoever may see them: a member gets their own row and the rest as one.
@@ -25,7 +27,8 @@ const tokensOf = (p: Part) => p.inputTokens + p.outputTokens;
 export function SubscriptionUsage({ timeZone }: { timeZone: string }) {
   const { t } = useTranslation("spending");
   const format = useFormat();
-  const read = useQuery(orpc.spending.shares.queryOptions({ input: rangeOf("month", timeZone) }));
+  const [range, setRange] = useState<Range>("month");
+  const read = useQuery({ ...orpc.spending.shares.queryOptions({ input: rangeOf(range, timeZone) }), placeholderData: keepPreviousData });
   const shares = read.data;
   return (
     <SpendingFold
@@ -33,18 +36,37 @@ export function SubscriptionUsage({ timeZone }: { timeZone: string }) {
       title={t("shares.title")}
       brief={
         shares
-          ? t("shares.brief", { tokens: format.number(tokensOf(shares.total), COMPACT), value: format.money.spend(shares.total.valueMicros) })
+          ? t("shares.brief", {
+              tokens: format.number(tokensOf(shares.total), COMPACT),
+              value: format.money.spend(shares.total.valueMicros),
+              range: t(`usage.range.${range}`),
+            })
           : read.isError
             ? t("shares.failedBrief")
             : ""
       }
     >
+      <div className="mb-3">
+        <Select value={range} onValueChange={(v) => setRange(v as Range)}>
+          <SelectTrigger aria-label={t("shares.rangeFilter")} className="w-full sm:w-40">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {RANGES.map((r) => (
+              <SelectItem key={r} value={r}>
+                {t(`usage.range.${r}`)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {shares && <Coverage from={shares.from} keptFrom={shares.keptFrom} />}
       {read.isError && !shares ? (
         <p role="alert" className="text-[14px] text-danger">
           {t("shares.failed")}
         </p>
       ) : shares ? (
-        <ShareRows shares={shares} />
+        <ShareRows shares={shares} range={range} />
       ) : (
         <p className="text-[14px] text-muted">{t("shares.reading")}</p>
       )}
@@ -53,7 +75,7 @@ export function SubscriptionUsage({ timeZone }: { timeZone: string }) {
   );
 }
 
-function ShareRows({ shares }: { shares: Shares }) {
+function ShareRows({ shares, range }: { shares: Shares; range: Range }) {
   const { t } = useTranslation("spending");
   const [open, setOpen] = useState<Set<string>>(new Set());
   const toggle = (id: string) =>
@@ -62,10 +84,10 @@ function ShareRows({ shares }: { shares: Shares }) {
       if (!next.delete(id)) next.add(id);
       return next;
     });
-  if (shares.total.calls === 0) return <p className="mb-4 text-[14px] text-muted">{t("shares.none")}</p>;
+  if (shares.total.calls === 0) return <p className="mb-4 text-[14px] text-muted">{t("shares.none", { when: t(`shares.when.${range}`) })}</p>;
   return (
     <>
-      <p className="mb-3 text-[14px] text-muted">{t("shares.text")}</p>
+      <p className="mb-3 text-[14px] text-muted">{t("shares.text", { when: t(`shares.when.${range}`) })}</p>
       <SpendingTable label={t("shares.table")} head={[t("shares.usedBy"), t("shares.share"), t("shares.tokens"), t("shares.value")]}>
         <PartRow name={t("shares.total")} part={shares.total} strong />
         {shares.people.map((p) => (
