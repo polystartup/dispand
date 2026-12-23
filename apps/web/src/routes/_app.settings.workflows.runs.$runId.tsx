@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { WhoReads } from "../components/assistant/Sharing.tsx";
 import { JobAudit } from "../components/audit/AuditList.tsx";
 import { RunConsults } from "../components/runs/RunConsults.tsx";
+import { RunDid } from "../components/runs/RunDid.tsx";
 import { JobSpend } from "../components/runs/JobSpend.tsx";
 import { RunFailure } from "../components/runs/RunFailure.tsx";
 import { RunSteps } from "../components/runs/RunSteps.tsx";
@@ -182,6 +183,7 @@ function RunPage() {
           </p>
         )}
       </header>
+      {run.source === "agent" && <RunDid runId={run.id} live={!run.finishedAt} succeeded={run.status === "succeeded"} />}
       {run.source === "agent" && <RunConsults runId={run.id} live={!run.finishedAt} />}
       <RunSteps
         state={state}

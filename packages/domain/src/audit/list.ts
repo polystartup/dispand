@@ -70,7 +70,7 @@ export function readableRows(readable: SQL): SQL {
  * A write to a person's private memory shows in that person's own list alone, a manager's and their Jobs' left out: it
  * would tell who keeps what with which agent.
  */
-const ownMemory = (viewerId: string, isJob: boolean) =>
+export const ownMemory = (viewerId: string, isJob: boolean) =>
   or(ne(audit.action, "memory.written"), sql`${audit.details}->>'scope' is distinct from 'person'`, isJob ? undefined : eq(audit.ownerId, viewerId));
 
 /** A cursor that isn't one of ours. */
