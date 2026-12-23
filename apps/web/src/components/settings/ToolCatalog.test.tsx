@@ -234,3 +234,14 @@ test("the install sheet keeps the whole description and says how the tool runs",
   expect(await screen.findByText("Signs in with the Slack app this install provides.")).toBeTruthy();
   expect(screen.getByText("Runs on the vendor's server, over HTTP.")).toBeTruthy();
 });
+
+const runner = (name: string, server: { env?: readonly string[]; sandbox?: { image: string } }) =>
+  ({ id: name.toLowerCase(), name, description: `${name} tool`, kind: "runner", server: { command: "x", args: [], env: [], ...server } }) as unknown as Entry;
+
+test.each([
+  ["Fetch", {}, "runs on your own machine."],
+  ["Search", { env: ["SEARCH_KEY"] }, "with your key in place of"],
+  ["Browser", { sandbox: { image: `img@sha256:${"a".repeat(64)}` } }, "runs on your own container runner under gVisor, in a container of its own."],
+] as const)("a runner entry's install text says where %s runs", async (name, server, says) => {
+  expect(await open(runner(name, server), says)).toContain(name);
+});

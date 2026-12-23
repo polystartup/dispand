@@ -99,6 +99,7 @@
     "install": "Install",
     "runnerSteps": "{{name}} runs on your own machine. Add this under <0>mcpServers</0> in the runner's <1>config.json</1> there, then restart the runner.",
     "runnerStepsKey": "{{name}} runs on your own machine. Add this under <0>mcpServers</0> in the runner's <1>config.json</1> there, with your key in place of “<2/>”: it stays on that machine, then restart the runner.",
+    "runnerStepsImage": "{{name}} runs on your own container runner under gVisor, in a container of its own. Add this under <0>mcpServers</0> in the runner's <1>config.json</1> there, then restart the runner: the restart downloads its image, about 1.7 GB, once.",
     "snippet": "Runner config for {{name}}",
     "copy": "Copy",
     "pickNote": "Once the runner is restarted, pick it: agents on its harnesses can then use {{name}}.",

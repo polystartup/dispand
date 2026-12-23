@@ -88,7 +88,22 @@ export type CatalogEntry =
       /** Where its actions' names and read-only marks come from: the vendor's documentation (an https address) or its server's listing. Required once it declares a read. */
       evidence?: string;
     })
-  | (Shared & { kind: "runner"; server: { command: string; args: string[]; env: string[] } });
+  | (Shared & {
+      kind: "runner";
+      /** `sandbox.image`: the runner runs it in a worker of its own from that image, pinned by digest (container runner under gVisor only). */
+      server: { command: string; args: string[]; env: string[]; sandbox?: { image: string } };
+    });
+
+/** The Browser's actions that only read the open page: they run without asking. */
+const BROWSER_READS = [
+  "browser_snapshot",
+  "browser_take_screenshot",
+  "browser_console_messages",
+  "browser_network_requests",
+  "browser_network_request",
+  "browser_find",
+  "browser_wait_for",
+];
 
 const GMAIL_SCOPES = ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose"];
 
@@ -1689,6 +1704,24 @@ export const CATALOG: readonly CatalogEntry[] = [
     server: { command: "uvx", args: ["mcp-server-fetch"], env: [] },
   },
   {
+    id: "browser",
+    name: "Browser",
+    description:
+      "Opens public HTTPS sites in a headless Chromium on your runner, in a container cut off from your network and your runner's files. No sign-in. Nothing kept after the chat. Needs the container runner under gVisor.",
+    kind: "runner",
+    // `@playwright/mcp` 0.0.88, Microsoft's official image (amd64 and arm64), started as its own entrypoint does, with an in-memory profile.
+    server: {
+      command: "/usr/bin/tini",
+      args: ["-s", "--", "node", "/app/cli.js", "--headless", "--browser", "chromium", "--no-sandbox", "--isolated"],
+      env: [],
+      sandbox: { image: "mcr.microsoft.com/playwright/mcp@sha256:e2b408bd18452f9fcdbdda0d00c8377c430aaa6525cdc647e06557e4ec240fd3" },
+    },
+    unasked: BROWSER_READS,
+    // Nothing in its scratch folder to upload; running code on the server is no use to an agent that can evaluate in the page.
+    disabled: ["browser_run_code_unsafe", "browser_file_upload"],
+    pollable: [],
+  },
+  {
     id: "brave-search",
     group: "web",
     name: "Brave Search",
@@ -1936,8 +1969,13 @@ export class MissingSetting extends Error {
  * placeholders: keys stay on the owner's machine and never reach Dispand.
  */
 export function runnerSnippet(entry: Extract<CatalogEntry, { kind: "runner" }>): string {
-  const { command, args, env } = entry.server;
-  const server = { command, args, ...(env.length ? { env: Object.fromEntries(env.map((name) => [name, "<your key>"])) } : {}) };
+  const { command, args, env, sandbox } = entry.server;
+  const server = {
+    command,
+    args,
+    ...(env.length ? { env: Object.fromEntries(env.map((name) => [name, "<your key>"])) } : {}),
+    ...(sandbox ? { sandbox } : {}),
+  };
   return JSON.stringify({ [entry.id]: server }, null, 2);
 }
 

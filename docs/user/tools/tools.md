@@ -166,6 +166,7 @@ An HTTP catalog tool added without its key (for example one an agent proposed) s
 | Mail (IMAP) | HTTP, run by Dispand | Search, read, draft and send mail in any mailbox that offers IMAP: iCloud, Yahoo, Fastmail, company servers and others. Under **Mail**, **Other provider** | The address and an app password. See [Mail by IMAP](imap.md) |
 | Microsoft 365 mail | Runner | Outlook mail, reply drafts only | A sign-in on the runner's machine. See [Microsoft 365](microsoft-365.md) |
 | Fetch | Runner | Fetches a web page as Markdown | A bare-install runner with `uv` (it runs `uvx`, which the container runner's image doesn't have) |
+| Browser | Runner | Opens public HTTPS sites in a headless Chromium, cut off from your network and your runner's files | A container runner under gVisor. See below |
 | Brave Search | Runner | Web, news, image and local search | A runner and a `BRAVE_API_KEY` |
 
 Firecrawl and Tavily spend the credits of your account with them at every call. What Firecrawl, Tavily and Exa fetch can carry what the Job read, so an agent asks before each of their calls.
@@ -216,7 +217,7 @@ A runner tool is an MCP server that your runner starts on its own machine. Its c
 
 From the catalog:
 
-1. Click the entry (**Fetch**, **Brave Search**, **Gmail (on a runner)** or **Microsoft 365 mail**). Dispand shows the snippet to add to the runner's configuration.
+1. Click the entry (**Fetch**, **Browser**, **Brave Search**, **Gmail (on a runner)** or **Microsoft 365 mail**). Dispand shows the snippet to add to the runner's configuration.
 2. Click **Copy** and add it under `mcpServers` in the runner's `config.json` on its machine. Put your key in place of the `<your key>` marker where the entry needs one. See [Runner configuration](../runners/config.md).
 3. Restart the runner.
 4. Back in Dispand, click **Pick the runner**, choose the runner, then **Add tool**.
@@ -225,6 +226,8 @@ Without the catalog:
 
 1. Add the server under `mcpServers` in the runner's `config.json` and restart the runner. The name is made of letters, digits, `_` and `-`, at most 64 characters, and isn't `dispand`, `job` or `job_tools`.
 2. Click **Add runner tool**, pick the **Runner**, pick the **MCP server** (the names under `mcpServers`), then click **Add tool**.
+
+**Browser** runs in a container of its own on the runner, from Microsoft's Playwright image, which the restart downloads once (about 1.7 GB). That container holds none of the runner's files or logins, reaches only public sites over https, and keeps nothing after the chat: no sign-in, no cookies, no downloads. It needs the container runner under gVisor (on a Mac, the runner in its Linux VM): on another runner, a chat that uses it stops with "this runner tool runs only in a worker of its own under gVisor, on the container runner: this runner doesn't run gVisor, so it can't offer it". Until the image is downloaded, it answers "this runner tool's image isn't ready yet: the runner is pulling it, try again in a few minutes". Reading the open page (snapshot, screenshot, console, network requests, find, wait) runs without asking; opening a page, clicking, typing and every other action asks first. Running code on the server and uploading files are off; a manager can turn them on. Polls never call it. Screenshots become the Job's attachments.
 
 If the runner reports no server, you see "This runner reports no MCP server: add one under mcpServers in its config.json, then restart it." Listing the actions goes through the runner, so these can fail: "The runner is offline.", "The runner didn't answer in time.", "The runner listed no actions."
 

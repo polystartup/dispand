@@ -177,6 +177,29 @@ test.each(CATALOG.map((e) => [e.id, e] as const))("%s holds what every entry mus
   if (e.oauth?.client === "microsoft") expect(new URL(e.url).hostname).toBe("graph.microsoft.com");
 });
 
+test("the Browser runs in a worker of its own from a pinned image: its reads unasked, code and uploads off, never polled", async () => {
+  const entry = catalogEntry("browser")!;
+  if (entry.kind !== "runner") throw new Error("expected a runner entry");
+  expect(entry.server.sandbox?.image).toMatch(/^mcr\.microsoft\.com\/playwright\/mcp@sha256:[0-9a-f]{64}$/);
+  expect(entry.server.args).toContain("--isolated");
+  expect(entry.unasked).toEqual([
+    "browser_snapshot",
+    "browser_take_screenshot",
+    "browser_console_messages",
+    "browser_network_requests",
+    "browser_network_request",
+    "browser_find",
+    "browser_wait_for",
+  ]);
+  expect(defaultDisabled(entry)).toEqual(["browser_run_code_unsafe", "browser_file_upload"]);
+  expect(entry.pollable).toEqual([]);
+  // The snippet carries the image as the runner's config takes it.
+  const { context } = await setup();
+  const result = await call(router.tools.installFromCatalog, { catalogId: "browser", settings: {} }, { context });
+  if (!("runnerSnippet" in result)) throw new Error("expected a snippet");
+  expect(JSON.parse(result.runnerSnippet)).toEqual({ browser: { command: entry.server.command, args: entry.server.args, sandbox: entry.server.sandbox } });
+});
+
 test("every row of the catalog's table in the user docs names an entry", () => {
   const table = userDocs.split("| Entry | Kind |")[1]!.split("\n\n")[0]!;
   const rows = table

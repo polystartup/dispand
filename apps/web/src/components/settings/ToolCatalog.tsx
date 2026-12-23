@@ -224,12 +224,15 @@ function InstallRunner({ entry, onPickRunner }: { entry: Extract<Entry, { kind: 
   const { t } = useTranslation("tools");
   const install = useQuery({ ...orpc.tools.installFromCatalog.queryOptions({ input: { catalogId: entry.id, settings: {} } }), staleTime: Infinity });
   const snippet = install.data && "runnerSnippet" in install.data ? install.data.runnerSnippet : null;
+  let steps: "catalog.runnerSteps" | "catalog.runnerStepsKey" | "catalog.runnerStepsImage" =
+    entry.server.env.length > 0 ? "catalog.runnerStepsKey" : "catalog.runnerSteps";
+  if (entry.server.sandbox) steps = "catalog.runnerStepsImage";
   return (
     <div className="space-y-3">
       <p className="text-[14px]">
         <Trans
           t={t}
-          i18nKey={entry.server.env.length > 0 ? "catalog.runnerStepsKey" : "catalog.runnerSteps"}
+          i18nKey={steps}
           values={{ name: entry.name }}
           components={[<code className="font-mono text-[13px]" />, <code className="font-mono text-[13px]" />, <span>{KEY_PLACEHOLDER}</span>]}
         />

@@ -158,7 +158,10 @@
   reads their sources mark, at a commit; Context7 its listing's two, both asking (each takes the agent's question). Rank 15: `salesforce` (its read-only
   `platform/sobject-reads` server), `dropbox`, `box`, `zoom` and `docusign` need the owner's own
   client; `calendly` and `fireflies` register Dispand. Box and Fireflies declare the
-  reads their vendors mark; the others declare their documented names, all asking. An entry Dispand serves itself is marked `inProcess`: its address may use a scheme of its own, and its reads need no `evidence`. An entry may name `unasked` (the actions that run unasked when
+  reads their vendors mark; the others declare their documented names, all asking. An entry Dispand serves itself is marked `inProcess`: its address may use a scheme of its own, and its reads need no `evidence`. A runner entry's
+  `server.sandbox` (the `browser` entry: Microsoft's Playwright MCP image by digest) goes into its snippet as is: the runner runs
+  it in a worker of its own (the runner's `sandbox.image`, docs/security/sessions.md); the digest's only home is the entry, and
+  a new one reaches a runner when its owner pastes the new snippet and restarts. An entry may name `unasked` (the actions that run unasked when
   a person gives the tool to an agent, `defaultUnasked`; every other action asks, whatever the server says),
   `pollable` (written to `tools.pollable` at install) and `poll`, a poll trigger's preset that the
   trigger sheet fills in when the tool is picked. A runner tool created from the catalog's "Pick
