@@ -170,7 +170,9 @@ async function read(
   const facts: ReadingFacts = { uses, changed };
   const version = plan.contents.version;
   await app.db.update(pluginReadings).set({ facts, version }).where(eq(pluginReadings.id, readingId));
-  if (!uses.length) {
+  // A page is named to managers only (Settings › Plugins), never to the Job, whose trigger members may read: private pages stay so.
+  const readable = uses.filter((u) => u.use.kind !== "page");
+  if (!readable.length) {
     await app.db.transaction(async (tx) => {
       const [done] = await tx
         .update(pluginReadings)
@@ -189,12 +191,8 @@ async function read(
     .innerJoin(harnesses, eq(harnesses.id, agents.harnessId))
     .where(eq(agents.id, stem.agentId));
   if (!harness || !readsOn(harness.kind)) return fail("harness");
-  const used = new Set(uses.map((u) => u.element));
-  // A page is named to managers only (Settings › Plugins), never to the Job, whose trigger members may read: private pages stay so.
-  const { shown, digests } = await usesShown(
-    app.db,
-    uses.filter((u) => u.use.kind !== "page"),
-  );
+  const used = new Set(readable.map((u) => u.element));
+  const { shown, digests } = await usesShown(app.db, readable);
   const outputs = {
     changes: JSON.stringify(
       {
@@ -346,7 +344,11 @@ export async function draftFix(app: App, job: JobIdentity, input: unknown, tools
       if (before === null) return { ok: false, error: `${use} has no ${e.field}` };
       // Against the text the Job was shown, whole: one edited since, or cut to show, is not the Job's to replace.
       const read = reading.facts.shown?.[`${use}|${e.field}`];
-      if (!read) return { ok: false, error: `${use}'s ${e.field} is too long to change from a reading: describe the change in outcome instead` };
+      if (!read)
+        return {
+          ok: false,
+          error: `${use}'s ${e.field} is too long to change from a reading: leave this edit out, and if no edit is left, say what should change in your last message`,
+        };
       if (read !== digestOf(before)) return { ok: false, error: `${use}'s ${e.field} was edited since you read it: leave it out` };
       setField(kind, next, e.field, e.value);
       const mark = reading.facts.changed.includes(e.answers) ? "files" : "notes";
