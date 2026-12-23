@@ -202,7 +202,17 @@ test("every state of a plugin's scan: the report, waiting, the unscanned choice,
     systemPrompt: "",
   });
   await call("spending/setPrice", { harnessId: harness.id, model: "scan-model", price: { free: true } });
-  await call("agents/ensureAssistant", { harnessId: harness.id });
+  // Stem may already exist from an earlier spec on another harness: point it at the fake model.
+  const { agentId } = await call<{ agentId: string }>("agents/ensureAssistant", { harnessId: harness.id });
+  const stem = await call<{ name: string; systemPrompt: string; skills: { packageId: string }[] }>("agents/get", { id: agentId });
+  await call("agents/update", {
+    id: agentId,
+    name: stem.name,
+    systemPrompt: stem.systemPrompt,
+    harnessId: harness.id,
+    skillPackageIds: stem.skills.map((s) => s.packageId),
+    toolIds: [],
+  });
   for (const [entry, shot] of [
     ["pending", "proposal-pending"],
     ["malware", "proposal-blocked"],
