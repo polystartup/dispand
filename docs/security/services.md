@@ -73,7 +73,8 @@
   Google client's rules above, bound to the issuer `https://login.microsoftonline.com/common/v2.0`.
   The server adds the access token only to requests it builds under that address, and accepts a
   page token only under it, so an argument can't send the token elsewhere; Graph's error text
-  never reaches the agent. Message bodies and attachments are kept only in the Job's transcript and
+  never reaches the agent. Its `send_message` asks by default, as the catalog never makes a send
+  action run unasked; a person may let it run unasked per agent, through the usual permission. Message bodies and attachments are kept only in the Job's transcript and
   tool results, like any tool's. Mail is attacker-authored input ([attackers.md](attackers.md)).
 - **An OAuth tool's tokens, client secret and code verifier never leave the server.** They are
   sealed per tool, keyed by authorization server, and go only where the MCP SDK's flow sends

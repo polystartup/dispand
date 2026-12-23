@@ -5,6 +5,7 @@ import { tools } from "../db/schema.ts";
 import { storedText } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext } from "../runners/test-support.ts";
+import { defaultUnasked } from "./catalog.ts";
 import { InstalledTools } from "./executor.ts";
 import { graphMailServer, MAX_ATTACHMENT_BYTES } from "./graph-mail.ts";
 import { createMcpConnector } from "./mcp.ts";
@@ -31,6 +32,7 @@ type Seen = { url: string; body: string; authorization: string | null };
 /** Microsoft's identity platform and Graph, answered in process at their real addresses (never reached). */
 function fakeMicrosoft() {
   const seen: Seen[] = [];
+  const posted: { path: string; body: unknown }[] = [];
   const codes = new Map<string, string>();
   const access = new Set<string>();
   const refresh = new Map<string, string>();
@@ -85,6 +87,14 @@ function fakeMicrosoft() {
       if (!token || !access.has(token))
         return Response.json({ error: { code: "InvalidAuthenticationToken", message: `token ${token} expired` } }, { status: 401 });
       const path = url.pathname.slice("/v1.0/me".length);
+      if (req.method === "POST") {
+        const known = ["/messages", "/messages/m1/createReply", "/messages/m1/reply", "/sendMail"];
+        if (!known.includes(path)) return Response.json({ error: { code: "ErrorItemNotFound", message: "nope" } }, { status: 404 });
+        posted.push({ path, body: JSON.parse(body) as unknown });
+        return path.endsWith("/reply") || path === "/sendMail"
+          ? new Response(null, { status: 202 })
+          : Response.json({ id: `draft-${posted.length}` }, { status: 201 });
+      }
       if (path === "/messages" && url.searchParams.get("$search") === '"older"') return Response.json({ value: [messages[1]] });
       if (path === "/mailFolders/inbox/messages") {
         if (url.searchParams.get("$skiptoken") === "2") return Response.json({ value: [messages[1]] });
@@ -115,6 +125,7 @@ function fakeMicrosoft() {
   return {
     fetch,
     seen,
+    posted,
     expire: () => access.clear(),
     revoke: () => (access.clear(), refresh.clear()),
     /** The person's browser at Microsoft: signs in, and comes back with a code for the client asked for. */
@@ -205,7 +216,7 @@ test("connecting with the install's client: Microsoft's fixed endpoints, its sec
   expect(await finishToolAuthorization(s.ctx, s.ctx.ownerId, s.ms.signIn(started))).toEqual({ toolId: s.id, ok: true });
   const tool = await row(s);
   expect(tool.oauthStatus).toBe("connected");
-  expect(tool.actions.map((a) => a.name)).toEqual(["search_messages", "get_message", "get_attachment"]);
+  expect(tool.actions.map((a) => a.name)).toEqual(["search_messages", "get_message", "get_attachment", "create_draft", "send_message"]);
   const state = openState(s.ctx.secrets, s.id, tool.oauthSealed);
   expect(state.provided).toBe(OPERATOR.client_id);
   expect(JSON.stringify(state)).not.toContain(OPERATOR.client_secret);
@@ -327,4 +338,51 @@ test("a refusal at Microsoft (an administrator's approval needed, or a cancel) i
   expect(await finishToolAuthorization(s.ctx, s.ctx.ownerId, back)).toEqual({ toolId: s.id, ok: false });
   expect(storedText((await row(s)).actionsError!)).toMatchObject({ key: "tools.fail.microsoftRefused" });
   expect(s.ms.seen).toEqual([]);
+});
+
+test("drafts wait in the mailbox and run unasked; sending carries the whole message, keeps a copy in Sent, and asks by default", async () => {
+  const s = await setup();
+  await connect(s);
+  const tool = await row(s);
+  expect(defaultUnasked(tool)).toEqual(["search_messages", "get_message", "get_attachment", "create_draft"]);
+
+  expect(await callAction(s, "create_draft", { to: ["ada@example.com"], subject: "Hi", body: "Hello" })).toMatchObject({
+    result: { isError: false, structured: { id: "draft-1", draft: true } },
+  });
+  expect(await callAction(s, "create_draft", { replyToMessageId: "m1", body: "Thanks", subject: "ignored" })).toMatchObject({ result: { isError: false } });
+  expect(await callAction(s, "send_message", { to: ["ada@example.com"], cc: ["bob@example.com"], subject: "Hi", body: "Hello" })).toMatchObject({
+    result: { isError: false, structured: { sent: true } },
+  });
+  expect(await callAction(s, "send_message", { replyToMessageId: "m1", to: ["bob@example.com"], subject: "Re: Older", body: "Done" })).toMatchObject({
+    result: { isError: false },
+  });
+  const ada = [{ emailAddress: { address: "ada@example.com" } }];
+  const bob = [{ emailAddress: { address: "bob@example.com" } }];
+  expect(s.ms.posted).toEqual([
+    { path: "/messages", body: { subject: "Hi", toRecipients: ada, body: { contentType: "Text", content: "Hello" } } },
+    // A draft reply keeps the original's subject, and quotes it under the text.
+    { path: "/messages/m1/createReply", body: { comment: "Thanks" } },
+    {
+      path: "/sendMail",
+      body: { message: { subject: "Hi", toRecipients: ada, ccRecipients: bob, body: { contentType: "Text", content: "Hello" } }, saveToSentItems: true },
+    },
+    // A reply sent is exactly the message approved, in one request: its addresses, subject and text, without quoting.
+    { path: "/messages/m1/reply", body: { message: { subject: "Re: Older", toRecipients: bob, body: { contentType: "Text", content: "Done" } } } },
+  ]);
+});
+
+test("a new message needs an address, and a malformed one is refused before Graph is asked", async () => {
+  const s = await setup();
+  await connect(s);
+  const before = s.ms.seen.length;
+  expect(await callAction(s, "create_draft", { body: "Hello" })).toMatchObject({ result: { isError: true, text: "Give at least one address in `to`." } });
+  // Sending names every address and the subject, a reply's too: nothing Graph would pick from the original.
+  expect(await callAction(s, "send_message", { replyToMessageId: "m1", subject: "Re", body: "Hello" })).toMatchObject({ result: { isError: true } });
+  expect(await callAction(s, "send_message", { to: ["ada@example.com"], body: "Hello" })).toMatchObject({ result: { isError: true } });
+  expect(await callAction(s, "create_draft", { to: ["not an address"], body: "Hello" })).toMatchObject({ result: { isError: true } });
+  expect(await callAction(s, "send_message", { replyToMessageId: "gone", to: ["ada@example.com"], subject: "Re", body: "Hi" })).toMatchObject({
+    result: { isError: true, text: "Not found in this mailbox." },
+  });
+  expect(s.ms.posted).toEqual([]);
+  expect(s.ms.seen.slice(before).map((r) => new URL(r.url).pathname)).toEqual(["/v1.0/me/messages/gone/reply"]);
 });

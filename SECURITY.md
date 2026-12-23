@@ -336,7 +336,8 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **The install's Microsoft client goes only to Microsoft's sign-in, for the catalog's Microsoft mail tool, and that tool's tokens only to Graph.**
   [`microsoft-mail.test.ts`](packages/domain/src/tools/microsoft-mail.test.ts): "connecting with the install's client: Microsoft's fixed endpoints, its secret to the token endpoint alone, its tokens to Graph alone",
   "a look-alike address, or a custom tool at Graph's address, gets neither the install's client nor the in-process server",
-  "Graph's own words never reach the agent, and a page token elsewhere gets no token".
+  "Graph's own words never reach the agent, and a page token elsewhere gets no token",
+  "drafts wait in the mailbox and run unasked; sending carries the whole message, keeps a copy in Sent, and asks by default".
 - **A Web Push carries no content**: a sentence saying the item's kind (a question, a decision, a reached budget or limit per Job) and,
   when there is one, the agent or workflow it is for, how many items it announces, and the newest one's id.
   [`sender.test.ts`](packages/domain/src/push/sender.test.ts): "a new approval sends one payload of exactly the sentence, the count and the item's id, no question text".

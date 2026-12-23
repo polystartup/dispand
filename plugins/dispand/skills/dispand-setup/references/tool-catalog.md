@@ -46,7 +46,9 @@ gives its key, in Dispand once the setup is in: a draft holds no credentials.
   - `get_draft` (reads): Get a draft
   - `list_labels` (reads): List labels
   - `create_draft`: Create a draft
-- `catalog:microsoft-mail`, Microsoft mail: Search and read mail and its attachments, for Outlook.com and Microsoft 365 accounts, through Microsoft Graph, called by Dispand itself. Signs in with the Microsoft client your install provides, if any, or with your own Microsoft Entra app; its permissions also allow drafting and sending, which no action uses yet.
+- `catalog:microsoft-mail`, Microsoft mail: Search and read mail and its attachments, for Outlook.com and Microsoft 365 accounts, through Microsoft Graph, called by Dispand itself. Drafts and sends too; sending asks by default. Signs in with the Microsoft client your install provides, if any, or with your own Microsoft Entra app.
   - `search_messages` (reads) (a poll trigger may read it): Search messages, newest first
   - `get_message` (reads): Get a message
   - `get_attachment` (reads): Get an attachment
+  - `create_draft`: Create a draft
+  - `send_message`: Send a message

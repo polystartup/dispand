@@ -72,6 +72,20 @@ const result = (structured: Record<string, unknown>) => ({
 /** One segment of a Graph path, from an argument. */
 const segment = (value: string) => encodeURIComponent(value);
 
+type Attachment = { content: { type: "resource"; resource: { uri: string; mimeType: string; blob: string } }[] };
+
+/** Runs an action, its failures told in Dispand's words only. */
+const run =
+  <A>(work: (args: A) => Promise<ReturnType<typeof result> | Attachment>) =>
+  async (args: A) => {
+    try {
+      return await work(args);
+    } catch (error) {
+      const text = error instanceof Refusal || error instanceof SayError ? error.message : "Microsoft couldn't be reached: try again in a moment.";
+      return { content: [{ type: "text" as const, text }], isError: true };
+    }
+  };
+
 export function graphMailServer(): InProcessServer {
   return {
     catalogId: "microsoft-mail",
@@ -95,22 +109,6 @@ export function graphMailServer(): InProcessServer {
         return response;
       }
       const json = async <T>(url: string, init?: RequestInit) => (await (await graph(url, init)).json()) as T;
-
-      /** Runs an action, its failures told in Dispand's words only. */
-      const run =
-        <A>(
-          work: (
-            args: A,
-          ) => Promise<ReturnType<typeof result> | { content: { type: "resource"; resource: { uri: string; mimeType: string; blob: string } }[] }>,
-        ) =>
-        async (args: A) => {
-          try {
-            return await work(args);
-          } catch (error) {
-            const text = error instanceof Refusal || error instanceof SayError ? error.message : "Microsoft couldn't be reached: try again in a moment.";
-            return { content: [{ type: "text" as const, text }], isError: true };
-          }
-        };
 
       const server = new McpServer({ name: "dispand-microsoft-mail", version: "1.0.0" }, { capabilities: { tools: {} } });
       server.registerTool(
@@ -206,7 +204,69 @@ export function graphMailServer(): InProcessServer {
           };
         }),
       );
+      writeActions(server, (path, body) =>
+        graph(`${GRAPH_URL}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+      );
       return server.server;
     },
   };
+}
+
+const Recipients = z.array(z.email()).min(1).max(100);
+const ReplyTo = z.string().min(1).max(500);
+/** A draft: new, or a reply in the conversation of `replyToMessageId` (Gmail's name for it), which the person reviews in their mail app. */
+const Draft = z.object({
+  to: Recipients.optional().describe("Addresses; required for a new draft. For a reply, they replace the people it would go to"),
+  cc: Recipients.optional(),
+  subject: z.string().max(1000).optional().describe("For a reply, Microsoft keeps the original's"),
+  body: z.string().max(1_000_000).describe("The text of the message"),
+  replyToMessageId: ReplyTo.optional().describe("The message this answers: the draft joins its conversation, above its quoted text"),
+});
+type Draft = z.infer<typeof Draft>;
+/** A message sent now: every address, the subject and the whole text are given, so the person approving sees exactly what goes out. */
+const Send = Draft.extend({
+  to: Recipients.describe("Addresses it goes to, a reply's included"),
+  subject: z.string().max(1000),
+  replyToMessageId: ReplyTo.optional().describe("The message this answers: it joins its conversation, without quoting it"),
+});
+
+const recipients = (list: string[]) => list.map((address) => ({ emailAddress: { address } }));
+const people = (m: Draft) => ({ ...(m.to ? { toRecipients: recipients(m.to) } : {}), ...(m.cc ? { ccRecipients: recipients(m.cc) } : {}) });
+/** The whole message, as Graph takes it. */
+function messageOf(m: Draft) {
+  if (!m.to) throw new Refusal("Give at least one address in `to`.");
+  return { ...(m.subject !== undefined ? { subject: m.subject } : {}), ...people(m), body: { contentType: "Text", content: m.body } };
+}
+
+/**
+ * Drafts and sending. A draft waits in the mailbox's Drafts for the person. Sending carries the whole
+ * message in one request, a reply's included (its addresses replace those Graph would pick from the
+ * original, such as its Reply-To, and its text replaces the quoted one): what a person approves is what goes out.
+ * Graph keeps a copy in Sent Items. The catalog makes sending ask by default.
+ */
+function writeActions(server: McpServer, post: (path: string, body: unknown) => Promise<Response>) {
+  const created = async (path: string, body: unknown) => ((await (await post(path, body)).json()) as { id?: string }).id;
+  server.registerTool(
+    "create_draft",
+    {
+      description: "Saves a draft in the mailbox's Drafts folder, new or as a reply, for the person to review and send from their mail app.",
+      inputSchema: Draft,
+    },
+    run(async (m: Draft) => {
+      const id = m.replyToMessageId
+        ? await created(`/messages/${segment(m.replyToMessageId)}/createReply`, { comment: m.body, ...(m.to || m.cc ? { message: people(m) } : {}) })
+        : await created("/messages", messageOf(m));
+      return result({ id, draft: true });
+    }),
+  );
+  server.registerTool(
+    "send_message",
+    { description: "Sends a message now, new or as a reply, to exactly the addresses given, and keeps a copy in Sent Items.", inputSchema: Send },
+    run(async (m: z.infer<typeof Send>) => {
+      // One request, the whole message in it: no draft another app could change before it goes.
+      if (m.replyToMessageId) await post(`/messages/${segment(m.replyToMessageId)}/reply`, { message: messageOf(m) });
+      else await post("/sendMail", { message: messageOf(m), saveToSentItems: true });
+      return result({ sent: true });
+    }),
+  );
 }
