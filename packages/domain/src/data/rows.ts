@@ -766,8 +766,12 @@ async function importCsv(context: ImportContext, input: z.output<typeof ImportOp
         ).map((t) => t.name)
       : [];
     const preview = { header: file.header, separator: file.separator, map, rows: values.length, unreadable, triggers };
-    if (input.dryRun) return { ...preview, rowIds: [] as string[] };
-    const actor = actorOf({ ownerId: context.actorId });
+    // A dry run's row says it added no row: what a Job did and its "Done when" count only the rows added.
+    if (input.dryRun) {
+      await context.auditCall?.(tx, table.id, { items: 0 });
+      return { ...preview, rowIds: [] as string[] };
+    }
+    const actor = actorOf({ ownerId: context.actorId, job: context.job });
     // Every row has the transaction's time: ids that grow keep the file's order (rows sort by time, then id).
     const nextId = monotonicFactory();
     const rowIds: string[] = [];
@@ -801,7 +805,7 @@ async function importCsv(context: ImportContext, input: z.output<typeof ImportOp
         events: startJobs ? rowIds.length : 0,
       },
     });
-    await context.auditCall?.(tx, table.id);
+    await context.auditCall?.(tx, table.id, { items: rowIds.length });
     counts.counter("dispand.rows.imported").add(rowIds.length);
     return { ...preview, rowIds };
   });

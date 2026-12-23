@@ -364,16 +364,28 @@ test("rows_import_file: an agent imports a CSV file of a table it works on, by i
     { context },
   );
   const job = await jobIdentity(context, agent.id);
+  await call(router.tables.setPrimitive, { id: table.id, primitive: true }, { context });
   expect(await callPlatformTool(context, job, "rows_import_file", { tableId: table.id, attachmentId: mine, dryRun: true })).toMatchObject({
     ok: true,
     output: { rows: 2 },
   });
-  expect(await callPlatformTool(context, job, "rows_import_file", { tableId: table.id, attachmentId: mine, dryRun: false })).toMatchObject({
+  // A dry run adds nothing, and the Job's summary says so.
+  expect(await call(router.jobs.did, { runId: job.runId }, { context })).toMatchObject({ tables: [], changed: false });
+  expect(await callPlatformTool(context, job, "rows_import_file", { tableId: table.id, attachmentId: mine, dryRun: false, startJobs: true })).toMatchObject({
     ok: true,
     output: { added: 2 },
   });
+  // The Job made them: the triggers it may start chain from it, as from any other row it writes.
+  expect((await context.db.select().from(events)).filter((e) => e.tableId === table.id).map((e) => e.actor)).toEqual([
+    { type: "job", runId: job.runId },
+    { type: "job", runId: job.runId },
+  ]);
   expect(await callPlatformTool(context, job, "rows_import_file", { tableId: table.id, attachmentId: theirs, dryRun: false })).toMatchObject({ ok: false });
   expect((await call(router.rows.list, { tableId: table.id }, { context })).total).toBe(2);
+  expect(await call(router.jobs.did, { runId: job.runId }, { context })).toMatchObject({
+    tables: [{ tableId: table.id, created: 2, changed: 0, deleted: 0, refused: 1 }],
+    changed: true,
+  });
   // A person sends the file itself.
   await expect(call(router.rows.importFile, { tableId: table.id, attachmentId: mine, dryRun: true }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });

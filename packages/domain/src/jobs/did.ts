@@ -42,7 +42,7 @@ export type JobDid = {
   changed: boolean | null;
 };
 
-const ROW_WRITES = { rows_create: "created", rows_update: "changed", rows_delete: "deleted" } as const;
+const ROW_WRITES = { rows_create: "created", rows_update: "changed", rows_delete: "deleted", rows_import_file: "created" } as const;
 /** Tools with neither `write` nor `grant` that still act: a Stem Job's decision on a plugin's field, an answer another Job goes on with. */
 const ALSO_CHANGING = ["plugin_decide", "questions_answer"];
 /** Dispand's tools a Job changes the workspace with, besides rows and memory (counted from their own rows). */
@@ -67,8 +67,13 @@ const isChange = (writes: Set<string>) => (g: AuditGroup) =>
       g.action === "memory.written" ||
       (g.action === "platform.call" && !!g.tool && ((g.tool in ROW_WRITES && !!g.tableId) || writes.has(g.tool)))));
 
-/** `fields_retype`'s dry run only counts: a real one always runs from an approved item, whose proposal its row names. */
-const isDryRun = (g: AuditGroup) => g.action === "platform.call" && g.tool === "fields_retype" && !g.proposed;
+/**
+ * A dry run only counts: `fields_retype`'s (a real one always runs from an approved item, whose proposal its row names), and
+ * `rows_import_file`'s, whose row says it added no row.
+ */
+const isDryRun = (g: AuditGroup) =>
+  g.action === "platform.call" && ((g.tool === "fields_retype" && !g.proposed) || (g.tool === "rows_import_file" && g.result === "ok" && g.items === 0));
+
 const sum = (groups: AuditGroup[], keep: (g: AuditGroup) => boolean) => groups.filter(keep).reduce((n, g) => n + g.n, 0);
 
 /** What `run` did, as `viewer` may see it (`groupedAudit`): `tables` is a reading Job's. */
@@ -87,8 +92,8 @@ export async function jobDid(
     if (g.action === "platform.call" && g.tool && g.tool in ROW_WRITES && g.tableId) {
       const t = byTable.get(g.tableId) ?? { tableId: g.tableId, name: null, created: 0, changed: 0, deleted: 0, refused: 0, failed: 0 };
       const kind = ROW_WRITES[g.tool as keyof typeof ROW_WRITES];
-      // A delete's row holds how many rows it removed; one written before it did counts as one.
-      if (g.result === "ok") t[kind] += kind === "deleted" ? g.items : g.n;
+      // A delete's or an import's row holds how many rows it removed or added (none for a dry run); one written before it did counts as one.
+      if (g.result === "ok") t[kind] += kind === "changed" ? g.n : g.items;
       else t[g.result] += g.n;
       byTable.set(g.tableId, t);
     }

@@ -56,9 +56,9 @@ const ASKING = ["propose", "setup_propose", "proposal_apply", "artifact_show", "
 /** The tools a steered Job calls freely. Not listed, so asking: `questions_answer` (its answer would reach another Job), `plugin_decide`. */
 export const STEERED_FREE: ReadonlySet<string> = new Set([...READS, ...ASKING]);
 
-/** Whether a steered Job calls `name` with `input` freely: a free tool, or a call that only reads (`fields_retype`'s dry run). */
+/** Whether a steered Job calls `name` with `input` freely: a free tool, or a call that only reads (a dry run, of `fields_retype` or `rows_import_file`). */
 export function steeredFree(name: string, input: unknown): boolean {
-  return STEERED_FREE.has(name) || (name === "fields_retype" && (input as { dryRun?: unknown }).dryRun === true);
+  return STEERED_FREE.has(name) || ((name === "fields_retype" || name === "rows_import_file") && (input as { dryRun?: unknown }).dryRun === true);
 }
 
 /** What a steered Job is told when a call needs an approved item. */

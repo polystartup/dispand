@@ -107,7 +107,7 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
     "workspace_review",
     "workspace_set_checkpoint",
   ]);
-  expect(PLATFORM_TOOLS).toHaveLength(57);
+  expect(PLATFORM_TOOLS).toHaveLength(58);
   expect(
     PLATFORM_TOOLS.every((t) =>
       [
