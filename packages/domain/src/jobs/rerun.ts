@@ -26,7 +26,7 @@ export class RerunRefused extends Error {
 }
 
 /** The input the Job was started from, kept on it (`RunTrigger`); null for a Job no trigger's firing gave one (a chat, a consult, a trial). */
-function keptOf(run: Run): KeptInput | null {
+export function keptOf(run: Run): KeptInput | null {
   const t = run.trigger;
   if (("trial" in t && t.trial) || run.def?.trigger.field.type === "chat") return null;
   switch (t.type) {

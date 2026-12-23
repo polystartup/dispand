@@ -8,6 +8,7 @@ import { STOPPED } from "../engine/errors.ts";
 import { hourRoom, startOf } from "../engine/kept-input.ts";
 import { router } from "../rpc/router.ts";
 import { ownActor } from "../runners/grants.ts";
+import { keptOf } from "./rerun.ts";
 import { harnessIn, ownerContext, personContext, recordingHub } from "../runners/test-support.ts";
 
 /** Clerk, an agent with a button and a poll trigger, and the people around it: Ana and Bo members, Mia a manager. */
@@ -117,14 +118,17 @@ test("a webhook Job runs again on the delivery it was given, and counts toward i
   await expect(s.rerun(runId, s.owner)).rejects.toMatchObject({ data: { key: "jobs.rerunNoRoom" } });
 });
 
-test("a table change's input starts an event Job; a trial is of a schedule or a poll alone", () => {
+test("a table change's input starts an event Job, and a trial of it too", () => {
   const trigger = { id: "trigger_t", config: { kind: "primitive" as const, tableId: "table_t", operations: ["created" as const] } };
   const input = { kind: "event" as const, eventId: "event_e", outputs: { row_id: "row_r" } };
   expect(startOf(trigger, input, false, true)).toEqual({
     cause: { kind: "event", eventId: "event_e", depth: 0 },
     firing: { type: "event", eventId: "event_e", outputs: { row_id: "row_r" }, byOther: true },
   });
-  expect(startOf(trigger, input, true)).toBeNull();
+  expect(startOf(trigger, input, true)).toEqual({
+    cause: { kind: "event", eventId: "event_e", depth: 0 },
+    firing: { type: "event", eventId: "event_e", outputs: { row_id: "row_r" }, trial: true },
+  });
 });
 
 test("a table change's Job doesn't run again once its agent may no longer read that table", async () => {
@@ -151,4 +155,36 @@ test("a table change's Job doesn't run again once its agent may no longer read t
     .where(eq(agents.id, s.clerk.id));
   const { runId } = await s.rerun(failed, s.owner);
   expect(await s.runOf(runId)).toMatchObject({ cause: { kind: "event", eventId: "event_e", depth: 0 }, trigger: { type: "event", outputs: input.outputs } });
+});
+
+test("a Job keeps the input its trigger's firing gave it: none for a trial, a chat, a consult or a Job started another way", () => {
+  const run = (trigger: object, cause: object | null = null, chat = false) =>
+    ({ trigger, cause, def: chat ? { trigger: { field: { type: "chat" } } } : null }) as unknown as Parameters<typeof keptOf>[0];
+  expect(keptOf(run({ type: "schedule", scheduledFor: "2026-12-23T08:00:00.000Z" }))).toEqual({ kind: "schedule", scheduledFor: "2026-12-23T08:00:00.000Z" });
+  expect(keptOf(run({ type: "poll", itemId: "i1", outputs: { item: "{}" } }))).toEqual({ kind: "poll", itemId: "i1", content: "{}" });
+  expect(keptOf(run({ type: "poll", itemId: "i1", outputs: {} }))).toEqual({ kind: "poll", itemId: "i1", content: "" });
+  expect(keptOf(run({ type: "manual" }, { kind: "user", depth: 0 }))).toEqual({ kind: "button" });
+  expect(keptOf(run({ type: "manual" }, { kind: "schedule", depth: 0 }))).toBeNull();
+  expect(keptOf(run({ type: "schedule", scheduledFor: "x", trial: true }))).toBeNull();
+  expect(keptOf(run({ type: "manual" }, { kind: "user", depth: 0 }, true))).toBeNull();
+  expect(keptOf(run({ type: "consult", questionId: "q", outputs: {} }))).toBeNull();
+});
+
+test("a schedule's Job runs again on the time it was due, but not while another of its Jobs runs, one at a time", async () => {
+  const s = await setup();
+  const weekly = await call(
+    router.triggers.create,
+    { agentId: s.clerk.id, name: "Weekly", instructions: "Sum up.", config: { kind: "schedule", cron: "0 8 * * 1", timezone: "Europe/Paris" } },
+    { context: s.owner },
+  );
+  await s.db.update(triggers).set({ concurrency: "one-at-a-time" }).where(eq(triggers.id, weekly.id));
+  const due = (scheduledFor: string) => s.engine.startFromInput(weekly.id, s.owner.ownerId, { kind: "schedule", scheduledFor }, { trial: false });
+  const failed = await due("2026-12-21T07:00:00.000Z");
+  await s.fail(failed);
+  const open = await due("2026-12-28T07:00:00.000Z");
+  await s.db.update(runs).set({ status: "running" }).where(eq(runs.id, open));
+  await expect(s.rerun(failed, s.owner)).rejects.toMatchObject({ data: { key: "jobs.rerunNoRoom" } });
+  await s.fail(open);
+  const { runId } = await s.rerun(failed, s.owner);
+  expect(await s.runOf(runId)).toMatchObject({ rerunOf: failed, trigger: { type: "schedule", scheduledFor: "2026-12-21T07:00:00.000Z" } });
 });
