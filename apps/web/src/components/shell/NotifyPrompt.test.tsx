@@ -22,7 +22,7 @@ function browser(permission: NotificationPermission) {
     toJSON: () => ({ endpoint: "https://push.example.com/phone", keys: { p256dh: "p", auth: "a" } }),
     unsubscribe: vi.fn(async () => true),
   };
-  const requestPermission = vi.fn(async () => "granted" as NotificationPermission);
+  const requestPermission = vi.fn(async () => "granted");
   vi.stubGlobal("isSecureContext", true);
   vi.stubGlobal("PushManager", class {});
   vi.stubGlobal("Notification", { permission, requestPermission });
