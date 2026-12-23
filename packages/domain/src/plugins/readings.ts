@@ -27,6 +27,14 @@ export async function closeNotesJob(tx: Tx, runId: string, readingId: string, st
     .where(and(eq(proposals.runId, runId), isNotNull(proposals.notes)));
   const n = drafts?.n ?? 0;
   const outcome = status === "failed" ? "failed" : n ? "drafted" : "nothingToChange";
+  // The plugin's lock first, as an update and an uninstall take it before its readings: one installing this version now
+  // is seen, or sees these drafts.
+  const [installed] = await tx
+    .select({ sha: plugins.sha })
+    .from(plugins)
+    .innerJoin(pluginReadings, eq(pluginReadings.pluginId, plugins.id))
+    .where(eq(pluginReadings.id, readingId))
+    .for("update", { of: plugins });
   const [row] = await tx
     .update(pluginReadings)
     .set({ status: outcome, ...(outcome === "failed" ? { reason: stop ?? "failed" } : {}) })
@@ -34,8 +42,6 @@ export async function closeNotesJob(tx: Tx, runId: string, readingId: string, st
     .returning();
   if (!row) return [];
   // Installed already (an update by hand while Stem read): its drafts are asked now.
-  // Under the plugin's lock, as an update takes it: one installing this version now is seen, or sees these drafts.
-  const [installed] = await tx.select({ sha: plugins.sha }).from(plugins).where(eq(plugins.id, row.pluginId)).for("update");
   const asked = n && installed?.sha === row.sha ? await askNotesFixes(tx, row.pluginId, row.id) : [];
   await recordNotesRead(tx, row, { type: "job", runId }, n, asked.length);
   return asked;
