@@ -173,8 +173,14 @@ export const CATALOG: readonly CatalogEntry[] = [
     settings: [],
     // Tavily's authorization server registers Dispand; it has no narrower scope than these.
     oauth: { scopes: ["openid", "offline_access"], params: {}, client: "registers" },
-    // Each call spends credits and can carry what the Job read: every action asks (none declared).
-    actions: [],
+    // Names from its docs. Each call spends credits and can carry what the Job read: every action asks.
+    actions: [
+      write("tavily_search", "Search the web"),
+      write("tavily_extract", "Extract the content of pages"),
+      write("tavily_crawl", "Crawl a site"),
+      write("tavily_map", "Map a site's pages"),
+      write("tavily_research", "Research a question across the web"),
+    ],
   }),
   http({
     id: "exa",
@@ -185,8 +191,8 @@ export const CATALOG: readonly CatalogEntry[] = [
     transport: "streamable-http",
     headers: [],
     settings: [],
-    // What it fetches can carry what the Job read: every action asks (none declared), whatever the server marks read-only.
-    actions: [],
+    // Names from its keyless listing. What it fetches can carry what the Job read: every action asks, whatever the server marks read-only.
+    actions: [write("web_search_exa", "Search the web"), write("web_fetch_exa", "Fetch the content of pages")],
   }),
   {
     id: "fetch",

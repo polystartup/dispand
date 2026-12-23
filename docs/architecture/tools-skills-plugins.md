@@ -103,7 +103,7 @@
   (`https://api.githubcopilot.com/mcp/`) and `firecrawl` (`https://mcp.firecrawl.dev/v2/mcp`) are
   HTTP entries whose header templates (`Authorization: Bearer {token}`) are filled from the
   owner's settings; `tavily` is an OAuth entry whose authorization server registers
-  Dispand (`client: "registers"`), and `exa` an open server (keyless, rate-limited); neither declares an action, so every search asks; `fetch` (`uvx mcp-server-fetch`) and `brave-search`
+  Dispand (`client: "registers"`), and `exa` an open server (keyless, rate-limited); both declare their actions as asking, so every search asks; `fetch` (`uvx mcp-server-fetch`) and `brave-search`
   (`npx -y @brave/brave-search-mcp-server`, `BRAVE_API_KEY`) are runner entries. `tools.catalog`
   searches names and descriptions; `tools.installFromCatalog` creates an HTTP tool through the
   same `createTool` as `tools.create` (with `catalog_id`), or returns, for a runner entry, the
