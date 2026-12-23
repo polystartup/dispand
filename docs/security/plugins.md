@@ -306,6 +306,19 @@
   index, 2 MiB per file and 32 MiB and 60 s per read. A skill whose name isn't a skill name, or
   whose files include a path `isSafeRelativePath` refuses, is listed as not imported, and its
   files are never requested. Every other skill goes through `validatePackage`.
+- **With plugin scans, a write stores only content whose own scan it accepted; a scan grants
+  nothing.** An install may give `buildApp` a `pluginScans` option (`plugins/scans.ts`) that tells
+  what a read of a plugin's content was found to do. Without it nothing is asked or checked. With
+  it, a scan is of a content digest (`readDigest`: the contents as merged with the listing, the
+  stdio files and the native files, by path and hash; never the address or commit), and only the
+  server's own read gives one: no client sends files or a digest. `install`, `update` (one with
+  nothing to review included) and `approveNative` each compute the digest of the one read they
+  store, not the preview's, and `checkScan` (`plugins/scan-check.ts`) refuses it unless the write
+  names the scan shown and that scan is still the digest's, or a person chose `unscanned` while the
+  digest has no finished scan or one of notes at most. A Job's write never carries `unscanned`
+  and needs a finished scan; a scan found malicious is refused to everyone. What a Job reads of a
+  scan is its verdict and its findings' kinds, severities and places, never a quoted line
+  (`forJob`). Approvals, the runner's sandbox and community steering apply whatever a scan says.
 
 Native installation identity records the resolved Git root, and a subdirectory plugin's folder, at
 import and update. An import made before that must be updated before a native install. An explicit native-install intent requires the

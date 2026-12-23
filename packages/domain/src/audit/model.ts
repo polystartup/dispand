@@ -80,6 +80,7 @@ export const AUDIT_ACTIONS = [
   "plugin.nativeWanted",
   "plugin.nativeDeclined",
   "plugin.nativeDeclineCleared",
+  "plugin.unscanned",
   "workspace.created",
   "workspace.renamed",
   "workspace.runnerRegistered",

@@ -41,14 +41,18 @@ import { findAssistant } from "../agents/builtin.ts";
 import { componentsOf, type PluginContents } from "./read-plugin.ts";
 import { movesNativePin, nativePin, pinnedFiles, pluginServers, storePluginFiles } from "./runner-servers.ts";
 import { nativeReview, shownFile } from "./native-code.ts";
-import { acted, Id, chosenSkills, PluginRow, findPlugin, recordPluginLife } from "./common.ts";
+import { acted, Id, chosenSkills, PluginRow, findPlugin, recordPluginLife, recordUnscanned } from "./common.ts";
 import { validatePackage } from "../skills/package.ts";
 import { readEntry, findMarketplace, syncMarketplace } from "./marketplace-procedures.ts";
 import { lockElements, removeElements, Choices } from "./uninstall-procedures.ts";
 import { fromDirectory } from "./community.ts";
 import { agentsWithTables } from "../platform/rights.ts";
+import { checkScan, ScanChoice, shownScan } from "./scan-check.ts";
 
-/** The plugin as its marketplace lists it now: the entry's current commit, read. A failed sync keeps the entries. */
+/**
+ * The plugin as its marketplace lists it now: the entry's current commit, read, and where it was read from for its scan
+ * (a skill site's read is never listed: it has no commit). A failed sync keeps the entries.
+ */
 async function latest(context: { db: Db; access: { workspaceId: string }; gitFileUrls?: boolean }, row: PluginRow) {
   if (row.source === "generated" || !row.marketplaceId || !row.entryName) {
     throw new ORPCError("BAD_REQUEST", message("plugins.update.generated", { plugin: row.name }));
@@ -57,7 +61,8 @@ async function latest(context: { db: Db; access: { workspaceId: string }; gitFil
   const market = await syncMarketplace(context.db, await findMarketplace(context.db, context.access.workspaceId, row.marketplaceId), allowFile);
   const entry = market.entries.find((e) => e.name === row.entryName);
   if (!entry) throw new ORPCError("BAD_REQUEST", message("plugins.update.unlisted", { marketplace: market.name, plugin: row.name }));
-  return readEntry(market, entry, allowFile);
+  const read = await readEntry(market, entry, allowFile);
+  return { read, where: { marketplaceUrl: market.url, entryName: entry.name, sha: read.sha, listed: entry.source.type !== "well-known" } };
 }
 
 type Shown = { key: string; kind: UpdatableKind | "skill"; id: string; name: string; field: string };
@@ -247,7 +252,7 @@ async function tablePlans(db: Db | Tx, workspaceId: string, row: PluginRow, cont
 
 /** What an update to the plugin's current commit would do, for the owner to see: `reviewed` binds the update to it. */
 async function updatePlan(context: { db: Db; access: { workspaceId: string }; gitFileUrls?: boolean }, row: PluginRow) {
-  const read = await latest(context, row);
+  const { read, where } = await latest(context, row);
   const additions = additionsOf(row, read.contents);
   const elements = await elementPlans(
     context.db,
@@ -318,6 +323,8 @@ async function updatePlan(context: { db: Db; access: { workspaceId: string }; gi
   const releaseNotes = { from: row.sha, to: read.sha, version, text: version && read.changelog ? changelogSection(read.changelog, version) : null };
   return {
     ...read,
+    read,
+    where: { ...where, ...(row.contentDigest ? { installed: row.contentDigest } : {}) },
     conflicts,
     changes,
     additions,
@@ -418,10 +425,12 @@ export const applyTableChange = managerProcedure
 
 const tableOf = (kind: UpdatableKind) => (kind === "agent" ? agentsTable : kind === "tool" ? toolsTable : triggersTable);
 
-export const updatePreview = memberProcedure.input(Id).handler(async ({ input, context }) => {
+export const updatePreview = memberProcedure.input(Id.extend({ scanAgain: z.boolean().default(false) })).handler(async ({ input, context }) => {
   const row = await findPlugin(context.db, context.access.workspaceId, input.id);
-  const { sha, conflicts, changes, additions, later, removals, shownTables, reviewed, releaseNotes, runsNatively } = await updatePlan(context, row);
+  const plan = await updatePlan(context, row);
+  const { sha, conflicts, changes, additions, later, removals, shownTables, reviewed, releaseNotes, runsNatively } = plan;
   return {
+    ...(await shownScan(context, plan.read, { ...plan.where, ...(input.scanAgain ? { again: true } : {}) })),
     sha,
     conflicts,
     changes,
@@ -485,6 +494,8 @@ export const update = managerProcedure
   .input(
     Id.extend({
       reviewed: z.string().length(64).optional(),
+      /** With plugin scans: the scan `updatePreview` showed, or the manager's choice to update without one; asked even of an update with no token. */
+      scan: ScanChoice.optional(),
       take: z.array(z.string().max(700)).max(1000).default([]),
       /** What becomes of each element the new version drops that was asked about. */ choices: Choices.default({}),
       /** The changes ticked of each table, by their keys. */ tables: z.record(z.string().max(64), z.array(z.string().max(200)).max(200)).default({}),
@@ -510,6 +521,7 @@ export const update = managerProcedure
       ) {
         throw new ORPCError("CONFLICT", message("plugins.update.review", { plugin: row.name }));
       }
+      const scanned = await checkScan(context, shown.read, shown.where, input.scan, row.name);
       for (const [tableId, keys] of Object.entries(input.tables)) {
         const plan = shown.tables.find((t) => t.tableId === tableId);
         if (!plan || keys.some((k) => !plan.changes.some((c) => c.key === k && !c.stale && !c.waiting)))
@@ -605,6 +617,7 @@ export const update = managerProcedure
             definitions: contents.definitions,
             notImported: contents.notImported,
             digest: await storePluginFiles(tx, row.id, files),
+            contentDigest: scanned.digest,
             ...pin,
             updatedAt: sql`now()`,
           })
@@ -612,6 +625,7 @@ export const update = managerProcedure
         for (const [toolId, now] of await pluginServers(tx, row.id))
           if (now !== servers.get(toolId)) await recordToolUpdated(tx, context, toolId, { content: "changed" });
         await markCommunity(tx, row, url);
+        if (scanned.unscanned) await recordUnscanned(tx, context, row.id, "update");
         // One row for the update: counts, never names or content (what it removes writes its own rows too).
         await recordPluginLife(tx, context, "plugin.updated", row.id, {
           added: shown.additions.length,
@@ -790,9 +804,10 @@ const approvalToken = (sha: string, digest: string | null) => canonicalHash({ sh
  */
 export const nativePreview = memberProcedure.input(Id).handler(async ({ input, context }) => {
   const row = await findPlugin(context.db, context.access.workspaceId, input.id);
-  const read = await latest(context, row);
+  const { read, where } = await latest(context, row);
   const runsNatively = nativeReview(await pinnedFiles(context.db, row.id), read.nativeFiles);
   return {
+    ...(await shownScan(context, read, { ...where, ...(row.contentDigest ? { installed: row.contentDigest } : {}) })),
     sha: read.sha,
     runsNatively: { before: runsNatively.before, after: runsNatively.after, changed: runsNatively.changed },
     reviewed: approvalToken(read.sha, runsNatively.digest),
@@ -804,6 +819,8 @@ export const approveNative = managerProcedure
     Id.extend({
       /** The commit the manager was shown: approving pins only that one. */ sha: z.string().regex(/^[0-9a-f]{40}$/),
       /** `nativePreview`'s token: the native revision the manager saw. */ reviewed: z.string().length(64),
+      /** With plugin scans: the scan `nativePreview` showed (never `unscanned`: native code is approved only once scanned). */
+      scan: z.object({ scanId: z.string().max(64) }).optional(),
     }),
   )
   .handler(({ input, context }) =>
@@ -814,13 +831,14 @@ export const approveNative = managerProcedure
       const same = (r: { url: string | null; nativeRoot?: string | null; sha: string | null }) =>
         r.sha === input.sha && r.url === row.url && (r.nativeRoot ?? null) === row.nativeRoot;
       if (!same(row)) throw new ORPCError("CONFLICT", message("plugins.native.moved", { plugin: row.name }));
-      const read = await latest(context, row);
+      const { read, where } = await latest(context, row);
       if (!same(read)) throw new ORPCError("CONFLICT", message("plugins.native.moved", { plugin: row.name }));
       const files = read.nativeFiles;
       if (!files?.length) throw new ORPCError("BAD_REQUEST", message("plugins.native.none", { plugin: row.name }));
       // What was on the screen: a revision that changed since is approved only once seen.
       if (approvalToken(input.sha, nativeReview(undefined, files).digest) !== input.reviewed)
         throw new ORPCError("CONFLICT", message("plugins.native.moved", { plugin: row.name }));
+      await checkScan(context, read, where, input.scan, row.name);
       await context.db.transaction(async (tx) => {
         // Checked again under the row's lock: an update since the read would pin the wrong source.
         const locked = await findPlugin(tx, context.access.workspaceId, row.id, true);

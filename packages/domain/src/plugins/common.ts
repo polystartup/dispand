@@ -82,3 +82,7 @@ export async function findPlugin(db: Db | Tx, workspaceId: string, id: string, l
   if (!row) throw new ORPCError("NOT_FOUND", message("plugins.notFound"));
   return row;
 }
+
+/** A plugin stored on the manager's choice without a finished scan of what it stores (`plugins/scan-check.ts`). */
+export const recordUnscanned = (tx: Tx, context: PluginContext, pluginId: string, action: "install" | "update") =>
+  recordAudit(tx, { ...calledBy(context), action: "plugin.unscanned", resource: { type: "plugin", id: pluginId }, details: { action } });
