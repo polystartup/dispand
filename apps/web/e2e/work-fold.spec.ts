@@ -45,6 +45,9 @@ test("a click on an answer's link as its turn ends lands on the link", async ({ 
     const link = chat.getByRole("button", { name: "Spending", exact: true });
     await expect(link).toBeVisible();
     await expect(chat.getByText(/^Thinking for/)).toBeVisible();
+    // The thread follows the answer's growth a frame after it shows (scrolling up what is above): press once it has.
+    const thread = link.locator("xpath=ancestor::*[contains(@class, 'overflow-y-auto')][1]");
+    await expect.poll(() => thread.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(1);
     const before = (await link.boundingBox())!;
     await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
     await page.mouse.down();
