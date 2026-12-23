@@ -392,6 +392,7 @@ export class RunnerHub {
           return reply;
         } catch (err) {
           recordError(span, errorKind(err));
+          logError("runner file fetch failed", err, { runnerId });
           throw err;
         } finally {
           span.setAttribute("dispand.result", result);

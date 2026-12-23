@@ -1,13 +1,13 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
-import { attachments, runners, stepRuns } from "../db/schema.ts";
+import { agents, attachments, runners, runs, stepRuns } from "../db/schema.ts";
 import { JOB_STEP } from "../engine/job-def.ts";
 import { newId } from "../ids.ts";
 import { router } from "../rpc/router.ts";
 import { handleRunnerAttachment } from "../runners/attachments.ts";
 import { RunnerRequestFailed } from "../runners/hub.ts";
-import { asCli, ownerContext, runnerWithClis } from "../runners/test-support.ts";
+import { asCli, liveSession, ownerContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
 import { callPlatformTool } from "./call.ts";
 
 // `files_read` on Claude Code or Codex: the Job's runner copies the file into the session's run folder, fetching it as
@@ -49,7 +49,7 @@ async function setup() {
       context,
       id,
     );
-  return { context, runnerId, table, other, upload, job, fetched, fetch };
+  return { context, runnerId, harness, table, other, upload, job, fetched, fetch };
 }
 
 test("on a CLI, the runner is asked to copy the file into the session's folder, and the agent gets its path", async () => {
@@ -123,4 +123,21 @@ test("the runner's fetch as a session serves only a file that session's Job may 
   // Another runner's token, for this runner's session: nothing.
   const otherRunner = await runnerWithClis(s.context, "Laptop");
   expect((await s.fetch(mine, "ses_cli", otherRunner.token)).status).toBe(404);
+});
+
+test("Stem's session, which has no files_read, fetches no file, whatever its tables", async () => {
+  const s = await setup();
+  const id = await s.upload(s.table.id, "invoice.txt", "Total: 120");
+  const stem = await stemOf(s.context, s.harness.id);
+  // Work on data on every table: only the missing tool keeps the file from it.
+  await s.context.db
+    .update(agents)
+    .set({ bundles: ["data"], allTables: true })
+    .where(eq(agents.id, stem.agentId));
+  const session = await liveSession(s.context.db, s.context, s.runnerId, stem.agentId, "run_stem");
+  await s.context.db
+    .update(runs)
+    .set({ snapshot: { bundles: ["data"], tables: "all", selfLearning: [] } as never })
+    .where(eq(runs.id, "run_stem"));
+  expect((await s.fetch(id, session)).status).toBe(404);
 });

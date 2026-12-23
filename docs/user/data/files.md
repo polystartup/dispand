@@ -45,7 +45,7 @@ An agent reads a file with its `files_read` tool. On a cloud harness it reads it
 - a file in a **Files** cell of a table it works on, when its agent has **Work on data** on that table;
 - a file one of its tools returned to the same Job, such as a mail's attachment.
 
-Any other file, of another Job, of a table outside its agent's or of a private conversation, is answered as a file that does not exist. Dispand checks again at each model call that the agent may still read the file: once its agent loses the table, or the file is removed, the agent is told the file is no longer available. The Audit records each read with the file's id and size, never its name or content.
+Any other file, of another Job, of a table outside its agent's or of a private conversation, is answered as a file that does not exist. On a cloud harness, Dispand checks again at each model call that the agent may still read the file: once its agent loses the table, or the file is removed, the agent is told the file is no longer available. On Claude Code or Codex, Dispand checks when the runner fetches the file; the copy then stays in the run folder for the rest of the conversation, as the files you attach do. The Audit records each read with the file's id and size, never its name or content.
 
 Stem doesn't have the tool, so neither has an AI app connected to the workspace.
 

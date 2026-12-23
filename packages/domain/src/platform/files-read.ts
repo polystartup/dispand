@@ -177,7 +177,8 @@ export async function fileForRunner(db: Db, store: FileStore, runnerId: string, 
   if (!job?.agentId) return null;
   const identity = { ...job, agentId: job.agentId };
   const rights = await rightsOf(db, identity);
-  if (!rights) return null;
+  // `allowed(FILES_READ, rights)`, which `tools.ts` can't lend here without an import cycle: a Job without the tool fetches nothing.
+  if (!rights || (rights.only ? !rights.only.includes("files_read") : rights.stem)) return null;
   const [file] = await readableFiles(db, identity, rights, [id]);
   const body = file && (await store.stream(file.ownerId, file.id));
   return body ? { body, size: file.size } : null;
