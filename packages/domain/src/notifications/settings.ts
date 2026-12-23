@@ -1,7 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { notificationSettings } from "../db/schema.ts";
-import { ANY_WORKSPACE } from "../engine/engine.ts";
 import { notJob, signedInProcedure } from "../rpc/context.ts";
 
 // What a person hears about and how: theirs, whichever workspace they open, and never written by an agent.
@@ -32,7 +31,7 @@ const update = signedInProcedure
       .onConflictDoUpdate({ target: notificationSettings.userId, set: { ...input, updatedAt: new Date() } })
       .returning({ waiting: notificationSettings.waiting, jobFailed: notificationSettings.jobFailed, push: notificationSettings.push });
     // A switch turned back on: what still waits goes now, not at the next change.
-    context.engine.questionChanges.publish(ANY_WORKSPACE, true);
+    context.engine.pushChanged();
     return row!;
   });
 

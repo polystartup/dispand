@@ -1228,6 +1228,11 @@ export class Engine {
    */
   attentionChanged(workspaceId: string, userId: string): void {
     this.questionChanges.publish(attentionKey(workspaceId, userId), true);
+    this.pushChanged();
+  }
+
+  /** Wakes the push sender alone (`push/sender.ts`): it only ever hears that something may be sent, never what nor to whom. */
+  pushChanged(): void {
     this.questionChanges.publish(ANY_WORKSPACE, true);
   }
 

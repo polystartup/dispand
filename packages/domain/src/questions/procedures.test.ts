@@ -142,6 +142,8 @@ const PUBLISHED: [string, string, string][] = [
   ["engine/engine.ts", "Engine.questionChanged", "this.questionChanges.publish(ANY_WORKSPACE, true);"],
   // One person's streams alone, when a failure of theirs comes or is acknowledged (`jobs/failures.ts`).
   ["engine/engine.ts", "Engine.attentionChanged", "this.questionChanges.publish(attentionKey(workspaceId, userId), true);"],
+  // The push sender alone, as a failure comes or Notifications settings change: it hears no workspace's stream.
+  ["engine/engine.ts", "Engine.pushChanged", "this.questionChanges.publish(ANY_WORKSPACE, true);"],
 ];
 
 test("every question change is published through `questionChanged`, with its workspace", () => {

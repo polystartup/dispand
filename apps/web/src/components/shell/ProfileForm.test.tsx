@@ -73,7 +73,7 @@ test("Your profile › opened again, it shows nothing cached: it waits for what 
   expect(box().disabled).toBe(true);
 });
 
-test("ProfileDialog › a failed read on reopening shows no cached text and no way to save", async () => {
+test("Your profile › a failed read on reopening shows no cached text and no way to save", async () => {
   fake.profile.get.mockResolvedValueOnce({ description: "Billing" });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = (isOpen: boolean) => <QueryClientProvider client={client}>{isOpen && <ProfileForm />}</QueryClientProvider>;
