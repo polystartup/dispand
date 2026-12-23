@@ -497,6 +497,7 @@ function pushBrowser(subscribed: boolean) {
   onTestFinished(() => {
     vi.unstubAllGlobals();
     delete (navigator as { serviceWorker?: unknown }).serviceWorker;
+    localStorage.clear();
   });
   fake.questions.list.mockResolvedValue([]);
   fake.push.list.mockResolvedValue({
@@ -527,6 +528,8 @@ test("each device that gets notifications is listed, this browser marked; Remove
   expect(fake.push.unsubscribe).toHaveBeenCalledWith({ endpoint: "https://push.example.com/laptop" });
   expect(subscription.unsubscribe).toHaveBeenCalledOnce();
   expect(await within(card).findByRole("button", { name: "Turn on" })).toBeTruthy();
+  // The open tab stops alerting by itself too (`NotificationsBell.tsx`).
+  expect(localStorage.getItem("dispand-push-off")).toBe("1");
 });
 
 test("a browser removed from the list on another device drops its subscription and reads off, never adding itself back", async () => {
@@ -536,6 +539,7 @@ test("a browser removed from the list on another device drops its subscription a
   expect(await within(card).findByRole("button", { name: "Turn on" })).toBeTruthy();
   expect(subscription.unsubscribe).toHaveBeenCalledOnce();
   expect(fake.push.subscribe).not.toHaveBeenCalled();
+  expect(localStorage.getItem("dispand-push-off")).toBe("1");
 });
 
 test("a Turn off the server didn't take leaves this browser on and says so", async () => {

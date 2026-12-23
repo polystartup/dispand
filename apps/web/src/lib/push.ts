@@ -25,6 +25,27 @@ export function iosOutsideHomeScreen(): boolean {
   }
 }
 
+// Turned off here (or removed from the list): the open tab stops alerting by itself too, until Turned on again.
+const OFF = "dispand-push-off";
+
+/** Whether the person turned notifications off in this browser, so an open tab mustn't alert either (`NotificationsBell.tsx`). */
+export function turnedOff(): boolean {
+  try {
+    return localStorage.getItem(OFF) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function setTurnedOff(off: boolean) {
+  try {
+    if (off) localStorage.setItem(OFF, "1");
+    else localStorage.removeItem(OFF);
+  } catch {
+    // Storage refused: only the open tab's own alert is at stake.
+  }
+}
+
 /** This browser's push subscription, if it has one. */
 export async function currentSubscription(): Promise<PushSubscription | null> {
   if (!pushSupported()) return null;
@@ -51,6 +72,7 @@ export async function subscribeDevice(): Promise<string | null> {
     known ?? (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes((await api.push.list()).publicKey) }));
   const { endpoint, keys } = subscription.toJSON();
   try {
+    setTurnedOff(false);
     return (
       await api.push.subscribe({ endpoint: endpoint!, keys: { p256dh: keys!.p256dh!, auth: keys!.auth! }, language: detectLanguage(navigator.languages) })
     ).id;
@@ -73,7 +95,10 @@ export async function refreshDevice(subscription: PushSubscription): Promise<str
     keys: { p256dh: keys!.p256dh!, auth: keys!.auth! },
     language: detectLanguage(navigator.languages),
   });
-  if (!id) await subscription.unsubscribe().catch(() => {});
+  if (!id) {
+    setTurnedOff(true);
+    await subscription.unsubscribe().catch(() => {});
+  }
   return id;
 }
 
@@ -82,6 +107,7 @@ export async function turnOffDevice(): Promise<void> {
   const subscription = await currentSubscription();
   if (!subscription) return;
   await api.push.unsubscribe({ endpoint: subscription.endpoint });
+  setTurnedOff(true);
   await subscription.unsubscribe().catch(() => {});
 }
 

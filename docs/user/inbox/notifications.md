@@ -40,7 +40,7 @@ In Safari on an iPhone or iPad, the section says these steps instead of a **Turn
 
 Under **Devices that get notifications**, the section lists each browser that gets them, such as "Chrome on Android · since Dec 12, 2026". The one you are using is marked **This browser**.
 
-- **Turn off** stops notifications in this browser. Select **Turn on** to get them again.
+- **Turn off** stops notifications in this browser, an open Dispand tab's alerts included. Select **Turn on** to get them again.
 - **Remove** takes a device off the list, for example a phone you no longer use. It gets no notification from then on, and doesn't come back by itself: turn notifications on again on that device to add it back.
 
 The list shows even in a browser that can't get notifications, so you can remove a device from any browser.
