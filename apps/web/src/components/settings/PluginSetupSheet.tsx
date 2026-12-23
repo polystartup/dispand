@@ -144,7 +144,7 @@ export function PluginSetupSheet({ plugin, runId, onClose }: { plugin: Plugin; r
                   ) : items.length === 0 ? (
                     <p className="text-[13px] text-muted">{t("setup.nothing")}</p>
                   ) : (
-                    <ProposalItems proposal={{ id: "", status: "draft", items, names: preview.data.names }} />
+                    <ProposalItems proposal={{ id: "", status: "draft", items, names: preview.data.names }} byPerson />
                   )}
                   {preview.data && preview.data.waiting.length > 0 && (
                     <ul aria-label={t("setup.notMade")} className="space-y-1 text-[13px]">

@@ -713,7 +713,8 @@ export const madeOff = (item: { tool: string; input?: unknown }): boolean => {
   return item.tool === "triggers_create" && input.config?.kind !== "manual" && input.enabled !== true;
 };
 
-export function ProposalItems({ proposal, only, label }: { proposal: ProposalView; only?: number[]; label?: string }) {
+/** `byPerson`: the items a person's own setup makes (a plugin they install), where a trigger is on unless its item says off. */
+export function ProposalItems({ proposal, only, label, byPerson = false }: { proposal: ProposalView; only?: number[]; label?: string; byPerson?: boolean }) {
   const { t } = useTranslation("questions");
   const word = useWord();
   const format = useFormat();
@@ -742,7 +743,9 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
               </p>
               {SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} items={proposal.items} names={names} />}
               {(item.tool === "triggers_delete" || item.tool === "agents_delete") && <DeletionHolds item={item} />}
-              {madeOff(item) && <p className="mt-1 text-[13px] font-medium">{t("proposal.offUntil")}</p>}
+              {(byPerson ? (item.input as { enabled?: unknown } | undefined)?.enabled === false : madeOff(item)) && (
+                <p className="mt-1 text-[13px] font-medium">{t("proposal.offUntil")}</p>
+              )}
               {IRREVERSIBLE.has(item.tool) && <p className="mt-1 text-[13px] font-medium text-danger">{t("proposal.undone")}</p>}
               {SPENDING.has(item.tool) ? null : item.tool === "plugins_install" ? (
                 <PluginInstallItem input={item.input as never} shown={item.shown as never} />
