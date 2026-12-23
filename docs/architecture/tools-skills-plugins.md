@@ -144,7 +144,12 @@
   `docs/services/google-workspace.md`); their actions are those servers' listings, which answer
   without a token (`evidence`), and Drive's poll preset reads files created since the last poll. `notion` and `linear` register Dispand (`client: "registers"`);
   `slack` needs the owner's own internal Slack app (`client: "own"`, `docs/services/slack.md`).
-  Notion and Linear declare the reads their signed-in listings mark (`SIGNED_IN_LISTING`); Slack its documented names, all asking. An entry Dispand serves itself is marked `inProcess`: its address may use a scheme of its own, and its reads need no `evidence`. An entry may name `unasked` (the actions that run unasked when
+  Notion and Linear declare the reads their signed-in listings mark (`SIGNED_IN_LISTING`); Slack its documented names, all asking. `hubspot` and
+  `asana` need the owner's own client; `airtable`, `clickup`, `monday` and `todoist` register
+  Dispand. Asana, ClickUp, monday.com and Todoist declare the reads their vendors mark (`evidence`:
+  Asana's and ClickUp's tool references, monday.com's and Todoist's server sources at a commit);
+  HubSpot and Airtable declare their documented names, all asking. An entry with no scope (`hubspot`, `monday`: the server decides)
+  sends none, in its registration or its authorization request. An entry Dispand serves itself is marked `inProcess`: its address may use a scheme of its own, and its reads need no `evidence`. An entry may name `unasked` (the actions that run unasked when
   a person gives the tool to an agent, `defaultUnasked`; every other action asks, whatever the server says),
   `pollable` (written to `tools.pollable` at install) and `poll`, a poll trigger's preset that the
   trigger sheet fills in when the tool is picked. A runner tool created from the catalog's "Pick

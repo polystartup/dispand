@@ -356,7 +356,8 @@ export type ProviderOptions = { provided?: BoundClient; fixed?: OAuthDiscoverySt
 
 export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: string, secrets: Set<string>, { provided, fixed }: ProviderOptions = {}) {
   const request = mode.kind === "authorize" ? mode.request : undefined;
-  const metadata = { ...clientMetadata(appUrl), ...(request ? { scope: request.scopes.join(" ") } : {}) };
+  // An entry with no scope to ask for (the server decides) registers none, rather than an empty one.
+  const metadata = { ...clientMetadata(appUrl), ...(request?.scopes.length ? { scope: request.scopes.join(" ") } : {}) };
   // The SDK refuses a metadata document's URL that isn't https: it registers instead (development).
   const documentUrl = new URL(appUrl).protocol === "https:" ? clientDocumentUrl(appUrl) : undefined;
   const keep = (tokens: StoredOAuthTokens | undefined) => {
