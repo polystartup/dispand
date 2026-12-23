@@ -46,7 +46,8 @@
     "job": "Job",
     "loadMore": "Load more",
     "contentRemoved": "Content removed",
-    "pausedCheckpoint": "Paused at a checkpoint"
+    "pausedCheckpoint": "Paused at a checkpoint",
+    "unchanged": "Changed nothing"
   },
   "trigger": {
     "consult": "Consulted by another agent",
@@ -163,8 +164,8 @@
       "created_other": "{{count}} rows created",
       "changed_one": "{{count}} changed",
       "changed_other": "{{count}} changed",
-      "deleted_one": "{{count}} delete",
-      "deleted_other": "{{count}} deletes",
+      "deleted_one": "{{count}} deleted",
+      "deleted_other": "{{count}} deleted",
       "refused_one": "{{count}} refused",
       "refused_other": "{{count}} refused",
       "failed_one": "{{count}} failed",

@@ -38,6 +38,21 @@ export type JobDid = {
 };
 
 const ROW_WRITES = { rows_create: "created", rows_update: "changed", rows_delete: "deleted" } as const;
+/** Dispand's tools a Job changes the workspace with, besides rows and memory (counted from their own rows). */
+async function changingTools(): Promise<Set<string>> {
+  // Loaded when read: the tools' list holds the router, which holds this procedure.
+  const { ALL_TOOLS } = await import("../platform/call.ts");
+  // Memory writes are counted from their own rows alone, which leave out another person's private memory.
+  return new Set(ALL_TOOLS.filter((t) => (t.write || t.grant) && !(t.name in ROW_WRITES) && !t.name.startsWith("memory_")).map((t) => t.name));
+}
+
+/** Whether a group records a change made through Dispand: a row, a setting, a memory, or a tool action that went through. */
+const isChange = (writes: Set<string>) => (g: AuditGroup) =>
+  g.result === "ok" &&
+  (g.action === "tool.call" ||
+    g.action === "memory.written" ||
+    (g.action === "platform.call" && !!g.tool && ((g.tool in ROW_WRITES && !!g.tableId) || writes.has(g.tool))));
+
 const sum = (groups: AuditGroup[], keep: (g: AuditGroup) => boolean) => groups.filter(keep).reduce((n, g) => n + g.n, 0);
 
 /** What `run` did, as `viewer` may see it (`groupedAudit`): `tables` is a reading Job's. */
@@ -48,17 +63,16 @@ export async function jobDid(
   tableScope: TableScope = "all",
 ): Promise<JobDid> {
   const groups = await groupedAudit(db, viewer, run.workspaceId, eq(audit.jobId, run.id), tableScope);
-  // Loaded when read: the tools' list holds the router, which holds this procedure.
-  const { ALL_TOOLS } = await import("../platform/call.ts");
-  // Memory writes are counted from their own rows alone, which leave out another person's private memory.
-  const writes = new Set(ALL_TOOLS.filter((t) => (t.write || t.grant) && !(t.name in ROW_WRITES) && !t.name.startsWith("memory_")).map((t) => t.name));
+  const writes = await changingTools();
 
   const byTable = new Map<string, TableDid>();
   const actions = new Map<string, ActionDid>();
   for (const g of groups) {
     if (g.action === "platform.call" && g.tool && g.tool in ROW_WRITES && g.tableId) {
       const t = byTable.get(g.tableId) ?? { tableId: g.tableId, name: null, created: 0, changed: 0, deleted: 0, refused: 0, failed: 0 };
-      if (g.result === "ok") t[ROW_WRITES[g.tool as keyof typeof ROW_WRITES]] += g.n;
+      const kind = ROW_WRITES[g.tool as keyof typeof ROW_WRITES];
+      // A delete's row holds how many rows it removed; one written before it did counts as one.
+      if (g.result === "ok") t[kind] += kind === "deleted" ? g.items : g.n;
       else t[g.result] += g.n;
       byTable.set(g.tableId, t);
     }
@@ -115,6 +129,36 @@ export async function jobDid(
     memoryWrites,
     consults: sum(groups, (g) => g.action === "consult.asked"),
     refused: sum(groups, (g) => g.result === "refused"),
-    changed: tableList.some((t) => t.created + t.changed + t.deleted > 0) || actionList.some((a) => a.ok > 0) || memoryWrites > 0,
+    changed: groups.some(isChange(writes)),
   };
+}
+
+/**
+ * Of these Jobs, those a list marks "Finished without changing anything" for `viewer`, as their pages say it: succeeded,
+ * no conversation, on a model's API, every Audit row of theirs still kept, and no change among the rows `viewer` may see.
+ */
+export async function unchangedJobs(
+  db: Db | Tx,
+  viewer: { id: string; job?: RunReader["job"] },
+  workspaceId: string,
+  jobs: { id: string; source: string; status: string; conversationId: string | null; createdAt: Date }[],
+): Promise<Set<string>> {
+  const candidates = jobs.filter((j) => j.source === "agent" && j.status === "succeeded" && j.conversationId === null);
+  if (!candidates.length) return new Set();
+  const ids = candidates.map((j) => j.id);
+  const [org] = await db
+    .select({ days: organizations.auditRetentionDays })
+    .from(workspaces)
+    .innerJoin(organizations, eq(organizations.id, workspaces.organizationId))
+    .where(eq(workspaces.id, workspaceId));
+  const keptSince = Date.now() - (org?.days ?? 0) * 86_400_000;
+  const sessions = await db
+    .select({ runId: stepRuns.runId, kind: harnesses.kind })
+    .from(stepRuns)
+    .innerJoin(harnesses, eq(harnesses.id, stepRuns.harnessId))
+    .where(inArray(stepRuns.runId, ids));
+  const onApi = new Set(sessions.filter((s) => (CLOUD_KINDS as readonly string[]).includes(s.kind)).map((s) => s.runId));
+  const writes = await changingTools();
+  const changed = new Set((await groupedAudit(db, viewer, workspaceId, inArray(audit.jobId, ids))).filter(isChange(writes)).map((g) => g.jobId));
+  return new Set(candidates.filter((j) => j.createdAt.getTime() >= keptSince && onApi.has(j.id) && !changed.has(j.id)).map((j) => j.id));
 }

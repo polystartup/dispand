@@ -55,8 +55,11 @@ test("the runs list asks for everyone's runs, and Your work for the reader's own
   expect(fake.runs.list.mock.calls.map(([input]) => input)).toEqual([{}, { mine: true }]);
 });
 
-test("a run whose content retention removed is still listed, and says so", async () => {
-  fake.runs.list.mockResolvedValue([{ ...job("run_1", "agent_1", null), contentRemovedAt: new Date("2026-04-01T09:00:00Z") }, job("run_2", "agent_1", null)]);
+test("a run whose content retention removed is still listed, and says so, as one that changed nothing does", async () => {
+  fake.runs.list.mockResolvedValue([
+    { ...job("run_1", "agent_1", null), contentRemovedAt: new Date("2026-04-01T09:00:00Z") },
+    { ...job("run_2", "agent_1", null), unchanged: true },
+  ]);
   fake.workflows.list.mockResolvedValue([]);
   fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", name: "Clerk" })]);
   render(
@@ -66,6 +69,7 @@ test("a run whose content retention removed is still listed, and says so", async
   );
   expect(await screen.findAllByText("Clerk")).toHaveLength(2);
   expect(screen.getAllByText("· Content removed")).toHaveLength(1);
+  expect(screen.getAllByText("· Changed nothing")).toHaveLength(1);
 });
 
 test("the runs list is in French", async () => {

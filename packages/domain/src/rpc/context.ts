@@ -93,7 +93,7 @@ export type InitialContext = {
    * the row commits with the change or not at all. Each procedure a page or a Job may call to change a table, a field or a
    * row, and each start a page may make, calls it as its transaction's last statement. Server-owned.
    */
-  auditCall?: (tx: Tx, id?: string) => Promise<void>;
+  auditCall?: (tx: Tx, id?: string, counts?: { items: number }) => Promise<void>;
   headers: Headers;
   /** Headers the web server adds to the response (refreshed session cookies). */
   resHeaders: Headers;

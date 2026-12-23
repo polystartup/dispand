@@ -46,7 +46,8 @@
     "job": "Job",
     "loadMore": "Charger plus",
     "contentRemoved": "Contenu effacé",
-    "pausedCheckpoint": "En pause à un point de contrôle"
+    "pausedCheckpoint": "En pause à un point de contrôle",
+    "unchanged": "N'a rien changé"
   },
   "trigger": {
     "consult": "Consulté par un autre agent",
@@ -163,8 +164,8 @@
       "created_other": "{{count}} lignes créées",
       "changed_one": "{{count}} modifiée",
       "changed_other": "{{count}} modifiées",
-      "deleted_one": "{{count}} suppression",
-      "deleted_other": "{{count}} suppressions",
+      "deleted_one": "{{count}} supprimée",
+      "deleted_other": "{{count}} supprimées",
       "refused_one": "{{count}} refusée",
       "refused_other": "{{count}} refusées",
       "failed_one": "{{count}} en échec",

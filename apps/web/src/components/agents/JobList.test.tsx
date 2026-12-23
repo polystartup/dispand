@@ -57,6 +57,18 @@ test("JobList names a chat Job by its first message", async () => {
   expect(row!.textContent).toContain("Which agents touch Matters?");
 });
 
+test("JobList marks a Job that finished having changed nothing", async () => {
+  fake.runs.list.mockResolvedValue([
+    { ...job("run_1", "trigger_1", "succeeded", "2026-11-05T10:00:00Z"), unchanged: true },
+    job("run_2", "trigger_1", "succeeded", "2026-11-05T09:00:00Z"),
+  ]);
+  fake.triggers.list.mockResolvedValue([triggerRow({ id: "trigger_1", name: "Morning mail" })]);
+  mount();
+  const [first, second] = await screen.findAllByRole("listitem");
+  expect(first!.textContent).toContain("Changed nothing");
+  expect(second!.textContent).not.toContain("Changed nothing");
+});
+
 test("JobList says when the agent has no Job yet", async () => {
   fake.runs.list.mockResolvedValue([]);
   fake.triggers.list.mockResolvedValue([]);

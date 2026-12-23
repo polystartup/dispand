@@ -287,8 +287,10 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     if (taken?.toolPermissions) approvedInput = { ...(parsed.data as object), toolPermissions: taken.toolPermissions };
     else if (taken?.named) approvedInput = await byFieldId(app.db, parsed.data as { tableId: string }, taken.named);
     // `id`: what the change made or changed, as its output would name it.
-    const auditCall = async (tx: Tx, id?: string) => {
-      await recordAudit(tx, auditEntry(job, tool, input, { ...seen, output: id === undefined ? undefined : { id } }));
+    // `counts`: how many it changed, when that isn't one (the rows a delete removed).
+    const auditCall = async (tx: Tx, id?: string, counts?: { items: number }) => {
+      const details = counts ? { ...seen.details, ...counts } : seen.details;
+      await recordAudit(tx, auditEntry(job, tool, input, { ...seen, details, output: id === undefined ? undefined : { id } }));
       seen.written = true;
     };
     const output: unknown = await call(procedureOf(router, tool.path) as never, approvedInput as never, {

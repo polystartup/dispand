@@ -131,6 +131,7 @@ export const runRow = (given: Partial<Outputs["runs"]["list"][number]> = {}): Ou
   createdAt: new Date("2026-11-12T10:00:00Z"),
   finishedAt: null,
   queued: false,
+  unchanged: false,
   title: null,
   waitingOn: null,
   consultedBy: null,

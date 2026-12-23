@@ -58,6 +58,7 @@ export function JobList({ agentId }: { agentId: string }) {
               <span className="min-w-0 truncate text-[13px] text-muted">
                 {r.waitingOn ? t("agents:jobs.waitingOn", { agent: r.waitingOn }) : (r.title ?? (r.consultedBy ? null : triggerText(r.trigger)))}
               </span>
+              {r.unchanged && <span className="shrink-0 text-[13px] text-muted">· {t("runs:list.unchanged")}</span>}
             </span>
             <span className="shrink-0 text-[13px] text-muted">
               {r.startedBy && `${r.startedBy} · `}
