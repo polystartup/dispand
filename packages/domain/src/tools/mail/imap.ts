@@ -358,10 +358,8 @@ async function createDraft(client: ImapFlow, args: Record<string, unknown>, from
   });
   if (raw.byteLength > MAIL_BUDGET_BYTES) throw new ToolError("tools.fail.mailTooLarge", { max: "16 MiB" });
   const folder = await draftsFolder(client);
-  const saved = await client.append(folder, raw, ["\\Draft", "\\Seen"]).catch(() => {
-    throw new ToolError("tools.fail.mailboxNotFound");
-  });
-  return json({ ...(saved && saved.uid ? { id: messageId(saved.uidValidity ?? 0, saved.uid) } : {}), folder, to, subject });
+  await client.append(folder, raw, ["\\Draft", "\\Seen"]);
+  return json({ folder, to, subject });
 }
 
 type Action = (client: ImapFlow, args: Record<string, unknown>, from: string) => Promise<CallToolResult>;
