@@ -580,6 +580,8 @@ export const update = managerProcedure
       }
       const out = await context.db.transaction(async (tx) => {
         const locked = await findPlugin(tx, context.access.workspaceId, row.id, true);
+        // Offered as a descendant of the commit installed when it was read: another update since would be undone.
+        if (input.sha && locked.sha !== row.sha) throw new ORPCError("CONFLICT", message("plugins.scan.notOffered", { plugin: row.name }));
         // What leaves, worked out again with the plugin's elements locked: removed only as the screen showed it.
         let out: Awaited<ReturnType<typeof removeElements>> = [];
         if (shown.leaving.size) {
@@ -868,6 +870,8 @@ export const approveNative = managerProcedure
       await context.db.transaction(async (tx) => {
         // Checked again under the row's lock: an update since the read would pin the wrong source.
         const locked = await findPlugin(tx, context.access.workspaceId, row.id, true);
+        // Offered as a descendant of the commit installed when it was read: another update since would be undone.
+        if (input.sha && locked.sha !== row.sha) throw new ORPCError("CONFLICT", message("plugins.scan.notOffered", { plugin: row.name }));
         if (!same(locked)) throw new ORPCError("CONFLICT", message("plugins.native.moved", { plugin: row.name }));
         const pin = await nativePin(tx, row.id, files, input.sha);
         await tx.update(pluginsTable).set(pin).where(eq(pluginsTable.id, row.id));

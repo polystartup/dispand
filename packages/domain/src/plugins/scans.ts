@@ -78,7 +78,8 @@ export interface PluginScans {
   /**
    * The newest listed commit of this marketplace entry with a finished, non-malicious scan. With `after` (an update):
    * only one first seen later than that installed commit was (or, when it was never seen, than `at`, its install or
-   * last update). The caller checks it descends from the installed commit.
+   * last update). The caller checks it descends from the installed commit. Null while the newest commit seen for this
+   * entry has a malicious scan (its author's account may have been taken): every read at an offered commit asks again.
    */
   latestScanned(marketplaceUrl: string, entryName: string, after?: { sha: string; at: Date }): Promise<{ sha: string; digest: string } | null>;
 }

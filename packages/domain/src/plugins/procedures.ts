@@ -43,12 +43,13 @@ import { movesNativePin, nativePin, storePluginFiles } from "./runner-servers.ts
 import { uniqueConstraint } from "../db/unique.ts";
 import { canonicalHash } from "../platform/approvals.ts";
 import { acted, recordPluginLife, recordUnscanned, chosenSkills, PluginRow } from "./common.ts";
-import { readEntry, packageName, EntryRef, findMarketplace, findEntry, discover } from "./marketplace-procedures.ts";
+import { readEntry, packageName, EntryRef, findMarketplace, findEntry, discover, type MarketplaceRow } from "./marketplace-procedures.ts";
+import type { MarketplaceEntry } from "./marketplace.ts";
 import { uninstallPreview, uninstall } from "./uninstall-procedures.ts";
 import { tableChangesOf, applyTableChange, updatePreview, update, handToStem, approveNative, nativePreview } from "./update-procedures.ts";
 import { nativeReview } from "./native-code.ts";
 import { fromDirectory } from "./community.ts";
-import { atCommit, checkScan, Commit, ScanChoice, type ScanContext, scannedVersion, shownScan } from "./scan-check.ts";
+import { atCommit, checkScan, Commit, ScanChoice, scannedVersion, shownScan } from "./scan-check.ts";
 
 /**
  * What the owner reviewed of a plugin at that commit: its MCP servers as read (the marketplace's
@@ -69,15 +70,24 @@ function reviewToken(read: { sha: string; url: string; nativeRoot?: string; cont
  * A marketplace entry read as installing it would: `preview`, what a person or a Job reads of it, and the read itself,
  * whose commit and files the preview's token binds (a proposed install's card, `communityCard`).
  */
-export async function readForReview(db: Db, workspaceId: string, input: z.infer<typeof EntryRef>, allowFile: boolean, sha?: string) {
+export async function readForReview(
+  db: Db,
+  workspaceId: string,
+  input: z.infer<typeof EntryRef>,
+  allowFile: boolean,
+  at?: (market: MarketplaceRow, entry: MarketplaceEntry) => Promise<string | undefined>,
+) {
   const market = await findMarketplace(db, workspaceId, input.marketplaceId);
-  const read = await readEntry(market, findEntry(market, input.entryName), allowFile, sha);
+  const entry = findEntry(market, input.entryName);
+  // The commit asked for, checked on the same listing the read uses.
+  const read = await readEntry(market, entry, allowFile, await at?.(market, entry));
   const { contents, nativeRoot, nativeFiles } = read;
   // A community plugin is never installed whole (`plugins/community.ts`).
   const community = await fromDirectory(db, workspaceId, [market.url, read.url]);
   const runsNatively = nativeReview(undefined, nativeFiles);
   return {
     market,
+    entry,
     read,
     preview: {
       ...componentsOf(contents),
@@ -96,9 +106,9 @@ const preview = memberProcedure
     EntryRef.extend({ scanAgain: z.boolean().default(false), /** The latest scanned version's commit, as a preview offered it. */ sha: Commit.optional() }),
   )
   .handler(async ({ input, context }) => {
-    const sha = input.sha && (await offeredCommit(context, input.marketplaceId, input.entryName, input.sha));
-    const { market, read, preview } = await readForReview(context.db, context.access.workspaceId, input, !!context.gitFileUrls, sha);
-    const entry = findEntry(market, input.entryName);
+    const { sha } = input;
+    const at = sha ? (market: MarketplaceRow, entry: MarketplaceEntry) => atCommit(context, market, entry, sha) : undefined;
+    const { market, entry, read, preview } = await readForReview(context.db, context.access.workspaceId, input, !!context.gitFileUrls, at);
     const where = { marketplaceUrl: market.url, entryName: entry.name, sha: read.sha, listed: listed(entry, sha), ...(input.scanAgain ? { again: true } : {}) };
     const shown = await shownScan(context, read, where);
     return { ...preview, ...shown, ...(sha ? {} : await scannedVersion(context, market, entry, { sha: read.sha, ...shown })) };
@@ -106,12 +116,6 @@ const preview = memberProcedure
 
 /** A read's commit came from the marketplace's own listing (the stored one) or the tip of its ref: not a commit asked for, not a skill site. */
 const listed = (entry: { source: { type: string } }, sha: string | undefined) => !sha && entry.source.type !== "well-known";
-
-/** The commit a client asked to read an entry at, once checked as the one offered now (`atCommit`). */
-async function offeredCommit(context: ScanContext & { db: Db; access: { workspaceId: string } }, marketplaceId: string, entryName: string, sha: string) {
-  const market = await findMarketplace(context.db, context.access.workspaceId, marketplaceId);
-  return atCommit(context, market, findEntry(market, entryName), sha);
-}
 
 /** One MCP server's settings: `${VAR}` name → value. */
 const ServerSettings = z.record(z.string().max(100), HeaderValue).refine((s) => Object.keys(s).length <= 50, "At most 50 settings per MCP server");

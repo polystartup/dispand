@@ -323,7 +323,9 @@
   read has no finished scan may offer the entry's latest scanned version (never when the newest
   is malicious, never for a skill site), and `preview`, `install`, `updatePreview` and `update` take
   its `sha`. Each read checks it again against `latestScanned` (`atCommit` in
-  `plugins/scan-check.ts`), else `CONFLICT`; without the option a `sha` is always refused. For an
+  `plugins/scan-check.ts`), else `CONFLICT`; without the option a `sha` is always refused. The option's
+  `latestScanned` gives none while the entry's newest seen commit is malicious, so a read at a commit
+  offered before is refused then too. For an
   update, the offered commit must also have been first seen after the installed one and descend from
   it (`isDescendant`, within 500 commits): nothing goes back or onto another line. The read at that
   commit is under today's listing and checked on its own digest like any other: content that reads
