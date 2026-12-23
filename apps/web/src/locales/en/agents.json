@@ -360,7 +360,19 @@
     "every": "Every (minutes)",
     "cap": "At most, Jobs an hour",
     "capHint": "Past it, new items wait their turn: none is lost.",
-    "latest": "Latest polls"
+    "latest": "Latest polls",
+    "check": {
+      "button": "Check",
+      "running": "Checking…",
+      "found_one": "{{found}} item since {{since}}, with an id.",
+      "found_other": "{{found}} items since {{since}}, each with an id.",
+      "noId_one": "{{noId}} more has no id and would start nothing.",
+      "noId_other": "{{noId}} more have no id and would start nothing.",
+      "none": "No item since {{since}}. If some arrived in the last day, check the arguments and “Items at”.",
+      "more": "The check reads the first page only; a poll reads them all.",
+      "item": "One item, as its Job is told it",
+      "result": "Check result"
+    }
   },
   "change": {
     "op": {

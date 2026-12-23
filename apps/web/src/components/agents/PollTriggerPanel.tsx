@@ -1,5 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { orpc } from "../../lib/api.ts";
@@ -29,6 +31,7 @@ export type PollRecord = { at: Date; status: string; found: number; fresh: numbe
  */
 export function PollTriggerPanel({
   agentId,
+  triggerId,
   config,
   rateCap,
   polls,
@@ -36,6 +39,7 @@ export function PollTriggerPanel({
   onRateCap,
 }: {
   agentId: string;
+  triggerId?: string;
   config: PollForm;
   rateCap: number;
   polls: PollRecord[];
@@ -138,6 +142,7 @@ export function PollTriggerPanel({
       <FormField label={t("poll.idAt")} htmlFor="trigger-id-path" hint={t("poll.idAtHint")}>
         <Input id="trigger-id-path" value={config.idPath} maxLength={200} onChange={(e) => onChange({ ...config, idPath: e.target.value })} />
       </FormField>
+      <PollCheck agentId={agentId} triggerId={triggerId} config={config} />
       {config.continuation && (
         <p className="text-[13px] text-muted">
           <Trans
@@ -203,4 +208,81 @@ function useItemText() {
     if (i.status === "deferred" && waitsForBudget(i.message)) return stored(i.message) ?? status;
     return i.message && i.status !== "deferred" ? t("poll.item.withMessage", { status, message: stored(i.message) }) : status;
   };
+}
+
+/**
+ * Check: the poll's settings as the sheet holds them, tried once for items since a day ago. It saves nothing and starts no
+ * Job. Its result describes these settings only: once one changes, it is gone.
+ */
+function PollCheck({ agentId, triggerId, config }: { agentId: string; triggerId?: string; config: PollForm }) {
+  const { t } = useTranslation("agents");
+  const format = useFormat();
+  const stored = useStored();
+  const [checked, setChecked] = useState<{ for: PollForm; problem?: string }>();
+  const check = useMutation(orpc.triggers.checkPoll.mutationOptions());
+  function run() {
+    let args: unknown;
+    try {
+      args = JSON.parse(config.arguments || "{}");
+    } catch {
+      args = null;
+    }
+    if (typeof args !== "object" || args === null || Array.isArray(args)) return setChecked({ for: config, problem: t("sheet.problem.jsonObject") });
+    setChecked({ for: config });
+    const { toolId, action, itemsPath, idPath, interval, continuation } = config;
+    check.mutate({
+      agentId,
+      ...(triggerId ? { triggerId } : {}),
+      config: {
+        kind: "poll",
+        toolId,
+        action,
+        arguments: args as Record<string, unknown>,
+        itemsPath,
+        idPath,
+        interval,
+        ...(continuation ? { continuation } : {}),
+      },
+    });
+  }
+  const current = checked?.for === config;
+  const result = current && !checked.problem ? check.data : undefined;
+  const problem = current ? (checked.problem ?? (check.error ? check.error.message : undefined)) : undefined;
+  const since = result ? format.dateTime(result.since, { dateStyle: "short", timeStyle: "short" }) : "";
+  return (
+    <div className="grid gap-2">
+      <div>
+        <Button type="button" variant="outline" size="sm" disabled={!config.toolId || !config.action || check.isPending} onClick={run}>
+          {check.isPending && current ? t("poll.check.running") : t("poll.check.button")}
+        </Button>
+      </div>
+      <div role="status" aria-label={t("poll.check.result")} className="grid gap-2 text-[14px]">
+        {problem ? (
+          <p className="text-danger">{problem}</p>
+        ) : result && !check.isPending ? (
+          result.ok ? (
+            <>
+              <p>
+                {result.found === 0
+                  ? t("poll.check.none", { since })
+                  : t("poll.check.found", { count: result.found, found: format.number(result.found), since })}
+                {result.noId > 0 && ` ${t("poll.check.noId", { count: result.noId, noId: format.number(result.noId) })}`}
+              </p>
+              {result.more && <p className="text-[13px] text-muted">{t("poll.check.more")}</p>}
+              {result.item !== null && (
+                <div>
+                  <p className="mb-1 text-[13px] font-medium text-muted">{t("poll.check.item")}</p>
+                  <pre className="max-h-64 overflow-auto rounded-md bg-muted p-2 font-mono text-[12px] whitespace-pre">
+                    {JSON.stringify(JSON.parse(result.item), null, 2)}
+                  </pre>
+                </div>
+              )}
+            </>
+          ) : (
+            <p className="text-danger">{stored(result.message)}</p>
+          )
+        ) : null}
+      </div>
+    </div>
+  );
 }
