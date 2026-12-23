@@ -345,8 +345,9 @@ test("past the protocol's live-session limit, a start is refused", async () => {
     launched++;
     async function* script(): AsyncGenerator<SDKMessage> {
       await prompt[Symbol.asyncIterator]().next();
-      yield { type: "system", subtype: "init", session_id: `cli-${launched}` } as SDKMessage;
+      // No init event: each one rewrites and fsyncs the resume map, so 1001 of them took 15 s here and past the test's 30 s on a slow CI disk.
       await new Promise((resolve) => options!.abortController!.signal.addEventListener("abort", resolve));
+      yield* [];
     }
     return Object.assign(script(), { interrupt: vi.fn(async () => undefined) });
   }) as unknown as typeof query;
