@@ -17,7 +17,7 @@ const rows = <T extends Table>(table: T, removed: Columns<T>, kept: Columns<T>) 
 export const RUN_ROWS = [
   rows(
     runs,
-    // `trigger` keeps its type and ids, and loses its outputs (the change, the item, the question);
+    // `trigger` keeps its type, its ids and its trigger's check (`doneWhen`, a person's settings), and loses its outputs (the change, the item, the question);
     // `error` keeps only a stop's marker, a message key that says who needs to see to it (`jobs/failures.ts`).
     ["trigger", "error"],
     [

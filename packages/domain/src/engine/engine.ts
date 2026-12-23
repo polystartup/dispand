@@ -1,4 +1,5 @@
 import type { ChatSelection } from "../harnesses/model.ts";
+import { missedCheck } from "./done-when.ts";
 import { checkChatSelection } from "./chat-selection.ts";
 import { invokedSnapshot } from "../assistant/invoke.ts";
 import type { CloudEvent, SetupEvent } from "../messages/record-result.ts";
@@ -723,7 +724,8 @@ export class Engine {
       cause,
       rootId,
       status: "running",
-      trigger: firing,
+      // A Job keeps the check its trigger had when it started (`done-when.ts`).
+      trigger: trigger?.doneWhen ? { ...firing, doneWhen: trigger.doneWhen } : firing,
       traceId: span?.traceId ?? null,
       spanId: span?.spanId ?? null,
     });
@@ -2550,6 +2552,16 @@ export class Engine {
    */
   private async finishRun(tx: Tx, runId: string, status: "succeeded" | "failed", error: string | null, out: Out[], stop?: StopReason) {
     expectRunLocked(tx, runId);
+    // A Job that ended well without leaving what its trigger's check asks for is failed, with why.
+    if (status === "succeeded") {
+      const [run] = await tx.select({ id: runs.id, workspaceId: runs.workspaceId, trigger: runs.trigger }).from(runs).where(eq(runs.id, runId));
+      const missed = run && (await missedCheck(tx, run));
+      if (missed) {
+        status = "failed";
+        error = missed;
+        stop = "result-missing";
+      }
+    }
     const [row] = await tx
       .update(runs)
       .set({ status, error, finishedAt: new Date() })

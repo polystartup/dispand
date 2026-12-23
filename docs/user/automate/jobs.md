@@ -66,7 +66,7 @@ When your [retention](../workspace/retention.md) settings remove a Job's content
 | queued | It waits for a free session on its harness. See [Harnesses](../agents/harnesses.md). |
 | paused | A budget, a limit per Job or a [checkpoint](checkpoints.md) holds it. The page says which. |
 | succeeded | It finished. |
-| failed | It ended with an error, or was stopped. The page shows the reason. |
+| failed | It ended with an error, was stopped, or finished without what its trigger's **Done when** asks for ("Finished, but its result isn't there"). The page shows the reason. |
 
 In the sidebar's **Conversations**, chats show finer states, such as **Needs approval** or **Stopped**. See [Getting around](../get-started/navigation.md).
 

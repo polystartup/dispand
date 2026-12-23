@@ -54,6 +54,11 @@ Any member can chat with any agent: if the agent has no enabled **Chat** trigger
 - **One at a time**, for a **Schedule**, a **Table change**, a **Poll** or a **Webhook**: a Job from this trigger never starts while another Job from it is still going. What happens to the fire differs by kind:
   - **Schedule**: the time is skipped.
   - **Table change**, **Poll** and **Webhook**: the change, item or delivery waits until the Job ends.
+- **Done when**, for every kind but a **Chat**: what each Job must leave behind, checked by Dispand when the Job ends, never by an AI. A Job that ends without it is **failed**, with the reason "Finished, but its result isn't there" and the check it missed, so it reaches your Inbox like any failure. There are two checks, and you can set one or both:
+  - **It added or changed a row in**: pick a table. The Job must have added or changed at least one row of that table itself.
+  - **The row that started it**, for a **Table change** of created or changed rows: select **Add a check on the row** and set a field, a condition and a value, as in a table's **Filter** (up to five, all of which must hold). They are read on the row as it is when the Job ends. With **Status is Sent**, a Job that ends before it sets Status to Sent fails.
+
+  A Job keeps the check its trigger had when it started. If the table or a field the check names is deleted, the check is skipped: no Job fails because of it, and the sheet says "This check is skipped until you fix it."
 - A **Spending** section, once the trigger exists, with the trigger's own budget and limit per Job. See [Budgets and spending](budgets.md).
 
 The list of triggers shows a line for each one: its kind, and for a schedule its next time and its last fire as "Last: {when}, {status}". The status is **started**, **skipped, a Job was still going** or **refused** (with the reason). **Waiting for a budget** shows while a budget holds the trigger.
@@ -183,6 +188,9 @@ If Dispand's address can't be reached from the internet (a computer at home, a p
 | The arguments aren't JSON / The arguments are a JSON object: { … } | Fix **Arguments (JSON)**. |
 | Say where an item's id is | Fill in **Item id at**. |
 | A poll runs every 1 to 1440 minutes | Correct **Every (minutes)**. |
+| A chat has no check on its result. | Remove **Done when**, or pick another kind. |
+| Only a Table change trigger checks the row that started it, and not when a row is deleted. | Remove the checks on the row, or untick **Deleted**. |
+| The agent can't change this table, so the check would fail every Job. | Pick another table, or give the agent **data** on it. |
 | A trigger's kind can't change. | Create a new trigger. |
 | This trigger is disabled. | Turn **Enabled** on. |
 

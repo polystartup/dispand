@@ -458,13 +458,20 @@
       "noFields": "A Job has no fields.",
       "noConditions": "A Job has no values to set conditions on.",
       "argumentsTooLarge": "The arguments are larger than 16 KiB.",
-      "pollSource": "A poll names one server or one catalog entry, not both."
+      "pollSource": "A poll names one server or one catalog entry, not both.",
+      "doneWhenEmpty": "A check names a table, or conditions on the row, or both.",
+      "doneWhenChat": "A chat has no check on its result.",
+      "doneWhenRow": "Only a Table change trigger checks the row that started it, and not when a row is deleted.",
+      "doneWhenTable": "The agent can't change this table, so the check would fail every Job."
     },
     "notWebhook": "Only a Webhook trigger has a URL.",
     "checkThrottled": "Too many checks: try again in a few minutes.",
     "try": {
       "personalOnly": "This agent runs only on a personal subscription, and a trial runs on the workspace's credential: add a workspace key for its CLI on the runner to try it.",
       "oldRunner": "This agent's runner is too old to run a trial: update the runner to try it."
+    },
+    "doneWhen": {
+      "tableGone": "Its table was deleted."
     }
   },
   "workflows": {
@@ -637,7 +644,12 @@
       "notNumber": "“{{text}}” is not a number.",
       "loopNotList": "“{{list}}” is not a list (a JSON array).",
       "loopTooLong": "The loop's results are over {{max}} characters.",
-      "loopTooMany": "The list has {{items}} items; this loop runs at most {{max}}."
+      "loopTooMany": "The list has {{items}} items; this loop runs at most {{max}}.",
+      "doneWhen": {
+        "noRow": "Finished, but its result isn't there: it added or changed no row in {{table}}.",
+        "rowUnmet": "Finished, but its result isn't there: the row that started it doesn't meet the trigger's check.",
+        "rowGone": "Finished, but its result isn't there: the row that started it was deleted."
+      }
     },
     "poll": {
       "failed": "The poll failed.",

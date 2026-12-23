@@ -149,6 +149,7 @@ export const triggerRow = (given: Partial<Outputs["triggers"]["list"][number]> =
   concurrency: "parallel",
   rateCap: 10,
   config: { kind: "manual", placement: "button" },
+  doneWhen: null,
   plugin: null,
   overridden: [],
   lastFires: [],

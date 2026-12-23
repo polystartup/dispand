@@ -27,7 +27,7 @@ import { CLOUD_KINDS, EFFORTS, type ChatSelection } from "../harnesses/model.ts"
 import { type Cell, type Choice, FIELD_TYPES } from "../data/fields.ts";
 import type { MemoryTarget } from "../memory/model.ts";
 import type { Bundle } from "../platform/bundles.ts";
-import type { TriggerConfig } from "../triggers/model.ts";
+import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
 import type { WidgetConfig } from "../pages/config.ts";
 import type { WidgetLayout } from "../pages/layout.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
@@ -644,7 +644,7 @@ export type RunStatus = (typeof RUN_STATUSES)[number];
  * What started a run: the owner (from a browser, in its `timezone`), or a schedule's fire for `scheduledFor` (ISO 8601, UTC).
  * A workflow run its person started themselves, not a page's code or a Job, has `own` (`runners/grants.ts`).
  */
-export type RunTrigger =
+export type RunTrigger = (
   | { type: "manual"; timezone?: string; own?: true }
   /** `trial`: a person tried the trigger (`Engine.startFromInput`); it runs steered, on the workspace's credential. */
   | { type: "schedule"; scheduledFor: string; trial?: true }
@@ -662,7 +662,11 @@ export type RunTrigger =
    * A person's Stem conversation from an AI host (`connector/conversations.ts`), under one connector grant: made without
    * steps, as the host's model does the thinking. Nothing starts a session for it.
    */
-  | { type: "connector"; grantId: string };
+  | { type: "connector"; grantId: string }
+) & {
+  /** The check of its trigger it started with (`engine/done-when.ts`): a later change of the trigger's isn't this Job's. */
+  doneWhen?: DoneWhen;
+};
 export const STEP_STATUSES = ["pending", "running", "waiting", "succeeded", "failed", "skipped"] as const;
 export type StepStatus = (typeof STEP_STATUSES)[number];
 export const TURN_STATUSES = ["unknown", "idle", "running"] as const;
@@ -1106,6 +1110,8 @@ export const triggers = pgTable(
     // A primitive or poll trigger's most Jobs in an hour; an event or item past it waits (deferred).
     rateCap: integer("rate_cap").notNull().default(60),
     config: jsonb("config").$type<TriggerConfig>().notNull(),
+    // What each Job must leave behind (`engine/done-when.ts`); a Job keeps the copy it started with in its run's trigger.
+    doneWhen: jsonb("done_when").$type<DoneWhen>(),
     // Set for schedules, with the meaning they have on `schedules`. For a poll: when the next poll
     // is due, and when its baseline was recorded (null: the next poll is its baseline).
     nextFireAt: timestamp("next_fire_at", { withTimezone: true }),

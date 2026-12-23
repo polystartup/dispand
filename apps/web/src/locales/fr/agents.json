@@ -412,6 +412,15 @@
     },
     "recent": "Récents"
   },
+  "doneWhen": {
+    "legend": "Terminé quand",
+    "hint": "Vérifié à la fin de chaque Job. Un Job qui se termine sans cela échoue : « Terminé, mais son résultat n’est pas là ».",
+    "wrote": "Il a ajouté ou modifié une ligne dans",
+    "anyTable": "Aucune table à vérifier",
+    "row": "La ligne qui l’a lancé",
+    "addCondition": "Ajouter une vérification sur la ligne",
+    "broken": "Cette vérification est ignorée tant que vous ne la corrigez pas. {{reason}}"
+  },
   "escalations": {
     "title": "Peut solliciter",
     "line": "Il peut poser une question à ces personnes en dehors d’une discussion, quand il a besoin de la réponse d’une personne.",
