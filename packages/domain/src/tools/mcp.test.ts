@@ -286,6 +286,8 @@ describe("in-process servers", () => {
     // Its settings are redacted from what it returns, like any header.
     expect(await withOwn.callAction(target, "echo", {}, signal())).toEqual({ text: "hi ••••", isError: false });
     expect(opened.map((o) => o.headers)).toEqual([{ user: "someone" }, { user: "someone" }]);
+    // Each server's signal ends with its connection.
+    expect(opened.map((o) => o.signal.aborted)).toEqual([true, true]);
   });
 
   test.each([

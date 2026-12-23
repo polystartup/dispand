@@ -227,9 +227,11 @@ async function withClient<T>(
   const onAbort = () => stop(both.reason);
   both.addEventListener("abort", onAbort, { once: true });
   let transport: Transport | undefined;
+  // The connection's own end, so an in-process server stops when the connection does, however it ends.
+  const ended = new AbortController();
   try {
     if (both.aborted) throw both.reason;
-    transport = transportFor(target, screen.fetch, auth?.provider, net.inProcess, both);
+    transport = transportFor(target, screen.fetch, auth?.provider, net.inProcess, AbortSignal.any([both, ended.signal]));
     const opened = transport;
     return await Promise.race([
       (async () => {
@@ -245,6 +247,7 @@ async function withClient<T>(
     if (signal?.aborted) throw new ToolError("tools.fail.cancelled");
     throw reason(error, host, deadline.aborted);
   } finally {
+    ended.abort();
     both.removeEventListener("abort", onAbort);
     await client.close().catch(() => undefined);
     await transport?.close().catch(() => undefined);
