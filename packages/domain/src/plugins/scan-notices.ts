@@ -8,9 +8,10 @@ import { hasRole } from "../workspace/authorize.ts";
 /**
  * Tells the managers of `workspaceId` that a scan finished after plugin `pluginId` was installed found a problem: warnings in a
  * version installed before its scan finished (`lateWarnings`), or malware in the installed version (`malware`), `count` findings
- * of that severity. One Notice, never pushed; none while one of the same kind waits for that plugin, nor for a plugin the
+ * of that severity; or that its update by itself turned off once the manager who set it left (`autoOff`, count 0, opened by
+ * `plugins/auto-update.ts`). One Notice, never pushed; none while one of the same kind waits for that plugin, nor for a plugin the
  * workspace no longer has. Its words are fixed and translated: nothing of the scan's or the plugin's text. Called in the
- * workspace's scope; returns the Notice's id, or null when none opened. Nothing here calls it: an install that provides plugin
+ * workspace's scope; returns the Notice's id, or null when none opened. For scans, nothing here calls it: an install that provides plugin
  * scans (`buildApp`'s `pluginScans`) does, once it stores a scan that finished after the plugin was installed.
  */
 export async function pluginScanNotice(

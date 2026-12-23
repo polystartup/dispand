@@ -782,6 +782,10 @@
       "title": "Malware found in {{plugin}}",
       "text": "A scan found malware in the version this workspace installed. It is still installed. Open the plugin to remove or update it."
     },
+    "autoOff": {
+      "title": "Auto-update is off for {{plugin}}",
+      "text": "The manager who turned it on no longer manages this workspace, so it stopped following new versions. Open the plugin to turn it back on."
+    },
     "lateScan": {
       "title_one": "{{plugin}}'s scan found {{count}} warning",
       "title_other": "{{plugin}}'s scan found {{count}} warnings",

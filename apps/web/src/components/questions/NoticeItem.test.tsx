@@ -92,6 +92,11 @@ test("a plugin scan's notice says what the scan found in fixed words, opens the 
   );
   const malware = screen.getByRole("article", { name: "Avis : Logiciel malveillant trouvé dans Forge" });
   expect(within(malware).getByText(/Il est toujours installé\./)).toBeTruthy();
+  cleanup();
+
+  show({ ...late, notice: { kind: "notice", notice: "pluginScan", scan: "autoOff", count: 0 }, plugin: { id: "plugin_1", name: "Forge", by: null } });
+  const off = screen.getByRole("article", { name: "Notice: Auto-update is off for Forge" });
+  expect(within(off).getByText(/no longer manages this workspace/)).toBeTruthy();
 });
 
 test("the 80% notice tells the month's amount by kind, once the subscription-use line, and when its work would pause", () => {

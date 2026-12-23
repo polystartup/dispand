@@ -2,6 +2,7 @@ import { call, ORPCError } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { calledBy, recordAudit } from "../audit/record.ts";
+import { pluginScanNotice } from "./scan-notices.ts";
 import { plugins as pluginsTable } from "../db/schema.ts";
 import { inScope } from "../db/scope.ts";
 import type { Tx } from "../skills/procedures.ts";
@@ -87,6 +88,7 @@ async function turnedOff(tx: Tx, row: PluginRow) {
     resource: { type: "plugin", id: row.id },
     details: { userId: row.autoUpdateBy!, reason: "manager_left" },
   });
+  await pluginScanNotice(tx, row.workspaceId, row.id, "autoOff", 0);
 }
 
 /** What the app gives a move: the server's own context, without a request. */
