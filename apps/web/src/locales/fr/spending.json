@@ -287,7 +287,7 @@
     "failed": "Impossible de charger l’utilisation des abonnements. Rechargez pour réessayer.",
     "reading": "Lecture de l’utilisation des abonnements…",
     "none": "Aucun travail sur des abonnements Claude ou ChatGPT {{when}}.",
-    "text": "Le travail {{when}} sur les abonnements Claude et ChatGPT dans cet espace de travail, au prix catalogue. Rien n’en est facturé, et seuls les forfaits partagés comptent dans le budget. Chaque part est une fraction de la valeur totale ; sélectionnez un nom pour voir ses abonnements.",
+    "text": "Le travail effectué {{when}} sur les abonnements Claude et ChatGPT dans cet espace de travail, au prix catalogue. Rien n’en est facturé, et seuls les forfaits partagés comptent dans le budget. Chaque part est une fraction de la valeur totale ; sélectionnez un nom pour voir ses abonnements.",
     "table": "Utilisation des abonnements par personne",
     "usedBy": "Utilisé par",
     "share": "Part",
