@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
-import { editedBy, recordAgentUpdated } from "../agents/audit.ts";
+import { recordAgentUpdated } from "../agents/audit.ts";
 import { endRunsLostWith } from "../agents/tool-ask.ts";
 import { agentUsingPackage } from "../agents/usage.ts";
 import { plugins, skillFiles, skillFileUpstream, skillPackages, skillPackageTools, skills as skillsTable, tools as toolsTable } from "../db/schema.ts";
@@ -308,7 +308,7 @@ const update = memberProcedure.input(Fields.extend(PackageId.shape)).handler(asy
         .where(eq(skillPackages.id, packageId));
       const access = await setRequiredTools(tx, packageId, fields.requiredToolIds);
       for (const { agentId, toolId } of await endRunsLostWith(tx, packageId))
-        await recordAgentUpdated(tx, editedBy(context), agentId, { permissions: "changed", toolId });
+        await recordAgentUpdated(tx, calledBy(context), agentId, { permissions: "changed", toolId });
       await store(tx, { ...calledBy(context), access }, packageId, files, skills);
     })
     .catch(nameTaken(fields.name));

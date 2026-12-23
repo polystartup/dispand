@@ -109,7 +109,7 @@ Your chats are listed in the sidebar under **Conversations**, each with a state 
 
 ## 7. Answer the Inbox
 
-When the agent needs you, an item appears in the **Inbox** row of the sidebar, with a count. In a chat, the agent asks you. A scheduled Job asks a person a Question only if the agent's **May escalate** setting allows it, and a new agent's is **Disabled**: see [When agents ask agents or people](../agents/asking.md). Approvals from a scheduled Job come to you, as the person who last saved its trigger, whatever **May escalate** says, and the Job waits until you answer. On a CLI harness with **Ask before acting**, that includes each command the agent runs, except what a remembered CLI permission allows and the commands Codex knows as read-only. See [Who receives what](../inbox/inbox.md#who-receives-what).
+When the agent needs you, an item appears in the **Inbox** row of the sidebar, with a count. In a chat, the agent asks you. A scheduled Job asks a person a Question only if the agent's **May escalate** setting allows it, and a new agent's is **Disabled**: see [When agents ask agents or people](../agents/asking.md). Approvals from a scheduled Job come to you, as its trigger's owner, whatever **May escalate** says, and the Job waits until you answer. On a CLI harness with **Ask before acting**, that includes each command the agent runs, except what a remembered CLI permission allows and the commands Codex knows as read-only. See [Who receives what](../inbox/inbox.md#who-receives-what).
 
 Open the Inbox:
 

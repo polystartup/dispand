@@ -48,8 +48,8 @@ A service a member wired to a Webhook trigger, or anyone the URL leaked to (a ti
 with the body (up to 256 KiB) in a data block, as a polled item ([agents.md](agents.md)). **Assume they can steer that Job**,
 as "Authors of what agents read" below say, within what its agent was given. They choose nothing else: the URL names the
 trigger, so the agent, its instructions, tools, harness and permissions are the trigger's, and no header reaches the agent.
-The Job runs as work nobody started by hand: for the person who last saved the trigger, on the workspace's credentials,
-never on a personal subscription.
+The Job runs as work nobody started by hand: for the trigger's owner (whoever edited it since, until someone takes it
+over), on the workspace's credentials, never on a personal subscription.
 
 **What Dispand does:** the URL's secret is 32 random bytes, kept only as its SHA-256 and compared in constant time; it is
 never logged, traced (the request makes no HTTP span; its own span names the route `/hooks/:secret`) or shown again, and a

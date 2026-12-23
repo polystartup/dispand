@@ -428,12 +428,16 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`egress.test.ts`](apps/runner/test/sandbox/egress.test.ts): "reaches no metadata, host, supervisor or other worker address, by any form or name; a public host, and the model forwarder".
 - **A personal subscription is spent only on its subscriber's own work, and never enters a worker.** Their own work: a Job
   or chat they start by hand, a workflow run they start themselves (not a page's code or a Job), a consult whose
-  every Job up its chain is theirs, the first one started by hand, and the Jobs and runs of a schedule they own while
-  no one else changed its agent or workflow since they last saved it (marked with that change, cleared only by their save).
+  every Job up its chain is theirs, the first one started by hand, and the Jobs and runs of a schedule they own unless it
+  is kept on the workspace's model key. Others may edit the schedule, its agent or its workflow without telling them, and
+  it stays theirs; only the person themselves takes a schedule over or takes it off the workspace key (an agent only
+  proposes it, applied when that person approves it), and anyone who may edit it may put it on the key.
   [`personal-placement.test.ts`](packages/domain/src/engine/personal-placement.test.ts): "a schedule's run from no schedule of hers, a run with a missing actor and a run whose actor lost access never get a grant";
   "each origin is placed by whose work it is and who started it";
   "a consult's grant is denied at the next request once its chain is no longer all hers";
-  "someone else's change to her scheduled agent or workflow keeps its runs off her subscription until she saves it again";
+  "whoever edits her schedule, its agent or its workflow's steps, it stays hers and on her subscription";
+  "anyone who edits it may keep her schedule on the workspace key; only she takes it off, or someone takes it over";
+  "a Job sets whose a schedule is, or its key, only as the person themselves approved it; a revoked enrollment still ends it";
   [`supervisor.test.ts`](apps/runner/src/subscriptions/supervisor.test.ts): "the subscription logins are never among a worker's mounts".
 - **An agent's model tags only filter the workspace's own harnesses, and a step's choice is made once.** A "Match tags"
   rule picks among the workspace's harnesses that pass what a Fixed choice passes; a subscription is used only for its

@@ -16,11 +16,11 @@ A Job is one piece of an agent's work. Something starts it, the agent works on i
 
 Every Job has a root cause: a start by you, a message in a chat, a schedule, a table change or a poll item. [Checkpoints](checkpoints.md) count Jobs by root cause. Jobs that agents start through each other, such as a consult, count toward the cause that began the chain.
 
-A Job has a person: who wrote in the chat or pressed the button, or, for a schedule, a table change or a poll, whoever last saved the trigger. A chat, with the Jobs it consults, is private to its person until they share it. Every other Job is the workspace's: every member can read it. See [Private and shared conversations](../agents/conversations.md).
+A Job has a person: who wrote in the chat or pressed the button, or, for a schedule, a table change or a poll, the trigger's owner: whoever created it, until someone takes it over, however many people edit it. A chat, with the Jobs it consults, is private to its person until they share it. Every other Job is the workspace's: every member can read it. See [Private and shared conversations](../agents/conversations.md).
 
 ## Where to see Jobs
 
-- **Your work** (open the account menu, then **Your work**): every run of yours in this workspace, newest first, including the Jobs of the triggers you last saved. It lists workflow runs, Jobs and chats, each with its status, its spend, when it started and how long it took. Select **Load more** for older ones.
+- **Your work** (open the account menu, then **Your work**): every run of yours in this workspace, newest first, including the Jobs of the triggers you own. It lists workflow runs, Jobs and chats, each with its status, its spend, when it started and how long it took. Select **Load more** for older ones.
 - The agent's **Jobs** tab: each Job of the agent you may read, with the trigger that started it and, when it isn't yours, whose it is. A Job waiting on a consult shows "waiting on {agent}". The tab says "No Job yet" until a trigger fires.
 - The account menu, then **Workflows**, then the **Runs** tab: the workspace's latest runs you may read, workflow runs and Jobs, whoever started them. See [Workflows](workflows.md).
 - A Job card inside a chat, with **Open**.
@@ -64,7 +64,7 @@ A chat Job completes by itself after 30 minutes without activity. Writing in the
 
 - **Stop response**, in the chat, interrupts the agent's current turn. The conversation stays open, and the Job goes on.
 - **Stop** on the Job's page ends the whole Job. Select **Stop this run** to confirm, or **Keep it going**. Its open steps fail with "Stopped.", its waiting Questions and Approvals expire and its sessions end. What it did so far stays.
-- **Stop** shows only to the Job's person: your chats, your button presses, and the Jobs of the triggers you last saved. Nobody else stops it from its page, managers included.
+- **Stop** shows only to the Job's person: your chats, your button presses, and the Jobs of the triggers you own. Nobody else stops it from its page, managers included.
 - A paused Job held by a budget can be stopped from **Spending**, with **See what waits**. See [Budgets and spending](budgets.md#stop-what-waits).
 - A [checkpoint](checkpoints.md) lets you stop all the Jobs of one root cause at once with **Stop this work**.
 - A limit per Job lets you stop the Job from the Inbox with **Stop this Job**.
