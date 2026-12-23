@@ -22,7 +22,7 @@ import { cleanJson, FRAME_BUDGET, protocolString } from "./sanitize.ts";
 import { PROXY_SPEC, PROXY_TOKEN, type ProxySpec } from "./mcp-proxy.ts";
 import type { Launch } from "./plugin-servers.ts";
 import { Told } from "./failure.ts";
-import { TOOL_NEEDS_GVISOR } from "./sandbox/worker.ts";
+import { PUBLIC_ONLY_NOTE, TOOL_NEEDS_GVISOR } from "./sandbox/worker.ts";
 
 /** A server the runner starts: one of its config's, from the home folder, or a plugin's `Launch`, from its `cwd`. */
 /** `secrets`: values it may echo that aren't in `env` (a plugin's, when `env` only starts its worker). */
@@ -210,6 +210,8 @@ export function mcpConfigFor(
     const spec: ProxySpec =
       (launch ?? own) ? { ...(launch ?? own)! } : { command: server!.command, args: server!.args ?? [], env: server!.env ?? {}, cwd: dir };
     if (files) spec.files = files.url;
+    // Its worker's only route is the public-only one: a refused address fails as a bare network error, which this explains.
+    if (own) spec.note = PUBLIC_ONLY_NOTE;
     out[ref.name] = {
       type: "stdio",
       command: entry.command,

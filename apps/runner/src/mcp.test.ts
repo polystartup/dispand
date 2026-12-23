@@ -20,6 +20,7 @@ import {
   isConnectorUrl,
 } from "./mcp.ts";
 import { codexDenied } from "./boundary.ts";
+import { PUBLIC_ONLY_NOTE } from "./sandbox/worker.ts";
 
 const echo = { command: process.execPath, args: [resolve("src/fixtures/echo-mcp.ts")] };
 
@@ -57,14 +58,14 @@ test("a runner tool is the machine's own server of that name, started behind the
   });
 });
 
-test("a runner tool with its own image starts only from its worker's launch, never on the machine", () => {
+test("a runner tool with its own image starts only from its worker's launch, never on the machine, its failed results noted with what its route refuses", () => {
   const browser = { command: "node", sandbox: { image: `mcr.example/playwright/mcp@sha256:${"a".repeat(64)}` } };
   const ref = { name: "web", type: "runner" as const, tool: "browser" };
   expect(() => mcpConfigFor([ref], { browser }, { dir: "/opt/me", entry })).toThrow(ToolRefused);
   expect(() => codexMcpServers([ref], { browser }, { dir: "/opt/me", entry })).toThrow(ToolRefused);
   const launch = { command: "docker", args: ["run", "-i"], env: { PATH: "/usr/bin" }, cwd: "/state/cli/tool-1" };
   expect(mcpConfigFor([ref], { browser }, { dir: "/opt/me", entry, launches: new Map([["web", launch]]) })).toEqual({
-    web: { type: "stdio", ...entry, env: { DISPAND_PROXY: JSON.stringify(launch) } },
+    web: { type: "stdio", ...entry, env: { DISPAND_PROXY: JSON.stringify({ ...launch, note: PUBLIC_ONLY_NOTE }) } },
   });
 });
 

@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { call } from "@orpc/server";
 import { handleJobFiles, router } from "@dispand/domain";
 import { Client } from "@modelcontextprotocol/client";
@@ -168,4 +169,22 @@ test("a server whose message passes the bound is stopped, and nothing of that me
   } finally {
     error.mockRestore();
   }
+});
+
+test("with a note, a failed result gets it as its last text, outside a Job too; a result that didn't fail goes through as it was", async () => {
+  const { PassThrough } = await import("node:stream");
+  const output = new PassThrough();
+  const got: string[] = [];
+  createInterface({ input: output }).on("line", (line) => got.push(line));
+  // Answers each tools/call: the first fails, the second doesn't.
+  const script = `let n = 0; require("readline").createInterface({ input: process.stdin }).on("line", (l) => { const { id } = JSON.parse(l);
+    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: "net::ERR" }], ...(n++ === 0 ? { isError: true } : {}) } }) + "\\n"); });`;
+  const input = new PassThrough();
+  const done = runProxy({ command: process.execPath, args: ["-e", script], env: {}, cwd: homedir(), note: "Refused by design." }, undefined, input, output);
+  for (const id of [1, 2]) input.write(`${JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "go", arguments: {} } })}\n`);
+  await vi.waitFor(() => expect(got).toHaveLength(2));
+  input.end();
+  expect(await done).toBe(0);
+  const texts = got.map((line) => (JSON.parse(line) as { result: { content: { text: string }[] } }).result.content.map((part) => part.text));
+  expect(texts).toEqual([["net::ERR", "Refused by design."], ["net::ERR"]]);
 });

@@ -191,6 +191,10 @@ export type Worker = {
 export const TOOL_NEEDS_GVISOR =
   "this runner tool runs only in a worker of its own under gVisor, on the container runner: this runner doesn't run gVisor, so it can't offer it";
 
+/** Added to each failed result of a runner tool with its own image: what its public-only route refuses, for the agent to tell the person. */
+export const PUBLIC_ONLY_NOTE =
+  "If this failed to reach an address: this tool runs on Dispand's runner, which lets it reach only public websites over https (port 443). Addresses on a private or local network, the runner's own machine, and plain http pages are refused by design, and show up as a connection or name resolution error such as net::ERR_TUNNEL_CONNECTION_FAILED or net::ERR_NAME_NOT_RESOLVED.";
+
 /** Where a worker finds each of its conversation's native plugins: `<this>/<plugin id>`, read-only. */
 export const NATIVE_PLUGINS = "/run/plugins";
 /** Where a conversation's Codex requirements go in its worker: Codex's system configuration folder. */

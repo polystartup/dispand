@@ -75,6 +75,8 @@
   benchmarking, documentation, multicast, reserved; IPv6 outside global unicast, NAT64, 6to4 and
   Teredo, AS112; `PUBLIC_ONLY` in `egress.ts`), on every address the name resolves to, and connects to the
   address it checked; it tunnels to port 443 only, so plain http and other services have no route.
+  A refused address fails in the tool as a bare network error, so `mcp-proxy` adds to each of its failed
+  results what this route refuses (`PUBLIC_ONLY_NOTE`), for the agent to tell the person why.
   Its output can't grow anything outside it either: `mcp-proxy` reads it one message at a time (the rest waits in
   its pipe) and stops a server whose message passes 64 Mi characters (`MAX_LINE`), Docker keeps no log of it
   (`--log-driver none`), and an image that declares a volume, which Docker would back with the host's disk, is refused. One worker per session: the session ends only once the runtime confirms it is gone. It never polls, whatever its config says. It runs only under gVisor: under
