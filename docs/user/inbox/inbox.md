@@ -29,8 +29,8 @@ Each item shows a tag (**Approval** or **Question**), the name of the agent or w
 
 An allowed Approval in Done also says what came of it:
 
-- For an action of an installed tool, which Dispand calls itself: "Done.", "The tool answered with an error.", "Allowed, not made yet." or "Not done: the Job ended before it could."
-- For anything else, such as a command of Claude Code or Codex, Dispand never learns what the agent did with your answer: it says "The answer reached the agent." or "The Job ended before the answer reached it."
+- For an action of an installed tool, which Dispand calls itself: "Done." or "The tool answered with an error."
+- For anything else, such as a command of Claude Code or Codex, Dispand never learns what the agent did with your answer: it says "The answer reached the agent." or "The Job ended before the answer reached it." It says the same for a tool call whose result Dispand didn't record, such as one your remembered answer let run.
 - For a set of proposed changes: how many were made, for example "2 of 3 changes made.", and how many were refused.
 
 ### See what an agent waits for
