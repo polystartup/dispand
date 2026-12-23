@@ -779,8 +779,9 @@
   },
   "jobs": {
     "manualOnly": "Only a manual trigger can be started by hand.",
-    "tryKinds": "Only a Schedule or a Poll trigger can be tried.",
+    "tryKinds": "Only a Schedule, a Poll, or a Table change trigger on one of your tables can be tried.",
     "tryNoItem": "The poll found no item to try it on: press Check to see what it finds.",
+    "tryNoChange": "This change isn't one the trigger starts a Job for now: pick another from the list.",
     "disabled": "This trigger is disabled."
   },
   "skills": {

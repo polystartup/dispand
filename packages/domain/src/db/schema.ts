@@ -649,7 +649,7 @@ export type RunTrigger = (
   /** `trial`: a person tried the trigger (`Engine.startFromInput`); it runs steered, on the workspace's credential. */
   | { type: "schedule"; scheduledFor: string; trial?: true }
   /** A primitive trigger's event, with what the trigger node gives the Job: the change. */
-  | { type: "event"; eventId: string; outputs: Record<string, string> }
+  | { type: "event"; eventId: string; outputs: Record<string, string>; trial?: true }
   /** A poll trigger's new item, with the action that found it and what the trigger node gives the Job: the item. */
   | { type: "poll"; triggerId: string; itemId: string; toolId: string; action: string; outputs: Record<string, string>; trial?: true }
   /** A webhook trigger's delivery (`triggers/webhooks.ts`), with what the trigger node gives the Job: what was sent. */

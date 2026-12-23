@@ -43,8 +43,9 @@ items past it wait their turn.
 
 A trigger that starts by itself (a schedule, a table change, a poll, a webhook) is made off when
 you create it, unless your item says `enabled: true`. Leave it off: the person tries it first and
-turns it on themselves, and the card says "Off until you turn it on". A schedule or a poll is
-tried from its sheet: **Try it now**, or **Try it on this item** after a poll's **Check**. Only
+turns it on themselves, and the card says "Off until you turn it on". A schedule, a poll or a
+table change is tried from its sheet: **Try it now**, **Try it on this item** after a poll's
+**Check**, or **Try it on this change** on a recorded change of its table. Only
 the person can press it; you can't start a trial.
 
 Creating, changing or deleting a trigger is a proposal item (see setup.md). Turning off a

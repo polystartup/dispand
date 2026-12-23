@@ -1,6 +1,7 @@
 import { notTrial } from "./kept-input.ts";
 import { and, asc, type Column, count, desc, eq, gt, inArray, isNull, max, notInArray, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
+import { meetsConditions, watches } from "./watch.ts";
 import { detached, eachScope, inRunScope, inScope, refuses, type Scope, SYSTEM } from "../db/scope.ts";
 import {
   agents,
@@ -23,11 +24,7 @@ import {
   type PollCursor,
   type PollStatus,
   type ScheduleFireStatus,
-  rows as rowsTable,
 } from "../db/schema.ts";
-import type { Cell, FieldSchema } from "../data/fields.ts";
-import { queryProblem } from "../data/query.ts";
-import { fieldSchemas, valuesMeet } from "../data/rows.ts";
 import { newId } from "../ids.ts";
 import { type AuditEntry, recordAudit, recordAuditAfter } from "../audit/record.ts";
 import { errorKind, logError } from "../log.ts";
@@ -260,36 +257,6 @@ async function agentNameOf(tx: Tx, agentId: unknown): Promise<string> {
   return agent?.name ?? "";
 }
 
-/** Whether a primitive trigger watches this event: its table, its operation and, for an update, one of its fields. */
-function watches(trigger: TriggerRow, event: Pick<EventRow, "tableId" | "operation" | "changedFieldIds">): boolean {
-  const config = trigger.config;
-  if (config.kind !== "primitive" || config.tableId !== event.tableId || !(config.operations as string[]).includes(event.operation)) return false;
-  return event.operation !== "updated" || !config.fields || config.fields.some((f) => event.changedFieldIds.includes(f));
-}
-
-/**
- * Whether the changed row's values say what a primitive trigger's conditions ask (none: any change does), as the change
- * left them, whenever it is matched: a created row's first values, a deleted row's last ones, and for a change, the row as
- * it is now with the change's own values over it (two changes in one tick are each read as they were). A row gone since,
- * or conditions its table no longer fits (a field deleted or retyped), start nothing. `row` keeps what one event's
- * triggers read once.
- */
-async function meetsConditions(
-  tx: Tx,
-  trigger: TriggerRow,
-  event: EventRow,
-  row: { fields?: FieldSchema[]; values?: Record<string, Cell> | null },
-): Promise<boolean> {
-  const config = trigger.config;
-  if (config.kind !== "primitive" || !config.conditions) return true;
-  row.fields ??= await fieldSchemas(tx, event.tableId);
-  if (queryProblem({ filters: config.conditions, sort: [] }, row.fields)) return false;
-  if (row.values === undefined) {
-    const [live] = event.operation === "updated" ? await tx.select({ values: rowsTable.values }).from(rowsTable).where(eq(rowsTable.id, event.rowId)) : [];
-    row.values = event.operation === "deleted" ? event.before : event.operation === "created" ? event.after : live ? { ...live.values, ...event.after } : null;
-  }
-  return row.values !== null && valuesMeet(tx, row.fields, config.conditions, row.values);
-}
 
 /**
  * Fires schedules (a workflow's, and an agent's schedule triggers, whose fires are Jobs recorded
