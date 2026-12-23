@@ -41,7 +41,7 @@ async function setup() {
   return { context, harness, table, other, upload, job, chat, save };
 }
 
-test("a name and text become a file of the Job, handed over in its chat, its Audit row holding its id and size only", async () => {
+test("a name and text become a file of the Job, handed over in its chat, its Audit row holding its id and size only, and its page counting it", async () => {
   const s = await setup();
   const job = await s.job();
   const result = await s.save(job, { name: "report.csv", text: "a,b\n1,2\n" });
@@ -63,6 +63,8 @@ test("a name and text become a file of the Job, handed over in its chat, its Aud
     .from(audit)
     .where(and(eq(audit.jobId, job.runId), eq(audit.action, "platform.call")));
   expect(row!.details).toEqual({ tool: "files_save", attachmentId: id, bytes: 8 });
+  // Its page counts it, so it never says it changed nothing.
+  expect(await call(router.jobs.did, { runId: job.runId }, { context: s.context })).toMatchObject({ handed: 1, changed: true });
   const opened = await openAttachment(s.context.db, s.context.files, s.context.ownerId, id);
   expect(await new Response(opened!.body).text()).toBe("a,b\n1,2\n");
 });

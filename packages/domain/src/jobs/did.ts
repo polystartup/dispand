@@ -30,12 +30,14 @@ export type JobDid = {
   questions: { asked: number; answered: number };
   approvals: { asked: number; allowed: number; denied: number };
   memoryWrites: number;
+  /** Files it handed over in its chat (`files_save`). */
+  handed: number;
   consults: number;
   /** Every call refused, of any kind. */
   refused: number;
   /**
-   * Whether it changed anything through Dispand: a row, a setting, a memory, or a tool action that went through. Null for a
-   * reader limited to some tables that sees no change: one may have been made in another table.
+   * Whether it changed anything through Dispand: a row, a setting, a memory, a tool action that went through, or a file it
+   * handed over. Null for a reader limited to some tables that sees no change: one may have been made in another table.
    */
   changed: boolean | null;
 };
@@ -55,12 +57,15 @@ async function changingTools(): Promise<Set<string>> {
   );
 }
 
-/** Whether a group records a change made through Dispand: a row, a setting, a memory, or a tool action that went through. */
+const isHanded = (g: AuditGroup) => g.action === "platform.call" && g.tool === "files_save" && g.result === "ok";
+
+/** Whether a group records a change made through Dispand: a row, a setting, a memory, a tool action that went through, or a file handed over. */
 const isChange = (writes: Set<string>) => (g: AuditGroup) =>
-  g.result === "ok" &&
-  (g.action === "tool.call" ||
-    g.action === "memory.written" ||
-    (g.action === "platform.call" && !!g.tool && ((g.tool in ROW_WRITES && !!g.tableId) || writes.has(g.tool))));
+  isHanded(g) ||
+  (g.result === "ok" &&
+    (g.action === "tool.call" ||
+      g.action === "memory.written" ||
+      (g.action === "platform.call" && !!g.tool && ((g.tool in ROW_WRITES && !!g.tableId) || writes.has(g.tool)))));
 
 /** `fields_retype`'s dry run only counts: a real one always runs from an approved item, whose proposal its row names. */
 const isDryRun = (g: AuditGroup) => g.action === "platform.call" && g.tool === "fields_retype" && !g.proposed;
@@ -138,6 +143,7 @@ export async function jobDid(
       denied: sum(groups, (g) => g.action === "question.answered" && isAsk("approval")(g) && g.decision === "deny"),
     },
     memoryWrites,
+    handed: sum(groups, isHanded),
     consults: sum(groups, (g) => g.action === "consult.asked"),
     refused: sum(groups, (g) => g.result === "refused"),
     changed: groups.some(isChange(writes)) || (tableScope === "all" ? false : null),
