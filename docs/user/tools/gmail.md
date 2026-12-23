@@ -40,7 +40,7 @@ Use this for a Google Workspace account.
 
 1. In **Google Auth Platform** > **Clients**, click **Create Client** and choose **Web application**.
 2. Under **Authorized redirect URIs**, add Dispand's callback, given below.
-3. Tick **Use this client for an AI-powered agent**. Google requires it for its Gmail server. Create the client and copy its client ID and client secret.
+3. Tick **Use this client for an AI-powered agent**. Google requires it for its Gmail server: without it, Google refuses the calls with "invalid token". Create the client and copy its client ID and client secret.
 
 :::self-hosted
 The callback is `https://dispand.example.com/oauth/callback`, with your own host in place of `dispand.example.com`.
@@ -66,7 +66,7 @@ The person who runs your Dispand install may set a Google OAuth client for the *
 - Google may refuse your account with the provided client: an app limited to its organization's accounts, or to a list of test users. The tool then says Google refused the sign-in. Enter your own client, as above, and connect again.
 - If the person running Dispand changes or removes the provided client, the tool asks you to re-authorize.
 
-The provided client is used only for the catalog's **Gmail** tool at Google's address, and its secret goes only to Google. A workspace sees that a client is provided, never its secret. Its client id shows in the address of Google's sign-in page, as for every OAuth client.
+The provided client is used only for the catalog's Google tools (**Gmail** and those of [Google Calendar, Drive, Docs and Sheets](google-workspace.md)), each at its own address at Google, and its secret goes only to Google. A workspace sees that a client is provided, never its secret. Its client id shows in the address of Google's sign-in page, as for every OAuth client.
 
 :::self-hosted
 To provide one, register a **Web application** client as in [Connect through Google's hosted server](#connect-through-googles-hosted-server), then set `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` in `.env`. See [Environment variables](../self-hosting/configuration.md). The client's consent screen decides who may sign in with it.
@@ -74,7 +74,7 @@ To provide one, register a **Web application** client as in [Connect through Goo
 
 ## Connect through a runner
 
-Use this for any Google account. The server runs on a machine with a paired runner, as the same user as the runner, and its sign-in stays on that machine. The steps below fit a bare install. A container runner has its own home folder and publishes no port for Google's return address, so this guide doesn't cover signing in on one.
+Use this for any Google account. The server runs on a machine with a paired runner, as the same user as the runner, and its sign-in stays on that machine. It calls Gmail's REST API rather than Google's MCP server: from 1 February 2027, Google requires AI agents to reach Workspace data through its MCP servers or its command-line interface, and limits agents that call its REST APIs directly to its Standard quota tier. See Google's [usage tiers](https://developers.google.com/workspace/guides/quota-usage-tiers). The steps below fit a bare install. A container runner has its own home folder and publishes no port for Google's return address, so this guide doesn't cover signing in on one.
 
 1. In **Google Auth Platform** > **Clients**, click **Create Client**, choose **Desktop app** and create it. Click **Download JSON**.
 2. On the runner's machine, as the runner's user, create a private folder and save the downloaded file in it as `~/.gmail-mcp/gcp-oauth.keys.json`:

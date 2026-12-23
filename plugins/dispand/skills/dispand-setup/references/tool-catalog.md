@@ -47,6 +47,48 @@ gives its key, in Dispand once the setup is in: a draft holds no credentials.
 - `catalog:exa`, Exa: Search the web and fetch pages, with Exa's search engine, free at a limited rate and with no sign-in. Each call asks.
   - `web_search_exa`: Search the web
   - `web_fetch_exa`: Fetch the content of pages
+- `catalog:google-calendar`, Google Calendar: List, search and read events and calendars, suggest meeting times, and create, update and answer events, through Google's hosted Calendar server. Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client.
+  - `list_events` (reads): Lists calendar events in a given calendar
+  - `get_event` (reads): Returns a single event on the specified calendar
+  - `list_calendars` (reads): Returns the calendars this user owns or has subscribed to
+  - `suggest_time` (reads): Suggests time periods across one or more calendars
+  - `search_events` (reads): Searches for events on the user's primary calendar
+  - `create_event`: Creates a calendar event
+  - `update_event`: Updates a calendar event
+  - `delete_event`: Deletes a calendar event
+  - `respond_to_event`: Responds to an event
+- `catalog:google-drive`, Google Drive: Search, read and download files, and create, copy, update, share and trash them, through Google's hosted Drive server. Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client.
+  - `search_files` (reads) (a poll trigger may read it): Search files
+  - `list_recent_files` (reads): List recent files
+  - `read_file_content` (reads): Read file content
+  - `download_file_content` (reads): Download file content
+  - `get_file_metadata` (reads): Get file metadata
+  - `get_file_permissions` (reads): Get file permissions
+  - `list_file_revisions` (reads): List file revisions
+  - `list_shared_drives` (reads): List shared drives
+  - `get_shared_drive_metadata` (reads): Get shared drive metadata
+  - `create_file`: Create file
+  - `copy_file`: Copy file
+  - `update_file`: Update file
+  - `upload_file_revision`: Upload file revision
+  - `trash_file`: Trash file
+  - `share_file`: Share file
+  - `request_access`: Request access
+  - `add_comment_reply`: Add comment reply
+  - `resolve_comment_thread`: Resolve comment thread
+- `catalog:google-docs`, Google Docs: Read and update documents, through Google's hosted Docs server. Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client.
+  - `read_doc` (reads): Reads a document
+  - `update_doc`: Update document content
+- `catalog:google-sheets`, Google Sheets: Read spreadsheets and their values, and update, append, clear and insert, through Google's hosted Sheets server. Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client.
+  - `get_spreadsheet` (reads): Retrieves spreadsheet metadata and structure
+  - `get_values` (reads): Returns a range of values from a spreadsheet
+  - `update_values`: Update values in a range
+  - `update_formulas`: Update formulas in a range
+  - `append_values`: Append values to a spreadsheet
+  - `insert_dimension`: Insert rows or columns
+  - `batch_clear_values`: Clear values in one or more ranges
+  - `update_spreadsheet`: Update spreadsheet content
+  - `copy_sheet_to_another_spreadsheet`: Copy sheet to another spreadsheet
 - `catalog:gmail`, Gmail: Search and read mail, and draft replies, through Google's hosted Gmail server, for Google Workspace accounts; if it doesn't take yours, use Gmail (on a runner). Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client; its compose scope also allows sending, which asks by default.
   - `search_threads` (reads) (a poll trigger may read it): Search threads
   - `get_thread` (reads): Get a thread

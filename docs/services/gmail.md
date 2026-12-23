@@ -69,7 +69,7 @@ lists the Gmail one as generally available. If it doesn't take your account, use
 1. In **Google Auth Platform → Clients**, click **Create Client**, choose **Web application**,
    and under **Authorized redirect URIs** add your Dispand's callback: `https://<your Dispand host>/oauth/callback`
    (the `DISPAND_HOST` of `docs/user/self-hosting/configuration.md`). Tick **Use this client for an AI-powered
-   agent**: Google requires it for clients of its Gmail server. Create it, and copy its client
+   agent**: Google requires it for clients of its Gmail server, and refuses their calls with `invalid token` without it. Create it, and copy its client
    ID and client secret.
 2. In Dispand, Plugins → Tools → **Browse catalog** → **Gmail** → **Install**. The tool is
    added, not connected yet: it lists nothing before you sign in.
@@ -87,7 +87,7 @@ sealed in Dispand's database and are never sent to the browser, a runner or an a
 
 An operator may set `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` (both or neither,
 `docs/user/self-hosting/configuration.md`): a Web application client registered as above. The
-**Gmail** tool then connects without asking for a client, and says it uses the client the
+**Gmail** tool, and the other Google tools of the catalog (`docs/services/google-workspace.md`), then connect without asking for a client, and says it uses the client the
 install provides.
 
 - **A client the workspace enters always wins.** Clearing it goes back to the provided one;
@@ -107,7 +107,10 @@ install provides.
 ## Gmail on a runner
 
 For any Google account. The server runs on a machine where a Dispand runner is paired, as the
-same user as the runner; its sign-in stays on that machine.
+same user as the runner; its sign-in stays on that machine. It calls Gmail's REST API, not Google's
+MCP server: from 1 February 2027, Google requires external AI agents to reach Workspace data
+through its MCP servers or its command-line interface, and limits agents that call its REST APIs
+directly to Standard tier quotas ([Google's usage tiers](https://developers.google.com/workspace/guides/quota-usage-tiers)).
 
 1. In **Google Auth Platform → Clients**, click **Create Client**, choose **Desktop app**, and
    create it. Download its JSON file (**Download JSON**) and save it as

@@ -131,6 +131,10 @@ An HTTP catalog tool added without its key (for example one an agent proposed) s
 | Tavily | HTTP, OAuth | Web search, extract, crawl and map | A Tavily account: sign in with **Connect** |
 | Exa | HTTP | Web search and page fetch, at a free rate limit | Nothing. From an IPv6 address or through a proxy, Exa refuses keyless calls |
 | Gmail | HTTP, OAuth | Mail through Google's hosted server, for Google Workspace accounts. Under **Mail**, **Google** | Your own Google client. See [Gmail](gmail.md) |
+| Google Calendar | HTTP, OAuth | Events and calendars | The install's Google client, or your own. See [Google Calendar, Drive, Docs and Sheets](google-workspace.md) |
+| Google Drive | HTTP, OAuth | Files: search, read, create, share | The install's Google client, or your own. See [Google Calendar, Drive, Docs and Sheets](google-workspace.md) |
+| Google Docs | HTTP, OAuth | Read and update documents | The install's Google client, or your own. See [Google Calendar, Drive, Docs and Sheets](google-workspace.md) |
+| Google Sheets | HTTP, OAuth | Read and update spreadsheets | The install's Google client, or your own. See [Google Calendar, Drive, Docs and Sheets](google-workspace.md) |
 | Gmail (on a runner) | Runner | Mail for any Google account | Your own Google client. See [Gmail](gmail.md) |
 | Microsoft mail | HTTP, OAuth | Outlook.com and Microsoft 365 mail through Microsoft Graph, called by Dispand; sending asks first. Under **Mail**, **Microsoft** | The install's Microsoft client, or your own Entra app. See [Microsoft mail](microsoft-mail.md) |
 | Microsoft calendar | HTTP, OAuth | Outlook.com and Microsoft 365 calendars through Microsoft Graph, called by Dispand; changes ask first | The install's Microsoft client, or your own Entra app. See [Microsoft calendar](microsoft-calendar.md) |

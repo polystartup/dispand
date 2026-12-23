@@ -66,10 +66,22 @@ export type CatalogEntry =
       /** Dispand serves it itself (an in-process server): its actions are Dispand's own code, so its address needs no `https:` and its reads no `evidence`. */
       inProcess?: true;
       actions: CatalogAction[];
+      /** Where its actions' names and read-only marks come from: the vendor's documentation (an https address) or its server's listing. Required once it declares a read. */
+      evidence?: string;
     })
   | (Shared & { kind: "runner"; server: { command: string; args: string[]; env: string[] } });
 
 const GMAIL_SCOPES = ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose"];
+
+const GOOGLE = "https://www.googleapis.com/auth/";
+/** The scopes each Google server's setup page gives, and offline access, so Google gives a refresh token (on consent). */
+const GOOGLE_OFFLINE = { access_type: "offline", prompt: "consent" };
+const GOOGLE_CALENDAR_SCOPES = ["calendar.calendarlist.readonly", "calendar.events.freebusy", "calendar.events.readonly", "calendar.events"].map(
+  (s) => GOOGLE + s,
+);
+const GOOGLE_DRIVE_SCOPES = [`${GOOGLE}drive.readonly`, `${GOOGLE}drive.file`];
+/** Names and read-only marks of the Google entries: their servers' listings, which answer without a sign-in. */
+export const GOOGLE_LISTING = "tools/list at the server's address, without a token";
 
 /** Microsoft 365's mail actions: the server is started with these alone, so its sign-in asks for mail permissions only. */
 const MICROSOFT_MAIL_TOOLS = [
@@ -116,6 +128,7 @@ export const CATALOG: readonly CatalogEntry[] = [
         help: "A GitHub personal access token; the tool acts as its account, with its permissions.",
       },
     ],
+    evidence: "https://github.com/github/github-mcp-server/blob/main/README.md",
     // The reads of its README's default toolsets (context, repos, issues, pull_requests, users),
     // all marked read-only there; the server lists many more once signed in, and those ask.
     actions: [
@@ -157,6 +170,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     transport: "streamable-http",
     headers: [{ name: "authorization", template: "Bearer {apiKey}" }],
     settings: [{ key: "apiKey", label: "API key", help: "Your Firecrawl API key (fc-…), from firecrawl.dev." }],
+    evidence: "https://docs.firecrawl.dev/mcp-server",
     // Each call spends the account's credits, and what it fetches can carry what the Job read.
     actions: [
       write("firecrawl_scrape", "Scrape one page's content, as Markdown"),
@@ -177,6 +191,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     settings: [],
     // Tavily's authorization server registers Dispand; it has no narrower scope than these.
     oauth: { scopes: ["openid", "offline_access"], params: {}, client: "registers" },
+    evidence: "https://docs.tavily.com/documentation/mcp",
     // Names from its docs. Each call spends credits and can carry what the Job read: every action asks.
     actions: [
       write("tavily_search", "Search the web"),
@@ -195,8 +210,113 @@ export const CATALOG: readonly CatalogEntry[] = [
     transport: "streamable-http",
     headers: [],
     settings: [],
+    evidence: "https://docs.exa.ai/reference/exa-mcp",
     // Names from its keyless listing. What it fetches can carry what the Job read: every action asks, whatever the server marks read-only.
     actions: [write("web_search_exa", "Search the web"), write("web_fetch_exa", "Fetch the content of pages")],
+  }),
+  http({
+    id: "google-calendar",
+    name: "Google Calendar",
+    description:
+      "List, search and read events and calendars, suggest meeting times, and create, update and answer events, through Google's hosted Calendar server. Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client.",
+    url: "https://calendarmcp.googleapis.com/mcp/v1",
+    transport: "streamable-http",
+    headers: [],
+    settings: [],
+    oauth: { scopes: GOOGLE_CALENDAR_SCOPES, params: GOOGLE_OFFLINE, client: "google" },
+    evidence: GOOGLE_LISTING,
+    // No poll: its listing reads events by their time, never "created since".
+    actions: [
+      read("list_events", "Lists calendar events in a given calendar"),
+      read("get_event", "Returns a single event on the specified calendar"),
+      read("list_calendars", "Returns the calendars this user owns or has subscribed to"),
+      read("suggest_time", "Suggests time periods across one or more calendars"),
+      read("search_events", "Searches for events on the user's primary calendar"),
+      write("create_event", "Creates a calendar event"),
+      write("update_event", "Updates a calendar event"),
+      write("delete_event", "Deletes a calendar event"),
+      write("respond_to_event", "Responds to an event"),
+    ],
+    docs: "docs/services/google-workspace.md",
+  }),
+  http({
+    id: "google-drive",
+    name: "Google Drive",
+    description:
+      "Search, read and download files, and create, copy, update, share and trash them, through Google's hosted Drive server. Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client.",
+    url: "https://drivemcp.googleapis.com/mcp/v1",
+    transport: "streamable-http",
+    headers: [],
+    settings: [],
+    oauth: { scopes: GOOGLE_DRIVE_SCOPES, params: GOOGLE_OFFLINE, client: "google" },
+    evidence: GOOGLE_LISTING,
+    actions: [
+      read("search_files", "Search files", { pollable: true }),
+      read("list_recent_files", "List recent files"),
+      read("read_file_content", "Read file content"),
+      read("download_file_content", "Download file content"),
+      read("get_file_metadata", "Get file metadata"),
+      read("get_file_permissions", "Get file permissions"),
+      read("list_file_revisions", "List file revisions"),
+      read("list_shared_drives", "List shared drives"),
+      read("get_shared_drive_metadata", "Get shared drive metadata"),
+      write("create_file", "Create file"),
+      write("copy_file", "Copy file"),
+      write("update_file", "Update file"),
+      write("upload_file_revision", "Upload file revision"),
+      write("trash_file", "Trash file"),
+      write("share_file", "Share file"),
+      write("request_access", "Request access"),
+      write("add_comment_reply", "Add comment reply"),
+      write("resolve_comment_thread", "Resolve comment thread"),
+    ],
+    // A file created since the last poll is an item; one shared with you later, with an older creation time, is not.
+    poll: {
+      action: "search_files",
+      arguments: { query: "createdTime > '{{lastPoll}}'", pageSize: 50, excludeContentSnippets: true },
+      itemsPath: "files",
+      idPath: "id",
+      continuation: { path: "nextPageToken", argument: "pageToken" },
+    },
+    docs: "docs/services/google-workspace.md",
+  }),
+  http({
+    id: "google-docs",
+    name: "Google Docs",
+    description:
+      "Read and update documents, through Google's hosted Docs server. Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client.",
+    url: "https://docsmcp.googleapis.com/mcp/v1",
+    transport: "streamable-http",
+    headers: [],
+    settings: [],
+    oauth: { scopes: [...GOOGLE_DRIVE_SCOPES, `${GOOGLE}documents.readonly`, `${GOOGLE}documents`], params: GOOGLE_OFFLINE, client: "google" },
+    evidence: GOOGLE_LISTING,
+    actions: [read("read_doc", "Reads a document"), write("update_doc", "Update document content")],
+    docs: "docs/services/google-workspace.md",
+  }),
+  http({
+    id: "google-sheets",
+    name: "Google Sheets",
+    description:
+      "Read spreadsheets and their values, and update, append, clear and insert, through Google's hosted Sheets server. Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client.",
+    url: "https://sheetsmcp.googleapis.com/mcp/v1",
+    transport: "streamable-http",
+    headers: [],
+    settings: [],
+    oauth: { scopes: [...GOOGLE_DRIVE_SCOPES, `${GOOGLE}spreadsheets.readonly`, `${GOOGLE}spreadsheets`], params: GOOGLE_OFFLINE, client: "google" },
+    evidence: GOOGLE_LISTING,
+    actions: [
+      read("get_spreadsheet", "Retrieves spreadsheet metadata and structure"),
+      read("get_values", "Returns a range of values from a spreadsheet"),
+      write("update_values", "Update values in a range"),
+      write("update_formulas", "Update formulas in a range"),
+      write("append_values", "Append values to a spreadsheet"),
+      write("insert_dimension", "Insert rows or columns"),
+      write("batch_clear_values", "Clear values in one or more ranges"),
+      write("update_spreadsheet", "Update spreadsheet content"),
+      write("copy_sheet_to_another_spreadsheet", "Copy sheet to another spreadsheet"),
+    ],
+    docs: "docs/services/google-workspace.md",
   }),
   {
     id: "fetch",
@@ -218,6 +338,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     description:
       "Search and read mail, and draft replies, through Google's hosted Gmail server, for Google Workspace accounts; if it doesn't take yours, use Gmail (on a runner). Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client; its compose scope also allows sending, which asks by default.",
     url: GMAIL_URL,
+    evidence: GOOGLE_LISTING,
     transport: "streamable-http",
     headers: [],
     settings: [],
