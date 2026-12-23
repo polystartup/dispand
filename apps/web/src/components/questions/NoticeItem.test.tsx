@@ -85,7 +85,11 @@ test("a plugin scan's notice says what the scan found in fixed words, opens the 
   expect(fake.questions.acknowledge).toHaveBeenCalledWith({ questionId: "q_notice" }, expect.anything());
   cleanup();
 
-  show({ ...late, notice: { ...late.notice, scan: "malware", count: 1 }, plugin: { id: "plugin_1", name: "Forge", by: null } }, undefined, "fr");
+  show(
+    { ...late, notice: { kind: "notice", notice: "pluginScan", scan: "malware", count: 1 }, plugin: { id: "plugin_1", name: "Forge", by: null } },
+    undefined,
+    "fr",
+  );
   const malware = screen.getByRole("article", { name: "Avis : Logiciel malveillant trouvé dans Forge" });
   expect(within(malware).getByText(/Il est toujours installé\./)).toBeTruthy();
 });

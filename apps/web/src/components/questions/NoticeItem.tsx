@@ -113,6 +113,32 @@ export function useChosen() {
   };
 }
 
+/** What a plugin scan's notice says: fixed words, its plugin and who installed it read now, a link to the plugin, acknowledged. */
+function usePluginScanWords() {
+  const { t } = useTranslation("questions");
+  return (entry: NoticeEntry, notice: Extract<NoticeEntry["notice"], { notice: "pluginScan" }>) => {
+    const plugin = entry.plugin?.name ?? "";
+    const by = entry.plugin?.by;
+    const late = notice.scan === "lateWarnings";
+    const title = late ? t("notice.lateScan.title", { plugin, count: notice.count }) : t("notice.malware.title", { plugin });
+    const text = late ? (by ? t("notice.lateScan.text", { name: by.name }) : t("notice.lateScan.textSomeone")) : t("notice.malware.text");
+    return {
+      title,
+      text: [text],
+      lines: [],
+      link: t("notice.openPlugin"),
+      plugin: entry.plugin?.id,
+      act: t("notice.acknowledge"),
+      acted: t("notice.acknowledged"),
+      mute: null,
+      others: [] as string[],
+      still: null,
+      failed: t("notice.acknowledgeFailed"),
+      done: t("notice.acknowledged"),
+    };
+  };
+}
+
 /** What an item of Jobs at their limit per Job says: which, what waits while it is open, and how it was closed. */
 function useJobLimitWords() {
   const { t } = useTranslation("questions");
@@ -154,6 +180,7 @@ function useNoticeWords() {
   const heldOf = useHeld();
   const othersOf = useOthers();
   const jobLimitOf = useJobLimitWords();
+  const pluginScanOf = usePluginScanWords();
   return (entry: NoticeEntry) => {
     const notice = entry.notice;
     // Once closed, it says what happened, and nothing of what waits now.
@@ -262,27 +289,8 @@ function useNoticeWords() {
           failed: t("jobLimit.failed"),
         };
       // A scan that finished after its plugin was installed: fixed words, the plugin and who installed it read now.
-      case "pluginScan": {
-        const plugin = entry.plugin?.name ?? "";
-        const by = entry.plugin?.by;
-        const late = notice.scan === "lateWarnings";
-        const title = late ? t("notice.lateScan.title", { plugin, count: notice.count }) : t("notice.malware.title", { plugin });
-        const text = late ? (by ? t("notice.lateScan.text", { name: by.name }) : t("notice.lateScan.textSomeone")) : t("notice.malware.text");
-        return {
-          title,
-          text: [text],
-          lines: [],
-          link: t("notice.openPlugin"),
-          plugin: entry.plugin?.id,
-          act: t("notice.acknowledge"),
-          acted: t("notice.acknowledged"),
-          mute: null,
-          others: [] as string[],
-          still: null,
-          failed: t("notice.acknowledgeFailed"),
-          done: t("notice.acknowledged"),
-        };
-      }
+      case "pluginScan":
+        return pluginScanOf(entry, notice);
       // The upgrade notice (unnamed here: a web file naming that word is taken for a WebSocket upgrade, `server/upgrade-entries.test.ts`).
       default: {
         const values = { budget: format.money.limit(notice.budgetCents), jobLimit: format.money.limit(notice.jobLimitCents) };
