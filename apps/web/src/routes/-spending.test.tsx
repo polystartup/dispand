@@ -1034,7 +1034,7 @@ test("Subscription usage › starts on this month, reads again for another range
   await user.click(screen.getByRole("combobox", { name: "Subscription usage dates" }));
   await user.click(await screen.findByRole("option", { name: "Last 30 days" }));
   await vi.waitFor(() => expect(fake.spending.shares).toHaveBeenCalledTimes(2));
-  const asked = fake.spending.shares.mock.calls[1]![0] as { from: string; to: string };
+  const asked = fake.spending.shares.mock.calls[1]![0];
   expect(daysBetween(asked.from, asked.to)).toBe(29);
   expect(screen.getByText("1.2M tokens · $10.00 at list price · This month")).toBeTruthy();
   expect(screen.getByRole("combobox", { name: "Subscription usage dates" }).textContent).toBe("Last 30 days");
