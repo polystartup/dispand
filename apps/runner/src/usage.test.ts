@@ -372,6 +372,11 @@ test("a forwarded call: OpenAI's JSON usage takes its cached input out of the in
   const report = cut.end()!;
   expect(report.estimated).toBe(true);
   expect(report.models[0]).toMatchObject({ model: "claude-sonnet-4-6", input: 50, output: 2 });
+  // A delta that is the text itself counts as content too.
+  const plain = forwardedCall("openai");
+  plain.events(true);
+  plain.chunk(Buffer.from(`data: ${JSON.stringify({ type: "response.output_text.delta", delta: "abcdefgh" })}\n\n`));
+  expect(plain.end()!.models[0]).toMatchObject({ output: 3 });
   // Cut before a frame: the request's size, under no model.
   const early = forwardedCall("openai");
   early.sent(3000);

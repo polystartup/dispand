@@ -130,6 +130,7 @@ test("each charged call through the forwarder is reported by its provider's coun
   const provider = createServer((req, res) => {
     req.resume();
     if (req.url === "/v1/messages/count_tokens") return void res.end('{"input_tokens":3}');
+    if (req.headers["x-moved"]) return void res.writeHead(302, { location: "http://elsewhere.invalid/" }).end();
     // Never answers: the worker gives up before any header.
     if (req.headers["x-slow"]) return;
     res.writeHead(200, { "content-type": "text/event-stream" });
@@ -162,6 +163,10 @@ test("each charged call through the forwarder is reported by its provider's coun
     await slow.catch(() => undefined);
     await vi.waitFor(() => expect(reports).toHaveLength(2));
     expect(reports[1]).toMatchObject({ estimated: true, models: [{ model: "unknown", input: 100, output: 0 }] });
+    // A redirect is never followed, and charges nothing.
+    expect((await fetch(`${base}/anthropic/v1/messages`, { method: "POST", body: "{}", headers: { "x-moved": "1" } })).status).toBe(502);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(reports).toHaveLength(2);
     held = true;
     expect((await post("/v1/messages")).status).toBe(403);
     expect(reports).toHaveLength(2);
