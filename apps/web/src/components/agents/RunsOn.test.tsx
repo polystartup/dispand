@@ -53,4 +53,7 @@ test("a schedule whose owner left isn't pinned to the key by a save: it becomes 
   expect(firstChoice(left, false)).toBe("key");
   expect(ownershipAsk(left, firstChoice(left, false), false, false)).toEqual({});
   expect(ownershipAsk(left, "key", false, true)).toEqual({ workspaceKey: true });
+  expect(ownershipAsk(left, "mine", false, true)).toEqual({});
+  // Made yours with no subscription of yours: on the key without pinning it there.
+  expect(ownershipAsk({ owner: { name: "Ada", you: false }, workspaceKey: false }, "key", true, false)).toEqual({ takeOver: true });
 });
