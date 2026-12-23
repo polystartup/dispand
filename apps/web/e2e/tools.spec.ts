@@ -110,7 +110,7 @@ test("the catalog searches its entries, shows a runner snippet without a key, an
   await sheet.getByRole("button", { name: "All tools" }).click();
   await sheet.getByRole("button", { name: /^Mail\s*Gmail/ }).click();
   await expect(sheet.getByText("Agents in this workspace can read the mailbox you connect.", { exact: false })).toBeVisible();
-  await expect(sheet.getByRole("button", { name: /^Microsoft/ })).toHaveCount(0);
+  await expect(sheet.getByRole("button", { name: /^Microsoft/ })).toBeVisible();
   await shots(page, "mail-chooser");
   await sheet.getByRole("button", { name: /^Google/ }).click();
   await expect(sheet.getByText(/It signs in with OAuth/)).toContainText("gmail.readonly and gmail.compose only");
@@ -121,6 +121,8 @@ test("the catalog searches its entries, shows a runner snippet without a key, an
   await sheet.getByRole("button", { name: /^Mail\s*Gmail/ }).click();
   // By keyboard: the rows are buttons in order, and the form's fields follow one another.
   await sheet.getByRole("button", { name: /^Google/ }).focus();
+  await page.keyboard.press("Tab");
+  await expect(sheet.getByRole("button", { name: /^Microsoft/ })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(sheet.getByRole("button", { name: /^Other provider/ })).toBeFocused();
   await shots(page, "mail-keyboard");
@@ -135,7 +137,8 @@ test("the catalog searches its entries, shows a runner snippet without a key, an
   await sheet.getByRole("button", { name: "Change" }).click();
   await expect(sheet.getByLabel("Incoming mail (IMAP) server")).toHaveValue("imap.mail.me.com");
   await sheet.getByLabel("Email address").fill("sam@outlook.com");
-  await expect(sheet.getByText(/don't accept passwords from other apps/)).toBeVisible();
+  await expect(sheet.getByText(/(don't|doesn't) accept passwords from other apps/)).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "Sign in with Microsoft" })).toBeVisible();
   await expect(sheet.getByLabel("App password")).toHaveCount(0);
   await shots(page, "mail-outlook");
   // A server that doesn't exist (`.invalid`): nothing real is ever called.
