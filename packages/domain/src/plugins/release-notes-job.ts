@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { canonicalHash } from "../platform/approvals.ts";
 import { DATA_OVERHEAD, TEXT } from "@dispand/runner-protocol";
 import { call, ORPCError } from "@orpc/server";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
@@ -402,8 +403,9 @@ function setField(kind: string, input: Record<string, unknown>, field: string, v
 /**
  * Once the Approval `questionId` of a fix Stem drafted was approved: Dispand makes each edit as the person who approved it
  * (`approvedFix`), through the procedure their own edit goes through, so their rights now decide. Each holds only while
- * its field still has the text it was drafted against (an agent's and a trigger's under its row lock, `expectField`); one
- * changed since is refused and left as it is. Never throws: the answer stands whatever happens here.
+ * its field still has the text it was drafted against and, for an agent or a workflow, which are written whole, while
+ * nothing else of it changed since it was read (`expectState`), checked under its row lock; one changed since is refused
+ * and left as it is. Never throws: the answer stands whatever happens here.
  */
 export async function applyNotesFix(app: App, questionId: string): Promise<void> {
   await inSpan(traces, "plugins.notes_fix", {}, errorKind, async (span) => {
@@ -462,11 +464,13 @@ async function makeEdit(
     if (fieldOf(kind, now.input, e.field) !== e.before) throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
     setField(kind, next, e.field, e.after);
   }
-  const options = (field: string, value: string) => ({ context: { ...context, expectField: { field, value } } as never });
-  if (kind === "agent") await call(agentProcedures.update, next as never, options("systemPrompt", edits[0]!.before));
-  else if (kind === "trigger") await call(triggerProcedures.update, next as never, options("instructions", edits[0]!.before));
-  // shortcut: a workflow's save has no field to hold to; a save between the read above and this one is overwritten, until saves take an expected version.
-  else await call(workflowProcedures.save, next as never, { context: context as never });
+  // Each write holds only while what it was built from is still there, checked under the element's row lock: an agent and
+  // a workflow are written whole, so their whole state as read (`expectState`); a trigger's update writes its instructions alone.
+  const held = { context: { ...context, expectState: canonicalHash(now.input) } as never };
+  if (kind === "agent") await call(agentProcedures.update, next as never, held);
+  else if (kind === "trigger")
+    await call(triggerProcedures.update, next as never, { context: { ...context, expectField: { field: "instructions", value: edits[0]!.before } } as never });
+  else await call(workflowProcedures.save, next as never, held);
 }
 
 async function placeOf(db: App["db"], workspaceId: string): Promise<Place> {

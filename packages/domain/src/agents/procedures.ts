@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { canonicalHash } from "../platform/approvals.ts";
 import { MAX_CLI_RULE_LENGTH, McpAction } from "@dispand/runner-protocol";
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -451,6 +452,11 @@ async function settingsOf(tx: Tx, agentId: string) {
   return { ...(await agentValues(tx, agent)), permissions };
 }
 type Settings = NonNullable<Awaited<ReturnType<typeof settingsOf>>>;
+const withoutPermissions = (settings: Settings) => {
+  const values: Partial<Settings> = { ...settings };
+  delete values.permissions;
+  return values;
+};
 
 /**
  * Which kinds of settings a save changed, for its Audit rows: one row, and one more for each further tool
@@ -541,6 +547,9 @@ const update = memberProcedure
       const before = (await settingsOf(tx, id))!;
       // A write that holds only while a field is as it was read (a Stem decision).
       if (context.expectField && !sameValue("agent", context.expectField.field, before[context.expectField.field as keyof Settings], context.expectField.value))
+        throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
+      // A write that holds only while the whole agent is as it was read (an approved fix): a save meanwhile is never undone.
+      if (context.expectState && canonicalHash({ id, ...withoutPermissions(before) }) !== context.expectState)
         throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
       // A page opened before an approval would bring back what it changed (a right taken away included).
       if (read) {

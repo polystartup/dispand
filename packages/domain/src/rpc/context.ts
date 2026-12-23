@@ -118,6 +118,12 @@ export type InitialContext = {
    * same write, which reads what differs from them as its owner's. Server-owned; never built from request input.
    */
   pluginUpstream?: Record<string, unknown>;
+  /**
+   * A write that holds only while the whole element is as its caller read it (an approved fix of Stem's,
+   * `plugins/release-notes-job.ts`): the `canonicalHash` of its input as read, which an agent's update and a workflow's
+   * save check under their row lock, refusing with CONFLICT otherwise. Server-owned; never built from request input.
+   */
+  expectState?: string;
   /** The built page whose code makes the call (`pages/use.ts`): what it starts isn't started by hand. Server-owned; never built from request input. */
   fromPage?: string;
   /** The tables that page's approved version declares for the call (`pages/use.ts`): what it writes is checked against them as it writes (`tablesOfCaller`). Server-owned. */

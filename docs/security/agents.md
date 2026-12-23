@@ -232,7 +232,7 @@
   manager-only write. Dispand builds the items from each use as it is now, never from the Job's words; one owner per
   draft, one draft per owner and version. A draft is asked of its person by Dispand (never by the Job), and once
   approved each edit is made as the approver (`approvedFix`, refused by `notJob`), through the procedure their own edit
-  goes through, while the field still holds the text Stem read (an agent's and a trigger's under its row lock). The worst
+  goes through, while the field still holds the text Stem read and, for an agent or a workflow written whole, while nothing else of it changed (`expectState`, checked under its row lock). The worst
   a hostile note can do: a wrong edit within those fields, which its person reads whole before approving (the card says
   Stem wrote it after reading the author's notes); Stem silent about a real break; one capped Job per version.
 - **A drafted agent holds no right and starts no Job.** `agents_draft` (a grant: an item of

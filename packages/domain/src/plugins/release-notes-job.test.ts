@@ -362,3 +362,107 @@ test("an approved fix is made as its approver, only while the text is still what
   expect((await draftsOf(s.ctx.db, done.runId!))[0]!.items[0]).toMatchObject({ usedAt: expect.any(String) });
   expect((await draftsOf(s.ctx.db, done.runId!))[0]!.items[0]!.failed).toBeUndefined();
 });
+
+/**
+ * Has `procedure` run `between` once, after its caller read the element and before the write takes its row lock: what a
+ * colleague's save landing in that gap does. Put back as the test ends.
+ */
+function interleave<K extends string>(procedures: Record<K, unknown>, key: K, between: (real: never) => Promise<void>) {
+  const real = procedures[key] as { use: (m: (o: { next: () => Promise<unknown> }) => Promise<unknown>) => unknown };
+  let done = false;
+  procedures[key] = real.use(async ({ next }) => {
+    if (!done) {
+      done = true;
+      await between(real as never);
+    }
+    return next();
+  }) as never;
+  onTestFinished(() => {
+    procedures[key] = real as never;
+  });
+}
+
+test("a save landing between the fix's read and its write is never undone: the fix is refused, for an agent and a workflow", async () => {
+  const { agents: agentProcedures } = await import("../agents/procedures.ts");
+  const { workflows: workflowProcedures } = await import("../workflows/procedures.ts");
+  const { agentsWithTables } = await import("../platform/rights.ts");
+  const { agentValues } = await import("./update.ts");
+  const holder: { s?: Awaited<ReturnType<typeof setUp>> } = {};
+  const anasStep = () => ({
+    use: `workflow:${holder.s!.workflow.id}`,
+    field: "step:draft",
+    value: "Ask Drafting for the reply, in plain words.",
+    answers: `agent:${holder.s!.drafting.id}`,
+  });
+  const s = await setUp(
+    bosFix(holder)[0]!,
+    () => ({ toolCalls: [{ id: "w", name: "notes_propose", args: { outcome: "Plain words", difference: "Plainly.", edits: [anasStep()] } }] }),
+    say("Drafted."),
+  );
+  holder.s = s;
+  await s.follow();
+  const done = await s.ended();
+  const drafts = await draftsOf(s.ctx.db, done.runId!);
+  const bos = drafts.find((d) => d.notes!.to === "bo")!;
+  const anas = drafts.find((d) => d.notes!.to === "ana")!;
+  // Bo renames his agent, Ana adds a step to her workflow, each in the gap.
+  interleave(agentProcedures, "update", async (real) => {
+    const [row] = await agentsWithTables(s.ctx.db).where(eq(schema.agents.id, s.intake.id));
+    await call(real, { id: s.intake.id, ...(await agentValues(s.ctx.db, row!)), name: "Intake (mail)" }, { context: { ...s.bo, engine: s.ctx.engine } });
+  });
+  interleave(workflowProcedures, "save", async (real) => {
+    const [v] = await s.ctx.db.select().from(schema.workflowVersions).where(eq(schema.workflowVersions.workflowId, s.workflow.id));
+    const def = structuredClone(v!.def);
+    def.steps.push({ ...def.steps[0]!, id: "check", key: "check", name: "Check" } as never);
+    await call(real, { id: s.workflow.id, name: "Replies", def }, { context: { ...s.ana, engine: s.ctx.engine } });
+  });
+  await approveAs(s.ctx.db, bos.id, "bo");
+  await applyNotesFix(s.ctx, `q_${bos.id}`);
+  await approveAs(s.ctx.db, anas.id, "ana");
+  await applyNotesFix(s.ctx, `q_${anas.id}`);
+  const [intake] = await s.ctx.db.select().from(schema.agents).where(eq(schema.agents.id, s.intake.id));
+  expect(intake).toMatchObject({ name: "Intake (mail)", systemPrompt: "Take in mail." });
+  const [w] = await s.ctx.db.select().from(schema.workflows).where(eq(schema.workflows.id, s.workflow.id));
+  const [latest] = await s.ctx.db
+    .select()
+    .from(schema.workflowVersions)
+    .where(and(eq(schema.workflowVersions.workflowId, s.workflow.id), eq(schema.workflowVersions.version, w!.currentVersion)));
+  expect(latest!.def.steps.map((st) => st.id)).toEqual(["draft", "check"]);
+  expect((latest!.def.steps[0] as { prompt: string }).prompt).toBe("Ask Drafting for the reply.");
+  for (const d of await draftsOf(s.ctx.db, done.runId!)) expect(d.items[0]).toMatchObject({ failed: true });
+});
+
+test("a widget page that uses what changed is kept in the reading's facts, never shown to the Job", async () => {
+  const s = await setUp((input) => {
+    // Its uses: Bo's agent and Ana's workflow; neither page, nor its title anywhere in the prompt.
+    const g = given(input);
+    expect(g.uses.map((u) => u.use).sort()).toEqual([`agent:${s.intake.id}`, `workflow:${s.workflow.id}`].sort());
+    expect(g.text).not.toContain("Ana's research");
+    expect(g.text).not.toContain("page_");
+    return { text: "Nothing to change." };
+  });
+  // The same version also adds a field to Research, which Ana's private page shows in a grid.
+  const files = lawFirm();
+  const research = "com.dispand/primitives/research.json";
+  s.fx.plugin.commit({
+    [research]: files[research]!.replace('"fields": [', '"fields": [{ "name": "Source", "type": "text" }, '),
+    [DRAFTING]: files[DRAFTING]!.replace(/\n---\n[\s\S]*$/, "\n---\nDraft every letter in plain words.\n"),
+    "plugin.json": files["plugin.json"]!.replace('"1.0.0"', '"1.1.0"'),
+  });
+  const [table] = await s.ctx.db.select({ id: schema.tables.id }).from(schema.tables).where(eq(schema.tables.name, "Research"));
+  await s.ctx.db.insert(schema.pages).values({ id: "page_ana", ownerId: "ana", workspaceId: s.ctx.workspaceId, title: "Ana's research" });
+  await s.ctx.db.insert(schema.widgets).values({
+    id: "widget_ana",
+    ownerId: "ana",
+    pageId: "page_ana",
+    type: "grid",
+    title: "Research",
+    tableId: table!.id,
+    config: {} as never,
+    layout: {} as never,
+  });
+  await s.follow();
+  const done = await s.ended();
+  expect(done.status).toBe("nothingToChange");
+  expect(done.facts.uses).toContainEqual(expect.objectContaining({ use: expect.objectContaining({ kind: "page", id: "page_ana", ownerId: "ana" }) }));
+});
