@@ -750,7 +750,8 @@ export class Engine {
           agentName: agent.name,
           ...(trigger ? { triggerId: trigger.id, triggerName: trigger.name } : {}),
           rootId,
-          causeKind: cause.kind,
+          // A trial is a person's start, though its cause is its trigger's (`startOf`).
+          causeKind: "trial" in firing && firing.trial ? "trial" : cause.kind,
           firing: firing.type,
           ...(cause.kind === "event" ? { eventId: cause.eventId } : {}),
           ...(firing.type === "connector" ? { grantId: firing.grantId } : {}),

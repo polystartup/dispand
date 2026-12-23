@@ -463,6 +463,16 @@ test("an unattended Job's item says what started it and when, never the item or 
   expect(await cause()).toBeNull();
   await started({ kind: "schedule", scheduledFor: "2026-12-23T09:00:00.000Z", depth: 0 });
   expect(await cause()).toEqual({ kind: "schedule", at: new Date("2026-12-23T09:00:00.000Z") });
+  // A trial of the schedule: a person started it, nothing to add either.
+  await context.db
+    .update(runs)
+    .set({ trigger: { type: "schedule", scheduledFor: "2026-12-23T09:00:00.000Z", trial: true } })
+    .where(eq(runs.id, runId));
+  expect(await cause()).toBeNull();
+  await context.db
+    .update(runs)
+    .set({ trigger: { type: "manual" } })
+    .where(eq(runs.id, runId));
   const firstSeen = new Date("2026-01-05T14:02:00.000Z");
   await context.db
     .insert(pollItems)
