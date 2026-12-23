@@ -171,6 +171,13 @@ const SITES: Site[] = [
     why: "the runner's own writer of an attachment into a run folder, no code of the server's",
   },
   {
+    file: "src/attachments.ts",
+    in: "readRunFile",
+    code: 'const child = spawn(process.execPath, ["-e", ANCHORED_READ], { stdio: ["pipe", "pipe", "ignore"], env: {} });',
+    where: "supervisor",
+    why: "the runner's own reader of a file an agent hands back from its run folder, no code of the server's",
+  },
+  {
     file: "src/main.ts",
     in: "ownImage",
     code: 'const { stdout } = await promisify(execFile)("docker", ["inspect", "--format", "{{.Config.Image}}", await selfContainer()]);',
