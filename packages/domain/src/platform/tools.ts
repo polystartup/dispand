@@ -754,6 +754,12 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     { tables: wholeWorkspace, filter: englishStored },
   ),
   tool(
+    "jobs.did",
+    "configure",
+    "Says what one Job did, by its id (from jobs_list), counted from its Audit rows: rows created, changed and deleted per table (of your tables), each tool action with how often it ran and how it ended, the questions and approvals it asked and their answers, memory written, consults and refused calls, and whether it changed anything through Dispand (null when nothing shows within your tables: it may have changed another). What a tool did outside Dispand shows as a call, not its effect; ranOn cli means what the CLI did in its own shell isn't seen; kept false means its oldest rows are gone.",
+    { tables: none },
+  ),
+  tool(
     "jobs.def",
     "configure",
     "Gives a Job's definition as it was created: its agent, its trigger and the instructions it was given. Only an agent on every table reads it.",
@@ -1356,7 +1362,6 @@ export const NOT_TOOLS: string[] = [
   "runs.acknowledge",
   "jobs.start",
   "jobs.consults",
-  "jobs.did",
   "questions.list",
   // A person's notices about the workspace's spending, and acknowledging one: a person's, never a Job's.
   "questions.notices",

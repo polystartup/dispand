@@ -114,7 +114,7 @@ they were removed gets nothing more, and an organization's refusal tells them no
 an OAuth tool's entered client id and secret included (changing or removing them ends the tool's
 connection for everyone);
 registering, renaming, revoking or updating runners; plugins, marketplaces and native plugin grants;
-the workspace's settings, its Audit and its memberships; another person's widget pages and
+the workspace's settings, its Audit (what one Job did is counted from its rows for anyone who may read that Job, `jobs.did` and `jobs_did`: ids, names and counts, another person's private memory left out, and for an agent only its own tables) and its memberships; another person's widget pages and
 Inbox; any stored secret's value; other workspaces.
 A Job held at a budget tells whoever may read the Job whom the budget's Inbox item went to and
 whether they chose to wait (`spending.job`): so a member knows whom to ask. That is the item's

@@ -33,8 +33,11 @@ export type JobDid = {
   consults: number;
   /** Every call refused, of any kind. */
   refused: number;
-  /** Whether it changed anything through Dispand: a row, a setting, a memory, or a tool action that went through. */
-  changed: boolean;
+  /**
+   * Whether it changed anything through Dispand: a row, a setting, a memory, or a tool action that went through. Null for a
+   * reader limited to some tables that sees no change: one may have been made in another table.
+   */
+  changed: boolean | null;
 };
 
 const ROW_WRITES = { rows_create: "created", rows_update: "changed", rows_delete: "deleted" } as const;
@@ -137,7 +140,7 @@ export async function jobDid(
     memoryWrites,
     consults: sum(groups, (g) => g.action === "consult.asked"),
     refused: sum(groups, (g) => g.result === "refused"),
-    changed: groups.some(isChange(writes)),
+    changed: groups.some(isChange(writes)) || (tableScope === "all" ? false : null),
   };
 }
 

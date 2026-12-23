@@ -8,6 +8,7 @@ import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { newId } from "../ids.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
+import { jobDid } from "./did.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext, recordingHub } from "../runners/test-support.ts";
 
@@ -144,6 +145,17 @@ test("a write to a person's private memory shows to that person alone, never to 
   expect(await s.did(s.bo)).toMatchObject({ memoryWrites: 1, actions: [] });
   expect((await s.did(s.mia)).memoryWrites).toBe(1);
   expect((await s.did(s.owner)).memoryWrites).toBe(1);
+  // An agent reads it as a tool, and no Job sees a private memory write, its person's own Job included.
+  expect(await s.tool("jobs_did", { runId: s.chat.runId })).toMatchObject({ ok: true, output: { memoryWrites: 1, actions: [] } });
+});
+
+test("a reader limited to some tables isn't told a Job changed nothing, when it may have changed another table", async () => {
+  const s = await setup();
+  const leads = await call(router.tables.create, { name: "Leads" }, { context: s.owner });
+  expect(await s.tool("rows_create", { tableId: leads.id, values: {} })).toMatchObject({ ok: true });
+  const [run] = await s.db.select().from(runs).where(eq(runs.id, s.chat.runId));
+  const changed = async (scope: string[] | "all") => (await jobDid(s.db, { id: s.owner.ownerId }, run!, scope)).changed;
+  expect([await changed([]), await changed([leads.id]), await changed("all")]).toEqual([null, true, true]);
 });
 
 test("the Jobs list marks a finished Job on a model API that changed nothing, as its page says it", async () => {
