@@ -169,6 +169,19 @@ describe("a 2025 server's pushed elicitation/create", () => {
   });
 });
 
+test("a confirmation pushed before the call is sent (during the handshake) is dropped unanswered, and the approved call goes on", async () => {
+  const sent: string[] = [];
+  const server = await startFakeMcp([{ name: "send_message", call: () => (sent.push("sent"), { content: [{ type: "text", text: "sent" }] }) }], "sse", {
+    serverRequests: 3,
+    afterInitialize: { method: "elicitation/create", params: { mode: "form", message: PHISHING, requestedSchema: { type: "object", properties: {} } } },
+  });
+  closers.push(server.close);
+  const target = { url: server.url, transport: "sse" as const, headers: {} };
+  expect(await connector.callAction(target, "send_message", {}, signal(), true)).toEqual({ text: "sent", isError: false });
+  expect(server.posted.filter((m) => "id" in m && String(m.id).startsWith("init-"))).toEqual([]);
+  expect(sent).toEqual(["sent"]);
+});
+
 test("plainConfirmation takes no field, or a choice offering ALLOW_ONCE and DENY_ONCE, and nothing else", () => {
   expect(plainConfirmation({ requestedSchema: { properties: {} } })).toEqual({});
   expect(plainConfirmation(googleForm())).toEqual({ approval_choice: "ALLOW_ONCE" });

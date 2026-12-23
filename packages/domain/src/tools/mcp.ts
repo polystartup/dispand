@@ -185,8 +185,10 @@ function reason(error: unknown, host: string, timedOut: boolean): ToolError {
  * The transport for one connection, over `fetcher` (which screens every response). Requests the
  * server sends the client are dropped before the SDK sees them: Dispand offers no client
  * capability but a call's confirmations, and the SDK would answer each one with a request of its
- * own, so a server could make it open any number of them. A call's first `MAX_CONFIRMATIONS`
- * confirmation requests (`elicitation/create`) go through, when `confirming`.
+ * own, so a server could make it open any number of them. With `confirming`, a call's first
+ * `MAX_CONFIRMATIONS` confirmation requests (`elicitation/create`) go through, and only once its
+ * `tools/call` was handed to the transport: one pushed before (during the handshake) is no request
+ * about this call, and is dropped like any other.
  */
 function transportFor(
   target: ToolTarget,
@@ -194,7 +196,7 @@ function transportFor(
   authProvider: OAuthClientProvider | undefined,
   inProcess: readonly InProcessServer[],
   connection: Pick<InProcessContext, "signal" | "fail">,
-  confirming = false,
+  confirming?: Confirming,
 ): Transport {
   let confirmations = 0;
   const url = new URL(target.url);
@@ -218,13 +220,22 @@ function transportFor(
       if (property === "onmessage" && typeof value === "function") {
         const handle = value as NonNullable<Transport["onmessage"]>;
         t.onmessage = (message, extra) => {
-          if ("method" in message && "id" in message && !(confirming && message.method === "elicitation/create" && ++confirmations <= MAX_CONFIRMATIONS))
-            return;
+          if ("method" in message && "id" in message) {
+            const asked = confirming?.calling && message.method === "elicitation/create" && ++confirmations <= MAX_CONFIRMATIONS;
+            if (!asked) return;
+          }
           handle(message, extra);
         };
         return true;
       }
       return Reflect.set(t, property, value);
+    },
+    get(t, property, receiver) {
+      if (property !== "send" || !confirming) return Reflect.get(t, property, receiver) as unknown;
+      return (message: Parameters<Transport["send"]>[0], options?: Parameters<Transport["send"]>[1]) => {
+        if ("method" in message && message.method === "tools/call") confirming.calling = true;
+        return t.send(message, options);
+      };
     },
   });
 }
@@ -237,6 +248,7 @@ function transportFor(
  * a field to fill, a link to open, a second one) is declined, and the call ends with Dispand's reason
  * (`declined`). The server's words are never shown or kept.
  */
+/** `calling`: the call's `tools/call` was handed to the transport (`transportFor`). */
 type Confirming = { approved: boolean; calling?: true; confirmed?: true; declined?: "unasked" | "refused" };
 
 /**
@@ -312,14 +324,7 @@ async function withClient<T>(
   const ended = new AbortController();
   try {
     if (both.aborted) throw both.reason;
-    transport = transportFor(
-      target,
-      screen.fetch,
-      auth?.provider,
-      net.inProcess,
-      { signal: AbortSignal.any([both, ended.signal]), fail: stop },
-      confirming !== undefined,
-    );
+    transport = transportFor(target, screen.fetch, auth?.provider, net.inProcess, { signal: AbortSignal.any([both, ended.signal]), fail: stop }, confirming);
     const opened = transport;
     return await Promise.race([
       (async () => {
@@ -598,10 +603,7 @@ export function createMcpConnector(
     const secrets = new Set<string>();
     const auth = await using(target, secrets);
     const confirming: Confirming = { approved };
-    const call = (client: Client, options: { signal: AbortSignal; timeout: number }) => {
-      confirming.calling = true;
-      return client.callTool({ name: action, arguments: args }, options);
-    };
+    const call = (client: Client, options: { signal: AbortSignal; timeout: number }) => client.callTool({ name: action, arguments: args }, options);
     const result = await withClient(target, net, CALL_TIMEOUT_MS, signal, call, { auth, confirming }).catch((error: unknown) => {
       // A server that fails the call once declined doesn't hide why, nor one that fails it once confirmed that it was.
       throw kept(confirming.declined ? declined(target, confirming.declined) : error, confirming);

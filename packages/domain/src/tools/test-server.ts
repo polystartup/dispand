@@ -37,6 +37,8 @@ export type FakeMcp = {
 type Options = {
   /** SSE only: requests the server sends the client as soon as the stream opens (`ping`, ids `srv-<n>`). */
   serverRequests?: number;
+  /** SSE only: a request the server sends right after it answers `initialize`, before the client goes on (ids `init-<n>`, `serverRequests` of them). */
+  afterInitialize?: { method: string; params?: Record<string, unknown> };
   /** Actions per `tools/list` page, the next one always announced (default: one page). */
   pageSize?: number;
   /**
@@ -175,6 +177,11 @@ export async function startFakeMcp(actions: FakeAction[], transport: "streamable
       const message = JSON.parse(body) as JSONRPCMessage;
       posted.push(message);
       t.onmessage?.(message);
+      if (options.afterInitialize && "method" in message && message.method === "initialize") {
+        // Once the server's answer is written: the client reads both in one go, before its next request.
+        await new Promise((resolve) => setImmediate(resolve));
+        for (let i = 0; i < (options.serverRequests ?? 1); i++) await t.send({ jsonrpc: "2.0", id: `init-${i}`, ...options.afterInitialize });
+      }
     })().catch(() => {
       if (!res.headersSent) res.writeHead(500);
       res.end();
