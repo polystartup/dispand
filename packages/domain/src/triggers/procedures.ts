@@ -549,6 +549,7 @@ const update = memberProcedure
               concurrency: input.concurrency,
               rateCap: input.rateCap,
               config: input.config,
+              doneWhen: input.doneWhen,
             },
           ),
           ...scheduleColumns(config, previous, enabled, now),

@@ -133,6 +133,25 @@ test("what an agent gains is listed as widening, what it only loses is silent, a
   }
 });
 
+test("an owner's change of a plugin trigger's check is theirs: the plugin's next check is a conflict, not a change", async () => {
+  const { ctx, pluginId, files, preview, publish, remove } = await setUp();
+  try {
+    const [trigger] = await ctx.db.select().from(schema.triggers).where(eq(schema.triggers.pluginComponent, "Matter changed"));
+    expect((await call(router.triggers.update, { id: trigger!.id, doneWhen: null }, { context: ctx })).overridden).toEqual(["doneWhen"]);
+    publish({ [CHANGED]: edited(files[CHANGED]!, '"doneWhen": { "wroteIn": "Matters", ', '"doneWhen": { ') });
+    const shown = await preview();
+    expect(shown.changes).toEqual([]);
+    expect(shown.conflicts).toMatchObject([{ name: "Matter changed", field: "doneWhen", mine: null }]);
+    await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed }, { context: ctx });
+    expect((await ctx.db.select().from(schema.triggers).where(eq(schema.triggers.id, trigger!.id)))[0]).toMatchObject({
+      doneWhen: null,
+      overridden: ["doneWhen"],
+    });
+  } finally {
+    remove();
+  }
+});
+
 test("an override stays through two updates, each shown as a conflict; taking the plugin's gives its latest value", async () => {
   const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
   try {
