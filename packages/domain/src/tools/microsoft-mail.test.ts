@@ -97,9 +97,11 @@ function fakeMicrosoft() {
       // An attachment whose bytes outgrow what its metadata said.
       if (path === "/messages/m1/attachments/a4") return Response.json({ ...attachments[0], id: "a4" });
       if (path === "/messages/m1/attachments/a4/$value") return new Response(new Uint8Array(MAX_ATTACHMENT_BYTES + 1));
-      const status = { "/messages/forbidden": 403, "/messages/throttled": 429, "/messages/busy": 503 }[path];
+      // The message and its attachments are asked for together: both answer alike, or the first answer would win a race.
+      const [, , failing] = path.split("/");
+      const status = { forbidden: 403, throttled: 429, busy: 503 }[failing ?? ""];
       if (status) return Response.json({ error: { code: "x", message: `secret detail ${token}` } }, { status });
-      if (path === "/messages/down") throw new TypeError(`fetch failed: secret detail ${token}`);
+      if (failing === "down") throw new TypeError(`fetch failed: secret detail ${token}`);
       return Response.json({ error: { code: "ErrorItemNotFound", message: `secret detail ${token}` } }, { status: 404 });
     }
     return new Response("not found", { status: 404 });
