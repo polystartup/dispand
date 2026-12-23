@@ -43,6 +43,7 @@ export function ImportDialog({ tableId, name, fields, onClose }: { tableId: stri
   };
   const choose = (next: File | null) => {
     setFile(next);
+    setStartJobs(false);
     setMap(null);
     check.reset();
     if (next) dryRun(next);
@@ -65,6 +66,7 @@ export function ImportDialog({ tableId, name, fields, onClose }: { tableId: stri
           <input
             type="file"
             accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"
+            disabled={apply.isPending}
             onChange={(e) => choose(e.target.files?.[0] ?? null)}
             className="text-[14px] text-fg file:mr-3 file:min-h-9 file:rounded-lg file:border-0 file:bg-soft file:px-3 file:text-fg"
           />
@@ -80,6 +82,7 @@ export function ImportDialog({ tableId, name, fields, onClose }: { tableId: stri
                     <select
                       aria-label={t("import.fieldFor", { column: header || c + 1 })}
                       value={map[c]?.fieldId ?? ""}
+                      disabled={apply.isPending}
                       onChange={(e) => {
                         const next = importable.find((f) => f.id === e.target.value);
                         change(c, { fieldId: next?.id ?? null, ...(next?.type === "date" ? { dates: dateOrder } : {}) });
@@ -97,6 +100,7 @@ export function ImportDialog({ tableId, name, fields, onClose }: { tableId: stri
                       <select
                         aria-label={t("import.datesFor", { column: header || c + 1 })}
                         value={map[c]!.dates ?? dateOrder}
+                        disabled={apply.isPending}
                         onChange={(e) => change(c, { fieldId: field.id, dates: e.target.value as "day-first" | "month-first" })}
                         className={selectClass}
                       >
@@ -124,7 +128,13 @@ export function ImportDialog({ tableId, name, fields, onClose }: { tableId: stri
           <div className="grid gap-2 text-[14px]">
             <p>{t("import.triggers", { names: preview.triggers.join(", ") })}</p>
             <label className="flex min-h-11 items-center gap-2">
-              <input type="checkbox" checked={!startJobs} onChange={(e) => setStartJobs(!e.target.checked)} className="size-4 accent-[var(--accent)]" />
+              <input
+                type="checkbox"
+                checked={!startJobs}
+                disabled={apply.isPending}
+                onChange={(e) => setStartJobs(!e.target.checked)}
+                className="size-4 accent-[var(--accent)]"
+              />
               {t("import.noJobs")}
             </label>
           </div>

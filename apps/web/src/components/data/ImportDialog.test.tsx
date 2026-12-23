@@ -56,9 +56,9 @@ test("a file is checked first, its columns matched, then imported with Jobs left
   await waitFor(() => expect(fake.rows.import).toHaveBeenLastCalledWith({ tableId: "tbl_1", file, map: english, dryRun: true }, expect.anything()));
   expect(screen.getByText("Due: 2 cells can't be read (first on row 3): they will be left empty.")).toBeTruthy();
   // Dates follow the language (English: month first); a files field is never offered.
-  expect((screen.getByLabelText("How “Due” writes dates") as HTMLSelectElement).value).toBe("month-first");
+  expect(screen.getByLabelText<HTMLSelectElement>("How “Due” writes dates").value).toBe("month-first");
   expect(screen.queryByRole("option", { name: "Logo" })).toBeNull();
-  expect((screen.getByRole("checkbox", { name: "Don't start Jobs for these rows" }) as HTMLInputElement).checked).toBe(true);
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Don't start Jobs for these rows" }).checked).toBe(true);
 
   // Leaving out a column checks again with the new map.
   await user.selectOptions(screen.getByLabelText("Field for “Due”"), "");
@@ -76,5 +76,5 @@ test("a file the server refuses says why, and nothing can be imported", async ()
   fake.rows.import.mockRejectedValue(new Error("An import takes at most 5000 rows: split the file."));
   await user.upload(screen.getByLabelText(/CSV file/), new File(["x"], "big.csv"));
   expect((await screen.findByRole("alert")).textContent).toBe("An import takes at most 5000 rows: split the file.");
-  expect((screen.getByRole("button", { name: /^Import/ }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: /^Import/ }).disabled).toBe(true);
 });

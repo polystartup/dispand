@@ -479,7 +479,8 @@
       "tooManyColumns": "The file has more than {{max}} columns.",
       "columns": "Say for each of the file's {{count}} columns which field it fills, or none.",
       "badField": "Each column fills a different field of the table, one a file can fill.",
-      "parentRequired": "Each row of this table needs its “{{field}}”, which an import can't set yet."
+      "parentRequired": "Each row of this table needs its “{{field}}”, which an import can't set yet.",
+      "wider": "Row {{row}} of the file has more cells than its {{count}} columns: check its separator and quotes."
     }
   },
   "triggers": {

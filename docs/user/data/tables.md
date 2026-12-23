@@ -119,7 +119,7 @@ Press **Import CSV** above the grid to add rows from a CSV file, such as an expo
 
 If triggers start on new rows of this table, the dialog names them, and **Don't start Jobs for these rows** is ticked: imported rows then start no Job. Untick it to let each row start its Jobs, like a row added by hand.
 
-An import takes at most 5,000 rows, in a file of 10 MiB at most. A table whose rows must each have a parent can't be imported into yet. Each import leaves one row in the Audit, with the table and the counts.
+An import takes at most 5,000 rows, in a file of 10 MiB at most. A file whose rows hold more cells than its header has columns is refused: check its separator and quotes. A table whose rows must each have a parent can't be imported into yet. Each import leaves one row in the Audit, with the table and the counts.
 
 ### Download as CSV
 
