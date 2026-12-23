@@ -75,7 +75,7 @@ See [Create and edit agents](../agents/agents.md), [When agents ask agents or pe
 | **Day of the month** of a schedule | Up to the 28th | Fixed |
 | Scheduler check | Every 15 seconds; the **System** page shows schedules and polls as stopped after 5 minutes without one | Fixed |
 | Poll interval (**Every (minutes)**) | 5 minutes, from 1 to 1,440 | The trigger, on its agent's **Triggers** tab |
-| Jobs a Table change or Poll trigger starts in an hour (**At most, Jobs an hour**) | 60, from 1 to 1,000; the rest wait their turn | The trigger, on its agent's **Triggers** tab |
+| Jobs a Table change, Poll or Webhook trigger starts in an hour (**At most, Jobs an hour**) | 60, from 1 to 1,000; the rest wait their turn | The trigger, on its agent's **Triggers** tab |
 | Poll **Arguments (JSON)** | 16 KiB | Fixed |
 | One item a poll finds | 256 KiB as JSON; a larger one is recorded and starts no Job | Fixed |
 | Pages one poll reads | 20; the rest comes at the next poll | Fixed |
