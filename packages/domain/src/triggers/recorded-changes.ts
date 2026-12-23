@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, events, type triggers } from "../db/schema.ts";
 import { fieldSchemas, rowLabels } from "../data/rows.ts";
@@ -36,8 +36,15 @@ export async function readsTable(db: Db | Tx, agentId: string, tableId: string):
 export async function recordedChanges(db: Db | Tx, workspaceId: string, trigger: TriggerRow) {
   const config = trigger.config;
   if (config.kind !== "primitive" || config.tableId === JOB) return [];
-  const recent = await db
-    .select()
+  // What matching reads, never the rows' values: those of a deletion only, its conditions' last values.
+  const recent: EventRow[] = await db
+    .select({
+      ...{ id: events.id, workspaceId: events.workspaceId, ownerId: events.ownerId, tableId: events.tableId, rowId: events.rowId },
+      ...{ operation: events.operation, changedFieldIds: events.changedFieldIds, actor: events.actor, actorRunId: events.actorRunId },
+      ...{ rootId: events.rootId, createdAt: events.createdAt, processedAt: events.processedAt, contentRemovedAt: events.contentRemovedAt },
+      before: sql<EventRow["before"]>`case when ${events.operation} = 'deleted' then ${events.before} else '{}'::jsonb end`,
+      after: sql<EventRow["after"]>`'{}'::jsonb`,
+    })
     .from(events)
     .where(and(eq(events.workspaceId, workspaceId), eq(events.tableId, config.tableId), isNull(events.contentRemovedAt)))
     .orderBy(desc(events.createdAt), desc(events.id))
