@@ -620,9 +620,9 @@ export function createMcpConnector(
     const secrets = new Set<string>();
     const confirming: Confirming = { approved };
     const call = (client: Client, options: { signal: AbortSignal; timeout: number }) => client.callTool({ name: action, arguments: args }, options);
-    const attempt = async (legacy: boolean) =>
-      withClient(target, net, CALL_TIMEOUT_MS, signal, call, { auth: await using(target, secrets), confirming, legacy });
     const started = performance.now();
+    const left = () => Math.ceil(CALL_TIMEOUT_MS - (performance.now() - started)); // a retry keeps the call's one deadline
+    const attempt = async (legacy: boolean) => withClient(target, net, left(), signal, call, { auth: await using(target, secrets), confirming, legacy });
     const result = await attempt(false)
       .catch((error: unknown) => {
         // A 2025 server may answer the 2026-07-28 probe with a 500, a closed connection or anything but JSON, or never:
