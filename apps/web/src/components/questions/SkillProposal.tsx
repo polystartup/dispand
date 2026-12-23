@@ -76,7 +76,7 @@ function SkillFileChange({ file, change }: Readonly<{ file: File; change: boolea
     <details open={open} className="rounded-lg">
       <summary className="cursor-pointer px-1 py-0.5 [overflow-wrap:anywhere]">
         <span className="font-mono">{file.path}</span>
-        {state && <span className="ml-2 text-muted">{t(`proposal.skill.state.${state}`)}</span>}
+        {state && <span className="ml-2 text-muted">{` ${t(`proposal.skill.state.${state}`)}`}</span>}
       </summary>
       {state === "notText" ? null : state === "removed" ? (
         file.before === null ? null : (

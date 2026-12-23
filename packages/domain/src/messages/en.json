@@ -747,6 +747,7 @@
     "rerunNoRoom": "This trigger can't start another Job now: it reached its Jobs per hour, or it runs one at a time and a Job is running. Try again later."
   },
   "skills": {
+    "agentFull": "Your agent holds {{max}} skills already: nothing was saved.",
     "toolsUnavailable": "This skill requires tools unavailable on this harness.",
     "tooMany": "A conversation can load at most {{max}} skill packages.",
     "nameTaken": "A skill is already called “{{name}}”.",

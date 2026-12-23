@@ -83,7 +83,9 @@ An agent can propose a new skill, or a change of a skill of the workspace's own,
 - Built-in, plugin and community skills are never changed this way.
 - Text files only. A change keeps the skill's name and the tools it requires.
 - The approval card shows every file in full: a new skill's text, or for a change each file before and after, with added lines and removed lines marked. It names the agents that will follow the skill. When the conversation had read text from outside the workspace first (a community skill, a skill directory, a marketplace), the card says so in red: read every line, as the skill becomes instructions agents follow.
-- If the skill changed after the agent proposed its change, approving saves nothing: the item reads "Refused" and the agent is told to read the skill again and propose again.
+- A file that isn't text is shown as kept, removed, or replaced by the new text, which shows in full.
+- If the skill changed after the agent proposed its change, or another agent was given it since, approving saves nothing: the item reads "Refused" and the agent is told to propose again.
+- A new skill for an agent that already holds 50 skills is refused.
 - Once approved, the skill is the workspace's own: it is on the **Skills** tab and you edit or delete it like one you wrote. The Audit records who approved it, the skill's name and its number of files.
 
 ## Built-in and plugin skills

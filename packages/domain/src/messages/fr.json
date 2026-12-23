@@ -747,6 +747,7 @@
     "rerunNoRoom": "Ce déclencheur ne peut pas lancer un autre Job maintenant : il a atteint ses Jobs par heure, ou il lance un Job à la fois et un Job est en cours. Réessayez plus tard."
   },
   "skills": {
+    "agentFull": "Votre agent a déjà {{max}} compétences : rien n'a été enregistré.",
     "toolsUnavailable": "Cette compétence exige des outils indisponibles sur ce harnais.",
     "tooMany": "Une conversation peut charger au plus {{max}} paquets de compétences.",
     "nameTaken": "Une compétence s’appelle déjà « {{name}} ».",

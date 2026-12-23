@@ -239,8 +239,9 @@ const SWEPT_ITEMS = [
 ];
 
 test("every write a proposal may list is placed: content a sweep removes, or what stays", () => {
-  // Stays: the workspace's configuration, rows named by id alone, and an import, which names its file and fields by id. A page outlives the chat that made it.
-  const stays = /^(tables|fields|agents|triggers|tools|plugins|marketplaces|harnesses|workspace|spending|pages|workflows)_|^rows_delete$|^rows_import_file$/;
+  // Stays: the workspace's configuration (its skills too), rows named by id alone, and an import, which names its file and fields by id. A page outlives the chat that made it.
+  const stays =
+    /^(tables|fields|agents|triggers|tools|plugins|marketplaces|harnesses|workspace|spending|pages|workflows|skills)_|^rows_delete$|^rows_import_file$/;
   const names = ALL_TOOLS.filter(proposable).map((t) => t.name);
   expect(names.filter((name) => !stays.test(name)).sort()).toEqual([...CONTENT_ITEMS].sort());
 });

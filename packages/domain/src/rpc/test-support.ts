@@ -122,6 +122,8 @@ export const TOOL_READERS: Record<string, (s: Ids) => unknown[]> = {
   files_save: () => [{ attachmentId: "att_missing" }],
   pages_list: () => [{}],
   pages_get: () => [{ id: "page_missing" }],
+  // A skill of the workspace, by its name: no conversation's words.
+  skills_read: () => [{ name: "missing" }],
 };
 /** What each reader gives `as`, by its call: what it answers (a stream's first event), or nothing when it refuses. */
 export async function readBy(s: Asked, as: Context) {

@@ -207,3 +207,39 @@ test("skills write › a skill given to the agent after its Job started isn't th
   expect(await s.tool("skills_read", { name: "other" })).toMatchObject({ ok: false, error: expect.stringContaining("doesn't hold") });
   expect(await s.tool("skills_read", { name: "other" }, await s.start())).toMatchObject({ ok: true });
 });
+
+test("skills read and write › the skill comes back whole, its files in order and one that isn't text as null; a package that can't be is refused before anyone is asked", async () => {
+  const s = await setup();
+  const logo = await call(
+    router.skills.create,
+    {
+      name: "branding",
+      description: "The brand",
+      instructions: "Use the logo.",
+      files: [
+        { path: "z-notes.md", base64: b64("Last") },
+        { path: "logo.png", base64: Buffer.from([0xff, 0xd8, 0xff]).toString("base64") },
+      ],
+      requiredToolIds: [],
+    },
+    { context: s.context },
+  );
+  await s.context.db.insert(agentSkills).values({ agentId: s.agent.id, packageId: logo.packageId });
+  const job = await s.start();
+  expect(await s.tool("skills_read", { name: "branding" }, job)).toMatchObject({
+    ok: true,
+    output: {
+      skillMd: expect.stringContaining("Use the logo."),
+      files: [
+        { path: "logo.png", text: null },
+        { path: "z-notes.md", text: "Last" },
+      ],
+    },
+  });
+  const twice = [
+    { path: "a.md", text: "x" },
+    { path: "a.md", text: "y" },
+  ];
+  expect(await s.tool("skills_write", { ...NEW, files: twice }, job)).toMatchObject({ ok: false, error: expect.stringContaining("a.md") });
+  expect(await s.tool("skills_write", { ...NEW, name: "dispand-platform" }, job)).toMatchObject({ ok: false, error: expect.stringContaining("taken") });
+});

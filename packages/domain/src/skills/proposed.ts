@@ -15,7 +15,7 @@ import { inSpan, tracer } from "../telemetry/index.ts";
 import { StorableText } from "../workflows/model.ts";
 import { MAX_DESCRIPTION, MAX_FILES, PackageError, PLATFORM_SKILL, SKILL_NAME, skillMd, type SkillFile, validatePackage } from "./package.ts";
 import { fingerprintOf, store } from "./procedures.ts";
-import { sentence } from "../messages/index.ts";
+import { message, sentence } from "../messages/index.ts";
 
 // `skills_write`: an agent proposes a new skill, or a change of one of the workspace's own, as
 // text files, and nothing is saved before a person approves it: the tool is a grant, made only as
@@ -258,8 +258,7 @@ async function giveToAgent(tx: Tx, job: JobIdentity, by: Parameters<typeof recor
   const [agent] = await tx.select().from(agents).where(eq(agents.id, job.agentId)).for("update");
   const held = await tx.select({ id: agentSkills.packageId }).from(agentSkills).where(eq(agentSkills.agentId, job.agentId));
   // The most an agent's form takes: past it, its person could no longer save the agent.
-  if (held.length >= MAX_AGENT_SKILLS)
-    throw new ORPCError("BAD_REQUEST", { message: `Your agent holds ${MAX_AGENT_SKILLS} skills already: nothing was saved` });
+  if (held.length >= MAX_AGENT_SKILLS) throw new ORPCError("BAD_REQUEST", message("skills.agentFull", { max: MAX_AGENT_SKILLS }));
   await tx.insert(agentSkills).values({ agentId: job.agentId, packageId });
   await tx
     .update(agents)
