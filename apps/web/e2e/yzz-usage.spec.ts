@@ -128,6 +128,11 @@ test("a person reads their own subscription's limits, tokens and value under You
   await expect(shares.getByRole("button", { name: /\(you\)/ })).toBeVisible();
   await shares.getByRole("button", { name: /\(you\)/ }).click();
   await expect(shares).toContainText("Codex on Usage box");
+  // Another range: its dates read again, the folded line names them, and the figures stay.
+  await page.getByRole("combobox", { name: "Subscription usage dates" }).click();
+  await page.getByRole("option", { name: "Last 30 days" }).click();
+  await expect(page.locator("#spending-subscriptions > summary")).toContainText("at list price · Last 30 days");
+  await expect(shares).toContainText("Codex on Usage box");
   await fits(page);
   await page.setViewportSize({ width: 1024, height: 900 });
   await shares.scrollIntoViewIfNeeded();
