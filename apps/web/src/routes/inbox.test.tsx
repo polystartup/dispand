@@ -239,6 +239,52 @@ test("a Job's failure that can run again offers Run again in the Inbox, which op
   await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/settings/workflows/runs/$runId", params: { runId: "run_g" } }));
 });
 
+test("Run again in the Inbox says why the server refused it, such as a poll's item tried again by itself", async () => {
+  fake.questions.list.mockResolvedValue([]);
+  fake.agents.list.mockResolvedValue([]);
+  fake.questions.notices.mockResolvedValue([]);
+  fake.runs.failures.mockResolvedValue([
+    {
+      id: "run_f",
+      count: 1,
+      source: "agent",
+      error: "Rate limited.",
+      createdAt: new Date("2026-11-16T09:00:00Z"),
+      finishedAt: new Date("2026-11-16T09:01:00Z"),
+      workflow: null,
+      agent: { id: "agent_clerk", name: "Clerk" },
+      canRerun: true,
+    },
+  ]);
+  fake.jobs.did.mockResolvedValue({
+    kept: true,
+    conversation: false,
+    ranOn: "api",
+    tables: [],
+    actions: [],
+    questions: { asked: 0, answered: 0 },
+    approvals: { asked: 0, allowed: 0, denied: 0 },
+    memoryWrites: 0,
+    handed: 0,
+    consults: 0,
+    refused: 0,
+    changed: false,
+  });
+  fake.jobs.rerun.mockRejectedValue(new Error("Its item is tried again by itself: this Job can't also run again."));
+  const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
+  render(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  const item = await screen.findByRole("article", { name: "Failure of Clerk" });
+  const again = within(item).getByRole<HTMLButtonElement>("button", { name: "Run again" });
+  await waitFor(() => expect(again.disabled).toBe(false));
+  await userEvent.click(again);
+  expect((await within(item).findByRole("alert")).textContent).toBe("Its item is tried again by itself: this Job can't also run again.");
+  expect(navigate).not.toHaveBeenCalled();
+});
+
 test("when your failures can't be read, the Inbox says so instead of saying nothing waits", async () => {
   fake.questions.list.mockResolvedValue([]);
   fake.agents.list.mockResolvedValue([]);
