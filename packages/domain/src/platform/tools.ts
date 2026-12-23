@@ -36,6 +36,7 @@ import { signalsWithin } from "../assistant/review.ts";
 import { AnswerInput, answerQuestion, getQuestion, GetInput, listQuestions, ListInput } from "../questions/inbox.ts";
 import { SHOW_DESCRIPTION, showArtifact, showDetails, ShowInput } from "../artifacts/show.ts";
 import { READ_FILE_DESCRIPTION, readFileDetails, readFileTool, ReadFileInput } from "./files-read.ts";
+import { SAVE_FILE_DESCRIPTION, saveFile, saveFileDetails, SaveFileInput } from "./files-save.ts";
 import { BUILD_DESCRIPTION, BuildInput, buildPageTool, listPagesTool, pageShown, ReadPageInput, readPageTool } from "../pages/build.ts";
 import { SHOW_DESCRIPTION as SHOW_JOB_DESCRIPTION, showJob, ShowInput as ShowJobInput } from "../jobs/show.ts";
 import { readMemory, ReadInput, refuseProposedWrite, RemoveInput, removeMemoryTool, tablesOf, WriteInput, writeMemoryTool } from "../memory/tools.ts";
@@ -1033,6 +1034,23 @@ export const ARTIFACT_SHOW: PlatformTool = {
   tables: none,
   details: showDetails,
   run: (app, job, input) => showArtifact(app, job, input as never),
+};
+
+/**
+ * Every Job hands over files in its chat (`platform/files-save.ts`). Not Stem's: a connected AI app holds exactly Stem's
+ * tools, and has no conversation of ours to carry the file.
+ */
+export const FILES_SAVE: PlatformTool = {
+  path: "",
+  name: "files_save",
+  bundle: null,
+  available: (rights) => !rights.stem,
+  description: SAVE_FILE_DESCRIPTION,
+  input: SaveFileInput,
+  // A table's file it hands over is checked by the tool itself, as `files_read` does.
+  tables: none,
+  details: saveFileDetails,
+  run: (app, job, input) => saveFile(app, job, input as never),
 };
 
 /**

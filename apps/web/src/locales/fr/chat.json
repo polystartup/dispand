@@ -376,5 +376,8 @@
     "useOnline": "Lire avec la voix de {{maker}}",
     "useOnline_unknown": "Lire avec la voix en ligne",
     "notNow": "Pas maintenant"
-  }
+  },
+  "file": "Fichier",
+  "fileFromAgent": "Fichier de l'agent : {{name}}",
+  "download": "Télécharger"
 }

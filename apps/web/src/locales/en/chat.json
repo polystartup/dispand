@@ -376,5 +376,8 @@
     "useOnline": "Read with {{maker}}'s voice",
     "useOnline_unknown": "Read with the online voice",
     "notNow": "Not now"
-  }
+  },
+  "file": "File",
+  "fileFromAgent": "File from the agent: {{name}}",
+  "download": "Download"
 }

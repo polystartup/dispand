@@ -181,6 +181,7 @@ test("a tool of a bundle the Job doesn't have is refused", async () => {
   expect((await toolsOf(context.db, job)).map((t) => t.name).sort()).toEqual([
     "artifact_show",
     "files_read",
+    "files_save",
     "memory_read",
     "questions_answer",
     "questions_get",
@@ -224,6 +225,7 @@ test("a bundle or a table removed from the agent applies to its running Job", as
     "memory_read",
     "artifact_show",
     "files_read",
+    "files_save",
   ]);
 });
 

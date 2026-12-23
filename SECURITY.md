@@ -137,6 +137,11 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`files-read-cli.test.ts`](packages/domain/src/platform/files-read-cli.test.ts): "a file outside the Job's reach is refused before any runner is asked" and
   "the runner's fetch as a session serves only a file that session's Job may read now",
   "Stem's session, which has no files_read, fetches no file, whatever its tables".
+- **A Job hands over only a file it makes or may read, downloaded by the run's readers alone**: a file of another
+  table or Job is refused as one that does not exist, and a private conversation's file stays its person's until shared.
+  [`files-save.test.ts`](packages/domain/src/platform/files-save.test.ts): "a file the Job may read is handed as it is; another table's, another Job's or no file at all: the same words",
+  "whoever may read the run downloads the file; one made in a person's private chat stays theirs until shared" and
+  "Stem has no files_save, so neither has a connected AI app".
 - **File downloads never run in the app's origin**: only a sniffed raster image is shown inline.
   [`files.test.ts`](apps/web/src/server/files.test.ts): "an SVG or HTML named .png is served as a download, never inline".
 - **First-run setup creates the initial owner** only with the setup code, and only once.
