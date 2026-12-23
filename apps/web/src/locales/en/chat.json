@@ -379,13 +379,5 @@
   },
   "file": "File",
   "fileFromAgent": "File from the agent: {{name}}",
-  "download": "Download",
-  "readyMadePrompt": "Set up the ready-made setup “{{title}}” ({{id}}).",
-  "readyMade": {
-    "inbox-triage": "Triage my inbox",
-    "invoice-chaser": "Chase unpaid invoices",
-    "weekly-summary": "Weekly business summary",
-    "client-follow-up": "Client follow-ups",
-    "github-issue-triage": "Triage GitHub issues"
-  }
+  "download": "Download"
 }
