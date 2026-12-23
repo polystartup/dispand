@@ -103,6 +103,15 @@
     "emptyText": "Vos exécutions de workflows, vos Jobs et vos conversations apparaissent ici dès qu’ils démarrent.",
     "link": "Toutes vos exécutions, vos Jobs et vos conversations sont dans Votre travail."
   },
+  "again": {
+    "run": "Relancer",
+    "hint": "Un nouveau Job de son déclencheur démarre sur la même entrée, avec l’agent tel qu’il est maintenant.",
+    "twice": "Le relancer peut refaire ceci une deuxième fois :",
+    "confirm": "Le relancer",
+    "keep": "Ne rien faire",
+    "of": "Relance un Job en échec : l’ouvrir",
+    "by": "Relancé : ouvrir le nouveau Job"
+  },
   "failure": {
     "acknowledgedBy": "Échec pris en compte par {{name}} le {{when}}.",
     "acknowledged": "Échec pris en compte le {{when}}.",

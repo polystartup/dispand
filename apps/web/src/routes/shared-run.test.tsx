@@ -64,6 +64,7 @@ test("someone else's Job opens read-only, says whose it is, and a denied refetch
     startedBy: "Ana",
     acknowledged: null,
     canAcknowledge: false,
+    rerun: { of: null, by: null, can: false },
     conversation: null,
   });
   streamJob();
@@ -120,6 +121,7 @@ test.each([
     startedBy: "Ana",
     acknowledged: null,
     canAcknowledge: false,
+    rerun: { of: null, by: null, can: false },
     conversation: null,
   });
   streamJob();
@@ -145,6 +147,7 @@ test("a paused Job's page says so, with each limit holding it and its cost", asy
     startedBy: "Ana",
     acknowledged: null,
     canAcknowledge: false,
+    rerun: { of: null, by: null, can: false },
     conversation: null,
   });
   streamJob();
@@ -181,6 +184,7 @@ test("a Job that finishes while its page is open reads its spend once more: the 
     startedBy: "Ana",
     acknowledged: null,
     canAcknowledge: false,
+    rerun: { of: null, by: null, can: false },
     conversation: null,
   });
   let done!: () => void;
@@ -245,6 +249,7 @@ test.each([
     startedBy: null,
     acknowledged: null,
     canAcknowledge: false,
+    rerun: { of: null, by: null, can: false },
     conversation: null,
   });
   streamJob(undefined, { source: "workflow", workflowId: "wf_1", agentId: null }, [heldStep]);
@@ -288,6 +293,7 @@ test.each([
     startedBy: "Ana",
     acknowledged: null,
     canAcknowledge: false,
+    rerun: { of: null, by: null, can: false },
     conversation: null,
   });
   streamJob(undefined, given);
@@ -319,7 +325,16 @@ const chat = {
   startedBy: "Ana",
   client: null,
 };
-const hers = { workspaceId: "ws_theirs", canManage: false, canStop: false, startedBy: "Ana", acknowledged: null, canAcknowledge: false, conversation: null };
+const hers = {
+  workspaceId: "ws_theirs",
+  canManage: false,
+  canStop: false,
+  startedBy: "Ana",
+  acknowledged: null,
+  canAcknowledge: false,
+  rerun: { of: null, by: null, can: false },
+  conversation: null,
+};
 async function openChat(canContinue: boolean, access: Awaited<ReturnType<typeof fake.runs.access>> = hers) {
   fake.runs.access.mockResolvedValue(access);
   streamJob();
@@ -342,7 +357,16 @@ test("a conversation the viewer may continue opens in the chat as the sidebar's 
 
 test("a shared conversation's page says whose it is", async () => {
   const conversation = { id: "job", workspaceId: "w_1", shared: true, version: 1, mine: false, person: "Nadia Berger" };
-  const access = { workspaceId: "w_1", canManage: false, canStop: false, startedBy: "Nadia Berger", acknowledged: null, canAcknowledge: false, conversation };
+  const access = {
+    workspaceId: "w_1",
+    canManage: false,
+    canStop: false,
+    startedBy: "Nadia Berger",
+    acknowledged: null,
+    canAcknowledge: false,
+    rerun: { of: null, by: null, can: false },
+    conversation,
+  };
   await openChat(false, access);
   expect(await screen.findByText("Shared by Nadia Berger")).toBeTruthy();
 });

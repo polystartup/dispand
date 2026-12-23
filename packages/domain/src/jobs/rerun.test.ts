@@ -188,3 +188,16 @@ test("a schedule's Job runs again on the time it was due, but not while another 
   const { runId } = await s.rerun(failed, s.owner);
   expect(await s.runOf(runId)).toMatchObject({ rerunOf: failed, trigger: { type: "schedule", scheduledFor: "2026-12-21T07:00:00.000Z" } });
 });
+
+test("each Job's page links to the other for whoever may open it, and offers Run again only while it can", async () => {
+  const s = await setup();
+  const { runId: failed } = await call(router.jobs.start, { triggerId: s.button.id }, { context: s.ana });
+  await s.fail(failed);
+  const access = (runId: string, as: typeof s.ana) => call(router.runs.access, { runId }, { context: as });
+  expect((await access(failed, s.ana)).rerun).toEqual({ of: null, by: null, can: true });
+  expect((await access(failed, s.mia)).rerun).toEqual({ of: null, by: null, can: true });
+  expect((await access(failed, s.bo)).rerun).toEqual({ of: null, by: null, can: false });
+  const { runId } = await s.rerun(failed, s.ana);
+  expect((await access(failed, s.ana)).rerun).toEqual({ of: null, by: runId, can: false });
+  expect((await access(runId, s.bo)).rerun).toEqual({ of: failed, by: null, can: false });
+});

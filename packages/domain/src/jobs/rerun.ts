@@ -11,6 +11,7 @@ import { lockAgents, lockRuns } from "../engine/step-rows.ts";
 import { recordAudit } from "../audit/record.ts";
 import type { MessageKey } from "../messages/index.ts";
 import { triggerHold } from "../spending/holds.ts";
+import { readableIds, type RunReader } from "../workspace/access.ts";
 import type { Access } from "../workspace/authorize.ts";
 import { failureOf, mayAcknowledge } from "./failures.ts";
 
@@ -43,6 +44,19 @@ export function keptOf(run: Run): KeptInput | null {
     default:
       return null;
   }
+}
+
+/**
+ * A Job's links to its run again, for its page: the failed Job it runs again (`of`), the Job that ran it again (`by`),
+ * each only when the reader may open it (`readableIds`); and whether the reader may run it again now (`can`, given that
+ * they may see to its failure, `may`): a Job whose kind has an input to start from, not run again yet. What else refuses
+ * it (its trigger off or changed, no room now) is said when they press.
+ */
+export async function rerunLinks(reader: RunReader, run: Run, may: boolean) {
+  const [by] = await reader.db.select({ id: runs.id }).from(runs).where(eq(runs.rerunOf, run.id));
+  const readable = await readableIds(reader, [run.rerunOf, by?.id]);
+  const shown = (id: string | null | undefined) => (id && readable.has(id) ? id : null);
+  return { of: shown(run.rerunOf), by: shown(by?.id), can: may && run.source === "agent" && !by && keptOf(run) !== null };
 }
 
 /**

@@ -266,6 +266,7 @@ const access = (runId: string, conversation: { shared: boolean; mine: boolean })
   startedBy: conversation.mine ? null : "Ada",
   acknowledged: null,
   canAcknowledge: false,
+  rerun: { of: null, by: null, can: false },
   conversation: { id: runId, workspaceId: "w_1", version: 1, person: "Ada", ...conversation },
 });
 
