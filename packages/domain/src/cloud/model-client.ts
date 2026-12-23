@@ -13,8 +13,9 @@ export type ToolCall = { id: string; name: string; args: unknown };
 export type ChatFile = { id: string; name: string; bytes?: Uint8Array; omitted?: true; pages?: number };
 
 export type ChatItem =
-  // `omission`: the line `budgetContext` puts where it left messages out of a call (never stored).
-  | { role: "user"; text: string; files?: ChatFile[]; omission?: true }
+  // `omission`: the line `budgetContext` puts where it left messages out of a call (never stored). `goOn`: the line a
+  // person's Go on at the bound of model calls adds (`CloudRunner`), never the request being worked on.
+  | { role: "user"; text: string; files?: ChatFile[]; omission?: true; goOn?: true }
   // Completed provider-native output is replayed unchanged.
   | { role: "assistant"; text: string; toolCalls: ToolCall[]; raw: unknown }
   // An interrupted stream has text, but no completed provider output or executable tool calls.
@@ -229,7 +230,8 @@ export const OMITTED_TEXT = "[Earlier messages of this conversation are left out
  * The items to send within `budget` estimated tokens, with the system prompt and the tools: the
  * whole history when it fits. Otherwise the oldest messages are left out, each run of them
  * replaced by an `omission` line, never:
- * - the first user message (the task) or the latest one (what is being done now);
+ * - the first user message (the task) or the latest one (what is being done now), a Go on not counted as one, and
+ *   the latest Go on;
  * - the latest message and the tool results after it;
  * - a tool call without its results, nor a result without its call (an assistant message and the
  *   results after it go or stay together).
@@ -252,8 +254,9 @@ export function budgetContext(
   let tokens = sizes.reduce((a, b) => a + b, fixed);
   if (tokens <= options.budget) return { items, tokens, omitted: 0 };
   const first = items.find((x) => x.role === "user");
-  const latest = items.findLast((x) => x.role === "user");
-  const kept = (i: number) => i === units.length - 1 || units[i]![0] === first || units[i]![0] === latest;
+  const latest = items.findLast((x) => x.role === "user" && !x.goOn);
+  const goOn = items.findLast((x) => x.role === "user" && x.goOn);
+  const kept = (i: number) => i === units.length - 1 || [first, latest, goOn].includes(units[i]![0]);
   const step = Math.max(1, Math.floor(options.budget / 4));
   const goal = Math.ceil((tokens - options.budget) / step) * step;
   const left = new Set<number>();
