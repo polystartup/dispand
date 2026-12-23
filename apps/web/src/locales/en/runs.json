@@ -185,6 +185,8 @@
     "approvals_other": "Asked {{count}} approvals: {{allowed}} allowed, {{denied}} denied",
     "memory_one": "Wrote to memory {{count}} time",
     "memory_other": "Wrote to memory {{count}} times",
+    "handed_one": "Handed over {{count}} file",
+    "handed_other": "Handed over {{count}} files",
     "consults_one": "Consulted another agent {{count}} time",
     "consults_other": "Consulted other agents {{count}} times",
     "refused_one": "{{count}} call refused",

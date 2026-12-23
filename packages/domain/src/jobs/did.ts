@@ -30,10 +30,12 @@ export type JobDid = {
   questions: { asked: number; answered: number };
   approvals: { asked: number; allowed: number; denied: number };
   memoryWrites: number;
+  /** Files it handed over in its chat (`files_save`). */
+  handed: number;
   consults: number;
   /** Every call refused, of any kind. */
   refused: number;
-  /** Whether it changed anything through Dispand: a row, a setting, a memory, or a tool action that went through. */
+  /** Whether it changed anything through Dispand: a row, a setting, a memory, a tool action that went through, or a file it handed over. */
   changed: boolean;
 };
 
@@ -46,12 +48,15 @@ async function changingTools(): Promise<Set<string>> {
   return new Set(ALL_TOOLS.filter((t) => (t.write || t.grant) && !(t.name in ROW_WRITES) && !t.name.startsWith("memory_")).map((t) => t.name));
 }
 
-/** Whether a group records a change made through Dispand: a row, a setting, a memory, or a tool action that went through. */
+const isHanded = (g: AuditGroup) => g.action === "platform.call" && g.tool === "files_save" && g.result === "ok";
+
+/** Whether a group records a change made through Dispand: a row, a setting, a memory, a tool action that went through, or a file handed over. */
 const isChange = (writes: Set<string>) => (g: AuditGroup) =>
-  g.result === "ok" &&
-  (g.action === "tool.call" ||
-    g.action === "memory.written" ||
-    (g.action === "platform.call" && !!g.tool && ((g.tool in ROW_WRITES && !!g.tableId) || writes.has(g.tool))));
+  isHanded(g) ||
+  (g.result === "ok" &&
+    (g.action === "tool.call" ||
+      g.action === "memory.written" ||
+      (g.action === "platform.call" && !!g.tool && ((g.tool in ROW_WRITES && !!g.tableId) || writes.has(g.tool)))));
 
 const sum = (groups: AuditGroup[], keep: (g: AuditGroup) => boolean) => groups.filter(keep).reduce((n, g) => n + g.n, 0);
 
@@ -127,6 +132,7 @@ export async function jobDid(
       denied: sum(groups, (g) => g.action === "question.answered" && isAsk("approval")(g) && g.decision === "deny"),
     },
     memoryWrites,
+    handed: sum(groups, isHanded),
     consults: sum(groups, (g) => g.action === "consult.asked"),
     refused: sum(groups, (g) => g.result === "refused"),
     changed: groups.some(isChange(writes)),

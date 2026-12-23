@@ -55,6 +55,7 @@ export function RunDid({ runId, live, succeeded }: { runId: string; live: boolea
     ...(d.questions.asked ? [t("did.questions", { count: d.questions.asked, answered: d.questions.answered })] : []),
     ...(d.approvals.asked ? [t("did.approvals", { count: d.approvals.asked, allowed: d.approvals.allowed, denied: d.approvals.denied })] : []),
     ...(d.memoryWrites ? [t("did.memory", { count: d.memoryWrites })] : []),
+    ...(d.handed ? [t("did.handed", { count: d.handed })] : []),
     ...(d.consults ? [t("did.consults", { count: d.consults })] : []),
     ...(d.refused ? [t("did.refused", { count: d.refused })] : []),
   ];
