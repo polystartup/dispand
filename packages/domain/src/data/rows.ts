@@ -765,7 +765,7 @@ async function importCsv(context: ImportContext, input: z.output<typeof ImportOp
       : [];
     const preview = { header: file.header, separator: file.separator, map, rows: values.length, unreadable, triggers };
     if (input.dryRun) return { ...preview, rowIds: [] as string[] };
-    const actor = actorOf({ ownerId: context.actorId });
+    const actor = actorOf({ ownerId: context.actorId, job: context.job });
     // Every row has the transaction's time: ids that grow keep the file's order (rows sort by time, then id).
     const nextId = monotonicFactory();
     const rowIds: string[] = [];
