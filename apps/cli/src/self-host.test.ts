@@ -32,7 +32,7 @@ function fake(
     portFree: async (port) => (Array.isArray(portTaken) ? !portTaken.includes(port) : !portTaken),
     freeBytes: () => 100 * 1024 ** 3,
     resolve: async () => resolves,
-    addresses: () => ["203.0.113.7", "10.0.0.2"],
+    addresses: () => ["203.0.113.7", "2001:db8::7"],
     secure: async () => secure,
   };
   return { io, runs, said, opened };
@@ -325,12 +325,16 @@ test("domain names: a name, never an address, a URL or anything that would break
     expect(DOMAIN.test(bad)).toBe(false);
 });
 
-test("a domain install cut short before its override resumes with Caddy, even run without --domain", async () => {
+test("a domain install cut short before its override gets Caddy's back from a rerun with --domain, never from .env alone", async () => {
   const dir = newDir();
   await selfHost(fake().io, { ...options(dir), domain: "dispand.example.com" });
   rmSync(join(dir, "compose.override.yaml"));
   const { io, opened } = fake();
   await selfHost(io, options(dir));
+  expect(readFileSync(join(dir, "compose.override.yaml"), "utf8")).toBe(OVERRIDE);
+  const again = fake();
+  await selfHost(again.io, { ...options(dir), domain: "dispand.example.com" });
   expect(readFileSync(join(dir, "compose.override.yaml"), "utf8")).toBe(HTTPS);
-  expect(opened).toEqual(["https://dispand.example.com/setup"]);
+  expect(again.opened).toEqual(["https://dispand.example.com/setup"]);
+  expect(opened).toHaveLength(1);
 });
