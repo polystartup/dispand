@@ -189,7 +189,42 @@ const status = base.handler(async ({ context }) => {
 
 const me = signedInProcedure.handler(async ({ context }) => ({ ownerId: context.ownerId }));
 
-export const router = {
+// Written out so the package's declarations name each part instead of inlining the whole tree,
+// which grows past what the compiler will serialize (TS7056).
+export const router: {
+  assistantCommands: typeof assistantCommands;
+  search: { resources: typeof searchResources };
+  auth: { setup: typeof setup; resetPassword: typeof resetPassword; status: typeof status; me: typeof me };
+  runners: typeof runners;
+  harnesses: typeof harnesses;
+  agents: typeof agents & { draft: typeof draft };
+  triggers: typeof triggers;
+  jobs: typeof jobs;
+  skills: typeof skills;
+  marketplaces: typeof marketplaces;
+  plugins: typeof plugins;
+  workflows: typeof workflows;
+  runs: typeof runs;
+  questions: typeof questions;
+  push: typeof push;
+  connectedApps: typeof connectedApps;
+  pages: typeof pages;
+  widgets: typeof widgets;
+  onboarding: typeof onboarding;
+  tables: typeof tables;
+  fields: typeof fields;
+  rows: typeof rows;
+  files: typeof files;
+  tools: typeof tools;
+  workspace: typeof workspace;
+  organization: typeof organization;
+  profile: typeof profile;
+  system: typeof system;
+  audit: typeof audit;
+  memories: typeof memories;
+  artifacts: typeof artifacts;
+  spending: typeof spending;
+} = {
   assistantCommands,
   search: { resources: searchResources },
   auth: { setup, resetPassword, status, me },
