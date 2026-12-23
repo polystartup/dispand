@@ -62,6 +62,8 @@ test("trying a schedule that is off starts one Job now, a trial, steered from it
   expect(steered!.details).toEqual({ reason: "trial" });
   expect(await context.db.select().from(triggerFires)).toEqual([]);
   expect((await call(router.triggers.get, { id: trigger.id }, { context })).enabled).toBe(false);
+  // Its lists tag it a trial.
+  expect((await call(router.runs.list, { agentId: clerk.id }, { context })).find((r) => r.id === runId)).toMatchObject({ trial: true });
 });
 
 test("trying a poll starts one trial on an item a read finds now, the one picked or the first, and records no poll or item", async () => {

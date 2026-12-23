@@ -168,6 +168,7 @@ test("an agent used by a run still going cannot be deleted, even once the workfl
       ...got.run,
       // The list keeps a trigger's type only (`own` stays on the run).
       trigger: { type: "manual" },
+      trial: false,
       workflowName: "Ship",
       startedBy: null,
       queued: false,

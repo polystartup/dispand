@@ -198,5 +198,16 @@
     "outside": "Ce qu'un outil a fait hors de Dispand apparaît ici comme un appel, pas comme son effet.",
     "cli": "Ce que le CLI a fait dans son propre terminal n'est pas visible.",
     "line": "{{subject}} : {{counts}}"
+  },
+  "trial": {
+    "tag": "Essai",
+    "turnOn": "L’activer",
+    "on": "Le déclencheur est activé.",
+    "again": "Essayer encore",
+    "from": {
+      "schedule": "Il s’exécute à sa prochaine heure planifiée.",
+      "poll": "L’interrogation part de maintenant : les éléments arrivés depuis, celui-ci compris, ne lancent aucun Job.",
+      "change": "Les changements faits pendant qu’il était désactivé ne lancent aucun Job : seuls les suivants le font."
+    }
   }
 }

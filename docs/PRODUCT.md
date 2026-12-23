@@ -52,6 +52,7 @@ Status: Prototype
     would start it (a poll's on an item a read finds now, a table change's on a recorded change it watches and whose row
     meets its conditions now). It is a trial: steered from its start, so every change it wants waits for
     their approval, run on the workspace's credential and never on a personal subscription. The trigger is unchanged.
+    A trial is tagged in every Job list and on its page, where its person turns the trigger on or tries it once more.
   - Any agent may have a trigger on **other agents' Jobs** (created, finished, or failed or
     stopped): its Job is told the other Job's id, agent and status, never its result or error,
     which it reads only through `jobs_get` if it may. It reacts to the workspace's Jobs and to shared conversations,

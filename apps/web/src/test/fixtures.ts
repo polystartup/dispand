@@ -127,6 +127,7 @@ export const runRow = (given: Partial<Outputs["runs"]["list"][number]> = {}): Ou
   triggerId: null,
   status: "succeeded",
   trigger: { type: "manual" },
+  trial: false,
   error: null,
   createdAt: new Date("2026-11-12T10:00:00Z"),
   finishedAt: null,

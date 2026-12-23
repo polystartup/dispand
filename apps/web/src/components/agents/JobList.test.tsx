@@ -37,7 +37,7 @@ test("JobList shows the agent's Jobs newest first with their trigger name, and w
   // As `runs.list` gives them: newest first.
   fake.runs.list.mockResolvedValue([
     job("run_2", "trigger_1", "running", "2026-11-05T10:00:00Z"),
-    { ...job("run_1", null, "succeeded", "2026-11-05T09:00:00Z"), startedBy: "Ana" },
+    { ...job("run_1", null, "succeeded", "2026-11-05T09:00:00Z"), startedBy: "Ana", trial: true },
   ]);
   fake.triggers.list.mockResolvedValue([triggerRow({ id: "trigger_1", name: "Morning mail" })]);
   mount();
@@ -45,6 +45,8 @@ test("JobList shows the agent's Jobs newest first with their trigger name, and w
   expect(rows.map((r) => r.textContent)).toEqual([expect.stringContaining("Morning mail"), expect.stringContaining("Deleted trigger")]);
   expect(rows[0]!.textContent).toContain("running");
   expect(rows.map((r) => r.textContent.includes("Ana · "))).toEqual([false, true]);
+  // A Job started by Try it is tagged.
+  expect(rows.map((r) => r.textContent.includes("Trial"))).toEqual([false, true]);
   expect(fake.runs.list.mock.calls[0]![0]).toEqual({ agentId: "agent_1" });
 });
 

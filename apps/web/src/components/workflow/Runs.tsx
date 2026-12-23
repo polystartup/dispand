@@ -11,6 +11,7 @@ import { useAmount } from "../spending/ThisMonth.tsx";
 import { type api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { qualifiedName } from "@dispand/domain/plugins/names";
+import { TrialTag } from "../runs/RunTrial.tsx";
 
 type Run = Awaited<ReturnType<typeof api.runs.list>>[number];
 
@@ -150,6 +151,7 @@ export function RunList({ workflowId, mine, empty }: { workflowId?: string; mine
               )}
               {/* A conversation is named by its first message, as Stem's list names it. */}
               <span className="min-w-0 flex-1 basis-32 truncate text-sm">{r.title ?? triggerText(r.trigger)}</span>
+              {r.trial && <TrialTag />}
               {r.contentRemovedAt && <span className="text-[0.8125rem] text-muted tabular-nums wrap-anywhere">· {t("list.contentRemoved")}</span>}
               {r.unchanged && <span className="text-[0.8125rem] text-muted wrap-anywhere">· {t("list.unchanged")}</span>}
             </span>
