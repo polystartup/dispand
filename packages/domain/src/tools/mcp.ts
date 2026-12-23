@@ -22,7 +22,8 @@ import type { Server } from "@modelcontextprotocol/server";
 import { marksReadOnly, McpAction } from "@dispand/runner-protocol";
 import { z } from "zod";
 import { MAX_ACTIONS, redact, screenedFetch } from "./inbound.ts";
-import { providedClass } from "./catalog.ts";
+import { type ProvidedClass, providedClass } from "./catalog.ts";
+import { PROVIDED_CLIENTS } from "./provided.ts";
 import { ToolError } from "./errors.ts";
 import { storedText } from "../messages/index.ts";
 import { BlockedAddressError } from "./network.ts";
@@ -30,8 +31,6 @@ import type { ToolTransport } from "../db/schema.ts";
 import {
   createOAuthProvider,
   fixedDiscovery,
-  GOOGLE_ISSUER,
-  MICROSOFT_ISSUER,
   secureAddress,
   stateSecrets,
   type OAuthMode,
@@ -641,20 +640,21 @@ export function httpsOnly(inner: typeof fetch): typeof fetch {
   };
 }
 
-/** `microsoftClient`: the install's client for the catalog's Microsoft entries (mail, calendar), as `providedClient` is Google's. */
+/** The install's provided clients (`ProvidedClient`), by vendor (`PROVIDED_CLIENTS`). */
+export type ProvidedClients = Partial<Record<ProvidedClass, ProvidedClient>>;
+
 type ConnectorOptions = {
   fetch?: typeof fetch;
   appUrl?: string;
-  providedClient?: ProvidedClient;
-  microsoftClient?: ProvidedClient;
+  providedClients?: ProvidedClients;
   inProcess?: readonly InProcessServer[];
 };
 
-/** The provided client of the tool's class (`providedClass`), bound to its vendor's issuer: each class takes only its own vendor's client. */
+/** The provided client of the tool's class (`providedClass`), with the one issuer it may go to: each class takes only its own vendor's client. */
 function boundClient(opts: ConnectorOptions, tool: { catalogId?: string | null; url: string | null }) {
   const kind = providedClass(tool);
-  const client = kind === "google" ? opts.providedClient : kind === "microsoft" ? opts.microsoftClient : undefined;
-  return kind && client ? { ...client, issuer: kind === "google" ? GOOGLE_ISSUER : MICROSOFT_ISSUER } : undefined;
+  const client = kind && opts.providedClients?.[kind];
+  return client ? { ...client, issuer: PROVIDED_CLIENTS[kind].issuer } : undefined;
 }
 
 /**
@@ -664,8 +664,8 @@ function boundClient(opts: ConnectorOptions, tool: { catalogId?: string | null; 
  * within the origin of the request (the SDK's own rule, for the transport and the flow alike), so
  * headers, codes, verifiers, client secrets and tokens never go to another host. A connection
  * reads at most 16 MiB. `appUrl` is the application's public URL, which OAuth tools need (the
- * callback and the client metadata document). `providedClient` is the install's OAuth client for
- * the catalog's Google entries (`ProvidedClient`), offered to their sign-ins only.
+ * callback and the client metadata document). `providedClients` are the install's OAuth clients
+ * by vendor (`ProvidedClients`), each offered to the sign-ins of that vendor's catalog entries only.
  */
 export function createMcpConnector(opts: ConnectorOptions = {}): ToolConnector {
   const fetcher = opts.fetch ?? fetch;
@@ -678,7 +678,7 @@ export function createMcpConnector(opts: ConnectorOptions = {}): ToolConnector {
     providesClient: (tool) => boundClient(opts, tool) !== undefined,
   };
 
-  /** The address is the one this connection goes to: the provided client is bound to it here, and to Google's issuer in the provider. */
+  /** The address is the one this connection goes to: the provided client is bound to it here, and to its vendor's issuer in the provider. */
   function provider(target: ToolTarget, store: OAuthStore, mode: OAuthMode, secrets: Set<string>) {
     if (!opts.appUrl) throw new ToolError("tools.fail.needsAppUrl");
     return createOAuthProvider(store, mode, opts.appUrl, secrets, { provided: boundClient(opts, target), fixed: fixedDiscovery(target) });

@@ -39,7 +39,8 @@
       "registers": "It signs in with OAuth, with no client to enter: once it is installed, select Connect on its page.",
       "own": "It signs in with OAuth, with a client you register with its vendor: once it is installed, enter your OAuth client's id and secret on its page, then Connect.",
       "google": "It signs in with OAuth, with the Google client this install provides, if any: once it is installed, select Connect on its page. Without one, enter your own Google Cloud OAuth client's id and secret there first.",
-      "microsoft": "It signs in with OAuth, with the Microsoft client this install provides, if any: once it is installed, select Connect on its page. Without one, enter your own Microsoft Entra app's id and secret there first."
+      "microsoft": "It signs in with OAuth, with the Microsoft client this install provides, if any: once it is installed, select Connect on its page. Without one, enter your own Microsoft Entra app's id and secret there first.",
+      "provided": "It signs in with OAuth, with the {{vendor}} client this install provides, if any: once it is installed, select Connect on its page. Without one, register your own OAuth client with {{vendor}} and enter its id and secret there first."
     },
     "oauthScopes": "The sign-in asks for {{scopes}} only.",
     "calls": "Calls {{url}}",
@@ -85,7 +86,7 @@
     "secretSet": "Set: leave empty to keep.",
     "secretHint": "If the server gave one.",
     "enterClient": "Enter a client id",
-    "providedClient": "Uses the Google client this install provides. If Google refuses your account, enter your own client instead.",
+    "providedClient": "Uses the client this install provides. If the vendor refuses your account, enter your own client instead.",
     "providedMicrosoft": "Uses the Microsoft client this install provides. With a work or school account, your organization's administrator may have to approve Dispand first; a personal Outlook.com account needs no approval.",
     "needed": "{{tool}} needs you to sign in",
     "signInTo": "Sign in to {{tool}}"

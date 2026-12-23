@@ -63,7 +63,7 @@ Dispand asks Google for offline access, so it receives a refresh token and renew
 The person who runs your Dispand install may set a Google OAuth client for the **Gmail** tool. The tool's page then says "Uses the Google client this install provides", and **Connect** signs in with it: skip the Google Cloud steps above and the client fields.
 
 - A client you enter (**Enter a client id**) is always used instead. To go back to the provided one, clear the **Client id** field and click **Connect**.
-- Google may refuse your account with the provided client: an app limited to its organization's accounts, or to a list of test users. The tool then says Google refused the sign-in. Enter your own client, as above, and connect again.
+- Google may refuse your account with the provided client: an app limited to its organization's accounts, or to a list of test users. The tool then says the vendor refused the sign-in. Enter your own client, as above, and connect again.
 - If the person running Dispand changes or removes the provided client, the tool asks you to re-authorize.
 
 The provided client is used only for the catalog's Google tools (**Gmail** and those of [Google Calendar, Drive, Docs and Sheets](google-workspace.md)), each at its own address at Google, and its secret goes only to Google. A workspace sees that a client is provided, never its secret. Its client id shows in the address of Google's sign-in page, as for every OAuth client.
@@ -105,7 +105,7 @@ On an agent, add a **Poll** trigger and pick the Gmail tool. The preset fills in
 
 - The tool says "Re-authorize: its sign-in stopped working", or the runner's calls fail after 7 days: your consent screen is **External** in **Testing**. Publish the app, or sign in again each week.
 - "The authorization server of `<host>` supports neither client metadata documents nor registration: enter the client id it gave you." Enter the client ID and secret as in the steps above.
-- "Google refused the sign-in with the client this install provides, or it was cancelled.": enter your own client, as in [A client the install provides](#a-client-the-install-provides). If Google shows its own error page instead, such as "Access blocked", go back to Dispand and do the same.
+- "The vendor refused the sign-in with the client this install provides, or it was cancelled.": enter your own client, as in [A client the install provides](#a-client-the-install-provides). If Google shows its own error page instead, such as "Access blocked", go back to Dispand and do the same.
 - Google blocks the sign-in with an "unverified app" screen: go on through **Advanced** (External apps only).
 
 ## Remove access

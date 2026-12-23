@@ -39,7 +39,8 @@
       "registers": "Il se connecte avec OAuth, sans client à saisir : une fois installé, choisissez Connecter sur sa page.",
       "own": "Il se connecte avec OAuth, avec un client que vous enregistrez auprès de son éditeur : une fois installé, saisissez l’identifiant et le secret de votre client OAuth sur sa page, puis Connecter.",
       "google": "Il se connecte avec OAuth, avec le client Google que fournit cette installation, s’il y en a un : une fois installé, choisissez Connecter sur sa page. Sinon, saisissez-y d’abord l’identifiant et le secret de votre propre client OAuth Google Cloud.",
-      "microsoft": "Il se connecte avec OAuth, avec le client Microsoft que fournit cette installation, s’il y en a un : une fois installé, choisissez Connecter sur sa page. Sinon, saisissez-y d’abord l’identifiant et le secret de votre propre application Microsoft Entra."
+      "microsoft": "Il se connecte avec OAuth, avec le client Microsoft que fournit cette installation, s’il y en a un : une fois installé, choisissez Connecter sur sa page. Sinon, saisissez-y d’abord l’identifiant et le secret de votre propre application Microsoft Entra.",
+      "provided": "Il se connecte avec OAuth, avec le client {{vendor}} que fournit cette installation, s’il y en a un : une fois installé, choisissez Connecter sur sa page. Sinon, enregistrez d’abord votre propre client OAuth auprès de {{vendor}} et saisissez-y son identifiant et son secret."
     },
     "oauthScopes": "La connexion ne demande que {{scopes}}.",
     "calls": "Appelle {{url}}",
@@ -85,7 +86,7 @@
     "secretSet": "Défini : laissez vide pour le garder.",
     "secretHint": "Si le serveur en a donné un.",
     "enterClient": "Saisir un identifiant client",
-    "providedClient": "Utilise le client Google que fournit cette installation. Si Google refuse votre compte, saisissez plutôt votre propre client.",
+    "providedClient": "Utilise le client que fournit cette installation. Si l’éditeur refuse votre compte, saisissez plutôt votre propre client.",
     "providedMicrosoft": "Utilise le client Microsoft que fournit cette installation. Avec un compte professionnel ou scolaire, l’administrateur de votre organisation doit peut-être d’abord approuver Dispand ; un compte Outlook.com personnel n’a besoin d’aucune approbation.",
     "needed": "{{tool}} a besoin que vous vous connectiez",
     "signInTo": "Se connecter à {{tool}}"
