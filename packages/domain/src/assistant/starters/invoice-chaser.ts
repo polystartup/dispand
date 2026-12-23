@@ -10,7 +10,7 @@ export const invoiceChaser: Starter = {
     "How should reminders sound: friendly or firm? (default: friendly, firmer from the second one)",
     "Should reminders go by Gmail, or stay in the table for you to send? (default: in the table)",
   ],
-  fit: "Set the schedule's timezone to the person's. Put the days and the tone in the agent's instructions, where they say [days] and [tone]. For Gmail, add catalog:gmail to the agent's tools and replace the last line of its instructions with: send the reminder to Client email with Gmail (it asks first).",
+  fit: "Set the schedule's timezone to the person's. Put the days and the tone in the agent's instructions, where they say [days] and [tone]. For Gmail, add catalog:gmail to the agent's tools and replace the last line of its instructions with: put the reminder in Reminder text and send it to Client email with Gmail (it asks first); once it is sent, add one to Reminders sent and set Last reminder to today.",
   draft: {
     business: "Invoice chasing",
     tables: [

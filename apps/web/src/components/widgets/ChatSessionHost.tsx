@@ -10,7 +10,6 @@ import { heldAttachments, heldIdOf, type QueueActions, textOf, useRunThread } fr
 import { nodesOf, type WorkflowDef } from "@dispand/domain/workflows/model";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, CircleAlert, Loader2 } from "lucide-react";
-import type { TFunction } from "i18next";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { api, orpc } from "../../lib/api.ts";
@@ -23,6 +22,7 @@ import { ChatThread, turnActionKey, useConsultsQuestion } from "../chat/Thread.t
 import { useStored } from "@/lib/message";
 import type { ChatSession } from "../../lib/chat-sessions.tsx";
 import { useChatSessions } from "../../lib/chat-sessions-context.ts";
+import { stemStarters } from "../../lib/stem-starters.ts";
 
 type Step = RunSnapshot["steps"][number];
 
@@ -67,12 +67,6 @@ function skillOf(message: AppendMessage, text: string) {
   const chosen = message.runConfig?.custom?.skill as { name: string; skillId?: string } | undefined;
   return chosen && text.split(/\s/, 1)[0] === `/${chosen.name}` ? chosen.skillId : undefined;
 }
-
-/** What Stem offers to start with, in an empty conversation. */
-const starters = (t: TFunction<"chat">) => [
-  { title: t("starterAgent"), prompt: t("starterAgentPrompt") },
-  { title: t("starterReview"), prompt: t("starterReviewPrompt") },
-];
 
 /** Keeps unsent choices with the draft; established conversations read their saved step settings. */
 function useConversationPicker(
@@ -402,7 +396,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     onCancel: canStop ? stop : undefined,
     attachments,
     queue,
-    suggestions: assistantAgentId ? starters(t) : [],
+    suggestions: assistantAgentId ? stemStarters(t) : [],
   });
   const { composer } = runtime.thread;
   const { editQueued, sentFirst } = useEditQueued(runId, composer, setError);
