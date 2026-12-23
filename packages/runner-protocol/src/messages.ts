@@ -73,10 +73,23 @@ export const FILES_SEND_PROTOCOL = 59;
 
 /**
  * A file's path in a session's run folder, as its agent names it to hand the file over (`files.send`): relative, its
- * folders and name plain (no empty, `.` or `..` part, no backslash or NUL), and never in `.dispand`, the runner's own.
+ * folders and name plain (no empty, `.` or `..` part, no backslash or NUL), and never in `.dispand`, the runner's own, nor
+ * in a CLI's config its sessions may not touch (`.claude`, `.codex`, `.mcp.json`, at any depth), in any case as a
+ * case-insensitive file system finds them.
  */
 export const RunFilePath = string(1024).refine(
-  (path) => path.split("/").every((part) => part !== "" && part !== "." && part !== ".." && !part.includes("\\")) && path.split("/")[0] !== ".dispand",
+  (path) => {
+    const parts = path.toLowerCase().split("/");
+    return (
+      parts.every((part) => part !== "" && part !== "." && part !== ".." && !part.includes("\\") && ![".claude", ".codex", ".mcp.json"].includes(part)) &&
+      parts[0] !== ".dispand"
+    );
+  },
+  // What the agent reads when it gave an absolute or `./` path, as Claude Code often does.
+  {
+    message:
+      "Give a path relative to your working folder, such as out/report.pdf: no leading / or ./, no .., and not in .dispand, .claude, .codex or .mcp.json.",
+  },
 );
 /** The first version whose runners take a steered start (`steered`): the server sends steering text only to a session on one. */
 export const STEERED_START_PROTOCOL = 46;
@@ -85,7 +98,7 @@ export const STEERED_START_PROTOCOL = 46;
  * test until this is set again, so whoever makes one bumps `PROTOCOL_VERSION`, and decides here
  * whether `OLDEST_PROTOCOL_VERSION` goes up with it (a runner before it can't parse or honor the change).
  */
-export const PROTOCOL_DIGEST = "sha256:e052d0f48c14b19ffa2a2ccd48ade9a79f5908a9b571cfb1a6b2428f78eece6d";
+export const PROTOCOL_DIGEST = "sha256:05bde7509fde41d8522da0fe4213735c519bd31c2b02c31935af9e87d4824321";
 
 /** A message that isn't valid JSON or doesn't match the protocol. */
 export class ProtocolError extends Error {

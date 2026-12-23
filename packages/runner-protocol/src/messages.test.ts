@@ -755,7 +755,7 @@ test("an action counts as read-only only when its server marks it so and not ope
   expect(marksReadOnly(undefined)).toBe(false);
 });
 
-test("a file to hand over is named by a plain path inside the run folder, never in the runner's own .dispand", () => {
+test("a file to hand over is named by a plain path inside the run folder, never in the runner's own .dispand nor a CLI's config", () => {
   for (const path of ["report.pdf", "out/q4/report.pdf", ".hidden/notes.md", "dispand/x"]) expect(RunFilePath.safeParse(path).success).toBe(true);
   for (const path of [
     "",
@@ -768,7 +768,14 @@ test("a file to hand over is named by a plain path inside the run folder, never 
     "a\\b",
     "a\0b",
     ".dispand/attachments/att_1/file.pdf",
+    ".DISPAND/x",
+    ".claude/settings.json",
+    "sub/.Claude/settings.local.json",
+    ".codex/config.toml",
+    ".mcp.json",
+    "pkg/.MCP.json",
     "x".repeat(1025),
   ])
     expect(RunFilePath.safeParse(path).success, path).toBe(false);
+  expect(RunFilePath.safeParse("/out/report.pdf").error?.issues[0]?.message).toMatch(/^Give a path relative to your working folder/);
 });
