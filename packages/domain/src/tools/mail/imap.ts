@@ -127,10 +127,16 @@ const people = (list: Envelope["from"]) => (list ?? []).map((p) => (p.name ? `${
 /** HTML as plain text, for an agent to read: tags dropped, blocks on lines of their own, the common entities decoded. */
 export function htmlText(html: string): string {
   const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
-  return html
-    .replace(/<(script|style|head)\b[\s\S]*?<\/\1\s*>/gi, "")
-    .replace(/<(br|\/p|\/div|\/li|\/tr|\/h\d)\b[^>]*>/gi, "\n")
-    .replace(/<[^>]*>/g, "")
+  let text = html;
+  // Again until nothing changes, so that removing one tag can't join the pieces of another.
+  for (let last = ""; last !== text;) {
+    last = text;
+    text = text
+      .replace(/<(script|style|head)\b[\s\S]*?<\/\1\s*>/gi, "")
+      .replace(/<(br|\/p|\/div|\/li|\/tr|\/h\d)\b[^>]*>/gi, "\n")
+      .replace(/<[^>]*>/g, "");
+  }
+  return text
     .replace(/&(#\d+|#x[\da-f]+|[a-z]+);/gi, (all, name: string) => {
       if (!name.startsWith("#")) return entities[name.toLowerCase()] ?? all;
       const code = /^#x/i.test(name) ? Number.parseInt(name.slice(2), 16) : Number(name.slice(1));
@@ -295,8 +301,9 @@ export function imapServer(options: MailServerOptions): InProcessServer {
         return { tools: TOOLS };
       });
       server.setRequestHandler("tools/call", async (request) => {
-        const action = ACTIONS[request.params.name];
-        if (!action) return { content: [{ type: "text", text: `No action ${request.params.name}.` }], isError: true };
+        const { name } = request.params;
+        const action = Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : undefined;
+        if (!action) return { content: [{ type: "text", text: `No action ${name}.` }], isError: true };
         return withImap(address.imap, target, context, options, (client) => action(client, request.params.arguments ?? {}));
       });
       return server;

@@ -3,11 +3,11 @@ import { headerAad, splitSecretUrl } from "../store.ts";
 import { mailTool, mailUrl, parseMailUrl } from "./address.ts";
 
 test("a known provider's servers come from its domain, the address is the user and the name", () => {
-  expect(mailTool({ address: "Sam@iCloud.com ", password: "app-pass" })).toEqual({
+  expect(mailTool({ address: "Sam@iCloud.com ", password: "app.pass" })).toEqual({
     url: "mail+imap://imap.mail.me.com:993?smtp=smtp.mail.me.com:587",
     name: "Sam@iCloud.com",
     user: "Sam@iCloud.com",
-    password: "app-pass",
+    password: "app.pass",
     provider: "iCloud",
   });
 });

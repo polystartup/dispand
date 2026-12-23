@@ -160,6 +160,7 @@ describe("reading a mailbox", () => {
 
 test("HTML becomes text: blocks on their own lines, entities decoded, an out-of-range one replaced", () => {
   expect(htmlText("<style>x{}</style><p>One &amp; two</p><p>&#x1F600; &#1114112; &bogus;</p>")).toBe("One & two\n\u{1F600} \ufffd &bogus;");
+  expect(htmlText("<scr<script>x</script>ipt>alert(1)</script>")).not.toContain("<");
 });
 
 describe("refusals", () => {
@@ -207,9 +208,9 @@ describe("refusals", () => {
     const own = connector({ blocked: ownAddresses() });
     await expect(own.tools.listActions(target())).rejects.toMatchObject({ say: { key: "tools.fail.ownAddress", values: { host: "mail.test" } } });
     const blocked = new BlockList();
-    blocked.addSubnet("10.9.0.0", 16, "ipv4");
+    blocked.addSubnet("198.18.0.0", 15, "ipv4");
     // A name that answers a public address and one of Dispand's: refused whole, before any connection.
-    const rebinding = connector({ blocked, lookup: async () => ["203.0.113.7", "10.9.0.5"] });
+    const rebinding = connector({ blocked, lookup: async () => ["203.0.113.7", "198.18.0.5"] });
     await expect(rebinding.tools.listActions(target())).rejects.toMatchObject({ say: { key: "tools.fail.ownAddress" } });
     const once = connector();
     await once.tools.listActions(target());

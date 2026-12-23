@@ -59,6 +59,7 @@ vi.mock("@dispand/domain", () => ({
   resealSecrets: async () => step("resealSecrets", { resealed: 0, unopened: 0, failed: 0 })(),
   createMcpConnector: () => ({}),
   graphMailServer: () => ({}),
+  imapServer: () => ({}),
   memoryRateLimits: () => ({}),
   guardedFetch: () => fetch,
   ownAddresses: () => ({}),

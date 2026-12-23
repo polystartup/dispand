@@ -57,7 +57,7 @@ export async function startTestMailServer(): Promise<TestMailServer> {
   const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "mail-test-"));
   const ca = certificates(dir);
   const user = "someone@mail.test";
-  const password = "app-pass-0123";
+  const password = "app.pass.0123";
   const options = [
     "-Dgreenmail.setup.test.all",
     "-Dgreenmail.hostname=0.0.0.0",
