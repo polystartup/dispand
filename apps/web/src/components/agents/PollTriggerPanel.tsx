@@ -272,7 +272,7 @@ function PollCheck({ agentId, triggerId, config }: { agentId: string; triggerId?
               {result.item !== null && (
                 <div>
                   <p className="mb-1 text-[13px] font-medium text-muted">{t("poll.check.item")}</p>
-                  <pre className="max-h-64 overflow-auto rounded-md bg-muted p-2 font-mono text-[12px] whitespace-pre">
+                  <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-line bg-bg p-3 font-mono text-[12.5px]">
                     {JSON.stringify(JSON.parse(result.item), null, 2)}
                   </pre>
                 </div>

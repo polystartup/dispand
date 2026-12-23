@@ -73,3 +73,17 @@ test("a person's checks are limited to ten every ten minutes", async () => {
     data: { key: "triggers.checkThrottled" },
   });
 });
+
+test("a check names a trigger only when it is this agent's poll trigger, and records no tool id the workspace doesn't have", async () => {
+  const { context, clerk, config } = await setup();
+  const other = await call(router.agents.create, { name: "Other", harnessId: clerk.harnessId, systemPrompt: "" }, { context });
+  const button = await call(
+    router.triggers.create,
+    { agentId: other.id, name: "Go", instructions: "Do it.", config: { kind: "manual", placement: "button" } },
+    { context },
+  );
+  await expect(call(router.triggers.checkPoll, { agentId: clerk.id, triggerId: button.id, config }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await call(router.triggers.checkPoll, { agentId: clerk.id, config: { ...config, toolId: "" } }, { context })).toMatchObject({ ok: false });
+  const [row] = await context.db.select().from(audit).where(eq(audit.action, "poll.run"));
+  expect(row!.details).toEqual({ agentId: clerk.id, status: "checked", found: 0 });
+});

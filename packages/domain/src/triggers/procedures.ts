@@ -599,7 +599,11 @@ const checkPoll = memberProcedure
     if (recent.length >= CHECKS_PER_WINDOW) throw new ORPCError("TOO_MANY_REQUESTS", message("triggers.checkThrottled"));
     checksBy.set(actorId, [...recent, now.getTime()]);
     const agent = await requireAgent(db, context.access.workspaceId, input.agentId);
-    if (input.triggerId) await find(db, context.access.workspaceId, input.triggerId);
+    // The check is recorded on the trigger only when it is this agent's poll trigger.
+    if (input.triggerId) {
+      const trigger = await find(db, context.access.workspaceId, input.triggerId);
+      if (trigger.agentId !== agent.id || trigger.kind !== "poll") throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
+    }
     const { toolId, action, arguments: args, itemsPath, idPath, continuation } = input.config;
     const since = new Date(now.getTime() - CHECK_SINCE_MS);
     const [tool] = await db
@@ -645,8 +649,9 @@ const checkPoll = memberProcedure
       details: {
         agentId: agent.id,
         ...(input.triggerId ? { triggerId: input.triggerId } : {}),
-        toolId,
-        action,
+        // Only a tool and an action the workspace has: the input's could be any text.
+        ...(tool ? { toolId } : {}),
+        ...(tool?.actions.some((a) => a.name === action) ? { action } : {}),
         status: "checked",
         found: outcome.ok ? outcome.found : 0,
       },
