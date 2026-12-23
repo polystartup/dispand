@@ -41,7 +41,8 @@ export function setupsWaiting(
     // What the Stuck group lists for this reader (`questions/stuck.ts`), a sign-in that stopped working or a runner that holds
     // work back, is its item there: its step is left out here.
     const lost = await lostAmong(app.db, ownerId, { workspaceId, role }, signIns);
-    const held = new Set((await heldRunners({ db: app.db, job: undefined, ownerId }, app.hub, { workspaceId, role })).map((r) => r.id));
+    const askRunner = [...setups.values()].some((r) => r.steps.some((st) => "runnerId" in st && st.runnerId !== undefined));
+    const held = new Set(askRunner ? (await heldRunners({ db: app.db, job: undefined, ownerId }, app.hub, { workspaceId, role })).map((r) => r.id) : []);
     const stuck = (st: Readiness["steps"][number]) =>
       ("toolId" in st && st.kind === "tool-sign-in" && lost.has(st.toolId)) || ("runnerId" in st && st.runnerId !== undefined && held.has(st.runnerId));
     const left = cards
