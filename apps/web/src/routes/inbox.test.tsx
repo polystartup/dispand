@@ -54,7 +54,7 @@ const approval = (status: Question["status"], items: NonNullable<Question["updat
   trigger: null,
   cause: null,
   outcome: null,
-  soFar: [],
+  soFar: { tools: [], others: 0 },
   run: { id: "run_1" },
   step: { name: "Stem" },
   kind: "approval",

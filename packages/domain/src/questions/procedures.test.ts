@@ -533,22 +533,28 @@ test("an allowed CLI command says only whether the answer reached the agent, or 
 test("an Approval says what its Job did before asking: its tool calls by name, most used first", async () => {
   const { context, question, emit } = await asked(permission);
   const soFar = async () => (await call(router.questions.list, { status: "pending" }, { context })).find((q) => q.id === question.id)!.soFar;
-  expect(await soFar()).toEqual([]);
-  const before = new Date(question.createdAt.getTime() - 1000);
+  expect(await soFar()).toEqual({ tools: [], others: 0 });
   const [step] = await context.db.select().from(stepRuns).where(eq(stepRuns.id, question.stepRunId!));
-  for (const [id, text] of [
-    ["m_1", "Read"],
-    ["m_2", "Bash"],
-    ["m_3", "Read"],
-    ["m_4", ""],
-  ])
-    await context.db.insert(messages).values({ id: id!, runId: question.runId!, stepRunId: step!.id, role: "tool", text: text!, createdAt: before });
+  for (const [id, text, seconds] of [
+    ["m_1", "Read", 5],
+    ["m_2", "Bash", 4],
+    ["m_3", "Read", 3],
+    ["m_4", "", 2],
+    // The call it asks about, recorded as it started: not done yet.
+    ["m_5", "Bash", 1],
+  ] as const)
+    await context.db
+      .insert(messages)
+      .values({ id, runId: question.runId!, stepRunId: step!.id, role: "tool", text, createdAt: new Date(question.createdAt.getTime() - seconds * 1000) });
   // A call after it asked isn't what led to it.
   await emit({ type: "tool", name: "Grep", status: "started" });
-  expect(await soFar()).toEqual([
-    { name: "Read", count: 2 },
-    { name: "Bash", count: 1 },
-  ]);
+  expect(await soFar()).toEqual({
+    tools: [
+      { name: "Read", count: 2 },
+      { name: "Bash", count: 1 },
+    ],
+    others: 0,
+  });
 });
 
 test("an approval asked in words is told back in words to a session that was restarted", () => {

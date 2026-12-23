@@ -154,18 +154,32 @@ function outcomeOf(q: QuestionRow, runStatus: RunStatus): "done" | "failed" | "r
   return q.deliveredAt ? "reached" : ACTIVE_RUN.includes(runStatus) ? null : "ended";
 }
 
-/** What each Approval's Job did before asking: its tool calls by name, most used first. Retention empties a call's name: it isn't counted then. */
+/** The most tools an Approval's "so far" line names; the others are counted. */
+const SO_FAR_SHOWN = 5;
+
+/**
+ * What each Approval's Job did before asking: its tool calls by name, most used first, `SO_FAR_SHOWN` of them and
+ * how many other tools. The call it asks about was recorded as it started, just before it asked (a cloud agent's
+ * call, a CLI's tool use): its Job's newest call then is not counted. Retention empties a call's name: not counted.
+ */
 async function soFarOf(db: Db, questionIds: string[]) {
-  const soFar = new Map<string, { name: string; count: number }[]>();
+  const soFar = new Map<string, { tools: { name: string; count: number }[]; others: number }>();
   if (!questionIds.length) return soFar;
+  const asked = sql`(select "last"."id" from "messages" as "last" where "last"."run_id" = ${questionsTable.runId} and "last"."role" = 'tool'
+    and "last"."created_at" <= ${questionsTable.createdAt} order by "last"."created_at" desc, "last"."position" desc limit 1)`;
   const counted = await db
     .select({ id: questionsTable.id, name: messages.text, count: count() })
     .from(questionsTable)
     .innerJoin(messages, and(eq(messages.runId, questionsTable.runId), eq(messages.role, "tool"), lte(messages.createdAt, questionsTable.createdAt)))
-    .where(and(inArray(questionsTable.id, questionIds), ne(messages.text, "")))
+    .where(and(inArray(questionsTable.id, questionIds), ne(messages.text, ""), sql`${messages.id} <> ${asked}`))
     .groupBy(questionsTable.id, messages.text)
     .orderBy(desc(count()), messages.text);
-  for (const c of counted) soFar.set(c.id, [...(soFar.get(c.id) ?? []), { name: c.name, count: c.count }]);
+  for (const c of counted) {
+    const one = soFar.get(c.id) ?? { tools: [], others: 0 };
+    if (one.tools.length < SO_FAR_SHOWN) one.tools.push({ name: c.name, count: c.count });
+    else one.others++;
+    soFar.set(c.id, one);
+  }
   return soFar;
 }
 
@@ -326,7 +340,7 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
         : null,
       kind: r.q.kind,
       outcome: outcomeOf(r.q, r.runStatus),
-      soFar: soFar.get(r.q.id) ?? [],
+      soFar: soFar.get(r.q.id) ?? { tools: [], others: 0 },
       answeredAt: r.q.answeredAt,
       answeredBy: r.q.answeredBy?.type === "agent" ? { ...r.q.answeredBy, runId: openable(r.q.answeredBy.runId) } : r.q.answeredBy,
       // A consult's: the Job started to answer it, once made.
