@@ -18,6 +18,10 @@ function CauseLine({ cause }: { cause: NonNullable<InboxEntry["cause"]> }) {
   const { t } = useTranslation("questions");
   const format = useFormat();
   const at = format.dateTime(cause.at);
+  if (cause.kind === "job") {
+    const op = cause.operation === "created" || cause.operation === "failed" ? cause.operation : "finished";
+    return <p className="mb-3 text-[13px] text-muted">{t(`cause.job.${op}`, { at })}</p>;
+  }
   if (cause.kind !== "event") return <p className="mb-3 text-[13px] text-muted">{t(`cause.${cause.kind}`, { at })}</p>;
   const op = cause.operation === "created" || cause.operation === "updated" || cause.operation === "deleted" ? cause.operation : "event";
   return <p className="mb-3 text-[13px] text-muted wrap-anywhere">{t(`cause.${op}`, { at, table: cause.table ?? t("cause.deletedTable") })}</p>;

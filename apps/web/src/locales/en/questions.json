@@ -13,6 +13,11 @@
     "updated": "Started by a row changed in {{table}}, {{at}}.",
     "deleted": "Started by a row deleted from {{table}}, {{at}}.",
     "event": "Started by a change in {{table}}, {{at}}.",
+    "job": {
+      "created": "Started when another Job started, {{at}}.",
+      "finished": "Started when another Job finished, {{at}}.",
+      "failed": "Started when another Job failed, {{at}}."
+    },
     "deletedTable": "a deleted table"
   },
   "openRun": "Open the run",

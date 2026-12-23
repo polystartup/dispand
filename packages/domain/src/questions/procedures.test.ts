@@ -463,12 +463,19 @@ test("an unattended Job's item says what started it and when, never the item or 
   expect(await cause()).toBeNull();
   await started({ kind: "schedule", scheduledFor: "2026-12-23T09:00:00.000Z", depth: 0 });
   expect(await cause()).toEqual({ kind: "schedule", at: new Date("2026-12-23T09:00:00.000Z") });
-  const firstSeen = new Date("2026-12-23T14:02:00.000Z");
+  const firstSeen = new Date("2026-01-05T14:02:00.000Z");
   await context.db
     .insert(pollItems)
     .values({ id: "pi_cause", triggerId: trigger.id, itemId: "m_1", content: '{"subject":"Invoice"}', firstSeen, status: "started", runId });
   await started({ kind: "poll", triggerId: trigger.id, itemId: "m_1", depth: 0 });
   expect(await cause()).toEqual({ kind: "poll", at: firstSeen });
+  // Found again after its poll restarted: a later item, so the Job's own start stands in.
+  await context.db
+    .update(pollItems)
+    .set({ firstSeen: new Date(Date.now() + 60_000) })
+    .where(eq(pollItems.id, "pi_cause"));
+  const [made] = await context.db.select({ at: runs.createdAt }).from(runs).where(eq(runs.id, runId));
+  expect(await cause()).toEqual({ kind: "poll", at: made!.at });
   const [run] = await context.db.select({ workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, runId));
   await context.db.insert(tables).values({ id: "t_cause", workspaceId: run!.workspaceId, name: "Clients" });
   const changedAt = new Date("2026-12-23T15:30:00.000Z");
@@ -486,6 +493,21 @@ test("an unattended Job's item says what started it and when, never the item or 
   });
   await started({ kind: "event", eventId: "ev_cause", depth: 0 });
   expect(await cause()).toEqual({ kind: "event", at: changedAt, table: "Clients", operation: "updated" });
+  // Another Job's end: no table to name.
+  await context.db.insert(events).values({
+    id: "ev_job",
+    workspaceId: run!.workspaceId,
+    tableId: "job",
+    rowId: "run_other",
+    operation: "failed",
+    changedFieldIds: [],
+    before: {},
+    after: {},
+    actor: { type: "user", userId: "someone" },
+    createdAt: changedAt,
+  });
+  await started({ kind: "event", eventId: "ev_job", depth: 0 });
+  expect(await cause()).toEqual({ kind: "job", at: changedAt, operation: "failed" });
 });
 
 test("an approval asked in words is told back in words to a session that was restarted", () => {
