@@ -95,7 +95,23 @@ test("a table-change trigger's field, a poll's tool, and a table whose field nam
   await db
     .insert(schema.fields)
     .values({ id: "f_matter", tableId: "tb_mine", ownerId, name: "Matter", type: "reference", position: 1, referencesTableId: "tb_plugin" });
+  // On another of the plugin's tables: its own reference field follows it, one its owner added is their edit.
+  await db.insert(schema.tables).values({ id: "tb_clients", workspaceId, ownerId, name: "Clients", pluginId: "plg" });
+  await db.insert(schema.fields).values([
+    {
+      id: "f_plugin_ref",
+      tableId: "tb_clients",
+      ownerId,
+      name: "Main matter",
+      type: "reference",
+      position: 1,
+      referencesTableId: "tb_plugin",
+      pluginField: "Main matter",
+    },
+    { id: "f_owner_ref", tableId: "tb_clients", ownerId, name: "Last matter", type: "reference", position: 2, referencesTableId: "tb_plugin" },
+  ]);
   expect(await uses(tableChanged)).toEqual([
+    use("table:tb_plugin", "table", "tb_clients", "field", true),
     use("table:tb_plugin", "table", "tb_mine", "field"),
     use("table:tb_plugin", "trigger", "tr_field", "config.fields"),
     use("table:tb_plugin", "trigger", "tr_table", "config.tableId"),

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import {
   agentConsults,
@@ -179,10 +179,17 @@ export async function pluginUses(db: Db | Tx, workspaceId: string, pluginId: str
     }
   }
 
-  // Another table's field that names a changed table's rows.
+  // Another table's field that names a changed table's rows. On the plugin's own table, one its owner added is their edit.
   if (tableIds.length)
     for (const r of await db
-      .select({ id: tables.id, name: tables.name, ownerId: tables.ownerId, pluginId: tables.pluginId, to: fields.referencesTableId })
+      .select({
+        id: tables.id,
+        name: tables.name,
+        ownerId: tables.ownerId,
+        pluginId: tables.pluginId,
+        overridden: sql<string[]>`case when ${fields.pluginField} is null then '["fields"]'::jsonb else '[]'::jsonb end`,
+        to: fields.referencesTableId,
+      })
       .from(fields)
       .innerJoin(tables, eq(tables.id, fields.tableId))
       .where(inArray(fields.referencesTableId, tableIds)))

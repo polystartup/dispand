@@ -35,8 +35,9 @@ function headingsOf(lines: string[]) {
 
 /** Where a heading's section ends: at the next heading of the same level or above. */
 function sectionEnd(headings: ({ level: number } | null)[], start: number): number {
-  const end = headings.findIndex((h, i) => i > start && h !== null && h.level <= headings[start]!.level);
-  return end < 0 ? headings.length : end;
+  let end = start + 1;
+  while (end < headings.length && (headings[end] === null || headings[end]!.level > headings[start]!.level)) end++;
+  return end;
 }
 
 /** The changelog's section for `version`: its heading and the lines up to the next heading of the same level or above, cut to what a screen shows. */
@@ -71,9 +72,10 @@ export function changelogSince(changelog: string, installed: string | null, next
     from < 0 ? [to] : headings.flatMap((h, i) => (h?.level === level && i >= Math.min(from, to) && i <= Math.max(from, to) && i !== from ? [i] : []));
   // Newest first: a changelog lists them newest first, or else oldest first.
   const ordered = from > to ? starts : starts.reverse();
-  const sections = ordered.map((i) => lines.slice(i, sectionEnd(headings, i)).join("\n").trim());
-  let text = sections[0]!.slice(0, MAX_SINCE);
-  for (const section of sections.slice(1)) {
+  const sectionAt = (i: number) => lines.slice(i, sectionEnd(headings, i)).join("\n").trim();
+  let text = sectionAt(ordered[0]!).slice(0, MAX_SINCE);
+  for (const i of ordered.slice(1)) {
+    const section = sectionAt(i);
     if (text.length + 2 + section.length > MAX_SINCE) break;
     text += `\n\n${section}`;
   }
