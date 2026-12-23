@@ -474,7 +474,7 @@ test("a consult is no person's Inbox item: no list, count, answer, approval or i
     .set({ remember: { scopes: [], subject, mark: "m" } })
     .where(eq(questions.id, q.id));
   const job = { runId: asker.runId, ownerId: context.ownerId, workspaceId: context.workspaceId, agentId: s.asker.id };
-  expect(await takeApproval(context.db, job, "consult", { agentId: s.expert.id }, "m")).toBe(false);
+  expect(await takeApproval(context.db, job, "consult", { agentId: s.expert.id }, "m")).toBeNull();
   // Asked, answered or expired: no interaction event.
   await s.emit(await s.sessionOf(await s.consulted(q.id)), { type: "result", text: "Done." });
   await s.answered(asker.sessionId);
