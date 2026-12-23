@@ -438,6 +438,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "whoever edits her schedule, its agent or its workflow's steps, it stays hers and on her subscription";
   "anyone who edits it may keep her schedule on the workspace key; only she takes it off, or someone takes it over";
   "a Job sets whose a schedule is, or its key, only as the person themselves approved it; a revoked enrollment still ends it";
+  [`proposals.test.ts`](packages/domain/src/platform/proposals.test.ts): "Runs on in a proposal: its owner approves their own subscription; someone else's approval can't set it, nor an agent alone";
   [`supervisor.test.ts`](apps/runner/src/subscriptions/supervisor.test.ts): "the subscription logins are never among a worker's mounts".
 - **An agent's model tags only filter the workspace's own harnesses, and a step's choice is made once.** A "Match tags"
   rule picks among the workspace's harnesses that pass what a Fixed choice passes; a subscription is used only for its

@@ -590,6 +590,44 @@ test("a trigger's rate cap and concurrency read in words, and a field's choices 
   expect(trigger!.textContent).not.toContain("one-at-a-time");
 });
 
+test("a schedule's Runs on reads plainly, before and after, and taking it over says it becomes yours", () => {
+  const schedule = { kind: "schedule", cron: "0 9 * * 1-5", timezone: "UTC" };
+  const update = (input: Record<string, unknown>, runsOn: { owner: string | null; workspaceKey: boolean }) => ({
+    tool: "triggers_update",
+    used: false,
+    refs: ["id"],
+    creates: null,
+    createdId: null,
+    input: { id: "trg_1", ...input },
+    shown: { runsOn },
+  });
+  const setup: ProposalView = {
+    id: "prop_7",
+    status: "asked",
+    items: [
+      update({ workspaceKey: false }, { owner: "Ada", workspaceKey: true }),
+      update({ takeOver: true }, { owner: "Ada", workspaceKey: false }),
+      update({ workspaceKey: true }, { owner: "Ada", workspaceKey: false }),
+      {
+        tool: "triggers_create",
+        used: false,
+        refs: ["agentId"],
+        creates: "trigger",
+        createdId: null,
+        input: { agentId: "agent_1", name: "Daily", config: schedule },
+      },
+    ],
+    names: { agent_1: { kind: "agent", name: "Builder" }, trg_1: { kind: "trigger", name: "Morning mail" } },
+  };
+  render(<ProposalItems proposal={setup} />);
+  const [off, takeOver, key, made] = screen.getAllByRole("listitem");
+  expect(off!.textContent).toContain("Runs onWorkspace model key → Your subscription");
+  expect(takeOver!.textContent).toContain("Runs onAda's subscription → Your subscriptionApproved, it becomes yours");
+  expect(key!.textContent).toContain("Runs onAda's subscription → Workspace model key");
+  expect(made!.textContent).toContain("Runs onYour subscription");
+  for (const item of [off, takeOver, key]) expect(item!.textContent).not.toMatch(/takeOver|workspaceKey/);
+});
+
 test("a proposal names the generated plugin that will record what it creates; one without says nothing of it", () => {
   const { unmount } = render(<ProposalItems proposal={{ ...proposal, plugin: "Generated: Acme Law" }} />);
   expect(screen.getByText("Generated: Acme Law")).toBeTruthy();

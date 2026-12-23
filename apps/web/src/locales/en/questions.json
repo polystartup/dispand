@@ -235,6 +235,13 @@
     "onlyWhen": "A changed row only when one of these changed:",
     "polls": "Polls <0/>",
     "parentRequired": "<0/>, which every row must name",
+    "runsOn": {
+      "label": "Runs on",
+      "key": "Workspace model key",
+      "yours": "Your subscription",
+      "theirs": "{{name}}'s subscription",
+      "takesOver": "Approved, it becomes yours: its Jobs, and their approval requests, come to you."
+    },
     "rateCap": "At most {{value}} an hour",
     "concurrency": {
       "parallel": "Several at once",

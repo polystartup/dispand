@@ -103,7 +103,7 @@
   sheet names who changed it last. Its owner changes only by an explicit take-over, and it leaves the workspace's model
   key (`workspace_key`) only by its owner's choice; both are refused from every door (`ownershipAfter`) unless the
   caller is that person, a Job's call counting only as the person who approved its item (re-read in the write's
-  transaction), never its own; a schedule a Job makes with no approver starts on the key. Anyone who may edit it may
+  transaction), never its own; a proposal to take someone else's schedule off the key is refused before anyone is asked, and its card shows what it runs on before and after; a schedule a Job makes with no approver starts on the key. Anyone who may edit it may
   put it on the key. Schedules that existed before this rule kept their owner and run on that owner's subscription,
   the ones an earlier check had kept off it included (we decided). Words someone else wrote thus run in the owner's Jobs; such a Job, like every trigger's Job and
   every scheduled or page-started workflow run, has its agent's rights only: its owner's manager role, private chats,

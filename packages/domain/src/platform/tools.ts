@@ -4,7 +4,22 @@ import { definedEscalateMode } from "../agents/escalations.ts";
 import { and, countDistinct, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
-import { agents, fields, rows, runs, stepRuns, tables, triggers, workflows as workflowsTable, workflowVersions } from "../db/schema.ts";
+import {
+  agents,
+  fields,
+  rows,
+  runs,
+  schedules,
+  stepRuns,
+  tables,
+  triggers,
+  user,
+  workflows as workflowsTable,
+  workflowVersions,
+  workspaces,
+} from "../db/schema.ts";
+import { addresseeOf } from "../engine/addressee.ts";
+import { authorize } from "../workspace/authorize.ts";
 import { loadTableSchemas } from "../data/tables.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
@@ -316,10 +331,41 @@ async function workflowTables(db: Db, workspaceId: string, input: unknown): Prom
 }
 
 /** A definition the editor would refuse is refused as it is proposed, not once a person approved it. */
-async function definitionChecked(app: PlatformApp, job: JobIdentity, input: unknown): Promise<string | undefined> {
+async function definitionChecked(app: PlatformApp, job: JobIdentity, input: unknown): Promise<unknown> {
   const { def } = input as { def: WorkflowDef };
   const problem = definitionProblem(def, await loadTableSchemas(app.db, job.workspaceId, tableIdsOf(def)));
-  return problem ? sentence(problem) : undefined;
+  return problem ? sentence(problem) : runsOnShown(app, job, input, "workflow");
+}
+
+/**
+ * What a proposed change of whose a schedule is or what it runs on changes, read now for its card: its owner (null once they left)
+ * and whether it is on the workspace's model key. Refused when only its owner may approve it: taking it off the key for their
+ * subscription. Applying it checks again, with the person who approved it (`runners/grants.ts`).
+ */
+async function runsOnShown(app: PlatformApp, job: JobIdentity, input: unknown, of: "trigger" | "workflow"): Promise<unknown> {
+  const { id, takeOver, workspaceKey } = input as { id?: string; takeOver?: true; workspaceKey?: boolean };
+  if (!id || (takeOver === undefined && workspaceKey === undefined)) return undefined;
+  const [row] =
+    of === "trigger"
+      ? await app.db
+          .select({ ownerId: triggers.ownerId, workspaceKey: triggers.workspaceKey, name: user.name, organizationId: workspaces.organizationId })
+          .from(triggers)
+          .innerJoin(agents, eq(agents.id, triggers.agentId))
+          .innerJoin(workspaces, eq(workspaces.id, agents.workspaceId))
+          .leftJoin(user, eq(user.id, triggers.ownerId))
+          .where(and(eq(triggers.id, id), eq(agents.workspaceId, job.workspaceId)))
+      : await app.db
+          .select({ ownerId: schedules.ownerId, workspaceKey: schedules.workspaceKey, name: user.name, organizationId: workspaces.organizationId })
+          .from(schedules)
+          .innerJoin(workflowsTable, eq(workflowsTable.id, schedules.workflowId))
+          .innerJoin(workspaces, eq(workspaces.id, workflowsTable.workspaceId))
+          .leftJoin(user, eq(user.id, schedules.ownerId))
+          .where(and(eq(schedules.workflowId, id), eq(workflowsTable.workspaceId, job.workspaceId)));
+  if (!row) return undefined;
+  const owner = row.ownerId && row.name && (await authorize(app.db, row.ownerId, row.organizationId, job.workspaceId)) ? row.name : null;
+  if (workspaceKey === false && !takeOver && owner && row.ownerId !== (await addresseeOf(app.db, job.runId)))
+    return `only ${owner} may take this schedule off the workspace's model key, for their own subscription, by approving it themselves. With takeOver: true it becomes the approver's instead, on their subscription.`;
+  return { runsOn: { owner, workspaceKey: row.workspaceKey } };
 }
 
 const NEEDS_PROPOSAL = "Needs the owner's approval first: list the call with propose, ask with request_approval, then make it exactly as listed.";
@@ -641,7 +687,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     "triggers.update",
     "configure",
     `Changes a trigger: its name, instructions, schedule, or whether it is on. ${NEEDS_PROPOSAL} Except: a call with only its id and enabled: false, on a trigger of your own agent, runs at once.`,
-    { tables: triggerTables, grant: true, direct: ownTriggerOff },
+    { tables: triggerTables, grant: true, direct: ownTriggerOff, shown: (app, job, input) => runsOnShown(app, job, input, "trigger") },
   ),
   tool("triggers.delete", "configure", `Deletes a trigger. ${NEEDS_PROPOSAL}`, { tables: triggerTables, grant: true, shown: deletedTriggerBudget }),
   tool(

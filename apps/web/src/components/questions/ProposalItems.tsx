@@ -388,6 +388,41 @@ function Cells({ cells, items, names }: { cells: NonNullable<Items[number]["cell
   );
 }
 
+/** Who a schedule's Jobs and subscription are: the item's ownership asks, shown as their own line rather than as fields. */
+const OWNERSHIP = new Set(["takeOver", "workspaceKey"]);
+
+/**
+ * What a schedule runs on once the item is made, beside what it runs on now (read when it was proposed): "Workspace model key →
+ * Your subscription". Taking it over makes it the approver's. A new schedule is its approver's unless put on the key.
+ */
+function RunsOnLine({ item }: { item: Items[number] }) {
+  const { t } = useTranslation("questions");
+  const input = (item.input ?? {}) as { takeOver?: unknown; workspaceKey?: unknown; config?: { kind?: unknown } };
+  const was = (item.shown as { runsOn?: { owner: string | null; workspaceKey: boolean } } | undefined)?.runsOn;
+  const onKey = (key: boolean) => (key ? t("proposal.runsOn.key") : null);
+  let before: string | null = null;
+  let after: string;
+  if (item.tool === "triggers_create") {
+    if (input.config?.kind !== "schedule") return null;
+    after = onKey(input.workspaceKey === true) ?? t("proposal.runsOn.yours");
+  } else {
+    if (!was || (input.takeOver === undefined && input.workspaceKey === undefined)) return null;
+    before = onKey(was.workspaceKey || !was.owner) ?? t("proposal.runsOn.theirs", { name: was.owner });
+    const key = typeof input.workspaceKey === "boolean" ? input.workspaceKey : was.workspaceKey;
+    // Off the key without taking it over is approved only by its owner: their own subscription.
+    after = onKey(key) ?? (input.takeOver === true || input.workspaceKey === false ? t("proposal.runsOn.yours") : before);
+  }
+  return (
+    <div className="contents">
+      <dt className="mt-2 text-muted @md:mt-0">{t("proposal.runsOn.label")}</dt>
+      <dd className="min-w-0">
+        {before === null ? after : `${before} → ${after}`}
+        {input.takeOver === true && <span className="block text-muted">{t("proposal.runsOn.takesOver")}</span>}
+      </dd>
+    </div>
+  );
+}
+
 /** A field of an agent that an update gives, as it is now and as it becomes (kept visible when equal: nothing is hidden by comparing with the live row). */
 function Change({ before, after, ...rest }: { before: unknown; after: unknown; name: string; items: Items; names: ProposalView["names"]; isRef: boolean }) {
   const { t } = useTranslation("questions");
@@ -703,7 +738,8 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
                         !(item.tools && name === "toolPermissions") &&
                         !(item.tool === "fields_retype" && name === "dryRun") &&
                         // Shown as the checkpoint's before.
-                        !(item.tool === "workspace_set_checkpoint" && name === "before"),
+                        !(item.tool === "workspace_set_checkpoint" && name === "before") &&
+                        !((item.tool.startsWith("triggers_") || item.tool === "workflows_save") && OWNERSHIP.has(name)),
                     )
                     .map(([name, value]) => (
                       <div key={name} className="contents">
@@ -755,6 +791,7 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
                         </dd>
                       </div>
                     ))}
+                  {(item.tool.startsWith("triggers_") || item.tool === "workflows_save") && <RunsOnLine item={item} />}
                 </dl>
               )}
             </li>

@@ -235,6 +235,13 @@
     "onlyWhen": "Une ligne modifiée seulement quand l’un de ceux-ci a changé :",
     "polls": "Interroge <0/>",
     "parentRequired": "<0/>, que chaque ligne doit nommer",
+    "runsOn": {
+      "label": "S’exécute sur",
+      "key": "Clé de modèle de l’espace de travail",
+      "yours": "Votre abonnement",
+      "theirs": "L’abonnement de {{name}}",
+      "takesOver": "Une fois approuvé, il devient le vôtre : ses Jobs, et leurs demandes d’approbation, vous reviennent."
+    },
     "rateCap": "Au plus {{value}} par heure",
     "concurrency": {
       "parallel": "Plusieurs à la fois",

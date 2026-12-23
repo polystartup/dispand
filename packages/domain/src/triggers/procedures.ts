@@ -318,7 +318,20 @@ async function find(db: Db, workspaceId: string, id: string) {
 }
 
 /** The explicit acts on its owner and key (`ownershipAfter`): only a schedule is kept on the workspace's key. */
-const Ownership = { takeOver: z.literal(true).optional(), workspaceKey: z.boolean().optional() };
+const Ownership = {
+  takeOver: z
+    .literal(true)
+    .optional()
+    .describe(
+      "Makes the trigger the approver's: its Jobs, and a schedule's subscription unless kept on the workspace's model key. Left out, it stays its owner's",
+    ),
+  workspaceKey: z
+    .boolean()
+    .optional()
+    .describe(
+      "A schedule's. true: its Jobs use the workspace's model key. false: its owner's subscription, set only when they approve it. Left out, unchanged",
+    ),
+};
 
 const create = memberProcedure
   .input(TriggerFields.extend({ agentId: z.string(), workspaceKey: Ownership.workspaceKey }))
