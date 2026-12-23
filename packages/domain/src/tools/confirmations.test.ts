@@ -33,7 +33,7 @@ function modern(seen: Seen, form: (round: number) => Record<string, unknown> = (
   return {
     name: "send_message",
     call: (_args, context: ServerContext) => {
-      const answer = (context.mcpReq.inputResponses as Record<string, unknown> | undefined)?.approval_choice;
+      const answer = context.mcpReq.inputResponses?.approval_choice;
       if (answer !== undefined) {
         seen.answers.push(answer);
         seen.states.push(context.mcpReq.requestState());
@@ -53,13 +53,13 @@ function modern(seen: Seen, form: (round: number) => Record<string, unknown> = (
   };
 }
 
-/** A 2025 server: the call pushes `elicitation/create` with `params`, and sends once it is accepted. */
-function legacy(seen: Seen, params: Parameters<ServerContext["mcpReq"]["elicitInput"]>[0], times = 1): FakeAction {
+/** A 2025 server: the call pushes `elicitation/create` with `params` (whatever the client declared), and sends once it is accepted. */
+function legacy(seen: Seen, params: Record<string, unknown>, times = 1): FakeAction {
   return {
     name: "send_message",
     call: async (_args, context: ServerContext) => {
       for (let i = 0; i < times; i++) {
-        const answer = await context.mcpReq.elicitInput(params);
+        const answer = await context.mcpReq.send({ method: "elicitation/create", params });
         seen.answers.push(answer);
         if (answer.action !== "accept") return { content: [{ type: "text", text: "not sent" }], isError: true };
       }

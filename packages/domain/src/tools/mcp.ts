@@ -274,7 +274,7 @@ export function plainConfirmation(params: { mode?: string; requestedSchema?: { p
 
 function answerConfirmations(client: Client, confirming: Confirming) {
   client.setRequestHandler("elicitation/create", (request) => {
-    const yes = plainConfirmation(request.params as Parameters<typeof plainConfirmation>[0]);
+    const yes = plainConfirmation(request.params);
     // Only while the approved `tools/call` is under way: never one pushed during the handshake.
     if (confirming.approved && confirming.calling && yes && !confirming.confirmed && !confirming.declined) {
       confirming.confirmed = true;
