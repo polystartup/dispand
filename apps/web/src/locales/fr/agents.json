@@ -325,7 +325,21 @@
     "now": "Essayer maintenant",
     "item": "Essayer sur cet élément",
     "running": "Démarrage…",
-    "hint": "Démarre un Job maintenant, à partir du déclencheur tel qu’enregistré. Le déclencheur reste tel quel, et chaque modification que le Job veut faire attend votre approbation."
+    "hint": "Démarre un Job maintenant, à partir du déclencheur tel qu’enregistré. Le déclencheur reste tel quel, et chaque modification que le Job veut faire attend votre approbation.",
+    "change": {
+      "legend": "Essayer sur un changement enregistré",
+      "label": "Changement",
+      "loading": "Chargement des changements…",
+      "none": "Aucun changement enregistré de cette table ne correspond encore à ce déclencheur. Modifiez une ligne, puis revenez.",
+      "option": "{{when}} · {{operation}} · {{row}}",
+      "fields": " ({{fields}})",
+      "created": "Ajoutée",
+      "updated": "Modifiée",
+      "deleted": "Supprimée",
+      "noLabel": "une ligne supprimée depuis ou sans nom",
+      "note": "Seuls sont listés les changements que ce déclencheur surveille et dont la ligne remplit ses conditions maintenant.",
+      "button": "Essayer sur ce changement"
+    }
   },
   "poll": {
     "calling": "Appel de l’outil…",

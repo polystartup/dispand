@@ -48,8 +48,9 @@ Status: Prototype
     from the Job's own Audit rows, and for a Table change, conditions on the row that started it, read when the Job
     ends. The server checks it, never a model. A Job that ends well without it is failed with its own message; a check
     whose table or field was deleted is skipped and the sheet says so. A Job keeps the check it started with.
-  - A person can **try** a saved schedule or poll, on or off: one Job starts now for them, as the trigger would start it
-    (a poll's on an item a read finds now). It is a trial: steered from its start, so every change it wants waits for
+  - A person can **try** a saved schedule, poll or table change, on or off: one Job starts now for them, as the trigger
+    would start it (a poll's on an item a read finds now, a table change's on a recorded change it watches and whose row
+    meets its conditions now). It is a trial: steered from its start, so every change it wants waits for
     their approval, run on the workspace's credential and never on a personal subscription. The trigger is unchanged.
   - Any agent may have a trigger on **other agents' Jobs** (created, finished, or failed or
     stopped): its Job is told the other Job's id, agent and status, never its result or error,

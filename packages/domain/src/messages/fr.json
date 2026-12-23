@@ -728,8 +728,9 @@
   },
   "jobs": {
     "manualOnly": "Seul un déclencheur manuel peut être lancé à la main.",
-    "tryKinds": "Seul un déclencheur Planification ou Interrogation peut être essayé.",
+    "tryKinds": "Seul un déclencheur Planification, Interrogation ou Changement de table sur l’une de vos tables peut être essayé.",
     "tryNoItem": "L’interrogation n’a trouvé aucun élément sur lequel l’essayer : appuyez sur Vérifier pour voir ce qu’elle trouve.",
+    "tryNoChange": "Ce changement n’est pas de ceux pour lesquels le déclencheur lance un Job maintenant : choisissez-en un autre dans la liste.",
     "disabled": "Ce déclencheur est désactivé."
   },
   "skills": {

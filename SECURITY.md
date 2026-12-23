@@ -327,7 +327,8 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "steered › an agent carrying a community skill starts steered on a runner that takes steered starts, and never on an older one",
   "steered › a Job that can't propose asks its person for each write, the exact call, and makes it once approved";
   [`trial.test.ts`](packages/domain/src/engine/trial.test.ts): "trying a schedule that is off starts one Job now, a trial, steered from its start, and leaves the trigger off and unfired",
-  "a runner too old for a steered start refuses a trial, and the trigger says why before anyone presses";
+  "a runner too old for a steered start refuses a trial, and the trigger says why before anyone presses",
+  "a Table change is tried on a recorded change it watches and whose row meets its conditions now; one they refuse isn't offered or tried";
   [`community.test.ts`](packages/domain/src/plugins/community.test.ts): "community skills › an install from a repository the directory gave is marked, and its card shows what the token binds";
   [`steered.test.ts`](packages/domain/src/platform/steered.test.ts): "steered › every tool is free for a steered Job, or a change it proposes, or refused";
   "steered › the tools whose results come from outside are exactly these, and each steers the Job that reads them";
