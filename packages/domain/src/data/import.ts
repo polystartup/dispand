@@ -29,18 +29,31 @@ function decode(bytes: Uint8Array): string {
 }
 
 /**
- * The file's header and rows, or why it can't be read. Parsing stops past the row limit, so a
- * file too long is refused without being read whole.
+ * The file's header and rows, or why it can't be read. Parsing stops at the first row past a
+ * limit, so a file too long or too wide is refused without being read whole.
  */
 export function readCsv(bytes: Uint8Array): CsvFile | { problem: Message } {
-  const parsed = Papa.parse<string[]>(decode(bytes), { delimitersToGuess: SEPARATORS, skipEmptyLines: "greedy", preview: MAX_IMPORT_ROWS + 2 });
-  // One column only is "undetectable delimiter": not a problem.
-  const broken = parsed.errors.find((e) => e.type === "Quotes");
-  if (broken) return { problem: say("data.import.quotes", { row: (broken.row ?? 0) + 1 }) };
-  const [header, ...rows] = parsed.data;
+  const records: string[][] = [];
+  let problem: Message | null = null;
+  // Row by row, so blank lines don't count and a file too long or too wide stops being read at once.
+  const parsed = Papa.parse<string[]>(decode(bytes), {
+    delimitersToGuess: SEPARATORS,
+    skipEmptyLines: "greedy",
+    step: ({ data, errors }, parser) => {
+      const quote = errors.find((e) => e.type === "Quotes");
+      if (quote) problem = say("data.import.quotes", { row: records.length });
+      else if (records.length > MAX_IMPORT_ROWS) problem = say("data.import.tooManyRows", { max: MAX_IMPORT_ROWS });
+      else if (data.length > MAX_FIELDS) problem = say("data.import.tooManyColumns", { max: MAX_FIELDS });
+      // A row wider than the header, but for empty cells at its end (as spreadsheets save them), would lose values.
+      else if (records.length > 0 && data.slice(records[0]!.length).some((cell) => cell.trim() !== ""))
+        problem = say("data.import.wider", { row: records.length, count: records[0]!.length });
+      if (problem) return parser.abort();
+      records.push(data);
+    },
+  });
+  if (problem) return { problem };
+  const [header, ...rows] = records;
   if (!header || rows.length === 0) return { problem: say("data.import.empty") };
-  if (rows.length > MAX_IMPORT_ROWS) return { problem: say("data.import.tooManyRows", { max: MAX_IMPORT_ROWS }) };
-  if (header.length > MAX_FIELDS) return { problem: say("data.import.tooManyColumns", { max: MAX_FIELDS }) };
   return { header: header.map((h) => h.trim()), rows, separator: parsed.meta.delimiter };
 }
 

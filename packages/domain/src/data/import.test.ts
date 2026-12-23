@@ -24,6 +24,9 @@ test("refuses an empty file, a broken quote, too many rows or columns", () => {
   expect(readCsv(bytes('Name\n"Ada\n'))).toMatchObject({ problem: { key: "data.import.quotes" } });
   expect(readCsv(bytes("Name\n" + "x\n".repeat(MAX_IMPORT_ROWS + 1)))).toMatchObject({ problem: { key: "data.import.tooManyRows" } });
   expect(readCsv(bytes("Name\n" + "x\n".repeat(MAX_IMPORT_ROWS)))).toMatchObject({ rows: { length: MAX_IMPORT_ROWS } });
+  // Blank lines don't count, and don't hide a row past the limit.
+  expect(readCsv(bytes("Name\n\n\n" + "x\n".repeat(MAX_IMPORT_ROWS)))).toMatchObject({ rows: { length: MAX_IMPORT_ROWS } });
+  expect(readCsv(bytes("Name\n\n\n" + "x\n".repeat(MAX_IMPORT_ROWS + 1)))).toMatchObject({ problem: { key: "data.import.tooManyRows" } });
   expect(readCsv(bytes(Array.from({ length: 201 }, (_, i) => `c${i}`).join(",") + "\n1\n"))).toMatchObject({ problem: { key: "data.import.tooManyColumns" } });
 });
 
@@ -34,6 +37,11 @@ const fields = [
   field("f_status", "Status", "single-select", [{ id: "c_live", label: "Live" }]),
   field("f_logo", "Logo", "attachment"),
 ];
+
+test("refuses a row wider than the header, but not empty cells at its end", () => {
+  expect(readCsv(bytes("Name,Price\nAda,12,50\n"))).toMatchObject({ problem: { key: "data.import.wider", values: { row: 1, count: 2 } } });
+  expect(readCsv(bytes("Name,Price\nAda,12,,\n"))).toMatchObject({ rows: [["Ada", "12", "", ""]] });
+});
 
 test("matches columns to fields by name, never to a files field, each field once", () => {
   expect(guessMap(["name", "Due", "Logo", "Name"], fields)).toEqual([
