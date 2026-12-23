@@ -35,6 +35,7 @@ Most providers make you turn on two-step verification first.
 
 1. Open the account menu, then **Plugins**, then the **Tools** tab, click **Browse catalog**, pick **Mail**, then **Other provider**.
 2. Enter the **Email address** and the **App password**. For a provider Dispand knows, it shows the servers it will use: click **Change** to enter others.
+   Changing the address to another domain clears the app password and the servers: enter those for the new mailbox.
 3. Click **Connect**. Dispand signs in once to check them, and adds the tool only if the sign-in works. The tool is named after the address.
 
 Dispand knows the servers of the providers listed above. For another domain, it asks for the servers and the user name (the address by default): your provider or IT team gives them. It accepts these ports only:

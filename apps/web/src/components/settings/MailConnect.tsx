@@ -101,9 +101,10 @@ export function ImapForm({
   const unknownDomain = "key" in checked && checked.key === "tools.mail.servers" ? checked.values.domain : null;
   const showServers = manual || unknownDomain !== null;
 
-  // Servers entered for one domain are never another's: the password would go to them.
+  // A password and servers entered for one domain are never another's.
   function changeAddress(next: string) {
     if (domainOf(next) !== domainOf(address)) {
+      setPassword("");
       setManual(false);
       setServers({ imapHost: "", smtpHost: "", user: "", ...DEFAULT_PORTS });
     }

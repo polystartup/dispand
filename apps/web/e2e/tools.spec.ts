@@ -141,8 +141,9 @@ test("the catalog searches its entries, shows a runner snippet without a key, an
   // A server that doesn't exist (`.invalid`): nothing real is ever called.
   await sheet.getByLabel("Email address").fill("sam@example-firm.invalid");
   await expect(sheet.getByText("We couldn't find the settings for example-firm.invalid.", { exact: false })).toBeVisible();
-  // Servers chosen for another domain are gone: the password never goes to them.
+  // The password and servers entered for another domain are gone.
   await expect(sheet.getByLabel("Incoming mail (IMAP) server")).toHaveValue("");
+  await expect(sheet.getByLabel("App password")).toHaveValue("");
   await sheet.getByLabel("App password").fill("abcd-efgh-ijkl-mnop");
   await sheet.getByLabel("Incoming mail (IMAP) server").fill("mail.example-firm.invalid");
   await sheet.getByLabel("Outgoing mail (SMTP) server").fill("mail.example-firm.invalid");
