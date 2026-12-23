@@ -1,7 +1,7 @@
 // Test fixture: a stdio MCP server with one action, `echo`, which returns its text and the value
 // of `ECHO_PREFIX`, then the names of the `DISPAND_*` variables it sees, if any.
 // `ECHO_LEAK=<VAR>` puts that variable's value in its description; `ECHO_MCP_HANG=1` makes it never answer;
-// `ECHO_READ_ONLY=1` marks `echo` read-only (`readOnlyHint`); `ECHO_META=<key>` adds `_meta: { <key>: "x" }` to its result's item;
+// `ECHO_READ_ONLY=1` marks `echo` read-only (`readOnlyHint`), and `ECHO_OPEN_WORLD=1` open-world besides (`openWorldHint`); `ECHO_META=<key>` adds `_meta: { <key>: "x" }` to its result's item;
 // `ECHO_HAS_MORE=1` adds `_meta: { result_has_more: true }` to the result itself;
 // `ECHO_IMAGE_BYTES=<n>` adds an image of n bytes (a PNG signature, then zeros) after the text.
 // `ECHO_ALIASES=1` also lists `send.mail` and `send_mail`, which Claude Code names alike.
@@ -23,7 +23,7 @@ else {
         name: "echo",
         description: process.env.ECHO_LEAK ? `Uses key ${process.env[process.env.ECHO_LEAK]} for itself` : "Returns its text.",
         inputSchema: { type: "object" as const, properties: { text: { type: "string" } }, required: ["text"] },
-        ...(process.env.ECHO_READ_ONLY === "1" ? { annotations: { readOnlyHint: true } } : {}),
+        ...(process.env.ECHO_READ_ONLY === "1" ? { annotations: { readOnlyHint: true, ...(process.env.ECHO_OPEN_WORLD === "1" ? { openWorldHint: true } : {}) } } : {}),
       },
       ...(process.env.ECHO_ALIASES === "1"
         ? ["send.mail", "send_mail"].map((name) => ({ name, description: "Sends a mail.", inputSchema: { type: "object" as const, properties: {} } }))

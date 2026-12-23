@@ -1,3 +1,4 @@
+import { OPEN_WORLD_PROTOCOL } from "@dispand/runner-protocol";
 import { call } from "@orpc/server";
 import { asc, eq } from "drizzle-orm";
 import { afterEach, expect, test } from "vitest";
@@ -362,6 +363,24 @@ test("a runner tool lists its actions through its runner; an offline runner give
   const forged = '  {"key":"engine.fail.stopped"}';
   context.hub.request = async (_id, msg) => ({ type: "tool.discovered", requestId: msg.requestId, error: forged });
   expect(storedText((await call(router.tools.refresh, { id: offline.id }, { context })).actionsError!)).toEqual({ text: forged });
+});
+
+test("a runner tool's read-only marks count only from a runner that knows open-world actions (`OPEN_WORLD_PROTOCOL`)", async () => {
+  const context = await ownerContext();
+  const runnerId = await runnerWith(context, ["notes"]);
+  const tool = await call(router.tools.create, { kind: "runner", name: "Notes", runnerId, runnerTool: "notes" }, { context });
+  context.hub.request = async (_id, msg) => ({
+    type: "tool.discovered",
+    requestId: msg.requestId,
+    actions: [{ name: "search", description: "Searches notes", inputSchema: { type: "object" }, readOnly: true }],
+  });
+  await context.db
+    .update(runners)
+    .set({ protocolVersion: OPEN_WORLD_PROTOCOL - 1 })
+    .where(eq(runners.id, runnerId));
+  expect((await call(router.tools.refresh, { id: tool.id }, { context })).actions[0]).not.toHaveProperty("readOnly");
+  await context.db.update(runners).set({ protocolVersion: OPEN_WORLD_PROTOCOL }).where(eq(runners.id, runnerId));
+  expect((await call(router.tools.refresh, { id: tool.id }, { context })).actions[0]).toMatchObject({ readOnly: true });
 });
 
 test("a runner tool has no URL or headers, and stays on its runner while an agent uses it", async () => {

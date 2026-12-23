@@ -129,7 +129,7 @@ Status: Prototype
     edit to the agent keeps these permissions. On a running CLI session, disabling applies at
     once; re-enabling applies in a new session
     (runner tools use these permissions in Job sessions too, and changing a tool's address makes all its enabled actions ask again). When
-    a tool is added to an agent, the actions the tool calls read-only start without asking
+    a tool is added to an agent, the actions the tool calls read-only (and not open to the internet) start without asking
     and the others ask (for a tool from the catalog, the actions its entry lets run start without
     asking, and every other one asks, whatever the tool says); after that only the owner changes it, action by action, on the
     agent's page (under each tool) or through the memory choices on an approval of that action.

@@ -49,16 +49,18 @@ export type HarnessCommand = z.infer<typeof HarnessCommands>[number];
  * Sent by the runner as the `Dispand-Protocol` header when it connects. Bumped by every change to
  * the messages; the hub turns away runners older than `OLDEST_PROTOCOL_VERSION`.
  */
-export const PROTOCOL_VERSION = 53;
+export const PROTOCOL_VERSION = 56;
 /**
  * The oldest runner the hub still takes: every message the server sends is one it parses and honors,
  * and what it sends lacks only fields the server can do without (48 added a call's `args`, 49 a command's
  * `enabled`, 50 a usage report's `calls`, 51 the runner's `plan.limits`; 52 pairs through browser approval, `/runner/pair` and
- * `/runner/pair-collect`, which an already paired runner never calls; 53 a personal subscription's `plan.limits`, which the server sends nothing for). A change an older runner can't parse or honor raises it to `PROTOCOL_VERSION`.
+ * `/runner/pair-collect`, which an already paired runner never calls; 53 a personal subscription's `plan.limits`, which the server sends nothing for; 56 `marksReadOnly`, whose marks from an older runner the server drops). A change an older runner can't parse or honor raises it to `PROTOCOL_VERSION`.
  */
 export const OLDEST_PROTOCOL_VERSION = 47;
 /** Whether the hub takes a runner that connects with protocol `version`. */
 export const servedProtocol = (version: number) => version >= OLDEST_PROTOCOL_VERSION && version <= PROTOCOL_VERSION;
+/** The first version whose runners mark an action read-only only as `marksReadOnly` does: an older runner's marks count for nothing. */
+export const OPEN_WORLD_PROTOCOL = 56;
 /** The first version whose runners take a steered start (`steered`): the server sends steering text only to a session on one. */
 export const STEERED_START_PROTOCOL = 46;
 /**
@@ -158,10 +160,20 @@ export const McpAction = z.object({
   name: id(),
   description: short(),
   inputSchema: jsonObject(64 * 1024),
-  /** The server's own claim (`readOnlyHint`): what a poll may read by default, and what runs unasked. */
+  /** The server's own claim (`marksReadOnly`): what a poll may read by default, and what runs unasked. */
   readOnly: z.literal(true).optional(),
 });
 export type McpAction = z.infer<typeof McpAction>;
+
+/**
+ * Whether a server's annotations mark an action read-only for Dispand's defaults: `readOnlyHint`
+ * set, and `openWorldHint` not set. An action that reaches the open world (a fetch, a search) can
+ * carry what a Job read out in its arguments, so it asks and isn't polled unless a person says so.
+ * A missing `openWorldHint` counts as closed, against the spec's default (open): servers rarely
+ * send it, and reading it as open would make nearly every read-only action ask.
+ */
+export const marksReadOnly = (annotations?: { readOnlyHint?: boolean; openWorldHint?: boolean }) =>
+  annotations?.readOnlyHint === true && annotations.openWorldHint !== true;
 
 /** The name of a scope's index among a Job's memory files: never an entry's (`isMemoryPath`). */
 export const MEMORY_INDEX = "MEMORY.md";

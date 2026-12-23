@@ -56,7 +56,7 @@ Each entry starts a local MCP server for a **runner tool**:
 - A name is letters, digits, `_` and `-`, up to 64 characters. `dispand`, `job` and `job_tools` are reserved.
 - `command` is required. `args` and `env` are optional.
 - In a container runner, the command runs inside the runner's container, which is built on `node:26-slim` with `git` added: `npx` works there, a program the image lacks does not.
-- `pollable` is optional. It lists the actions a poll may call besides the ones the server marks read-only. `"pollable": []` forbids every poll on that server.
+- `pollable` is optional. It lists the actions a poll may call besides the ones the server marks read-only and not as reaching the open internet (`openWorldHint`). `"pollable": []` forbids every poll on that server.
 - The runner reports the names to Dispand, never the commands or `env`. These are the only commands it starts for a session's tools.
 - After you add one, restart the runner. Then in Dispand open the account menu, then **Plugins**, then the **Tools** tab, choose **Add runner tool**, and pick the runner and the server. See [Tools](../tools/tools.md).
 

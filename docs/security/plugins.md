@@ -209,7 +209,7 @@
   (named by the digest it computed over what it wrote) or fetches the files
   (`GET /runner/plugins/<tool id>`, its own token, a plugin runner tool on that runner only, no
   redirect, 16 MiB) and recomputes their digest. A session's CLI starts it behind the runner's
-  MCP proxy, as any runner tool; a poll calls only what its server marks read-only, and paths in
+  MCP proxy, as any runner tool; a poll calls only what its server marks read-only and not open-world, and paths in
   a poll's arguments are resolved from the plugin's working directory for the runner's guard.
 - **Workspace plugin imports bring files, never code that runs.** Marketplaces and plugins are fetched with
   `fetchGit` (`packages/domain/src/plugins/git.ts`): `https://` only (no credentials in the URL;

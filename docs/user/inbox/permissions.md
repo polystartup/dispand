@@ -22,7 +22,7 @@ Changes apply at once: disabled actions stop immediately. A re-enabled action is
 
 ### Starting values
 
-- A tool you add by hand: actions the server marks read-only start without asking. The others ask.
+- A tool you add by hand: actions the server marks read-only start without asking. The others ask. An action the server also marks as reaching the open internet (`openWorldHint`), such as a web fetch, asks: what it sends out can carry what the agent read.
 - A tool added from the catalog: only the actions the catalog lists as safe to run start without asking, whatever the server claims ([Tools](../tools/tools.md)).
 - A tool an agent only gets through a skill asks for everything until someone changes it.
 - A tool that a plugin update gives an existing agent asks for every action.

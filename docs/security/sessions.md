@@ -236,7 +236,7 @@
   what it lists before anything reads it, and an error carries the runner's own words, never the
   server's output. A poll's call (`tool.call`) runs outside any session and starts such a server
   the same way; the runner calls the action only if that server marks it read-only
-  (`readOnlyHint`) or the server's `pollable` in the runner's config names it (an empty list
+  (`readOnlyHint`) and not open-world (`openWorldHint`; `marksReadOnly`) or the server's `pollable` in the runner's config names it (an empty list
   forbids polls), whatever the server asks, so a poll is never a way to make the machine act;
   no approval stands between a poll and its call, so two guards stand instead. A call whose
   arguments name a path sessions are kept from (the runner's config, the CLIs' homes and every

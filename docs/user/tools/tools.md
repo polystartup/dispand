@@ -160,7 +160,7 @@ A CLI session gets at most 20 runner tools. The agent page warns when some are l
 
 Give a tool to an agent on the agent's page under **Tools**, with **Add a tool**. See [Create and edit agents](../agents/agents.md). Each action then has its own permission: off, ask before use, or run without asking. The defaults depend on how the tool was added:
 
-- A tool added by URL: actions the server marks read-only run without asking; the others ask.
+- A tool added by URL: actions the server marks read-only run without asking; the others ask. An action the server also marks as reaching the open internet (`openWorldHint`), such as a web fetch, asks: what it sends out can carry what the agent read. A tool listed by an earlier version of Dispand keeps its earlier marks until you click **Refresh** on it; a runner tool counts no marks until its runner is updated.
 - A catalog tool: only the actions its entry lists run without asking. Gmail, for example, runs search, read and draft without asking, and asks before sending. GitHub runs its reads (issues, pull requests, repositories, code search) without asking, and asks before every write, such as creating or updating an issue, or adding a label or a comment.
 - An action that appears later asks.
 
@@ -184,7 +184,7 @@ Open a tool to see **Actions (n)**, each with its parameters (type, required, de
 
 - **Refresh** lists the actions again. Actions that are no longer listed lose any "run without asking" setting. New actions start enabled and ask.
 - The checkbox in front of each action's name switches it on or off for the whole workspace: an action that is off reads "Disabled workspace-wide" and stops for agents, polls and workflows. See [Tool permissions](../inbox/permissions.md#workspace-wide-switches).
-- **What polls may read** lists the actions a [Poll trigger](../automate/triggers.md) may call on this tool, outside any Job and without asking. By default these are the actions the server marks read-only ("read-only, says the server"), or for a catalog tool the ones its entry names. An action can't be polled when it is "Not polled: disabled workspace-wide." or "Not polled: `<agents>` must ask before using it."
+- **What polls may read** lists the actions a [Poll trigger](../automate/triggers.md) may call on this tool, outside any Job and without asking. By default these are the actions the server marks read-only ("read-only, says the server") and not as reaching the open internet, or for a catalog tool the ones its entry names. An action can't be polled when it is "Not polled: disabled workspace-wide." or "Not polled: `<agents>` must ask before using it."
 
 ## Delete a tool
 

@@ -7,7 +7,7 @@ import { calledBy, recordAudit } from "../audit/record.ts";
 import { type Holder } from "../agents/usage.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { posix } from "node:path";
-import { PluginServer } from "@dispand/runner-protocol";
+import { OPEN_WORLD_PROTOCOL, PluginServer } from "@dispand/runner-protocol";
 import { pluginFiles, plugins, runners, tools as toolsTable } from "../db/schema.ts";
 import type { PluginComponents } from "../plugins/read-plugin.ts";
 import { runnerTarget } from "../plugins/runner-servers.ts";
@@ -366,8 +366,11 @@ export async function refreshRunnerActions(db: Db, hub: Pick<RunnerHub, "request
   else {
     try {
       const reply = await hub.request(row.runnerId!, { type: "tool.discover", requestId: newId("req"), tool: target });
+      const [runner] = await db.select({ protocol: runners.protocolVersion }).from(runners).where(eq(runners.id, row.runnerId!));
+      // An older runner also marks read-only an action that reaches the open world: none of its marks count.
+      const marked = (runner?.protocol ?? 0) >= OPEN_WORLD_PROTOCOL;
       values = reply.actions
-        ? { actions: reply.actions, actionsError: null, refreshedAt: asked }
+        ? { actions: marked ? reply.actions : reply.actions.map(({ readOnly: _readOnly, ...a }) => a), actionsError: null, refreshedAt: asked }
         : { actionsError: reply.error === undefined ? stored("tools.fail.runnerNoActions") : plainText(reply.error) };
     } catch (error) {
       if (!(error instanceof RunnerRequestFailed)) throw error;
