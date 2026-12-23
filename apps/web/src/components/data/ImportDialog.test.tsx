@@ -97,3 +97,25 @@ test("a CSV file as a new table: named after the file, sent with its name, the t
   await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/settings/data/$tableId", params: { tableId: "tbl_new" } }));
   expect(fake.rows.importNew.mock.calls[0]![0]).toEqual({ name: "leads", file });
 });
+
+test("a new table's name already taken says so; another name can be typed, and Cancel forgets it all", async () => {
+  fake.rows.importNew.mockRejectedValue(Object.assign(new Error("A table is already called “leads”."), { code: "CONFLICT" }));
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ImportTableButton />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Import CSV" }));
+  await user.upload(screen.getByLabelText(/^CSV file \(/), new File(["Name\nAcme\n"], "leads.csv", { type: "text/csv" }));
+  await user.click(screen.getByRole("button", { name: "Import as a new table" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("A table is already called “leads”.");
+  const name = screen.getByLabelText<HTMLInputElement>("Table name");
+  await user.clear(name);
+  await user.type(name, "Leads 2025");
+  expect(name.value).toBe("Leads 2025");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await user.click(screen.getByRole("button", { name: "Import CSV" }));
+  expect(screen.getByLabelText<HTMLInputElement>("Table name").value).toBe("");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
