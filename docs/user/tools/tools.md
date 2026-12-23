@@ -45,6 +45,8 @@ app.dispand.com can't reach addresses on private networks: reach them through a 
 
 Dispand saves the tool, then lists its actions. If the listing fails, the tool is still saved and shows the reason. Fix the cause, then click **Refresh** on the tool.
 
+If you added the server without headers and it answers that you must sign in (a sign-in challenge that says where to sign in), Dispand saves it as an OAuth tool instead: it shows **Connect** at once, with "This server asks you to sign in: select Connect below. If it takes a key instead, choose Headers." This happens only when the tool is added, at an `https` address or one on this machine, and also for a tool an agent added by its address. A server that lets anyone list its actions and asks for a sign-in only on calls isn't detected: choose **OAuth sign-in** yourself.
+
 Rules:
 
 - At most 20 headers. A value is one line of at most 4,000 characters.
@@ -64,7 +66,7 @@ Rules:
 | Text of one result | 200,000 characters, then cut with `[truncated]` |
 | Data per connection | 16 MiB |
 
-When a listing or call fails to connect, Dispand writes a short reason, for example "`<host>` didn't answer in time.", "`<host>` refused the request (`<status>`): check the headers.", "`<host>` redirected the request elsewhere: enter the address it points to." or "Couldn't reach `<host>`." When the server refuses with another status and says why, the reason quotes its message on one line, cut at 300 characters: "`<host>` answered `<status>` and said: “`<message>`”". That message is the server's, not Dispand's. A call cut at its time limit says "`<host>` didn't answer in time: the action may have completed. Check before trying again.", so that an agent doesn't repeat an action that went through. Redirects are followed only within the tool's own origin. If a server echoes a header value back, Dispand hides it as `••••`, except the values of `X-MCP-Toolsets` and `X-MCP-Readonly`, which are settings.
+When a listing or call fails to connect, Dispand writes a short reason, for example "`<host>` didn't answer in time.", "`<host>` refused the request (`<status>`): check the headers, or choose OAuth sign-in.", "`<host>` redirected the request elsewhere: enter the address it points to." or "Couldn't reach `<host>`." When the server refuses with another status and says why, the reason quotes its message on one line, cut at 300 characters: "`<host>` answered `<status>` and said: “`<message>`”". That message is the server's, not Dispand's. A call cut at its time limit says "`<host>` didn't answer in time: the action may have completed. Check before trying again.", so that an agent doesn't repeat an action that went through. Redirects are followed only within the tool's own origin. If a server echoes a header value back, Dispand hides it as `••••`, except the values of `X-MCP-Toolsets` and `X-MCP-Readonly`, which are settings.
 
 ## Connect a tool with OAuth
 
@@ -209,7 +211,8 @@ Remove the tool from those first. A tool that came with a [plugin](plugins.md) h
 | --- | --- |
 | "`<name>` needs sign-in: fill its settings on its page in Settings → Tools." | A manager opens the tool from the account menu, then **Plugins**, then the **Tools** tab, enters its settings and clicks **Save settings**. |
 | "The sign-in to this tool stopped working: re-authorize it on its page in Settings → Tools." | Open the tool from the account menu, then **Plugins**, then the **Tools** tab, and click **Re-authorize**. |
-| "`<host>` refused the request (`<status>`): check the headers." | Check the header name and value. |
+| "`<host>` refused the request (`<status>`): check the headers, or choose OAuth sign-in." | Check the header name and value. If the server signs you in rather than taking a key, set **Sign-in** to **OAuth sign-in**. |
+| "`<host>` asks you to sign in: choose OAuth sign-in, then Connect." | Set **Sign-in** to **OAuth sign-in**, save, then click **Connect**. An OAuth tool needs an `https` address. |
 | "`<host>` answered `<status>` and said: “`<message>`”" | The message comes from the server, not Dispand: check what it says in the vendor's own settings or documentation (for example, whether its MCP access is turned on), then refresh the actions. Never give it a password or a key it asks for in that message. |
 | "`<host>` refused the request (403): the sign-in lacks a permission it needs. Re-authorize the tool and allow it." | Open the tool from the account menu, then **Plugins**, then the **Tools** tab, click **Re-authorize**, and accept the permission. If the server doesn't offer it, ask the person who runs that service. |
 | "The server offers more than 200 actions." | Use a server that offers fewer; Dispand lists at most 200. |

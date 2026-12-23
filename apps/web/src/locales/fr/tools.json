@@ -110,6 +110,7 @@
     "transport": "Transport",
     "signIn": "Connexion",
     "oauthHint": "Vous vous connectez au serveur ; Dispand garde la connexion chiffrée et la renouvelle.",
+    "signInFound": "Ce serveur vous demande de vous connecter : sélectionnez Connecter ci-dessous. S’il prend plutôt une clé, choisissez En-têtes.",
     "headers": "En-têtes",
     "elsewhere": "C’est une autre adresse : les en-têtes enregistrés n’y sont pas envoyés. Saisissez à nouveau ceux dont ce serveur a besoin.",
     "headerName": "Nom de l’en-tête",
