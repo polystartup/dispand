@@ -438,10 +438,6 @@ export async function attachmentBytes(db: Db, store: FileStore, workspaceId: str
   return bytes;
 }
 
-/** Some cell of the attachment's table holds its id. */
-const referenced = sql`exists (select 1 from ${rowsTable} where ${rowsTable.tableId} = ${attachments.tableId}
-  and jsonb_path_exists(${rowsTable.values}, '$.*[*] ? (@ == $id)', jsonb_build_object('id', ${attachments.id})))`;
-
 /** A message of the attachment's Job carries it: the chat's history reads it at every turn. */
 const carriesFile = sql`${messages.runId} = ${attachments.jobId}
   and ${messages.files} @> jsonb_build_array(jsonb_build_object('id', ${attachments.id}))`;
@@ -455,10 +451,34 @@ const inUserMessage = sql`exists (select 1 from ${messages} where ${carriesFile}
  * file of no table and no Job (held for a chat message never sent, or its Job deleted), a day
  * after it came.
  */
-const unused = (cutoff: Date, heldCutoff: Date) =>
-  sql`((${attachments.tableId} is not null and ${attachments.createdAt} < ${cutoff} and not ${referenced} and not ${inMessage})
+function unused(tx: Tx, cutoff: Date, heldCutoff: Date) {
+  // The ids the files cells of the tables with an old file hold, read once: looked up per file instead,
+  // every old file would read its table's rows again. `strict`: a cell of text isn't taken for a list.
+  const used = tx
+    .selectDistinct({ id: sql<string>`cell.id #>> '{}'`.as("used_id") })
+    .from(rowsTable)
+    .crossJoinLateral(sql`jsonb_path_query(${rowsTable.values}, 'strict $.* ? (@.type() == "array")[*]') as cell(id)`)
+    .where(
+      inArray(
+        rowsTable.tableId,
+        tx
+          .select({ tableId: attachments.tableId })
+          .from(attachments)
+          .where(and(isNotNull(attachments.tableId), lt(attachments.createdAt, cutoff))),
+      ),
+    )
+    .as("used");
+  return tx
+    .select({ id: attachments.id })
+    .from(attachments)
+    .leftJoin(used, eq(used.id, attachments.id))
+    .where(
+      sql`((${attachments.tableId} is not null and ${attachments.createdAt} < ${cutoff} and ${used.id} is null and not ${inMessage})
     or (${attachments.tableId} is null and ${attachments.jobId} is null and ${attachments.createdAt} < ${heldCutoff})
-    or (${attachments.tableId} is null and not ${inMessage} and exists (select 1 from ${runs} where ${runs.id} = ${attachments.jobId} and ${runs.finishedAt} < ${cutoff})))`;
+    or (${attachments.tableId} is null and not ${inMessage} and exists (select 1 from ${runs} where ${runs.id} = ${attachments.jobId} and ${runs.finishedAt} < ${cutoff})))`,
+    )
+    .$dynamic();
+}
 
 /**
  * The workspaces with an attachment the sweep may remove, read under SYSTEM from ids and times
@@ -503,7 +523,7 @@ export async function sweepAttachments(db: Db, store: FileStore, now: Date): Pro
         ...(await db.transaction(async (tx) => {
           // Locked first, skipping any a write holds: that write may be about to reference it. Checked
           // again in a later statement, which sees every write that committed before the lock.
-          const candidates = await tx.select({ id: attachments.id }).from(attachments).where(unused(cutoff, heldCutoff)).for("update", { skipLocked: true });
+          const candidates = await unused(tx, cutoff, heldCutoff).for("update", { of: attachments, skipLocked: true });
           if (candidates.length === 0) return [];
           return tx
             .delete(attachments)
@@ -513,7 +533,7 @@ export async function sweepAttachments(db: Db, store: FileStore, now: Date): Pro
                   attachments.id,
                   candidates.map((c) => c.id),
                 ),
-                unused(cutoff, heldCutoff),
+                inArray(attachments.id, unused(tx, cutoff, heldCutoff)),
               ),
             )
             .returning({ id: attachments.id, ownerId: attachments.ownerId });

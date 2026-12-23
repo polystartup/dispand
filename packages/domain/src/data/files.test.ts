@@ -149,6 +149,31 @@ test("sweep removes unreferenced files older than an hour and keeps referenced o
   await stat(join(dir, kept.id));
 });
 
+test("the sweep reads a table's rows once, however many old files it checks", async () => {
+  const context = await ownerContext();
+  const { table, logo } = await projects(context);
+  const now = new Date(Date.now() + 2 * 3600_000);
+  /** How many times one sweep reads the rows, over as many files, each held by a row. */
+  const reads = async (from: number, to: number) => {
+    const ids = Array.from({ length: to - from }, (_, i) => `att_${from + i}`);
+    const file = { ownerId: context.ownerId, workspaceId: context.workspaceId, tableId: table.id, name: "a.png", mime: "image/png", size: 1, image: true };
+    await context.db.insert(attachments).values(ids.map((id) => ({ ...file, id, createdAt: hourAgo(now) })));
+    await context.db.insert(rows).values(ids.map((id) => ({ id: `row_${id}`, ownerId: context.ownerId, tableId: table.id, values: { [logo.id]: [id] } })));
+    return context.db.transaction(async (tx) => {
+      const scans = async () => {
+        const read = (await tx.execute(sql`select seq_scan + idx_scan as n from pg_stat_xact_user_tables where relname = 'rows'`)) as { rows: { n: string }[] };
+        return Number(read.rows[0]!.n);
+      };
+      const before = await scans();
+      expect(await sweepAttachments(tx as unknown as Ctx["db"], context.files, now)).toEqual({ removed: 0 });
+      return (await scans()) - before;
+    });
+  };
+  const few = await reads(0, 5);
+  expect(few).toBeGreaterThan(0);
+  expect(await reads(5, 50)).toBe(few);
+});
+
 /**
  * The worker's database reached through node-postgres, which sends a `Date` in Node's zone, with
  * Node in `node` and the database session in `database` until the test ends.
