@@ -21,6 +21,15 @@ whenever a Job should start on a value, not on every edit: with `"fields": ["Sta
 `Status is Approved`, the trigger starts when Status becomes Approved. A change that doesn't
 meet them starts nothing and costs nothing. Not with `tableId` `job`.
 
+A trigger may also say what each of its Jobs must leave behind, in `doneWhen`: `wroteIn`, a
+table (by id, or the item that makes it) where the Job must add or change at least one row
+itself, and for a primitive trigger of created or updated rows, `rowMeets`, conditions as above
+on the row that started the Job, read when the Job ends. A Job that ends without it is failed:
+"Finished, but its result isn't there". Propose one only where every run should leave a row
+(each new client gets a reminder; each approved invoice ends Sent), never by default, and never
+on a schedule unless the person asks: a schedule's run may rightly find nothing to do, and a
+wrong check fills their Inbox with failures. Never on a chat.
+
 The Job is told what fired it: a primitive trigger gives the operation, the row's id, the
 changed fields and their values before and after; a poll gives the item.
 

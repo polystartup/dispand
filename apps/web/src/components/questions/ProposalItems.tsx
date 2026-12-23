@@ -267,16 +267,13 @@ export function ChangeConfig({
   names: ProposalView["names"];
 }) {
   const { t } = useTranslation("questions");
-  const { t: td, i18n } = useTranslation("data");
   const word = useWord();
   const format = useFormat();
   const job = config.tableId === "job";
   const words = job ? "jobOperations" : "operations";
   const operations = Array.isArray(config.operations) ? config.operations.map((o) => word(`proposal.${words}.${String(o)}`, String(o))) : [];
   const fields = Array.isArray(config.fields) ? config.fields.filter((f) => typeof f === "string" || isItemRef(f)) : null;
-  const conditions = Array.isArray(config.conditions)
-    ? (config.conditions as { fieldId?: unknown; op?: unknown; value?: unknown }[]).filter((c) => typeof c?.op === "string")
-    : [];
+  const conditions = conditionsOf(config.conditions);
   return (
     <span className="flex flex-col gap-1">
       <span>
@@ -300,21 +297,49 @@ export function ChangeConfig({
           ))}
         </span>
       )}
-      {conditions.length > 0 && (
-        <span className="flex flex-col">
-          {t("proposal.onlyIf")}
-          {conditions.map((c, i) => (
-            <span key={i}>
-              <Id value={c.fieldId} items={items} names={names} />{" "}
-              {i18n.exists(`data:view.op.${String(c.op)}`) ? td(`view.op.${String(c.op) as "is"}`) : String(c.op)}
-              {takesValue(c.op as FilterOp) && typeof c.value === "string" && (
-                // Quoted, its spaces kept: a trailing space changes what the condition matches.
-                <span className="whitespace-pre-wrap">{t("proposal.quoted", { value: c.value })}</span>
-              )}
-            </span>
-          ))}
+      {conditions.length > 0 && <ConditionList title={t("proposal.onlyIf")} conditions={conditions} items={items} names={names} />}
+    </span>
+  );
+}
+
+type Condition = { fieldId?: unknown; op?: unknown; value?: unknown };
+const conditionsOf = (list: unknown): Condition[] => (Array.isArray(list) ? (list as Condition[]).filter((c) => typeof c?.op === "string") : []);
+
+/** Conditions on a row's values under their title, each field by name, its operator, and its value where it counts. */
+function ConditionList({ title, conditions, items, names }: { title: string; conditions: Condition[]; items: Items; names: ProposalView["names"] }) {
+  const { t } = useTranslation("questions");
+  const { t: td, i18n } = useTranslation("data");
+  return (
+    <span className="flex flex-col">
+      {title}
+      {conditions.map((c, i) => (
+        <span key={i}>
+          <Id value={c.fieldId} items={items} names={names} />{" "}
+          {i18n.exists(`data:view.op.${String(c.op)}`) ? td(`view.op.${String(c.op) as "is"}`) : String(c.op)}
+          {takesValue(c.op as FilterOp) && typeof c.value === "string" && (
+            // Quoted, its spaces kept: a trailing space changes what the condition matches.
+            <span className="whitespace-pre-wrap">{t("proposal.quoted", { value: c.value })}</span>
+          )}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** A trigger's check on what each Job leaves behind: the table it must add or change a row in, the conditions on its row. */
+function DoneWhenView({ value, items, names }: { value: unknown; items: Items; names: ProposalView["names"] }) {
+  const { t } = useTranslation("questions");
+  const check = value as { wroteIn?: unknown; rowMeets?: unknown } | null;
+  const rowMeets = conditionsOf(check?.rowMeets);
+  if (!check || (check.wroteIn === undefined && rowMeets.length === 0)) return <span className="text-faint">{t("proposal.doneWhen.none")}</span>;
+  return (
+    <span className="flex flex-col gap-1">
+      {check.wroteIn !== undefined && (
+        <span>
+          <Trans t={t} i18nKey="proposal.doneWhen.wrote" components={[<Id value={check.wroteIn} items={items} names={names} />]} />
         </span>
       )}
+      {rowMeets.length > 0 && <ConditionList title={t("proposal.doneWhen.row")} conditions={rowMeets} items={items} names={names} />}
     </span>
   );
 }
@@ -564,6 +589,7 @@ export function Value({
       </span>
     );
   }
+  if (name === "doneWhen") return <DoneWhenView value={value} items={items} names={names} />;
   if (name === "rateCap" && typeof value === "number") return <span>{t("proposal.rateCap", { value: format.number(value) })}</span>;
   if (name === "concurrency" && typeof value === "string") return <span>{word(`proposal.concurrency.${value}`, value)}</span>;
   if (name === "kind" && typeof value === "string") return <span>{word(`proposal.marketKinds.${value}`, value)}</span>;

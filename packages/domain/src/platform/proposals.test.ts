@@ -1612,6 +1612,37 @@ test("a proposed table-change trigger names its conditions' fields by name: stor
   expect(made!.config).toMatchObject({ conditions: [{ fieldId: status.id }] });
 });
 
+test("a proposed trigger's check names its table and its row's fields: stored by id, shown by name, made as approved", async () => {
+  const s = await setup(["configure", "data"]);
+  const as = { context: s.context };
+  const invoices = await call(router.tables.create, { name: "Invoices" }, as);
+  const status = await call(router.fields.create, { tableId: invoices.id, name: "Status", type: "text" }, as);
+  await call(router.tables.setPrimitive, { id: invoices.id, primitive: true }, as);
+  const config = { kind: "primitive", tableId: invoices.id, operations: ["created"] };
+  // Reminders is made by the same proposal: the check names it by its item.
+  const items = [
+    { tool: "tables_create", input: { name: "Reminders" } },
+    {
+      tool: "triggers_create",
+      input: {
+        agentId: s.agent.id,
+        name: "Remind",
+        instructions: "Add a reminder.",
+        config,
+        doneWhen: { wroteIn: { $item: 0 }, rowMeets: [{ fieldId: "status", op: "is", value: "Sent" }] },
+      },
+    },
+  ];
+  const id = await approve(s, items);
+  const [stored] = await s.context.db.select().from(proposals).where(eq(proposals.id, id));
+  expect(stored!.items[1]!.input).toMatchObject({ doneWhen: { wroteIn: { $item: 0 }, rowMeets: [{ fieldId: status.id, op: "is", value: "Sent" }] } });
+  expect((await proposalView(s.context.db, s.context.ownerId, id))!.names[status.id]).toMatchObject({ name: "Status" });
+  expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made", "made"]);
+  const reminders = (await call(router.tables.list, undefined, as)).find((t) => t.name === "Reminders")!;
+  const [made] = await call(router.triggers.list, { agentId: s.agent.id }, as).then((list) => list.filter((t) => t.name === "Remind"));
+  expect(made!.doneWhen).toEqual({ wroteIn: reminders.id, rowMeets: [{ fieldId: status.id, op: "is", value: "Sent" }] });
+});
+
 test("an item names a field by the name the items before it give it, swapped names included, and is made so", async () => {
   const s = await setup(["configure", "data"]);
   const as = { context: s.context };

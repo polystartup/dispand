@@ -715,7 +715,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   tool(
     "triggers.create",
     "configure",
-    `Creates a trigger for an agent: what starts a Job and what the agent is told then. On a table's changes, fields takes the fields' names, and conditions (up to five, all of which must hold) the filters of rows_list by field name: Status is Approved with fields [Status] starts a Job when Status becomes Approved. A trigger that starts by itself (a schedule, a table change, a poll, a webhook) is made off unless enabled is true: leave it off, so the person tries it and turns it on. ${NEEDS_PROPOSAL}`,
+    `Creates a trigger for an agent: what starts a Job and what the agent is told then. On a table's changes, fields takes the fields' names, and conditions (up to five, all of which must hold) the filters of rows_list by field name: Status is Approved with fields [Status] starts a Job when Status becomes Approved. doneWhen says what each Job must leave behind: wroteIn, a table it adds or changes a row in, and on a table change, rowMeets, conditions on the row that started it by field name; propose one only where every run should leave a row. A trigger that starts by itself (a schedule, a table change, a poll, a webhook) is made off unless enabled is true: leave it off, so the person tries it and turns it on. ${NEEDS_PROPOSAL}`,
     {
       tables: async (_db, _workspaceId, input) => {
         const given = input as { config?: unknown; doneWhen?: unknown } | null;

@@ -58,7 +58,7 @@ Any member can chat with any agent: if the agent has no enabled **Chat** trigger
   - **It added or changed a row in**: pick a table. The Job must have added or changed at least one row of that table itself.
   - **The row that started it**, for a **Table change** of created or changed rows: select **Add a check on the row** and set a field, a condition and a value, as in a table's **Filter** (up to five, all of which must hold). They are read on the row as it is when the Job ends. With **Status is Sent**, a Job that ends before it sets Status to Sent fails.
 
-  A Job keeps the check its trigger had when it started. If the table or a field the check names is deleted, the check is skipped: no Job fails because of it, and the sheet says "This check is skipped until you fix it."
+  An agent, Stem included, can propose a check with a trigger, but only where every Job should leave a row: its approval card shows it under **Done when**. A Job keeps the check its trigger had when it started. If the table or a field the check names is deleted, the check is skipped: no Job fails because of it, and the sheet says "This check is skipped until you fix it."
 - A **Spending** section, once the trigger exists, with the trigger's own budget and limit per Job. See [Budgets and spending](budgets.md).
 
 The list of triggers shows a line for each one: its kind, and for a schedule its next time and its last fire as "Last: {when}, {status}". The status is **started**, **skipped, a Job was still going** or **refused** (with the reason). **Waiting for a budget** shows while a budget holds the trigger.
