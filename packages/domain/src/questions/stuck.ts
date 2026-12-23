@@ -1,6 +1,6 @@
 import { and, count, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { agentTools, tools, triggers, user } from "../db/schema.ts";
+import { agentSkills, agentTools, skillPackageTools, tools, triggers, user } from "../db/schema.ts";
 import { errorKind } from "../log.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import { type Access, hasRole } from "../workspace/authorize.ts";
@@ -18,7 +18,15 @@ const traces = tracer("questions");
 export function lostSignIns(db: Db, readerId: string, { workspaceId, role }: Pick<Access, "workspaceId" | "role">) {
   return inSpan(traces, "questions.lost_sign_ins", {}, errorKind, async (span) => {
     const manages = role === "owner" || role === "manager";
-    const agentsOf = db.select({ n: count() }).from(agentTools).where(eq(agentTools.toolId, tools.id));
+    // Given the tool, or a skill that requires it (its every holder gets it).
+    const agentsOf = sql`select count(distinct a.agent_id) from (${db
+      .select({ agent_id: agentTools.agentId })
+      .from(agentTools)
+      .where(eq(agentTools.toolId, tools.id))} union ${db
+      .select({ agent_id: agentSkills.agentId })
+      .from(agentSkills)
+      .innerJoin(skillPackageTools, eq(skillPackageTools.packageId, agentSkills.packageId))
+      .where(eq(skillPackageTools.toolId, tools.id))}) a`;
     const triggersOf = db
       .select({ n: count() })
       .from(triggers)

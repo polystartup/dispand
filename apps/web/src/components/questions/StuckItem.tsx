@@ -1,3 +1,4 @@
+import { visibleDeep } from "@dispand/domain/visible-text";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "react-i18next";
 import type { api } from "../../lib/api.ts";
@@ -10,7 +11,9 @@ export type LostSignIn = Awaited<ReturnType<typeof api.questions.stuck>>["signIn
  * A tool whose sign-in stopped working, in the Inbox's Stuck group: what uses it, who signed it in and when, and Sign in
  * again (the sign-in its page starts, back on that page). It leaves by itself once the tool is signed in again.
  */
-export function StuckSignIn({ tool }: { tool: LostSignIn }) {
+export function StuckSignIn({ tool: lost }: { tool: LostSignIn }) {
+  // Shown with its hidden characters written out (`visibleText`).
+  const tool = visibleDeep(lost);
   const { t } = useTranslation("questions");
   const format = useFormat();
   const { signIn, error, busy } = useSignIn(tool.id, undefined, "card");
