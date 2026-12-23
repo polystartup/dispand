@@ -26,6 +26,13 @@
     "reached": "The answer reached the agent.",
     "ended": "The Job ended before the answer reached it."
   },
+  "soFar": {
+    "line": "So far the Job used {{tools}}.",
+    "tool_one": "{{name}} once",
+    "tool_other": "{{name}} {{count}} times",
+    "more_one": "{{count}} other tool",
+    "more_other": "{{count}} other tools"
+  },
   "openRun": "Open the run",
   "openJob": "Open its Job",
   "openAnsweringJob": "Open the Job answering it",

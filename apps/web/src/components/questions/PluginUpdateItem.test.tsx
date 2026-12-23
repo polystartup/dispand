@@ -29,6 +29,7 @@ const item = (status: string, items: unknown[], answer: unknown = null) => ({
   workflow: null,
   agent: { id: "agent_stem", name: "Stem" },
   trigger: null,
+  soFar: [],
   run: { id: "run_1" },
   step: { name: "Stem" },
   kind: "approval",

@@ -26,6 +26,13 @@
     "reached": "La réponse est parvenue à l’agent.",
     "ended": "Le Job s’est terminé avant que la réponse lui parvienne."
   },
+  "soFar": {
+    "line": "Jusqu’ici, le Job a utilisé {{tools}}.",
+    "tool_one": "{{name}} une fois",
+    "tool_other": "{{name}} {{count}} fois",
+    "more_one": "{{count}} autre outil",
+    "more_other": "{{count}} autres outils"
+  },
   "openRun": "Ouvrir l’exécution",
   "openJob": "Ouvrir son Job",
   "openAnsweringJob": "Ouvrir le Job qui y répond",
