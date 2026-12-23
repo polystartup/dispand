@@ -75,6 +75,9 @@ test("an approval says what started its Job and when, and nothing for a start by
   mount({ ...approval, cause: { kind: "event", at, table: null, operation: "created" } });
   expect(screen.getByText(/^Started by a row added to a deleted table, /)).toBeTruthy();
   cleanup();
+  mount({ ...approval, cause: { kind: "job", at, operation: "failed" } });
+  expect(screen.getByText(/^Started when another Job failed, /)).toBeTruthy();
+  cleanup();
   mount({ ...approval, cause: null });
   expect(screen.queryByText(/^Started by/)).toBeNull();
 });

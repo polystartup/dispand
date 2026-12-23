@@ -13,6 +13,11 @@
     "updated": "Lancé par une ligne modifiée dans {{table}}, le {{at}}.",
     "deleted": "Lancé par une ligne supprimée de {{table}}, le {{at}}.",
     "event": "Lancé par un changement dans {{table}}, le {{at}}.",
+    "job": {
+      "created": "Lancé quand un autre Job a commencé, le {{at}}.",
+      "finished": "Lancé quand un autre Job s’est terminé, le {{at}}.",
+      "failed": "Lancé quand un autre Job a échoué, le {{at}}."
+    },
     "deletedTable": "une table supprimée"
   },
   "openRun": "Ouvrir l’exécution",

@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { Answer } from "@dispand/runner-protocol";
-import { and, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import {
@@ -41,6 +41,7 @@ import { type Access, authorize, hasRole } from "../workspace/authorize.ts";
 import { awaitingPersonalConsent } from "./consent.ts";
 import { answerItem, inbox, ofWorkspace } from "./answer.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
+import { JOB } from "../triggers/model.ts";
 
 /**
  * Another person's answers to the caller's own personal actions, waiting for their consent
@@ -123,7 +124,12 @@ export const MAX_DONE = 100;
  * What started an unattended Job, for an Approval's card: when, and for a table change which table and how. Never the
  * item, the delivery or the row itself (those are behind the run's link). Null for a start by a person, a chat or a consult.
  */
-function causeView(cause: JobCause | null, facts: { runAt: Date; itemAt: Date | null; eventAt: Date | null; table: string | null; operation: string | null }) {
+function causeView(
+  cause: JobCause | null,
+  facts: { runAt: Date; itemAt: Date | null; eventAt: Date | null; tableId: string | null; table: string | null; operation: string | null },
+) {
+  // Another Job's start or end: the built-in primitive of Jobs, which has no table.
+  if (cause?.kind === "event" && facts.tableId === JOB) return { kind: "job" as const, at: facts.eventAt ?? facts.runAt, operation: facts.operation };
   if (cause?.kind === "schedule") return { kind: "schedule" as const, at: new Date(cause.scheduledFor) };
   if (cause?.kind === "poll" || cause?.kind === "webhook") return { kind: cause.kind, at: facts.itemAt ?? facts.runAt };
   if (cause?.kind === "event") return { kind: "event" as const, at: facts.eventAt ?? facts.runAt, table: facts.table, operation: facts.operation };
@@ -170,6 +176,7 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
         runAt: runs.createdAt,
         itemAt: pollItems.firstSeen,
         eventAt: events.createdAt,
+        eventTableId: events.tableId,
         eventTable: tables.name,
         eventOperation: events.operation,
         version: runs.version,
@@ -189,7 +196,8 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
       .leftJoin(agents, eq(agents.id, runs.agentId))
       .leftJoin(triggers, eq(triggers.id, runs.triggerId))
       // What started it (`causeView`): a poll's or a webhook's item, or a table change, each gone once retention removed it.
-      .leftJoin(pollItems, and(eq(pollItems.triggerId, runs.triggerId), eq(pollItems.itemId, runs.causeItemId)))
+      // An item found again after its poll restarted (a tool moved) is a later one: not this Job's.
+      .leftJoin(pollItems, and(eq(pollItems.triggerId, runs.triggerId), eq(pollItems.itemId, runs.causeItemId), lte(pollItems.firstSeen, runs.createdAt)))
       .leftJoin(events, eq(events.id, sql`${runs.cause}->>'eventId'`))
       .leftJoin(tables, eq(tables.id, events.tableId))
       // A checkpoint's Approval may have no step.
@@ -270,7 +278,14 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
       trigger: r.triggerId && openable(r.q.runId) ? { id: r.triggerId, name: r.triggerName! } : null,
       // What started the Job, for whoever may open its run only.
       cause: openable(r.q.runId)
-        ? causeView(r.cause, { runAt: r.runAt, itemAt: r.itemAt, eventAt: r.eventAt, table: r.eventTable, operation: r.eventOperation })
+        ? causeView(r.cause, {
+            runAt: r.runAt,
+            itemAt: r.itemAt,
+            eventAt: r.eventAt,
+            tableId: r.eventTableId,
+            table: r.eventTable,
+            operation: r.eventOperation,
+          })
         : null,
       kind: r.q.kind,
       answeredAt: r.q.answeredAt,
