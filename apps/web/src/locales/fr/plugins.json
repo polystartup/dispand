@@ -272,6 +272,7 @@
       "config": "Quand il se déclenche",
       "concurrency": "Jobs simultanés",
       "rateCap": "Jobs par heure",
+      "doneWhen": "Terminé quand",
       "changes": "Changements"
     },
     "none": "aucun",

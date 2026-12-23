@@ -557,6 +557,8 @@ test("the fixture's triggers are set up on its agents as the plugin's: its table
       enabled: true,
       instructions: "Update the conclusions.",
       config: { kind: "primitive", tableId: matters.id, operations: ["updated"], conditions: [{ fieldId: conclusions!.id, op: "not-empty" }] },
+      // Its check, by the ids of the table and field the setup made.
+      doneWhen: { wroteIn: matters.id, rowMeets: [{ fieldId: conclusions!.id, op: "not-empty" }] },
       pluginId,
       pluginComponent: "Matter changed",
       upstream: { name: "Matter changed", instructions: "Update the conclusions.", concurrency: "parallel", rateCap: 60 },

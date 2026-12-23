@@ -112,6 +112,7 @@ test("the law-firm fixture reads whole: its primitives, agents and triggers, wri
       concurrency: "parallel",
       rateCap: 60,
       config: { kind: "primitive", table: "Matters", operations: ["updated"], conditions: [{ fieldId: "Conclusions", op: "not-empty" }] },
+      doneWhen: { wroteIn: "Matters", rowMeets: [{ fieldId: "Conclusions", op: "not-empty" }] },
     },
     {
       agent: "Intake and research",

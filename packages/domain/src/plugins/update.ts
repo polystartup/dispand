@@ -5,13 +5,13 @@ import { agentConsults, agents, agentSkills, agentTools, fields, skillPackages, 
 import { type AgentRow, agentsWithTables } from "../platform/rights.ts";
 import { say, type Text } from "../messages/index.ts";
 import { catalogEntry } from "../tools/catalog.ts";
-import { TriggerConfig } from "../triggers/model.ts";
+import { DoneWhen, TriggerConfig } from "../triggers/model.ts";
 import { hasPlaceholder } from "./components.ts";
 import { definedConsultMode } from "../agents/consults.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
 import { ELEMENT_FIELDS, type Overrides, sameValue, type Upstream } from "./overrides.ts";
 import type { PluginContents } from "./read-plugin.ts";
-import { byFieldIds, fieldNames } from "./trigger-fields.ts";
+import { byFieldIds, checkByIds, fieldNames } from "./trigger-fields.ts";
 
 // What an update of a plugin does to one element, and what of it its owner must see first. A
 // field its owner left alone follows the plugin; how that reads depends on its class. A change
@@ -39,7 +39,7 @@ export const FIELD_CLASS: Record<UpdatableKind, Record<string, ChangeClass>> = {
     preferAgents: "widening",
   },
   tool: { name: "wording", url: "widening", transport: "widening" },
-  trigger: { name: "silent", instructions: "wording", config: "widening", concurrency: "widening", rateCap: "widening" },
+  trigger: { name: "silent", instructions: "wording", config: "widening", concurrency: "widening", rateCap: "widening", doneWhen: "widening" },
 };
 
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
@@ -262,12 +262,18 @@ export async function elementPlans(
     if (!d || agentNamed(d.agent) !== trigger.agentId) continue;
     const next: Upstream = { name: d.name, instructions: d.instructions ?? "", concurrency: d.concurrency ?? "parallel", rateCap: d.rateCap ?? 60 };
     let config: unknown = d.config;
+    // Its check: none when the definition has none; what can't be resolved now leaves it as it is.
+    const wroteIn = d.doneWhen?.wroteIn === undefined ? undefined : tableNamed(d.doneWhen.wroteIn);
+    const resolves = d.doneWhen?.wroteIn === undefined || wroteIn !== undefined;
+    let check: unknown = !d.doneWhen ? null : resolves ? checkByIds(d.doneWhen, {}, wroteIn, []) : undefined;
     if (d.config.kind === "primitive") {
       const tableId = tableNamed(d.config.table);
-      const named = fieldNames(d.config);
+      const named = fieldNames(d.config, d.doneWhen);
       const rows = tableId && named.length ? await db.select({ id: fields.id, name: fields.name }).from(fields).where(eq(fields.tableId, tableId)) : [];
       const ids = found(named.map((n) => rows.find((r) => lower(r.name) === lower(n))?.id));
-      config = tableId && ids.length === named.length ? byFieldIds(d.config, tableId, ids) : undefined;
+      const all = tableId && ids.length === named.length;
+      config = all ? byFieldIds(d.config, tableId, ids) : undefined;
+      if (d.doneWhen) check = all && resolves ? checkByIds(d.doneWhen, d.config, wroteIn, ids) : undefined;
     } else if (d.config.kind === "poll") {
       const { server, catalog: entry, ...rest } = d.config;
       const toolId = toolNamed(server ?? `catalog:${entry}`);
@@ -276,12 +282,16 @@ export async function elementPlans(
     // As `triggers.create` stored it: with its defaults. What can't be resolved now leaves the config as it is.
     const parsed = config === undefined ? undefined : TriggerConfig.safeParse(config);
     if (parsed?.success) next.config = parsed.data;
+    const parsedCheck = check === undefined ? undefined : DoneWhen.nullable().safeParse(check);
+    // A trigger made before plugins carried checks has none underneath: no check stays no change.
+    if (parsedCheck?.success && (parsedCheck.data !== null || "doneWhen" in (trigger.upstream ?? {}))) next.doneWhen = parsedCheck.data;
     const current = {
       name: trigger.name,
       instructions: trigger.instructions,
       concurrency: trigger.concurrency,
       rateCap: trigger.rateCap,
       config: trigger.config,
+      doneWhen: trigger.doneWhen,
     };
     plans.push({
       kind: "trigger",
@@ -293,7 +303,7 @@ export async function elementPlans(
         trigger.name,
         d.config.kind === "poll" ? [d.config.server ?? `catalog:${d.config.catalog}`] : [],
         [],
-        d.config.kind === "primitive" ? [d.config.table] : [],
+        [...(d.config.kind === "primitive" ? [d.config.table] : []), ...(d.doneWhen?.wroteIn === undefined ? [] : [d.doneWhen.wroteIn])],
       ),
       plan: planElement("trigger", trigger, trigger, current, next, taken("trigger", trigger.id)),
     });
