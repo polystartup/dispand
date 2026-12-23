@@ -100,7 +100,8 @@ Replace `dispand.example.com` with your name, without `https://`. Then the comma
    [Caddy](https://caddyserver.com) to the project, the only service published (on ports 80 and 443),
    and publishes no port of the app. Caddy does what [the proxy must do](reverse-proxy.md#what-the-proxy-must-do).
    It also turns IPv6 on for the project's network, so that each IPv6 visitor keeps their own address
-   for the sign-in limit, which needs Docker Engine 27 or later (on a machine without IPv6 too);
+   for the sign-in limit. It needs Docker Engine 28.3.3 or later, and stops before it changes anything
+   on an older one, where other hosts could reach the app without going through Caddy;
 3. sets `DISPAND_HOST` to the name in `.env`, starts the project, and waits up to 2 minutes for
    `https://dispand.example.com` to answer with a valid certificate, which Caddy gets from Let's
    Encrypt on its own;
@@ -124,7 +125,7 @@ put your own override back.
 
 To upgrade, `docker compose pull` and `docker compose up -d` update Caddy with the app. The command
 never rewrites your `compose.override.yaml`: when a release changes `deploy/compose.https.yaml`, copy
-it over yours.
+it over yours, then run `docker compose up -d --force-recreate`.
 
 ## Install by hand
 

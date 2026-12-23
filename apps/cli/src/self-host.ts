@@ -155,7 +155,7 @@ async function writeOnce(io: HostIo, platform: string, path: string, text: strin
 
 /** Docker and Compose, as `install.md` asks for them, on this machine; `usable`: the next checks can ask it. */
 /** `usable`: Docker and Compose can run the project; `daemon`: Docker alone answers on this machine. */
-async function dockerChecks(io: HostIo, platform: string): Promise<{ usable: boolean; daemon: boolean; results: Result[] }> {
+async function dockerChecks(io: HostIo, platform: string, https: boolean): Promise<{ usable: boolean; daemon: boolean; results: Result[] }> {
   const desktop = platform === "darwin" || platform === "win32";
   const engine = await io.run("docker", ["version", "--format", "{{.Server.Version}}"], { quiet: true });
   if (engine.code === 127) {
@@ -199,6 +199,13 @@ async function dockerChecks(io: HostIo, platform: string): Promise<{ usable: boo
       status: "problem",
       found: `Docker points to ${endpoint || "an endpoint it can't name"}, which may be another machine: this installs on this one.`,
       fix: `Switch to your local Docker: ${command("docker context use default")}, and unset DOCKER_CONTEXT and DOCKER_HOST if you set them.`,
+    });
+  // With Caddy, the app has an IPv6 address on the project's network: an older Engine may route other hosts to it directly.
+  else if (https && !atLeast(version, SAFE_ENGINE))
+    results.push({
+      status: "problem",
+      found: `Docker Engine ${version} may let other hosts reach the app without going through Caddy.`,
+      fix: `Update it to ${SAFE_ENGINE} or later.`,
     });
   else if (platform === "linux" && !atLeast(version, SAFE_ENGINE))
     results.push({
@@ -302,6 +309,24 @@ function withHost(text: string, host: string) {
   return /^\s*DISPAND_HOST=.*$/m.test(text) ? text.replace(/^\s*DISPAND_HOST=.*$/m, line) : `${text.replace(/\n?$/, "\n")}${line}\n`;
 }
 
+/** An install whose `.env` names a domain but that has no override: how it is reached can't be told. */
+function unclear(envPath: string, overridePath: string, host: string): Result {
+  return {
+    status: "problem",
+    found: `${envPath} serves Dispand at ${host}, but ${overridePath} is missing, so this can't tell how it is reached.`,
+    fix: `To serve it with Caddy, run this again with ${command(`--domain ${host}`)}. For your own proxy, put your compose.override.yaml back.`,
+  };
+}
+
+/**
+ * `docker compose up`, waiting for health. `recreate`: until its Caddy runs, an install may still have its old network,
+ * which gaining Caddy rebuilds (IPv6 on); restarted rather than recreated, the containers would keep a stale name
+ * resolver and the app would no longer find PostgreSQL.
+ */
+function upArgs(recreate: boolean) {
+  return ["compose", "up", "--detach", "--wait", "--wait-timeout", String(WAIT_SECONDS), ...(recreate ? ["--force-recreate"] : [])];
+}
+
 export async function selfHost(io: HostIo, options: SelfHostOptions) {
   const { dir, platform, composeYaml, httpsOverride, domain } = options;
   let { port, project } = options;
@@ -327,10 +352,11 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
   let docker = false;
   let daemon = false;
   let appRunning = false;
+  let caddyRunning = false;
   await preflight(io, "Checking what the server needs:", [
     async () => nodeCheck(process.versions.node, process.platform, process.env),
     async () => {
-      const checked = await dockerChecks(io, platform);
+      const checked = await dockerChecks(io, platform, https);
       docker = checked.usable;
       daemon = checked.daemon;
       return checked.results;
@@ -354,11 +380,7 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
         };
       // A name but no override: Caddy cut short, or the person's own proxy. Either guess could open or break a way in.
       if (existing && !domain && override === undefined && existing.DISPAND_HOST && existing.DISPAND_HOST !== "127.0.0.1")
-        return {
-          status: "problem",
-          found: `${envPath} serves Dispand at ${existing.DISPAND_HOST}, but ${overridePath} is missing, so this can't tell how it is reached.`,
-          fix: `To serve it with Caddy, run this again with ${command(`--domain ${existing.DISPAND_HOST}`)}. For your own proxy, put your compose.override.yaml back.`,
-        };
+        return unclear(envPath, overridePath, existing.DISPAND_HOST);
       // Never over the person's own changes: they may hold their own proxy.
       if (existing && domain && override !== undefined && !toHttps && !httpsInstall)
         return {
@@ -406,6 +428,7 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
       // Without Compose, an install's state can't be read: its own port would look taken. Its Compose problem already stops.
       if (existing && !docker) return undefined;
       const running = existing ? await services(io, dir) : [];
+      caddyRunning = running.some((s) => s.Service === "caddy" && s.State === "running");
       appRunning = running.some((s) => s.Service === "app" && s.State === "running");
       if (https) return httpsPortsCheck(io, running);
       if (appRunning) return { status: "ok", found: `Dispand is running on port ${port}` };
@@ -450,10 +473,7 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
   await writeOnce(io, platform, overridePath, https ? httpsOverride : OVERRIDE, { replace: toHttps });
 
   io.say(appRunning ? "Dispand is running: checking its health." : "Starting Dispand. The first time, it downloads its images: a few minutes.");
-  // Gaining Caddy rebuilds the project's network (IPv6 on): restarted rather than recreated, the containers would keep
-  // a stale name resolver and the app would no longer find PostgreSQL.
-  const recreate = toHttps ? ["--force-recreate"] : [];
-  const up = await io.run("docker", ["compose", "up", "--detach", "--wait", "--wait-timeout", String(WAIT_SECONDS), ...recreate], { cwd: dir });
+  const up = await io.run("docker", upArgs(https && !caddyRunning), { cwd: dir });
   if (up.code !== 0) {
     const bad = (await services(io, dir)).filter((s) => s.State !== "running" || (s.Health && s.Health !== "healthy"));
     const names = bad.length ? bad.map((s) => s.Service) : ["app"];

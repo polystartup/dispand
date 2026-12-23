@@ -127,6 +127,10 @@ test("a taken port, a missing or stopped Docker, an old Compose: each stops befo
     [fake({ "docker context inspect": { code: 1, err: "context not found" } }), "an endpoint it can't name"],
     [fake({ "docker volume ls": { code: 1, err: "permission denied" } }), "can't tell whether Dispand is already there"],
   ];
+  // With a domain, an Engine that may route other hosts past Caddy stops it, on any system.
+  const oldEngine = fake({ "docker version": { code: 0, out: "27.5.0\n" } });
+  await expect(selfHost(oldEngine.io, { ...options(newDir()), platform: "darwin", domain: "dispand.example.com" })).rejects.toThrow("Nothing was changed");
+  expect(flat(oldEngine.said)).toContain("may let other hosts reach the app without going through Caddy");
   for (const [{ io, said }, message] of cases) {
     const dir = newDir();
     await expect(selfHost(io, options(dir))).rejects.toThrow("Nothing was changed");
