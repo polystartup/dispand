@@ -40,18 +40,41 @@ const SubscribeInput = z.object({
   language: z.enum(["en", "fr"]),
 });
 
-/** Allows this browser: items asked from now on reach it. Again for a known endpoint, its keys, label and language are refreshed, not its start. */
+/** Allows this browser: items asked from now on reach it. Answers its device id. Again for a known endpoint, its keys, label and language are refreshed, not its start. */
 const subscribe = memberProcedure.input(SubscribeInput).handler(async ({ input, context }) => {
   const keys = context.secrets.seal(JSON.stringify(input.keys), subscriptionKeysAad(input.endpoint));
   const label = deviceLabel(context.headers.get("user-agent") ?? "");
-  await context.db
+  const [row] = await context.db
     .insert(pushSubscriptions)
     .values({ id: newId("push"), ownerId: context.actorId, endpoint: input.endpoint, keys, label, language: input.language })
     .onConflictDoUpdate({
       target: pushSubscriptions.endpoint,
       set: { keys, label, language: input.language },
       setWhere: eq(pushSubscriptions.ownerId, context.actorId),
-    });
+    })
+    .returning({ id: pushSubscriptions.id });
+  // Its device in the owner's list; none when another person's browser holds this endpoint.
+  return { id: row?.id ?? null };
+});
+
+/**
+ * What a subscribed browser says as it opens the Inbox: its keys, label and language are refreshed, never its row made
+ * again, so a device removed from another one stays removed. Answers this browser's device id, or null once it was removed.
+ */
+const refresh = memberProcedure.input(SubscribeInput).handler(async ({ input, context }) => {
+  const keys = context.secrets.seal(JSON.stringify(input.keys), subscriptionKeysAad(input.endpoint));
+  const label = deviceLabel(context.headers.get("user-agent") ?? "");
+  const [row] = await context.db
+    .update(pushSubscriptions)
+    .set({ keys, label, language: input.language })
+    .where(and(eq(pushSubscriptions.ownerId, context.actorId), eq(pushSubscriptions.endpoint, input.endpoint)))
+    .returning({ id: pushSubscriptions.id });
+  return { id: row?.id ?? null };
+});
+
+/** Removes one of the owner's devices from their list (another one's, or this one's): no push reaches it any more. */
+const remove = memberProcedure.input(z.object({ id: z.string().max(64) })).handler(async ({ input, context }) => {
+  await context.db.delete(pushSubscriptions).where(and(eq(pushSubscriptions.ownerId, context.actorId), eq(pushSubscriptions.id, input.id)));
 });
 
 /** Stops pushes to this browser (signing out, or turned off): any signed-in person, for their own devices only, so sign-out always revokes. */
@@ -70,4 +93,4 @@ const list = memberProcedure.handler(async ({ context }) => {
   return { publicKey, devices };
 });
 
-export const push = { subscribe, unsubscribe, list };
+export const push = { subscribe, refresh, remove, unsubscribe, list };
