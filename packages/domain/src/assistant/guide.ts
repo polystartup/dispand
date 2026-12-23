@@ -117,7 +117,7 @@ export function guideSkillFiles(pages: GuidePage[]): SkillFile[] {
     "words means, read the page below that fits, then answer from it in a few sentences. Don't answer from memory when a page covers it.",
     "",
     "End your answer with the page you used, as a link to it on the Help page: `[<title>](/help?page=<path>)`, where `<path>` is the",
-    "page's path below without `pages/` and `.md` (`[Stem](/help?page=agents/stem)`). If no page answers, say so: don't guess a step or a",
+    "page's path below without `pages/` and `.md` (`[Stem](/help?page=agents/stem)`), also when you read the workspace to answer. If no page answers, say so: don't guess a step or a",
     "label.",
     ...index,
     "",
