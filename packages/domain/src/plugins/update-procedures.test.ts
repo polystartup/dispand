@@ -194,7 +194,7 @@ test("a change an element's own checks refuse is reported and offered again by t
   const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
   try {
     // The trigger would watch a table its agent may not work on.
-    publish({ [CHANGED]: edited(files[CHANGED]!, '"table": "Matters"', '"table": "Clients"') });
+    publish({ [CHANGED]: edited(edited(files[CHANGED]!, '"table": "Matters"', '"table": "Clients"'), '"Conclusions"', '"Email"') });
     const shown = await preview();
     expect(shown.changes).toMatchObject([{ kind: "trigger", name: "Matter changed", field: "config", class: "widening" }]);
     const result = await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed }, { context: ctx });

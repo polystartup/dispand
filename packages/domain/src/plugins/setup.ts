@@ -31,6 +31,7 @@ import { definedConsultMode } from "../agents/consults.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
 import type { PluginComponents } from "./read-plugin.ts";
 import { addServer } from "./servers.ts";
+import { byFieldIds, fieldNames } from "./trigger-fields.ts";
 
 // Setting a workspace up from a plugin's definitions: `setupItems` turns the definitions picked
 // into the items a proposal lists (`{ "$item": n }` where an id goes), and `runItemsAsOwner` makes
@@ -510,15 +511,15 @@ async function agentSetup(
     }
     let config: Record<string, unknown>;
     if (t.config.kind === "primitive") {
-      const { table, fields, ...rest } = t.config;
-      const tableId = tableNamed(table);
+      const tableId = tableNamed(t.config.table);
+      const named = fieldNames(t.config);
       if (tableId === undefined) {
-        wait(say("plugins.setup.waiting.noTable", { table }));
+        wait(say("plugins.setup.waiting.noTable", { table: t.config.table }));
         continue;
       }
       const fieldIds: Ref[] = [];
       const missing = await (async () => {
-        if (!fields) return null;
+        if (named.length === 0) return null;
         const rows =
           typeof tableId === "string"
             ? await db
@@ -531,7 +532,7 @@ async function agentSetup(
                   ),
                 )
             : [];
-        for (const name of fields) {
+        for (const name of named) {
           const row = rows.find((r) => same(r.name, name));
           // A field this setup makes is named by its item.
           const item = prior.findIndex(
@@ -550,7 +551,7 @@ async function agentSetup(
         wait(say("plugins.setup.waiting.noField", { field: missing }));
         continue;
       }
-      config = { ...rest, tableId, ...(fields ? { fields: fieldIds } : {}) };
+      config = byFieldIds(t.config, tableId, fieldIds);
     } else if (t.config.kind === "poll") {
       const { server, catalog, ...rest } = t.config;
       const name = server ?? `catalog:${catalog}`;

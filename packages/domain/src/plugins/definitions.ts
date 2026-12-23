@@ -7,7 +7,8 @@ import { FieldInput } from "../data/tables.ts";
 import { MAX_FILE_BYTES, SKILL_NAME, splitSkillMd } from "../skills/package.ts";
 import { StorableText } from "../text.ts";
 import { catalogEntry } from "../tools/catalog.ts";
-import { INTERACTION, ROW_OPERATIONS, TriggerConfig, TriggerFields } from "../triggers/model.ts";
+import { Filter } from "../data/query.ts";
+import { INTERACTION, MAX_CONDITIONS, ROW_OPERATIONS, TriggerConfig, TriggerFields } from "../triggers/model.ts";
 import { kindAt, list, Notes, PluginError, readRegular } from "./fs.ts";
 import { allStorable } from "./marketplace.ts";
 
@@ -76,6 +77,12 @@ const PrimitiveConfig = z
       .min(1)
       .max(3),
     fields: Names.min(1).optional(),
+    /** Its conditions on the row's values (`triggers/model.ts`), each field by name. */
+    conditions: z
+      .array(Filter.extend({ fieldId: Name.describe("The name of a field of the watched table.") }).strict())
+      .min(1)
+      .max(MAX_CONDITIONS)
+      .optional(),
   })
   .strict()
   .refine((c) => retiredTable(c.table) || c.operations.every((o) => ROW_OPERATIONS.includes(o as never)), {
@@ -276,7 +283,8 @@ function triggerProblem(
     if (skipped.some((name) => same(name, config.table))) return say("notImported.tableSkipped", { table: config.table });
     const table = primitives.find((p) => same(p.value.name, config.table))?.value;
     if (table && !table.primitive) return say("notImported.tableNotPrimitive", { table: table.name });
-    const field = table && config.fields?.find((f) => !table.fields.some((tf) => same(tf.name, f)));
+    const field =
+      table && [...(config.fields ?? []), ...(config.conditions ?? []).map((c) => c.fieldId)].find((f) => !table.fields.some((tf) => same(tf.name, f)));
     if (field) return say("notImported.notTableField", { field, table: table.name });
   }
   if (config.kind === "poll") return toolProblem(config.server ?? `catalog:${config.catalog}`, names);

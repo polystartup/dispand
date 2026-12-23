@@ -11,6 +11,7 @@ import { definedConsultMode } from "../agents/consults.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
 import { ELEMENT_FIELDS, type Overrides, sameValue, type Upstream } from "./overrides.ts";
 import type { PluginContents } from "./read-plugin.ts";
+import { byFieldIds, fieldNames } from "./trigger-fields.ts";
 
 // What an update of a plugin does to one element, and what of it its owner must see first. A
 // field its owner left alone follows the plugin; how that reads depends on its class. A change
@@ -262,11 +263,11 @@ export async function elementPlans(
     const next: Upstream = { name: d.name, instructions: d.instructions ?? "", concurrency: d.concurrency ?? "parallel", rateCap: d.rateCap ?? 60 };
     let config: unknown = d.config;
     if (d.config.kind === "primitive") {
-      const { table, fields: names, ...rest } = d.config;
-      const tableId = tableNamed(table);
-      const rows = tableId && names ? await db.select({ id: fields.id, name: fields.name }).from(fields).where(eq(fields.tableId, tableId)) : [];
-      const ids = found((names ?? []).map((n) => rows.find((r) => lower(r.name) === lower(n))?.id));
-      config = tableId && ids.length === (names ?? []).length ? { ...rest, tableId, ...(names ? { fields: ids } : {}) } : undefined;
+      const tableId = tableNamed(d.config.table);
+      const named = fieldNames(d.config);
+      const rows = tableId && named.length ? await db.select({ id: fields.id, name: fields.name }).from(fields).where(eq(fields.tableId, tableId)) : [];
+      const ids = found(named.map((n) => rows.find((r) => lower(r.name) === lower(n))?.id));
+      config = tableId && ids.length === named.length ? byFieldIds(d.config, tableId, ids) : undefined;
     } else if (d.config.kind === "poll") {
       const { server, catalog: entry, ...rest } = d.config;
       const toolId = toolNamed(server ?? `catalog:${entry}`);
