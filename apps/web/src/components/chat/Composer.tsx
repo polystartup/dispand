@@ -63,7 +63,7 @@ function useFirstMeetingFocus(firstMeeting: boolean | undefined, typing: boolean
 }
 
 /** The ready-made setups, behind a button in the composer's row: it takes no height of its own on a small screen. Each fills the message box, never sends. */
-function ReadyMadeMenu() {
+function ReadyMadeMenu({ draft }: { draft: boolean }) {
   const { t } = useTranslation("chat");
   const aui = useAui();
   return (
@@ -75,7 +75,8 @@ function ReadyMadeMenu() {
           size="icon"
           aria-label={t("readyMadeMenu")}
           title={t("readyMadeMenu")}
-          className="rounded-full text-muted ready-room:hidden"
+          // Kept in place under a draft, so typing never moves the row: out of sight, of Tab and of screen readers.
+          className={`rounded-full text-muted ready-room:hidden ${draft ? "invisible" : ""}`}
         >
           <LayoutTemplate aria-hidden />
         </Button>
@@ -216,7 +217,7 @@ export function ChatComposer({
                 <MessageSquarePlus aria-hidden />
               </Button>
             )}
-            {offersReadyMade && open && !text && <ReadyMadeMenu />}
+            {offersReadyMade && open && <ReadyMadeMenu draft={!!text} />}
             {dictation.button}
             <ComposerPrimitive.AddAttachment
               multiple
