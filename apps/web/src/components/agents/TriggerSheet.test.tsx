@@ -515,6 +515,21 @@ test("TriggerSheet tries a saved schedule now, and a poll on the item a check sh
   await again.user.click(screen.getByRole("button", { name: "Check" }));
   await again.user.click(await screen.findByRole("button", { name: "Try it on this item" }));
   expect(fake.jobs.try.mock.calls[1]![0]).toEqual({ triggerId: "trigger_1", itemId: "m2" });
+  // Settings changed and not saved: the check shows them, and a trial, which reads the saved poll, isn't offered.
+  fake.triggers.checkPoll.mockResolvedValueOnce({
+    since: new Date(),
+    ok: true,
+    found: 1,
+    noId: 0,
+    tooLarge: 0,
+    more: false,
+    item: '{"id":"m3"}',
+    itemId: "m3",
+  });
+  await again.user.type(screen.getByLabelText("Items at"), "s");
+  await again.user.click(screen.getByRole("button", { name: "Check" }));
+  await waitFor(() => expect(screen.getByRole("status", { name: "Check result" }).textContent).toContain('"m3"'));
+  expect(screen.queryByRole("button", { name: "Try it on this item" })).toBeNull();
 });
 
 test("TriggerSheet shows Try it off, with the reason, where the agent can't run a trial", async () => {

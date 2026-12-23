@@ -7,7 +7,7 @@ import { agents, type JobCause, messages, questions, runs, stepRuns, triggers } 
 import { messageRow } from "../engine/message-parts.ts";
 import { isRunBound, messageView, questionView } from "../engine/views.ts";
 import { memberProcedure, notJob, signedInProcedure, type Admitted, type InitialContext } from "../rpc/context.ts";
-import { CHECK_SINCE_MS, readPoll, trialProblem } from "../triggers/procedures.ts";
+import { CHECK_SINCE_MS, countCheck, readPoll, trialProblem } from "../triggers/procedures.ts";
 import type { KeptInput } from "../engine/kept-input.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { knownTimezone } from "../workflows/schedule.ts";
@@ -90,6 +90,7 @@ const tryTrigger = memberProcedure
     let kept: KeptInput;
     if (trigger.config.kind === "schedule") kept = { kind: "schedule", scheduledFor: now.toISOString() };
     else {
+      countCheck(context.actorId, now);
       const read = await readPoll(context, { id: trigger.agentId, workspaceId: found.workspaceId }, trigger.config, new Date(now.getTime() - CHECK_SINCE_MS));
       // Its read is a call of the tool outside any Job: recorded as a poll's, with how many items it found.
       await recordAudit(context.db, {

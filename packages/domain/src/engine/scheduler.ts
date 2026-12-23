@@ -1,3 +1,4 @@
+import { notTrial } from "./kept-input.ts";
 import { and, asc, type Column, count, desc, eq, gt, inArray, isNull, max, notInArray, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { detached, eachScope, inRunScope, inScope, refuses, type Scope, SYSTEM } from "../db/scope.ts";
@@ -1162,7 +1163,7 @@ export class Scheduler {
     const [active] = await tx
       .select({ id: runs.id })
       .from(runs)
-      .where(and(eq(runs.triggerId, trigger.id), inArray(runs.status, ["running", "waiting"])))
+      .where(and(eq(runs.triggerId, trigger.id), inArray(runs.status, ["running", "waiting"]), notTrial))
       .limit(1);
     return active ? 0 : 1;
   }
@@ -1266,7 +1267,7 @@ export class Scheduler {
       const [active] = await tx
         .select({ id: runs.id })
         .from(runs)
-        .where(and(eq(runs.triggerId, trigger.id), inArray(runs.status, ["running", "waiting"])))
+        .where(and(eq(runs.triggerId, trigger.id), inArray(runs.status, ["running", "waiting"]), notTrial))
         .limit(1);
       if (active) {
         await record("skipped-overlap", {});

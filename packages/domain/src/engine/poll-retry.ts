@@ -1,3 +1,4 @@
+import { notTrial } from "./kept-input.ts";
 import { and, count, eq, isNull, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Tx } from "../db/client.ts";
@@ -75,7 +76,7 @@ export async function retryPollItem(tx: Tx, run: typeof runs.$inferSelect): Prom
   const [jobs] = await tx
     .select({ n: count() })
     .from(runs)
-    .where(and(eq(runs.agentId, run.agentId), eq(runs.triggerId, triggerId), sql`${runs.cause}->>'itemId' = ${itemId}`));
+    .where(and(eq(runs.agentId, run.agentId), eq(runs.triggerId, triggerId), sql`${runs.cause}->>'itemId' = ${itemId}`, notTrial));
   if (jobs!.n >= POLL_ITEM_JOBS) return;
   await tx
     .update(pollItems)
