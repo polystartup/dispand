@@ -7,6 +7,7 @@ import {
   agents,
   events,
   type JobCause,
+  messages,
   pollItems,
   questions as questionsTable,
   runs,
@@ -153,6 +154,21 @@ function outcomeOf(q: QuestionRow, runStatus: RunStatus): "done" | "failed" | "r
   return q.deliveredAt ? "reached" : ACTIVE_RUN.includes(runStatus) ? null : "ended";
 }
 
+/** What each Approval's Job did before asking: its tool calls by name, most used first. Retention empties a call's name: it isn't counted then. */
+async function soFarOf(db: Db, questionIds: string[]) {
+  const soFar = new Map<string, { name: string; count: number }[]>();
+  if (!questionIds.length) return soFar;
+  const counted = await db
+    .select({ id: questionsTable.id, name: messages.text, count: count() })
+    .from(questionsTable)
+    .innerJoin(messages, and(eq(messages.runId, questionsTable.runId), eq(messages.role, "tool"), lte(messages.createdAt, questionsTable.createdAt)))
+    .where(and(inArray(questionsTable.id, questionIds), ne(messages.text, "")))
+    .groupBy(questionsTable.id, messages.text)
+    .orderBy(desc(count()), messages.text);
+  for (const c of counted) soFar.set(c.id, [...(soFar.get(c.id) ?? []), { name: c.name, count: c.count }]);
+  return soFar;
+}
+
 /** An agent's inbox: the consults addressed to it, which a Job of it answers. */
 const agentInbox = (db: Db, workspaceId: string, agentId: string) =>
   and(eq(questionsTable.kind, "consult"), eq(questionsTable.addresseeAgentId, agentId), ofWorkspace(db, workspaceId));
@@ -280,6 +296,9 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
     context.access.workspaceId,
     open.flatMap(({ q, cause }) => (q.runId && openable(q.runId) ? [{ id: q.runId, cause }] : [])),
   );
+  // What each open Approval's Job did before asking, outside a chat (a chat shows it): its tool calls by name, for a reader who may open the run.
+  const asked = open.filter(({ q }) => q.kind === "approval" && !q.rootId && q.placement !== "chat" && openable(q.runId)).map(({ q }) => q.id);
+  const soFar = await soFarOf(context.db, asked);
   const out = [];
   for (const r of rows) {
     out.push({
@@ -307,6 +326,7 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
         : null,
       kind: r.q.kind,
       outcome: outcomeOf(r.q, r.runStatus),
+      soFar: soFar.get(r.q.id) ?? [],
       answeredAt: r.q.answeredAt,
       answeredBy: r.q.answeredBy?.type === "agent" ? { ...r.q.answeredBy, runId: openable(r.q.answeredBy.runId) } : r.q.answeredBy,
       // A consult's: the Job started to answer it, once made.

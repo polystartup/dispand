@@ -29,6 +29,7 @@ const base = {
   workflow: null,
   agent: { id: "agent_1", name: "Clerk" },
   trigger: { id: "trigger_1", name: "Mail" },
+  soFar: [],
   run: { id: "run_abcdef" },
   step: { name: "Clerk" },
   answer: null,
@@ -102,6 +103,22 @@ test("a done Approval says what came of the answer", () => {
   }
   mount({ ...allowed, outcome: null });
   expect(screen.queryByText(/^Done\.|reached/)).toBeNull();
+});
+
+test("a waiting Approval says what its Job did so far, the five most used tools by name and the rest counted", () => {
+  const soFar = [
+    { name: "Read", count: 3 },
+    { name: "Bash", count: 1 },
+  ];
+  mount({ ...approval, soFar });
+  expect(screen.getByText("So far the Job used Read 3 times and Bash once.")).toBeTruthy();
+  cleanup();
+  mount({ ...approval, soFar: ["A", "B", "C", "D", "E", "F", "G"].map((name) => ({ name, count: 2 })) });
+  expect(screen.getByText(/^So far the Job used A 2 times, .* E 2 times, and 2 other tools\.$/)).toBeTruthy();
+  cleanup();
+  // Once answered, the card shows the answer instead.
+  mount({ ...approval, status: "answered", answer: { kind: "permission", decision: "allow" }, answeredAt: at, soFar });
+  expect(screen.queryByText(/^So far/)).toBeNull();
 });
 
 test("an open question is tagged a question", () => {

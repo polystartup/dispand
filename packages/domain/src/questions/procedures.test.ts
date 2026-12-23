@@ -8,7 +8,7 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import { Engine } from "../engine/engine.ts";
 import { answerText } from "../engine/answers.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
-import { events, organizationMembers, pollItems, questions, roots, runs, stepRuns, tables, user, workspaces } from "../db/schema.ts";
+import { events, messages, organizationMembers, pollItems, questions, roots, runs, stepRuns, tables, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { callOf, match, named, optional, owner, parse, shape, statement, statementOf, where } from "../test-support-source.ts";
 import { runnerWithClis, ownerContext, personContext } from "../runners/test-support.ts";
@@ -528,6 +528,27 @@ test("an allowed CLI command says only whether the answer reached the agent, or 
     .set({ answer: { kind: "permission", decision: "deny" } })
     .where(eq(questions.id, question.id));
   expect(await outcome()).toBeNull();
+});
+
+test("an Approval says what its Job did before asking: its tool calls by name, most used first", async () => {
+  const { context, question, emit } = await asked(permission);
+  const soFar = async () => (await call(router.questions.list, { status: "pending" }, { context })).find((q) => q.id === question.id)!.soFar;
+  expect(await soFar()).toEqual([]);
+  const before = new Date(question.createdAt.getTime() - 1000);
+  const [step] = await context.db.select().from(stepRuns).where(eq(stepRuns.id, question.stepRunId!));
+  for (const [id, text] of [
+    ["m_1", "Read"],
+    ["m_2", "Bash"],
+    ["m_3", "Read"],
+    ["m_4", ""],
+  ])
+    await context.db.insert(messages).values({ id: id!, runId: question.runId!, stepRunId: step!.id, role: "tool", text: text!, createdAt: before });
+  // A call after it asked isn't what led to it.
+  await emit({ type: "tool", name: "Grep", status: "started" });
+  expect(await soFar()).toEqual([
+    { name: "Read", count: 2 },
+    { name: "Bash", count: 1 },
+  ]);
 });
 
 test("an approval asked in words is told back in words to a session that was restarted", () => {
