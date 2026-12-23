@@ -5,6 +5,7 @@ import {
   createDb,
   createEngine,
   createMcpConnector,
+  graphMailServer,
   createSecretBox,
   DatabaseLocked,
   DataEvents,
@@ -157,6 +158,9 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
     ...(config.mode === "production" ? { fetch: guardedFetch(ownAddresses()) } : {}),
     appUrl: config.baseURL,
     ...(config.googleClient ? { providedClient: config.googleClient } : {}),
+    ...(config.microsoftClient ? { microsoftClient: config.microsoftClient } : {}),
+    // The catalog entries Dispand serves itself.
+    inProcess: [graphMailServer()],
   });
   // Tool steps call installed tools through the same connector as Settings → Tools. A cloud
   // Job's session gets Dispand's own tools, called in process (the app is read at call time).

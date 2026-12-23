@@ -24,7 +24,9 @@ import { BlockedAddressError } from "./network.ts";
 import type { ToolTransport } from "../db/schema.ts";
 import {
   createOAuthProvider,
-  providesClient,
+  fixedDiscovery,
+  providedIssuer,
+  providedKind,
   secureAddress,
   stateSecrets,
   type OAuthMode,
@@ -350,6 +352,22 @@ export function httpsOnly(inner: typeof fetch): typeof fetch {
   };
 }
 
+/** `microsoftClient`: the install's client for the catalog's Microsoft mail entry, as `providedClient` is Google's. */
+type ConnectorOptions = {
+  fetch?: typeof fetch;
+  appUrl?: string;
+  providedClient?: ProvidedClient;
+  microsoftClient?: ProvidedClient;
+  inProcess?: readonly InProcessServer[];
+};
+
+/** The install's client a tool's sign-in is offered, bound to its entry's issuer; none for any other tool. */
+function boundClient(opts: ConnectorOptions, tool: { catalogId?: string | null; url: string | null }) {
+  const kind = providedKind(tool);
+  const client = kind === "gmail" ? opts.providedClient : kind === "microsoft-mail" ? opts.microsoftClient : undefined;
+  return kind && client ? { ...client, issuer: providedIssuer(kind) } : undefined;
+}
+
 /**
  * The MCP connector (SDK client over Streamable HTTP or SSE). `fetch` is the network policy:
  * production passes `guardedFetch(ownAddresses())`, and the SDK makes every request of an OAuth
@@ -360,9 +378,7 @@ export function httpsOnly(inner: typeof fetch): typeof fetch {
  * callback and the client metadata document). `providedClient` is the install's OAuth client for
  * the catalog's Gmail server (`ProvidedClient`), offered to that server's sign-in only.
  */
-export function createMcpConnector(
-  opts: { fetch?: typeof fetch; appUrl?: string; providedClient?: ProvidedClient; inProcess?: readonly InProcessServer[] } = {},
-): ToolConnector {
+export function createMcpConnector(opts: ConnectorOptions = {}): ToolConnector {
   const fetcher = opts.fetch ?? fetch;
   const net = { fetch: fetcher, inProcess: opts.inProcess ?? [] };
   return {
@@ -370,13 +386,13 @@ export function createMcpConnector(
     callAction,
     authorize,
     finishAuthorization,
-    providesClient: (tool) => opts.providedClient !== undefined && providesClient(tool),
+    providesClient: (tool) => boundClient(opts, tool) !== undefined,
   };
 
   /** The address is the one this connection goes to: the provided client is bound to it here, and to Google's issuer in the provider. */
   function provider(target: ToolTarget, store: OAuthStore, mode: OAuthMode, secrets: Set<string>) {
     if (!opts.appUrl) throw new ToolError("tools.fail.needsAppUrl");
-    return createOAuthProvider(store, mode, opts.appUrl, secrets, providesClient(target) ? opts.providedClient : undefined);
+    return createOAuthProvider(store, mode, opts.appUrl, secrets, { provided: boundClient(opts, target), fixed: fixedDiscovery(target) });
   }
 
   /**
@@ -435,20 +451,21 @@ export function createMcpConnector(
     }
   }
 
+  /**
+   * The callback: the SDK exchanges the code with the flow's verifier, at the authorization server
+   * the flow recorded (or the fixed one), over the connection's fetch. No transport is made: the same
+   * for an HTTP tool and one served in process. A refusal (`error`) is told before this.
+   */
   async function finishAuthorization(target: ToolTarget & { oauth: OAuthStore }, pending: NonNullable<OAuthState["pending"]>, params: URLSearchParams) {
     const host = new URL(target.url).host;
+    const code = params.get("code");
+    if (!code) throw new ToolError("tools.fail.signInUnfinished");
     const oauth = provider(target, target.oauth, { kind: "finish", pending }, new Set());
     const screen = screenedFetch(fetcher, () => undefined);
-    // `finishAuth` is the HTTP transport's own: an in-process server's sign-in isn't finished here.
-    const transport = transportFor(target, screen.fetch, oauth.provider, [], { signal: AbortSignal.timeout(LIST_TIMEOUT_MS), fail: () => undefined }) as
-      StreamableHTTPClientTransport | SSEClientTransport;
-    const finished = (async () => {
-      // Through the proxy: `finishAuth` is the transport's own.
-      await (transport as unknown as { finishAuth(p: URLSearchParams): Promise<void> }).finishAuth(params);
-    })();
+    const fetchFn = httpsOnly(bareTokenErrors(screen.fetch));
     try {
       await Promise.race([
-        finished,
+        startAuthorization(oauth.provider, { serverUrl: target.url, authorizationCode: code, iss: params.get("iss") ?? undefined, fetchFn }),
         new Promise<never>((_, reject) =>
           AbortSignal.timeout(LIST_TIMEOUT_MS).addEventListener("abort", () => reject(new ToolError("tools.fail.timeout", { host })), { once: true }),
         ),
@@ -460,7 +477,6 @@ export function createMcpConnector(
       throw reason(error, host, false);
     } finally {
       oauth.release();
-      await transport.close().catch(() => undefined);
     }
   }
 

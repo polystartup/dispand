@@ -125,6 +125,7 @@ An HTTP catalog tool added without its key (for example one an agent proposed) s
 | Firecrawl | HTTP | Scrape, crawl, map and search the web | An API key (`fc-…`) |
 | Gmail | HTTP, OAuth | Mail through Google's hosted server, for Google Workspace accounts | Your own Google client. See [Gmail](gmail.md) |
 | Gmail (on a runner) | Runner | Mail for any Google account | Your own Google client. See [Gmail](gmail.md) |
+| Microsoft mail | HTTP, OAuth | Outlook.com and Microsoft 365 mail through Microsoft Graph, called by Dispand | The install's Microsoft client, or your own Entra app. See [Microsoft mail](microsoft-mail.md) |
 | Microsoft 365 mail | Runner | Outlook mail, reply drafts only | A sign-in on the runner's machine. See [Microsoft 365](microsoft-365.md) |
 | Fetch | Runner | Fetches a web page as Markdown | A runner |
 | Brave Search | Runner | Web, news, image and local search | A runner and a `BRAVE_API_KEY` |

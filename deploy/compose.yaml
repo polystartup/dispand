@@ -37,6 +37,9 @@ services:
       # The Google OAuth client the catalog's Gmail tool signs in with when a workspace enters none; both or neither.
       GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
       GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
+      # The same for the catalog's Microsoft mail tool; both or neither.
+      MICROSOFT_OAUTH_CLIENT_ID: ${MICROSOFT_OAUTH_CLIENT_ID:-}
+      MICROSOFT_OAUTH_CLIENT_SECRET: ${MICROSOFT_OAUTH_CLIENT_SECRET:-}
     volumes:
       # Attachments, in /data/files. The volume is mounted on /data, which the image owns as the
       # app's user, so a new volume starts writable by it.

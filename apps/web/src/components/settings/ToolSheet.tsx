@@ -340,6 +340,7 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
                 status={current.oauthStatus}
                 clientId={current.enteredClientId}
                 providedClient={current.providedClient}
+                catalogId={current.catalogId}
                 busy={busy}
                 askClient={askClient}
                 onConnect={(client) => void connect(client)}

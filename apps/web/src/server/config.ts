@@ -43,6 +43,8 @@ export type ServerConfig = {
    * `GOOGLE_OAUTH_CLIENT_SECRET`, both or neither): used when a workspace entered none.
    */
   googleClient?: { client_id: string; client_secret: string };
+  /** The same for the catalog's Microsoft mail tool (`MICROSOFT_OAUTH_CLIENT_ID` and `MICROSOFT_OAUTH_CLIENT_SECRET`). */
+  microsoftClient?: { client_id: string; client_secret: string };
 };
 
 export const DEFAULT_SKILLS_DIRECTORY = "https://skills.sh";
@@ -94,6 +96,10 @@ export function loadServerConfig(
   const googleSecret = env.GOOGLE_OAUTH_CLIENT_SECRET?.trim() || undefined;
   if ((googleId === undefined) !== (googleSecret === undefined))
     throw new Error("GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET must be set together, or neither");
+  const microsoftId = env.MICROSOFT_OAUTH_CLIENT_ID?.trim() || undefined;
+  const microsoftSecret = env.MICROSOFT_OAUTH_CLIENT_SECRET?.trim() || undefined;
+  if ((microsoftId === undefined) !== (microsoftSecret === undefined))
+    throw new Error("MICROSOFT_OAUTH_CLIENT_ID and MICROSOFT_OAUTH_CLIENT_SECRET must be set together, or neither");
   const skillsDirectory = parsed ? `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}` : null;
   return {
     mode,
@@ -113,5 +119,6 @@ export function loadServerConfig(
     ...(traceUrl ? { traceUrl } : {}),
     skillsDirectory,
     ...(googleId && googleSecret ? { googleClient: { client_id: googleId, client_secret: googleSecret } } : {}),
+    ...(microsoftId && microsoftSecret ? { microsoftClient: { client_id: microsoftId, client_secret: microsoftSecret } } : {}),
   };
 }
