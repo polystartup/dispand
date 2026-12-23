@@ -444,6 +444,15 @@ test("TriggerSheet checks a poll's settings as they stand: what it found and one
   await user.type(screen.getByLabelText("Items at"), "items");
   await user.click(screen.getByRole("button", { name: "Check" }));
   await waitFor(() => expect(status.textContent).toContain("The result has no list at “items”."));
+  // Arguments that aren't a JSON object are refused here, and the server isn't called.
+  const args = screen.getByLabelText("Arguments (JSON)");
+  for (const typed of ["{{not json", "[[1]"]) {
+    await user.clear(args);
+    await user.type(args, typed);
+    await user.click(screen.getByRole("button", { name: "Check" }));
+    expect(status.textContent).toBe("The arguments are a JSON object: { … }");
+  }
+  expect(fake.triggers.checkPoll).toHaveBeenCalledTimes(2);
   expect(fake.triggers.create).not.toHaveBeenCalled();
 });
 

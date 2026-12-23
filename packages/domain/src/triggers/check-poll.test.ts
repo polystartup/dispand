@@ -83,6 +83,13 @@ test("a check names a trigger only when it is this agent's poll trigger, and rec
     { context },
   );
   await expect(call(router.triggers.checkPoll, { agentId: clerk.id, triggerId: button.id, config }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  // This agent's trigger that isn't a poll isn't named either.
+  const own = await call(
+    router.triggers.create,
+    { agentId: clerk.id, name: "Press", instructions: "Do it.", config: { kind: "manual", placement: "button" } },
+    { context },
+  );
+  await expect(call(router.triggers.checkPoll, { agentId: clerk.id, triggerId: own.id, config }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await call(router.triggers.checkPoll, { agentId: clerk.id, config: { ...config, toolId: "" } }, { context })).toMatchObject({ ok: false });
   const [row] = await context.db.select().from(audit).where(eq(audit.action, "poll.run"));
   expect(row!.details).toEqual({ agentId: clerk.id, status: "checked", found: 0 });
