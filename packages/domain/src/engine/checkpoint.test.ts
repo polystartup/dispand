@@ -284,7 +284,9 @@ test("declining stops the root's Jobs, processes its held events, closes its def
   await s.engine.answer((await s.pendingApproval())[0]!.id, approve, by(s));
   const next = await s.scheduler.tick();
   expect(next).toHaveLength(1);
-  expect((await s.context.db.select().from(eventFires).where(eq(eventFires.triggerId, slow.id))).map((f) => f.status)).toEqual(["started", "deferred"]);
+  expect(
+    (await s.context.db.select().from(eventFires).where(eq(eventFires.triggerId, slow.id)).orderBy(asc(eventFires.createdAt))).map((f) => f.status),
+  ).toEqual(["started", "deferred"]);
   await s.jobsWrite(next);
   const late = await s.scheduler.tick();
   expect(late).toHaveLength(1);
@@ -327,7 +329,7 @@ test("declining stops the root's Jobs, processes its held events, closes its def
   expect(jobs.every((r) => r.status === "failed" && r.error === STOPPED)).toBe(true);
   expect(s.adapter.stops.sort()).toEqual(sessions.sort());
   expect(await s.unprocessed()).toEqual([]);
-  const fires = await s.context.db.select().from(eventFires).where(eq(eventFires.triggerId, slow.id));
+  const fires = await s.context.db.select().from(eventFires).where(eq(eventFires.triggerId, slow.id)).orderBy(asc(eventFires.createdAt));
   expect(fires[0]).toMatchObject({ status: "started" });
   expect(fires.length).toBeGreaterThan(1);
   for (const f of fires.slice(1)) expect(f).toMatchObject({ status: "stopped", message: ROOT_STOPPED, runId: null });
