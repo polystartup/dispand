@@ -406,9 +406,8 @@ function definitionsView(row: PluginRow, named: Record<CreatedKind, Named[]>) {
 /** `a` and then those of `b` it doesn't hold, by id. */
 export const merged = (a: Named[], b: Named[]) => [...a, ...b.filter((n) => !a.some((m) => m.id === n.id))];
 
-/** With plugin scans, each marketplace plugin's update by itself (`autoUpdateOf`), by plugin id; nothing without them. */
+/** Each plugin's update by itself (`autoUpdateOf`), by plugin id. */
 async function autoUpdates(db: Db, scans: PluginScans | undefined, rows: PluginRow[], markets: { id: string; kind: string }[]) {
-  if (!scans) return null;
   const ids = [...new Set(rows.flatMap((r) => (r.autoUpdateBy ? [r.autoUpdateBy] : [])))];
   const names = new Map(
     ids.length ? (await db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, ids))).map((u) => [u.id, u.name]) : [],
@@ -474,7 +473,7 @@ export const list = memberProcedure.handler(async ({ context }) => {
         definitions: definitionsView(r, named),
         available: { skills: [], mcpServers: [], agents: [] },
         notImported: [],
-        ...(auto ? { autoUpdate: auto.get(r.id)! } : {}),
+        autoUpdate: auto.get(r.id)!,
         nativeBehind: false,
         community: false,
       };
@@ -494,7 +493,7 @@ export const list = memberProcedure.handler(async ({ context }) => {
       marketplace: markets.find((m) => m.id === r.marketplaceId)?.name ?? "",
       url: r.url,
       sha: r.sha,
-      ...(auto ? { autoUpdate: auto.get(r.id)! } : {}),
+      autoUpdate: auto.get(r.id)!,
       nativeBehind,
       community: r.community,
       updatedAt: r.updatedAt,

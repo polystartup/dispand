@@ -37,6 +37,7 @@ import { fileValue, forgetConflicts, type HandedTable, partsOf, reopenChanged, s
 import { STEM_PROMPT } from "../engine/job-def.ts";
 import { lockAgents, lockTriggers } from "../engine/step-rows.ts";
 import { DATA_OVERHEAD, TEXT } from "@dispand/runner-protocol";
+import { contentDigest } from "@dispand/runner-protocol/digest";
 import { findAssistant } from "../agents/builtin.ts";
 import { componentsOf, type PluginContents } from "./read-plugin.ts";
 import { movesNativePin, nativePin, pinnedFiles, pluginServers, storePluginFiles } from "./runner-servers.ts";
@@ -474,7 +475,9 @@ export const updatePreview = memberProcedure
       tables: shownTables,
       reviewed,
       releaseNotes,
-      runsNatively: { before: runsNatively.before, after: runsNatively.after, changed: runsNatively.changed },
+      runsNatively: { before: runsNatively.before, after: runsNatively.after, changed: runsNatively.changed, code: runsNatively.code },
+      /** Whether the files its stdio servers run on a runner change (`plugins.digest`). */
+      runnerFiles: { changed: (plan.files?.length ? contentDigest(plan.files) : null) !== row.digest },
       names: await namesIn(context.db, context.access.workspaceId, [conflicts, changes]),
     };
   });
@@ -569,6 +572,8 @@ export const update = managerProcedure
       const row = await findPlugin(context.db, context.access.workspaceId, input.id);
       const shown = await updatePlan(context, row, input.sha);
       const { contents, files, nativeFiles, url, sha, nativeRoot } = shown;
+      // An update by itself applies the commit its preview read, not one the listing moved to since.
+      if (context.autoUpdate?.to && sha !== context.autoUpdate.to) throw new ORPCError("CONFLICT", message("plugins.auto.moved", { plugin: row.name }));
       if (
         (shown.runsNatively.changed ||
           shown.conflicts.length ||
@@ -669,6 +674,8 @@ export const update = managerProcedure
             notImported: contents.notImported,
             digest: await storePluginFiles(tx, row.id, files),
             contentDigest: scanned.digest,
+            // The newer version the sweep found is installed, or older: it looks again.
+            availableSha: null,
             ...pin,
             updatedAt: sql`now()`,
           })

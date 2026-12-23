@@ -350,6 +350,7 @@ function readNative(files: PluginFile[] | undefined): { entries: NativeEntry[]; 
  * A native revision against the pinned one (`before`), as a screen shows it: what each runs, and,
  * when there is a pinned one, every other file that differs (a server may import any of them).
  * `changed` compares the whole revisions (their digests), `digest` is the new one's: the token covers it.
+ * `code`: a file that differs is more than markdown no hook or server names (against no pinned revision: any such file).
  */
 /** Skills', commands' and agents' markdown: its text is on the screen's other sections already. */
 const isMarkdown = (path: string) => path.toLowerCase().endsWith(".md");
@@ -366,6 +367,7 @@ export function nativeReview(before: PluginFile[] | undefined, after: PluginFile
       .concat([...wasDeclared, ...declarations]),
   );
   const instructions = (path: string) => isMarkdown(path) && !runs.has(path);
+  let code = !before?.length && (after ?? []).some((f) => !instructions(f.path));
   if (before?.length) {
     const a = new Map(before.map((f) => [f.path, f.content]));
     const b = new Map((after ?? []).map((f) => [f.path, f.content]));
@@ -377,6 +379,7 @@ export function nativeReview(before: PluginFile[] | undefined, after: PluginFile
         if (b.has(path)) now.push({ key: `instructions:${path}`, kind: "instructions", label: path, text: "after" });
         continue;
       }
+      code = true;
       // A declaration that changed: said so, never with its raw text (its values may be credentials).
       if (declarations.has(path) || wasDeclared.has(path)) {
         if (a.has(path)) was.push({ key: `declaration:${path}`, kind: "declaration", label: path, text: "before" });
@@ -389,5 +392,5 @@ export function nativeReview(before: PluginFile[] | undefined, after: PluginFile
     }
   }
   // Any change to the revision counts, whatever its files are named: nothing is carved out.
-  return { before: was, after: now, changed: digest(before) !== digest(after), digest: digest(after) };
+  return { before: was, after: now, changed: digest(before) !== digest(after), code, digest: digest(after) };
 }

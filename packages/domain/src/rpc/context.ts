@@ -73,10 +73,10 @@ export type InitialContext = {
    * A plugin's update by itself (`plugins/auto-update.ts`): the call runs as `by`, the manager who turned it on, without a
    * session, in the workspace `headers` name (set there); `member` reads their role there live. The update applies only
    * while, under the plugin's lock, it is still set to update as `by` and still holds `contentDigest`, the installed
-   * content its scan was compared with. Never a person's own act (`notJob` refuses it). Server-owned; never built from
-   * request input.
+   * content its preview was compared with, and only to `to`, the commit that preview read. Never a person's own act
+   * (`notJob` refuses it). Server-owned; never built from request input.
    */
-  autoUpdate?: { by: string; contentDigest: string };
+  autoUpdate?: { by: string; contentDigest: string | null; to?: string };
   /** Server-owned bindings of a reviewed agent grant; never built from request input. */
   approvedToolTargets?: { toolId: string; target: string; strictTarget?: string }[];
   /** The workflow as it was when the item that saves it was proposed (`workflows_save`): the save refuses one changed since. Server-owned. */

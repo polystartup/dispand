@@ -355,7 +355,6 @@
       "dashboardStarts": "Un tableau de bord le lance."
     },
     "auto": {
-      "unavailable": "La mise à jour automatique demande l'analyse des plugins, que cette installation n'a pas.",
       "moved": "{{plugin}} a changé pendant sa mise à jour automatique : elle sera retentée.",
       "site": "{{plugin}} vient d'un site de compétences, qui n'a pas de versions à suivre : mettez-le à jour vous-même.",
       "needsScan": "{{plugin}} pourra se mettre à jour automatiquement une fois sa version installée analysée, sans logiciel malveillant."
