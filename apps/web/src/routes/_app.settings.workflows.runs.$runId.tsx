@@ -175,7 +175,7 @@ function RunPage() {
           </div>
         )}
         {/* The person who tried the trigger turns it on, or tries it once more, from here. */}
-        {canManage && isTrial(run.trigger) && run.triggerId && <TrialActions triggerId={run.triggerId} trigger={run.trigger} />}
+        {canManage && isTrial(run.trigger) && run.triggerId && <TrialActions triggerId={run.triggerId} trigger={run.trigger} startedAt={run.createdAt} />}
         {run.error && (
           <p role="alert" className="mt-3 whitespace-pre-wrap rounded-xl bg-surface px-4 py-3 text-[14px] text-danger shadow-card">
             {stored(run.error)}

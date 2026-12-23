@@ -151,6 +151,7 @@ export const triggerRow = (given: Partial<Outputs["triggers"]["list"][number]> =
   rateCap: 10,
   config: { kind: "manual", placement: "button" },
   doneWhen: null,
+  updatedAt: new Date("2026-11-12T10:00:00Z"),
   plugin: null,
   overridden: [],
   lastFires: [],

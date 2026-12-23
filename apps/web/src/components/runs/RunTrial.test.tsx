@@ -16,10 +16,13 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-function mount(firing: { type: string; trial?: boolean; itemId?: string; eventId?: string }) {
+// After the fixture trigger's last save.
+const STARTED = new Date("2026-11-12T11:00:00Z");
+
+function mount(firing: { type: string; trial?: boolean; itemId?: string; eventId?: string }, startedAt = STARTED) {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <TrialActions triggerId="trigger_1" trigger={firing} />
+      <TrialActions triggerId="trigger_1" trigger={firing} startedAt={startedAt} />
     </QueryClientProvider>,
   );
   return userEvent.setup();
@@ -56,4 +59,12 @@ test("a trial whose trigger is on says so, tries a change on the same change, an
   mount({ type: "schedule", trial: true });
   await waitFor(() => expect(fake.triggers.get).toHaveBeenCalled());
   expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("a trial of a trigger saved since it started asks to try it once more before turning it on", async () => {
+  fake.triggers.get.mockResolvedValue(triggerRow({ kind: "poll", enabled: false, tryRefused: null, config: poll } as never));
+  mount({ type: "poll", trial: true, itemId: "m2" }, new Date("2026-11-12T09:00:00Z"));
+  expect(await screen.findByText("It was changed since this trial: try it once more before you turn it on.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Turn it on" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Try once more" })).toBeTruthy();
 });

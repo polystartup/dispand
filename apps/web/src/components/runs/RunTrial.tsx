@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -18,16 +18,19 @@ export function TrialTag() {
 }
 
 /**
- * On a trial's page, for the person who started it: Turn it on, while its trigger is off, with where it starts from; and Try
+ * On a trial's page, for the person who started it: Turn it on, while its trigger is off and as it was tried, with where it
+ * starts from; and Try
  * once more, on the same input (now, the same poll item, the same recorded change). Nothing while the trigger can't be read.
  */
-export function TrialActions({ triggerId, trigger: firing }: { triggerId: string; trigger: Firing }) {
+export function TrialActions({ triggerId, trigger: firing, startedAt }: { triggerId: string; trigger: Firing; startedAt: Date }) {
   const { t } = useTranslation("runs");
   const note = useId();
-  const client = useQueryClient();
   const trigger = useQuery({ ...orpc.triggers.get.queryOptions({ input: { id: triggerId } }), retry: false });
-  const turnOn = useMutation(orpc.triggers.update.mutationOptions({ onSuccess: () => client.invalidateQueries({ queryKey: orpc.triggers.key() }) }));
-  if (!trigger.data) return null;
+  // The query client refetches triggers once one is updated.
+  const turnOn = useMutation(orpc.triggers.update.mutationOptions());
+  if (!trigger.data || trigger.isError) return null;
+  // Saved since this trial started: what it tried isn't what would run, so it is tried again first.
+  const changed = new Date(trigger.data.updatedAt) > new Date(startedAt);
   const kind = trigger.data.config.kind;
   const input = { ...(firing.itemId === undefined ? {} : { itemId: firing.itemId }), ...(firing.eventId === undefined ? {} : { eventId: firing.eventId }) };
   return (
@@ -36,6 +39,8 @@ export function TrialActions({ triggerId, trigger: firing }: { triggerId: string
         <p role="status" className="text-[14px] text-muted">
           {t("trial.on")}
         </p>
+      ) : changed ? (
+        <p className="text-[14px] text-muted">{t("trial.changed")}</p>
       ) : (
         <div className="grid gap-1.5">
           <div>

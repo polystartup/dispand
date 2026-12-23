@@ -207,7 +207,8 @@
     "from": {
       "schedule": "It runs at its next scheduled time.",
       "poll": "The poll starts from now: items that arrived since, this one included, start no Job.",
-      "change": "Changes made while it was off start no Job: only the next ones do."
-    }
+      "change": "Changes made while it was off start no Job, unless made in the last few seconds: only the next ones do."
+    },
+    "changed": "It was changed since this trial: try it once more before you turn it on."
   }
 }
