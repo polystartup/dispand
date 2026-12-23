@@ -270,10 +270,11 @@ export async function elementPlans(
       const tableId = tableNamed(d.config.table);
       const named = fieldNames(d.config, d.doneWhen);
       const rows = tableId && named.length ? await db.select({ id: fields.id, name: fields.name }).from(fields).where(eq(fields.tableId, tableId)) : [];
-      const ids = found(named.map((n) => rows.find((r) => lower(r.name) === lower(n))?.id));
-      const all = tableId && ids.length === named.length;
-      config = all ? byFieldIds(d.config, tableId, ids) : undefined;
-      if (d.doneWhen) check = all && resolves ? checkByIds(d.doneWhen, d.config, wroteIn, ids) : undefined;
+      const ids = named.map((n) => rows.find((r) => lower(r.name) === lower(n))?.id);
+      // The config's own fields come first: a check's field not there yet holds back the check only.
+      const own = fieldNames(d.config).length;
+      config = tableId && found(ids.slice(0, own)).length === own ? byFieldIds(d.config, tableId, ids) : undefined;
+      if (d.doneWhen) check = config && resolves && found(ids).length === ids.length ? checkByIds(d.doneWhen, d.config, wroteIn, ids) : undefined;
     } else if (d.config.kind === "poll") {
       const { server, catalog: entry, ...rest } = d.config;
       const toolId = toolNamed(server ?? `catalog:${entry}`);
@@ -283,8 +284,9 @@ export async function elementPlans(
     const parsed = config === undefined ? undefined : TriggerConfig.safeParse(config);
     if (parsed?.success) next.config = parsed.data;
     const parsedCheck = check === undefined ? undefined : DoneWhen.nullable().safeParse(check);
-    // A trigger made before plugins carried checks has none underneath: no check stays no change.
-    if (parsedCheck?.success && (parsedCheck.data !== null || "doneWhen" in (trigger.upstream ?? {}))) next.doneWhen = parsedCheck.data;
+    // A trigger made before plugins carried checks has none underneath: its own check, or none, stays its own.
+    if (parsedCheck?.success && ("doneWhen" in (trigger.upstream ?? {}) || (trigger.doneWhen === null && parsedCheck.data !== null)))
+      next.doneWhen = parsedCheck.data;
     const current = {
       name: trigger.name,
       instructions: trigger.instructions,

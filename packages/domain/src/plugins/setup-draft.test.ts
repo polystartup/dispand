@@ -276,6 +276,10 @@ test("a trigger's check names one of the draft's tables, and on the row only a f
     { path: "triggers.1.doneWhen.wroteIn", problem: "“Invoices” isn't one of the draft's tables" },
     { path: "triggers.2.doneWhen.rowMeets", problem: "Only a Table change of created or changed rows checks the row that started the Job" },
   ]);
+  const chat = withDraft((d) => {
+    (d.triggers as unknown[]).push({ name: "Ask", agent: "Intake", config: { kind: "manual", placement: "chat" }, doneWhen: { wroteIn: "Matters" } });
+  });
+  expect(problemsOf(chat)).toEqual([{ path: "triggers.4.doneWhen", problem: "A chat has no check on its result" }]);
 });
 
 test("a parent the setup can't make is a problem, never a throw", () => {

@@ -200,6 +200,7 @@ function checkProblems(t: SetupDraft["triggers"][number], isTable: (name: string
   const out: [string, string][] = [];
   if (t.doneWhen?.wroteIn !== undefined && !isTable(t.doneWhen.wroteIn))
     out.push(["doneWhen.wroteIn", `“${t.doneWhen.wroteIn}” isn't one of the draft's tables`]);
+  if (t.doneWhen && t.config.kind === "manual" && t.config.placement === "chat") out.push(["doneWhen", "A chat has no check on its result"]);
   if (t.doneWhen?.rowMeets && (t.config.kind !== "primitive" || t.config.operations.includes("deleted")))
     out.push(["doneWhen.rowMeets", "Only a Table change of created or changed rows checks the row that started the Job"]);
   return out;
