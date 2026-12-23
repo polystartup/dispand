@@ -801,9 +801,9 @@
     "browser": {
       "unsupported": "Les notifications du navigateur demandent HTTPS ou localhost. La cloche compte toujours ce qui attend.",
       "title": "Notifications du navigateur",
-      "granted": "Activées : ce navigateur vous prévient quand un agent pose une question, même sans onglet Dispand ouvert.",
+      "granted": "Activées : ce navigateur vous prévient de ce que vous avez choisi ci-dessus, même sans onglet Dispand ouvert.",
       "denied": "Bloquées dans les réglages de ce navigateur.",
-      "default": "Soyez prévenu quand un agent pose une question, même sans onglet Dispand ouvert.",
+      "default": "Désactivées dans ce navigateur.",
       "turnOn": "Activer",
       "failed": "Les notifications n’ont pas pu être activées dans ce navigateur. Réessayez.",
       "ios": "Sur iPhone ou iPad : touchez Partager, puis Sur l’écran d’accueil, ouvrez Dispand depuis votre écran d’accueil et activez-y les notifications.",
@@ -814,7 +814,8 @@
       "thisBrowser": "Ce navigateur",
       "remove": "Retirer",
       "removeLabel": "Retirer {{device}}"
-    }
+    },
+    "settingsLink": "Choisissez de quoi et comment être prévenu dans <profile>Votre profil</profile>."
   },
   "prompt": {
     "label": "Notifications sur cet appareil",

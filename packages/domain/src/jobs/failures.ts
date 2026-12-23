@@ -1,4 +1,5 @@
 import { and, countDistinct, desc, eq, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client.ts";
 import { agents, runs, user, workflows } from "../db/schema.ts";
 import { recordAudit } from "../audit/record.ts";
@@ -19,9 +20,11 @@ export const attentionKey = (workspaceId: string, userId: string) => `${workspac
  * `STOPPED`: by hand, at a declined checkpoint, a revoked consult, a deleted agent), not a
  * consult's Job (the Job that asked gets its failure), not acknowledged yet.
  */
-const failedByItself = () =>
-  and(eq(runs.status, "failed"), or(isNull(runs.error), ne(runs.error, STOPPED)), sql`coalesce(${runs.cause}->>'kind', '') <> 'consult'`);
-const unacknowledgedFailure = () => and(failedByItself(), isNull(runs.failureAcknowledgedAt));
+const failedByItself = (r: Runs = runs) =>
+  and(eq(r.status, "failed"), or(isNull(r.error), ne(r.error, STOPPED)), sql`coalesce(${r.cause}->>'kind', '') <> 'consult'`);
+/** `r`: the runs table, or an alias of it (`push/sender.ts`). */
+export const unacknowledgedFailure = (r: Runs = runs) => and(failedByItself(r), isNull(r.failureAcknowledgedAt));
+type Runs = Record<"status" | "error" | "cause" | "failureAcknowledgedAt" | "trigger" | "triggerId" | "workflowId" | "source" | "id", AnyPgColumn>;
 
 /** The failures that need the reader in `workspaceId`: their own, as the bell counts and the Inbox lists them. */
 export const failureNeedsYou = (reader: RunReader, workspaceId: string) =>
@@ -33,8 +36,11 @@ export const failureNeedsYou = (reader: RunReader, workspaceId: string) =>
  * (a chat, a Job's button, a workflow's Start), a Stem Job, or a Job whose trigger was deleted
  * since, is its own.
  */
-const failureSource = sql<string>`case when ${runs.trigger}->>'type' in ('schedule', 'event', 'poll') and coalesce(${runs.triggerId}, ${runs.workflowId}) is not null
-  then ${runs.source} || ':' || coalesce(${runs.triggerId}, ${runs.workflowId}) else 'run:' || ${runs.id} end`;
+export const sourceOf = (
+  r: Runs = runs,
+) => sql<string>`case when ${r.trigger}->>'type' in ('schedule', 'event', 'poll') and coalesce(${r.triggerId}, ${r.workflowId}) is not null
+  then ${r.source} || ':' || coalesce(${r.triggerId}, ${r.workflowId}) else 'run:' || ${r.id} end`;
+const failureSource = sourceOf();
 
 /** How many Inbox items the reader's failures in `workspaceId` make, one per source, as `failuresOf` lists them: what the bell counts. */
 export async function failureItemsOf(reader: RunReader, workspaceId: string) {

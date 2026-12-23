@@ -58,6 +58,9 @@ const ALSO = new Set([
   "step_runs.pending_kind", // a kind, `pending_action`'s
   "step_runs.pending_paused", // a kind: why `pending_action` is paused
   "step_runs.resume_ended", // a flag, `resume_after_session`'s
+  "notification_settings.waiting", // a flag
+  "notification_settings.job_failed", // a flag
+  "notification_settings.push", // a flag
 ]);
 /** Whether SYSTEM may read `table.column`. */
 const allowed = (table: string, column: string) => ALLOWED.test(column) || ALSO.has(`${table}.${column}`);

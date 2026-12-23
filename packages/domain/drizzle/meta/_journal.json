@@ -1639,6 +1639,13 @@
       "when": 1798057687538,
       "tag": "0233_job_rerun",
       "breakpoints": true
+    },
+    {
+      "idx": 234,
+      "version": "7",
+      "when": 1798057689447,
+      "tag": "0234_notification_settings",
+      "breakpoints": true
     }
   ]
 }

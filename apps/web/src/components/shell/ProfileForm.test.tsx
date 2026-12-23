@@ -6,29 +6,27 @@ import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
-const { ProfileDialog } = await import("./ProfileDialog.tsx");
+const { ProfileForm } = await import("./ProfileForm.tsx");
 
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
 });
 
-function open(onOpenChange = vi.fn()) {
+function open() {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ProfileDialog open onOpenChange={onOpenChange} />
+      <ProfileForm />
     </QueryClientProvider>,
   );
-  return onOpenChange;
 }
 
-test("ProfileDialog › shows the counter and the hint, saves, and blocks above 1,000", async () => {
+test("Your profile › shows the counter, saves, says so, and blocks above 1,000", async () => {
   fake.profile.get.mockResolvedValue({ description: "Billing" });
   fake.profile.update.mockResolvedValue({ description: "Refunds" });
-  const onOpenChange = open();
-  const box = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Your profile" });
+  open();
+  const box = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Profile description" });
   await vi.waitFor(() => expect(box.value).toBe("Billing"));
-  expect(screen.getByText("What you know and can answer. Agents in every workspace you belong to read this to decide whether to ask you.")).toBeTruthy();
   expect(screen.getByText("7 / 1,000")).toBeTruthy();
 
   const user = userEvent.setup();
@@ -42,14 +40,14 @@ test("ProfileDialog › shows the counter and the hint, saves, and blocks above 
   await user.type(box, "  Refunds ");
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.profile.update.mock.calls[0]![0]).toEqual({ description: "  Refunds " });
-  await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  expect((await screen.findByRole("status")).textContent).toBe("Saved.");
 });
 
-test("ProfileDialog › a failed save shows the error and keeps the text", async () => {
+test("Your profile › a failed save shows the error and keeps the text", async () => {
   fake.profile.get.mockResolvedValue({ description: null });
   fake.profile.update.mockRejectedValue(new Error("Could not save"));
   open();
-  const box = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Your profile" });
+  const box = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Profile description" });
   // Disabled until the saved text is read.
   await vi.waitFor(() => expect(box.disabled).toBe(false));
   const user = userEvent.setup();
@@ -59,16 +57,12 @@ test("ProfileDialog › a failed save shows the error and keeps the text", async
   expect(box.value).toBe("Billing");
 });
 
-test("ProfileDialog › reopening shows nothing cached: it waits for what the server has now", async () => {
+test("Your profile › opened again, it shows nothing cached: it waits for what the server has now", async () => {
   fake.profile.get.mockResolvedValueOnce({ description: "Billing" });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = (isOpen: boolean) => (
-    <QueryClientProvider client={client}>
-      <ProfileDialog open={isOpen} onOpenChange={vi.fn()} />
-    </QueryClientProvider>
-  );
+  const view = (isOpen: boolean) => <QueryClientProvider client={client}>{isOpen && <ProfileForm />}</QueryClientProvider>;
   const { rerender } = render(view(true));
-  const box = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Your profile" });
+  const box = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Profile description" });
   await vi.waitFor(() => expect(box().value).toBe("Billing"));
   rerender(view(false));
   await vi.waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
@@ -82,13 +76,9 @@ test("ProfileDialog › reopening shows nothing cached: it waits for what the se
 test("ProfileDialog › a failed read on reopening shows no cached text and no way to save", async () => {
   fake.profile.get.mockResolvedValueOnce({ description: "Billing" });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = (isOpen: boolean) => (
-    <QueryClientProvider client={client}>
-      <ProfileDialog open={isOpen} onOpenChange={vi.fn()} />
-    </QueryClientProvider>
-  );
+  const view = (isOpen: boolean) => <QueryClientProvider client={client}>{isOpen && <ProfileForm />}</QueryClientProvider>;
   const { rerender } = render(view(true));
-  const box = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Your profile" });
+  const box = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Profile description" });
   await vi.waitFor(() => expect(box().value).toBe("Billing"));
   rerender(view(false));
   await vi.waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());

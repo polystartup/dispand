@@ -379,11 +379,12 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a look-alike address, or a custom tool at Graph's address, gets neither the install's client nor the in-process server",
   "Graph's own words never reach the agent, and a page token elsewhere gets no token",
   "drafts wait in the mailbox and run unasked; sending carries the whole message, keeps a copy in Sent, and asks by default".
-- **A Web Push carries no content**: a sentence saying the item's kind (a question, a decision, a reached budget or limit per Job) and,
+- **A Web Push carries no content**: a sentence saying the item's kind (a question, a decision, a reached budget or limit per Job, a failed Job, never why it failed) and,
   when there is one, the agent or workflow it is for, how many items it announces, the newest one's id, and, for the app icon's
   badge, how many items wait for its recipient in that workspace: a number, no words.
   [`sender.test.ts`](packages/domain/src/push/sender.test.ts): "a new approval sends one payload of exactly the sentence, the count, the item's id and the number waiting, no question text",
-  "a push's badge counts every item waiting in that workspace, those pushed before too, never one answered".
+  "a push's badge counts every item waiting in that workspace, those pushed before too, never one answered",
+  "a Job of theirs that failed sends one push naming its agent, never its error, and the Inbox item's run".
 
 ### [Secrets, logs and telemetry](docs/security/secrets-and-telemetry.md)
 

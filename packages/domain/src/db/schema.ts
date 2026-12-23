@@ -2847,3 +2847,38 @@ export const pushDeliveries = pgTable(
   },
   (t) => [primaryKey({ columns: [t.questionId, t.subscriptionId] }), index("push_deliveries_subscription_idx").on(t.subscriptionId)],
 );
+
+/**
+ * A failed Job pushed to a subscription (`push/sender.ts`): never sent to it again, and no later
+ * failure from the same source (`failureSource`) is pushed to it while one pushed waits for an acknowledgement.
+ */
+export const pushFailureDeliveries = pgTable(
+  "push_failure_deliveries",
+  {
+    runId: text("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    subscriptionId: text("subscription_id")
+      .notNull()
+      .references(() => pushSubscriptions.id, { onDelete: "cascade" }),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.runId, t.subscriptionId] }), index("push_failure_deliveries_subscription_idx").on(t.subscriptionId)],
+);
+
+/**
+ * What a person hears about and how (Your profile's Notifications, `push/settings.ts`). No row: the
+ * defaults, the same as each column's.
+ */
+export const notificationSettings = pgTable("notification_settings", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  /** An approval, a question or a notice waits for them in the Inbox. */
+  waiting: boolean("waiting").notNull().default(true),
+  /** A Job of theirs (`runs.owner_id`) failed. */
+  jobFailed: boolean("job_failed").notNull().default(true),
+  /** By Web Push, on each device they turned notifications on for. */
+  push: boolean("push").notNull().default(true),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

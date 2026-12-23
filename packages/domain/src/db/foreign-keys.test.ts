@@ -133,7 +133,9 @@ const OUTSIDE = new Set([
   "workspaces",
   "push_subscriptions",
   "push_deliveries",
+  "push_failure_deliveries",
   "push_keys",
+  "notification_settings",
 ]);
 
 test("every foreign key between workspace tables is listed with what keeps it in one workspace", async () => {

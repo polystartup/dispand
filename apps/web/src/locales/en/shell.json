@@ -59,7 +59,9 @@
   "profile": {
     "title": "Your profile",
     "hint": "What you know and can answer. Agents in every workspace you belong to read this to decide whether to ask you.",
-    "counter": "{{used}} / {{max}}"
+    "counter": "{{used}} / {{max}}",
+    "description": "Profile description",
+    "saved": "Saved."
   },
   "workspace": {
     "current": "Current workspace",
@@ -120,5 +122,18 @@
     "save": "Save password",
     "wrong": "Your current password is wrong.",
     "done": "Password changed. Your other devices were signed out."
+  },
+  "notifications": {
+    "title": "Notifications",
+    "intro": "Dispand tells you when something needs you, even with no tab open.",
+    "when": "Tell me when",
+    "waiting": "An approval or question waits for me",
+    "jobFailed": "A Job of mine fails",
+    "by": "Tell me by",
+    "push": "Notifications on my devices",
+    "noDevice": "No device gets notifications yet. Turn them on here, on each phone or computer you use.",
+    "saved": "Saved.",
+    "failed": "That didn't save. Try again.",
+    "loadFailed": "Your notification settings couldn't be loaded. Reload the page."
   }
 }
