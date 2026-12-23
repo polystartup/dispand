@@ -157,6 +157,15 @@ test.each(CATALOG.map((e) => [e.id, e] as const))("%s holds what every entry mus
   if (e.oauth?.client === "microsoft") expect(new URL(e.url).hostname).toBe("graph.microsoft.com");
 });
 
+test("every row of the catalog's table in the user docs names an entry", () => {
+  const table = userDocs.split("| Entry | Kind |")[1]!.split("\n\n")[0]!;
+  const rows = table
+    .split("\n")
+    .slice(2)
+    .map((line) => line.split(" | ")[0]!.slice(2));
+  expect(rows.filter((name) => !CATALOG.some((e) => e.name === name))).toEqual([]);
+});
+
 test("a search entry's actions all ask, even those its server marks read-only", () => {
   for (const id of ["firecrawl", "tavily", "exa"]) {
     const entry = catalogEntry(id)!;
