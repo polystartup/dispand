@@ -3,16 +3,26 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { expect, test } from "vitest";
 
-// A fresh process, where Node's own fetch has already set up its bundled undici, as when the app's
-// first outgoing call comes before this module loads: from then on, fetch runs on this package's undici.
-test("fetch runs on the package's undici, the one that handles an idle HTTP/2 connection closing", () => {
-  const module = new URL("./dispatcher.ts", import.meta.url);
-  const undici = pathToFileURL(createRequire(module).resolve("undici")).href;
+const module = new URL("./dispatcher.ts", import.meta.url);
+const undici = pathToFileURL(createRequire(module).resolve("undici")).href;
+
+/** The dispatcher Node's fetch uses in a fresh process whose fetch set up Node's bundled undici before this module loaded. */
+function dispatcherAfterLoad(env: NodeJS.ProcessEnv): string {
   const script = `
     await fetch("data:,first");
     await import(${JSON.stringify(module.href)});
-    const { Agent, getGlobalDispatcher } = await import(${JSON.stringify(undici)});
-    process.stdout.write(String(getGlobalDispatcher() instanceof Agent));
+    const { Agent, EnvHttpProxyAgent, getGlobalDispatcher } = await import(${JSON.stringify(undici)});
+    const used = getGlobalDispatcher();
+    process.stdout.write(used instanceof EnvHttpProxyAgent ? "proxy" : used instanceof Agent ? "agent" : "bundled");
   `;
-  expect(execFileSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" })).toBe("true");
+  return execFileSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", env });
+}
+
+test("fetch runs on the package's undici, the one that handles an idle HTTP/2 connection closing", () => {
+  const { NODE_USE_ENV_PROXY: _, NODE_OPTIONS: __, ...env } = process.env;
+  expect(dispatcherAfterLoad(env)).toBe("agent");
+});
+
+test("Node's proxy support, when on, stays on", () => {
+  expect(dispatcherAfterLoad({ ...process.env, NODE_USE_ENV_PROXY: "1" })).toBe("proxy");
 });
