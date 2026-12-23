@@ -75,3 +75,23 @@ test("not offered where Turn on can't work or wasn't wanted: refused in the brow
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(screen.queryByRole("group")).toBeNull();
 });
+
+test("a Turn on that fails stays offered and says so, and Turn on again works", async () => {
+  browser("default");
+  fake.push.subscribe.mockRejectedValueOnce(new Error("offline"));
+  render(<NotifyPrompt />);
+  await userEvent.click(await screen.findByRole("button", { name: "Turn on" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Notifications could not be turned on in this browser. Try again.");
+  await userEvent.click(screen.getByRole("button", { name: "Turn on" }));
+  expect((await screen.findByRole("status")).textContent).toBe("On: this device tells you when an agent asks.");
+});
+
+test("refused in the browser's own dialog: answered, and no line says it is on", async () => {
+  const { requestPermission } = browser("default");
+  requestPermission.mockResolvedValueOnce("denied");
+  render(<NotifyPrompt />);
+  await userEvent.click(await screen.findByRole("button", { name: "Turn on" }));
+  expect(screen.queryByRole("group")).toBeNull();
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(fake.push.subscribe).not.toHaveBeenCalled();
+});
