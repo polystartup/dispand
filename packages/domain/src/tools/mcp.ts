@@ -126,7 +126,11 @@ const MAX_DESCRIPTION = 4000;
 /** Pages of `tools/list` read at most (each page counts towards the same byte budget). */
 const MAX_PAGES = 64;
 
-const Action = McpAction.extend({ outputSchema: McpAction.shape.inputSchema.optional(), readOnly: z.literal(true).optional() });
+const Action = McpAction.extend({
+  outputSchema: McpAction.shape.inputSchema.optional(),
+  readOnly: z.literal(true).optional(),
+  leftOut: z.literal(true).optional(),
+});
 
 /** NUL and lone surrogates become U+FFFD, so the value fits Postgres text and JSONB. */
 function storable<T>(value: T): T {
@@ -500,11 +504,11 @@ export function createMcpConnector(
         ...(tool.annotations?.readOnlyHint === true ? { readOnly: true as const } : {}),
       };
       const name = candidate.name.slice(0, 100);
-      // An action too large to keep is left out alone: the server's other actions stay usable.
-      if ([candidate.inputSchema, candidate.outputSchema].some((schema) => schema !== undefined && JSON.stringify(schema).length > MAX_SCHEMA_BYTES)) {
-        return { name, description: "", inputSchema: { type: "object" as const }, leftOut: true as const };
-      }
-      const parsed = Action.safeParse(candidate);
+      // An action too large to keep is left out alone, its whole name checked as any other's: the server's other actions stay usable.
+      const tooLarge = [candidate.inputSchema, candidate.outputSchema].some(
+        (schema) => schema !== undefined && JSON.stringify(schema).length > MAX_SCHEMA_BYTES,
+      );
+      const parsed = Action.safeParse(tooLarge ? { name: candidate.name, description: "", inputSchema: { type: "object" }, leftOut: true } : candidate);
       if (!parsed.success) throw new ToolError("tools.fail.actionInvalid", { name, problem: z.prettifyError(parsed.error).slice(0, 200) });
       return parsed.data;
     });

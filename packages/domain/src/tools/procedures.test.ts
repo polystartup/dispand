@@ -118,14 +118,23 @@ test("refresh keeps the last actions when the server is gone", async () => {
 test("an action over the schema limit is left out alone: the tool keeps the others and names it, until a listing no longer has it", async () => {
   const context = await ownerContext();
   const big: FakeAction = { name: "create_field", inputSchema: { type: "object", description: "x".repeat(70 * 1024) } };
-  const server = await fake([echo, big]);
+  const listed = [echo, big];
+  const server = await fake(listed);
   const tool = await call(router.tools.create, { name: "Base", url: server.url, transport: "streamable-http", headers: {} }, { context });
   expect(tool.actions.map((a) => a.name)).toEqual(["echo"]);
   expect(tool.actionsLeftOut).toEqual(["create_field"]);
   expect(tool.actionsError).toBeNull();
-  const smaller = await fake([echo]);
-  const moved = await call(router.tools.update, { id: tool.id, url: smaller.url }, { context });
-  expect((await call(router.tools.refresh, { id: moved.id }, { context })).actionsLeftOut).toEqual([]);
+  // The same server no longer offers it: the next listing names nothing left out.
+  listed.pop();
+  expect((await call(router.tools.refresh, { id: tool.id }, { context })).actionsLeftOut).toEqual([]);
+  listed.push(big);
+  await call(router.tools.refresh, { id: tool.id }, { context });
+  // Moved to a server that can't list yet, it names nothing the old server left out.
+  const gone = await fake([echo]);
+  await gone.close();
+  const moved = await call(router.tools.update, { id: tool.id, url: gone.url }, { context });
+  expect(moved.actionsLeftOut).toEqual([]);
+  expect(moved.actionsError).not.toBeNull();
 });
 
 test("update: at the same address an omitted header is kept and an empty one removed", async () => {

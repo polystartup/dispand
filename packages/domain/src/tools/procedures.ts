@@ -329,7 +329,7 @@ async function updateRunnerTool(
       name: input.name ?? current.name,
       runnerId,
       runnerTool,
-      ...(moved ? { actions: [], refreshedAt: null, catalogId: null, permissionRevision: sql`${toolsTable.permissionRevision} + 1` } : {}),
+      ...(moved ? { actions: [], actionsLeftOut: [], refreshedAt: null, catalogId: null, permissionRevision: sql`${toolsTable.permissionRevision} + 1` } : {}),
     })
     .where(eq(toolsTable.id, current.id))
     .returning();
@@ -410,7 +410,9 @@ const update = managerProcedure
             auth: authOf(oauth, headersSealed),
             ...oauthColumns,
             // Another server's actions don't describe this one, nor does the catalog entry it came from.
-            ...(moved ? { actions: [], refreshedAt: null, catalogId: null, permissionRevision: sql`${toolsTable.permissionRevision} + 1` } : {}),
+            ...(moved
+              ? { actions: [], actionsLeftOut: [], refreshedAt: null, catalogId: null, permissionRevision: sql`${toolsTable.permissionRevision} + 1` }
+              : {}),
           })
           // A write that holds only while a field is as it was read (a Stem decision): compared in the write itself.
           .where(

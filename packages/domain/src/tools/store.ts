@@ -512,6 +512,7 @@ export async function retarget(db: Db | Tx, row: Row, url: string, transport: To
       auth: authOf(row.auth === "oauth", headersSealed),
       permissionRevision: sql`${toolsTable.permissionRevision} + 1`,
       actions: [],
+      actionsLeftOut: [],
       refreshedAt: null,
       ...(row.auth === "oauth" ? { ...NO_OAUTH, oauthStatus: "authorize" as const } : {}),
     })
