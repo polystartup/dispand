@@ -59,6 +59,8 @@ async function setup(withTool = true, extraTools: (context: Awaited<ReturnType<t
             return inputRequired({ inputRequests: { approval_choice: { method: "elicitation/create", params } as never }, requestState: "s" });
           }
           if (confirms && answer?.content?.approval_choice !== "ALLOW_ONCE") return { ...text("Action canceled."), isError: true };
+          // "Lost": it acts, then its reply never comes back (the connection drops).
+          if (args.title === "Lost") return (calls.push(["create_issue", args]), void server.close(), new Promise<never>(() => {}));
           // "Fail": the tool answers with an error.
           return (calls.push(["create_issue", args]), args.title === "Fail" ? { ...text("no such repository"), isError: true } : text("created #1"));
         },
@@ -266,7 +268,7 @@ test("a call's result reaches the session unchanged when its Audit row can't be 
   expect(s.calls).toEqual([["create_issue", { title: "Bug" }]]);
 });
 
-test("an approval says what came of its call: done, or failed when the tool answered with an error", async () => {
+test("an approval says what came of its call: done, failed when the tool answered with an error, and nothing when no answer came back", async () => {
   const s = await setup();
   const list = await named(s.client, "github_list_issues");
   const create = await named(s.client, "github_create_issue");
@@ -278,6 +280,11 @@ test("an approval says what came of its call: done, or failed when the tool answ
   await s.client.callTool({ name: list, arguments: {} });
   expect((await s.client.callTool({ name: create, arguments: { title: "Fail" } })).isError).toBe(true);
   expect(await outcomes()).toMatchObject({ [listed]: "done", [failed]: "failed" });
+  // Its reply lost: the tool may have acted, so nothing is said, rather than that it answered with an error.
+  const lost = await s.approve(`mcp__job_tools__${create}`, { title: "Lost" });
+  expect((await s.client.callTool({ name: create, arguments: { title: "Lost" } })).isError).toBe(true);
+  expect(s.calls).toContainEqual(["create_issue", { title: "Lost" }]);
+  expect(await outcomes()).toMatchObject({ [lost]: null });
 });
 
 test("an approval runs one call", async () => {

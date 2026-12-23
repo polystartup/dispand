@@ -67,7 +67,8 @@ export interface ToolCaller {
     sessionId: string,
   ): Promise<{ key: string; label: string; spec: ToolSpec; ask?: false; always?: true; trace?: (args: unknown) => string | undefined }[]>;
   /** `approved`: the owner allowed this very call when it asked (a plain confirmation its tool's server asks for is theirs). */
-  call(sessionId: string, key: string, args: unknown, signal: AbortSignal, approved?: boolean): Promise<{ text: string; isError: boolean }>;
+  /** `unanswered`: the tool gave no answer (timed out, its reply lost, never sent), so whether it acted is unknown. */
+  call(sessionId: string, key: string, args: unknown, signal: AbortSignal, approved?: boolean): Promise<{ text: string; isError: boolean; unanswered?: true }>;
   /** The owner answered "always allow" for this tool: the caller makes it `ask: false` from now on, where that is kept. */
   allowAlways?(sessionId: string, key: string): Promise<void>;
 }
@@ -1098,16 +1099,18 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       return key;
     });
     if (run == null) return;
-    let outcome: { text: string; isError: boolean };
+    let outcome: { text: string; isError: boolean; unanswered?: true };
     try {
       outcome = await cancellable(execution.controller.signal, () => this.tools.call(id, run, call.args, execution.controller.signal, approved));
     } catch (err) {
       if (execution.controller.signal.aborted) return;
       logError("cloud tool call failed", err, { ref: id });
-      outcome = { text: "The tool call failed.", isError: true };
+      outcome = { text: "The tool call failed.", isError: true, unanswered: true };
     }
-    // Kept apart from the call: a failed write never stops its result reaching the session.
-    if (approved) await this.recordOutcome(id, !outcome.isError).catch((err: unknown) => logError("approval outcome not recorded", err, { ref: id }));
+    // Kept apart from the call: a failed write never stops its result reaching the session. Nothing is said of a call the
+    // tool never answered: it may still have acted.
+    if (approved && !outcome.unanswered)
+      await this.recordOutcome(id, !outcome.isError).catch((err: unknown) => logError("approval outcome not recorded", err, { ref: id }));
     // A stopped session keeps its state as the stop left it.
     await this.active(id, execution, async () => {
       const record = !outcome.isError && recordCall ? recordResultOf(outcome) : undefined;

@@ -71,9 +71,10 @@ function toolsHandler(app: PlatformApp) {
           // here answers a plain confirmation its server asks for during the call.
           const called = await installed.call(tool, item.action, args, ctx.requestInfo?.signal ?? new AbortController().signal, !!approved);
           await recordToolCall(app.db, job, tool, item.action, called);
-          // Kept apart from the call: a failed write never hides the tool's result from the session.
-          if (approved)
-            await recordOutcome(app.db, approved, called.ok && !called.result.isError).catch((err: unknown) =>
+          // Kept apart from the call: a failed write never hides the tool's result from the session. Only what the tool answered:
+          // a call it never answered (timed out, its reply lost, never sent) may still have acted, so nothing is said of it.
+          if (approved && called.ok)
+            await recordOutcome(app.db, approved, !called.result.isError).catch((err: unknown) =>
               logError("approval outcome not recorded", err, { ref: job.runId }),
             );
           if (!called.ok) return text(storedSentence(called.error), true);
