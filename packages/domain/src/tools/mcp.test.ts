@@ -266,11 +266,13 @@ describe("in-process servers", () => {
   const own: InProcessServer = {
     catalogId: "own-entry",
     serves: (url) => url === ADDRESS,
-    open(target, { signal }) {
+    open(target, { signal, fail }) {
       opened.push({ headers: target.headers, signal });
       const server = new Server({ name: "own", version: "1.0.0" }, { capabilities: { tools: {} } });
       server.setRequestHandler("tools/list", () => ({ tools: [{ name: "echo", inputSchema: { type: "object" } }] }));
       server.setRequestHandler("tools/call", async (request) => {
+        if (request.params.name === "refuse") fail(new ToolError("tools.fail.signInFailed", { host: "mail.test" }));
+        if (request.params.name === "throw") throw new Error("NO [AUTHENTICATIONFAILED] the server's own words");
         if (request.params.name === "wait") await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
         return { content: [{ type: "text", text: `hi ${target.headers.user}` }] };
       });
@@ -299,6 +301,14 @@ describe("in-process servers", () => {
     await expect(withOwn.listActions(target)).rejects.toMatchObject({ say: { key: "tools.fail.unreachable" } });
     await expect(withOwn.callAction(target, "echo", {}, signal())).rejects.toBeInstanceOf(ToolError);
     expect(opened).toEqual([]);
+  });
+
+  test("a short reason of its own reaches the caller as is, and anything else only as unreachable", async () => {
+    const target = { url: ADDRESS, transport: "streamable-http" as const, headers: {}, catalogId: "own-entry" };
+    await expect(withOwn.callAction(target, "refuse", {}, signal())).rejects.toMatchObject({ say: { key: "tools.fail.signInFailed" } });
+    const thrown = withOwn.callAction(target, "throw", {}, signal());
+    await expect(thrown).rejects.toMatchObject({ say: { key: "tools.fail.unreachable" } });
+    await expect(thrown).rejects.not.toThrow(/own words/);
   });
 
   test("cancelling the call aborts the server's signal", async () => {

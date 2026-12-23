@@ -101,15 +101,19 @@ export type ToolConnector = {
  * through the same client as any HTTP tool, over an in-memory pair. It is picked by the tool's
  * catalog entry and its exact address together, never by the address alone: a custom tool naming the
  * same address gets no server. `open` makes a server for one connection: `signal` ends with the
- * connection (its deadline, a cancel), `fetch` is the connector's network policy, screened, and
- * `authProvider` the tool's sign-in, if it has one. The server keeps its own byte budget, and its
- * errors are short reasons of its own: nothing a remote server said.
+ * connection (its deadline, a cancel, its end), `fetch` is the connector's network policy, screened,
+ * and `authProvider` the tool's sign-in, if it has one. `fail` ends the listing or call with a short
+ * reason of Dispand's own (a `ToolError`), as the caller sees it; any other error it throws reaches the
+ * caller only as "unreachable". The server keeps its own byte budget, and never passes on what a
+ * remote server said.
  */
 export type InProcessServer = {
   catalogId: string;
   serves(url: string): boolean;
-  open(target: ToolTarget, context: { signal: AbortSignal; fetch: typeof fetch; authProvider?: OAuthClientProvider }): Server;
+  open(target: ToolTarget, context: InProcessContext): Server;
 };
+
+export type InProcessContext = { signal: AbortSignal; fail(error: ToolError): void; fetch: typeof fetch; authProvider?: OAuthClientProvider };
 
 /** Each schema, as JSON. */
 export const MAX_SCHEMA_BYTES = 64 * 1024;
@@ -168,7 +172,7 @@ function transportFor(
   fetcher: typeof fetch,
   authProvider: OAuthClientProvider | undefined,
   inProcess: readonly InProcessServer[],
-  signal: AbortSignal,
+  connection: Pick<InProcessContext, "signal" | "fail">,
 ): Transport {
   const url = new URL(target.url);
   // An OAuth connection's requests (the flow's included) are https only, and its token refusals bare.
@@ -178,7 +182,7 @@ function transportFor(
   if (own) {
     const [client, server] = InMemoryTransport.createLinkedPair();
     // The server ends with the connection: closing the client side closes its side too.
-    void own.open(target, { signal, fetch, ...(authProvider ? { authProvider } : {}) }).connect(server);
+    void own.open(target, { ...connection, fetch, ...(authProvider ? { authProvider } : {}) }).connect(server);
     inner = client;
   } else {
     // Only an in-process server answers an address that isn't http(s): a custom tool naming one reaches nothing.
@@ -231,7 +235,7 @@ async function withClient<T>(
   const ended = new AbortController();
   try {
     if (both.aborted) throw both.reason;
-    transport = transportFor(target, screen.fetch, auth?.provider, net.inProcess, AbortSignal.any([both, ended.signal]));
+    transport = transportFor(target, screen.fetch, auth?.provider, net.inProcess, { signal: AbortSignal.any([both, ended.signal]), fail: stop });
     const opened = transport;
     return await Promise.race([
       (async () => {
@@ -436,7 +440,7 @@ export function createMcpConnector(
     const oauth = provider(target, target.oauth, { kind: "finish", pending }, new Set());
     const screen = screenedFetch(fetcher, () => undefined);
     // `finishAuth` is the HTTP transport's own: an in-process server's sign-in isn't finished here.
-    const transport = transportFor(target, screen.fetch, oauth.provider, [], AbortSignal.timeout(LIST_TIMEOUT_MS)) as
+    const transport = transportFor(target, screen.fetch, oauth.provider, [], { signal: AbortSignal.timeout(LIST_TIMEOUT_MS), fail: () => undefined }) as
       StreamableHTTPClientTransport | SSEClientTransport;
     const finished = (async () => {
       // Through the proxy: `finishAuth` is the transport's own.
