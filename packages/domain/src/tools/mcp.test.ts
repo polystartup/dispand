@@ -1,7 +1,8 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, expect, test } from "vitest";
-import { createMcpConnector, inboundProblem, MAX_MESSAGE_VALUES, MAX_RESPONSE_BYTES, MAX_RESULT_TEXT, ToolError } from "./mcp.ts";
+import { Server } from "@modelcontextprotocol/server";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { createMcpConnector, type InProcessServer, inboundProblem, MAX_MESSAGE_VALUES, MAX_RESPONSE_BYTES, MAX_RESULT_TEXT, ToolError } from "./mcp.ts";
 import { guardedFetch, ownAddresses } from "./network.ts";
 import { startFakeMcp, type FakeAction } from "./test-server.ts";
 
@@ -257,4 +258,66 @@ test("an action its server marks read-only is listed as such, and only then", as
     ["plain", undefined],
     ["odd", undefined],
   ]);
+});
+
+describe("in-process servers", () => {
+  const ADDRESS = "mail+imap://mail.test:993";
+  const opened: { headers: Record<string, string>; signal: AbortSignal }[] = [];
+  const own: InProcessServer = {
+    catalogId: "own-entry",
+    serves: (url) => url === ADDRESS,
+    open(target, { signal, fail }) {
+      opened.push({ headers: target.headers, signal });
+      const server = new Server({ name: "own", version: "1.0.0" }, { capabilities: { tools: {} } });
+      server.setRequestHandler("tools/list", () => ({ tools: [{ name: "echo", inputSchema: { type: "object" } }] }));
+      server.setRequestHandler("tools/call", async (request) => {
+        if (request.params.name === "refuse") fail(new ToolError("tools.fail.signInFailed", { host: "mail.test" }));
+        if (request.params.name === "throw") throw new Error("NO [AUTHENTICATIONFAILED] the server's own words");
+        if (request.params.name === "wait") await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+        return { content: [{ type: "text", text: `hi ${target.headers.user}` }] };
+      });
+      return server;
+    },
+  };
+  const withOwn = createMcpConnector({ inProcess: [own] });
+  afterEach(() => void opened.splice(0));
+
+  test("the catalog entry at its exact address is served in process, with its settings", async () => {
+    const target = { url: ADDRESS, transport: "streamable-http" as const, headers: { user: "someone" }, catalogId: "own-entry" };
+    expect(await withOwn.listActions(target)).toEqual([{ name: "echo", description: "", inputSchema: { type: "object" } }]);
+    // Its settings are redacted from what it returns, like any header.
+    expect(await withOwn.callAction(target, "echo", {}, signal())).toEqual({ text: "hi ••••", isError: false });
+    expect(opened.map((o) => o.headers)).toEqual([{ user: "someone" }, { user: "someone" }]);
+    // Each server's signal ends with its connection.
+    expect(opened.map((o) => o.signal.aborted)).toEqual([true, true]);
+  });
+
+  test.each([
+    ["a custom tool naming the reserved address", { catalogId: null, url: ADDRESS }],
+    ["another entry naming it", { catalogId: "gmail", url: ADDRESS }],
+    ["the entry at another address", { catalogId: "own-entry", url: "mail+imap://mail.test:994" }],
+  ])("%s reaches no server", async (_, tool) => {
+    const target = { ...tool, transport: "streamable-http" as const, headers: { user: "someone" } };
+    await expect(withOwn.listActions(target)).rejects.toMatchObject({ say: { key: "tools.fail.unreachable" } });
+    await expect(withOwn.callAction(target, "echo", {}, signal())).rejects.toBeInstanceOf(ToolError);
+    expect(opened).toEqual([]);
+  });
+
+  test("a short reason of its own reaches the caller as is, and anything else only as unreachable", async () => {
+    const target = { url: ADDRESS, transport: "streamable-http" as const, headers: {}, catalogId: "own-entry" };
+    await expect(withOwn.callAction(target, "refuse", {}, signal())).rejects.toMatchObject({ say: { key: "tools.fail.signInFailed" } });
+    const thrown = withOwn.callAction(target, "throw", {}, signal());
+    await expect(thrown).rejects.toMatchObject({ say: { key: "tools.fail.unreachable" } });
+    await expect(thrown).rejects.not.toThrow(/own words/);
+  });
+
+  test("cancelling the call aborts the server's signal", async () => {
+    const target = { url: ADDRESS, transport: "streamable-http" as const, headers: {}, catalogId: "own-entry" };
+    const cancel = new AbortController();
+    const call = withOwn.callAction(target, "wait", {}, cancel.signal);
+    await vi.waitFor(() => expect(opened).toHaveLength(1));
+    cancel.abort();
+    await expect(call).rejects.toMatchObject({ say: { key: "tools.fail.cancelled" } });
+    expect(opened[0]!.signal.aborted).toBe(true);
+  });
 });
