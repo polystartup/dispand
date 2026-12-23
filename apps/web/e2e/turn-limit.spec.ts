@@ -50,3 +50,39 @@ test("a Job at 50 model calls in one turn asks its person, and goes on once told
     await rpc(page, "agents/delete", { id: agent.id });
   }
 });
+
+// In a chat the same Approval shows in the chat, and Stop ends the turn, not the chat.
+test("a chat at 50 model calls asks in the chat, and Stop this turn leaves the chat open", async ({ page }) => {
+  const chatModel = await startFakeModel("turn-limit-chat-model", () => ({ call: { name: "nope", args: {} } }));
+  await openApp(page);
+  const own = await rpc<{ id: string }>(page, "pages/create", { title: "Rows chat" });
+  const agent = await pricedAgent(page, chatModel, "turn-limit-chat-model", "Chat checker");
+  try {
+    const trigger = await rpc<{ id: string }>(page, "triggers/create", {
+      agentId: agent.id,
+      name: "Talk about rows",
+      instructions: "",
+      config: { kind: "manual", placement: "chat" },
+    });
+    await rpc(page, "widgets/create", { pageId: own.id, type: "trigger-form", triggerId: trigger.id, title: "Rows chat" });
+    await page.goto(`/p/${own.id}`);
+    await hydrated(page);
+    const chat = page.getByRole("region", { name: "Rows chat" });
+    await chat.getByRole("textbox", { name: "Message", exact: true }).fill("Check every row.");
+    await chat.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(chat.getByText(/^The agent has made 50 model calls in this turn/)).toBeVisible({ timeout: 60_000 });
+    const stop = chat.getByRole("button", { name: "Stop this turn" });
+    await stop.scrollIntoViewIfNeeded();
+    await shoot(page, "turn-limit-chat-desktop");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await stop.scrollIntoViewIfNeeded();
+    await shoot(page, "turn-limit-chat-phone");
+    await stop.click();
+    await expect(stop).toBeHidden();
+    await expect(chat.getByRole("textbox", { name: "Message", exact: true })).toBeEnabled();
+    expect(chatModel.requests).toHaveLength(50);
+  } finally {
+    await rpc(page, "agents/delete", { id: agent.id });
+    await chatModel.close();
+  }
+});

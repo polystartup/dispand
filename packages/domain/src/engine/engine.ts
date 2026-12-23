@@ -356,6 +356,7 @@ export class Engine {
         syncWaiting: (tx, stepId, runId, out) => this.syncWaiting(tx, stepId, runId, out),
         hold: (tx, stepId, action, out) => this.budgets.hold(tx, stepId, action, out),
         settleRoot: (tx, q, answer, actor) => this.checkpoints.settleRoot(tx, q, answer, actor),
+        stopIn: (tx, runId, out) => this.stopIn(tx, runId, out),
       },
     );
     this.consults = new Consulting(db, {

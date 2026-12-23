@@ -37,7 +37,7 @@ import { writeMemory } from "../memory/store.ts";
 import { TEXTS } from "./builtins.ts";
 import { createModelClient, MAX_RETRY_WAIT_MS, MODEL_RETRIES } from "./clients.ts";
 import { fakeFetch, fixture } from "./fake-fetch.ts";
-import { OMITTED_TEXT, type ChatItem } from "./model-client.ts";
+import { OMITTED_TEXT, type ChatItem, type TurnInput } from "./model-client.ts";
 import { fakeModel, say, use, type Script } from "./test-model.ts";
 import { CloudRunner, textStream, type ToolCaller } from "./runner.ts";
 import { stored } from "../messages/index.ts";
@@ -1502,6 +1502,49 @@ test("Stop at the bound of model calls ends the Job as stopped by hand", async (
   expect(model.inputs).toHaveLength(50);
 });
 
+test("Stop at the bound of model calls on one branch stops the whole Job: a parallel branch makes no more calls", async () => {
+  let a = 0;
+  let b = 0;
+  let releaseB!: () => void;
+  const heldB = new Promise<void>((resolve) => {
+    releaseB = resolve;
+  });
+  const client = () => ({
+    async turn(input: TurnInput) {
+      const branchB = input.items.some((i) => i.role === "user" && i.text === "Branch B.");
+      if (branchB) {
+        b += 1;
+        await heldB;
+      } else a += 1;
+      return { text: "", toolCalls: [{ id: `c${a}-${b}`, name: "ask_user", args: { questions: [] } }], raw: {}, stop: "tool_use" as const };
+    },
+  });
+  const branches = (agentId: string): WorkflowDef => ({
+    trigger: { type: "manual", field: { id: "n_go", key: "go", type: "button", label: "Go" } },
+    steps: [
+      { id: "n_a", key: "a", type: "agent", name: "A", agentId, prompt: "Branch A." },
+      { id: "n_b", key: "b", type: "agent", name: "B", agentId, prompt: "Branch B." },
+    ],
+    edges: [
+      { from: "n_go", to: "n_a" },
+      { from: "n_go", to: "n_b" },
+    ],
+  });
+  const { engine, workflow, harness } = await setup(branches, { client });
+  await priceM(engine.db, harness.id);
+  const runId = await engine.startRun(workflow.id);
+  const q = await pendingQuestion(engine, runId);
+  expect(b).toBe(1);
+  await engine.answer(q.id, { kind: "permission", decision: "deny" });
+  const run = await until(engine, runId, "failed");
+  expect(run.error).toBe(STOPPED);
+  releaseB();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(b).toBe(1);
+  expect(a).toBe(50);
+  expect(await stepOf(engine, runId, "n_b")).toMatchObject({ status: "failed", error: STOPPED });
+});
+
 test("in a chat, the bound of model calls asks in the chat, and Stop ends the turn, not the chat", async () => {
   const loop: Script[] = Array.from({ length: 50 }, (_, i) => use("ask_user", { questions: [] }, `c${i}`));
   const model = fakeModel(...loop, say("Here."));
@@ -1583,6 +1626,29 @@ test("no call of an answer stopped at the output limit runs, whichever was being
     ["a", TEXTS.cutArgs("GitHub_list_repos")],
     ["b", TEXTS.cutArgs("GitHub_list_repos")],
   ]);
+});
+
+test.each([
+  ["written, then Stop", false],
+  ["written as the reply to the Approval", true],
+])("a message sent while the bound of model calls waits in a chat shared since goes once it is stopped: %s", async (_, reply) => {
+  const loop: Script[] = Array.from({ length: 50 }, (_, i) => use("ask_user", { questions: [] }, `c${i}`));
+  const model = fakeModel(...loop, say("Here."));
+  const { context, engine, workflow, harness } = await setup(chat, { client: model.client });
+  await priceM(engine.db, harness.id);
+  const runId = await engine.startRun(workflow.id);
+  const q = await pendingQuestion(engine, runId);
+  // Shared while it waits: the message starts a new session, once the old one owes nothing.
+  await call(router.runs.share, { runId, version: 0 }, { context });
+  if (reply) await engine.replyChat(runId, { text: "Just the first ten.", attachmentIds: [], continueChat: false, answers: [q.id] });
+  else {
+    expect((await engine.sendChat(runId, "Just the first ten.")).queuedId).toBeDefined();
+    await engine.answer(q.id, { kind: "permission", decision: "deny" });
+  }
+  await whenRun(engine, runId, async () => model.inputs[50]);
+  expect(model.inputs[50]!.items.at(-1)).toMatchObject({ role: "user", text: expect.stringContaining("Just the first ten.") });
+  const queued = await context.db.select({ state: chatQueue.state }).from(chatQueue).where(eq(chatQueue.runId, runId));
+  expect(queued.filter((x) => x.state === "pending")).toEqual([]);
 });
 
 test("an empty text delta doesn't stall the session", async () => {

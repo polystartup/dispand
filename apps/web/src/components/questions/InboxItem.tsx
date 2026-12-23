@@ -63,7 +63,8 @@ function useInboxText() {
       return t(`asked.checkpoint.${checkpointKind(c)}` as "asked.checkpoint.other", { count: c.jobs });
     }
     const limit = turnLimitInput(payload);
-    if (limit) return t("asked.turnLimit", { count: limit.calls });
+    // No count once retention emptied the run (its input is `{}`): no number rather than a false one.
+    if (limit) return limit.calls ? t("asked.turnLimit", { count: limit.calls }) : t("asked.turnLimitEmptied");
     if (payload.kind === "choice") return payload.questions.map((q) => q.question).join(" · ");
     if (payload.kind === "consult") return payload.question;
     const words = approvalWords(payload);

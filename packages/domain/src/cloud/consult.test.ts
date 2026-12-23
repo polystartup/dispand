@@ -178,7 +178,7 @@ test("a consulted Job at the bound of model calls asks nobody: it ends, and its 
   // Priced: unpriced, its calls count at the dearest rates and its limit per Job holds it first.
   await s.context.db
     .insert(modelPrices)
-    .values({ harnessId: s.expert.harnessId!, model: "m", inputMicros: 1, outputMicros: 1, cacheReadMicros: 1, cacheWriteMicros: 1 });
+    .values({ harnessId: s.expert.harnessId, model: "m", inputMicros: 1, outputMicros: 1, cacheReadMicros: 1, cacheWriteMicros: 1 });
   const { runId } = await call(router.jobs.start, { triggerId: s.trigger.id }, { context: s.context });
   await s.until(runId, "succeeded");
   expect(s.seen.expert).toHaveLength(50);

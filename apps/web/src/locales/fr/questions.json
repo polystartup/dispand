@@ -60,6 +60,7 @@
     },
     "turnLimit_one": "A demandé à continuer après {{count}} appel au modèle",
     "turnLimit_other": "A demandé à continuer après {{count}} appels au modèle",
+    "turnLimitEmptied": "A demandé à continuer",
     "words": "A demandé : {{words}}",
     "useWith": "Voulait utiliser {{what}} : {{input}}",
     "use": "Voulait utiliser {{what}}",
