@@ -561,7 +561,7 @@
     },
     "budgetFallback": "A matching API can use the workspace budget if no subscription is available.",
     "budgetOnly": "API calls count toward the workspace budget.",
-    "subscriptionsOnly": "Runs you start or schedule use your own subscriptions. If they're all busy, the run waits.",
+    "subscriptionsOnly": "Work you start uses your own subscriptions, and a schedule its owner's; a schedule set to run on the workspace model key matches nothing. If they're all busy, the run waits.",
     "previewFailed": "Couldn't check what these tags match.",
     "retry": "Try again",
     "pickTag": "Select a tag to find matching models.",

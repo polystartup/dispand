@@ -561,7 +561,7 @@
     },
     "budgetFallback": "Une API correspondante peut utiliser le budget de l’espace si aucun abonnement n’est disponible.",
     "budgetOnly": "Les appels d’API comptent dans le budget de l’espace.",
-    "subscriptionsOnly": "Ce que vous lancez ou planifiez utilise vos propres abonnements. S’ils sont tous occupés, l’exécution attend.",
+    "subscriptionsOnly": "Ce que vous lancez utilise vos propres abonnements, et une planification ceux de son propriétaire ; une planification qui s’exécute sur la clé de modèle de l’espace de travail ne correspond à rien. S’ils sont tous occupés, l’exécution attend.",
     "previewFailed": "Impossible de vérifier ce que ces étiquettes trouvent.",
     "retry": "Réessayer",
     "pickTag": "Choisissez une étiquette pour trouver des modèles.",

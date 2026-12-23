@@ -57,7 +57,7 @@ Choose **Model** to pick what runs the agent, in three columns: **Harness**, **M
 
 - **Class**: **Frontier**, **Premium**, **Standard**, **Economy** or **Lightweight**. Dispand keeps the list of models in each class, and updates it with each release.
 - **Provider**: **Anthropic** or **OpenAI**.
-- **Billing**: **User subscription** (the subscription of the person who starts the work, enrolled on a runner) or **Workspace API** (the workspace's API keys, within its budgets).
+- **Billing**: **User subscription** (the subscription of the person whose work it is, enrolled on a runner: whoever starts it, or a schedule's owner unless its **Runs on** is **Workspace model key**; see [Triggers](../automate/triggers.md#schedule)) or **Workspace API** (the workspace's API keys, within its budgets).
 - **Harness**: the workspace's harnesses, by name. An OpenAI-compatible harness, or one that skips approvals, matches only when you select it here.
 
 A model must match at least one tag in each group you use. A group left empty allows any option. Tick **Frontier** and **Premium** with **Anthropic**, for example, and the agent may run on Anthropic's Frontier and Premium models only.

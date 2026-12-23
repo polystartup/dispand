@@ -217,7 +217,6 @@ export async function previewRule(
     workspaceId: viewer.workspaceId,
     triggerId: null,
     workflowId: null,
-    version: 0,
   };
   const facts = await factsOf(db, asker, null, rule, { toolIds, online });
   const byId = new Map(facts.map((f) => [f.id, f]));
