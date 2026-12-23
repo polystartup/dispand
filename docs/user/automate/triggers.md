@@ -55,7 +55,7 @@ Any member can chat with any agent: if the agent has no enabled **Chat** trigger
   - **Schedule**: the time is skipped.
   - **Table change**, **Poll** and **Webhook**: the change, item or delivery waits until the Job ends.
 - **Done when**, for every kind but a **Chat**: what each Job must leave behind, checked by Dispand when the Job ends, never by an AI. A Job that ends without it is **failed**, with the reason "Finished, but its result isn't there" and the check it missed, so it reaches your Inbox like any failure. There are two checks, and you can set one or both:
-  - **It added or changed a row in**: pick a table. The Job must have added or changed at least one row of that table itself.
+  - **It added or changed a row in**: pick a table. The Job must have added or changed at least one row of that table itself, a row it imported from a CSV file included (its dry run adds none).
   - **The row that started it**, for a **Table change** of created or changed rows: select **Add a check on the row** and set a field, a condition and a value, as in a table's **Filter** (up to five, all of which must hold). They are read on the row as it is when the Job ends. With **Status is Sent**, a Job that ends before it sets Status to Sent fails.
 
   A Job keeps the check its trigger had when it started. If the table or a field the check names is deleted, the check is skipped: no Job fails because of it, and the sheet says "This check is skipped until you fix it."

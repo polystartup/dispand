@@ -7,6 +7,7 @@ import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, launchedStep, ownerContext, runnerWithClis } from "../runners/test-support.ts";
 import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
+import { IMPORT, ROW_WRITES } from "./done-when.ts";
 import { Engine } from "./engine.ts";
 import { Scheduler } from "./scheduler.ts";
 import { FakeAdapter } from "./test-support.ts";
@@ -77,6 +78,29 @@ test("a Job that added no row to the table its check names is failed, with why; 
   expect([(await s.runOf(before)).status, (await s.runOf(after)).status]).toEqual(["failed", "succeeded"]);
 });
 
+test("a CSV import into the checked table counts once it added rows, never its dry run", async () => {
+  const s = await setup();
+  const go = await s.trigger({ kind: "manual", placement: "button" }, { wroteIn: s.reminders.id });
+  const upload = async (text: string) =>
+    (await call(router.files.upload, { tableId: s.reminders.id, file: new File([text], "r.csv", { type: "text/csv" }) }, { context: s.context })).id;
+  const two = await upload("Name\nCall Ada\nCall Bob\n");
+  const importing = async (attachmentId: string, dryRun: boolean) => {
+    const runId = await s.start(go.id);
+    const done = await callPlatformTool(s.context, s.job(runId), "rows_import_file", { tableId: s.reminders.id, attachmentId, dryRun });
+    expect(done).toMatchObject({ ok: true });
+    await s.end(runId);
+    return (await s.runOf(runId)).status;
+  };
+  expect([await importing(two, true), await importing(two, false)]).toEqual(["failed", "succeeded"]);
+});
+
+test("every tool of Dispand's that writes rows is sorted: it adds or changes rows, or deletes them", async () => {
+  const { ALL_TOOLS } = await import("../platform/call.ts");
+  const writing = ALL_TOOLS.filter((t) => t.write && t.name.startsWith("rows_")).map((t) => t.name);
+  // A new one lands here: add it to ROW_WRITES when it adds or changes rows. Field changes (a retype) aren't a row written.
+  expect(writing.sort()).toEqual([...ROW_WRITES, IMPORT, "rows_delete"].sort());
+});
+
 test("a Table change's check on the row that started the Job reads the row as it is when the Job ends", async () => {
   const s = await setup();
   const approved = [{ fieldId: s.status.id, op: "is" as const, value: "Approved" }];
@@ -103,12 +127,20 @@ test("a check that no longer reads (its table deleted) fails no Job and shows on
   const s = await setup();
   const go = await s.trigger({ kind: "manual", placement: "button" }, { wroteIn: s.reminders.id });
   expect(go.doneWhenProblem).toBeNull();
+  const weekly = await s.trigger({ kind: "schedule", cron: "0 9 * * 1", timezone: "UTC" }, { wroteIn: s.reminders.id });
   await call(router.tables.delete, { id: s.reminders.id }, { context: s.context });
   const runId = await s.start(go.id);
   await s.end(runId);
   expect((await s.runOf(runId)).status).toBe("succeeded");
   const now = await call(router.triggers.get, { id: go.id }, { context: s.context });
   expect(now.doneWhenProblem).toBe(stored("triggers.doneWhen.tableGone"));
+  // Saving the sheet as it is (its config sent again) keeps the broken check rather than refusing the save.
+  const renamed = await call(router.triggers.update, { id: go.id, name: "Go again", config: go.config }, { context: s.context });
+  expect(renamed).toMatchObject({ name: "Go again", doneWhen: { wroteIn: s.reminders.id } });
+  // Nor does a new time for a schedule whose check it keeps, sent again as it was or not.
+  const later = { kind: "schedule" as const, cron: "0 10 * * 1", timezone: "UTC" };
+  for (const doneWhen of [undefined, { wroteIn: s.reminders.id }])
+    expect(await call(router.triggers.update, { id: weekly.id, config: later, doneWhen }, { context: s.context })).toMatchObject({ config: later });
 
   const refused = (config: Parameters<typeof s.trigger>[0], doneWhen: DoneWhen) => expect(s.trigger(config, doneWhen)).rejects.toMatchObject;
   const rowMeets = [{ fieldId: s.status.id, op: "not-empty" as const }];

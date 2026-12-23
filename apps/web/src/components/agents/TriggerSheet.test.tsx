@@ -310,6 +310,12 @@ test("TriggerSheet sets what a Job must leave behind: a row in a table, the row 
   expect((await screen.findByRole("alert")).textContent).toBe("This check is skipped until you fix it. Its table was deleted.");
   await again.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.triggers.update.mock.calls[0]![0]).not.toHaveProperty("doneWhen");
+  // The deleted table is listed as such, so that "No table to check" clears the check.
+  const wrote = within(screen.getByRole("group", { name: "Done when" })).getByLabelText<HTMLSelectElement>("It added or changed a row in");
+  expect(wrote.selectedOptions[0]!.textContent).toBe("A deleted table");
+  await again.selectOptions(wrote, "");
+  await again.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.triggers.update.mock.calls[1]![0]).toMatchObject({ doneWhen: null });
 });
 
 test("TriggerSheet creates a table-change trigger on a primitive table: its changes, its fields and its hour's cap", async () => {

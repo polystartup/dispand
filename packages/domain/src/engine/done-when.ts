@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { audit, events, rows, type RunTrigger, tables } from "../db/schema.ts";
 import { queryProblem } from "../data/query.ts";
@@ -9,7 +9,9 @@ import type { DoneWhen } from "../triggers/model.ts";
 // A trigger's "Done when": what a Job of it must leave behind, checked by the server when the Job ends, never by a model.
 
 /** The platform tools that add or change a row: what "it added or changed a row" counts, from the Job's own Audit rows. */
-const ROW_WRITES = ["rows_create", "rows_update"];
+export const ROW_WRITES = ["rows_create", "rows_update"];
+/** A CSV import counts once it added a row: its row says how many (`items`), none for a dry run. */
+export const IMPORT = "rows_import_file";
 
 /**
  * Why a Job that ended well missed the check it started with (a stored message), or null when it holds. A check that
@@ -34,7 +36,10 @@ export async function missedCheck(tx: Tx, run: { id: string; workspaceId: string
             eq(audit.jobId, run.id),
             eq(audit.action, "platform.call"),
             eq(audit.result, "ok"),
-            inArray(sql`${audit.details}->>'tool'`, ROW_WRITES),
+            or(
+              inArray(sql`${audit.details}->>'tool'`, ROW_WRITES),
+              and(sql`${audit.details}->>'tool' = ${IMPORT}`, sql`coalesce((${audit.details}->>'items')::int, 0) > 0`),
+            ),
             sql`${audit.details}->>'tableId' = ${check.wroteIn}`,
           ),
         )

@@ -173,17 +173,27 @@ const watchedBy = (config: unknown): (string | null)[] => {
   if (c?.kind !== "primitive" || c.tableId === JOB) return [];
   return [typeof c.tableId === "string" ? c.tableId : null];
 };
-/** A trigger change's tables: what its new config watches, and what the trigger watched before. */
+/** The table a trigger's check (`doneWhen`) names, if it names one. */
+const checkedIn = (check: unknown): (string | null)[] => {
+  const wroteIn = (check as { wroteIn?: unknown } | null | undefined)?.wroteIn;
+  return wroteIn === undefined ? [] : [typeof wroteIn === "string" ? wroteIn : null];
+};
+/** A trigger change's tables: what its new config watches and its check names, and what the trigger had before. */
 async function triggerTables(db: Db, workspaceId: string, input: unknown): Promise<(string | null)[]> {
   const id = str(input, "id");
   const [current] = id
     ? await db
-        .select({ config: triggers.config })
+        .select({ config: triggers.config, doneWhen: triggers.doneWhen })
         .from(triggers)
         .innerJoin(agents, eq(agents.id, triggers.agentId))
         .where(and(eq(triggers.id, id), eq(agents.workspaceId, workspaceId)))
     : [];
-  return [...watchedBy((input as { config?: unknown })?.config), ...watchedBy(current?.config)];
+  const given = input as { config?: unknown; doneWhen?: unknown } | null;
+  // The check's table once deleted is no one's: it doesn't keep an agent from its own trigger.
+  const was = checkedIn(current?.doneWhen);
+  const ids = was.filter((t): t is string => t !== null);
+  const still = new Set(ids.length ? (await db.select({ id: tables.id }).from(tables).where(inArray(tables.id, ids))).map((t) => t.id) : []);
+  return [...watchedBy(given?.config), ...checkedIn(given?.doneWhen), ...watchedBy(current?.config), ...was.filter((t) => t === null || still.has(t))];
 }
 /**
  * Turning off a trigger of the Job's own agent, and nothing else, needs no proposal: it only
@@ -741,7 +751,10 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     "configure",
     `Creates a trigger for an agent: what starts a Job and what the agent is told then. On a table's changes, fields takes the fields' names, and conditions (up to five, all of which must hold) the filters of rows_list by field name: Status is Approved with fields [Status] starts a Job when Status becomes Approved. A trigger that starts by itself (a schedule, a table change, a poll, a webhook) is made off unless enabled is true: leave it off, so the person tries it and turns it on. ${NEEDS_PROPOSAL}`,
     {
-      tables: async (_db, _workspaceId, input) => watchedBy((input as { config?: unknown })?.config),
+      tables: async (_db, _workspaceId, input) => {
+        const given = input as { config?: unknown; doneWhen?: unknown } | null;
+        return [...watchedBy(given?.config), ...checkedIn(given?.doneWhen)];
+      },
       grant: true,
     },
   ),

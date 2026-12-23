@@ -56,6 +56,10 @@ export function DoneWhenPanel({
             onChange={(e) => onChange({ ...value, wroteIn: e.target.value || undefined })}
           >
             <option value="">{t("doneWhen.anyTable")}</option>
+            {/* A table deleted since: shown as it is, so that "No table to check" can be picked to clear it. */}
+            {value?.wroteIn && tables.data && !tables.data.some((tb) => tb.id === value.wroteIn) && (
+              <option value={value.wroteIn}>{t("doneWhen.deletedTable")}</option>
+            )}
             {(tables.data ?? []).map((tb) => (
               <option key={tb.id} value={tb.id}>
                 {qualifiedName(tb.plugin?.name ?? null, tb.name)}
