@@ -17,9 +17,9 @@ Anyone in the workspace whose agents are given the tool can read the mailbox it 
 | `get_message` | Reads one message: its headers, its body as text, and its attachments' names, types and sizes. | No |
 | `get_attachment` | Gets one attachment as a file, at most 10 MiB. Attached messages and links aren't files. | No |
 | `create_draft` | Saves a draft in your Drafts folder, new or as a reply (`replyToMessageId`), for you to review and send from your mail app. | No |
-| `send_message` | Sends a message now, new or as a reply, and keeps a copy in Sent Items. | **Yes** |
+| `send_message` | Sends a message now, new or as a reply, to the addresses given, with the subject given, and keeps a copy in Sent Items. | **Yes** |
 
-A reply joins the original's conversation, with your text above the quoted message, and keeps the original's subject. `to` and `cc` given for a reply replace the people it would go to.
+A reply joins the original's conversation. A draft reply keeps the original's subject and quotes it under your text; `to` and `cc` given replace the people it would go to. A reply sent goes only to the addresses given, with the subject given, and doesn't quote the original.
 
 When an agent asks to send, the question shows the whole message: the addresses, the subject and the text. What you approve is exactly what goes out. A draft you edit in your mail app afterwards is never sent by Dispand.
 

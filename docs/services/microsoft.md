@@ -11,10 +11,11 @@ polls as any HTTP tool. No runner, and no server of Microsoft's beyond Graph and
 - **Actions.** `search_messages` (query over every folder or one, folder, since, page token; newest first, 50 a page),
   `get_message` (headers, the body as text, which Graph converts when asked, the attachment list),
   `get_attachment` (one file attachment, at most 10 MiB), which only read; `create_draft` (new,
-  or a reply through `createReply`), which runs unasked; `send_message` (new through `sendMail`
-  with a copy in Sent Items, or a reply through `reply`), which asks by default. Sending carries the
-  whole message rather than a draft's id, so an approval shows exactly what goes out, and a draft
-  edited afterwards can't slip through; it is also the shape of Google's `send_message`.
+  or a reply through `createReply`), which runs unasked; `send_message` (every address and the subject required; new through `sendMail` with a copy in
+  Sent Items, or a reply made by `createReply` as a draft holding exactly the message, then sent),
+  which asks by default. Sending carries the whole message rather than a draft's id, so an approval
+  shows exactly what goes out: no address Graph would pick from the original (its Reply-To), no
+  quoted text, and no draft edited afterwards. It is also the shape of Google's `send_message`.
 - **Errors.** Graph's own error text never reaches the agent: each refusal is a short reason of
   Dispand's (not found, refused access, busy, not a file, too large).
 - **Poll preset.** `search_messages` with `since: {{lastPoll}}`, items `messages`, id `id`,

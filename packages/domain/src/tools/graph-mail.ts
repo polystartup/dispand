@@ -213,55 +213,62 @@ export function graphMailServer(): InProcessServer {
 }
 
 const Recipients = z.array(z.email()).min(1).max(100);
-/** A message going out: as a new one, or as a reply in the conversation of `replyToMessageId` (Gmail's name for it). */
-const Outgoing = z.object({
-  to: Recipients.optional().describe("Addresses; for a reply, they replace the sender it would go to"),
+const ReplyTo = z.string().min(1).max(500);
+/** A draft: new, or a reply in the conversation of `replyToMessageId` (Gmail's name for it), which the person reviews in their mail app. */
+const Draft = z.object({
+  to: Recipients.optional().describe("Addresses; required for a new draft. For a reply, they replace the people it would go to"),
   cc: Recipients.optional(),
   subject: z.string().max(1000).optional().describe("For a reply, Microsoft keeps the original's"),
   body: z.string().max(1_000_000).describe("The text of the message"),
-  replyToMessageId: z.string().min(1).max(500).optional().describe("The message this answers: the reply joins its conversation, above its quoted text"),
+  replyToMessageId: ReplyTo.optional().describe("The message this answers: the draft joins its conversation, above its quoted text"),
 });
-type Outgoing = z.infer<typeof Outgoing>;
+type Draft = z.infer<typeof Draft>;
+/** A message sent now: every address, the subject and the whole text are given, so the person approving sees exactly what goes out. */
+const Send = Draft.extend({
+  to: Recipients.describe("Addresses it goes to, a reply's included"),
+  subject: z.string().max(1000),
+  replyToMessageId: ReplyTo.optional().describe("The message this answers: it joins its conversation, without quoting it"),
+});
 
 const recipients = (list: string[]) => list.map((address) => ({ emailAddress: { address } }));
-/** The fields set on Graph's message, besides its body. */
-const headersOf = (m: Outgoing) => ({
-  ...(m.subject !== undefined && !m.replyToMessageId ? { subject: m.subject } : {}),
-  ...(m.to ? { toRecipients: recipients(m.to) } : {}),
-  ...(m.cc ? { ccRecipients: recipients(m.cc) } : {}),
-});
-/** A reply's request: the text above the quoted original, and the recipients when given. */
-const replyOf = (m: Outgoing) => ({ comment: m.body, ...(m.to || m.cc ? { message: headersOf(m) } : {}) });
-/** A new message, which needs someone to go to. */
-function newOf(m: Outgoing) {
+const people = (m: Draft) => ({ ...(m.to ? { toRecipients: recipients(m.to) } : {}), ...(m.cc ? { ccRecipients: recipients(m.cc) } : {}) });
+/** The whole message, as Graph takes it. */
+function messageOf(m: Draft) {
   if (!m.to) throw new Refusal("Give at least one address in `to`.");
-  return { ...headersOf(m), body: { contentType: "Text", content: m.body } };
+  return { ...(m.subject !== undefined ? { subject: m.subject } : {}), ...people(m), body: { contentType: "Text", content: m.body } };
 }
 
 /**
- * Drafts and sending. A draft waits in the mailbox's Drafts for the person; sending carries the whole
- * message, so the approval a person gives shows exactly what goes out, and Graph keeps a copy in Sent
- * Items. The catalog makes sending ask by default.
+ * Drafts and sending. A draft waits in the mailbox's Drafts for the person. Sending carries the whole
+ * message, and a reply is made as a draft holding exactly it (no quoted text, no address Graph would
+ * pick from the original, such as its Reply-To) and sent: what a person approves is what goes out.
+ * Graph keeps a copy in Sent Items. The catalog makes sending ask by default.
  */
 function writeActions(server: McpServer, post: (path: string, body: unknown) => Promise<Response>) {
+  const created = async (path: string, body: unknown) => ((await (await post(path, body)).json()) as { id?: string }).id;
   server.registerTool(
     "create_draft",
     {
       description: "Saves a draft in the mailbox's Drafts folder, new or as a reply, for the person to review and send from their mail app.",
-      inputSchema: Outgoing,
+      inputSchema: Draft,
     },
-    run(async (m: Outgoing) => {
-      const path = m.replyToMessageId ? `/messages/${segment(m.replyToMessageId)}/createReply` : "/messages";
-      const draft = (await (await post(path, m.replyToMessageId ? replyOf(m) : newOf(m))).json()) as { id?: string };
-      return result({ id: draft.id, draft: true });
+    run(async (m: Draft) => {
+      const id = m.replyToMessageId
+        ? await created(`/messages/${segment(m.replyToMessageId)}/createReply`, { comment: m.body, ...(m.to || m.cc ? { message: people(m) } : {}) })
+        : await created("/messages", messageOf(m));
+      return result({ id, draft: true });
     }),
   );
   server.registerTool(
     "send_message",
-    { description: "Sends a message now, new or as a reply, and keeps a copy in Sent Items.", inputSchema: Outgoing },
-    run(async (m: Outgoing) => {
-      if (m.replyToMessageId) await post(`/messages/${segment(m.replyToMessageId)}/reply`, replyOf(m));
-      else await post("/sendMail", { message: newOf(m), saveToSentItems: true });
+    { description: "Sends a message now, new or as a reply, to exactly the addresses given, and keeps a copy in Sent Items.", inputSchema: Send },
+    run(async (m: z.infer<typeof Send>) => {
+      if (!m.replyToMessageId) await post("/sendMail", { message: messageOf(m), saveToSentItems: true });
+      else {
+        const id = await created(`/messages/${segment(m.replyToMessageId)}/createReply`, { message: messageOf(m) });
+        if (!id) throw new Refusal("Microsoft refused the request.");
+        await post(`/messages/${segment(id)}/send`, {});
+      }
       return result({ sent: true });
     }),
   );

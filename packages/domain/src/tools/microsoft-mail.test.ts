@@ -88,8 +88,9 @@ function fakeMicrosoft() {
         return Response.json({ error: { code: "InvalidAuthenticationToken", message: `token ${token} expired` } }, { status: 401 });
       const path = url.pathname.slice("/v1.0/me".length);
       if (req.method === "POST") {
-        const known = ["/messages", "/messages/m1/createReply", "/messages/m1/reply", "/sendMail"];
-        if (!known.includes(path)) return Response.json({ error: { code: "ErrorItemNotFound", message: "nope" } }, { status: 404 });
+        const known = ["/messages", "/messages/m1/createReply", "/sendMail"];
+        if (!known.includes(path) && !/^\/messages\/draft-\d+\/send$/.test(path))
+          return Response.json({ error: { code: "ErrorItemNotFound", message: "nope" } }, { status: 404 });
         posted.push({ path, body: JSON.parse(body) as unknown });
         return path.endsWith("/reply") || path === "/sendMail"
           ? new Response(null, { status: 202 })
@@ -353,18 +354,22 @@ test("drafts wait in the mailbox and run unasked; sending carries the whole mess
   expect(await callAction(s, "send_message", { to: ["ada@example.com"], cc: ["bob@example.com"], subject: "Hi", body: "Hello" })).toMatchObject({
     result: { isError: false, structured: { sent: true } },
   });
-  expect(await callAction(s, "send_message", { replyToMessageId: "m1", to: ["bob@example.com"], body: "Done" })).toMatchObject({ result: { isError: false } });
+  expect(await callAction(s, "send_message", { replyToMessageId: "m1", to: ["bob@example.com"], subject: "Re: Older", body: "Done" })).toMatchObject({
+    result: { isError: false },
+  });
   const ada = [{ emailAddress: { address: "ada@example.com" } }];
   const bob = [{ emailAddress: { address: "bob@example.com" } }];
   expect(s.ms.posted).toEqual([
     { path: "/messages", body: { subject: "Hi", toRecipients: ada, body: { contentType: "Text", content: "Hello" } } },
-    // A reply keeps the original's subject, and quotes it under the text.
+    // A draft reply keeps the original's subject, and quotes it under the text.
     { path: "/messages/m1/createReply", body: { comment: "Thanks" } },
     {
       path: "/sendMail",
       body: { message: { subject: "Hi", toRecipients: ada, ccRecipients: bob, body: { contentType: "Text", content: "Hello" } }, saveToSentItems: true },
     },
-    { path: "/messages/m1/reply", body: { comment: "Done", message: { toRecipients: bob } } },
+    // A reply sent is exactly the message approved: its draft holds it whole, then is sent.
+    { path: "/messages/m1/createReply", body: { message: { subject: "Re: Older", toRecipients: bob, body: { contentType: "Text", content: "Done" } } } },
+    { path: "/messages/draft-4/send", body: {} },
   ]);
 });
 
@@ -372,11 +377,14 @@ test("a new message needs an address, and a malformed one is refused before Grap
   const s = await setup();
   await connect(s);
   const before = s.ms.seen.length;
-  expect(await callAction(s, "send_message", { body: "Hello" })).toMatchObject({ result: { isError: true, text: "Give at least one address in `to`." } });
+  expect(await callAction(s, "create_draft", { body: "Hello" })).toMatchObject({ result: { isError: true, text: "Give at least one address in `to`." } });
+  // Sending names every address and the subject, a reply's too: nothing Graph would pick from the original.
+  expect(await callAction(s, "send_message", { replyToMessageId: "m1", body: "Hello" })).toMatchObject({ result: { isError: true } });
+  expect(await callAction(s, "send_message", { to: ["ada@example.com"], body: "Hello" })).toMatchObject({ result: { isError: true } });
   expect(await callAction(s, "create_draft", { to: ["not an address"], body: "Hello" })).toMatchObject({ result: { isError: true } });
-  expect(await callAction(s, "send_message", { replyToMessageId: "gone", body: "Hi" })).toMatchObject({
+  expect(await callAction(s, "send_message", { replyToMessageId: "gone", to: ["ada@example.com"], subject: "Re", body: "Hi" })).toMatchObject({
     result: { isError: true, text: "Not found in this mailbox." },
   });
   expect(s.ms.posted).toEqual([]);
-  expect(s.ms.seen.slice(before).map((r) => new URL(r.url).pathname)).toEqual(["/v1.0/me/messages/gone/reply"]);
+  expect(s.ms.seen.slice(before).map((r) => new URL(r.url).pathname)).toEqual(["/v1.0/me/messages/gone/createReply"]);
 });
