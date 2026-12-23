@@ -552,7 +552,8 @@ export function useSignIn(id: string | undefined, runId: string | undefined, whe
   const { t } = useTranslation("tools");
   // The bar's button and the row in its list sign in to the same tool: both read its last attempt, so a refusal the
   // button met opens the row's client fields, and is said once.
-  const mutationKey = ["tool-sign-in", where, id];
+  // oRPC's own key first: what a sign-in refreshes when it fails reads it (`query-client.ts`).
+  const mutationKey = [...orpc.tools.authorize.mutationKey(), where, runId, id];
   const authorize = useMutation({ ...orpc.tools.authorize.mutationOptions(), mutationKey });
   const last = useMutationState({ filters: { mutationKey, exact: true }, select: (m) => m.state }).at(-1);
   /** The key of what stopped it, or undefined as the page leaves. */
