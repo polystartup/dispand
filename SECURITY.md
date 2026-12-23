@@ -428,6 +428,9 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **With plugin scans, a native revision pinned from a read found malicious reaches no new session, read at each start; without them, every revision is delivered.**
   [`native-withheld.test.ts`](packages/domain/src/plugins/native-withheld.test.ts): "a native revision whose read is malicious isn't delivered to a new session; its skills still are; a cleared scan delivers it again",
   "without plugin scans every native revision is delivered".
+  Out of scope: a pin made before the read's digest was kept that isn't at the installed commit carries none and isn't
+  withheld until its next pin (every pin since carries it); a pin that moves between a start's read and its check fails that
+  start at the runner's fetch, which serves only the current revision.
 - **Skill files never name a path outside their skill.**
   [`package.test.ts`](packages/domain/src/skills/package.test.ts): "refuses unsafe paths";
   [`skills.test.ts`](apps/runner/src/skills.test.ts): "an unsafe path is refused before anything is written".
