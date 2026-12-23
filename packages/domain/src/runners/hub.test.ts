@@ -7,6 +7,7 @@ import { connect, type AddressInfo } from "node:net";
 import { call } from "@orpc/server";
 import {
   type HarnessEvent,
+  MAX_FILE_BYTES,
   OLDEST_PROTOCOL_VERSION,
   parseServerMessage,
   PROTOCOL_VERSION,
@@ -1410,6 +1411,10 @@ test("handBackFile takes the file only its own runner uploads while the request 
   const lift = refusing(context.db, context.organizationId, { key: "organization.refused", link: "/elsewhere" });
   expect((await upload("req_1", token)).status).toBe(403);
   lift();
+  // Only a POST, and at most 10 MiB, which leaves the request waiting.
+  const get = new Request("https://dispand.test/runner/files/req_1", { headers: { authorization: `Bearer ${token}` } });
+  expect((await handleRunnerFile(get, context, "req_1")).status).toBe(405);
+  expect((await upload("req_1", token, "x".repeat(MAX_FILE_BYTES + 1))).status).toBe(413);
   expect((await upload("req_1", token)).status).toBe(204);
   expect((await upload("req_1", token, "again")).status).toBe(404);
   runner.send({ type: "files.sent", requestId: "req_1" });
