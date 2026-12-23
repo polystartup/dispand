@@ -137,7 +137,10 @@ test("a preview asks for the scan of what it read, from the stored listing; a Jo
     const shown = await m.preview();
     expect(shown.scan).toEqual({ status: "pending" });
     expect(asked).toEqual([
-      { digest: shown.digest, ask: { organizationId: m.ctx.organizationId, marketplaceUrl: m.repo.url, entryName: "law-firm", sha: m.plugin.sha, listed: false } },
+      {
+        digest: shown.digest,
+        ask: { organizationId: m.ctx.organizationId, marketplaceUrl: m.repo.url, entryName: "law-firm", sha: m.plugin.sha, listed: false },
+      },
     ]);
     await m.preview(true);
     expect(asked[1]!.ask.again).toBe(true);
@@ -244,4 +247,15 @@ test("a Job's write never carries unscanned, and passes only with a finished sca
   await expect(checkScan(job, r, where, undefined, "a")).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "plugins.scan.wait" } });
   states[digest] = scanned("malicious");
   await expect(checkScan(job, r, where, { scanId: "scan-malicious" }, "a")).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "plugins.scan.blocked" } });
+});
+
+test("an unscanned write is judged on the state its own ask returns, a scan that just finished included", async () => {
+  const r = read();
+  const where = { marketplaceUrl: "https://example.com/m.git", entryName: "a", sha: r.sha, listed: false };
+  // No scan when looked up, malware by the time the write asks for one.
+  const scans: PluginScans = { stateOf: async () => scanned("malicious"), scanOf: async () => null, latestScanned: async () => null };
+  await expect(checkScan({ pluginScans: scans, access: { organizationId: "org" } }, r, where, "unscanned", "a")).rejects.toMatchObject({
+    code: "FORBIDDEN",
+    data: { key: "plugins.scan.blocked" },
+  });
 });

@@ -22,21 +22,20 @@ export async function shownScan(context: ScanContext, read: EntryRead, where: Wh
  * digest needs the scan shown, still current, or, from a person, the explicit `unscanned` choice
  * while it has no finished scan or one of notes at most. A Job's write (from an approved item)
  * needs a finished scan and never carries `unscanned`; malware is refused to everyone. An unscanned
- * write asks for its own digest's scan, so it is still made. Without the option nothing is checked.
+ * write asks for its own digest's scan, so it is still made, and is judged on what that ask returns. Without the option nothing is checked.
  */
 export async function checkScan(context: ScanContext, read: EntryRead, where: Where, accepted: ScanAccepted | undefined, plugin: string) {
   const digest = readDigest(read);
   const scans = context.pluginScans;
   if (!scans) return { digest, unscanned: false };
   if (context.job && accepted === "unscanned") throw new ORPCError("FORBIDDEN", message("plugins.scan.jobUnscanned", { plugin }));
-  const now = await scans.scanOf(digest);
+  // `unscanned` asks for the scan of its own digest, so it is still made, and is judged on the state that ask returns.
+  const now =
+    accepted === "unscanned" ? await scans.stateOf(digest, read, { ...where, organizationId: context.access.organizationId }) : await scans.scanOf(digest);
   const finished = now?.status === "scanned" ? now : null;
   if (finished?.verdict === "malicious") throw new ORPCError("FORBIDDEN", message("plugins.scan.blocked", { plugin }));
   if (finished && (context.job || (typeof accepted === "object" && accepted.scanId === finished.scanId))) return { digest, unscanned: false };
   if (context.job) throw new ORPCError("FORBIDDEN", message("plugins.scan.wait", { plugin }));
-  if (accepted === "unscanned" && (!finished || finished.verdict === "clean" || finished.verdict === "notes")) {
-    if (!finished) await scans.stateOf(digest, read, { ...where, organizationId: context.access.organizationId });
-    return { digest, unscanned: !finished };
-  }
+  if (accepted === "unscanned" && (!finished || finished.verdict === "clean" || finished.verdict === "notes")) return { digest, unscanned: !finished };
   throw new ORPCError("CONFLICT", message("plugins.scan.changed", { plugin }));
 }

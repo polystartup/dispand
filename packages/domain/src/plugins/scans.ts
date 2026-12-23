@@ -79,9 +79,7 @@ export interface PluginScans {
 }
 
 const hashed = (files: { path: string; content: Uint8Array | string }[] | undefined) =>
-  (files ?? [])
-    .map((f) => [f.path, createHash("sha256").update(f.content).digest("hex")] as const)
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  (files ?? []).map((f) => [f.path, createHash("sha256").update(f.content).digest("hex")] as const).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 
 /**
  * The content digest of a read: what installing it stores (the contents as merged with the
