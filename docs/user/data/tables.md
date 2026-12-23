@@ -40,10 +40,11 @@ Open a field's menu (the arrow next to its name) for these actions:
 
 - **Rename**.
 - **Change type**. The dialog counts how many values will be converted and how many cannot be and will be cleared. Values that fit the new type are converted, the others are cleared. When you change a **Files** field, the dialog also counts the files that will be deleted for good: at most their names stay, as text. You cannot change a field into a **Link to a row**: create a link field instead.
+- **Edit choices**, on a **Single select** only.
 - **Move left** and **Move right**.
 - **Delete field**. Its values are deleted from every row. A table keeps at least one field, so **Delete field** is off when only one is left.
 
-A single select gets its choices when you create it, or from its values when you change another field into a **Single select** (each distinct value becomes a choice, up to 100). The field menu has no entry to edit choices afterwards: to add choices, ask an agent that has **Change tables and fields**. An agent cannot remove a choice.
+A single select gets its choices when you create it, or from its values when you change another field into a **Single select** (each distinct value becomes a choice, up to 100). To rename, add or remove choices afterwards, open the field's menu and choose **Edit choices**. Rows keep a renamed choice, and lose the value of a removed one. An agent that has **Change tables and fields** can rename and add choices, but cannot remove one.
 
 ## Rows and the grid
 
