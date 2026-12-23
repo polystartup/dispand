@@ -54,7 +54,7 @@ async function setup() {
     onTestFinished(() => engine.stop());
     const trigger = await call(
       router.triggers.create,
-      { agentId: agent.id, name: `Go ${Math.random()}`, instructions: "Work.", config: { kind: "manual", placement: "button" } },
+      { agentId: agent.id, name: `Go ${crypto.randomUUID()}`, instructions: "Work.", config: { kind: "manual", placement: "button" } },
       { context },
     );
     await engine.startJob(trigger.id, context.ownerId);
@@ -69,6 +69,9 @@ async function setup() {
 test("a native revision whose read is malicious isn't delivered to a new session; its skills still are; a cleared scan delivers it again", async () => {
   const { bad, start } = await setup();
   expect(await start(true)).toEqual({ native: ["plugin_good"], skills: ["bad"] });
+  // Both withheld: the start carries no native plugins at all.
+  bad.add("good");
+  expect((await start(true)).native).toEqual([]);
   bad.clear();
   expect((await start(true)).native).toEqual(["plugin_bad", "plugin_good"]);
 });
