@@ -72,6 +72,20 @@ const result = (structured: Record<string, unknown>) => ({
 /** One segment of a Graph path, from an argument. */
 const segment = (value: string) => encodeURIComponent(value);
 
+type Attachment = { content: { type: "resource"; resource: { uri: string; mimeType: string; blob: string } }[] };
+
+/** Runs an action, its failures told in Dispand's words only. */
+const run =
+  <A>(work: (args: A) => Promise<ReturnType<typeof result> | Attachment>) =>
+  async (args: A) => {
+    try {
+      return await work(args);
+    } catch (error) {
+      const text = error instanceof Refusal || error instanceof SayError ? error.message : "Microsoft couldn't be reached: try again in a moment.";
+      return { content: [{ type: "text" as const, text }], isError: true };
+    }
+  };
+
 export function graphMailServer(): InProcessServer {
   return {
     catalogId: "microsoft-mail",
@@ -95,22 +109,6 @@ export function graphMailServer(): InProcessServer {
         return response;
       }
       const json = async <T>(url: string, init?: RequestInit) => (await (await graph(url, init)).json()) as T;
-
-      /** Runs an action, its failures told in Dispand's words only. */
-      const run =
-        <A>(
-          work: (
-            args: A,
-          ) => Promise<ReturnType<typeof result> | { content: { type: "resource"; resource: { uri: string; mimeType: string; blob: string } }[] }>,
-        ) =>
-        async (args: A) => {
-          try {
-            return await work(args);
-          } catch (error) {
-            const text = error instanceof Refusal || error instanceof SayError ? error.message : "Microsoft couldn't be reached: try again in a moment.";
-            return { content: [{ type: "text" as const, text }], isError: true };
-          }
-        };
 
       const server = new McpServer({ name: "dispand-microsoft-mail", version: "1.0.0" }, { capabilities: { tools: {} } });
       server.registerTool(
@@ -206,7 +204,65 @@ export function graphMailServer(): InProcessServer {
           };
         }),
       );
+      writeActions(server, (path, body) =>
+        graph(`${GRAPH_URL}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+      );
       return server.server;
     },
   };
+}
+
+const Recipients = z.array(z.email()).min(1).max(100);
+/** A message going out: as a new one, or as a reply in the conversation of `replyToMessageId` (Gmail's name for it). */
+const Outgoing = z.object({
+  to: Recipients.optional().describe("Addresses; for a reply, they replace the sender it would go to"),
+  cc: Recipients.optional(),
+  subject: z.string().max(1000).optional().describe("For a reply, Microsoft keeps the original's"),
+  body: z.string().max(1_000_000).describe("The text of the message"),
+  replyToMessageId: z.string().min(1).max(500).optional().describe("The message this answers: the reply joins its conversation, above its quoted text"),
+});
+type Outgoing = z.infer<typeof Outgoing>;
+
+const recipients = (list: string[]) => list.map((address) => ({ emailAddress: { address } }));
+/** The fields set on Graph's message, besides its body. */
+const headersOf = (m: Outgoing) => ({
+  ...(m.subject !== undefined && !m.replyToMessageId ? { subject: m.subject } : {}),
+  ...(m.to ? { toRecipients: recipients(m.to) } : {}),
+  ...(m.cc ? { ccRecipients: recipients(m.cc) } : {}),
+});
+/** A reply's request: the text above the quoted original, and the recipients when given. */
+const replyOf = (m: Outgoing) => ({ comment: m.body, ...(m.to || m.cc ? { message: headersOf(m) } : {}) });
+/** A new message, which needs someone to go to. */
+function newOf(m: Outgoing) {
+  if (!m.to) throw new Refusal("Give at least one address in `to`.");
+  return { ...headersOf(m), body: { contentType: "Text", content: m.body } };
+}
+
+/**
+ * Drafts and sending. A draft waits in the mailbox's Drafts for the person; sending carries the whole
+ * message, so the approval a person gives shows exactly what goes out, and Graph keeps a copy in Sent
+ * Items. The catalog makes sending ask by default.
+ */
+function writeActions(server: McpServer, post: (path: string, body: unknown) => Promise<Response>) {
+  server.registerTool(
+    "create_draft",
+    {
+      description: "Saves a draft in the mailbox's Drafts folder, new or as a reply, for the person to review and send from their mail app.",
+      inputSchema: Outgoing,
+    },
+    run(async (m: Outgoing) => {
+      const path = m.replyToMessageId ? `/messages/${segment(m.replyToMessageId)}/createReply` : "/messages";
+      const draft = (await (await post(path, m.replyToMessageId ? replyOf(m) : newOf(m))).json()) as { id?: string };
+      return result({ id: draft.id, draft: true });
+    }),
+  );
+  server.registerTool(
+    "send_message",
+    { description: "Sends a message now, new or as a reply, and keeps a copy in Sent Items.", inputSchema: Outgoing },
+    run(async (m: Outgoing) => {
+      if (m.replyToMessageId) await post(`/messages/${segment(m.replyToMessageId)}/reply`, replyOf(m));
+      else await post("/sendMail", { message: newOf(m), saveToSentItems: true });
+      return result({ sent: true });
+    }),
+  );
 }
