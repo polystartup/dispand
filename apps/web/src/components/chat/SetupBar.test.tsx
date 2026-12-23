@@ -99,6 +99,20 @@ test("SetupBar › the next step, how many are done, and its sign-in at once; th
   await waitFor(() => expect(window.location.hash).toBe("#signed-in"));
 });
 
+test("SetupBar › a sign-in that needs a client id opens its fields in the row, and says why once", async () => {
+  fake.tools.setupReadiness.mockResolvedValue(setup({ steps: [signIn] }));
+  fake.tools.authorize.mockRejectedValue(
+    Object.assign(new Error("Enter the client id it gave you"), { code: "BAD_REQUEST", data: { key: "tools.fail.needsClient", values: {} } }),
+  );
+  // The card shows the same step: its row stays as it was.
+  const user = mount();
+  const region = within(await bar());
+  expect(screen.queryByLabelText("Client id")).toBeNull();
+  await user.click(region.getByRole("button", { name: "Sign in" }));
+  expect(await region.findByLabelText("Client id")).toBeTruthy();
+  expect(screen.getAllByRole("alert").map((a) => a.textContent)).toEqual(["Enter the client id it gave you"]);
+});
+
 test("SetupBar › an action entered in its row opens the list there", async () => {
   fake.tools.setupReadiness.mockResolvedValue(setup({ steps: [settings] }));
   const user = mount();
