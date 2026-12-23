@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { Options, query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { MAX_FILE_BYTES } from "@dispand/runner-protocol";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
-import { readRunFile } from "./attachments.ts";
+import { readRunFile, uploadRunFile } from "./attachments.ts";
 import { Sessions } from "./sessions.ts";
 
 // `files.send`: the runner hands Dispand a file its session's agent made, read only as a regular file inside that
@@ -70,22 +70,8 @@ test("a folder swapped for a link before the read is refused, never followed", a
   expect(await refusal(run, "out/report.pdf")).toBe("that path goes through a link, which the runner doesn't follow");
 });
 
-test("a live session's file is uploaded for its request; a refusal, an upload Dispand refuses or a session not running is said in a fixed sentence", async () => {
-  const base = await realpath(await mkdtemp(join(tmpdir(), "sessions-")));
-  made.push(base);
-  const uploads: { url: string; auth: string; body: string }[] = [];
-  const http = createServer((req, res) => {
-    const chunks: Buffer[] = [];
-    req
-      .on("data", (c: Buffer) => chunks.push(c))
-      .on("end", () => {
-        uploads.push({ url: req.url ?? "", auth: req.headers.authorization ?? "", body: Buffer.concat(chunks).toString() });
-        res.writeHead(req.url === "/runner/files/q_1" ? 204 : 404).end();
-      });
-  });
-  await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
-  onTestFinished(() => new Promise<void>((r) => http.close(() => r())));
-  const server = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+/** Sessions running one Claude Code session `ses_1` (a fake CLI) in a per-run folder under `base`, and that folder. */
+async function liveSession(base: string, server: string, skills?: { server: string; token: string; stateDir: string }) {
   let cwd = "";
   const fake = (({ prompt, options }: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => {
     cwd = options!.cwd!;
@@ -99,7 +85,7 @@ test("a live session's file is uploaded for its request; a refusal, an upload Di
     claude: { query: fake },
     resumeMap: join(base, "state", "sessions.json"),
     claudeVersion: "2.1.311",
-    skills: { server, token: "rt_1", stateDir: join(base, "state") },
+    ...(skills ? { skills } : {}),
   });
   await sessions.handle({
     type: "session.start",
@@ -117,6 +103,26 @@ test("a live session's file is uploaded for its request; a refusal, an upload Di
     },
   });
   await vi.waitFor(() => expect(cwd).not.toBe(""), { timeout: 20_000 });
+  return { sessions, cwd };
+}
+
+test("a live session's file is uploaded for its request; a refusal, an upload Dispand refuses or a session not running is said in a fixed sentence", async () => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "sessions-")));
+  made.push(base);
+  const uploads: { url: string; auth: string; body: string }[] = [];
+  const http = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req
+      .on("data", (c: Buffer) => chunks.push(c))
+      .on("end", () => {
+        uploads.push({ url: req.url ?? "", auth: req.headers.authorization ?? "", body: Buffer.concat(chunks).toString() });
+        res.writeHead(req.url === "/runner/files/q_1" ? 204 : 404).end();
+      });
+  });
+  await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
+  onTestFinished(() => new Promise<void>((r) => http.close(() => r())));
+  const server = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+  const { sessions, cwd } = await liveSession(base, server, { server, token: "rt_1", stateDir: join(base, "state") });
   await writeFile(join(cwd, "quote.csv"), "item,price\n");
   const send = (requestId: string, path: string, sessionId = "ses_1") => sessions.handBackFile({ type: "files.send", requestId, sessionId, path });
   expect(await send("q_1", "quote.csv")).toEqual({ type: "files.sent", requestId: "q_1" });
@@ -140,4 +146,18 @@ test("a live session's file is uploaded for its request; a refusal, an upload Di
   expect(uploads).toHaveLength(2);
   sessions.stopAll("done");
   await sessions.shutdown();
+});
+
+test("a runner with no way to reach Dispand hands nothing over, and an unreachable Dispand is said so", async () => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "sessions-")));
+  made.push(base);
+  const { sessions, cwd } = await liveSession(base, "http://127.0.0.1:9");
+  await writeFile(join(cwd, "quote.csv"), "item,price\n");
+  expect(await sessions.handBackFile({ type: "files.send", requestId: "q_1", sessionId: "ses_1", path: "quote.csv" })).toEqual({
+    type: "files.sent",
+    requestId: "q_1",
+    error: "This runner has no way to send files to Dispand.",
+  });
+  // Port 9 (discard) has nothing listening here.
+  await expect(uploadRunFile("http://127.0.0.1:9", "rt_1", "q_1", Buffer.from("x"))).rejects.toThrow("Dispand couldn't be reached");
 });
