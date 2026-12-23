@@ -276,7 +276,7 @@ export function toolTarget(row: Row, secrets: SecretBox): ToolTarget {
   // A catalog entry's sign-in asks for its own scopes, not every one the server supports.
   const entry = row.auth === "oauth" ? catalogEntry(row.catalogId) : undefined;
   // Its catalog entry, which with its address picks the provided client or an in-process server.
-  const request = { catalogId: row.catalogId, ...(entry?.kind === "http" && entry.oauth ? { oauthRequest: entry.oauth } : {}) };
+  const request = { ...(row.catalogId ? { catalogId: row.catalogId } : {}), ...(entry?.kind === "http" && entry.oauth ? { oauthRequest: entry.oauth } : {}) };
   if (row.urlSealed === null) {
     // Checked at use: one still holding a secret in plain (not sealed yet) has it redacted from what the server sends back.
     const plain = splitSecretUrl(row.url).secretUrl;
