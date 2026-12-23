@@ -414,7 +414,8 @@ async function autoUpdates(db: Db, scans: PluginScans | undefined, rows: PluginR
     ids.length ? (await db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, ids))).map((u) => [u.id, u.name]) : [],
   );
   const auto = new Map<string, Awaited<ReturnType<typeof autoUpdateOf>>>();
-  for (const r of rows) auto.set(r.id, await autoUpdateOf(scans, r, markets.find((m) => m.id === r.marketplaceId)?.kind === "well-known", names));
+  for (const r of rows)
+    auto.set(r.id, await autoUpdateOf(scans, r, r.source === "generated" || markets.find((m) => m.id === r.marketplaceId)?.kind === "well-known", names));
   return auto;
 }
 
@@ -473,6 +474,7 @@ export const list = memberProcedure.handler(async ({ context }) => {
         definitions: definitionsView(r, named),
         available: { skills: [], mcpServers: [], agents: [] },
         notImported: [],
+        ...(auto ? { autoUpdate: auto.get(r.id)! } : {}),
         nativeBehind: false,
         community: false,
       };

@@ -1,5 +1,5 @@
 import { call, ORPCError } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { plugins as pluginsTable } from "../db/schema.ts";
@@ -58,21 +58,29 @@ export function worse(installed: Extract<ScanState, { status: "scanned" }>, next
   return next.report.notChecked.some((n) => n.reason === "notRead" || ("path" in n && !kept.has(n.sha256)));
 }
 
-/** Turns auto-update off once its manager no longer manages the workspace: a row naming them (by id), no one acting. */
+/**
+ * Turns auto-update off once its manager no longer manages the workspace, only while it is still set as them (another
+ * manager may have turned it on since): a row naming them (by id), no one acting.
+ */
 async function turnedOff(tx: Tx, row: PluginRow) {
-  await tx.update(pluginsTable).set({ autoUpdateBy: null }).where(eq(pluginsTable.id, row.id));
+  const off = await tx
+    .update(pluginsTable)
+    .set({ autoUpdateBy: null })
+    .where(and(eq(pluginsTable.id, row.id), eq(pluginsTable.autoUpdateBy, row.autoUpdateBy!)))
+    .returning({ id: pluginsTable.id });
+  if (!off.length) return;
   await recordAudit(tx, {
     ownerId: null,
     actor: { type: "scheduler" },
     workspaceId: row.workspaceId,
     action: "plugin.autoOff",
     resource: { type: "plugin", id: row.id },
-    details: { userId: row.autoUpdateBy!, reason: "notManager" },
+    details: { userId: row.autoUpdateBy!, reason: "manager_left" },
   });
 }
 
 /** What the app gives a move: the server's own context, without a request. */
-type App = Omit<InitialContext, "headers" | "resHeaders" | "actingFor" | "job">;
+type App = Omit<InitialContext, "headers" | "resHeaders" | "autoUpdate" | "job">;
 type Place = { organizationId: string; workspaceId: string };
 
 async function attempt(app: App, place: Place, pluginId: string, sha: string): Promise<AutoOutcome> {
@@ -81,10 +89,11 @@ async function attempt(app: App, place: Place, pluginId: string, sha: string): P
   const row = await inScope(place, () => findPlugin(app.db, place.workspaceId, pluginId));
   if (!row.autoUpdateBy) return "off";
   const installed = await installedScan(scans, row);
-  if (!followable(installed)) return "stopped";
+  if (!followable(installed) || !row.contentDigest) return "stopped";
   // As the manager who turned it on, in this workspace: `member` and `manager` read their role there live at each call.
   const headers = new Headers({ [ORGANIZATION_HEADER]: place.organizationId, [WORKSPACE_HEADER]: place.workspaceId });
-  const context = { ...app, actingFor: row.autoUpdateBy, headers, resHeaders: new Headers() };
+  // The update checks under its lock that both still hold: turned off, or updated by hand since, nothing moves.
+  const context = { ...app, autoUpdate: { by: row.autoUpdateBy, contentDigest: row.contentDigest }, headers, resHeaders: new Headers() };
   const refused = async (err: unknown): Promise<AutoOutcome> => {
     if (!(err instanceof ORPCError)) throw err;
     const key = (err.data as { key?: string } | undefined)?.key;

@@ -337,10 +337,12 @@
   (`setAutoUpdate`, a person's own act: never a Job). It is refused for a skill site or a generated
   plugin, and while the installed version has no finished scan or one found malicious. Each move
   (`quietUpdate`, `plugins/auto-update.ts`) runs as that manager through `updatePreview` and
-  `update` themselves, under the server-owned `actingFor` identity (`rpc/context.ts`): no session,
+  `update` themselves, under the server-owned `autoUpdate` identity (`rpc/context.ts`): no session,
   the workspace given by the server, the person's role read live at each call, and `notJob`
   refuses it, so it reaches nothing a person's own session alone may do. A manager who no longer
-  manages the workspace turns it off (`plugin.autoOff`). It moves only to the commit offered as the
+  manages the workspace turns it off (`plugin.autoOff`). The update applies only while, under the
+  plugin's lock, it is still on as that manager and the installed content is the one its scan was
+  compared with. It moves only to the commit offered as the
   latest scanned version after the installed one (checked again at use as above), with the preview's
   token and its digest's scan, and only when that preview has no conflict with the workspace's
   edits, no addition, removal, widening or table change, no change of an agent's or a trigger's

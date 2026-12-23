@@ -597,6 +597,10 @@ export const update = managerProcedure
         const locked = await findPlugin(tx, context.access.workspaceId, row.id, true);
         // Offered as a descendant of the commit installed when it was read: another update since would be undone.
         if (input.sha && locked.sha !== row.sha) throw new ORPCError("CONFLICT", message("plugins.scan.notOffered", { plugin: row.name }));
+        // An update by itself: still set to update as its manager, from the installed content its scan was compared with.
+        const auto = context.autoUpdate;
+        if (auto && (locked.autoUpdateBy !== auto.by || locked.contentDigest !== auto.contentDigest))
+          throw new ORPCError("CONFLICT", message("plugins.auto.moved", { plugin: row.name }));
         // What leaves, worked out again with the plugin's elements locked: removed only as the screen showed it.
         let out: Awaited<ReturnType<typeof removeElements>> = [];
         if (shown.leaving.size) {
@@ -671,7 +675,7 @@ export const update = managerProcedure
         if (scanned.unscanned) await recordUnscanned(tx, context, row.id, "update");
         // One row for the update: counts, never names or content (what it removes writes its own rows too).
         // An update by itself (`plugins/auto-update.ts`) says so, as the manager who turned it on.
-        await recordPluginLife(tx, context, context.actingFor ? "plugin.autoUpdated" : "plugin.updated", row.id, {
+        await recordPluginLife(tx, context, context.autoUpdate ? "plugin.autoUpdated" : "plugin.updated", row.id, {
           added: shown.additions.length,
           dropped: shown.removals.filter((e) => input.choices[e.key] !== "keep").length,
           kept: shown.removals.filter((e) => input.choices[e.key] === "keep").length,

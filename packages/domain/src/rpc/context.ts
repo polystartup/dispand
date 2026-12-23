@@ -70,11 +70,13 @@ export type InitialContext = {
    */
   job?: { runId: string; ownerId: string; workspaceId: string; agentId: string };
   /**
-   * The person an automatic act runs as, without a session: a plugin's update by itself, as the manager who turned it on
-   * (`plugins/auto-update.ts`). The workspace comes from `headers`, set there, and `member` reads the person's role in it
-   * live. Never a person's own act (`notJob` refuses it). Server-owned; never built from request input.
+   * A plugin's update by itself (`plugins/auto-update.ts`): the call runs as `by`, the manager who turned it on, without a
+   * session, in the workspace `headers` name (set there); `member` reads their role there live. The update applies only
+   * while, under the plugin's lock, it is still set to update as `by` and still holds `contentDigest`, the installed
+   * content its scan was compared with. Never a person's own act (`notJob` refuses it). Server-owned; never built from
+   * request input.
    */
-  actingFor?: string;
+  autoUpdate?: { by: string; contentDigest: string };
   /** Server-owned bindings of a reviewed agent grant; never built from request input. */
   approvedToolTargets?: { toolId: string; target: string; strictTarget?: string }[];
   /** The workflow as it was when the item that saves it was proposed (`workflows_save`): the save refuses one changed since. Server-owned. */
@@ -308,9 +310,9 @@ async function identify(context: InitialContext): Promise<{ ownerId: string; job
     if (placed?.workspaceId !== context.job.workspaceId) throw noWorkspace();
     return { ownerId: context.job.ownerId, jobPlace: placed };
   }
-  if (context.actingFor) {
-    annotate({ "dispand.owner.id": context.actingFor });
-    return { ownerId: context.actingFor, jobPlace: undefined };
+  if (context.autoUpdate) {
+    annotate({ "dispand.owner.id": context.autoUpdate.by });
+    return { ownerId: context.autoUpdate.by, jobPlace: undefined };
   }
   const { headers, response: session } = await context.auth.api.getSession({
     headers: context.headers,
@@ -406,12 +408,13 @@ export const orgOwner = signedIn.concat(async ({ context, next }) => {
 });
 
 /**
- * Refuses a Job: what follows is a person's own act, from their own session, never an agent's (nor an automatic one, `actingFor`).
+ * Refuses a Job: what follows is a person's own act, from their own session, never an agent's (nor an automatic one, `autoUpdate`).
  * It comes after the gate that admits the caller, so whoever may not call at all gets that gate's
  * answer first. The one way a procedure refuses a Job as such (`rpc/scopes.test.ts`).
  */
 export const notJob = os.$context<InitialContext>().middleware(({ context, next }) => {
-  if (context.job || context.actingFor) throw new ORPCError("FORBIDDEN", message("auth.personOnly"));
+  if (context.job) throw new ORPCError("FORBIDDEN", message("auth.personOnly"));
+  if (context.autoUpdate) throw new ORPCError("FORBIDDEN", message("auth.personOnly"));
   return next();
 });
 

@@ -76,9 +76,11 @@ async function setUp() {
   await call(router.plugins.setUp, { id: pluginId, pick, reviewed }, { context: plain });
 
   const states: Record<string, ScanState> = {};
+  /** Run while a move reads the new version (its preview asks for its scan): what a person does meanwhile. */
+  const during: { then?: () => Promise<unknown> } = {};
   const offer: { latest: { sha: string; digest: string } | null } = { latest: null };
   const scans: PluginScans = {
-    stateOf: async (digest) => states[digest] ?? { status: "pending" },
+    stateOf: async (digest) => (await during.then?.(), states[digest] ?? { status: "pending" }),
     scanOf: async (digest) => states[digest] ?? null,
     latestScanned: async () => offer.latest,
   };
@@ -102,7 +104,7 @@ async function setUp() {
       .select({ actor: schema.audit.actor, details: schema.audit.details })
       .from(schema.audit)
       .where(and(eq(schema.audit.action, action as never), eq(schema.audit.resourceId, pluginId)));
-  return { ctx, plain, pluginId, files, row, publish, move, rows, states, remove: () => (fx.remove(), void server.close()) };
+  return { ctx, plain, pluginId, files, row, publish, move, rows, states, during, remove: () => (fx.remove(), void server.close()) };
 }
 
 const edited = (file: string, from: string, to: string) => {
@@ -197,8 +199,29 @@ test("quietUpdate turns auto-update off when its manager left; setAutoUpdate nee
     const sha = await s.publish({ "run.sh": "echo new\n" });
     expect(await s.move(sha)).toBe("off");
     expect((await s.row()).autoUpdateBy).toBeNull();
-    expect(await s.rows("plugin.autoOff")).toEqual([{ actor: { type: "scheduler" }, details: { userId: "user_manager", reason: "notManager" } }]);
+    expect(await s.rows("plugin.autoOff")).toEqual([{ actor: { type: "scheduler" }, details: { userId: "user_manager", reason: "manager_left" } }]);
     expect((await s.row()).sha).not.toBe(sha);
+  } finally {
+    s.remove();
+  }
+});
+
+test("a move applies only while auto-update is still on as its manager, from the installed content it compared with", async () => {
+  const s = await setUp();
+  try {
+    await call(router.plugins.setAutoUpdate, { id: s.pluginId, on: true }, { context: s.ctx });
+    const before = (await s.row()).sha;
+    const sha = await s.publish({ "run.sh": "echo new\n" });
+    // Turned off while the move reads the new version: nothing moves.
+    s.during.then = () => s.ctx.db.update(schema.plugins).set({ autoUpdateBy: null }).where(eq(schema.plugins.id, s.pluginId));
+    expect(await s.move(sha)).toMatchObject({ failed: { key: "plugins.auto.moved" } });
+    expect((await s.row()).sha).toBe(before);
+    // Updated by hand meanwhile (another installed content): the earlier comparison no longer holds.
+    s.during.then = undefined;
+    await call(router.plugins.setAutoUpdate, { id: s.pluginId, on: true }, { context: s.ctx });
+    s.during.then = () => s.ctx.db.update(schema.plugins).set({ contentDigest: "by-hand" }).where(eq(schema.plugins.id, s.pluginId));
+    expect(await s.move(sha)).toMatchObject({ failed: { key: "plugins.auto.moved" } });
+    expect((await s.row()).sha).toBe(before);
   } finally {
     s.remove();
   }
