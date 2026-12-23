@@ -138,3 +138,13 @@ test("two agents whose names read the same once written out each show their own 
   expect(lists[0]).toContain("Tables: Matters");
   expect(lists[1]).toContain("Tables: Clients");
 });
+
+test("where the install scans plugins, the proposed install shows its scan, live, with no choice of its own", async () => {
+  fake.harnesses.list.mockResolvedValue([]);
+  fake.plugins.scanOf.mockResolvedValue({ scan: { status: "pending" }, by: { name: "Scanner", contact: "scans@example.com" } });
+  mount({ digest: "d".repeat(64) });
+  expect(await screen.findByRole("heading", { name: "Being scanned" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /without a scan/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Scan again" })).toBeNull();
+  expect(fake.plugins.scanOf.mock.calls[0]![0]).toEqual({ digest: "d".repeat(64) });
+});

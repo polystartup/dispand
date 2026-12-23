@@ -44,6 +44,7 @@ import { decide, type Refused } from "../plugins/resolve.ts";
 import { marketplaceUrl } from "../plugins/marketplace-procedures.ts";
 import { cardTooLarge, communityCard, directorySkillsAt, recordDirectorySkills } from "../plugins/community.ts";
 import { readForReview } from "../plugins/procedures.ts";
+import { type EntryRead, forJob, readDigest } from "../plugins/scans.ts";
 import { wellKnownIndexUrl, WellKnownError } from "../plugins/well-known.ts";
 import { checkGitUrl, GitError } from "../plugins/git.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
@@ -481,6 +482,18 @@ export function englishConsults(output: unknown): unknown {
  * now: the owner approves these, and the install's token, which covers the native revision too
  * (checked here and again when it runs), makes them what is made.
  */
+/**
+ * The scan of what a proposed install would store, where the install scans plugins: its digest, which the card reads live
+ * (with its quotes, for people), and the scan as it stands, without quotes (the Job reads this too). Asks for nothing: the
+ * Job's own preview of the entry did.
+ */
+async function proposedScan(app: PlatformApp, read: EntryRead) {
+  if (!app.pluginScans) return {};
+  const digest = readDigest(read);
+  const scan = await app.pluginScans.scanOf(digest);
+  return { digest, ...(scan ? { scan: forJob(scan) } : {}) };
+}
+
 async function pluginRights(app: PlatformApp, job: JobIdentity, input: unknown): Promise<unknown> {
   const { marketplaceId, entryName, reviewed, setup, skills } = input as {
     marketplaceId: string;
@@ -516,6 +529,7 @@ async function pluginRights(app: PlatformApp, job: JobIdentity, input: unknown):
         })),
       runsNatively: preview.runsNatively,
       ...(found.length ? { community: communityCard(read, skills ?? [], found) } : {}),
+      ...(await proposedScan(app, read)),
     };
   } catch (err) {
     if (err instanceof ORPCError) return err.message;

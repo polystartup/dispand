@@ -45,6 +45,19 @@ export const acceptedScan = (scan: ScanState | undefined) => (scan?.status === "
  * The scan of a digest as it is now: the preview's, then read again every 5 seconds while it is pending, until it is
  * finished, failed or past a limit. `unknown`: the last read failed (the state shown is the last known).
  */
+/** A digest's scan, read again while it isn't finished: a proposal's card and its Approve follow it. */
+export const liveScanQuery = (digest: string) => ({
+  ...orpc.plugins.scanOf.queryOptions({ input: { digest } }),
+  refetchInterval: (query: { state: { data?: { scan: unknown } } }) =>
+    (query.state.data?.scan as ScanState | null | undefined)?.status === "scanned" ? false : POLL_MS,
+});
+
+/** A proposed install's scan, live, with its quotes (people read them; the Job's copy has none), and who scans. */
+export function useProposedScan(digest: string | undefined) {
+  const live = useQuery({ ...liveScanQuery(digest ?? ""), enabled: !!digest });
+  return { scan: live.data?.scan as ScanState | null | undefined, by: live.data?.by ?? null };
+}
+
 /** After Scan again: what the polls kept of the last scan, a failure say, gives way to the new one. */
 export const restartScanPolls = (queryClient: QueryClient) => queryClient.resetQueries({ queryKey: orpc.plugins.scanOf.key() });
 

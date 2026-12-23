@@ -1,7 +1,7 @@
 import { marketplaceUrl } from "@dispand/domain/plugins/names";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { RefreshCw, Search } from "lucide-react";
+import { Octagon, RefreshCw, Search } from "lucide-react";
 import { useDeferredValue, useEffect, useId, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { z } from "zod";
@@ -37,6 +37,11 @@ function Discover() {
   const deferred = useDeferredValue(query.trim());
   const results = useQuery({ ...orpc.plugins.discover.queryOptions({ input: { query: deferred || undefined } }), placeholderData: (prev) => prev });
   const [installing, setInstalling] = useState<{ marketplaceId: string; entryName: string; description: string | null } | null>(null);
+  const open = (r: NonNullable<typeof results.data>[number]) => ({
+    marketplaceId: r.marketplaceId,
+    entryName: r.entry.name,
+    description: r.entry.description ?? null,
+  });
   const { add, kind } = Route.useSearch();
 
   return (
@@ -72,7 +77,16 @@ function Discover() {
             {results.data.slice(0, SHOWN).map((r) => (
               <li key={`${r.marketplaceId}/${r.entry.name}`} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4">
                 <div className="min-w-0 flex-1 basis-60">
-                  <p className="truncate text-[15px] font-medium">{r.entry.name}</p>
+                  <p className="truncate text-[15px] font-medium">
+                    {r.blocked ? (
+                      // Blocked: the sheet still opens from the name, to read why.
+                      <button type="button" className="underline-offset-2 hover:underline" onClick={() => setInstalling(open(r))}>
+                        {r.entry.name}
+                      </button>
+                    ) : (
+                      r.entry.name
+                    )}
+                  </p>
                   <p className="line-clamp-2 text-[13px] text-muted">
                     <span className="text-faint">{r.marketplace}</span>
                     {r.entry.description ? ` · ${r.entry.description}` : ""}
@@ -80,13 +94,13 @@ function Discover() {
                 </div>
                 {r.installed ? (
                   <span className="shrink-0 text-[13px] text-muted">{t("discover.installed")}</span>
+                ) : r.blocked ? (
+                  <span className="flex shrink-0 items-center gap-1.5 text-[13px] font-medium text-danger">
+                    <Octagon aria-hidden className="size-3.5" />
+                    {t("discover.blocked")}
+                  </span>
                 ) : r.entry.source.supported ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    aria-label={t("discover.installLabel", { name: r.entry.name })}
-                    onClick={() => setInstalling({ marketplaceId: r.marketplaceId, entryName: r.entry.name, description: r.entry.description ?? null })}
-                  >
+                  <Button size="sm" variant="outline" aria-label={t("discover.installLabel", { name: r.entry.name })} onClick={() => setInstalling(open(r))}>
                     {t("discover.install")}
                   </Button>
                 ) : (

@@ -87,6 +87,7 @@
     "installed": "Installed",
     "installLabel": "Install {{name}}",
     "install": "Install",
+    "blocked": "Blocked: malware",
     "unsupported": "Unsupported source: {{reason}}",
     "showing": "Showing {{shown}} of {{count}}. Search to narrow them down."
   },

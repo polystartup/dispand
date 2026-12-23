@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { axeViolations } from "./axe.ts";
+import { lastResult, startFakeModel, type FakeModel } from "@dispand/fakes/model";
 import { rpc } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
 import { openWorkspacePage, signIn } from "./session.ts";
@@ -15,6 +16,8 @@ test.use({ baseURL: BASE });
 
 const owner = { name: "Ada", email: "ada@example.com", password: "correct horse battery" };
 const member = { name: "Mia", email: "mia@example.test", password: "mia's own password" };
+let model: FakeModel | undefined;
+test.afterAll(() => model?.close());
 const ENTRIES = ["warning", "clean", "notes", "pending", "failed", "limited", "malware", "soon"];
 
 const env = {
@@ -72,7 +75,8 @@ async function shots(page: Page, name: string) {
 
 async function open(page: Page, entry: string) {
   const answered = page.waitForResponse((res) => res.url().includes("/api/rpc/plugins/preview"));
-  await page.getByRole("button", { name: `Install acme-${entry}` }).click();
+  // A blocked entry has no Install: its name opens the sheet.
+  await page.getByRole("button", { name: entry === "malware" ? "acme-malware" : `Install acme-${entry}` }).click();
   await answered;
   return page.getByRole("dialog");
 }
@@ -88,17 +92,15 @@ test("every state of a plugin's scan: the report, waiting, the unscanned choice,
   page,
   browser,
 }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(360_000);
   await signIn(page, owner);
   // The app's earlier specs may have given the owner several workspaces: this one works in Engineering, by name.
   const engineering = (await rpc<{ workspaceId: string; organizationId: string; name: string }[]>(page, "workspace/mine")).find(
     (w) => w.name === "Engineering",
   )!;
-  const added = await page.request.post("/api/rpc/marketplaces/add", {
-    headers: { "x-csrf-token": "orpc", "dispand-organization": engineering.organizationId, "dispand-workspace": engineering.workspaceId },
-    data: { json: { url: marketplace(test.info().outputPath("marketplace")) } },
+  const { id: marketplaceId } = await inWorkspace<{ id: string }>(page, engineering, "marketplaces/add", {
+    url: marketplace(test.info().outputPath("marketplace")),
   });
-  expect(added.ok(), `marketplaces/add: ${added.status()}`).toBe(true);
   await page.goto(`/settings/plugins?w=${engineering.workspaceId}`);
   await hydrated(page);
   await page.getByLabel("Search plugins").fill("acme-");
@@ -139,6 +141,10 @@ test("every state of a plugin's scan: the report, waiting, the unscanned choice,
   await expect(sheet.getByText("We can't scan more right now. Try again later.")).toBeVisible();
   await checked(page, "scan-limited");
 
+  // Discover: the blocked entry reads so where Install was.
+  await expect(page.getByRole("listitem").filter({ hasText: "acme-malware" })).toContainText("Blocked: malware");
+  await page.getByRole("listitem").filter({ hasText: "acme-malware" }).scrollIntoViewIfNeeded();
+  await shots(page, "discover-blocked");
   sheet = await open(page, "malware");
   await expect(sheet.getByRole("heading", { name: "This version is blocked" })).toBeVisible();
   await expect(sheet.getByRole("link", { name: "scans@example.com" })).toBeVisible();
@@ -183,4 +189,74 @@ test("every state of a plugin's scan: the report, waiting, the unscanned choice,
   await expect(sheet.getByRole("button", { name: "Install without a scan…" })).toHaveCount(0);
   await checked(mia, "scan-member");
   await elsewhere.close();
+
+  // A proposal Stem makes to install: Approve waits for its scan, and malware leaves only Deny.
+  model = await startFakeModel("scan-model");
+  const call = <T>(path: string, input: unknown) => inWorkspace<T>(page, engineering, path, input);
+  const harness = await call<{ id: string }>("harnesses/create", {
+    type: "cloud",
+    name: "Scan model",
+    kind: "openai-compatible",
+    baseUrl: model.baseUrl,
+    model: "scan-model",
+    systemPrompt: "",
+  });
+  await call("spending/setPrice", { harnessId: harness.id, model: "scan-model", price: { free: true } });
+  await call("agents/ensureAssistant", { harnessId: harness.id });
+  for (const [entry, shot] of [
+    ["pending", "proposal-pending"],
+    ["malware", "proposal-blocked"],
+  ] as const) {
+    const entryName = `acme-${entry}`;
+    // No step after the request: Stem waits there, and a step left over would answer the next conversation.
+    model.script(
+      () => ({ call: { name: "plugins_preview", args: { marketplaceId, entryName } } }),
+      (m) => ({
+        call: {
+          name: "propose",
+          args: {
+            outcome: "Deploys from a chat",
+            difference: "It works once approved.",
+            items: [
+              {
+                tool: "plugins_install",
+                input: { marketplaceId, entryName, reviewed: lastResult<{ reviewed: string }>(m).reviewed, skills: [`deploy-${entry}`] },
+              },
+            ],
+          },
+        },
+      }),
+      (m) => ({
+        call: { name: "request_approval", args: { message: `Shall I install ${entryName}?`, proposal: lastResult<{ proposalId: string }>(m).proposalId } },
+      }),
+    );
+    await page.goto(`/assistant?run=new&w=${engineering.workspaceId}`);
+    await hydrated(page);
+    const chat = page.getByRole("region", { name: "Stem" });
+    await chat.getByLabel("Message", { exact: true }).fill(`Install ${entryName}.`);
+    await chat.getByRole("button", { name: "Send" }).click();
+    const card = chat.getByRole("region", { name: "Proposal" });
+    await expect(card).toContainText(entryName);
+    if (entry === "pending") {
+      await expect(chat.getByText("Approve turns on when the scan finishes.")).toBeVisible();
+      await expect(chat.getByRole("button", { name: "Approve" })).toBeDisabled();
+      await expect(chat.getByRole("button", { name: "Install it myself…" })).toBeVisible();
+    } else {
+      await expect(chat.getByText(/This version is blocked\. Nobody can install it/)).toBeVisible();
+      await expect(chat.getByRole("button", { name: "Approve" })).toHaveCount(0);
+    }
+    await chat.getByText(`Shall I install ${entryName}?`).scrollIntoViewIfNeeded();
+    expect(await axeViolations(page, 'section[aria-label="Proposal"]'), shot).toEqual([]);
+    await shots(page, shot);
+  }
 });
+
+/** A call in the workspace named, as a page in it makes: the owner here has several. */
+async function inWorkspace<T>(page: Page, w: { organizationId: string; workspaceId: string }, path: string, input: unknown): Promise<T> {
+  const res = await page.request.post(`/api/rpc/${path}`, {
+    headers: { "x-csrf-token": "orpc", "dispand-organization": w.organizationId, "dispand-workspace": w.workspaceId },
+    data: { json: input },
+  });
+  expect(res.ok(), `${path}: ${res.status()}`).toBe(true);
+  return ((await res.json()) as { json: T }).json;
+}

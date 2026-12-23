@@ -5,6 +5,7 @@ import { plugins as pluginsTable, proposals } from "../db/schema.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, asCli, onCloudSession, ownerContext, runnerWithClis } from "../runners/test-support.ts";
+import type { PluginScans } from "./scans.ts";
 import { fixtureRepo, lawFirm } from "./test-support.ts";
 
 const HOOKS = (command: string) => JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command }] }] } });
@@ -16,8 +17,8 @@ const MCP = JSON.stringify({
 });
 
 /** An agent's Job with `configure`, proposing a plugin install from a marketplace of the owner's. */
-async function world() {
-  const context = { ...(await ownerContext()), gitFileUrls: true };
+async function world(extra: { pluginScans?: PluginScans } = {}) {
+  const context = { ...(await ownerContext()), gitFileUrls: true, ...extra };
   const plugin = fixtureRepo({ ...lawFirm(), "mcp.json": MCP, "server.mjs": "console.log('notes');\n", "hooks/hooks.json": HOOKS("echo first > stamp.txt") });
   const repo = fixtureRepo({
     ".claude-plugin/marketplace.json": JSON.stringify({ name: "firms", plugins: [{ name: "law-firm", source: { source: "url", url: plugin.url } }] }),
@@ -103,6 +104,37 @@ test("a proposed install whose native code changed after it was shown is refused
     const outcomes = await w.apply(proposalId);
     expect(outcomes.map((i) => i.outcome)).not.toContain("made");
     expect(await w.installed()).toEqual([]);
+  } finally {
+    w.remove();
+  }
+});
+
+test("where the install scans plugins, a proposed install carries its digest and its scan, without quoted lines", async () => {
+  const report = { facts: { hooks: 1, servers: 1, contacts: [], reads: [], installs: [], scripts: [] }, lookedFor: [], notChecked: [], partial: false };
+  const finding = { kind: "unexplained" as const, severity: "warning" as const, file: "server.mjs", line: 1, quote: "secret-quote" };
+  const scan = {
+    status: "scanned" as const,
+    scanId: "scan-1",
+    verdict: "warnings" as const,
+    scanner: 1,
+    scannedAt: "2026-12-23T00:00:00.000Z",
+    report: { ...report, findings: [finding] },
+  };
+  const pluginScans: PluginScans = {
+    by: { name: "Scanner", contact: "scans@example.com" },
+    stateOf: async () => scan,
+    scanOf: async () => scan,
+    latestScanned: async () => null,
+    blocked: async () => false,
+  };
+  const w = await world({ pluginScans });
+  try {
+    const proposalId = await w.propose();
+    const [row] = await w.context.db.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, proposalId));
+    const shown = (row!.items[0] as { shown: { digest?: string; scan?: { scanId: string } } }).shown;
+    expect(shown.digest).toMatch(/^[0-9a-f]{64}$/);
+    expect(shown.scan).toMatchObject({ scanId: "scan-1", findings: [{ kind: "unexplained", file: "server.mjs", line: 1 }] });
+    expect(JSON.stringify(shown)).not.toContain("secret-quote");
   } finally {
     w.remove();
   }

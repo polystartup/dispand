@@ -165,6 +165,8 @@
     }
   },
   "proposal": {
+    "yourself": "To install it before its scan finishes, install it yourself: you will see the warning there.",
+    "installMyself": "Install it myself…",
     "changeCount_one": "{{count}} proposed change",
     "changeCount_other": "{{count}} proposed changes",
     "refusedCount_one": "{{count}} change was refused.",
