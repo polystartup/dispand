@@ -491,7 +491,7 @@
   `apps/web/src/server/app.ts`) is woken by `engine.questionChanges` and once at start, and sends,
   10 seconds after the first wake (what comes within the window goes together), every pending item
   to every subscription made before it was asked with no `push_deliveries` row for it: one push per
-  subscription, `{ text, count, itemId }`, `itemId` the newest item, `text` rendered on the server
+  subscription, `{ text, count, itemId, waiting }`, `itemId` the newest item, `waiting` how many items wait (the badge), `text` rendered on the server
   from the domain messages (`push.question`, `push.approval`, plural by `count`) in the user's
   Settings language, else the subscription's. A success records a row per item, so a delivered
   item is never pushed again and a restart inside the window loses nothing; a failure is tried
