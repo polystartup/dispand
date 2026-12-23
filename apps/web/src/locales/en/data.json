@@ -86,6 +86,7 @@
     "filterField": "Filter field",
     "filterCondition": "Filter condition",
     "filterValue": "Filter value",
+    "deletedField": "A deleted field",
     "removeFilter": "Remove filter",
     "addFilter": "Add filter",
     "choose": "Choose",

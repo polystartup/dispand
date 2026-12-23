@@ -143,7 +143,23 @@ export function FilterRows({
   return (
     <>
       {drafts.map((filter, i) => {
-        const field = fields.find((f) => f.id === filter.fieldId) ?? fields[0]!;
+        const field = fields.find((f) => f.id === filter.fieldId);
+        // A field deleted since (a link, a trigger's saved condition): said, to remove, never shown as another field.
+        if (!field)
+          return (
+            <div key={i} className="flex items-center gap-2">
+              <span className="w-full text-[14px] text-danger">{t("view.deletedField")}</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={t("view.removeFilter")}
+                onClick={() => setFilters(drafts.filter((_, j) => j !== i))}
+              >
+                <X />
+              </Button>
+            </div>
+          );
         const update = (change: Partial<Filter>) => setFilters(drafts.map((f, j) => (j === i ? { ...f, ...change } : f)));
         return (
           <div key={i} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">

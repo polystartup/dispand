@@ -178,7 +178,7 @@ function StartsWhen({ config, fields }: { config: ChangeConfig; fields: FieldSch
   const { t, i18n } = useTranslation("agents");
   const { t: td } = useTranslation("data");
   const list = (items: string[], type: "conjunction" | "disjunction") => new Intl.ListFormat(i18n.language, { type }).format(items);
-  const nameOf = (id: string) => fields.find((f) => f.id === id)?.name ?? "?";
+  const nameOf = (id: string) => fields.find((f) => f.id === id)?.name ?? td("view.deletedField");
   const what = list(
     config.operations.map((op) => t(`change.sentence.${op as "created"}`)),
     "disjunction",

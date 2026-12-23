@@ -270,6 +270,8 @@ test("TriggerSheet adds conditions to a table-change trigger, says in one senten
     } as never),
   );
   expect((await screen.findByRole("alert")).textContent).toContain("A condition no longer fits the table");
+  // The deleted field is said, never shown as another of the table's.
+  expect(screen.getByText("A deleted field")).toBeTruthy();
 });
 
 test("TriggerSheet creates a table-change trigger on a primitive table: its changes, its fields and its hour's cap", async () => {
