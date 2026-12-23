@@ -1,5 +1,5 @@
 import type { NotChecked, ScanArea, ScanFinding, ScanKind, ScanReport, ScanState } from "@dispand/domain";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Circle, Dot, Loader2, Octagon, TriangleAlert } from "lucide-react";
 import { Collapsible } from "radix-ui";
 import { useEffect, useId, useRef, useState } from "react";
@@ -43,11 +43,20 @@ export const acceptedScan = (scan: ScanState | undefined) => (scan?.status === "
  */
 export function useLiveScan(digest: string | undefined, initial: ScanState | undefined) {
   const pending = initial?.status === "pending";
+  const options = orpc.plugins.scanOf.queryOptions({ input: { digest: digest ?? "" } });
   const live = useQuery({
-    ...orpc.plugins.scanOf.queryOptions({ input: { digest: digest ?? "" } }),
+    ...options,
     enabled: !!digest && pending,
     refetchInterval: (query) => (!query.state.data?.scan || query.state.data.scan.status === "pending" ? POLL_MS : false),
     retry: false,
+  });
+  // Read again (Scan again): what the poll kept of the last scan, a failure say, gives way to the new one.
+  const queryClient = useQueryClient();
+  const shown = useRef(initial);
+  useEffect(() => {
+    if (shown.current === initial) return;
+    shown.current = initial;
+    if (pending) void queryClient.resetQueries({ queryKey: options.queryKey });
   });
   const read = live.data?.scan as ScanState | null | undefined;
   return { scan: pending && read ? read : initial, unknown: pending && live.isError };

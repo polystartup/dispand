@@ -309,3 +309,24 @@ test("Scan again that reads a different plan drops the choices made on the old o
   await userEvent.click(screen.getByRole("button", { name: "Update" }));
   await waitFor(() => expect(fake.plugins.update.mock.calls[0]![0]).toMatchObject({ reviewed: "v".repeat(64), take: [] }));
 });
+
+test("Scan again after the poll saw the scan fail follows the new scan, not the old failure", async () => {
+  const native = (scan: ScanState) => ({
+    sha: "b".repeat(40),
+    runsNatively: { before: [], after: [], changed: true },
+    reviewed: "n".repeat(64),
+    scan,
+    digest: DIGEST,
+    by: BY,
+  });
+  fake.plugins.scanOf.mockResolvedValueOnce({ scan: { status: "failed" } }).mockResolvedValue({ scan: scanned([], "clean") });
+  fake.plugins.nativePreview.mockResolvedValue(native({ status: "pending" }) as never);
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <NativeApproveSheet plugin={{ id: "plugin_1", name: "Acme" }} preview={native({ status: "pending" }) as never} onClose={vi.fn()} onApproved={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "Scan again" }));
+  await waitFor(() => expect((screen.getByRole("button", { name: /Approve/ }) as HTMLButtonElement).disabled).toBe(false));
+  expect(fake.plugins.scanOf).toHaveBeenCalledTimes(2);
+});

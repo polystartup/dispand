@@ -134,7 +134,7 @@ Some Dispand installs scan a plugin before it is installed or updated. Where you
 - "We looked for `<n>` risks and didn't find them": open it to see which. This isn't proof that the plugin is safe: you decide.
 - **Not checked**: files that aren't text, files too large to scan, and remote servers, whose code isn't in the plugin.
 
-While the scan runs, the sheet says "Being scanned" and **Install** stays off until it finishes. You can keep the sheet open or come back later. A manager can also choose **Install without a scan…**, read the warning, then confirm with **Install without a scan**. The scan keeps running after you install. If the scan didn't finish, or can't run right now, press **Scan again**.
+While the scan runs, the sheet says "Being scanned" and **Install** stays off until it finishes. You can keep the sheet open or come back later. A manager can also choose **Install without a scan…**, read the warning, then confirm with **Install without a scan**. The scan keeps running after you install. If the scan didn't finish, or can't run right now, press **Scan again**, on any of the three sheets. When **Scan again** on an update reads a newer version, the choices you made on the sheet are cleared: make them again.
 
 A version found to be malware reads "This version is blocked" and can't be installed in any workspace. If you think the scan is wrong, write to the address the sheet gives, with the code it shows.
 
