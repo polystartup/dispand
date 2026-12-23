@@ -13,6 +13,10 @@ harness's provider, each one's model, and how many sessions each may run at once
 agent's harness from it.<!-- /stem-only --> Creating a harness,
 pairing a runner and entering keys are the owner's, in Harnesses and Harnesses › Runners.
 
+On a container runner, a CLI's session also has Python 3 with `pypdf`, `openpyxl` and
+`python-docx`, `pdftotext`, `pdftoppm`, `unzip` and `jq`: an agent there can read and write
+PDFs, spreadsheets and Word files in its run folder. A cloud harness has none of them.
+
 ## Jobs
 
 A **Job** is one run of one agent, started by one of its triggers. It runs the agent and the

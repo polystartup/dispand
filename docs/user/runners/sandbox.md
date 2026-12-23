@@ -23,6 +23,17 @@ A worker:
 
 One conversation's worker never sees another's run folder or transcript.
 
+### What a session has
+
+Besides Claude Code and Codex, a worker holds:
+
+- `git` and `ripgrep` (`rg`);
+- Python 3 with three document libraries: `pypdf` (PDF files), `openpyxl` (Excel `.xlsx` files) and `python-docx` (Word `.docx` files);
+- `pdftotext` and `pdftoppm`, to pull the text out of a PDF or turn its pages into images;
+- `unzip` and `jq`.
+
+So an agent can read and write PDFs, spreadsheets and Word files in its run folder. Nothing else can be added: the image is read-only and the home is fresh at each launch. A package a session installs in its run folder with `npm` or `npx` lasts only for that conversation. LibreOffice and a browser are not included. A bare install uses the machine's own programs instead, and an agent on a model API has none of these.
+
 ### Network
 
 A worker's only route out is its supervisor, through an HTTPS proxy. The supervisor refuses connections to:
