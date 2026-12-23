@@ -144,3 +144,23 @@ test("a new table's name already taken says so; another name can be typed, and C
   expect(screen.getByLabelText<HTMLInputElement>("Table name").value).toBe("");
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+test("a new table follows the file chosen, until a name is typed; Escape closes the dialog", async () => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ImportTableButton />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Import CSV" }));
+  const input = screen.getByLabelText(/^CSV file \(/);
+  const name = screen.getByLabelText<HTMLInputElement>("Table name");
+  await user.upload(input, new File(["A\n"], "leads.csv"));
+  await user.upload(input, new File(["A\n"], "clients.tsv"));
+  expect(name.value).toBe("clients");
+  await user.type(name, " 2025");
+  await user.upload(input, new File(["A\n"], "other.csv"));
+  expect(name.value).toBe("clients 2025");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
