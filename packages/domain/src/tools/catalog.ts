@@ -340,7 +340,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     id: "slack",
     name: "Slack",
     description:
-      "Search and read messages, channels and people, and post messages, through Slack's hosted server, as the person who signs in. Signs in with a Slack app you create, internal to your workspace.",
+      "Search and read messages, channels and people, and post messages, through Slack's hosted server, as the person who signs in. Signs in with the Slack app this install provides, or else one you create, internal to your workspace.",
     url: "https://mcp.slack.com/mcp",
     transport: "streamable-http",
     headers: [],
@@ -610,7 +610,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     id: "hubspot",
     name: "HubSpot",
     description:
-      "Search, read and update CRM records, marketing and sales content, through HubSpot's hosted server, as the person who signs in. Signs in with an MCP connector you create in your HubSpot account. HubSpot built it for a signed-in person, not for unattended runs: no poll preset.",
+      "Search, read and update CRM records, marketing and sales content, through HubSpot's hosted server, as the person who signs in. Signs in with the HubSpot client this install provides, or else an MCP connector you create in your HubSpot account. HubSpot built it for a signed-in person, not for unattended runs: no poll preset.",
     url: "https://mcp.hubspot.com",
     transport: "streamable-http",
     headers: [],
@@ -727,7 +727,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     id: "asana",
     name: "Asana",
     description:
-      "Search and read tasks, projects, portfolios and people, and create and update them, through Asana's hosted server. Signs in with an MCP app you create in Asana's developer console.",
+      "Search and read tasks, projects, portfolios and people, and create and update them, through Asana's hosted server. Signs in with the Asana client this install provides, or else an MCP app you create in Asana's developer console.",
     url: "https://mcp.asana.com/v2/mcp",
     transport: "streamable-http",
     headers: [],
@@ -1367,7 +1367,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     id: "dropbox",
     name: "Dropbox",
     description:
-      "List, search, read and change files and folders, shared links and file requests, through Dropbox's hosted server. Signs in with a Dropbox app you create in its App Console.",
+      "List, search, read and change files and folders, shared links and file requests, through Dropbox's hosted server. Signs in with the Dropbox app this install provides, or else one you create in its App Console.",
     url: "https://mcp.dropbox.com/mcp",
     transport: "streamable-http",
     headers: [],
@@ -1421,7 +1421,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     id: "box",
     name: "Box",
     description:
-      "Read files, folders, comments, tasks and hubs, and change them, through Box's hosted server. Signs in with the integration credentials a Box admin creates for its MCP server.",
+      "Read files, folders, comments, tasks and hubs, and change them, through Box's hosted server. Signs in with the Box client this install provides, or else the integration credentials a Box admin creates for its MCP server.",
     url: "https://mcp.box.com",
     transport: "streamable-http",
     headers: [],
@@ -1451,7 +1451,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     id: "zoom",
     name: "Zoom",
     description:
-      "Search meetings, recordings, notes and docs, and create and change meetings, through Zoom's hosted server. Signs in with a General app you build in the Zoom App Marketplace.",
+      "Search meetings, recordings, notes and docs, and create and change meetings, through Zoom's hosted server. Signs in with the Zoom app this install provides, or else a General app you build in the Zoom App Marketplace.",
     url: "https://mcp.zoom.us/mcp/zoom/streamable",
     transport: "streamable-http",
     headers: [],
@@ -1583,7 +1583,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     id: "docusign",
     name: "DocuSign",
     description:
-      "Read envelopes and templates, and create, send and change envelopes and workflows, through DocuSign's hosted server. Signs in with an integration key you create, which DocuSign must first allow through its MCP allowlisting form.",
+      "Read envelopes and templates, and create, send and change envelopes and workflows, through DocuSign's hosted server. Signs in with the DocuSign integration key this install provides, or else one you create, which DocuSign must first allow through its MCP allowlisting form.",
     url: "https://mcp.docusign.com/mcp",
     transport: "streamable-http",
     headers: [],
