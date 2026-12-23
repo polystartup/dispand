@@ -216,7 +216,7 @@ function authorizationUrl(url: URL): URL {
 /**
  * The OAuth client an install's operator provides (`GOOGLE_OAUTH_CLIENT_ID` and `_SECRET`): the
  * client of the catalog's Google entries when the workspace entered none. The connector hands it only
- * to a connection to such an entry's address (`providesClient`, `catalog.ts`), and the provider only to Google's
+ * to a connection to such an entry's address (`providedClass`, `catalog.ts`), and the provider only to Google's
  * issuer, checked as the SDK asks for it; never saved in a tool's state.
  */
 export type ProvidedClient = { client_id: string; client_secret: string };

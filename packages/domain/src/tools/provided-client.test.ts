@@ -8,7 +8,7 @@ import { isOpenedSecret, stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { createMcpConnector } from "./mcp.ts";
 import { finishToolAuthorization } from "./oauth.ts";
-import { providesClient } from "./catalog.ts";
+import { providedClass } from "./catalog.ts";
 import { GMAIL_URL, GOOGLE_ISSUER, type ProvidedClient } from "./oauth-provider.ts";
 import { openState } from "./oauth-store.ts";
 import { storedText } from "../messages/index.ts";
@@ -156,7 +156,7 @@ const watchConsole = () => (warned = (["log", "warn", "error", "info"] as const)
 test("the binding: the catalog's Gmail entry at Google's address, exactly, and nothing else", () => {
   expect(GMAIL_URL).toBe("https://gmailmcp.googleapis.com/mcp/v1");
   expect(GOOGLE_ISSUER).toBe("https://accounts.google.com");
-  expect(providesClient({ catalogId: "gmail", url: GMAIL_URL })).toBe(true);
+  expect(providedClass({ catalogId: "gmail", url: GMAIL_URL })).toBe("google");
   for (const tool of [
     { catalogId: null, url: GMAIL_URL },
     { catalogId: "gmail-runner", url: GMAIL_URL },
@@ -165,7 +165,7 @@ test("the binding: the catalog's Gmail entry at Google's address, exactly, and n
     { catalogId: "gmail", url: "http://gmailmcp.googleapis.com/mcp/v1" },
     { catalogId: "gmail", url: null },
   ])
-    expect(providesClient(tool)).toBe(false);
+    expect(providedClass(tool)).toBeUndefined();
 });
 
 test("with the install's client, Gmail connects without one entered; its secret goes to Google's token endpoint alone, and nowhere a workspace reads", async () => {

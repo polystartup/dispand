@@ -22,6 +22,7 @@ import type { Server } from "@modelcontextprotocol/server";
 import { marksReadOnly, McpAction } from "@dispand/runner-protocol";
 import { z } from "zod";
 import { MAX_ACTIONS, redact, screenedFetch } from "./inbound.ts";
+import { providedClass } from "./catalog.ts";
 import { ToolError } from "./errors.ts";
 import { storedText } from "../messages/index.ts";
 import { BlockedAddressError } from "./network.ts";
@@ -29,9 +30,8 @@ import type { ToolTransport } from "../db/schema.ts";
 import {
   createOAuthProvider,
   fixedDiscovery,
+  GOOGLE_ISSUER,
   MICROSOFT_ISSUER,
-  providedIssuer,
-  providedKind,
   secureAddress,
   stateSecrets,
   type OAuthMode,
@@ -65,7 +65,7 @@ export type ToolTarget = {
   oauth?: OAuthStore;
   /** What its sign-in asks for, from its catalog entry; otherwise the SDK's choice from the server's metadata. */
   oauthRequest?: OAuthRequest;
-  /** The catalog entry it was added from: with its address, whether its sign-in is offered the install's provided client (`providesClient`). */
+  /** The catalog entry it was added from: with its address, whether its sign-in is offered the install's provided client (`providedClass`). */
   catalogId?: string | null;
 };
 
@@ -629,11 +629,11 @@ type ConnectorOptions = {
   inProcess?: readonly InProcessServer[];
 };
 
-/** The install's client a tool's sign-in is offered, bound to its entry's issuer; none for any other tool. */
+/** The provided client of the tool's class (`providedClass`), bound to its vendor's issuer: each class takes only its own vendor's client. */
 function boundClient(opts: ConnectorOptions, tool: { catalogId?: string | null; url: string | null }) {
-  const kind = providedKind(tool);
-  const client = kind === "gmail" ? opts.providedClient : kind && providedIssuer(kind) === MICROSOFT_ISSUER ? opts.microsoftClient : undefined;
-  return kind && client ? { ...client, issuer: providedIssuer(kind) } : undefined;
+  const kind = providedClass(tool);
+  const client = kind === "google" ? opts.providedClient : kind === "microsoft" ? opts.microsoftClient : undefined;
+  return kind && client ? { ...client, issuer: kind === "google" ? GOOGLE_ISSUER : MICROSOFT_ISSUER } : undefined;
 }
 
 /**

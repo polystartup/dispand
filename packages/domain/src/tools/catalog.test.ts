@@ -143,13 +143,15 @@ test.each(CATALOG.map((e) => [e.id, e] as const))("%s holds what every entry mus
   expect(userDocs.split("\n").some((line) => line.startsWith(`| ${e.name} |`))).toBe(true);
   if (e.docs) expect(existsSync(`${repo}${e.docs}`)).toBe(true);
   if (e.kind === "runner") return;
-  expect(new URL(e.url).protocol).toBe("https:");
+  // A vendor's server is reached over https; an entry Dispand serves itself may have a scheme of its own.
+  if (!e.inProcess) expect(new URL(e.url).protocol).toBe("https:");
   const names = e.actions.map((a) => a.name);
   expect(new Set(names).size).toBe(names.length);
   if (e.poll) expect(e.pollable ?? e.actions.filter((a) => a.readOnly).map((a) => a.name)).toContain(e.poll.action);
-  // An OAuth entry takes no header settings, and only Google's servers are offered the install's Google client.
+  // An OAuth entry takes no header settings, and each provided client goes only to its vendor's servers.
   if (e.oauth) expect(e.settings).toEqual([]);
   if (e.oauth?.client === "google") expect(new URL(e.url).hostname).toMatch(/^[a-z]+mcp\.googleapis\.com$/);
+  if (e.oauth?.client === "microsoft") expect(new URL(e.url).hostname).toBe("graph.microsoft.com");
 });
 
 test("a search entry's actions all ask, even those its server marks read-only", () => {

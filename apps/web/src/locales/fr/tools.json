@@ -38,7 +38,8 @@
     "oauth": {
       "registers": "Il se connecte avec OAuth, sans client à saisir : une fois installé, choisissez Connecter sur sa page.",
       "own": "Il se connecte avec OAuth, avec un client que vous enregistrez auprès de son éditeur : une fois installé, saisissez l’identifiant et le secret de votre client OAuth sur sa page, puis Connecter.",
-      "google": "Il se connecte avec OAuth, avec le client Google que fournit cette installation, s’il y en a un : une fois installé, choisissez Connecter sur sa page. Sinon, saisissez-y d’abord l’identifiant et le secret de votre propre client OAuth Google Cloud."
+      "google": "Il se connecte avec OAuth, avec le client Google que fournit cette installation, s’il y en a un : une fois installé, choisissez Connecter sur sa page. Sinon, saisissez-y d’abord l’identifiant et le secret de votre propre client OAuth Google Cloud.",
+      "microsoft": "Il se connecte avec OAuth, avec le client Microsoft que fournit cette installation, s’il y en a un : une fois installé, choisissez Connecter sur sa page. Sinon, saisissez-y d’abord l’identifiant et le secret de votre propre application Microsoft Entra."
     },
     "oauthScopes": "La connexion ne demande que {{scopes}}.",
     "calls": "Appelle {{url}}",

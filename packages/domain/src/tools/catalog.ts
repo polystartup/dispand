@@ -41,10 +41,12 @@ export type CatalogAction = { name: string; description: string; readOnly?: true
 /**
  * Whose OAuth client an entry's sign-in uses. `registers`: Dispand's own, which the vendor's
  * authorization server registers or reads from its metadata document, so there is nothing to
- * enter. `own`: one the owner registers with the vendor and enters on the tool's page. `google`:
- * the Google client the install provides (`ProvidedClient`), or else the owner's own.
+ * enter. `own`: one the owner registers with the vendor and enters on the tool's page. `google`
+ * and `microsoft` (`ProvidedClass`): the client of that vendor the install provides
+ * (`ProvidedClient`), or else the owner's own.
  */
-export type CatalogClient = "registers" | "own" | "google";
+export type CatalogClient = "registers" | "own" | ProvidedClass;
+export type ProvidedClass = "google" | "microsoft";
 
 /**
  * A tool Dispand knows how to set up. `http` entries become HTTP tools, their headers filled
@@ -61,6 +63,8 @@ export type CatalogEntry =
       headers: { name: string; template: string }[];
       settings: CatalogSetting[];
       oauth?: OAuthRequest & { client: CatalogClient };
+      /** Dispand serves it itself (an in-process server): its actions are Dispand's own code, so its address needs no `https:` and its reads no `evidence`. */
+      inProcess?: true;
       actions: CatalogAction[];
     })
   | (Shared & { kind: "runner"; server: { command: string; args: string[]; env: string[] } });
@@ -250,7 +254,8 @@ export const CATALOG: readonly CatalogEntry[] = [
     transport: "streamable-http",
     headers: [],
     settings: [],
-    oauth: { scopes: ["Mail.ReadWrite", "Mail.Send", "offline_access", "User.Read"], params: { prompt: "select_account" } },
+    oauth: { scopes: ["Mail.ReadWrite", "Mail.Send", "offline_access", "User.Read"], params: { prompt: "select_account" }, client: "microsoft" },
+    inProcess: true,
     actions: [
       read("search_messages", "Search messages, newest first", { pollable: true }),
       read("get_message", "Get a message"),
@@ -277,7 +282,8 @@ export const CATALOG: readonly CatalogEntry[] = [
     transport: "streamable-http",
     headers: [],
     settings: [],
-    oauth: { scopes: ["Calendars.ReadWrite", "offline_access"], params: { prompt: "select_account" } },
+    oauth: { scopes: ["Calendars.ReadWrite", "offline_access"], params: { prompt: "select_account" }, client: "microsoft" },
+    inProcess: true,
     actions: [
       read("list_calendars", "List calendars"),
       read("list_events", "List events in a time range"),
@@ -298,6 +304,7 @@ export const CATALOG: readonly CatalogEntry[] = [
       "Search, read and draft mail in a mailbox by IMAP, and send it unless the install turns sending off, signed in with an app password: iCloud, Yahoo, Fastmail, GMX, Orange, Free, your company's server and others. Dispand connects to it itself. Agents in this workspace can read the mailbox you connect and save drafts in it.",
     // Each tool's own address is built from its settings (`mail/address.ts`); this is only its scheme.
     url: MAIL_SCHEME,
+    inProcess: true,
     transport: "streamable-http",
     headers: [],
     settings: [
@@ -371,12 +378,15 @@ export const CATALOG: readonly CatalogEntry[] = [
 export const catalogEntry = (catalogId: string | null | undefined) => (catalogId ? CATALOG.find((e) => e.id === catalogId) : undefined);
 
 /**
- * Whether a tool's sign-in is offered the install's provided client: a catalog entry whose client
- * is `google`, at that entry's address exactly; a custom tool, or one moved elsewhere, never.
+ * Which of the install's provided clients a tool's sign-in is offered: its catalog entry's class,
+ * when that is `google` or `microsoft` and the tool is at the entry's address exactly; a custom
+ * tool, or one moved elsewhere, none.
  */
-export function providesClient(tool: { catalogId?: string | null; url: string | null }): boolean {
+export function providedClass(tool: { catalogId?: string | null; url: string | null }): ProvidedClass | undefined {
   const entry = catalogEntry(tool.catalogId);
-  return entry?.kind === "http" && entry.oauth?.client === "google" && tool.url === entry.url;
+  if (entry?.kind !== "http" || tool.url !== entry.url) return undefined;
+  const client = entry.oauth?.client;
+  return client === "google" || client === "microsoft" ? client : undefined;
 }
 
 /** Workspace-wide defaults declared by a catalog entry, including its action flags. */

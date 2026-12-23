@@ -38,7 +38,8 @@
     "oauth": {
       "registers": "It signs in with OAuth, with no client to enter: once it is installed, select Connect on its page.",
       "own": "It signs in with OAuth, with a client you register with its vendor: once it is installed, enter your OAuth client's id and secret on its page, then Connect.",
-      "google": "It signs in with OAuth, with the Google client this install provides, if any: once it is installed, select Connect on its page. Without one, enter your own Google Cloud OAuth client's id and secret there first."
+      "google": "It signs in with OAuth, with the Google client this install provides, if any: once it is installed, select Connect on its page. Without one, enter your own Google Cloud OAuth client's id and secret there first.",
+      "microsoft": "It signs in with OAuth, with the Microsoft client this install provides, if any: once it is installed, select Connect on its page. Without one, enter your own Microsoft Entra app's id and secret there first."
     },
     "oauthScopes": "The sign-in asks for {{scopes}} only.",
     "calls": "Calls {{url}}",

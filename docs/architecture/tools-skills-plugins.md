@@ -132,13 +132,14 @@
   The mail entries (`docs/services/`): `gmail` is an OAuth HTTP entry for Google's hosted Gmail
   server, whose `oauth` (scopes, authorization parameters and `client`: `registers` when the
   vendor's authorization server registers Dispand or reads its metadata document, `own` when the
-  owner must enter a client, `google` for the install's provided Google client, which
-  `providesClient` offers only to such an entry at its address; the install text says which) goes into the tool's `ToolTarget`
+  owner must enter a client, `google` or `microsoft` for that vendor's client the install provides,
+  which `providedClass` offers only to such an entry at its address, each class its own vendor's
+  client; the install text says which) goes into the tool's `ToolTarget`
   (`oauthRequest`, while `catalog_id` names it): `tools.authorize` then starts the flow with the
   SDK's `auth` at once (the server lists its actions without a token), asking for those scopes
   instead of the metadata's whole list, with `access_type=offline`; `gmail-runner`
   (`@artymclabin/gmail-mcp`) and `microsoft-365` (`@softeria/ms-365-mcp-server`, mail actions
-  only) are runner entries, pinned. An entry may name `unasked` (the actions that run unasked when
+  only) are runner entries, pinned. An entry Dispand serves itself is marked `inProcess`: its address may use a scheme of its own. An entry may name `unasked` (the actions that run unasked when
   a person gives the tool to an agent, `defaultUnasked`; every other action asks, whatever the server says),
   `pollable` (written to `tools.pollable` at install) and `poll`, a poll trigger's preset that the
   trigger sheet fills in when the tool is picked. A runner tool created from the catalog's "Pick
