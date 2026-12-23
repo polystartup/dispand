@@ -52,7 +52,7 @@ The grid shows 100 rows at a time. Click **Load more** for the next ones.
 - Click a cell to select it. Click it again, double-click it or press Enter to edit it. Typing on a selected text, number or URL cell starts editing with that character. A click on a checkbox cell checks or unchecks it. Editing a **Files** cell opens its row. Backspace or Delete clears the selected cell, except a **Files** cell.
 - While editing, Enter saves, Tab saves and moves to the next cell, Escape cancels. In a **Long text** cell, Enter starts a new line: press Cmd or Ctrl and Enter to save. A value that does not fit its field (a bad date, a number that is not a number) shows a message naming the field and is not saved.
 - **New row** opens a dialog. Fill at least one field and click **Create row**. The row exists only once you click it. You add files from the row afterwards, because files need an existing row.
-- The expand button next to a row's checkbox opens the row in full, with its creation and update times and **Delete row**. Each field is saved when you leave it.
+- The expand button next to a row's checkbox opens the row in full, with its creation and update times and **Delete row**. Each field is saved when you leave it. Changes made by other people or agents show there as they happen, except in a field you have typed in and not saved yet.
 - Tick the box of each row to delete (the box in the header ticks every loaded row), then click **Delete N rows** and confirm. This cannot be undone.
 
 Edits show at once. If a save fails, the cell goes back to its previous value and you see "Could not save “Name”:" followed by the reason, where Name is the field.

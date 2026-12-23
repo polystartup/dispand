@@ -9,6 +9,7 @@ import { api, orpc } from "../../lib/api.ts";
 import { AttachmentEditor } from "./AttachmentCell.tsx";
 import { CellEditor } from "./CellEditor.tsx";
 import { useFormat } from "../../lib/format.ts";
+import { useTableWatch } from "../../lib/table-watch.ts";
 import { FIELD_TYPE_UI, useFieldTypeLabel } from "./field-types.ts";
 import { listCell, patchListRows, rowWrites, sameCell, setListCell } from "./row-writes.ts";
 
@@ -46,16 +47,23 @@ export function RowDetail({ tableId, rowId, fields, onClose }: { tableId: string
 
   // This panel's row is read again; the grid's list never is: each save patches its own cell in
   // the cached pages, as the grid's edits do (`row-writes.ts`), and new files join their views.
+  // Not while a save is under way: the read could give the older value; the last save to end reads the row.
+  const saving = useRef(0);
   const refresh = async () => {
+    if (saving.current > 0) return;
     await queryClient.refetchQueries({ queryKey: orpc.rows.get.key({ input: { id: rowId } }) });
     const fresh = queryClient.getQueryData<Awaited<ReturnType<typeof api.rows.get>>>(getKey);
     if (fresh) patchListRows(queryClient, tableId, (list) => list, 0, fresh.attachments);
   };
+  // Changes made elsewhere (an agent, another tab) reach the open row.
+  useTableWatch(tableId, () => void refresh());
   // In the table's queue of row writes, with the grid's, so they reach the server in order.
   const update = useMutation({
     ...rowWrites(tableId),
     mutationFn: (input: { fieldId: string; value: Cell }) => api.rows.update({ id: rowId, values: { [input.fieldId]: input.value } }),
-    onMutate: (input) => {
+    onMutate: async (input) => {
+      // A read begun before this save would put the older value back in its box.
+      await queryClient.cancelQueries({ queryKey: getKey });
       const before = listCell(queryClient, tableId, rowId, input.fieldId);
       setListCell(queryClient, tableId, rowId, input.fieldId, input.value);
       return { before };
@@ -66,6 +74,7 @@ export function RowDetail({ tableId, rowId, fields, onClose }: { tableId: string
   });
   // Every commit is a change the owner made (the editors send only those), so each one is queued.
   const save = async (field: FieldSchema, value: Cell) => {
+    saving.current++;
     try {
       await update.mutateAsync({ fieldId: field.id, value });
       setError(null);
@@ -73,6 +82,7 @@ export function RowDetail({ tableId, rowId, fields, onClose }: { tableId: string
       setError(t("row.saveFailed", { name: field.name, message: err instanceof Error ? err.message : t("row.tryAgain") }));
       throw err;
     } finally {
+      saving.current--;
       await refresh();
     }
   };

@@ -58,17 +58,26 @@ function TextEditor({ field, value, onCommit, onCancel, inline, initialText }: P
   const done = useRef(false);
   // In the row detail, only a value the owner changed is saved: the editor never sends back
   // what it was given, so it can't overwrite a newer value with an older one.
-  const edited = useRef(initialText !== undefined);
+  const [edited, setEdited] = useState(initialText !== undefined);
+  // A newer value read while the box is as it was given shows in it: a word added then keeps it.
+  const [given, setGiven] = useState(value);
+  if (value !== given) {
+    setGiven(value);
+    if (!edited) {
+      setText(cellText(field, value));
+      setProblem(null);
+    }
+  }
 
   const commit = (move?: CommitMove) => {
-    if (!inline && !edited.current) return;
+    if (!inline && !edited) return;
     const parsed = parseCellText(field, text);
     if (!parsed.ok) {
       setProblem(reasonText(parsed.reason));
       return;
     }
     done.current = true;
-    edited.current = false;
+    setEdited(false);
     onCommit(parsed.value, move);
   };
   const cancel = () => {
@@ -116,7 +125,7 @@ function TextEditor({ field, value, onCommit, onCancel, inline, initialText }: P
     },
     onChange: (e: { target: { value: string } }) => {
       done.current = false;
-      edited.current = true;
+      setEdited(true);
       setText(e.target.value);
       setProblem(null);
     },
