@@ -435,7 +435,7 @@ export async function applyNotesFix(app: App, questionId: string): Promise<void>
       const context = { ...app, approvedFix: { by }, headers, resHeaders: new Headers() };
       let ok = true;
       try {
-        await inScope(place, () => makeEdit(context, edits));
+        await inScope(place, () => makeEdit(context, item, edits));
       } catch (err) {
         if (!(err instanceof ORPCError)) logError("plugins.notesFix failed", err, { ref: found.id });
         ok = false;
@@ -450,6 +450,7 @@ export async function applyNotesFix(app: App, questionId: string): Promise<void>
 /** One use's edits, made through its procedure as the approver: an agent's and a trigger's whole field, a workflow's step prompts. */
 async function makeEdit(
   context: App & { approvedFix: { by: string }; headers: Headers; resHeaders: Headers },
+  item: ProposalItem,
   edits: NonNullable<typeof proposals.$inferSelect.notes>["edits"],
 ) {
   const { kind, id } = edits[0]!.use;
@@ -458,15 +459,18 @@ async function makeEdit(
   const { workflows: workflowProcedures } = await import("../workflows/procedures.ts");
   const now = await currentOf(context.db, kind, id);
   if (!now) throw new ORPCError("NOT_FOUND", message("plugins.notes.gone"));
-  const next = structuredClone(now.input);
+  // What the approver reviewed: the item as drafted, and the element it was drafted against (the item, its edits undone).
+  const next = structuredClone(item.input) as Record<string, unknown>;
+  const drafted = structuredClone(next);
   for (const e of edits) {
     // Held only while the field is as Stem read it: a later edit of the owner's is never overwritten.
     if (fieldOf(kind, now.input, e.field) !== e.before) throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
-    setField(kind, next, e.field, e.after);
+    setField(kind, drafted, e.field, e.before);
   }
-  // Each write holds only while what it was built from is still there, checked under the element's row lock: an agent and
-  // a workflow are written whole, so their whole state as read (`expectState`); a trigger's update writes its instructions alone.
-  const held = { context: { ...context, expectState: canonicalHash(now.input) } as never };
+  // Each write holds only while the element is still the one the fix was drafted against, checked under its row lock: an
+  // agent and a workflow are written whole, so their whole state (`expectState`: anything changed since, a step retargeted
+  // included, refuses it); a trigger's update writes its instructions alone.
+  const held = { context: { ...context, expectState: canonicalHash(drafted) } as never };
   if (kind === "agent") await call(agentProcedures.update, next as never, held);
   else if (kind === "trigger")
     await call(triggerProcedures.update, next as never, { context: { ...context, expectField: { field: "instructions", value: edits[0]!.before } } as never });

@@ -466,3 +466,41 @@ test("a widget page that uses what changed is kept in the reading's facts, never
   expect(done.status).toBe("nothingToChange");
   expect(done.facts.uses).toContainEqual(expect.objectContaining({ use: expect.objectContaining({ kind: "page", id: "page_ana", ownerId: "ana" }) }));
 });
+
+test("a fix holds to the workflow it was drafted against: a step moved to another agent since, same prompt, refuses it", async () => {
+  const holder: { s?: Awaited<ReturnType<typeof setUp>> } = {};
+  const s = await setUp(
+    () => ({
+      toolCalls: [
+        {
+          id: "w",
+          name: "notes_propose",
+          args: {
+            outcome: "Plain words",
+            difference: "Plainly.",
+            edits: [{ use: `workflow:${holder.s!.workflow.id}`, field: "step:draft", value: "In plain words.", answers: `agent:${holder.s!.drafting.id}` }],
+          },
+        },
+      ],
+    }),
+    say("Drafted."),
+  );
+  holder.s = s;
+  await s.follow();
+  const done = await s.ended();
+  const [draft] = await draftsOf(s.ctx.db, done.runId!);
+  // Ana moves the step to Bo's agent, its prompt as it was: the text Stem read is still there, the workflow is not the one reviewed.
+  const [v] = await s.ctx.db.select().from(schema.workflowVersions).where(eq(schema.workflowVersions.workflowId, s.workflow.id));
+  const def = structuredClone(v!.def);
+  (def.steps[0] as { agentId: string }).agentId = s.intake.id;
+  await call(router.workflows.save, { id: s.workflow.id, name: "Replies", def }, { context: { ...s.ana, engine: s.ctx.engine } });
+  await approveAs(s.ctx.db, draft!.id, "ana");
+  await applyNotesFix(s.ctx, `q_${draft!.id}`);
+  const [w] = await s.ctx.db.select().from(schema.workflows).where(eq(schema.workflows.id, s.workflow.id));
+  const [latest] = await s.ctx.db
+    .select()
+    .from(schema.workflowVersions)
+    .where(and(eq(schema.workflowVersions.workflowId, s.workflow.id), eq(schema.workflowVersions.version, w!.currentVersion)));
+  expect(latest!.def.steps[0]).toMatchObject({ agentId: s.intake.id, prompt: "Ask Drafting for the reply." });
+  expect((await draftsOf(s.ctx.db, done.runId!))[0]!.items[0]).toMatchObject({ failed: true });
+});
