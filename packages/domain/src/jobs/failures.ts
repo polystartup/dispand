@@ -7,6 +7,7 @@ import { lockRuns } from "../engine/step-rows.ts";
 import { readableRun, type RunReader } from "../workspace/access.ts";
 import { type Access, hasRole } from "../workspace/authorize.ts";
 import { jobAgentNameSql } from "./agent-name.ts";
+import { keptOf } from "../engine/kept-input.ts";
 
 // Failures that need a person (the Inbox's Needs you): what counts, who may see to one, and how.
 
@@ -46,7 +47,7 @@ export async function failureItemsOf(reader: RunReader, workspaceId: string) {
 
 /**
  * The reader's failures in `workspaceId`, one item per source: its latest failure, named by its
- * workflow or agent, and how many failures it stands for. Newest first.
+ * workflow or agent, how many failures it stands for, and whether it can run again from there. Newest first.
  */
 export async function failuresOf(reader: RunReader, workspaceId: string) {
   const rows = await reader.db
@@ -61,6 +62,9 @@ export async function failuresOf(reader: RunReader, workspaceId: string) {
       workflowName: workflows.name,
       agentId: runs.agentId,
       agentName: jobAgentNameSql,
+      trigger: runs.trigger,
+      cause: runs.cause,
+      def: runs.def,
     })
     .from(runs)
     .leftJoin(workflows, eq(workflows.id, runs.workflowId))
@@ -69,8 +73,11 @@ export async function failuresOf(reader: RunReader, workspaceId: string) {
     .orderBy(failureSource, desc(runs.finishedAt), desc(runs.id));
   // Each source's latest, as `acknowledgeFailure` bounds an item; then the items newest first.
   rows.sort((a, b) => Number(b.finishedAt) - Number(a.finishedAt) || (a.id < b.id ? 1 : -1));
-  return rows.map(({ workflowId, workflowName, agentId, agentName, ...r }) => ({
+  return rows.map(({ workflowId, workflowName, agentId, agentName, trigger, cause, def, ...r }) => ({
     ...r,
+    // Run again from the Inbox: an item of one Job's failure whose kind has an input to start from (`jobs/rerun.ts`); not
+    // run again yet, as running it again acknowledges it. An item of several opens the latest instead.
+    canRerun: r.count === 1 && r.source === "agent" && keptOf({ trigger, cause, def }) !== null,
     workflow: workflowId ? { id: workflowId, name: workflowName! } : null,
     // A Job's agent; `id` null once it was deleted, and its name then says so (`jobs/agent-name.ts`).
     agent: agentName !== null ? { id: agentId, name: agentName } : null,
