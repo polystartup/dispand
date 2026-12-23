@@ -118,10 +118,11 @@
     "fail": {
       "ownAddress": "{{host}} est l’une des adresses propres de Dispand.",
       "timeout": "{{host}} n’a pas répondu à temps.",
-      "refusedHeaders": "{{host}} a refusé la requête ({{status}}) : vérifiez les en-têtes.",
+      "refusedHeaders": "{{host}} a refusé la requête ({{status}}) : vérifiez les en-têtes, ou choisissez la connexion OAuth.",
       "redirected": "{{host}} a redirigé la requête ailleurs : saisissez l’adresse vers laquelle il pointe.",
       "answered": "{{host}} a répondu {{status}}.",
       "signInFailed": "La connexion à {{host}} a échoué.",
+      "signInAsked": "{{host}} vous demande de vous connecter : choisissez la connexion OAuth, puis Connecter.",
       "unreachable": "Impossible de joindre {{host}}.",
       "cancelled": "L’appel a été annulé.",
       "notHttps": "{{host}} n’est pas joint en https : sa connexion est refusée.",

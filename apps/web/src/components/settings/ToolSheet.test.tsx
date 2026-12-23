@@ -314,3 +314,12 @@ test.each(["FORBIDDEN", "BAD_REQUEST"])("a %s refusal of a save shows the server
   await user.click(screen.getByRole("button", { name: "Add server" }));
   expect((await screen.findByRole("alert")).textContent).toBe("Only a manager of this workspace can do this.");
 });
+
+test("a tool waiting for its first sign-in says the server asks for one, with the way back to headers; once connected it doesn't", async () => {
+  sheet();
+  expect(screen.getByText("This server asks you to sign in: select Connect below. If it takes a key instead, choose Headers.")).toBeTruthy();
+  cleanup();
+  sheet({ ...tool, oauthStatus: "connected" });
+  expect(screen.queryByText(/This server asks you to sign in/)).toBeNull();
+  expect(screen.getByText("You sign in to the server; Dispand keeps the sign-in encrypted and renews it.")).toBeTruthy();
+});

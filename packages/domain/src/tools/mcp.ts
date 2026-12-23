@@ -13,6 +13,7 @@ import {
   type Transport,
   UnauthorizedError,
   auth as startAuthorization,
+  extractWWWAuthenticateParams,
   type OAuthClientProvider,
 } from "@modelcontextprotocol/client";
 import type { Server } from "@modelcontextprotocol/server";
@@ -46,8 +47,15 @@ export const refusedListing = (actionsError: string | null) => {
   if (actionsError === null) return false;
   const text = storedText(actionsError);
   return "key" in text
-    ? text.key === "tools.fail.refusedHeaders" && [401, 403].includes(Number(text.values?.status))
+    ? (text.key === "tools.fail.refusedHeaders" && [401, 403].includes(Number(text.values?.status))) || text.key === "tools.fail.signInAsked"
     : /refused the request \((?:401|403)\)/.test(actionsError);
+};
+
+/** Whether a listing was refused with a sign-in challenge that names the server's resource metadata (`tools.fail.signInAsked`). */
+export const signInAsked = (actionsError: string | null) => {
+  if (actionsError === null) return false;
+  const text = storedText(actionsError);
+  return "key" in text && text.key === "tools.fail.signInAsked";
 };
 
 export { AUTHS, TRANSPORTS, type ToolAuth, type ToolTransport } from "../db/schema.ts";
@@ -341,6 +349,14 @@ async function withClient<T>(
   const stopped = new Promise<never>((_, reject) => (stop = reject));
   stopped.catch(() => undefined);
   const screen = screenedFetch(net.fetch, (error) => stop(error));
+  // Without a sign-in, a 401 whose challenge names the server's resource metadata says it wants an OAuth sign-in:
+  // read from the answer the connection already got, through the same screened fetch, never a request of its own.
+  let challenged = false;
+  const watched: typeof fetch = async (input, init) => {
+    const response = await screen.fetch(input, init);
+    if (response.status === 401 && extractWWWAuthenticateParams(response).resourceMetadataUrl) challenged = true;
+    return response;
+  };
   const onAbort = () => stop(both.reason);
   both.addEventListener("abort", onAbort, { once: true });
   let transport: Transport | undefined;
@@ -348,7 +364,14 @@ async function withClient<T>(
   const ended = new AbortController();
   try {
     if (both.aborted) throw both.reason;
-    transport = transportFor(target, screen.fetch, auth?.provider, net.inProcess, { signal: AbortSignal.any([both, ended.signal]), fail: stop }, confirming);
+    transport = transportFor(
+      target,
+      auth ? screen.fetch : watched,
+      auth?.provider,
+      net.inProcess,
+      { signal: AbortSignal.any([both, ended.signal]), fail: stop },
+      confirming,
+    );
     const opened = transport;
     return await Promise.race([
       (async () => {
@@ -362,6 +385,7 @@ async function withClient<T>(
     const refused = screen.refused();
     if (refused) throw new ToolError(refused.key, { host, ...refused.values });
     if (signal?.aborted) throw new ToolError("tools.fail.cancelled");
+    if (challenged && causes(error).some((e) => e instanceof SdkHttpError && e.status === 401)) throw new ToolError("tools.fail.signInAsked", { host });
     throw reason(error, host, deadline.aborted);
   } finally {
     ended.abort();
