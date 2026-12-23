@@ -1,0 +1,119 @@
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import type { Db, Tx } from "../db/client.ts";
+import { audit, harnesses, organizations, stepRuns, tables, workspaces } from "../db/schema.ts";
+import { groupedAudit, type AuditGroup } from "../audit/grouped.ts";
+import { CLOUD_KINDS } from "../harnesses/model.ts";
+import type { TableScope } from "../platform/bundles.ts";
+import type { RunReader } from "../workspace/access.ts";
+
+// What a Job did, read from its own Audit rows: nothing new is written for it. Counts, ids and
+// names only, as the rows hold them. What a tool did outside Dispand shows as a call, never as its
+// effect; what a CLI did in its own shell or through its runner's own tools isn't seen at all.
+
+/** How many calls ended each way. */
+type Ended = { ok: number; failed: number; refused: number };
+
+/** A table the Job wrote to, or tried to: rows created and changed, and calls that deleted rows. */
+export type TableDid = { tableId: string; name: string | null; created: number; changed: number; deleted: number; refused: number; failed: number };
+/** A tool action: an agent's tool and the action called, or one of Dispand's tools that changes the workspace. */
+export type ActionDid = { name: string; action: string | null } & Ended;
+
+export type JobDid = {
+  /** False when the Job started before the Audit's period: its oldest rows are gone, so this is only part of it. */
+  kept: boolean;
+  /** Whether it is a conversation (a chat, or a Job consulted from one): those often only talk, and get no "changed nothing". */
+  conversation: boolean;
+  /** Where its session ran: a model's API, a CLI (whose own shell and tools Dispand doesn't see), or not known any more. */
+  ranOn: "api" | "cli" | null;
+  tables: TableDid[];
+  actions: ActionDid[];
+  questions: { asked: number; answered: number };
+  approvals: { asked: number; allowed: number; denied: number };
+  memoryWrites: number;
+  consults: number;
+  /** Every call refused, of any kind. */
+  refused: number;
+  /** Whether it changed anything through Dispand: a row, a setting, a memory, or a tool action that went through. */
+  changed: boolean;
+};
+
+const ROW_WRITES = { rows_create: "created", rows_update: "changed", rows_delete: "deleted" } as const;
+const sum = (groups: AuditGroup[], keep: (g: AuditGroup) => boolean) => groups.filter(keep).reduce((n, g) => n + g.n, 0);
+
+/** What `run` did, as `viewer` may see it (`groupedAudit`): `tables` is a reading Job's. */
+export async function jobDid(
+  db: Db | Tx,
+  viewer: { id: string; job?: RunReader["job"] },
+  run: { id: string; workspaceId: string; createdAt: Date; conversationId: string | null },
+  tableScope: TableScope = "all",
+): Promise<JobDid> {
+  const groups = await groupedAudit(db, viewer, run.workspaceId, eq(audit.jobId, run.id), tableScope);
+  // Loaded when read: the tools' list holds the router, which holds this procedure.
+  const { ALL_TOOLS } = await import("../platform/call.ts");
+  const writes = new Set(ALL_TOOLS.filter((t) => (t.write || t.grant) && !(t.name in ROW_WRITES)).map((t) => t.name));
+
+  const byTable = new Map<string, TableDid>();
+  const actions = new Map<string, ActionDid>();
+  for (const g of groups) {
+    if (g.action === "platform.call" && g.tool && g.tool in ROW_WRITES && g.tableId) {
+      const t = byTable.get(g.tableId) ?? { tableId: g.tableId, name: null, created: 0, changed: 0, deleted: 0, refused: 0, failed: 0 };
+      if (g.result === "ok") t[ROW_WRITES[g.tool as keyof typeof ROW_WRITES]] += g.n;
+      else t[g.result] += g.n;
+      byTable.set(g.tableId, t);
+    }
+    const name = g.action === "tool.call" ? g.toolName : g.action === "platform.call" && g.tool && writes.has(g.tool) ? g.tool : null;
+    if (name !== null) {
+      const action = g.action === "tool.call" ? g.toolAction : null;
+      const key = `${g.action}\0${g.toolId ?? name}\0${action ?? ""}`;
+      const a = actions.get(key) ?? { name, action, ok: 0, failed: 0, refused: 0 };
+      a[g.result] += g.n;
+      actions.set(key, a);
+    }
+  }
+  const ids = [...byTable.keys()];
+  if (ids.length) {
+    const named = await db
+      .select({ id: tables.id, name: tables.name })
+      .from(tables)
+      .where(and(inArray(tables.id, ids), eq(tables.workspaceId, run.workspaceId)));
+    for (const t of named) byTable.get(t.id)!.name = t.name;
+  }
+
+  const [kept] = await db
+    .select({ kept: sql<boolean>`${run.createdAt.toISOString()}::timestamptz >= now() - make_interval(days => ${organizations.auditRetentionDays})` })
+    .from(workspaces)
+    .innerJoin(organizations, eq(organizations.id, workspaces.organizationId))
+    .where(eq(workspaces.id, run.workspaceId));
+  // The session's harness, as its step kept it; none once that harness was deleted.
+  const [session] = await db
+    .select({ kind: harnesses.kind })
+    .from(stepRuns)
+    .innerJoin(harnesses, eq(harnesses.id, stepRuns.harnessId))
+    .where(and(eq(stepRuns.runId, run.id), isNotNull(stepRuns.harnessId)))
+    .limit(1);
+
+  const isAsk = (kind: string) => (g: AuditGroup) => g.questionKind === kind;
+  const memoryWrites = sum(groups, (g) => g.action === "memory.written" && g.result === "ok");
+  const tableList = [...byTable.values()];
+  const actionList = [...actions.values()];
+  return {
+    kept: kept?.kept ?? true,
+    conversation: run.conversationId !== null,
+    ranOn: !session ? null : (CLOUD_KINDS as readonly string[]).includes(session.kind) ? "api" : "cli",
+    tables: tableList,
+    actions: actionList,
+    questions: {
+      asked: sum(groups, (g) => g.action === "question.asked" && isAsk("question")(g)),
+      answered: sum(groups, (g) => g.action === "question.answered" && isAsk("question")(g)),
+    },
+    approvals: {
+      asked: sum(groups, (g) => g.action === "question.asked" && isAsk("approval")(g)),
+      allowed: sum(groups, (g) => g.action === "question.answered" && isAsk("approval")(g) && (g.decision === "allow" || g.decision === "allow-always")),
+      denied: sum(groups, (g) => g.action === "question.answered" && isAsk("approval")(g) && g.decision === "deny"),
+    },
+    memoryWrites,
+    consults: sum(groups, (g) => g.action === "consult.asked"),
+    refused: sum(groups, (g) => g.result === "refused"),
+    changed: tableList.some((t) => t.created + t.changed + t.deleted > 0) || actionList.some((a) => a.ok > 0) || memoryWrites > 0,
+  };
+}

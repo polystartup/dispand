@@ -7,6 +7,7 @@ import { WhoReads } from "../components/assistant/Sharing.tsx";
 import { JobAudit } from "../components/audit/AuditList.tsx";
 import { ConversationPerson } from "../components/chat/reader.ts";
 import { RunConsults } from "../components/runs/RunConsults.tsx";
+import { RunDid } from "../components/runs/RunDid.tsx";
 import { JobSpend } from "../components/runs/JobSpend.tsx";
 import { RunFailure } from "../components/runs/RunFailure.tsx";
 import { RunSteps } from "../components/runs/RunSteps.tsx";
@@ -185,6 +186,7 @@ function RunPage() {
           </p>
         )}
       </header>
+      {run.source === "agent" && <RunDid runId={run.id} live={!run.finishedAt} succeeded={run.status === "succeeded"} />}
       {run.source === "agent" && <RunConsults runId={run.id} live={!run.finishedAt} />}
       {/* To a colleague its cards and lines speak of its person, as the chat's do: a Job in no conversation is its starter's. */}
       <ConversationPerson.Provider

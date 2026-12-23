@@ -159,5 +159,44 @@
     "why": "Ce modèle n’a pas de prix défini : il compte au tarif le plus élevé de la liste.",
     "setIt": "Définir son prix",
     "ask": "Demandez à un gestionnaire de définir son prix."
+  },
+  "did": {
+    "title": "Ce qu'il a fait",
+    "deletedTable": "Une table supprimée",
+    "rows": {
+      "created_one": "{{count}} ligne créée",
+      "created_other": "{{count}} lignes créées",
+      "changed_one": "{{count}} modifiée",
+      "changed_other": "{{count}} modifiées",
+      "deleted_one": "{{count}} suppression",
+      "deleted_other": "{{count}} suppressions",
+      "refused_one": "{{count}} refusée",
+      "refused_other": "{{count}} refusées",
+      "failed_one": "{{count}} en échec",
+      "failed_other": "{{count}} en échec"
+    },
+    "calls": {
+      "ok_one": "{{count}} faite",
+      "ok_other": "{{count}} faites",
+      "failed_one": "{{count}} en échec",
+      "failed_other": "{{count}} en échec",
+      "refused_one": "{{count}} refusée",
+      "refused_other": "{{count}} refusées"
+    },
+    "questions_one": "{{count}} question posée, {{answered}} avec réponse",
+    "questions_other": "{{count}} questions posées, {{answered}} avec réponse",
+    "approvals_one": "{{count}} approbation demandée (accordées : {{allowed}}, refusées : {{denied}})",
+    "approvals_other": "{{count}} approbations demandées (accordées : {{allowed}}, refusées : {{denied}})",
+    "memory_one": "A écrit {{count}} fois en mémoire",
+    "memory_other": "A écrit {{count}} fois en mémoire",
+    "consults_one": "A consulté un autre agent {{count}} fois",
+    "consults_other": "A consulté d'autres agents {{count}} fois",
+    "refused_one": "{{count}} appel refusé",
+    "refused_other": "{{count}} appels refusés",
+    "nothing": "Terminé sans rien changer.",
+    "nothingSeen": "Aucune ligne modifiée et aucune action d'outil passée par Dispand.",
+    "notKept": "Une partie de ce Job est plus ancienne que la période de l'Audit : tout ce qu'il a fait n'est pas conservé.",
+    "outside": "Ce qu'un outil a fait hors de Dispand apparaît ici comme un appel, pas comme son effet.",
+    "cli": "Ce que le CLI a fait dans son propre terminal n'est pas visible."
   }
 }
