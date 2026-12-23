@@ -22,8 +22,12 @@ export type PollPreset = {
   continuation?: PollContinuation;
 };
 
+/** The kinds the catalog's list groups its entries by, in the list's order. */
+export const CATALOG_GROUPS = ["mail", "chat", "files", "projects", "customers", "code", "web", "automation"] as const;
+export type CatalogGroup = (typeof CATALOG_GROUPS)[number];
+
 /**
- * What every entry may add to a tool. `unasked`: the actions that run without asking when a
+ * What every entry may add to a tool. `group`: where the catalog's list shows it. `unasked`: the actions that run without asking when a
  * person gives the tool to an agent; every other action asks, whatever the server
  * says of it. `disabled`: actions initially unavailable workspace-wide. `pollable`: the actions a poll may read, in place of the
  * read-only ones. `poll`: its poll preset, a trigger's config as it is. `creates`: the actions whose result is one new item
@@ -33,6 +37,7 @@ export type PollPreset = {
  */
 type Shared = {
   id: string;
+  group: CatalogGroup;
   name: string;
   description: string;
   unasked?: string[];
@@ -132,6 +137,7 @@ const write = (name: string, description: string, more: Partial<CatalogAction> =
 export const CATALOG: readonly CatalogEntry[] = [
   http({
     id: "github",
+    group: "code",
     name: "GitHub",
     description: "Repositories, issues, pull requests and code search, as the account of the token.",
     url: "https://api.githubcopilot.com/mcp/",
@@ -180,6 +186,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "firecrawl",
+    group: "web",
     name: "Firecrawl",
     description: "Scrape, crawl, map and search the web, with clean Markdown results.",
     url: "https://mcp.firecrawl.dev/v2/mcp",
@@ -198,6 +205,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "tavily",
+    group: "web",
     name: "Tavily",
     description:
       "Search the web, and extract, crawl and map sites, for AI agents. Signs in to your Tavily account, with no client to enter; each call spends its credits and asks.",
@@ -219,6 +227,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "exa",
+    group: "web",
     name: "Exa",
     description: "Search the web and fetch pages, with Exa's search engine, free at a limited rate and with no sign-in. Each call asks.",
     // Keyless at a free rate limit, from an IPv4 address that reaches Exa directly.
@@ -232,6 +241,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "google-calendar",
+    group: "mail",
     name: "Google Calendar",
     description:
       "List, search and read events and calendars, suggest meeting times, and create, update and answer events, through Google's hosted Calendar server. Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client.",
@@ -257,6 +267,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "google-drive",
+    group: "files",
     name: "Google Drive",
     description:
       "Search, read and download files, and create, copy, update, share and trash them, through Google's hosted Drive server. Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client.",
@@ -300,6 +311,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "google-docs",
+    group: "files",
     name: "Google Docs",
     description:
       "Read and update documents, through Google's hosted Docs server. Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client.",
@@ -314,6 +326,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "google-sheets",
+    group: "files",
     name: "Google Sheets",
     description:
       "Read spreadsheets and their values, and update, append, clear and insert, through Google's hosted Sheets server. Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client.",
@@ -338,6 +351,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "slack",
+    group: "chat",
     name: "Slack",
     description:
       "Search and read messages, channels and people, and post messages, through Slack's hosted server, as the person who signs in. Signs in with the Slack app this install provides, or else one you create, internal to your workspace.",
@@ -376,6 +390,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "notion",
+    group: "files",
     name: "Notion",
     description:
       "Search, read, create and update pages and databases, through Notion's hosted server. Signs in to your Notion workspace, with no client to enter.",
@@ -457,6 +472,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "linear",
+    group: "projects",
     name: "Linear",
     description:
       "Read, create and update issues, projects and comments, through Linear's hosted server. Signs in to your Linear workspace, with no client to enter.",
@@ -608,6 +624,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "hubspot",
+    group: "customers",
     name: "HubSpot",
     description:
       "Search, read and update CRM records, marketing and sales content, through HubSpot's hosted server, as the person who signs in. Signs in with the HubSpot client this install provides, or else an MCP connector you create in your HubSpot account. Until HubSpot verifies that client, connecting asks you to type “I accept the risk”. HubSpot built it for a signed-in person, not for unattended runs: no poll preset.",
@@ -649,6 +666,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "airtable",
+    group: "files",
     name: "Airtable",
     description:
       "List, search, read and change bases, tables, records and automations, through Airtable's hosted server. Signs in to your Airtable account, with no client to enter.",
@@ -725,6 +743,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "asana",
+    group: "projects",
     name: "Asana",
     description:
       "Search and read tasks, projects, portfolios and people, and create and update them, through Asana's hosted server. Signs in with the Asana client this install provides, or else an MCP app you create in Asana's developer console. Asana gives an MCP app full access to what the person who signs in can see and do: only the actions you turn off or set to ask limit it.",
@@ -785,6 +804,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "clickup",
+    group: "projects",
     name: "ClickUp",
     description:
       "Search and read tasks, docs, chat and time entries, and change them, through ClickUp's hosted server. Signs in to your ClickUp account, with no client to enter. ClickUp gives no refresh token: when the tool asks to re-authorize, sign in again.",
@@ -831,6 +851,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "monday",
+    group: "projects",
     name: "monday.com",
     description:
       "Read boards, items, updates and docs, and change them, through monday.com's hosted server. Signs in to your monday.com account, with no client to enter; an admin of that account approves Dispand the first time.",
@@ -975,6 +996,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "todoist",
+    group: "projects",
     name: "Todoist",
     description:
       "Find and read tasks, projects, comments and activity, and add and change them, through Todoist's hosted server. Signs in to your Todoist account, with no client to enter.",
@@ -1015,6 +1037,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "stripe",
+    group: "customers",
     name: "Stripe",
     description:
       "Read your Stripe data and search its API and documentation, and, asking each time, write to the API and move money, through Stripe's hosted server. Signs in to your Stripe account, with no client to enter, for 14 days at most; a Stripe admin may have to allow MCP access first.",
@@ -1046,6 +1069,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "intercom",
+    group: "customers",
     name: "Intercom",
     description:
       "Search and read conversations, contacts, companies and help articles, and add notes or update them, through Intercom's hosted server, for workspaces hosted in the US. Signs in to your Intercom workspace, with no client to enter; Intercom must first allow your Dispand's sign-in address, unless Dispand runs on localhost.",
@@ -1085,6 +1109,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "intercom-eu",
+    group: "customers",
     name: "Intercom (EU)",
     description:
       "Search and read conversations, contacts, companies and help articles, and add notes or update them, through Intercom's hosted server, for workspaces hosted in the EU. Signs in to your Intercom workspace, with no client to enter; Intercom must first allow your Dispand's sign-in address, unless Dispand runs on localhost.",
@@ -1124,6 +1149,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "zapier",
+    group: "automation",
     name: "Zapier",
     description:
       "Run the actions you enable in your Zapier account, across the apps Zapier connects, through Zapier's hosted server. Signs in to your Zapier account, with no client to enter. Its reads of your Zapier setup run without asking; running an action asks, and may use Zapier tasks.",
@@ -1173,6 +1199,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "gitlab",
+    group: "code",
     name: "GitLab",
     description:
       "Projects, issues, merge requests, pipelines and repository files on GitLab.com, through GitLab's hosted server. Signs in to your GitLab account, with no client to enter; an owner of your top-level group must first allow the MCP server.",
@@ -1199,6 +1226,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "sentry",
+    group: "code",
     name: "Sentry",
     description:
       "Search and read issues, events, traces, releases and monitors, and update issues and alerts, through Sentry's hosted server. Signs in to your Sentry account, with no client to enter.",
@@ -1279,6 +1307,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "context7",
+    group: "code",
     name: "Context7",
     description: "Up-to-date documentation and code examples of libraries, free at a limited rate and with no sign-in. Each call asks.",
     url: "https://mcp.context7.com/mcp",
@@ -1294,6 +1323,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "supabase",
+    group: "code",
     name: "Supabase",
     description:
       "Tables, migrations, logs, advisors and edge functions of your Supabase projects, with SQL run as a read-only database user, through Supabase's hosted server. Signs in to your Supabase organization, with no client to enter.",
@@ -1352,6 +1382,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "salesforce",
+    group: "customers",
     name: "Salesforce",
     description:
       "Query and read records of your Salesforce org, read only, through Salesforce's hosted sObject Reads server. Signs in with the client Salesforce creates when your admin registers Dispand as an agent.",
@@ -1365,6 +1396,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "dropbox",
+    group: "files",
     name: "Dropbox",
     description:
       "List, search, read and change files and folders, shared links and file requests, through Dropbox's hosted server. Signs in with the Dropbox app this install provides, or else one you create in its App Console.",
@@ -1419,6 +1451,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "box",
+    group: "files",
     name: "Box",
     description:
       "Read files, folders, comments, tasks and hubs, and change them, through Box's hosted server. Signs in with the Box client this install provides, or else the integration credentials a Box admin creates for its MCP server.",
@@ -1449,6 +1482,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "zoom",
+    group: "chat",
     name: "Zoom",
     description:
       "Search meetings, recordings, notes and docs, and create and change meetings, through Zoom's hosted server. Signs in with the Zoom app this install provides, or else a General app you build in the Zoom App Marketplace.",
@@ -1488,6 +1522,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "calendly",
+    group: "mail",
     name: "Calendly",
     description:
       "Read event types, bookings, availability, routing forms, contacts and Notetaker recaps, and book, cancel or change them, through Calendly's hosted server. Signs in to your Calendly account, with no client to enter.",
@@ -1534,6 +1569,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "fireflies",
+    group: "chat",
     name: "Fireflies",
     description:
       "Search and read meeting transcripts, summaries and soundbites, and share or change meetings, through Fireflies' hosted server. Signs in to your Fireflies account, with no client to enter.",
@@ -1581,6 +1617,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "docusign",
+    group: "files",
     name: "DocuSign",
     description:
       "Read envelopes and templates, and create, send and change envelopes and workflows, through DocuSign's hosted server. Signs in with the DocuSign integration key this install provides, or else one you create, which DocuSign must first allow through its MCP allowlisting form.",
@@ -1620,6 +1657,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   {
     id: "fetch",
+    group: "web",
     name: "Fetch",
     description: "Fetches a web page and returns it as Markdown. Runs on your machine through a runner.",
     kind: "runner",
@@ -1627,6 +1665,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   },
   {
     id: "brave-search",
+    group: "web",
     name: "Brave Search",
     description: "Web, news, image and local search with the Brave Search API. Runs on your machine through a runner.",
     kind: "runner",
@@ -1634,6 +1673,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   },
   http({
     id: "gmail",
+    group: "mail",
     name: "Gmail",
     description:
       "Search and read mail, and draft replies, through Google's hosted Gmail server, for Google Workspace accounts; if it doesn't take yours, use Gmail (on a runner). Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client; its compose scope also allows sending, which asks by default.",
@@ -1668,6 +1708,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "microsoft-mail",
+    group: "mail",
     name: "Microsoft mail",
     description:
       "Search and read mail and its attachments, for Outlook.com and Microsoft 365 accounts, through Microsoft Graph, called by Dispand itself. Drafts and sends too; sending asks by default. Signs in with the Microsoft client your install provides, if any, or with your own Microsoft Entra app.",
@@ -1696,6 +1737,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "microsoft-calendar",
+    group: "mail",
     name: "Microsoft calendar",
     description:
       "List calendars and events, read an event and find free time, for Outlook.com and Microsoft 365 accounts, through Microsoft Graph, called by Dispand itself. Creates, changes and deletes events and answers invitations too; each of those asks by default. Signs in with the Microsoft client your install provides, if any, or with your own Microsoft Entra app.",
@@ -1720,6 +1762,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   http({
     id: "imap",
+    group: "mail",
     name: "Mail (IMAP)",
     description:
       "Search, read and draft mail in a mailbox by IMAP, and send it unless the install turns sending off, signed in with an app password: iCloud, Yahoo, Fastmail, GMX, Orange, Free, your company's server and others. Dispand connects to it itself. Agents in this workspace can read the mailbox you connect and save drafts in it.",
@@ -1751,6 +1794,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   }),
   {
     id: "gmail-runner",
+    group: "mail",
     name: "Gmail (on a runner)",
     description:
       "Search and read mail, and draft replies, for any Google account (personal Gmail included), through an open-source Gmail server on your machine, signed in with your own Google Cloud OAuth client. Its polls read at most 50 new threads each.",
@@ -1767,6 +1811,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   },
   {
     id: "microsoft-365",
+    group: "mail",
     name: "Microsoft 365 mail",
     description:
       "Search and read Outlook mail and its attachments, and draft replies, through a Microsoft Graph server on your machine, signed in with Microsoft's device code. Mail only: no calendar, files or Teams.",

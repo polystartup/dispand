@@ -7,7 +7,7 @@ import { expect, test } from "vitest";
 import { tools } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, ownerContext } from "../runners/test-support.ts";
-import { CATALOG, catalogEntry, defaultDisabled, defaultUnasked, OPEN_LISTING, searchCatalog, SIGNED_IN_LISTING } from "./catalog.ts";
+import { CATALOG, CATALOG_GROUPS, catalogEntry, defaultDisabled, defaultUnasked, OPEN_LISTING, searchCatalog, SIGNED_IN_LISTING } from "./catalog.ts";
 import type { ToolConnector, ToolTarget } from "./mcp.ts";
 import { toolTarget } from "./store.ts";
 
@@ -201,4 +201,18 @@ test("Google Calendar's create, update and delete always ask: Google asks before
   const names = ["create_event", "update_event", "delete_event"];
   expect(entry?.kind === "http" ? entry.actions.map((a) => a.name) : []).toEqual(expect.arrayContaining(names));
   for (const name of names) expect(entry?.unasked ?? []).not.toContain(name);
+});
+
+test("every entry has a group, and a one-line summary in each of the app's languages", () => {
+  for (const lang of ["en", "fr"]) {
+    const { catalog } = JSON.parse(readFileSync(new URL(`../../../../apps/web/src/locales/${lang}/tools.json`, import.meta.url), "utf8")) as {
+      catalog: { groups: Record<string, string>; summaries: Record<string, string> };
+    };
+    expect(Object.keys(catalog.groups).sort(), lang).toEqual([...CATALOG_GROUPS].sort());
+    expect(Object.keys(catalog.summaries).sort(), lang).toEqual(CATALOG.map((e) => e.id).sort());
+    for (const e of CATALOG) {
+      expect(CATALOG_GROUPS, e.id).toContain(e.group);
+      expect(catalog.summaries[e.id]!.length, `${lang} ${e.id}`).toBeLessThanOrEqual(100);
+    }
+  }
 });

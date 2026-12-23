@@ -113,8 +113,8 @@ The server sends you back to `https://app.dispand.com/oauth/callback`. Register 
 
 ## Pick a tool from the catalog
 
-1. Click **Browse catalog**. The "Tool catalog" lists ready-made MCP servers, each tagged **Over HTTP** or **On a runner**. Type in the search box to filter.
-2. Click an entry.
+1. Click **Browse catalog**. The "Tool catalog" lists ready-made MCP servers by kind (**Mail and calendar**, **Chat and meetings**, **Files and documents**, **Projects and tasks**, **Customers and sales**, **Code**, **Web search**, **Automation**), each with a line on what it does. Type in the search box to filter: it searches names, those lines and the kinds.
+2. Click an entry. Its page says how it signs in, what it costs, what asks first, and whether it runs on the vendor's server or on your machine through a runner.
 3. For an HTTP entry, enter its **Name** and the setting it asks for (a token or an API key, stored encrypted), then click **Install**. An entry that signs in with OAuth says what its sign-in needs:
    - "with no client to enter": once it is installed, select **Connect** on its page.
    - "with a client you register with its vendor": register an OAuth client with the vendor, with Dispand's callback address as its redirect URI (see [Connect a tool with OAuth](#connect-a-tool-with-oauth)), then enter its id and secret on the tool's page and select **Connect**.
