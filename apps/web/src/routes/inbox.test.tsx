@@ -596,11 +596,14 @@ test("Safari on an iPhone outside the Home Screen app says how to get notificati
 test("the first time something waits and no device gets notifications, the Inbox asks at its top whether this one should", async () => {
   vi.stubGlobal("isSecureContext", true);
   vi.stubGlobal("PushManager", class {});
-  vi.stubGlobal("Notification", { permission: "default" });
+  vi.stubGlobal("Notification", { permission: "default", requestPermission: async () => "granted" });
+  const subscription = { toJSON: () => ({ endpoint: "https://push.example.com/phone", keys: { p256dh: "p", auth: "a" } }) };
+  const pushManager = { getSubscription: async () => null, subscribe: async () => subscription };
   Object.defineProperty(navigator, "serviceWorker", {
     configurable: true,
-    value: { getRegistration: async () => ({ pushManager: { getSubscription: async () => null } }) },
+    value: { getRegistration: async () => ({ pushManager }), register: async () => ({ pushManager }), ready: Promise.resolve() },
   });
+  fake.push.subscribe.mockResolvedValue({ id: "push_phone" });
   onTestFinished(() => {
     vi.unstubAllGlobals();
     delete (navigator as { serviceWorker?: unknown }).serviceWorker;
@@ -614,5 +617,9 @@ test("the first time something waits and no device gets notifications, the Inbox
       <Page />
     </QueryClientProvider>,
   );
-  expect(await screen.findByRole("group", { name: "Notifications on this device" })).toBeTruthy();
+  const prompt = await screen.findByRole("group", { name: "Notifications on this device" });
+  await userEvent.click(within(prompt).getByRole("button", { name: "Turn on" }));
+  // The section at the bottom follows: on, with Turn off.
+  const card = screen.getByRole("region", { name: "Browser notifications" });
+  expect(await within(card).findByRole("button", { name: "Turn off" })).toBeTruthy();
 });
