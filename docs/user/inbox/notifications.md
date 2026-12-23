@@ -53,6 +53,7 @@ The list shows even in a browser that can't get notifications, so you can remove
 - A short text, such as "*agent* has a question for you." or "*agent* needs your decision.", with ", and *n* items wait in all" when several wait. A spending item reads like "*agent*'s budget is holding its work." or "Jobs of *agent* reached their limit per Job.", and one about a conversation you can't read names no agent. It is in the language you chose under **Language** in the account menu, else in your browser's.
 - Never a question's text, an answer, a proposal or an amount.
 - A new alert replaces the previous one. Selecting it opens the Inbox at that item.
+- The number of items waiting for you, shown on the app's icon where the device has badges (an iPhone or Android Home Screen app, an installed desktop app). The open app keeps it current, and clears it when nothing waits or when you turn notifications off in that browser. A notification sets it to what waits in its workspace, without failures and setup items.
 
 Items asked within 10 seconds of the first go out as one notification. If a device can't be reached, Dispand tries again after 1 minute, then waits twice as long each time, up to 1 hour.
 

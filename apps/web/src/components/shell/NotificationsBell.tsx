@@ -8,7 +8,7 @@ import { api, orpc } from "../../lib/api.ts";
 import { useChangedFrom } from "../../lib/changed-from.ts";
 import { cn } from "@/lib/utils";
 import { takeNew } from "../../lib/new-questions.ts";
-import { currentSubscription, turnedOff } from "../../lib/push.ts";
+import { currentSubscription, showBadge, turnedOff } from "../../lib/push.ts";
 
 /** Browser notifications: only on a secure context (HTTPS or localhost), and never required. */
 export function notificationsSupported(): boolean {
@@ -67,6 +67,7 @@ export function usePendingQuestionsStream() {
             // A count request still in flight read the database earlier: it must not land after this.
             await queryClient.cancelQueries({ queryKey: orpc.questions.count.queryKey() });
             queryClient.setQueryData(orpc.questions.count.queryKey(), { count });
+            showBadge(count);
             void queryClient.invalidateQueries({ queryKey: orpc.questions.list.key() });
             // And their notices (`questions.notices`), which no browser notification tells: they send no push.
             void queryClient.invalidateQueries({ queryKey: orpc.questions.notices.key() });

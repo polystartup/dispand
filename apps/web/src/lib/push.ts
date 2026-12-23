@@ -112,7 +112,22 @@ export async function turnOffDevice(): Promise<void> {
   if (!subscription) return;
   await api.push.unsubscribe({ endpoint: subscription.endpoint });
   setTurnedOff(true);
+  showBadge(0);
   await subscription.unsubscribe().catch(() => {});
+}
+
+/**
+ * The app icon's badge (Home Screen app, installed app): how many items wait, cleared at 0, and never once notifications are
+ * turned off here, as no push would keep it current. Browsers without badges ignore it.
+ */
+export function showBadge(count: number): void {
+  try {
+    if (count > 0 && turnedOff()) return;
+    if (!("setAppBadge" in navigator)) return;
+    void (count > 0 ? navigator.setAppBadge(count) : navigator.clearAppBadge()).catch(() => {});
+  } catch {
+    // A browser that refuses: the Inbox still counts.
+  }
 }
 
 /**
