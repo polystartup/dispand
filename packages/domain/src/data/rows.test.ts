@@ -347,6 +347,15 @@ test("rows.import with startJobs records each row's event on a primitive table",
   expect((await context.db.select().from(events)).map((e) => e.operation)).toEqual(["created", "created"]);
 });
 
+test("rows.import refuses a table whose rows need a parent: a CSV file can't name one", async () => {
+  const context = await ownerContext();
+  const { table } = await projects(context);
+  const clients = await call(router.tables.create, { name: "Clients" }, { context });
+  await call(router.tables.setPrimitive, { id: table.id, primitive: true, parent: { tableId: clients.id, required: true } }, { context });
+  const file = new File(["Name\nAlpha\n"], "p.csv");
+  await expect(call(router.rows.import, { tableId: table.id, file, dryRun: true }, { context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+});
+
 test("rows.import refuses a file over 10 MiB before reading it, and a map naming another table's field", async () => {
   const context = await ownerContext();
   const { table } = await projects(context);
