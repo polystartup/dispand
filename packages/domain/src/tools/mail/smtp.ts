@@ -9,7 +9,7 @@ export type Built = { raw: Buffer; envelope: { from: string; to: string[] } };
 
 /** A message built as nodemailer would send it, without sending it. */
 export async function compose(message: Parameters<ReturnType<typeof createTransport>["sendMail"]>[0]): Promise<Built> {
-  const built = await createTransport({ streamTransport: true, buffer: true }).sendMail(message);
+  const built = await createTransport({ streamTransport: true, buffer: true }).sendMail(message); // NOSONAR: builds the message in memory, connects to nothing
   const envelope = built.envelope as { from: string | false; to: string[] };
   return { raw: built.message as Buffer, envelope: { from: envelope.from || "", to: envelope.to } };
 }
