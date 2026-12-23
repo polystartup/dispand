@@ -132,6 +132,8 @@ test("the lawyer: a fresh install's Stem sets up the whole workspace from one de
   await page.getByLabel("Password").fill("correct horse battery");
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(/\/assistant\?run=new$/);
+  await hydrated(page);
+  await expect(page.getByText("One API key and we can start chatting.")).toBeVisible();
   // A ready-made setup's link, followed before there is a Stem: its words wait through the key form, unsent.
   await page.goto("/assistant?starter=invoice-chaser");
   await expect(page).toHaveURL(/\/assistant\?run=new$/);
