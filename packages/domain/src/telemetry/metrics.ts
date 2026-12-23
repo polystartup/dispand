@@ -88,6 +88,8 @@ export const METRICS = {
   "dispand.skills.searches": ["dispand.result"],
   // A Web Push to one device (`push/sender.ts`): sent, gone (404 or 410: its subscription deleted) or failed (tried again).
   "dispand.push.sent": ["dispand.result"],
+  // A notice e-mail to one person (`notifications/email.ts`): sent, or failed (tried again).
+  "dispand.push.emailed": ["dispand.result"],
   // The `inbox` bundle's tools (`questions/inbox.ts`).
   "dispand.inbox.calls": ["dispand.inbox.tool", "dispand.result"],
   // A request to `/mcp` (`connector/mcp.ts`): connected, sign_in (the 401) or limited (the 429).

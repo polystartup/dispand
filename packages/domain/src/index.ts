@@ -30,6 +30,7 @@ export { releaseReservationsOf } from "./spending/reservations.ts";
 export { sweepContent } from "./retention/sweep.ts";
 export { purgeArchivedPeople } from "./workspace/purge.ts";
 export { PushSender, pushVia } from "./push/sender.ts";
+export type { NoticeEmail } from "./notifications/settings.ts";
 export { logError } from "./log.ts";
 export {
   external,

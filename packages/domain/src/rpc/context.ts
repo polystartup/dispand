@@ -10,6 +10,7 @@ import type { DataEvents } from "../data/events.ts";
 import type { FileStore } from "../data/file-store.ts";
 import type { Db, Tx } from "../db/client.ts";
 import type { Engine } from "../engine/engine.ts";
+import type { NoticeEmail } from "../notifications/settings.ts";
 import { startedByHand } from "../engine/routing.ts";
 import type { Scheduler } from "../engine/scheduler.ts";
 import { refuseOrganization } from "../workspace/gate.ts";
@@ -36,6 +37,8 @@ export type InitialContext = {
   setup?: boolean;
   /** True where the install offers deleting a workspace (`organization.deleteWorkspace`); off by default: an install of one workspace never does. */
   deleteWorkspaces?: boolean;
+  /** How a notice goes by e-mail, where the install sends mail (`notifications/settings.ts`); absent, e-mail is not offered. */
+  noticeEmail?: NoticeEmail;
   engine: Engine;
   /** This process's scheduler, for how long ago it last ticked (`system.status`); absent where none is given. */
   scheduler?: Pick<Scheduler, "sinceTick">;

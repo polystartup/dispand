@@ -1032,5 +1032,16 @@
   },
   "help": {
     "pageNotFound": "Cette page n'est pas dans le guide de cette version."
+  },
+  "notifications": {
+    "noEmail": "Les e-mails ne peuvent pas vous joindre ici : cette installation n’en envoie pas, ou votre adresse n’est pas vérifiée."
+  },
+  "email": {
+    "subject_one": "Dispand : quelque chose vous attend",
+    "subject_other": "Dispand : {{count}} éléments vous attendent",
+    "waiting_one": "1 élément vous attend dans Dispand :",
+    "waiting_other": "{{count}} éléments vous attendent dans Dispand :",
+    "off": "Vous recevez cet e-mail car les notifications par e-mail sont activées dans Votre profil. Désactivez-les là :",
+    "noReply": "Les réponses à cette adresse ne sont pas lues."
   }
 }

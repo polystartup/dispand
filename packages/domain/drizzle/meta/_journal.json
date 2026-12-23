@@ -1646,6 +1646,13 @@
       "when": 1798057689447,
       "tag": "0234_notification_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 235,
+      "version": "7",
+      "when": 1798057690478,
+      "tag": "0235_notification_email",
+      "breakpoints": true
     }
   ]
 }

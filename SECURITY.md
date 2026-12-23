@@ -385,6 +385,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`sender.test.ts`](packages/domain/src/push/sender.test.ts): "a new approval sends one payload of exactly the sentence, the count, the item's id and the number waiting, no question text",
   "a push's badge counts every item waiting in that workspace, those pushed before too, never one answered",
   "a Job of theirs that failed sends one push naming its agent, never its error, and the Inbox item's run".
+- **A notice e-mail carries no content either**: the push's sentence for the newest item, how many items wait, a link to the Inbox and to
+  Your profile to turn it off, only to the person's verified address, at most one an hour, and only where the install gives a mail sender
+  (`noticeEmail`; none on a self-hosted install).
+  [`sender.test.ts`](packages/domain/src/push/sender.test.ts): "e-mail is off by default, can't be turned on unverified or where the install sends none, and the mail tells no content".
 
 ### [Secrets, logs and telemetry](docs/security/secrets-and-telemetry.md)
 

@@ -546,6 +546,8 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
       "audit": 34,
       "connector_grants": 0,
       "conversation_reads": 42,
+      "email_deliveries": 0,
+      "email_failure_deliveries": 0,
       "event_fires": -5,
       "memories": -3,
       "memory_revisions": -6,
