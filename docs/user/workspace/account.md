@@ -48,7 +48,7 @@ When an organization owner deletes you, your sessions end at once and you can't 
 
 Open the account menu, then **Your profile**. The page holds, in order, your **Profile description**, **Notifications** (what you hear about and how, see [Notifications](../inbox/notifications.md#choose-what-you-hear-about)) and **Change password**.
 
-Under **Profile description**, write what you know and can answer, then **Save**. The page says "Saved.".
+Under **Profile description**, write what you know and can answer, then **Save**. The page says "Saved.". When you belong to no workspace, or your organization is refused, **Your profile** opens in a window with the description and **Change password** only.
 
 - The text is limited to 1,000 characters (the counter shows `used / max`). Leave it empty and save to clear it.
 - It is stored on your account, so every workspace you belong to sees the same text. Saving it is recorded in Audit as "Profile updated" in each workspace you can open.

@@ -2,10 +2,35 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SaveButton } from "@/components/ui/save";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { orpc } from "../../lib/api.ts";
+import { PasswordForm } from "./PasswordForm.tsx";
 
 const MAX = 1000;
+
+/**
+ * Your profile where no page can show it (no workspace left, or the organization refused): the description and the
+ * password, as the page holds them; Notifications needs a workspace.
+ */
+export function ProfileDialog({ open, onOpenChange, returnFocus }: { open: boolean; onOpenChange: (open: boolean) => void; returnFocus: () => void }) {
+  const { t } = useTranslation("shell");
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          returnFocus();
+        }}
+      >
+        <DialogTitle>{t("profile.title")}</DialogTitle>
+        <DialogDescription>{t("profile.hint")}</DialogDescription>
+        <ProfileForm />
+        <PasswordForm />
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 /**
  * What the person knows and can answer: one text, shown to agents in every workspace they belong to. Shows only what
