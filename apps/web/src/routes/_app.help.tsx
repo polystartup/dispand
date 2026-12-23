@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -126,12 +126,28 @@ function GuideIndex() {
 const article =
   "min-w-0 max-w-[65ch] text-base leading-relaxed text-fg [&_p]:whitespace-normal! [&_p+p]:mt-3 [&_h2]:mt-8! [&_h2]:mb-2 [&_h3]:mt-6! [&_ul]:my-2! [&_ol]:my-2! [&_blockquote]:my-3";
 
+/** A heading's id as the docs site makes it (`Who receives what` → `who-receives-what`). */
+const slug = (text: string) =>
+  text
+    .trim()
+    .toLocaleLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+    .replace(/\s/g, "-");
+
 function GuidePage({ path }: { path: string }) {
   const { t } = useTranslation("dashboard");
   const page = useQuery({ ...orpc.help.page.queryOptions({ input: { path } }), staleTime: Infinity, retry: false });
   const heading = useRef<HTMLHeadingElement>(null);
-  // Opening a page puts the reader at its title, as a new page would.
-  useEffect(() => heading.current?.focus({ preventScroll: true }), [page.data?.path]);
+  const body = useRef<HTMLDivElement>(null);
+  const hash = useRouterState({ select: (s) => s.location.hash });
+  // Opening a page puts the reader at its title, as a new page would; a link to a section, at that section, once the page is there.
+  useEffect(() => {
+    // Its sections' ids, as the docs site gives them: what its links' `#section` name.
+    for (const h of body.current?.querySelectorAll("h2, h3, h4") ?? []) h.id = slug(h.textContent ?? "");
+    const section = hash ? document.getElementById(decodeURIComponent(hash)) : null;
+    if (section) section.scrollIntoView();
+    else heading.current?.focus({ preventScroll: true });
+  }, [page.data?.path, hash]);
   return (
     <article>
       <Link to="/help" search={{}} className="mb-4 inline-flex min-h-11 items-center gap-1.5 text-sm text-muted hover:text-fg">
@@ -162,7 +178,7 @@ function GuidePage({ path }: { path: string }) {
               <AskStem draft={t("help.askAbout", { title: page.data.title })} />
             </div>
           </div>
-          <div className={article}>
+          <div ref={body} className={article}>
             <AgentMarkdown key={page.data.path} text={page.data.text} />
           </div>
         </>

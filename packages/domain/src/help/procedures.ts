@@ -7,10 +7,20 @@ import { StorableText } from "../text.ts";
 
 // The Help page: this build's user guide, listed, searched and shown, with no internet needed.
 
-/** The pages whose title, description or text holds `query` (case ignored): those it names in their title first, then in their description. */
+/**
+ * The pages that hold every word of `query` (case ignored), in any order: those whose title holds them all first, then
+ * their description, then their text, then those where they are spread out.
+ */
 export function findPages(pages: GuidePage[], query: string): GuidePage[] {
-  const q = query.toLocaleLowerCase();
-  const rank = (p: GuidePage) => [p.title, p.description, p.text].findIndex((text) => text.toLocaleLowerCase().includes(q));
+  const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const holds = (text: string) => {
+    const lower = text.toLocaleLowerCase();
+    return words.every((w) => lower.includes(w));
+  };
+  const rank = (p: GuidePage) => {
+    const at = [p.title, p.description, p.text].findIndex(holds);
+    return at >= 0 ? at : holds(`${p.title}\n${p.description}\n${p.text}`) ? 3 : -1;
+  };
   return pages
     .map((page) => ({ page, at: rank(page) }))
     .filter(({ at }) => at >= 0)

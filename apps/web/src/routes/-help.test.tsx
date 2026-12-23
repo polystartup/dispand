@@ -10,11 +10,13 @@ import { createQueryClient } from "../lib/query-client.ts";
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
 const { fake } = await import("../test/fake-api.ts");
 let search: { page?: string } = {};
+let hash = "";
 const navigate = vi.fn();
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: unknown) => ({ options, useSearch: () => search, fullPath: "/help" }),
   useNavigate: () => navigate,
   useRouter: () => null,
+  useRouterState: () => hash,
   Link: ({ search: to, children, className }: { search: Record<string, string>; children: ReactNode; className?: string }) => (
     <a href={`/help?${new URLSearchParams(to).toString()}`} className={className}>
       {children}
@@ -28,6 +30,7 @@ const { Route } = await import("./_app.help.tsx");
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+  hash = "";
 });
 
 const stem = { path: "agents/stem", group: "Agents and chats", title: "Stem", description: "The built-in agent." };
@@ -91,4 +94,17 @@ test("shows a page with its title focused, and says so when the version's guide 
   fake.help.page.mockRejectedValue(new ORPCError("NOT_FOUND", { message: "This page is not in the guide of this version." }));
   open({ page: "gone" });
   expect(await screen.findByRole("alert")).toHaveProperty("textContent", "This page is not in the guide of this version.");
+});
+
+test("a link to a section opens the page at that section: each heading has the docs site's id", async () => {
+  fake.help.page.mockResolvedValue({ ...stem, text: "Intro.\n\n## Who receives what?\n\nEveryone.\n\n### Plans & limits\n\nSome." });
+  const scrolled = vi.fn();
+  Element.prototype.scrollIntoView = scrolled;
+  hash = "who-receives-what";
+  open({ page: "agents/stem" });
+  const section = await screen.findByRole("heading", { level: 2, name: "Who receives what?" });
+  await vi.waitFor(() => expect(scrolled).toHaveBeenCalled());
+  expect(section.id).toBe("who-receives-what");
+  expect(scrolled.mock.contexts[0]).toBe(section);
+  expect(screen.getByRole("heading", { level: 3, name: "Plans & limits" }).id).toBe("plans--limits");
 });

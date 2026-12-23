@@ -87,12 +87,14 @@ export function readGuide(files: { path: string; text: string }[], groups: { lab
   return pages.map(({ rank: _rank, order: _order, ...page }) => page);
 }
 
-/** `text` with each link to another page of the guide (`../runners/add.md#x`) turned into the Help page's address for it. */
+/** `text` with each link to a page of the guide (`../runners/add.md#x`), or to a section of its own (`#x`), turned into the Help page's address for it. */
 export function helpLinks(text: string, from: string): string {
-  return text.replace(/\]\(\s*([^)\s:#]+)\.md(#[^)\s]*)?\s*\)/g, (_, target: string, hash = "") => {
-    const path = posix.normalize(posix.join(posix.dirname(from), target));
-    return `](/help?page=${encodeURIComponent(path).replaceAll("%2F", "/")}${hash})`;
-  });
+  const address = (path: string, hash: string) => `](/help?page=${encodeURIComponent(path).replaceAll("%2F", "/")}${hash})`;
+  return text
+    .replace(/\]\(\s*([^)\s:#]+)\.md(#[^)\s]*)?\s*\)/g, (_, target: string, hash: string | undefined) =>
+      address(posix.normalize(posix.join(posix.dirname(from), target)), hash ?? ""),
+    )
+    .replace(/\]\(\s*(#[^)\s]+)\s*\)/g, (_, hash: string) => address(from, hash));
 }
 
 /** The guide as Stem's skill: SKILL.md (what it is for and the index) and every page under `pages/`, its links still relative. */
@@ -115,9 +117,11 @@ export function guideSkillFiles(pages: GuidePage[]): SkillFile[] {
     "",
     "The guide people read on the Help page, for the version they run. When someone asks how to do something in Dispand or what one of its",
     "words means, read the page below that fits, then answer from it in a few sentences. Don't answer from memory when a page covers it.",
+    "Read it with your file-reading tool (Read in Claude Code, `read_skill` on a cloud harness). On Codex, use `cat` with the file's absolute",
+    "path, alone in its command: any other command, or a pipe or `;` after it, asks the owner first.",
     "",
     "End your answer with the page you used, as a link to it on the Help page: `[<title>](/help?page=<path>)`, where `<path>` is the",
-    "page's path below without `pages/` and `.md` (`[Stem](/help?page=agents/stem)`). If no page answers, say so: don't guess a step or a",
+    "page's path below without `pages/` and `.md` (`[Stem](/help?page=agents/stem)`), also when you read the workspace to answer. If no page answers, say so: don't guess a step or a",
     "label.",
     ...index,
     "",

@@ -1286,6 +1286,9 @@ export const NOT_TOOLS: string[] = [
   "auth.resetPassword",
   "auth.status",
   "auth.me",
+  // The user guide on the Help page: a person's to read; Stem reads it through its skill.
+  "help.pages",
+  "help.page",
   // A webhook trigger's URL: made and shown to a person only, so no agent ever holds one.
   "triggers.replaceUrl",
   // Its signature check: a person's only, so no agent turns it off.

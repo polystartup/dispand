@@ -71,8 +71,10 @@ test("pages of the other edition and files starting with _ are left out, and the
 });
 
 test("links to other pages of the guide open them on the Help page", () => {
-  expect(helpLinks("See [Add](../runners/add.md#pair) and [Jobs](jobs.md), [site](https://example.com/a.md).", "automate/triggers")).toBe(
-    "See [Add](/help?page=runners/add#pair) and [Jobs](/help?page=automate/jobs), [site](https://example.com/a.md).",
+  expect(
+    helpLinks("See [Add](../runners/add.md#pair) and [Jobs](jobs.md), [below](#who-runs-it), [site](https://example.com/a.md).", "automate/triggers"),
+  ).toBe(
+    "See [Add](/help?page=runners/add#pair) and [Jobs](/help?page=automate/jobs), [below](/help?page=automate/triggers#who-runs-it), [site](https://example.com/a.md).",
   );
 });
 
@@ -98,4 +100,8 @@ test("search finds pages by title first, then by description, then by their text
   expect(found[0]!.title).toBe("Harnesses");
   expect(found.length).toBeGreaterThan(found.filter((p) => `${p.title}${p.description}`.toLowerCase().includes("harness")).length);
   expect(findPages(GUIDE, "zzzz-nothing")).toEqual([]);
+  // Every word, in any order, wherever each is.
+  expect(findPages(GUIDE, "reset password").map((p) => p.path)).toEqual(findPages(GUIDE, "password reset").map((p) => p.path));
+  expect(findPages(GUIDE, "add runner").length).toBeGreaterThan(0);
+  expect(findPages(GUIDE, "runner zzzz-nothing")).toEqual([]);
 });
