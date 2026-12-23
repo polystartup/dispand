@@ -26,7 +26,7 @@ Click the plus button at the right end of the field headers, type a **Field name
 | --- | --- | --- |
 | **Text** | A short text | Up to 10,000 characters. |
 | **Long text** | A long text | Up to 100,000 characters. |
-| **Number** | A number | |
+| **Number** | A number | Decimals take a point or a comma. A number such as `1,234` is refused, because it can be read two ways: type `1234` or `1.234`. |
 | **Checkbox** | Checked or not | |
 | **Date** | A day | Stored as `YYYY-MM-DD`. |
 | **URL** | A web address | Must start with `http://` or `https://`. Up to 2,000 characters. |
