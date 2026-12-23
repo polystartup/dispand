@@ -109,7 +109,8 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
     setPicked(choice);
     if (choice === "owner") setTakeOver(false);
   };
-  const [enabled, setEnabled] = useState(trigger?.enabled ?? true);
+  const [switched, setEnabled] = useState<boolean | null>(null); // until switched, as the trigger is: one made off stays off
+  const enabled = switched ?? trigger?.enabled ?? true;
   const [problem, setProblem] = useState<string | null>(null);
   const busy = create.isPending || update.isPending;
   const error = problem ?? create.error?.message ?? update.error?.message;
