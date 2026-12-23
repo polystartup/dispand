@@ -64,6 +64,7 @@ const pluginParts = {
   notImported: [],
   nativeBehind: false,
   community: false,
+  autoUpdate: { by: null, scanned: false },
 };
 
 export const marketplacePlugin = (given: Partial<PluginRow<"marketplace">> = {}): PluginRow<"marketplace"> => ({

@@ -85,13 +85,16 @@ export function followPlugins(app: App, now: Date): Promise<Followed[]> {
         } catch (err) {
           logError("plugins.follow failed", err);
         }
-        // Looked at, whether or not it could read: the next try is in a day.
-        await inScope(place, () =>
+        // Looked at, whether or not it could read: the next try is in a day. Only while still at the commit it compared
+        // with: an update meanwhile cleared what it found, and the next look starts from the new one.
+        const kept = await inScope(place, () =>
           app.db
             .update(plugins)
             .set({ checkedAt: now, ...(available === undefined ? {} : { availableSha: available }) })
-            .where(eq(plugins.id, plugin.id)),
+            .where(and(eq(plugins.id, plugin.id), plugin.sha ? eq(plugins.sha, plugin.sha) : isNull(plugins.sha)))
+            .returning({ id: plugins.id }),
         );
+        if (!kept.length) continue;
         counts.counter("dispand.plugins.available").add(1, { "dispand.result": available === undefined ? "failed" : available ? "newer" : "current" });
         if (!available || !plugin.autoUpdateBy) continue;
         try {

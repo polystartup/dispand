@@ -128,7 +128,8 @@ test("without plugin scans it follows the listed commit: skill text moves, runne
     expect(await move()).toBe("off");
     await call(router.plugins.setAutoUpdate, { id: s.pluginId, on: true }, { context: plain });
     expect(await move()).toEqual({ moved: true, from: before, to: skill });
-    expect(await s.row()).toMatchObject({ sha: skill, autoUpdateBy: plain.ownerId });
+    // Its native revision stays the one a manager approved: nobody checked the new one.
+    expect(await s.row()).toMatchObject({ sha: skill, autoUpdateBy: plain.ownerId, nativeSha: before });
     expect(await s.rows("plugin.autoUpdated")).toHaveLength(1);
     expect(await move()).toBe("current");
     // Code that runs on runners: the native revision waits for a manager, nothing scanned it.

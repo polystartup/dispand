@@ -357,8 +357,9 @@
   commit (`isDescendant`), and the update applies only that commit, the one its preview read. The
   same rules hold, but anything that runs on runners waits for a manager: a native revision that
   changes more than markdown no hook or server names (hooks included), a stdio server's files, or a
-  server's definition. The native approval stays the gate there; only skill text and silent changes
-  move. Each move is a `plugin.autoUpdated` row.
+  server's definition. The native approval stays the gate there: such a move never moves the native
+  revision (`movesNativePin`), so a markdown file a hook reads runs as approved until a manager
+  approves the new one. Only skill text and silent changes move. Each move is a `plugin.autoUpdated` row.
 
 Native installation identity records the resolved Git root, and a subdirectory plugin's folder, at
 import and update. An import made before that must be updated before a native install. An explicit native-install intent requires the

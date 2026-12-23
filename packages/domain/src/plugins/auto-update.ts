@@ -139,7 +139,7 @@ async function attempt(app: App, place: Place, pluginId: string, sha: string | u
     if (next?.status !== "scanned" || !("report" in next)) return waits("scan");
     if (worse(installed, next)) return waits("warning");
     scan = { scanId: next.scanId };
-  } else if (shown.runsNatively.code || shown.runnerFiles.changed || shown.changes.some((c) => c.kind === "tool")) return waits("code");
+  } else if (shown.runsNatively.code || shown.changes.some((c) => c.kind === "tool")) return waits("code");
   try {
     // What was looked at, and nothing else: its commit, its token, and with plugin scans its digest's scan, checked again at use.
     await call(
