@@ -179,15 +179,13 @@ export const CATALOG: readonly CatalogEntry[] = [
   http({
     id: "exa",
     name: "Exa",
-    description:
-      "Search the web and fetch pages, with Exa's search engine. Signs in to your Exa account, with no client to enter; each call spends its credits and asks.",
-    // `?login`: without it the server answers keyless at a free rate limit and never asks for a sign-in.
-    url: "https://mcp.exa.ai/mcp?login",
+    description: "Search the web and fetch pages, with Exa's search engine, free at a limited rate and with no sign-in. Each call asks.",
+    // Keyless at a free rate limit, from an IPv4 address that reaches Exa directly.
+    url: "https://mcp.exa.ai/mcp",
     transport: "streamable-http",
     headers: [],
     settings: [],
-    oauth: { scopes: ["mcp:tools"], params: {}, client: "registers" },
-    // As Tavily's: every action asks.
+    // What it fetches can carry what the Job read: every action asks (none declared), whatever the server marks read-only.
     actions: [],
   }),
   {

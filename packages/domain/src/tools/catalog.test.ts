@@ -151,3 +151,12 @@ test.each(CATALOG.map((e) => [e.id, e] as const))("%s holds what every entry mus
   if (e.oauth) expect(e.settings).toEqual([]);
   if (e.oauth?.client === "google") expect(new URL(e.url).hostname).toMatch(/^[a-z]+mcp\.googleapis\.com$/);
 });
+
+test("a search entry's actions all ask, even those its server marks read-only", () => {
+  for (const id of ["firecrawl", "tavily", "exa"]) {
+    const entry = catalogEntry(id)!;
+    const listed = [{ name: "web_search_exa", readOnly: true }, ...(entry.kind === "http" ? entry.actions : [])].map((a) => ({ name: a.name, readOnly: true }));
+    const unasked = defaultUnasked({ catalogId: id, actions: listed });
+    expect(unasked.filter((name) => /search|scrape|crawl|map|extract|fetch/.test(name) && !name.endsWith("_status"))).toEqual([]);
+  }
+});
