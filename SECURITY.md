@@ -147,7 +147,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   for a request of that Job's session still waiting, once.
   [`send-file.test.ts`](apps/runner/src/send-file.test.ts): "a regular file inside the run folder is read; nothing outside it, through a link, or not a plain file",
   "a folder swapped for a link before the read is refused, never followed";
-  [`hub.test.ts`](packages/domain/src/runners/hub.test.ts): "sendFile takes the file only its own runner uploads while the request waits, once, and is traced";
+  [`hub.test.ts`](packages/domain/src/runners/hub.test.ts): "handBackFile takes the file only its own runner uploads while the request waits, once, and is traced";
   [`files-send-cli.test.ts`](packages/domain/src/platform/files-send-cli.test.ts): "a path outside the working folder, or given with another file, is refused before any runner is asked".
 - **File downloads never run in the app's origin**: only a sniffed raster image is shown inline.
   [`files.test.ts`](apps/web/src/server/files.test.ts): "an SVG or HTML named .png is served as a download, never inline".

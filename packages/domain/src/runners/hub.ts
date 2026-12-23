@@ -191,7 +191,7 @@ export class RunnerHub {
   private subscribedHandler: SubscribedHandler = async () => {};
   /** `request`s waiting for their reply, by request id. */
   private readonly waiting = new Map<string, Waiting>();
-  /** The bytes a runner uploaded for its `files.send` still waiting (`takeUpload`), until `sendFile` settles. */
+  /** The bytes a runner uploaded for its `files.send` still waiting (`takeUpload`), until `handBackFile` settles. */
   private readonly uploads = new Map<string, Buffer>();
   /** Last-seen writes of ended connections, until they settle: `close()` waits for them. */
   private readonly lastSeenWrites = new Set<Promise<unknown>>();
@@ -412,7 +412,7 @@ export class RunnerHub {
    * Asks the runner for a file in a session's run folder (`files.send`): its bytes, uploaded to `RUNNER_FILES_PATH/<requestId>`
    * while the request waits, or the runner's reason for the agent. The request id is this server's, minted for one session.
    */
-  sendFile(runnerId: string, msg: FilesSend, timeoutMs = 75_000): Promise<{ bytes: Buffer } | { error: string }> {
+  handBackFile(runnerId: string, msg: FilesSend, timeoutMs = 75_000): Promise<{ bytes: Buffer } | { error: string }> {
     return traces.startActiveSpan("runner.files_send", { attributes: { "dispand.runner.id": runnerId, "dispand.session.id": msg.sessionId } }, async (span) => {
       let result = "failed";
       try {
@@ -433,10 +433,15 @@ export class RunnerHub {
     });
   }
 
+  /** Whether a `files.send` of this runner's still waits for its upload. */
+  awaitsUpload(runnerId: string, requestId: string): boolean {
+    const waiting = this.waiting.get(requestId);
+    return waiting?.runnerId === runnerId && waiting.type === "files.sent" && !this.uploads.has(requestId);
+  }
+
   /** Keeps a runner's upload for its own `files.send` that is still waiting, once; false for anything else. */
   takeUpload(runnerId: string, requestId: string, bytes: Buffer): boolean {
-    const waiting = this.waiting.get(requestId);
-    if (waiting?.runnerId !== runnerId || waiting.type !== "files.sent" || this.uploads.has(requestId)) return false;
+    if (!this.awaitsUpload(runnerId, requestId)) return false;
     this.uploads.set(requestId, bytes);
     return true;
   }

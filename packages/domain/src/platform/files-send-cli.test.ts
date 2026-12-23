@@ -29,7 +29,7 @@ async function setup() {
     .set({ sessionId: "ses_cli", runnerId, startedAt: new Date() })
     .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, JOB_STEP)));
   const job = { runId, ownerId: context.ownerId, workspaceId: context.workspaceId, agentId: agent.id };
-  const sent = vi.spyOn(context.hub, "sendFile").mockResolvedValue({ bytes: Buffer.from("a,b\n1,2\n") });
+  const sent = vi.spyOn(context.hub, "handBackFile").mockResolvedValue({ bytes: Buffer.from("a,b\n1,2\n") });
   const save = (input: Record<string, string>) => callPlatformTool(context, job, "files_save", input);
   return { context, runnerId, job, sent, save };
 }

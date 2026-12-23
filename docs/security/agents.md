@@ -470,7 +470,7 @@
   file with one link, at most 10 MiB, read from that open file, so nothing is swapped between the check and the read)
   and uploads it to `POST /runner/files/<requestId>`. The server takes the upload only for a request it sent that runner
   and that still waits (`RunnerHub.takeUpload`): it minted the request for that Job's session, so no other runner and no
-  other session can deliver its file, and it takes one upload, before the reply. Left as they are: a steered Job may hand over a file (as it may write in its chat what it read, the file
+  other session can deliver its file, checked before the body is read, and it takes one upload, before the reply, never while the install refuses the runner's organization. Left as they are: a steered Job may hand over a file (as it may write in its chat what it read, the file
   shows nothing a message couldn't), and the Audit row is written after the message, as for every platform call.
 - **A Job writes memory only where its agent's self-learning says, and only as itself.** The
   memory tools (`memory/tools.ts`) are the Job's own: `memory_read` reads the workspace's

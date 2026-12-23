@@ -57,7 +57,8 @@ export async function handleRunnerAttachment(request: Request, app: { db: Db; fi
 
 // `POST RUNNER_FILES_PATH/<requestId>`: the file a runner hands back for a `files.send` of its own that is still waiting
 // (`RunnerHub.takeUpload`): the server minted that request for one session of this runner's, so no other runner, and no
-// request of another session, can deliver it. 404 for anything else, 413 past `MAX_FILE_BYTES`.
+// request of another session, can deliver it. 404 for anything else, checked before the body is read; 413 past
+// `MAX_FILE_BYTES`; 403 with the sentence while the install refuses the runner's organization.
 
 /** Answers one upload of a file a runner hands back. */
 export async function handleRunnerFile(request: Request, app: { db: Db; hub: RunnerHub }, requestId: string): Promise<Response> {
@@ -66,6 +67,10 @@ export async function handleRunnerFile(request: Request, app: { db: Db; hub: Run
   if (!runner) return Response.json({ error: "Unknown runner" }, { status: 401 });
   return inScope(runner.scope, () =>
     inSpan(traces, "runner.file_upload", { "dispand.runner.id": runner.id }, errorKind, async () => {
+      const refused = organizationRefusal(app.db, runner.scope.organizationId, "request");
+      if (refused) return Response.json({ error: refused.message }, { status: 403, headers: { "cache-control": "no-store" } });
+      // Before the body is read: no runner makes the server hold a file nobody waits for.
+      if (!app.hub.awaitsUpload(runner.id, requestId)) return Response.json({ error: "Not found" }, { status: 404 });
       const bytes = await readCapped(request, MAX_FILE_BYTES);
       if (bytes === null) return Response.json({ error: "Too large" }, { status: 413 });
       return app.hub.takeUpload(runner.id, requestId, bytes) ? new Response(null, { status: 204 }) : Response.json({ error: "Not found" }, { status: 404 });
