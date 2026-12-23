@@ -52,7 +52,7 @@ test("a file the agent hands over shows as a card in its chat, and the browser s
     // Saved by the browser under its name, with its bytes: never opened in the app.
     const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
     expect(download.suggestedFilename()).toBe("weekly-orders.csv");
-    expect(await readFile((await download.path())!, "utf8")).toBe(REPORT);
+    expect(await readFile(await download.path(), "utf8")).toBe(REPORT);
 
     for (const [width, height] of [
       [1280, 844],

@@ -307,6 +307,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  // `files_save`: the person written on the message that hands its file over.
+  [
+    "platform/files-save.ts",
+    "saveFile",
+    'const [row] = await tx.insert(messages).values({ id: newId("msg"), ownerId: job.ownerId, runId: job.runId, stepRunId: step?.id ?? null, role: "tool", text: "files_save", files: [{ id: file.id, name: file.name, ...(file.image ? { image: true } : {}) }], result: ref, }).returning();',
+    1,
+    "copy",
+  ],
   [
     "artifacts/show.ts",
     "showArtifact",
@@ -503,7 +511,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   ],
   [
     "data/files.ts",
-    "keepJobFiles",
+    "storeJobFiles",
     "return storeAttachments(tx, store, files.map((f) => ({ ownerId: job.ownerId, workspaceId, jobId: job.runId, name: f.name, bytes: f.bytes })));",
     1,
     "copy",
