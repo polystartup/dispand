@@ -154,7 +154,11 @@ test("a harness tag, the reasoning and Clear tags: an all-empty rule can't be sa
   expect(await screen.findByText("Codex on xyz", { selector: "button *, button" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Match tags" }).getAttribute("aria-pressed")).toBe("true");
   expect(await screen.findByText("CLI default via Codex on xyz")).toBeTruthy();
-  expect(screen.getByText("Runs you start or schedule use your own subscriptions. If they're all busy, the run waits.")).toBeTruthy();
+  expect(
+    screen.getByText(
+      "Work you start uses your own subscriptions, and a schedule its owner's; a schedule set to run on the workspace model key matches nothing. If they're all busy, the run waits.",
+    ),
+  ).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Clear tags" }));
   expect(screen.getByText("Select a tag to find matching models.").getAttribute("role")).toBe("status");
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
