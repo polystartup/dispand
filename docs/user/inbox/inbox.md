@@ -25,7 +25,7 @@ The page is titled **Inbox**, with the subtitle "What your agents ask you, and w
 
 When nothing waits, the page says "Nothing waits for you". At the bottom of the page, **Browser notifications** lets this browser alert you ([Notifications](notifications.md)).
 
-Each item shows a tag (**Approval** or **Question**), the name of the agent or workflow and, when there is one, the trigger that started it, and **Open the run** to see the Job that asked. An item asked in a chat also carries **Asked in a chat**. When a schedule, a poll, a webhook or a change to a table started the Job, and you may open its run, a line below says what started it and when, for example "Started by a new item its poll found, Dec 23, 2026, 2:02 PM" or "Started by a row changed in Clients, …". It never shows the item or the row itself: **Open the run** does. A Done item says "Answered by you" or "Answered by the agent *name*", with the time.
+Each item shows a tag (**Approval** or **Question**), the name of the agent or workflow and, when there is one, the trigger that started it, and **Open the run** to see the Job that asked. An item asked in a chat also carries **Asked in a chat**. When a schedule, a poll, a webhook, a change to a table or another Job’s start or end started the Job, and you may open its run, a line below says what started it and when, for example "Started by a new item its poll found, Dec 23, 2026, 2:02 PM" or "Started by a row changed in Clients, …". It never shows the item or the row itself: **Open the run** does. A Done item says "Answered by you" or "Answered by the agent *name*", with the time.
 
 ### See what an agent waits for
 

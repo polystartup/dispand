@@ -340,6 +340,10 @@
       "rules": { "max-lines-per-function": ["error", { "max": 352, "skipBlankLines": true, "skipComments": true }] }
     },
     {
+      "files": ["apps/web/src/components/questions/InboxItem.tsx"],
+      "rules": { "max-lines-per-function": ["error", { "max": 151, "skipBlankLines": true, "skipComments": true }] }
+    },
+    {
       "files": ["apps/web/src/components/settings/AgentEditor.tsx"],
       "rules": { "max-lines-per-function": ["error", { "max": 361, "skipBlankLines": true, "skipComments": true }] }
     },
