@@ -194,7 +194,7 @@ test("a change an element's own checks refuse is reported and offered again by t
   const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
   try {
     // The trigger would watch a table its agent may not work on.
-    publish({ [CHANGED]: edited(files[CHANGED]!, '"table": "Matters"', '"table": "Clients"') });
+    publish({ [CHANGED]: edited(edited(files[CHANGED]!, '"table": "Matters"', '"table": "Clients"'), '"Conclusions"', '"Email"') });
     const shown = await preview();
     expect(shown.changes).toMatchObject([{ kind: "trigger", name: "Matter changed", field: "config", class: "widening" }]);
     const result = await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed }, { context: ctx });
@@ -1222,9 +1222,11 @@ test("a table a new version adds is never the owner's own of that name: what nam
     const { id: own } = await call(router.tables.create, { name: "Invoices" }, { context: ctx });
     await call(router.tables.setPrimitive, { id: own, primitive: true }, { context: ctx });
     const matters = JSON.parse(files[MATTERS]!) as { fields: object[] };
+    const changed = JSON.parse(files[CHANGED]!) as { config: object };
     publish({
       "com.dispand/primitives/invoices.json": NEW_TABLE,
-      [CHANGED]: edited(files[CHANGED]!, '"table": "Matters"', '"table": "Invoices"'),
+      // Its condition is on a field of Matters, which Invoices lacks.
+      [CHANGED]: JSON.stringify({ ...changed, config: { ...changed.config, table: "Invoices", conditions: undefined } }),
       [UPKEEP]: edited(files[UPKEEP]!, "tables: [Matters]", "tables: [Matters, Invoices]"),
       [MATTERS]: JSON.stringify({ ...matters, fields: [...matters.fields, { name: "Invoice", type: "reference", references: "Invoices" }] }),
     });

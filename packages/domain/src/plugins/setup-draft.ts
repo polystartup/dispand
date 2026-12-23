@@ -23,6 +23,7 @@ import { DraftInput as AgentDraftInput } from "./drafts.ts";
 import { marketplaces } from "./marketplace-procedures.ts";
 import { plugins } from "./procedures.ts";
 import { GITHUB_REPO } from "./skills-directory.ts";
+import { byFieldIds, fieldNames } from "./trigger-fields.ts";
 
 // A setup drafted outside a workspace (by the person's AI from the plugin's skill, pasted to Stem
 // or sent once they connect): the same definitions a plugin holds (`definitions.ts`), plus the
@@ -272,8 +273,10 @@ function draftProblems(draft: SetupDraft): DraftProblem[] {
       else if (!watched) add(`${at}.config.table`, `“${config.table}” isn't one of the draft's tables`);
       else if (!watched.primitive) add(`${at}.config.table`, `“${watched.name}” isn't primitive: no trigger watches it`);
       else
-        config.fields?.forEach((name, j) => {
-          if (!has(watched.fields, name)) add(`${at}.config.fields.${j}`, `“${name}” isn't a field of “${watched.name}”`);
+        fieldNames(config).forEach((name, j) => {
+          const fields = config.fields?.length ?? 0;
+          const path = j < fields ? `fields.${j}` : `conditions.${j - fields}.fieldId`;
+          if (!has(watched.fields, name)) add(`${at}.config.${path}`, `“${name}” isn't a field of “${watched.name}”`);
         });
     }
     if (config.kind === "poll") {
@@ -496,8 +499,12 @@ function draftItems(
   for (const t of triggersMade) {
     let config: Record<string, unknown> = t.config;
     if (t.config.kind === "primitive") {
-      const { table, fields: named, ...rest } = t.config;
-      config = { ...rest, tableId: tableNamed(table), ...(named ? { fields: named.map((f) => fieldOf.get(fieldKey(table, f))!) } : {}) };
+      const { table } = t.config;
+      config = byFieldIds(
+        t.config,
+        tableNamed(table),
+        fieldNames(t.config).map((f) => fieldOf.get(fieldKey(table, f))!),
+      );
     } else if (t.config.kind === "poll") {
       const { server: _, catalog, ...rest } = t.config;
       config = { ...rest, toolId: toolOf.get(`catalog:${catalog}`.toLowerCase())! };

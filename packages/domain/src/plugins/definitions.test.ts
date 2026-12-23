@@ -111,7 +111,7 @@ test("the law-firm fixture reads whole: its primitives, agents and triggers, wri
       instructions: "Update the conclusions.",
       concurrency: "parallel",
       rateCap: 60,
-      config: { kind: "primitive", table: "Matters", operations: ["updated"] },
+      config: { kind: "primitive", table: "Matters", operations: ["updated"], conditions: [{ fieldId: "Conclusions", op: "not-empty" }] },
     },
     {
       agent: "Intake and research",
@@ -237,6 +237,11 @@ test("a definition is parsed with its procedure's rules, refinements included", 
       name: "Field",
       config: { kind: "primitive", table: "Clients", operations: ["updated"], fields: ["Phone"] },
     }),
+    "com.dispand/triggers/no-condition-field.json": json({
+      agent: "A",
+      name: "Condition",
+      config: { kind: "primitive", table: "Clients", operations: ["updated"], conditions: [{ fieldId: "Fax", op: "not-empty" }] },
+    }),
     "com.dispand/triggers/both.json": json({
       agent: "A",
       name: "Both",
@@ -266,6 +271,7 @@ test("a definition is parsed with its procedure's rules, refinements included", 
     "definition com.dispand/triggers/tool-id.json: It has a field it doesn't take in config",
     "definition com.dispand/triggers/wrong-op.json: config.operations: These changes aren't ones of what the trigger watches.",
     "definition com.dispand/triggers/interaction.json: Questions and Approvals no longer start Jobs",
+    "definition com.dispand/triggers/no-condition-field.json: “Fax” isn't a field of “Clients”",
     "definition com.dispand/triggers/no-field.json: “Phone” isn't a field of “Clients”",
   ]);
 });
