@@ -158,9 +158,9 @@ export async function pluginUses(db: Db | Tx, workspaceId: string, pluginId: str
     if (watched) {
       // The plugin's fields this update changes, by the ids this table gives them.
       const names = new Set(watched.changes.flatMap((c) => (c.field ? [c.field.toLowerCase()] : [])));
-      const ids = watched.fields.filter((f) => f.pluginField !== null && names.has(f.pluginField.toLowerCase())).map((f) => f.id);
+      const ids = new Set(watched.fields.filter((f) => f.pluginField !== null && names.has(f.pluginField.toLowerCase())).map((f) => f.id));
       const named = (t.config as { fields?: string[] }).fields ?? [];
-      add(`table:${watched.tableId}`, "trigger", t, named.some((id) => ids.includes(id)) ? "config.fields" : "config.tableId");
+      add(`table:${watched.tableId}`, "trigger", t, named.some((id) => ids.has(id)) ? "config.fields" : "config.tableId");
     }
   }
 

@@ -71,7 +71,7 @@ export function changelogSince(changelog: string, installed: string | null, next
   const starts =
     from < 0 ? [to] : headings.flatMap((h, i) => (h?.level === level && i >= Math.min(from, to) && i <= Math.max(from, to) && i !== from ? [i] : []));
   // Newest first: a changelog lists them newest first, or else oldest first.
-  const ordered = from > to ? starts : starts.reverse();
+  const ordered = from > to ? starts : starts.toReversed();
   const sectionAt = (i: number) => lines.slice(i, sectionEnd(headings, i)).join("\n").trim();
   let text = sectionAt(ordered[0]!).slice(0, MAX_SINCE);
   for (const i of ordered.slice(1)) {

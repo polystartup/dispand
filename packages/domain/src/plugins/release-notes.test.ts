@@ -75,5 +75,5 @@ test("changelogSince leaves out the oldest sections past 20,000 characters, and 
   expect(since.startsWith("## 3.0.0")).toBe(true);
   expect(since).toContain("## 2.0.0");
   expect(since).not.toContain("## 1.0.0");
-  expect(changelogSince(`## 2.0.0\n${"x".repeat(30_000)}\n## 1.0.0\n`, "1.0.0", "2.0.0")!.length).toBe(20_000);
+  expect(changelogSince(`## 2.0.0\n${"x".repeat(30_000)}\n## 1.0.0\n`, "1.0.0", "2.0.0")!).toHaveLength(20_000);
 });

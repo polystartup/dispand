@@ -128,6 +128,33 @@ test("a table in an agent's scope, and on a page", async () => {
   expect(await uses(tableChanged)).toEqual([use("table:tb_plugin", "agent", "a_mine", "dataTables"), use("table:tb_plugin", "page", "pg", "powers")]);
 });
 
+test("a changed trigger or table on a page, a skill package requiring a plugin tool, and a table naming itself", async () => {
+  const { ctx, trigger, uses } = await setUp();
+  const { db, workspaceId, ownerId } = ctx;
+  await trigger("tr_plugin", "a_plugin", { kind: "manual" } as TriggerConfig, { pluginId: "plg" });
+  await db.insert(schema.pages).values({ id: "pg", workspaceId, ownerId, title: "Board" });
+  await db.insert(schema.widgets).values([
+    { id: "w_start", ownerId, pageId: "pg", type: "trigger-form", title: "Start", triggerId: "tr_plugin", layout: {} as never },
+    { id: "w_grid", ownerId, pageId: "pg", type: "grid", title: "Matters", tableId: "tb_plugin", config: {} as never, layout: {} as never },
+  ]);
+  // Only the latest approved version counts: the first one's table is no longer on the page.
+  await db.insert(schema.pageVersions).values([
+    { pageId: "pg", version: 1, code: "", powers: { read: ["tb_plugin"] } },
+    { pageId: "pg", version: 2, code: "", powers: { startAgents: ["tr_plugin"] } },
+  ]);
+  await db.insert(schema.skillPackages).values({ id: "sp_mine", workspaceId, ownerId, name: "billing", description: "" });
+  await db.insert(schema.skillPackageTools).values({ packageId: "sp_mine", toolId: "t_plugin" });
+  await db
+    .insert(schema.fields)
+    .values({ id: "f_parent", tableId: "tb_plugin", ownerId, name: "Parent", type: "reference", position: 2, referencesTableId: "tb_plugin" });
+  expect(await uses({ changes: [{ kind: "trigger", id: "tr_plugin" }], ...tableChanged })).toEqual([
+    use("table:tb_plugin", "page", "pg", "widget"),
+    use("tool:t_plugin", "skill", "sp_mine", "requiredTools"),
+    use("trigger:tr_plugin", "page", "pg", "powers"),
+    use("trigger:tr_plugin", "page", "pg", "widget"),
+  ]);
+});
+
 test("a plugin tool used by an agent counts though the plan doesn't change it", async () => {
   const { ctx, uses } = await setUp();
   await ctx.db.insert(schema.agentTools).values({ agentId: "a_mine", toolId: "t_plugin" });
