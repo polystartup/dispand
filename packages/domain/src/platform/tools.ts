@@ -35,7 +35,7 @@ import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
 import { signalsWithin } from "../assistant/review.ts";
 import { AnswerInput, answerQuestion, getQuestion, GetInput, listQuestions, ListInput } from "../questions/inbox.ts";
 import { SHOW_DESCRIPTION, showArtifact, showDetails, ShowInput } from "../artifacts/show.ts";
-import { fileTables, READ_FILE_DESCRIPTION, readFileDetails, readFileTool, ReadFileInput } from "./files-read.ts";
+import { READ_FILE_DESCRIPTION, readFileDetails, readFileTool, ReadFileInput } from "./files-read.ts";
 import { BUILD_DESCRIPTION, BuildInput, buildPageTool, listPagesTool, pageShown, ReadPageInput, readPageTool } from "../pages/build.ts";
 import { SHOW_DESCRIPTION as SHOW_JOB_DESCRIPTION, showJob, ShowInput as ShowJobInput } from "../jobs/show.ts";
 import { readMemory, ReadInput, refuseProposedWrite, RemoveInput, removeMemoryTool, tablesOf, WriteInput, writeMemoryTool } from "../memory/tools.ts";
@@ -1043,7 +1043,8 @@ export const FILES_READ: PlatformTool = {
   available: (rights) => !rights.stem,
   description: READ_FILE_DESCRIPTION,
   input: ReadFileInput,
-  tables: fileTables,
+  // Its file's table is checked by the tool itself, with the Job's files, so every file it can't read gets one answer.
+  tables: none,
   details: readFileDetails,
   run: (app, job, input, rights) => readFileTool(app, job, input as never, rights),
 };

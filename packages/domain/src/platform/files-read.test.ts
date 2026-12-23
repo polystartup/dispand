@@ -6,6 +6,7 @@ import type { ChatItem } from "../cloud/model-client.ts";
 import { fakeModel, say, type Script } from "../cloud/test-model.ts";
 import { attachments, audit, runs } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
+import { MAX_FILE_INPUT_BYTES } from "../cloud/model-client.ts";
 import { newId } from "../ids.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, runEnded, stopsBeforeEmptied } from "../runners/test-support.ts";
@@ -87,7 +88,7 @@ test("a file in a table the agent works on reaches the next model call, and its 
     .from(audit)
     .where(and(eq(audit.jobId, runId), eq(audit.action, "platform.call")));
   expect(row!.result).toBe("ok");
-  expect(row!.details).toEqual({ tool: "files_read", tableId: s.table.id, attachmentId: s.ids.file, bytes: PNG.length });
+  expect(row!.details).toEqual({ tool: "files_read", attachmentId: s.ids.file, bytes: PNG.length });
 });
 
 test("a Job reads a file of its own", async () => {
@@ -156,4 +157,31 @@ test("Stem has no files_read, so neither has a connected AI app", async () => {
   };
   expect(await names(stem.agentId)).not.toContain("files_read");
   expect(await names(s.agent.id)).toContain("files_read");
+});
+
+test("a call loads only the newest files it can carry: older ones are left out unread, however many the Job read", async () => {
+  const keys = ["a", "b", "c"];
+  const s = await setup(["data"], (ids) => [...keys.map((k) => read(ids, k)), say("Done.")]);
+  // Each stored as just under half of what a call carries: only the two read last fit.
+  for (const k of keys) {
+    const id = newId("att");
+    await s.context.db.insert(attachments).values({
+      id,
+      workspaceId: s.context.workspaceId,
+      ownerId: s.context.ownerId,
+      tableId: s.table.id,
+      name: `${k}.txt`,
+      mime: "text/plain",
+      size: Math.floor(MAX_FILE_INPUT_BYTES / 2) - 1,
+      image: false,
+    });
+    await s.context.files.put(s.context.ownerId, id, Buffer.from(k));
+    s.ids[k] = id;
+  }
+  await s.run();
+  expect(toolItems(s.model, 3).map((i) => [i.files![0]!.name, i.files![0]!.omitted ?? false, !!i.files![0]!.bytes])).toEqual([
+    ["a.txt", true, false],
+    ["b.txt", false, true],
+    ["c.txt", false, true],
+  ]);
 });
