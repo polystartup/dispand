@@ -168,36 +168,8 @@ function causes(error: unknown): unknown[] {
   return chain;
 }
 
-/** Of what a refusal's body says, the characters shown at most. */
-const MAX_SAID = 300;
-
-/**
- * What a refusal's body says, as one line of plain words: its JSON-RPC or plain `message`, else the
- * body itself, never a page. Only that string is redacted by `clean` (once parsed, so a secret escaped
- * in JSON is found too), then cut. Undefined when it says nothing readable.
- */
-function saidIn(body: unknown, clean: <T>(value: T) => T): string | undefined {
-  if (typeof body !== "string") return undefined;
-  let said: unknown = body;
-  try {
-    const parsed = JSON.parse(body) as { error?: { message?: unknown }; message?: unknown } | null;
-    said = typeof parsed === "string" ? parsed : typeof parsed === "object" ? (parsed?.error?.message ?? parsed?.message) : undefined;
-  } catch {
-    // plain words
-  }
-  if (typeof said !== "string" || /^\s*</.test(said)) return undefined;
-  const plain = clean(said)
-    .replace(/[\p{Cc}\p{Cf}\s]+/gu, " ")
-    .trim();
-  return plain ? storable(plain.length > MAX_SAID ? `${plain.slice(0, MAX_SAID)}…` : plain) : undefined;
-}
-
-/**
- * The short reason of a failure: never the error's own message, which may quote the server's answer.
- * With `clean` (a listing's or a call's redaction, which knows every secret the connection sent), a
- * status the server refused with also carries what its body says, redacted and bounded (`saidIn`).
- */
-function reason(error: unknown, host: string, timedOut: boolean, clean?: <T>(value: T) => T): ToolError {
+/** The short reason of a failure: never the error's own message, which may quote the server's answer. */
+function reason(error: unknown, host: string, timedOut: boolean): ToolError {
   const chain = causes(error);
   const own = chain.find((e) => e instanceof ToolError);
   if (own) return own;
@@ -211,8 +183,7 @@ function reason(error: unknown, host: string, timedOut: boolean, clean?: <T>(val
     const { status } = http;
     if (status === 401 || status === 403) return new ToolError("tools.fail.refusedHeaders", { host, status });
     if (status >= 300 && status < 400) return new ToolError("tools.fail.redirected", { host });
-    const said = clean && saidIn(http.data.text, clean);
-    return said ? new ToolError("tools.fail.answeredSaying", { host, status, said }) : new ToolError("tools.fail.answered", { host, status });
+    return new ToolError("tools.fail.answered", { host, status });
   }
   if (chain.some((e) => e instanceof SdkError && e.code === SdkErrorCode.RequestTimeout)) return new ToolError("tools.fail.timeout", { host });
   if (chain.some((e) => e instanceof OAuthError || e instanceof UnauthorizedError)) return new ToolError("tools.fail.signInFailed", { host });
@@ -337,15 +308,12 @@ async function withClient<T>(
   /**
    * `auth`: an OAuth tool's provider, and how it gives back its refresh turn once the connection ends.
    * `confirming`: a call's, the client offers form elicitation, answered as `Confirming` says.
-   * `clean`: the redaction of what the server sends back, so a refusal may say what its body said.
    */
   {
     auth,
     confirming,
     legacy = false,
-    clean,
   }: {
-    clean?: <T>(value: T) => T;
     auth?: { provider: OAuthClientProvider; release(): void } | undefined;
     confirming?: Confirming;
     /** A call's second try, after its server failed the probe: the plain 2025 handshake. */
@@ -394,7 +362,7 @@ async function withClient<T>(
     const refused = screen.refused();
     if (refused) throw new ToolError(refused.key, { host, ...refused.values });
     if (signal?.aborted) throw new ToolError("tools.fail.cancelled");
-    throw reason(error, host, deadline.aborted, clean);
+    throw reason(error, host, deadline.aborted);
   } finally {
     ended.abort();
     both.removeEventListener("abort", onAbort);
@@ -625,9 +593,6 @@ export function createMcpConnector(opts: ConnectorOptions = {}): ToolConnector {
 
   async function listActions(target: ToolTarget): Promise<ToolAction[]> {
     const secrets = new Set<string>();
-    // The server got the headers and may send them back: each field the action keeps is redacted
-    // before anything reads or cuts it (fields one by one, so the result keeps its own shape).
-    const clean = <T>(value: T) => storable(redact(value, target.headers, [...(target.urlSecrets ?? []), ...secrets]));
     const auth = await using(target, secrets);
     const tools = await withClient(
       target,
@@ -647,8 +612,11 @@ export function createMcpConnector(opts: ConnectorOptions = {}): ToolConnector {
         }
         throw new ToolError("tools.fail.tooManyPages", { max: MAX_PAGES });
       },
-      { auth, clean },
+      { auth },
     );
+    // The server got the headers and may send them back: each field the action keeps is redacted
+    // before anything reads or cuts it (fields one by one, so the result keeps its own shape).
+    const clean = <T>(value: T) => storable(redact(value, target.headers, [...(target.urlSecrets ?? []), ...secrets]));
     return tools.map((tool) => {
       const candidate = {
         name: clean(tool.name),
@@ -671,12 +639,10 @@ export function createMcpConnector(opts: ConnectorOptions = {}): ToolConnector {
   async function callAction(target: ToolTarget, action: string, args: Record<string, unknown>, signal: AbortSignal, approved = false): Promise<ToolResult> {
     const secrets = new Set<string>();
     const confirming: Confirming = { approved };
-    // The server got the headers and may send them back: redacted before the text is cut.
-    const clean = <T>(value: T) => storable(redact(value, target.headers, [...(target.urlSecrets ?? []), ...secrets]));
     const call = (client: Client, options: { signal: AbortSignal; timeout: number }) => client.callTool({ name: action, arguments: args }, options);
     const started = performance.now();
     const left = () => Math.ceil(CALL_TIMEOUT_MS - (performance.now() - started)); // a retry keeps the call's one deadline
-    const attempt = async (legacy: boolean) => withClient(target, net, left(), signal, call, { auth: await using(target, secrets), confirming, legacy, clean });
+    const attempt = async (legacy: boolean) => withClient(target, net, left(), signal, call, { auth: await using(target, secrets), confirming, legacy });
     const result = await attempt(false)
       .catch((error: unknown) => {
         // A 2025 server may answer the 2026-07-28 probe with a 500, a closed connection or anything but JSON, or never:
@@ -690,6 +656,8 @@ export function createMcpConnector(opts: ConnectorOptions = {}): ToolConnector {
         throw kept(confirming.declined ? declined(target, confirming.declined) : error, confirming);
       });
     if (confirming.declined) throw kept(declined(target, confirming.declined), confirming);
+    // The server got the headers and may send them back: redacted before the text is cut.
+    const clean = <T>(value: T) => storable(redact(value, target.headers, [...(target.urlSecrets ?? []), ...secrets]));
     return { ...resultOf(result, clean), ...(confirming.confirmed ? { confirmed: true as const } : {}) };
   }
 }

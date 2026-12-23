@@ -341,7 +341,7 @@ async function storeListing(db: Db, row: Row, asked: Date, values: Partial<Row>,
 
 /**
  * Lists the tool's actions again and stores them, or the reason it failed (the last actions
- * stay). The reason is a `ToolError`'s short text: at most a bounded, redacted line of the server's answer.
+ * stay). The reason is a `ToolError`'s short text, never the server's answer.
  */
 export async function refreshActions(db: Db, secrets: SecretBox, connector: ToolConnector, row: Row): Promise<Row> {
   const asked = new Date();
