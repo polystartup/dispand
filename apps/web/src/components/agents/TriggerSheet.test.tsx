@@ -80,6 +80,19 @@ test("TriggerSheet creates a schedule trigger, one at a time", async () => {
   });
 });
 
+test("TriggerSheet creates a trigger that starts by itself off, to try it first; a chat has no such choice", async () => {
+  fake.triggers.create.mockResolvedValue(triggerRow());
+  const { user } = mount();
+  expect(screen.queryByRole("button", { name: "Create, off" })).toBeNull();
+  await user.type(screen.getByLabelText("Name"), "Morning mail");
+  await user.type(screen.getByLabelText("Instructions"), "File the mail.");
+  await user.click(screen.getByRole("radio", { name: "Schedule" }));
+  const off = screen.getByRole("button", { name: "Create, off" });
+  expect(off.getAttribute("aria-describedby")).toBe("trigger-create-off-hint");
+  await user.click(off);
+  expect(fake.triggers.create.mock.calls[0]![0]).toMatchObject({ name: "Morning mail", enabled: false, config: { kind: "schedule" } });
+});
+
 test("TriggerSheet edits a trigger without changing its kind, and deletes it", async () => {
   fake.triggers.update.mockResolvedValue(triggerRow());
   fake.triggers.delete.mockResolvedValue(undefined);

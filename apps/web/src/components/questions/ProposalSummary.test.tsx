@@ -234,6 +234,8 @@ test("each kind says what matters for it: recipients, what is lost for good, cos
   expect(screen.getByText("This can't be undone.")).toBeTruthy();
   expect(screen.getByText(/after 50 Jobs.*\(now 20\)/)).toBeTruthy();
   expect(screen.getByText("When a row is created")).toBeTruthy();
+  // A trigger a Job makes that starts by itself, its item not saying on.
+  expect(screen.getByText("Off until you turn it on.")).toBeTruthy();
   expect(screen.getByText("It turns on.")).toBeTruthy();
   expect(screen.getByText("Other change")).toBeTruthy();
   expect(screen.getByText("something_new")).toBeTruthy();

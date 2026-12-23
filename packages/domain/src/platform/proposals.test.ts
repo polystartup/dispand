@@ -886,10 +886,14 @@ test("a trigger's table is primitive by the time it is made, as the items before
   const notes = await call(router.tables.create, { name: "Notes" }, as);
   const elsewhere = update({ config: { ...watch(notes.id).input.config } });
   expect(await s.propose([primitive(clients.id), elsewhere, update({ enabled: true })])).toMatchObject(refused(notes.id));
-  // One the proposal makes is on: its table is read from its item.
-  expect(await s.propose([watch("job"), { tool: "triggers_update", input: { id: { $item: 0 }, config: watch(clients.id).input.config } }])).toMatchObject(
+  // One the proposal makes on: its table is read from its item. Made off, as it is when its item doesn't say, it can point anywhere.
+  const watchOn = { ...watch("job"), input: { ...watch("job").input, enabled: true } };
+  expect(await s.propose([watchOn, { tool: "triggers_update", input: { id: { $item: 0 }, config: watch(clients.id).input.config } }])).toMatchObject(
     refused(clients.id),
   );
+  expect(await s.propose([watch("job"), { tool: "triggers_update", input: { id: { $item: 0 }, config: watch(clients.id).input.config } }])).toMatchObject({
+    ok: true,
+  });
   // The same rule as its call: what was proposed is made.
   const id = await approve(s, [primitive(clients.id), update({ enabled: true })]);
   expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made", "made"]);
@@ -1087,7 +1091,8 @@ test("a trigger is created, changed and deleted only on approved items, and the 
   // Triggers are read without a proposal.
   expect(await s.tool("triggers_list", { agentId: other.id })).toMatchObject({ ok: true, output: [] });
   const [created] = await approved(s, [{ tool: "triggers_create", input: schedule }]);
-  expect(created).toMatchObject({ ok: true, output: { name: "Every morning", kind: "schedule", enabled: true, instructions: "Read the mail and file it." } });
+  // A schedule a Job makes starts off: the person turns it on.
+  expect(created).toMatchObject({ ok: true, output: { name: "Every morning", kind: "schedule", enabled: false, instructions: "Read the mail and file it." } });
   const id = (created as { output: { id: string } }).output.id;
   expect(await s.tool("triggers_get", { id })).toMatchObject({ ok: true, output: { id } });
   // Its instructions are in the item whole, and named for the owner with its agent.

@@ -660,6 +660,7 @@
     },
     "pollsEvery": "Interroge <0/> toutes les {{minutes}} minutes",
     "turnsOn": "Il est activé.",
+    "offUntil": "Désactivé jusqu’à ce que vous l’activiez.",
     "pollSends": "Chaque interrogation appelle {{action}} avec :",
     "reviewAll_one": "Voir {{count}} modification",
     "reviewAll_other": "Voir les {{count}} modifications",
