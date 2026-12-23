@@ -264,13 +264,7 @@ test("Graph's own words never reach the agent, and a page token elsewhere gets n
     expect(await callAction(s, "search_messages", { pageToken })).toMatchObject({
       result: { isError: true, text: "That page token isn't one of this mailbox's." },
     });
-  // get_message sends the message and its attachments at once, so they reach the fake in either order.
-  expect(
-    s.ms.seen
-      .slice(before)
-      .map((r) => new URL(r.url).pathname)
-      .sort(),
-  ).toEqual(["/v1.0/me/messages/nope", "/v1.0/me/messages/nope/attachments"]);
+  expect(s.ms.seen.slice(before).map((r) => new URL(r.url).pathname)).toEqual(["/v1.0/me/messages/nope", "/v1.0/me/messages/nope/attachments"]);
   expect(await callAction(s, "get_attachment", { messageId: "m1", attachmentId: "a2" })).toMatchObject({
     result: { isError: true, text: expect.stringMatching(/isn't a file/) },
   });

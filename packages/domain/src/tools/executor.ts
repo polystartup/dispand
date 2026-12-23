@@ -40,7 +40,7 @@ export async function loadToolSchemas(db: Db | Tx, workspaceId: string, ids: str
  * `connectorToolExecutor`, cloud agents' tool calls through `mcpToolCaller`.
  * The tool's headers are opened from the secret box for the call only and go to its URL and
  * nowhere else; what comes back is redacted by the connector. Never throws: a failure is a short
- * reason made here (a `ToolError`'s), quoting at most a bounded, redacted line of the server's text.
+ * reason made here (a `ToolError`'s), never the server's text.
  */
 export class InstalledTools {
   constructor(
