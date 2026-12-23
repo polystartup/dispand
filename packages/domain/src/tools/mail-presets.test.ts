@@ -63,7 +63,7 @@ async function world(hub: Pick<RunnerHub, "call"> = { call: async () => Promise.
 
 test("every preset is a poll trigger on an action its entry lets polls read and lets run unasked", () => {
   const presets = CATALOG.filter((e) => e.poll);
-  expect(presets.map((e) => e.id)).toEqual(["gmail", "gmail-runner", "microsoft-365"]);
+  expect(presets.map((e) => e.id)).toEqual(["gmail", "microsoft-mail", "gmail-runner", "microsoft-365"]);
   for (const e of presets) {
     expect(TriggerConfig.safeParse({ kind: "poll", toolId: "tool_x", ...e.poll }).success).toBe(true);
     expect(e.pollable).toEqual([e.poll!.action]);
