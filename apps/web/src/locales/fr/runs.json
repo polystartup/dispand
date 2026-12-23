@@ -197,6 +197,7 @@
     "nothingSeen": "Aucune ligne modifiée et aucune action d'outil passée par Dispand.",
     "notKept": "Une partie de ce Job est plus ancienne que la période de l'Audit : tout ce qu'il a fait n'est pas conservé.",
     "outside": "Ce qu'un outil a fait hors de Dispand apparaît ici comme un appel, pas comme son effet.",
-    "cli": "Ce que le CLI a fait dans son propre terminal n'est pas visible."
+    "cli": "Ce que le CLI a fait dans son propre terminal n'est pas visible.",
+    "line": "{{subject}} : {{counts}}"
   }
 }

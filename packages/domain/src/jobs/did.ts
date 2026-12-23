@@ -50,7 +50,8 @@ export async function jobDid(
   const groups = await groupedAudit(db, viewer, run.workspaceId, eq(audit.jobId, run.id), tableScope);
   // Loaded when read: the tools' list holds the router, which holds this procedure.
   const { ALL_TOOLS } = await import("../platform/call.ts");
-  const writes = new Set(ALL_TOOLS.filter((t) => (t.write || t.grant) && !(t.name in ROW_WRITES)).map((t) => t.name));
+  // Memory writes are counted from their own rows alone, which leave out another person's private memory.
+  const writes = new Set(ALL_TOOLS.filter((t) => (t.write || t.grant) && !(t.name in ROW_WRITES) && !t.name.startsWith("memory_")).map((t) => t.name));
 
   const byTable = new Map<string, TableDid>();
   const actions = new Map<string, ActionDid>();
