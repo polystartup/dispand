@@ -352,8 +352,10 @@ interval }`, interval in seconds, 60 to a day, default 300; migration 0045) make
   what the trigger reads clears the cursor (a new baseline); changing only its continuation keeps
   the walk's query and starts it over from its first page. A poll without a continuation
   reads one call's result, as before. A result the server cut short at its own cap
-  (`_meta.result_has_more`, `hasMore` over HTTP and in `tool.called`) is polled again on the
-  next tick. While this process's walks go on, its ticks claim no poll: each stays due for the
+  (`_meta.result_has_more`, `hasMore` over HTTP and in `tool.called`) keeps its walk (its query and,
+  for a first one, its baseline) and is polled again on the next tick, its message saying so, until
+  `MAX_CUT_SHORT` (3) such polls in a row found nothing new: a server that always cuts at the same
+  items ends the walk without the rest. While this process's walks go on, its ticks claim no poll: each stays due for the
   first tick after they end, a cut-short or bounded one included, so a walk never overlaps itself
   or another poll of its runner's tool here (across processes, the claim only keeps two from
   calling one poll for the same time). The Jobs a tick's walks start go on once they all end

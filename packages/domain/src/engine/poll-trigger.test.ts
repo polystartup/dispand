@@ -11,7 +11,7 @@ import { startFakeMcp } from "../tools/test-server.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
 import { Engine } from "./engine.ts";
 import { FakeAdapter } from "./test-support.ts";
-import { MAX_WALK_PAGES, Scheduler, SCHEDULER_TICK_MS } from "./scheduler.ts";
+import { MAX_CUT_SHORT, MAX_WALK_PAGES, Scheduler, SCHEDULER_TICK_MS } from "./scheduler.ts";
 import { createEngine } from "./cli-harness.ts";
 import { transientFailure } from "./poll-retry.ts";
 import { fakeModel, say, use, type Script } from "../cloud/test-model.ts";
@@ -761,7 +761,8 @@ test("a result the server cut short at its own cap (`hasMore`) is polled again o
   s.time.add(SCHEDULER_TICK_MS);
   await scheduler.tick();
   expect(s.runnerCalls).toHaveLength(2);
-  expect((await s.pollsOf(trigger.id)).map((p) => p.status)).toEqual(["baseline", "polled"]);
+  // The rest of what the first poll found existed already: a baseline too.
+  expect((await s.pollsOf(trigger.id)).map((p) => p.status)).toEqual(["baseline", "baseline"]);
 
   await call(
     router.agents.update,
@@ -777,6 +778,80 @@ test("a result the server cut short at its own cap (`hasMore`) is polled again o
   s.time.add(SCHEDULER_TICK_MS);
   await scheduler.tick();
   expect(await s.pollsOf(http.id)).toHaveLength(2);
+});
+
+/** A server whose result is cut short: `part` gives what each of its calls returns of the mails the query matches, and whether it says there is more. */
+const cutting = (s: Awaited<ReturnType<typeof setup>>, part: (matching: Mail[], call: number) => { value: Mail[]; hasMore: boolean }) => {
+  const queries: string[] = [];
+  const polls: PollCaller = {
+    call: async (_tool, _action, args) => {
+      queries.push(String(args.filter));
+      const matching = s.mailbox.filter((m) => m.receivedDateTime! >= String(args.filter).slice("receivedDateTime ge ".length));
+      const { value, hasMore } = part(matching, queries.length);
+      return { ok: true, data: { value }, hasMore };
+    },
+  };
+  return { queries, polls };
+};
+
+test("a result the server cut short is asked again with the same query, so what it left out still starts its Jobs, and its polls say so", async () => {
+  const s = await setup();
+  const trigger = await watchPaged(s, 10, { continuation: undefined });
+  await s.scheduler().tick();
+  s.time.add(5 * MINUTE);
+  s.mailbox.push(...mails("new", 12, "2026-11-12T09:02:00.000Z"));
+  const { queries, polls } = cutting(s, (matching, call) =>
+    call === 1 ? { value: matching.slice(0, 10), hasMore: true } : { value: matching.slice(10), hasMore: false },
+  );
+  const scheduler = s.scheduler(polls);
+  expect(await scheduler.tick()).toHaveLength(10);
+  s.time.add(SCHEDULER_TICK_MS);
+  expect(await scheduler.tick()).toHaveLength(2);
+  expect(queries).toEqual(Array(2).fill("receivedDateTime ge 2026-11-12T08:00:00.000Z"));
+  expect((await s.pollsOf(trigger.id)).slice(1).map((p) => [p.status, p.fresh, p.message])).toEqual([
+    ["polled", 10, stored("engine.poll.cutShort")],
+    ["polled", 2, null],
+  ]);
+  // Whole: the next query is from when the first of these calls was made.
+  s.time.add(5 * MINUTE);
+  await scheduler.tick();
+  expect(queries.at(-1)).toBe("receivedDateTime ge 2026-11-12T09:05:00.000Z");
+});
+
+test("a server that always cuts its result at the same items is asked again a few times, then polled at its interval with the watermark moved", async () => {
+  const s = await setup();
+  const trigger = await watchPaged(s, 10, { continuation: undefined });
+  await s.scheduler().tick();
+  s.time.add(5 * MINUTE);
+  s.mailbox.push(...mails("new", 12, "2026-11-12T09:02:00.000Z"));
+  const { queries, polls } = cutting(s, (matching) => ({ value: matching.slice(0, 10), hasMore: matching.length > 10 }));
+  const scheduler = s.scheduler(polls);
+  for (let i = 0; i < 10; i++) {
+    await scheduler.tick();
+    s.time.add(SCHEDULER_TICK_MS);
+  }
+  expect(queries).toEqual(Array(1 + MAX_CUT_SHORT).fill("receivedDateTime ge 2026-11-12T08:00:00.000Z"));
+  const cut = (await s.pollsOf(trigger.id)).slice(1);
+  expect(cut.map((p) => p.message)).toEqual(cut.map(() => stored("engine.poll.cutShort")));
+  s.time.add(5 * MINUTE);
+  await scheduler.tick();
+  expect(queries.at(-1)).toBe("receivedDateTime ge 2026-11-12T09:05:00.000Z");
+  expect(await s.jobsOf(trigger.id)).toHaveLength(10);
+});
+
+test("a first poll the server cut short stays a baseline until its rest is read: what existed starts no Job", async () => {
+  const s = await setup();
+  const trigger = await watchPaged(s, 10, { continuation: undefined });
+  s.mailbox.push(...mails("old", 12, "2026-11-12T08:30:00.000Z"));
+  const { polls } = cutting(s, (matching, call) => ({ value: call === 1 ? matching.slice(0, 10) : matching, hasMore: call === 1 }));
+  const scheduler = s.scheduler(polls);
+  await scheduler.tick();
+  s.time.add(SCHEDULER_TICK_MS);
+  expect(await scheduler.tick()).toEqual([]);
+  expect((await s.itemsOf(trigger.id)).map((i) => i.status)).toEqual(Array(12).fill("baseline"));
+  s.mailbox.push(...mails("new", 1, "2026-11-12T09:02:00.000Z"));
+  s.time.add(5 * MINUTE);
+  expect(await scheduler.tick()).toHaveLength(1);
 });
 
 test("a poll without a continuation reads one call's result, its next link left alone", async () => {

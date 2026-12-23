@@ -669,7 +669,10 @@
       "noId_one": "{{count}} élément sans identifiant à « {{path}} » écarté.",
       "noId_other": "{{count}} éléments sans identifiant à « {{path}} » écartés.",
       "noIdAndPages_one": "{{count}} élément sans identifiant à « {{path}} » écarté ; {{pages}} pages lues : le reste à la prochaine interrogation.",
-      "noIdAndPages_other": "{{count}} éléments sans identifiant à « {{path}} » écartés ; {{pages}} pages lues : le reste à la prochaine interrogation."
+      "noIdAndPages_other": "{{count}} éléments sans identifiant à « {{path}} » écartés ; {{pages}} pages lues : le reste à la prochaine interrogation.",
+      "cutShort": "Le serveur a écourté son résultat : des éléments peuvent manquer.",
+      "noIdAndCutShort_one": "{{count}} élément sans identifiant à « {{path}} » écarté ; le serveur a écourté son résultat : des éléments peuvent manquer.",
+      "noIdAndCutShort_other": "{{count}} éléments sans identifiant à « {{path}} » écartés ; le serveur a écourté son résultat : des éléments peuvent manquer."
     },
     "fire": {
       "changed": "Le déclencheur a été modifié : il lit autre chose maintenant.",

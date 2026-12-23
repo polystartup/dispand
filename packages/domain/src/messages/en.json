@@ -669,7 +669,10 @@
       "noId_one": "{{count}} item without an id at “{{path}}” left out.",
       "noId_other": "{{count}} items without an id at “{{path}}” left out.",
       "noIdAndPages_one": "{{count}} item without an id at “{{path}}” left out; {{pages}} pages read: the rest at the next poll.",
-      "noIdAndPages_other": "{{count}} items without an id at “{{path}}” left out; {{pages}} pages read: the rest at the next poll."
+      "noIdAndPages_other": "{{count}} items without an id at “{{path}}” left out; {{pages}} pages read: the rest at the next poll.",
+      "cutShort": "The server cut its result short: items may be missing.",
+      "noIdAndCutShort_one": "{{count}} item without an id at “{{path}}” left out; the server cut its result short: items may be missing.",
+      "noIdAndCutShort_other": "{{count}} items without an id at “{{path}}” left out; the server cut its result short: items may be missing."
     },
     "fire": {
       "changed": "The trigger was changed: it reads something else now.",
