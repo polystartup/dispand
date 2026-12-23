@@ -73,10 +73,11 @@ import { attachProposal } from "../platform/proposals.ts";
 import { scopeOf } from "../platform/rights.ts";
 import { issueJobToken } from "../platform/token.ts";
 import type { SecretBox } from "../secrets.ts";
-import { jobDef } from "./job-def.ts";
+import { jobDef, NOTES_PROPOSE_NAME } from "./job-def.ts";
 import { type KeptInput, startOf } from "./kept-input.ts";
 import { markSteered } from "./steering.ts";
 import { closeStemJob } from "../plugins/resolve.ts";
+import { closeNotesJob } from "../plugins/readings.ts";
 import { consultProblem, lockConsults } from "./consults.ts";
 import { nextActions, outputsFor } from "./next-actions.ts";
 import { consultRights } from "../agents/consults.ts";
@@ -683,13 +684,14 @@ export class Engine {
     // A given root (a consult's, a Stem hand-off's) is of the agent's workspace, whoever's agent it is.
     if (!agent || (given && given.workspaceId !== agent.workspaceId)) throw new EngineError("NOT_FOUND", message("agent.notFound"));
     // A consult's and a Stem Job's firing is no trigger: the consult's root is the asking Job's; a Stem Job's, the owner's hand-off.
-    // A connector conversation is Stem's chat, from its chat trigger.
+    // A Stem Job (a hand-off, or a plugin's release notes) has none either; a connector conversation is Stem's chat, from its chat trigger.
     // A trial of a trigger that is off is how a person tries it before turning it on.
     const trial = "trial" in firing && firing.trial === true;
+    const stem = firing.type === "stem" || firing.type === "notes";
     if (
       firing.type === "consult"
         ? triggerId || !given
-        : firing.type === "stem"
+        : stem
           ? !!triggerId
           : !trigger || (!trigger.enabled && firing.type !== "connector" && !trial)
     )
@@ -697,11 +699,17 @@ export class Engine {
     const root =
       given ??
       (await lockJobRoot(
-        await newRoot(tx, ownerId, agent.workspaceId, cause.kind === "stem" || cause.kind === "page" ? "user" : (cause.kind as RootKind), runId),
+        await newRoot(
+          tx,
+          ownerId,
+          agent.workspaceId,
+          cause.kind === "stem" || cause.kind === "page" || cause.kind === "notes" ? "user" : (cause.kind as RootKind),
+          runId,
+        ),
       ));
     const rootId = root.id;
-    // A Stem Job decides the fields handed to it and nothing else: no skill, tool, bundle, memory or consult, and one tool of Dispand's.
-    const stem = firing.type === "stem";
+    // A Stem Job decides the fields handed to it, or drafts fixes from release notes, and nothing else: no skill, tool,
+    // bundle, memory or consult, and one tool of Dispand's.
     const { skills, tools } = stem ? { skills: [], tools: [] } : await skillsAndTools(tx, agentId);
     const model = chatSelection ? chatSelection.model : agent.model;
     const effort = chatSelection ? chatSelection.effort : agent.effort;
@@ -722,10 +730,10 @@ export class Engine {
       selfLearning: stem ? [] : agent.selfLearning,
       consults: stem ? [] : (await consultRights(tx, agentId)).map((a) => ({ agentId: a.id })),
       escalations: stem ? [] : (await escalationRights(tx, agentId)).map((p) => ({ userId: p.id })),
-      ...(stem ? { only: ["plugin_decide"] } : {}),
+      ...(stem ? { only: [firing.type === "notes" ? NOTES_PROPOSE_NAME : "plugin_decide"] } : {}),
       revision: agent.revision,
     };
-    const def = jobDef({ agent: snapshot, trigger: trigger ?? null, stem });
+    const def = jobDef({ agent: snapshot, trigger: trigger ?? null, stem: stem ? firing.type : undefined });
     if (chatSelection) await checkChatSelection(tx, agent.workspaceId, def, chatSelection, snapshot);
     const token = this.secrets ? issueJobToken(this.secrets, runId) : undefined;
     // The Job's own span, in the trigger's or the request's trace: all its later work hangs under it (`inJobTrace`).
@@ -2407,7 +2415,8 @@ export class Engine {
         run.trigger.type === "poll" ||
         run.trigger.type === "webhook" ||
         run.trigger.type === "consult" ||
-        run.trigger.type === "stem"
+        run.trigger.type === "stem" ||
+        run.trigger.type === "notes"
           ? run.trigger.outputs
           : undefined;
       for (const [i, action] of nextActions(def, steps, { scheduledFor, ...(outputs ? { outputs } : {}) }).entries()) {
@@ -2679,6 +2688,8 @@ export class Engine {
       await this.consults.answerConsult(tx, row, out);
       // A Stem Job's conflicts it didn't decide are the owner's again, however it ended; its merged values wait in one Inbox Approval.
       const approval = row.trigger.type === "stem" ? await closeStemJob(tx, row.id) : null;
+      // A reading of release notes says what it found, however it ended.
+      if (row.trigger.type === "notes") await closeNotesJob(tx, row.id, row.trigger.readingId, status, stop);
       if (approval) out.push({ type: "question", question: questionView(approval) });
     }
   }

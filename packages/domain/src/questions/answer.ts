@@ -110,6 +110,9 @@ export async function answerItem(app: PlatformApp, { userId, workspaceId }: Answ
     // An Approval a connected app asked: no session waits to apply it, so Dispand does (`connector/approvals.ts`).
     const { applyApproved } = await import("../connector/approvals.ts");
     await applyApproved(app, q.id);
+    // A fix Stem drafted from a plugin's release notes is made as its approver.
+    const { applyNotesFix } = await import("../plugins/release-notes-job.ts");
+    await applyNotesFix(app, q.id);
   }
 }
 

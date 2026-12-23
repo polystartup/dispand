@@ -1,0 +1,507 @@
+import { DATA_OVERHEAD, TEXT } from "@dispand/runner-protocol";
+import { call, ORPCError } from "@orpc/server";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { z } from "zod";
+import { findAssistant } from "../agents/builtin.ts";
+import { calledBy, recordAudit } from "../audit/record.ts";
+import {
+  agents,
+  harnesses,
+  pluginReadings,
+  proposals,
+  questions,
+  runs,
+  triggers,
+  user,
+  workflows,
+  workflowVersions,
+  workspaces,
+  workspaceSettings,
+} from "../db/schema.ts";
+import type { ProposalItem, ReadingFacts } from "../db/schema.ts";
+import { inScope } from "../db/scope.ts";
+import { markSteered } from "../engine/steering.ts";
+import { NOTES_PROMPT } from "../engine/job-def.ts";
+import { CLOUD_KINDS } from "../harnesses/model.ts";
+import { newId } from "../ids.ts";
+import { errorKind, logError } from "../log.ts";
+import { message } from "../messages/index.ts";
+import type { JobIdentity, PlatformApp, ToolResult } from "../platform/call.ts";
+import { agentsWithTables } from "../platform/rights.ts";
+import { createProposal } from "../platform/proposals.ts";
+import type { PlatformTool } from "../platform/tools.ts";
+import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
+import { inSpan, tracer } from "../telemetry/index.ts";
+import type { WorkflowDef } from "../workflows/model.ts";
+import { manages, ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
+import { counts, findPlugin } from "./common.ts";
+import { recordNotesRead } from "./readings.ts";
+import { changelogSince } from "./release-notes.ts";
+import { agentValues } from "./update.ts";
+import { updatePlan } from "./update-procedures.ts";
+import { pluginUses } from "./uses.ts";
+import { FIX_TOOLS, NotesProposeInput, TOOL_OF } from "./notes-input.ts";
+
+// Stem reads a plugin's newer version when the workspace asks it to (Settings › Plugins: "Stem reads release notes"). Code
+// computes the fact: what changed in the plugin's files, and what in this workspace uses it (`pluginUses`). A Job of
+// Stem's judges only that list against the author's notes, and its one tool (`notes_propose`) drafts, per person, the new
+// text of fields that person owns: an agent's instructions, a trigger's instructions, a workflow step's prompt. The notes
+// are a stranger's text: the Job has no other tool, no data, no memory and no consult, its values reach it in blocks
+// (`renderPrompt`), it is steered from the start, and whatever it writes is checked here and asked of its person. Once
+// approved, Dispand makes each edit as that person, with their rights read as it writes (`applyNotesFix`).
+
+const traces = tracer("plugins");
+
+/**
+ * Decision C: where the Job may run. A cloud harness only, for now: on Claude Code or Codex, `only` limits Dispand's tools
+ * but not the CLI's own shell and web tools. The one place to change it.
+ */
+export const readsOn = (kind: string): boolean => (CLOUD_KINDS as readonly string[]).includes(kind);
+
+/** The fields a fix may hold: text that steers a use, never a right. An agent's and a trigger's `instructions`, a workflow agent step's `step:<id>`. */
+const FIELD = /^(instructions|step:[A-Za-z0-9_-]{1,64})$/;
+const EDITABLE = ["agent", "trigger", "workflow"] as const;
+/** A value Stem is shown at most, per text: what changed and what uses it. */
+const MAX_SHOWN = 4000;
+
+type App = Omit<PlatformApp, "approvedFix" | "autoUpdate">;
+type Place = { organizationId: string; workspaceId: string };
+
+const cut = (value: unknown) => {
+  const text = typeof value === "string" ? value : JSON.stringify(value ?? null);
+  return text.length > MAX_SHOWN ? `${text.slice(0, MAX_SHOWN)}…` : text;
+};
+
+/** Who set Stem to read release notes in this workspace, or null. */
+async function boxOf(db: App["db"], workspaceId: string): Promise<string | null> {
+  const [row] = await db.select({ by: workspaceSettings.releaseNotesBy }).from(workspaceSettings).where(eq(workspaceSettings.workspaceId, workspaceId));
+  return row?.by ?? null;
+}
+
+/** Turns the box off once its manager no longer manages the workspace, only while it is still set as them: a row naming them, no one acting. */
+async function turnedOff(db: App["db"], workspaceId: string, by: string) {
+  await db.transaction(async (tx) => {
+    const off = await tx
+      .update(workspaceSettings)
+      .set({ releaseNotesBy: null })
+      .where(and(eq(workspaceSettings.workspaceId, workspaceId), eq(workspaceSettings.releaseNotesBy, by)))
+      .returning({ id: workspaceSettings.workspaceId });
+    if (!off.length) return;
+    await recordAudit(tx, {
+      ownerId: null,
+      actor: { type: "scheduler" },
+      workspaceId,
+      action: "workspace.releaseNotesOff",
+      resource: { type: "workspace", id: workspaceId },
+      details: { userId: by, reason: "manager_left" },
+    });
+  });
+}
+
+/** What a reading of a version ended as, or why there was none: the box off, or the version read already. */
+export type NotesOutcome = "off" | "read" | "reading" | "nothingUsed" | "failed";
+
+/**
+ * Reads `pluginId`'s newer version `sha`, when the workspace set Stem to: once per plugin and commit whatever calls it
+ * again (`plugin_readings`' key). Code computes what changed and what uses it; nothing used, no Job and no model call.
+ * Otherwise one Job of Stem's on a cloud harness, steered from its creation. Run by the sweep's pass for each newer version
+ * it records (`followPlugins`), before an update by itself moves. Never throws: a failure is the reading's, as a kind.
+ */
+export function readNotes(app: App, place: Place, pluginId: string, sha: string): Promise<NotesOutcome> {
+  return inSpan(traces, "plugins.notes_read", { "dispand.plugin.id": pluginId }, errorKind, (span) =>
+    inScope(place, async (): Promise<NotesOutcome> => {
+      const by = await boxOf(app.db, place.workspaceId);
+      if (!by) return "off";
+      if (!(await manages(app.db, place.workspaceId, by))) {
+        await turnedOff(app.db, place.workspaceId, by);
+        return "off";
+      }
+      const [reading] = await app.db
+        .insert(pluginReadings)
+        .values({ id: newId("read"), workspaceId: place.workspaceId, pluginId, sha, status: "reading" })
+        .onConflictDoNothing()
+        .returning();
+      if (!reading) return "read";
+      span.setAttribute("dispand.reading.id", reading.id);
+      const fail = async (reason: string): Promise<NotesOutcome> => {
+        await app.db.transaction(async (tx) => {
+          const [row] = await tx
+            .update(pluginReadings)
+            .set({ status: "failed", reason })
+            .where(and(eq(pluginReadings.id, reading.id), eq(pluginReadings.status, "reading")))
+            .returning();
+          if (row) await recordNotesRead(tx, row, { type: "scheduler" });
+        });
+        return "failed";
+      };
+      try {
+        return await read(app, { place, by, readingId: reading.id, pluginId, sha }, fail);
+      } catch (err) {
+        logError("plugins.notesRead failed", err, { ref: reading.id });
+        return fail("failed");
+      }
+    }),
+  );
+}
+
+async function read(
+  app: App,
+  { place, by, readingId, pluginId, sha }: { place: Place; by: string; readingId: string; pluginId: string; sha: string },
+  fail: (reason: string) => Promise<NotesOutcome>,
+): Promise<NotesOutcome> {
+  const row = await findPlugin(app.db, place.workspaceId, pluginId);
+  const context = { db: app.db, pluginScans: app.pluginScans, gitFileUrls: app.gitFileUrls, access: place };
+  // With plugin scans at the offered commit; without, the commit its marketplace lists, which the pass just recorded.
+  const plan = await updatePlan(context, row, app.pluginScans ? sha : undefined);
+  if (plan.sha !== sha) return fail("moved");
+  const uses = await pluginUses(app.db, place.workspaceId, pluginId, {
+    changes: plan.changes,
+    conflicts: plan.conflicts,
+    tables: plan.tables.map((t) => ({
+      tableId: t.tableId,
+      changes: t.changes,
+      fields: t.fields.map((f) => ({ id: f.id, pluginField: f.pluginField ?? null })),
+    })),
+  });
+  const changed = [
+    ...new Set([...plan.changes.map((c) => `${c.kind === "skill" ? "skill" : c.kind}:${c.id}`), ...plan.shownTables.map((t) => `table:${t.tableId}`)]),
+  ];
+  const facts: ReadingFacts = { uses, changed };
+  const version = plan.contents.version;
+  await app.db.update(pluginReadings).set({ facts, version }).where(eq(pluginReadings.id, readingId));
+  if (!uses.length) {
+    await app.db.transaction(async (tx) => {
+      const [done] = await tx
+        .update(pluginReadings)
+        .set({ status: "nothingUsed" })
+        .where(and(eq(pluginReadings.id, readingId), eq(pluginReadings.status, "reading")))
+        .returning();
+      if (done) await recordNotesRead(tx, done, { type: "scheduler" });
+    });
+    return "nothingUsed";
+  }
+  const stem = await findAssistant(app.db, place.workspaceId);
+  if (!stem) return fail("assistant");
+  const [harness] = await app.db
+    .select({ kind: harnesses.kind })
+    .from(agents)
+    .innerJoin(harnesses, eq(harnesses.id, agents.harnessId))
+    .where(eq(agents.id, stem.agentId));
+  if (!harness || !readsOn(harness.kind)) return fail("harness");
+  const used = new Set(uses.map((u) => u.element));
+  const outputs = {
+    changes: JSON.stringify(
+      {
+        elements: plan.changes
+          .filter((c) => used.has(`${c.kind}:${c.id}`))
+          .map((c) => ({ element: `${c.kind}:${c.id}`, name: c.name, field: c.field, before: cut(c.before), after: cut(c.after) })),
+        tables: plan.shownTables
+          .filter((t) => used.has(`table:${t.tableId}`))
+          .map((t) => ({ element: `table:${t.tableId}`, name: t.name, changes: t.changes })),
+        // Whether native files are dangerous is the scan's to say: their paths only.
+        nativeFiles: (plan.read.nativeFiles ?? []).slice(0, 200).map((f) => f.path),
+      },
+      null,
+      1,
+    ),
+    uses: JSON.stringify(await usesShown(app.db, uses), null, 1),
+    notes: (plan.read.changelog && version ? changelogSince(plan.read.changelog, row.version, version) : null) ?? "No release notes.",
+  };
+  const size = Object.values(outputs).reduce((n, v) => n + v.length + DATA_OVERHEAD, NOTES_PROMPT.length);
+  if (size > TEXT) return fail("tooLarge");
+  const runId = await app.db.transaction(async (tx) => {
+    const id = await app.engine.createJob(tx, {
+      ownerId: by,
+      agentId: stem.agentId,
+      cause: { kind: "notes", pluginId, depth: 0 },
+      firing: { type: "notes", pluginId, readingId, outputs },
+    });
+    // Steered as it is made: the author's notes are outside text from its first turn.
+    await markSteered(tx, id, "release-notes");
+    await tx.update(pluginReadings).set({ runId: id }).where(eq(pluginReadings.id, readingId));
+    return id;
+  });
+  await app.engine.announceCheckpoints();
+  await app.engine.continueRun(runId);
+  return "reading";
+}
+
+/** Each use as the Job reads it: what it is and why it is listed, and, for one a fix may change, the text it would change now. */
+async function usesShown(db: App["db"], uses: ReadingFacts["uses"]) {
+  const shown = [];
+  for (const u of uses) {
+    const key = `${u.use.kind}:${u.use.id}`;
+    const base = { use: key, kind: u.use.kind, name: u.use.name, uses: u.element, via: u.via };
+    if (u.use.kind === "agent") {
+      const [a] = await db.select({ systemPrompt: agents.systemPrompt }).from(agents).where(eq(agents.id, u.use.id));
+      shown.push({ ...base, fields: { instructions: cut(a?.systemPrompt ?? "") } });
+    } else if (u.use.kind === "trigger") {
+      const [t] = await db.select({ instructions: triggers.instructions }).from(triggers).where(eq(triggers.id, u.use.id));
+      shown.push({ ...base, fields: { instructions: cut(t?.instructions ?? "") } });
+    } else if (u.use.kind === "workflow") {
+      const def = await workflowDef(db, u.use.id);
+      const steps = (def?.steps ?? []).flatMap((s) => (s.type === "agent" ? [[`step:${s.id}`, cut(s.prompt)]] : []));
+      shown.push({ ...base, fields: Object.fromEntries(steps) });
+    } else shown.push({ ...base, fields: {} });
+  }
+  return shown;
+}
+
+/** A workflow's current definition and name. */
+async function workflowOf(db: App["db"], id: string) {
+  const [w] = await db
+    .select({ name: workflows.name, def: workflowVersions.def })
+    .from(workflows)
+    .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion)))
+    .where(eq(workflows.id, id));
+  return w ?? null;
+}
+const workflowDef = async (db: App["db"], id: string) => (await workflowOf(db, id))?.def ?? null;
+
+/**
+ * `notes_propose`, a reading Job's one tool: one draft per person per version, of text edits to uses listed in its reading.
+ * Each edit is checked here, whatever the Job wrote: a listed use of an editable kind, a field that is text (never a
+ * right: nothing can widen), the changed element it names among that use's; every edit of one draft of the same owner,
+ * and at most one draft per owner. The items are built by Dispand from each use as it is now, the edit's field replaced:
+ * the Job never writes a tool's input. Stored as a draft, asked of its person once the version installs.
+ */
+export async function draftFix(app: App, job: JobIdentity, input: unknown, tools: PlatformTool[]): Promise<ToolResult> {
+  const [run] = await app.db.select({ trigger: runs.trigger }).from(runs).where(eq(runs.id, job.runId));
+  const readingId = run?.trigger.type === "notes" ? run.trigger.readingId : undefined;
+  const [reading] = readingId
+    ? await app.db
+        .select()
+        .from(pluginReadings)
+        .where(and(eq(pluginReadings.id, readingId), eq(pluginReadings.status, "reading")))
+    : [];
+  if (!reading) return { ok: false, error: "This Job reads no plugin's release notes now" };
+  const parsed = NotesProposeInput.safeParse(input);
+  if (!parsed.success)
+    return {
+      ok: false,
+      error: `notes_propose takes outcome, difference and edits: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`,
+    };
+  const { outcome, difference, edits } = parsed.data;
+  const owners = new Set<string | null>();
+  const seen = new Set<string>();
+  for (const [i, edit] of edits.entries()) {
+    const at = `Edit ${i + 1}`;
+    const kind = edit.use.slice(0, edit.use.indexOf(":"));
+    const listed = reading.facts.uses.filter((u) => `${u.use.kind}:${u.use.id}` === edit.use);
+    if (!listed.length) return { ok: false, error: `${at}: ${edit.use} is not one of the uses you were given` };
+    if (!(EDITABLE as readonly string[]).includes(kind))
+      return {
+        ok: false,
+        error: `${at}: a ${kind} is named to the manager, never changed by a fix: only an agent's or a trigger's instructions and a workflow step's prompt are`,
+      };
+    if (!FIELD.test(edit.field) || (kind === "workflow") !== edit.field.startsWith("step:"))
+      return { ok: false, error: `${at}: ${edit.field} is not a field a fix may change: instructions for an agent or a trigger, step:<id> for a workflow` };
+    if (!listed.some((u) => u.element === edit.answers)) return { ok: false, error: `${at}: ${edit.use} doesn't use ${edit.answers}` };
+    if (seen.has(`${edit.use}|${edit.field}`)) return { ok: false, error: `${at}: ${edit.use}'s ${edit.field} is edited twice` };
+    seen.add(`${edit.use}|${edit.field}`);
+    owners.add(listed[0]!.use.ownerId);
+  }
+  if (owners.size > 1) return { ok: false, error: "Every edit of one call is of one person's uses: call notes_propose once per person" };
+  // Whose uses these are; null once their owner is gone: asked then as any Approval of the Job's (`addresseeOf`), when asked.
+  const to = [...owners][0] ?? null;
+  const [earlier] = await app.db
+    .select({ id: proposals.id })
+    .from(proposals)
+    .where(
+      and(eq(proposals.runId, job.runId), isNotNull(proposals.notes), to ? sql`${proposals.notes} ->> 'to' = ${to}` : sql`${proposals.notes} ->> 'to' is null`),
+    );
+  if (earlier) return { ok: false, error: "This person has a fix drafted already: one per person per version" };
+  // Each use's item as its owner's edit would be, from the use as it is now with the edited fields replaced.
+  const byUse = new Map<string, typeof edits>();
+  for (const e of edits) byUse.set(e.use, [...(byUse.get(e.use) ?? []), e]);
+  const items: { tool: string; input: Record<string, unknown> }[] = [];
+  const drafted: NonNullable<typeof proposals.$inferSelect.notes>["edits"] = [];
+  for (const [use, list] of byUse) {
+    const kind = use.slice(0, use.indexOf(":")) as (typeof EDITABLE)[number];
+    const id = use.slice(use.indexOf(":") + 1);
+    const current = await currentOf(app.db, kind, id);
+    if (!current) return { ok: false, error: `${use} no longer exists` };
+    const next = structuredClone(current.input);
+    for (const e of list) {
+      const before = fieldOf(kind, current.input, e.field);
+      if (before === null) return { ok: false, error: `${use} has no ${e.field}` };
+      setField(kind, next, e.field, e.value);
+      const mark = reading.facts.changed.includes(e.answers) ? "files" : "notes";
+      drafted.push({ use: { kind, id }, field: e.field, before, after: e.value, answers: e.answers, mark });
+    }
+    items.push({ tool: TOOL_OF[kind], input: next });
+  }
+  const made = await createProposal(app, job, { tools: tools.filter((t) => FIX_TOOLS.includes(t.name)), scope: "all" }, { outcome, difference, items });
+  if ("error" in made) return { ok: false, error: made.error };
+  if (!made.proposalId) return { ok: false, error: "Nothing to draft" };
+  await app.db
+    .update(proposals)
+    .set({ notes: { readingId: reading.id, pluginId: reading.pluginId, sha: reading.sha, to, edits: drafted } })
+    .where(eq(proposals.id, made.proposalId));
+  return {
+    ok: true,
+    output: { drafted: true, next: "Drafted. It is asked of its person once the version installs. Draft the next person's, if any, then end." },
+  };
+}
+
+/** A use's input for its tool, as it is now: an agent's whole fields, a trigger's id, a workflow's name and definition. */
+async function currentOf(db: App["db"], kind: (typeof EDITABLE)[number], id: string): Promise<{ input: Record<string, unknown> } | null> {
+  if (kind === "agent") {
+    const [row] = await agentsWithTables(db).where(eq(agents.id, id));
+    return row ? { input: { id, ...(await agentValues(db, row)) } } : null;
+  }
+  if (kind === "trigger") {
+    const [t] = await db.select({ instructions: triggers.instructions }).from(triggers).where(eq(triggers.id, id));
+    return t ? { input: { id, instructions: t.instructions ?? "" } } : null;
+  }
+  const w = await workflowOf(db, id);
+  return w ? { input: { id, name: w.name, def: w.def } } : null;
+}
+
+const stepOf = (input: Record<string, unknown>, field: string) =>
+  (input.def as WorkflowDef).steps.find((s) => s.id === field.slice("step:".length) && s.type === "agent") as { prompt: string } | undefined;
+
+/** The text of `field` in a use's input; null when it has none. */
+function fieldOf(kind: string, input: Record<string, unknown>, field: string): string | null {
+  if (kind === "agent") return typeof input.systemPrompt === "string" ? input.systemPrompt : null;
+  if (kind === "trigger") return typeof input.instructions === "string" ? input.instructions : null;
+  return stepOf(input, field)?.prompt ?? null;
+}
+
+function setField(kind: string, input: Record<string, unknown>, field: string, value: string) {
+  if (kind === "agent") input.systemPrompt = value;
+  else if (kind === "trigger") input.instructions = value;
+  else stepOf(input, field)!.prompt = value;
+}
+
+/**
+ * Once the Approval `questionId` of a fix Stem drafted was approved: Dispand makes each edit as the person who approved it
+ * (`approvedFix`), through the procedure their own edit goes through, so their rights now decide. Each holds only while
+ * its field still has the text it was drafted against (an agent's and a trigger's under its row lock, `expectField`); one
+ * changed since is refused and left as it is. Never throws: the answer stands whatever happens here.
+ */
+export async function applyNotesFix(app: App, questionId: string): Promise<void> {
+  await inSpan(traces, "plugins.notes_fix", {}, errorKind, async (span) => {
+    const [found] = await app.db
+      .select({
+        id: proposals.id,
+        status: proposals.status,
+        notes: proposals.notes,
+        items: proposals.items,
+        by: questions.answeredBy,
+        workspaceId: runs.workspaceId,
+      })
+      .from(proposals)
+      .innerJoin(questions, eq(questions.id, proposals.questionId))
+      .innerJoin(runs, eq(runs.id, proposals.runId))
+      .where(and(eq(proposals.questionId, questionId), isNotNull(proposals.notes)));
+    if (!found?.notes || found.status !== "approved" || found.by?.type !== "user") return;
+    const by = found.by.userId;
+    span.setAttribute("dispand.proposal.id", found.id);
+    const place = await placeOf(app.db, found.workspaceId);
+    const headers = new Headers({ [ORGANIZATION_HEADER]: place.organizationId, [WORKSPACE_HEADER]: place.workspaceId });
+    const items: ProposalItem[] = structuredClone(found.items);
+    for (const [index, item] of items.entries()) {
+      if (item.usedAt) continue;
+      const id = (item.input as { id: string }).id;
+      const edits = found.notes.edits.filter((e) => e.use.id === id);
+      const context = { ...app, approvedFix: { by }, headers, resHeaders: new Headers() };
+      let ok = true;
+      try {
+        await inScope(place, () => makeEdit(context, edits));
+      } catch (err) {
+        if (!(err instanceof ORPCError)) logError("plugins.notesFix failed", err, { ref: found.id });
+        ok = false;
+      }
+      items[index] = { ...item, usedAt: new Date().toISOString(), ...(ok ? {} : { failed: true as const }) };
+      counts.counter("dispand.plugins.notes_fixes").add(1, { "dispand.result": ok ? "made" : "refused" });
+    }
+    await app.db.update(proposals).set({ items }).where(eq(proposals.id, found.id));
+  }).catch((error: unknown) => logError("fix not made", error, { ref: questionId }));
+}
+
+/** One use's edits, made through its procedure as the approver: an agent's and a trigger's whole field, a workflow's step prompts. */
+async function makeEdit(
+  context: App & { approvedFix: { by: string }; headers: Headers; resHeaders: Headers },
+  edits: NonNullable<typeof proposals.$inferSelect.notes>["edits"],
+) {
+  const { kind, id } = edits[0]!.use;
+  const { agents: agentProcedures } = await import("../agents/procedures.ts");
+  const { triggers: triggerProcedures } = await import("../triggers/procedures.ts");
+  const { workflows: workflowProcedures } = await import("../workflows/procedures.ts");
+  const now = await currentOf(context.db, kind, id);
+  if (!now) throw new ORPCError("NOT_FOUND", message("plugins.notes.gone"));
+  const next = structuredClone(now.input);
+  for (const e of edits) {
+    // Held only while the field is as Stem read it: a later edit of the owner's is never overwritten.
+    if (fieldOf(kind, now.input, e.field) !== e.before) throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
+    setField(kind, next, e.field, e.after);
+  }
+  const options = (field: string, value: string) => ({ context: { ...context, expectField: { field, value } } as never });
+  if (kind === "agent") await call(agentProcedures.update, next as never, options("systemPrompt", edits[0]!.before));
+  else if (kind === "trigger") await call(triggerProcedures.update, next as never, options("instructions", edits[0]!.before));
+  // shortcut: a workflow's save has no field to hold to; a save between the read above and this one is overwritten, until saves take an expected version.
+  else await call(workflowProcedures.save, next as never, { context: context as never });
+}
+
+async function placeOf(db: App["db"], workspaceId: string): Promise<Place> {
+  const [w] = await db.select({ organizationId: workspaces.organizationId }).from(workspaces).where(eq(workspaces.id, workspaceId));
+  return { organizationId: w!.organizationId, workspaceId };
+}
+
+/**
+ * Sets Stem to read plugins' release notes in this workspace, or not: a manager's own act, as `by` from then on. On needs
+ * Stem on a cloud harness (Decision C). One Audit row per change.
+ */
+export const setReleaseNotes = managerProcedure
+  .use(notJob)
+  .input(z.object({ on: z.boolean() }))
+  .handler(async ({ input, context }) => {
+    const { workspaceId } = context.access;
+    if (input.on) {
+      const harness = await stemHarness(context.db, workspaceId);
+      if (!harness || !readsOn(harness.kind)) throw new ORPCError("BAD_REQUEST", message("plugins.notes.cloudOnly", { harness: harness?.name ?? "" }));
+    }
+    await context.db.transaction(async (tx) => {
+      const [row] = await tx
+        .select({ by: workspaceSettings.releaseNotesBy })
+        .from(workspaceSettings)
+        .where(eq(workspaceSettings.workspaceId, workspaceId))
+        .for("update");
+      if (!!row?.by === input.on) return;
+      await tx
+        .insert(workspaceSettings)
+        .values({ workspaceId, releaseNotesBy: input.on ? context.actorId : null })
+        .onConflictDoUpdate({ target: workspaceSettings.workspaceId, set: { releaseNotesBy: input.on ? context.actorId : null } });
+      await recordAudit(tx, {
+        ...calledBy(context),
+        action: input.on ? "workspace.releaseNotesOn" : "workspace.releaseNotesOff",
+        resource: { type: "workspace", id: workspaceId },
+        details: {},
+      });
+    });
+    return { on: input.on };
+  });
+
+async function stemHarness(db: App["db"], workspaceId: string) {
+  const stem = await findAssistant(db, workspaceId);
+  if (!stem) return null;
+  const [h] = await db
+    .select({ kind: harnesses.kind, name: harnesses.name })
+    .from(agents)
+    .innerJoin(harnesses, eq(harnesses.id, agents.harnessId))
+    .where(eq(agents.id, stem.agentId));
+  return h ?? null;
+}
+
+/** The box as Settings › Plugins shows it: who turned it on, and when Stem can't read (not on a cloud harness), its harness's name. */
+export const releaseNotes = memberProcedure.handler(async ({ context }) => {
+  const { workspaceId } = context.access;
+  const [row] = await context.db
+    .select({ id: workspaceSettings.releaseNotesBy, name: user.name })
+    .from(workspaceSettings)
+    .innerJoin(user, eq(user.id, workspaceSettings.releaseNotesBy))
+    .where(eq(workspaceSettings.workspaceId, workspaceId));
+  const harness = await stemHarness(context.db, workspaceId);
+  return { by: row?.id ? { id: row.id, name: row.name } : null, ...(harness && !readsOn(harness.kind) ? { cloudOnly: harness.name } : {}) };
+});

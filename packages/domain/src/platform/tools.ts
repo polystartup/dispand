@@ -71,6 +71,8 @@ import { askSteps, askStepsDetails, AskStepsInput, readSetup, SETUP_STEPS_DESCRI
 import type { SteerKind } from "../engine/steering.ts";
 import { DirectoryError, MAX_QUERIES, searchDirectory, type SearchResult } from "../plugins/skills-directory.ts";
 import { ID } from "@dispand/runner-protocol";
+import { FIX_TOOLS, NotesProposeInput } from "../plugins/notes-input.ts";
+import { NOTES_PROPOSE_NAME } from "../engine/job-def.ts";
 
 // Which of Dispand's procedures a Job's session gets as tools. By declaration, never by
 // omission: a procedure is a tool only when it is listed here under a bundle, every other one is
@@ -1049,6 +1051,30 @@ export const PLUGIN_DECIDE: PlatformTool = {
   },
 };
 
+/**
+ * A Job reading a plugin's release notes: its one tool (`plugins/release-notes-job.ts`). It drafts, per person, the new text
+ * of fields that person owns, in a fixed shape that Dispand checks and turns into items; nothing it writes is made until
+ * that person approves.
+ */
+export const NOTES_PROPOSE: PlatformTool = {
+  path: "",
+  name: NOTES_PROPOSE_NAME,
+  bundle: null,
+  available: () => false,
+  description:
+    "Drafts, for one person, the new text of fields of their uses that a plugin's newer version breaks: an agent's or a trigger's instructions (field instructions), a workflow agent step's prompt (field step:<id>). Each edit names a use and the changed element it answers, as listed. Asked of the person once the version installs.",
+  input: NotesProposeInput,
+  tables: none,
+  // Loaded here: the reading imports the proposals, which import these tools.
+  run: async (app, job, input) =>
+    (await import("../plugins/release-notes-job.ts")).draftFix(
+      app,
+      job,
+      input,
+      PLATFORM_TOOLS.filter((t) => FIX_TOOLS.includes(t.name)),
+    ),
+};
+
 const tableOfScope = async (_db: Db, _workspaceId: string, input: unknown) => tablesOf(input);
 const learns = (rights: Rights) => rights.selfLearning.length > 0;
 
@@ -1435,6 +1461,9 @@ export const NOT_TOOLS: string[] = [
   "agents.nativePlugins",
   // A plugin's update by itself: a manager's own switch, never a Job's (`notJob`).
   "plugins.setAutoUpdate",
+  // Stem reading plugins' release notes: a manager's own box, never a Job's (`notJob`); and the box as people see it.
+  "plugins.setReleaseNotes",
+  "plugins.releaseNotes",
   // The Assistant: made by the owner's action, never by an agent.
   "agents.assistant",
   "agents.ensureAssistant",

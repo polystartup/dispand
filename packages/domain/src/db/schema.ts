@@ -700,6 +700,8 @@ export type RunTrigger = (
    * steps, as the host's model does the thinking. Nothing starts a session for it.
    */
   | { type: "connector"; grantId: string }
+  /** A plugin's newer version for Stem to read (`plugins/release-notes-job.ts`): its reading, and what the trigger node gives the Job. */
+  | { type: "notes"; pluginId: string; readingId: string; outputs: Record<string, string> }
 ) & {
   /** The check of its trigger it started with (`engine/done-when.ts`): a later change of the trigger's isn't this Job's. */
   doneWhen?: DoneWhen;
@@ -732,6 +734,8 @@ export type JobCause = (
   | { kind: "consult"; questionId: string; jobId: string }
   /** The owner handed an update's conflicts to Stem. */
   | { kind: "stem"; pluginId: string }
+  /** A plugin's newer version, read because the workspace set Stem to read release notes. */
+  | { kind: "notes"; pluginId: string }
   /** The code of a built page, for the person who had it open: not a start by hand, as it may run when the page opens. */
   | { kind: "page"; pageId: string }
 ) & { depth: number };
@@ -792,6 +796,8 @@ export const workspaceSettings = pgTable(
     strictPermissions: boolean("strict_permissions").notNull().default(false),
     // The IANA time zone budgets' days and months are counted in (null: UTC).
     budgetTimeZone: text("budget_time_zone"),
+    /** The manager who set Stem to read plugins' release notes (`plugins/release-notes-job.ts`); null: off. */
+    releaseNotesBy: text("release_notes_by").references(() => user.id, { onDelete: "set null" }),
   },
   (t) => [check("workspace_settings_checkpoint_range", sql`${t.checkpoint} between 1 and 100000`)],
 );
@@ -1642,6 +1648,27 @@ export type ProposalItem = {
   /** What the owner reads of the item that its input doesn't hold, read by the server when it was proposed (a plugin install's agents' rights). */ shown?: unknown;
 };
 
+/**
+ * What Stem drafted from a plugin's newer version: the reading it is of, whom it is asked of once that version installs
+ * (`to`), and each edit, with the value it was drafted against (`before`), the changed element it answers and whether
+ * that element changed in the plugin's files or only in its notes (`mark`).
+ */
+export type NotesDraft = {
+  readingId: string;
+  pluginId: string;
+  sha: string;
+  /** The owner of the uses it changes; null once they're gone. */
+  to: string | null;
+  edits: {
+    use: { kind: "agent" | "trigger" | "workflow"; id: string };
+    field: string;
+    before: string;
+    after: string;
+    answers: string;
+    mark: "files" | "notes";
+  }[];
+};
+
 /** A group of a proposal's items, named after an outcome of the request. */
 export type ProposalGroup = { name: string; items: number[] };
 
@@ -1669,6 +1696,8 @@ export const proposals = pgTable(
     difference: text("difference"),
     /** The agent's reading aid: its items' indexes under names, each item in one group. Null: no groups. */
     groups: jsonb("groups").$type<ProposalGroup[]>(),
+    /** A fix Stem drafted from a plugin's newer version (`plugins/release-notes-job.ts`): for whom, and each edit. Null otherwise. */
+    notes: jsonb("notes").$type<NotesDraft>(),
     status: text("status", { enum: PROPOSAL_STATUSES }).notNull().default("draft"),
     // The Approval it was asked with.
     questionId: text("question_id"),
@@ -2281,6 +2310,8 @@ export const plugins = pgTable(
     created: jsonb("created").$type<PluginCreated>().notNull().default({}),
     /** The content digest of its `plugin_files` (`@dispand/runner-protocol/digest`), what a runner allows; null when none are kept. */
     digest: text("digest"),
+    /** The version its manifest named when it was installed or last updated; null when it names none, or before it was kept. */
+    version: text("version"),
     /** The content digest of the read it was installed or last updated from (`plugins/scans.ts`'s `readDigest`); null before it was kept. */
     contentDigest: text("content_digest"),
     /** The manager who set it to update by itself (`plugins/auto-update.ts`), as whom it moves; null: off. */
@@ -2594,6 +2625,39 @@ export const pluginConflicts = pgTable(
     oneOf(t.kind, CONFLICT_KINDS),
     oneOf(t.status, CONFLICT_STATUSES),
   ],
+);
+
+const READING_STATUSES = ["reading", "nothingUsed", "nothingToChange", "drafted", "failed"] as const;
+export type ReadingStatus = (typeof READING_STATUSES)[number];
+export type ReadingFacts = {
+  uses: { element: string; use: { kind: string; id: string; name: string; ownerId: string | null }; via: string; edited: boolean }[];
+  changed: string[];
+};
+/**
+ * Stem's reading of one newer version of a plugin (`plugins/release-notes-job.ts`): one per plugin and target commit, whatever
+ * retries, so a version is read once. `reading` while its Job runs; then what it found. `reason`: why it failed, a kind.
+ */
+export const pluginReadings = pgTable(
+  "plugin_readings",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    pluginId: text("plugin_id")
+      .notNull()
+      .references(() => plugins.id, { onDelete: "cascade" }),
+    sha: text("sha").notNull(),
+    /** The version its manifest names, when it names one. */
+    version: text("version"),
+    runId: text("run_id").references(() => runs.id, { onDelete: "set null" }),
+    status: text("status", { enum: READING_STATUSES }).notNull(),
+    reason: text("reason"),
+    /** What it was given to judge, computed by code: each use of what changed (`pluginUses`), and the changed elements (`<kind>:<id>`). */
+    facts: jsonb("facts").$type<ReadingFacts>().notNull().default({ uses: [], changed: [] }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("plugin_readings_target_idx").on(t.pluginId, t.sha), oneOf(t.status, READING_STATUSES)],
 );
 
 export const skillFileUpstream = pgTable(

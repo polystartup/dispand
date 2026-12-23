@@ -42,7 +42,7 @@ const agent: AgentSnapshot = { id: "agent_1", name: "Clerk", harnessId: "harness
  * a plugin update. A field the platform makes is shown as is; every other one only in a block.
  */
 const firings: {
-  [K in TriggerConfig["kind"] | "consult" | "stem"]: { def: WorkflowDef; outputs: (canary: (field: string) => string) => Record<string, string> }[];
+  [K in TriggerConfig["kind"] | "consult" | "stem" | "notes"]: { def: WorkflowDef; outputs: (canary: (field: string) => string) => Record<string, string> }[];
 } = {
   manual: [
     { def: jobDef({ agent, trigger: { id: "t", name: "Go", instructions: "Go.", config: { kind: "manual", placement: "button" } } }), outputs: () => ({}) },
@@ -102,7 +102,8 @@ const firings: {
       outputs: (c) => consultOutputs({ question: c("question"), askingAgent: c("asking_agent") }),
     },
   ],
-  stem: [{ def: jobDef({ agent, trigger: null, stem: true }), outputs: (c) => ({ conflicts: c("conflicts") }) }],
+  stem: [{ def: jobDef({ agent, trigger: null, stem: "stem" }), outputs: (c) => ({ conflicts: c("conflicts") }) }],
+  notes: [{ def: jobDef({ agent, trigger: null, stem: "notes" }), outputs: (c) => ({ changes: c("changes"), uses: c("uses"), notes: c("notes") }) }],
 };
 
 test("every Job prompt shows the values of its firing that the platform doesn't make in a block only", () => {

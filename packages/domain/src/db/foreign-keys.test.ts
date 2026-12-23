@@ -55,6 +55,8 @@ const LISTED: Record<string, [Kind, string]> = {
   "messages.step_run_id → step_runs": ["written", "the run's own step"],
   "plugin_conflicts.plugin_id → plugins": ["child", "the plugin's conflicts"],
   "plugin_conflicts.run_id → runs": ["written", "handToStem: the Stem Job it makes"],
+  "plugin_readings.plugin_id → plugins": ["child", "the plugin's readings"],
+  "plugin_readings.run_id → runs": ["written", "readNotes: the reading Job it makes"],
   "plugin_files.plugin_id → plugins": ["child", "the plugin's files"],
   "plugin_native_files.plugin_id → plugins": ["child", "the plugin's native files"],
   "plugins.marketplace_id → marketplaces": ["one workspace", "plugins/procedures.ts"],

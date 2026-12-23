@@ -843,12 +843,14 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       const { specs, names } = await this.specs(row.id);
       // The agent's skills as they are now, read at every turn like its tools.
       const skills = await sessionSkills(this.db, id);
+      // A restricted session (a Stem Job's) asks no person in its own words: what it does is asked by Dispand.
+      const asksPeople = start.restricted !== true;
       const tools = [
-        askUserSpec,
+        ...(asksPeople ? [askUserSpec] : []),
         // A chat ends with it; elsewhere it is offered only with values to hand back, and a step
         // without them answers with its last message.
         ...(offersSubmit(start) ? [submitOutputsSpec(start.expectedOutputs)] : []),
-        requestApprovalSpec,
+        ...(asksPeople ? [requestApprovalSpec] : []),
         ...(offersAsk(start) ? [askSpec(start)] : []),
         ...(skills.length > 0 ? [readSkillSpec] : []),
         ...specs.map((s) => ({ ...s.spec, name: names.toName(s.key) })),
@@ -1014,10 +1016,11 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     ];
     const offered = offersAsk(row.start);
     // `read_skill` is reserved (`tool-names.ts`): no other tool can take its name.
+    const asksPeople = row.start.restricted !== true;
     const builtin =
-      call.name === ASK_USER ||
+      (call.name === ASK_USER && asksPeople) ||
       (call.name === SUBMIT_OUTPUTS && offersSubmit(row.start)) ||
-      call.name === REQUEST_APPROVAL ||
+      (call.name === REQUEST_APPROVAL && asksPeople) ||
       call.name === READ_SKILL ||
       (call.name === ASK && offered);
     const { specs, names } = await this.specs(row.id);
@@ -1066,12 +1069,12 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         await done(TEXTS.invalidArgs(call.name), true);
         return null;
       }
-      if (call.name === ASK_USER) {
+      if (call.name === ASK_USER && asksPeople) {
         const asked = askUserPayload(args);
         await ("error" in asked ? done(asked.error, true) : ask(asked.payload));
         return null;
       }
-      if (call.name === REQUEST_APPROVAL) {
+      if (call.name === REQUEST_APPROVAL && asksPeople) {
         // Each request waits for its own answer: nothing here is ever allowed for the session.
         if (approved) return (await done(TEXTS.approved, false, { approvedCall: null, approvedKey: null }), null);
         const words = approvalMessage(args);

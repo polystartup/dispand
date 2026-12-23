@@ -375,6 +375,10 @@
     "native": {
       "moved": "{{plugin}} a changé depuis : mettez-le à jour pour exécuter sa dernière révision en natif.",
       "none": "{{plugin}} n’a pas de révision native à approuver : il est trop volumineux pour un runner, ou ne peut pas s’exécuter en natif."
+    },
+    "notes": {
+      "cloudOnly": "Stem ne lit les notes de version que sur un harnais cloud, et il tourne sur {{harness}} : changez-le d'abord dans les réglages de Stem.",
+      "gone": "Ce que ce correctif modifie n'existe plus."
     }
   },
   "questions": {

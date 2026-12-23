@@ -80,6 +80,12 @@ export type InitialContext = {
    * (`notJob` refuses it). Server-owned; never built from request input.
    */
   autoUpdate?: { by: string; contentDigest: string | null; to?: string };
+  /**
+   * A fix Stem drafted from a plugin's release notes that its person approved (`plugins/release-notes-job.ts`): the call runs
+   * as `by`, the approver, without a session, in the workspace `headers` name; `member` and the procedure read their rights
+   * there live, as for their own edit. Never a person's own act (`notJob` refuses it). Server-owned; never built from request input.
+   */
+  approvedFix?: { by: string };
   /** Server-owned bindings of a reviewed agent grant; never built from request input. */
   approvedToolTargets?: { toolId: string; target: string; strictTarget?: string }[];
   /** The workflow as it was when the item that saves it was proposed (`workflows_save`): the save refuses one changed since. Server-owned. */
@@ -327,6 +333,10 @@ async function identify(context: InitialContext): Promise<{ ownerId: string; job
     annotate({ "dispand.owner.id": context.autoUpdate.by });
     return { ownerId: context.autoUpdate.by, jobPlace: undefined };
   }
+  if (context.approvedFix) {
+    annotate({ "dispand.owner.id": context.approvedFix.by });
+    return { ownerId: context.approvedFix.by, jobPlace: undefined };
+  }
   const { headers, response: session } = await context.auth.api.getSession({
     headers: context.headers,
     returnHeaders: true,
@@ -427,7 +437,7 @@ export const orgOwner = signedIn.concat(async ({ context, next }) => {
  */
 export const notJob = os.$context<InitialContext>().middleware(({ context, next }) => {
   if (context.job) throw new ORPCError("FORBIDDEN", message("auth.personOnly"));
-  if (context.autoUpdate) throw new ORPCError("FORBIDDEN", message("auth.personOnly"));
+  if (context.autoUpdate || context.approvedFix) throw new ORPCError("FORBIDDEN", message("auth.personOnly"));
   return next();
 });
 

@@ -280,7 +280,7 @@ async function tablePlans(db: Db | Tx, workspaceId: string, row: PluginRow, cont
 }
 
 /** What an update to the plugin's current commit (or the offered `sha`) would do, for the owner to see: `reviewed` binds the update to it. */
-async function updatePlan(context: UpdateContext, row: PluginRow, sha?: string) {
+export async function updatePlan(context: UpdateContext, row: PluginRow, sha?: string) {
   const { market, entry, read, where } = await latest(context, row, sha);
   const additions = additionsOf(row, read.contents);
   const elements = await elementPlans(
@@ -686,6 +686,7 @@ export const update = managerProcedure
             notImported: contents.notImported,
             digest: await storePluginFiles(tx, row.id, files),
             contentDigest: scanned.digest,
+            version: contents.version,
             availableSha: null,
             ...pin,
             updatedAt: sql`now()`,

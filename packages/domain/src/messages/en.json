@@ -375,6 +375,10 @@
     "native": {
       "moved": "{{plugin}} changed since: update it to run its latest revision natively.",
       "none": "{{plugin}} has no native revision to approve: it is too large for a runner, or can't run natively."
+    },
+    "notes": {
+      "cloudOnly": "Stem reads release notes only on a cloud harness, and it runs on {{harness}}: change it in Stem's settings first.",
+      "gone": "What this fix changes no longer exists."
     }
   },
   "questions": {

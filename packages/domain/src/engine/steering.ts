@@ -33,6 +33,7 @@ export type SteerKind =
   | "marketplace-add"
   | "community-skill"
   | "community-plugin"
+  | "release-notes"
   /** A trial of a trigger: marked as it is made, so every change it wants waits for its person (`Engine.startFromInput`). */
   | "trial";
 

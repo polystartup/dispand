@@ -7,6 +7,7 @@ import { type AutoOutcome, quietUpdate } from "./auto-update.ts";
 import { counts } from "./common.ts";
 import { readEntry, syncMarketplace } from "./marketplace-procedures.ts";
 import { offered } from "./scan-check.ts";
+import { readNotes } from "./release-notes-job.ts";
 
 type App = Parameters<typeof quietUpdate>[0];
 type Place = Parameters<typeof quietUpdate>[1];
@@ -96,7 +97,10 @@ export function followPlugins(app: App, now: Date): Promise<Followed[]> {
         );
         if (!kept.length) continue;
         counts.counter("dispand.plugins.available").add(1, { "dispand.result": available === undefined ? "failed" : available ? "newer" : "current" });
-        if (!available || !plugin.autoUpdateBy) continue;
+        if (!available) continue;
+        // Read before any move, when the workspace set Stem to: the move waits on what it finds.
+        await readNotes(app, place, plugin.id, available).catch((err: unknown) => logError("plugins.notesRead failed", err));
+        if (!plugin.autoUpdateBy) continue;
         try {
           // Without plugin scans the move reads its marketplace's listed commit again itself.
           moves.push({ place, pluginId: plugin.id, outcome: await quietUpdate(app, place, plugin.id, app.pluginScans ? available : undefined) });

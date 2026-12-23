@@ -1723,6 +1723,13 @@
       "when": 1798191259197,
       "tag": "0245_runner_plan_caps",
       "breakpoints": true
+    },
+    {
+      "idx": 246,
+      "version": "7",
+      "when": 1798199588810,
+      "tag": "0246_plugin_release_notes",
+      "breakpoints": true
     }
   ]
 }

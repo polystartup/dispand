@@ -40,7 +40,7 @@ const OTHERS: Record<string, string[]> = {
       "pages.use",
       "pages.versions",
     ],
-    ...["plugins.list", "plugins.uninstallPreview", "plugins.updatePreview", "plugins.setupPreview", "plugins.conflicts", "plugins.tableChanges"],
+    ...["plugins.list", "plugins.uninstallPreview", "plugins.updatePreview", "plugins.setupPreview", "plugins.conflicts", "plugins.tableChanges", "plugins.releaseNotes"],
     ...["plugins.nativePreview", "plugins.scanOf", "marketplaces.list", "tools.catalog"],
   ],
   "a table's rows, which an agent writes there for the workspace, or for its person once they approved it": [
@@ -79,7 +79,7 @@ const CHANGES = new Set(
     "create update save delete add remove set rename restore revert accept move write start try stop share unshare install uninstall sync refresh sendChat",
     "setChatSelection steerQueued editQueued removeQueued interruptChat acknowledge answer setConsent mute letGoOn stopJobLimit subscribe unsubscribe",
     "revoke refreshClis installUpdate startEnrollment endSubscription setPinned setLimit setToolPermission setNativePlugins removeCliRule ensureAssistant draft",
-    "setFile removeFile setUp resetOverride addServer resolveConflict applyTableChange approveNative setAutoUpdate setScheduleEnabled saveLayout setPrimitive reorder",
+    "setFile removeFile setUp resetOverride addServer resolveConflict applyTableChange approveNative setAutoUpdate setReleaseNotes setScheduleEnabled saveLayout setPrimitive reorder",
     "retype editFiles upload hold authorize installFromCatalog addFromCatalog fillSettings tickSetupStep postponeSetup sendSetupStep setPollable setActionEnabled invite acceptInvitation",
     "registerInvitation revokeInvitation removePerson setCheckpoint setFilesLimit setStrictPermissions assign unassign removeMember archiveMember",
     "restoreMember transferOwnership setRetention deleteWorkspace stopJobs dropItems setBudget setJobLimit setTimeZone setPrice setPlanLimit continuePastPlanLimit topUp approvePairing refusePairing replaceUrl setSignature",
@@ -101,6 +101,7 @@ const TOOL_CHANGES = [
   "setup_steps",
   "plugin_decide",
   "notes_leave",
+  "notes_propose",
   "spending_set_plan_limit",
 ];
 
