@@ -203,5 +203,16 @@
     "outside": "What a tool did outside Dispand shows here as a call, not as its effect.",
     "cli": "What the CLI did in its own shell isn't seen.",
     "line": "{{subject}}: {{counts}}"
+  },
+  "trial": {
+    "tag": "Trial",
+    "turnOn": "Turn it on",
+    "on": "The trigger is on.",
+    "again": "Try once more",
+    "from": {
+      "schedule": "It runs at its next scheduled time.",
+      "poll": "The poll starts from now: items that arrived since, this one included, start no Job.",
+      "change": "Changes made while it was off start no Job: only the next ones do."
+    }
   }
 }

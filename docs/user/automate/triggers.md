@@ -34,6 +34,11 @@ A trigger keeps its kind for life: to change it, create another trigger. A **Cha
 
 To try a schedule, a poll or a table change, saved and on or off, open it and select **Try it now** (a schedule), **Try it on this item** after a **Check** that found an item (a poll), or pick a change under **Try it on a recorded change** and select **Try it on this change** (a table change). One Job starts now, from the trigger as saved, and its page opens. A poll's trial reads the poll again and starts on that item; it counts toward the checks' limit below, and the button shows only while the sheet's settings are the saved ones. The Job is yours and marked a trial: every change it wants waits for your approval, it runs on the workspace's credential, never on a personal subscription, and it asks no other agent. A table change's list holds the latest changes of its table that the trigger watches and whose row meets its **Only if** conditions now; a change its conditions refuse isn't listed and can't be tried. A trigger on other agents' Jobs can't be tried. The trigger stays as it is: nothing of its schedule, polls or limits changes. Where the agent runs only on a personal subscription, or on a runner too old for it, **Try it now** is off and says why.
 
+A trial is tagged **Trial** in the agent's **Jobs** tab, in **Runs** and on its page. On its page, you who tried it can:
+
+- Select **Turn it on**, while the trigger is off. It starts from now: a schedule runs at its next time, a poll records what exists and starts no Job for it, this trial's item included, and changes made to a table while the trigger was off start no Job.
+- Select **Try once more**, on the same input: now for a schedule, the same item for a poll (if the poll no longer finds it, the page says so), the same change for a table change.
+
 A trigger that an agent proposes, Stem included, and that starts by itself is made off, unless the proposal says otherwise: its approval card says "Off until you turn it on." Turn it on once you are ready.
 
 To edit a trigger, select it in the list, change it and select **Save**. A trigger that comes from a [plugin](../tools/plugins.md) can be edited but not deleted from here.
