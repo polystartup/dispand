@@ -31,6 +31,7 @@ test("the stand-in answers by a word of the entry's name, and asks nothing throu
   expect((await scans.stateOf("d-up", read, ask("clean", { installed: "old" }))).status).toBe("pending");
   expect((await scans.scanOf("d-has-malware"))?.status).toBe("scanned");
   expect(await scans.latestScanned("https://example.com/m.git", "x")).toBeNull();
+  expect(await scans.malicious(["d-has-malware", "d-clean", "d0"])).toEqual(new Set(["d-has-malware"]));
 });
 
 test("`soon` and Scan again finish after a few seconds", async () => {

@@ -230,7 +230,7 @@ const updatePreview = (scan?: ScanState) =>
     tables: [],
     reviewed: "u".repeat(64),
     releaseNotes: { from: "a".repeat(40), to: "b".repeat(40), version: null, text: null },
-    runsNatively: { before: [], after: [], changed: false },
+    runsNatively: { before: [], after: [], changed: false, code: false },
     names: {},
     ...(scan ? { scan, digest: DIGEST, by: BY } : {}),
   }) as UpdatePreview;

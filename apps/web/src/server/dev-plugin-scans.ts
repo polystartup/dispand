@@ -68,7 +68,11 @@ function report(entry: string, update: boolean): { verdict: Extract<ScanState, {
       report: {
         ...base,
         partial: true,
-        notChecked: [...base.notChecked, { path: "assets/logo.png", reason: "binary" }, { path: "data/big.json", reason: "tooLarge" }],
+        notChecked: [
+          ...base.notChecked,
+          { path: "assets/logo.png", sha256: "1".repeat(64), reason: "binary" },
+          { path: "data/big.json", sha256: "2".repeat(64), reason: "tooLarge" },
+        ],
         findings: ["package.json", "requirements.txt", "Gemfile", "go.mod", "Cargo.toml"].map((file, i) =>
           finding("vulnerable", "note", file, i + 3, `dependency-${i} = "1.0.${i}"`),
         ),
@@ -111,5 +115,12 @@ export function devPluginScans(): PluginScans {
     },
     scanOf: async (digest) => state(digest),
     latestScanned: async () => null,
+    malicious: async (digests) =>
+      new Set(
+        digests.filter((d) => {
+          const s = state(d);
+          return s?.status === "scanned" && s.verdict === "malicious";
+        }),
+      ),
   };
 }
