@@ -109,7 +109,7 @@ export function TableTriggers({
                   {why && <span className="text-[13px] text-danger">{why}</span>}
                   {job ? (
                     <span className="inline-flex flex-wrap items-center gap-x-2 text-[13px] text-muted">
-                      {t("triggers.lastJob", { when: when(job.at) })}
+                      {t("triggers.lastJob", { when: when(job.startedAt!) })}
                       <Status status={job.runStatus!} />
                     </span>
                   ) : (
@@ -158,7 +158,9 @@ type Agent = { id: string; name: string; plugin?: { name: string } | null; bundl
 function AgentPicker({ tableId, agents, onPick, onCancel }: { tableId: string; agents: Agent[]; onPick: (id: string) => void; onCancel: () => void }) {
   const { t } = useTranslation("data");
   const able = agents.filter((a) => a.bundles.includes("data") && (a.dataTables === "all" || a.dataTables.includes(tableId)));
-  const [picked, setPicked] = useState(able[0]?.id ?? "");
+  // The first one able until another is picked: the agents may arrive after the dialog opens.
+  const [chosen, setPicked] = useState<string | undefined>(undefined);
+  const picked = chosen ?? able[0]?.id ?? "";
   return (
     <form
       className="grid gap-4"

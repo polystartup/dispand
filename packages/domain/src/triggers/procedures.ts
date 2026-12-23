@@ -373,7 +373,8 @@ async function view(context: Caller, row: Row) {
       eventId: f.eventId,
       at: f.createdAt,
       status: f.status,
-      ...(f.runId && open.has(f.runId) ? { runId: f.runId, runStatus: f.runStatus } : {}),
+      // When its Job started: a deferred change starts it later than it was recorded.
+      ...(f.runId && open.has(f.runId) ? { runId: f.runId, runStatus: f.runStatus, startedAt: f.startedAt ?? f.createdAt } : {}),
       ...(f.message ? { message: f.message } : {}),
     })),
   };
