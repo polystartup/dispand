@@ -62,6 +62,7 @@ import { conversationRunners } from "./conversation-runners.ts";
 import { share, sharingOf, unshare } from "./sharing.ts";
 import { toolIdsOf } from "./tool-steps.ts";
 import { conversations, TITLE_LENGTH } from "./conversations.ts";
+import { editorOf } from "../runners/grants.ts";
 
 /** A member procedure's caller, as the run checks (`readableRun`) take a reader: its person is the actor. */
 const asReader = (context: Pick<InitialContext, "db" | "job"> & { actorId: string }): RunReader => ({
@@ -199,9 +200,11 @@ export const SaveInput = z.object({
  * an id, a new workflow at version 1. The editor's save and an agent's approved `workflows_save`.
  */
 async function save(
-  context: Pick<InitialContext, "db" | "job" | "now"> & { actorId: string; access: { workspaceId: string } },
+  context: Pick<InitialContext, "db" | "job" | "now" | "approvedBy"> & { actorId: string; access: { workspaceId: string } },
   input: z.infer<typeof SaveInput>,
 ) {
+  // Whose save it counts as (`editorOf`): a Job's is the person who approved its item, not the Job's owner; none known, nobody's.
+  const saver = editorOf(context);
   const workflow = input.id === undefined ? null : await find(context, input.id);
   const now = (context.now ?? (() => new Date()))();
   const workspaceId = context.access.workspaceId;
@@ -215,8 +218,10 @@ async function save(
     if (!workflow) {
       const id = newId("wf");
       const [row] = await tx.insert(workflowsTable).values({ id, ownerId: context.actorId, workspaceId, name: input.name, currentVersion: 1 }).returning();
-      await tx.insert(workflowVersions).values({ workflowId: id, version: 1, ownerId: context.actorId, def: input.def });
+      await tx.insert(workflowVersions).values({ workflowId: id, version: 1, ownerId: saver, def: input.def });
       await syncSchedule(tx, context.actorId, id, input.def, now);
+      // Saved by someone other than its new schedule's owner: marked from the start.
+      if (saver !== context.actorId) await tx.update(schedules).set({ othersEdited: true }).where(eq(schedules.workflowId, id));
       return row!;
     }
     await lockSchedule(tx, workflow.id);
@@ -231,10 +236,10 @@ async function save(
     let version = current!.currentVersion;
     // The schedule's owner saving steps someone else saved makes them theirs: a version of their own (`runners/grants.ts`).
     const [schedule] = await tx.select({ ownerId: schedules.ownerId }).from(schedules).where(eq(schedules.workflowId, workflow.id));
-    const adopted = schedule?.ownerId === context.actorId && stored!.ownerId !== context.actorId;
+    const adopted = !!saver && schedule?.ownerId === saver && stored!.ownerId !== saver;
     if (adopted || canonical(stored!.def) !== canonical(input.def)) {
       version += 1;
-      await tx.insert(workflowVersions).values({ workflowId: workflow.id, version, ownerId: context.actorId, def: input.def });
+      await tx.insert(workflowVersions).values({ workflowId: workflow.id, version, ownerId: saver, def: input.def });
     }
     const [row] = await tx
       .update(workflowsTable)
@@ -246,8 +251,8 @@ async function save(
     // Its owner's save clears the mark; another person's change of what it runs sets it (`runners/grants.ts`).
     await tx
       .update(schedules)
-      .set({ othersEdited: sql`${schedules.ownerId} is distinct from ${context.actorId}` })
-      .where(and(eq(schedules.workflowId, workflow.id), version !== current!.currentVersion ? undefined : eq(schedules.ownerId, context.actorId)));
+      .set({ othersEdited: saver ? sql`${schedules.ownerId} is distinct from ${saver}` : sql`true` })
+      .where(and(eq(schedules.workflowId, workflow.id), version !== current!.currentVersion ? undefined : saver ? eq(schedules.ownerId, saver) : sql`false`));
     return row!;
   });
   // As `get` gives it: the editor keeps the saved workflow as its cached `get`.

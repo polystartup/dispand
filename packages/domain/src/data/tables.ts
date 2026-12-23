@@ -3,8 +3,8 @@ import { and, asc, count, eq, inArray, isNull, sql, ne } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agentTables, attachments, fields as fieldsTable, rows as rowsTable, runs, tables as tablesTable, workflows, workflowVersions } from "../db/schema.ts";
-import { beforeRemoval } from "../agents/audit.ts";
-import { calledBy } from "../audit/record.ts";
+import { beforeRemoval, editedBy } from "../agents/audit.ts";
+import { editorOf } from "../runners/grants.ts";
 import { newId } from "../ids.ts";
 import { type MessageKey, message } from "../messages/index.ts";
 import { memberProcedure } from "../rpc/context.ts";
@@ -188,7 +188,7 @@ const create = memberProcedure.input(z.object({ name: Name })).handler(async ({ 
         .returning();
       await tx.insert(fieldsTable).values({ id: newId("fld"), ownerId: context.actorId, tableId: table!.id, name: "Name", type: "text", position: 0 });
       // Made by a Job: the table joins its rights in the same transaction, or isn't made.
-      if (context.job) await joinCreatedTable(tx, context.job, table!.id);
+      if (context.job) await joinCreatedTable(tx, context.job, table!.id, editorOf(context));
       const view = await tableView(tx, table!);
       await context.auditCall?.(tx, view.id);
       return view;
@@ -269,7 +269,7 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
     const recordLoss = await beforeRemoval(tx, { tables: [input.id] });
     await tx.delete(agentTables).where(eq(agentTables.tableId, input.id));
     await tx.delete(tablesTable).where(eq(tablesTable.id, input.id));
-    await recordLoss(calledBy(context));
+    await recordLoss(editedBy(context));
     await context.auditCall?.(tx);
   });
   publish(context.dataEvents, input.id);

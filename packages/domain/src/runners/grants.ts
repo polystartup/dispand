@@ -125,6 +125,14 @@ async function scheduleOwner(db: Db | Tx, run: RunFacts): Promise<string | null>
 }
 
 /**
+ * Whose change a call is, for the schedules' marks: a person's own call is theirs; a Job's is the person who approved the
+ * proposal item it makes (`approvedBy`), never the Job's owner by default, so another's approval marks the owner's schedules;
+ * with no approver known, nobody's (null), which marks them all.
+ */
+export const editorOf = (context: { job?: unknown; approvedBy?: string; actorId: string }): string | null =>
+  context.job ? (context.approvedBy ?? null) : context.actorId;
+
+/**
  * Marks the schedules that run agent `agentId` and that someone other than `editorId` (null: no person) owns, in the
  * transaction that changes the agent: an agent trigger's schedule, and the schedule of every workflow whose current
  * version has a step of that agent. Only the owner's save of the schedule clears the mark.

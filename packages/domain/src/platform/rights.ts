@@ -111,7 +111,7 @@ export async function tablesOfCaller(db: Db | Tx, caller: { job?: Pick<JobIdenti
  * tables at once each add theirs. A table whose deletion hasn't committed yet still counts toward
  * `MAX_AGENT_TABLES`. On a plugin's agent, the tables become the owner's override.
  */
-export async function joinCreatedTable(tx: Tx, job: JobIdentity, tableId: string): Promise<void> {
+export async function joinCreatedTable(tx: Tx, job: JobIdentity, tableId: string, editorId: string | null): Promise<void> {
   const [agent] = await tx
     .select()
     .from(agents)
@@ -132,7 +132,7 @@ export async function joinCreatedTable(tx: Tx, job: JobIdentity, tableId: string
       .update(agents)
       .set({ overridden: overriddenAfter("agent", agent, { dataTables: [...listed.map((t) => t.id), tableId] }) })
       .where(eq(agents.id, agent.id));
-    const by = { workspaceId: job.workspaceId, ownerId: job.ownerId, actor: { type: "job" as const, runId: job.runId }, jobId: job.runId };
+    const by = { workspaceId: job.workspaceId, ownerId: job.ownerId, actor: { type: "job" as const, runId: job.runId }, jobId: job.runId, editorId };
     await recordAgentUpdated(tx, by, agent.id, { access: "changed" });
     joined = true;
   }

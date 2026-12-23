@@ -427,7 +427,7 @@ test("joining a table locks the agent's row and the Job's before it reads them, 
   // The test database runs one transaction at a time: the statements show the locks a real Postgres needs.
   const { context, job, t2 } = await setup(["data", "configure"], (t1) => [t1]);
   const { db, statements } = await recordingDb(context.db);
-  await db.transaction((tx) => joinCreatedTable(tx, job, t2.id));
+  await db.transaction((tx) => joinCreatedTable(tx, job, t2.id, job.ownerId));
   const at = (re: RegExp) => statements.findIndex((q) => re.test(q));
   expect(at(/from "agents".* for update/s)).toBeGreaterThanOrEqual(0);
   expect(at(/from "agents".* for update/s)).toBeLessThan(at(/^update "agents"/));

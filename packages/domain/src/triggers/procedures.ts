@@ -33,6 +33,7 @@ import { authorize } from "../workspace/authorize.ts";
 import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
 import { signingSecretAad } from "./signatures.ts";
+import { editorOf } from "../runners/grants.ts";
 
 /** The workspace's triggers: a trigger is its agent's. */
 const inWorkspace = (db: Db | Tx, workspaceId: string) =>
@@ -349,6 +350,8 @@ const create = memberProcedure.input(TriggerFields.extend({ agentId: z.string() 
           : {}),
       })
       .returning();
+    // A Job's schedule another person approved, or nobody known: not its owner's save (`runners/grants.ts`).
+    if (created!.kind === "schedule" && editorOf(context) !== context.actorId) await tx.insert(scheduleEdits).values({ triggerId: created!.id });
     await recordTrigger(tx, context, "trigger.created", created!, { instructions: config.kind === "manual" && instructions !== "" });
     return created!;
   });
@@ -421,8 +424,14 @@ const update = memberProcedure
         })
         .where(eq(triggersTable.id, input.id))
         .returning();
-      // Saved by its owner now: what others changed since is theirs to run (`runners/grants.ts`).
-      await tx.delete(scheduleEdits).where(eq(scheduleEdits.triggerId, input.id));
+      // Saved by its owner now: what others changed since is theirs to run (`runners/grants.ts`). A Job's save another person
+      // approved, or nobody known, is not theirs: it marks it.
+      if (editorOf(context) === context.actorId) await tx.delete(scheduleEdits).where(eq(scheduleEdits.triggerId, input.id));
+      else if (updated!.kind === "schedule")
+        await tx
+          .insert(scheduleEdits)
+          .values({ triggerId: input.id })
+          .onConflictDoUpdate({ target: scheduleEdits.triggerId, set: { triggerId: sql`excluded.trigger_id` } });
       // How many settings the call gave, never their values.
       await recordTrigger(tx, context, "trigger.updated", updated!, {
         instructions: config.kind === "manual" && updated!.instructions !== previous.instructions,

@@ -26,7 +26,7 @@ import { ModelName } from "../harnesses/procedures.ts";
 import { newId } from "../ids.ts";
 import { managerProcedure, memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
-import { type AgentChanges, beforeRemoval, recordAgentUpdated } from "./audit.ts";
+import { type AgentChanges, beforeRemoval, editedBy, recordAgentUpdated } from "./audit.ts";
 import { lockAgents, lockTables } from "../engine/step-rows.ts";
 import { MAX_SESSION_NATIVE_PLUGINS } from "../engine/tooling.ts";
 import { enabledActions } from "../tools/catalog.ts";
@@ -425,7 +425,7 @@ const create = memberProcedure.input(AgentFields).handler(async ({ input, contex
     await consults(tx, row!.workspaceId, row!.id, entries);
     await escalations(tx, row!.workspaceId, row!.id, people);
     // A rule it is made with says who chose it, as a later change of it does.
-    if (row!.modelRule) await recordAgentUpdated(tx, calledBy(context), row!.id, ruleChange(row!.modelRule));
+    if (row!.modelRule) await recordAgentUpdated(tx, editedBy(context), row!.id, ruleChange(row!.modelRule));
     // As saved: its row and its tables, read together.
     const [saved] = await agentsWithTables(tx).where(eq(agentsTable.id, row!.id));
     return saved!;
@@ -542,7 +542,7 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
     const ended = await context.engine.endConsults(tx, row.workspaceId, [id]);
     const [first, ...others] = await changesOf(tx, before, (await settingsOf(tx, id))!);
     const rule = JSON.stringify(held!.modelRule) === JSON.stringify(row.modelRule) ? {} : ruleChange(row.modelRule);
-    for (const changes of [{ ...first, ...rule }, ...others]) await recordAgentUpdated(tx, calledBy(context), id, changes);
+    for (const changes of [{ ...first, ...rule }, ...others]) await recordAgentUpdated(tx, editedBy(context), id, changes);
     // As saved: its row and its tables, read together.
     const [saved] = await agentsWithTables(tx).where(eq(agentsTable.id, id));
     return { row: saved!, ended };
@@ -565,7 +565,7 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
     await lockConsults(tx, context.access.workspaceId);
     const recordLoss = await beforeRemoval(tx, { agents: [input.id] });
     const out = await context.engine.deleteAgents(tx, calledBy(context), [input.id]);
-    await recordLoss(calledBy(context));
+    await recordLoss(editedBy(context));
     return out;
   });
   context.engine.settled(out);
@@ -626,7 +626,7 @@ const setToolPermission = memberProcedure
     await context.db.transaction(async (tx) => {
       const written = await setPermission(tx, agent.workspaceId, input);
       if (!written) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
-      await recordAgentUpdated(tx, calledBy(context), agent.id, written.changed ? { permissions: "changed", toolId: input.toolId } : {});
+      await recordAgentUpdated(tx, editedBy(context), agent.id, written.changed ? { permissions: "changed", toolId: input.toolId } : {});
     });
     // A Run too: it may drop the tool's older grants, which strict permissions had stopped honouring but a running session still has.
     await context.engine.narrowSessions(input.agentId, context.db);
@@ -721,7 +721,7 @@ const removeCliRule = memberProcedure
         .where(and(eq(agentsTable.id, input.id), ofWorkspace));
       await recordAgentUpdated(
         tx,
-        calledBy(context),
+        editedBy(context),
         input.id,
         cliRules.length === agent.cliRules.length ? {} : { permissions: "changed", harnessKind: input.cli },
       );
