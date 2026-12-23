@@ -88,6 +88,7 @@ const replies = {
   "tool.call": "tool.called",
   "tool.discover": "tool.discovered",
   "files.fetch": "files.fetched",
+  "files.send": "files.sent",
 } as const satisfies Record<Request["type"], Reply["type"]>;
 
 type CommandsRequest = Extract<ServerToRunner, { type: "commands.request" }>;

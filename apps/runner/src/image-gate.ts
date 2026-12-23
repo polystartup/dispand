@@ -31,6 +31,7 @@ const LAUNCHES = {
   "session.send": false,
   // Writes a file into a running session's folder, as `session.send` does: it starts nothing.
   "files.fetch": false,
+  "files.send": false,
   "session.answer": false,
   "session.interrupt": false,
   "session.stop": false,
