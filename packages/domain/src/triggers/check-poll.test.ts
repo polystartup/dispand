@@ -94,3 +94,13 @@ test("a check names a trigger only when it is this agent's poll trigger, and rec
   const [row] = await context.db.select().from(audit).where(eq(audit.action, "poll.run"));
   expect(row!.details).toEqual({ agentId: clerk.id, status: "checked", found: 0 });
 });
+
+test("a check of this agent's poll trigger is recorded on the trigger, and leaves its baseline alone", async () => {
+  const { context, clerk, config } = await setup();
+  const poll = await call(router.triggers.create, { agentId: clerk.id, name: "Mail", instructions: "Read it.", config }, { context });
+  expect(await call(router.triggers.checkPoll, { agentId: clerk.id, triggerId: poll.id, config }, { context })).toMatchObject({ ok: true, found: 2 });
+  expect(await context.db.select().from(pollItems)).toEqual([]);
+  const [row] = await context.db.select().from(audit).where(eq(audit.action, "poll.run"));
+  expect(row).toMatchObject({ result: "ok", resourceType: "trigger", resourceId: poll.id });
+  expect(row!.details).toEqual({ agentId: clerk.id, triggerId: poll.id, toolId: config.toolId, action: "list_mail", status: "checked", found: 2 });
+});
