@@ -5,7 +5,10 @@
   logins, the permission broker and the path checks. Its workers are named by digest at build,
   started under gVisor (`runsc`, named on every launch: a missing runtime fails the launch), as
   the supervisor's own non-root user, on a read-only image, with no capability and no new
-  privileges. Under gVisor a worker gets no OCI seccomp profile (`seccomp=unconfined`): gVisor's
+  privileges, and within limits of memory (4 GiB, swap included, which covers its tmpfs too), CPUs (2,
+  at most the host's), processes (4096) and size of each tmpfs (1 GiB): one session can't take the
+  host's resources from the others. Only the runner's own config changes them (`workerLimits`),
+  never the server. Under gVisor a worker gets no OCI seccomp profile (`seccomp=unconfined`): gVisor's
   own kernel is the boundary, its host-side filters stay, and runsc ignored that profile until
   release 20261123.1, whose default (Docker's) would stop Codex's sandbox (bubblewrap) from making
   its namespaces. Under runc, Docker's default profile stays. Each mounts only its session's run

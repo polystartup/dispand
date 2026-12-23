@@ -214,6 +214,8 @@ test("a turn's end settles a pending approval as not approved and leaves none fo
   expect(state.approval).toBeNull();
 });
 
+const WHY_SUFFIX = ": the runner's log says why";
+
 /** Yields `messages`, then throws `end.thrown` if given: an Error or not, as the SDK may. */
 async function* stream(messages: SDKMessage[], end?: { thrown: unknown }): AsyncGenerator<SDKMessage> {
   for (const msg of messages) yield msg;
@@ -227,6 +229,11 @@ test.each([
     "with an error, ends the session with its kind's sentence, never its words",
     { closed: false, end: new Error("Claude Code process exited with code 1: /srv/dispand-state/cli/run_a/.claude: permission denied") },
     "Claude Code stopped with an error: the runner's log says why",
+  ],
+  [
+    "killed (as by its worker's memory limit), says so",
+    { closed: false, end: new Error("Claude Code process exited with code 137") },
+    "Claude Code was stopped by its worker, most likely past the runner's memory limit for a session (workerLimits)",
   ],
   [
     "with something thrown that isn't an error, ends the session too",
@@ -258,7 +265,7 @@ test.each([
   // What it threw stays in the runner's log.
   if ("end" in how)
     expect(logged).toHaveBeenCalledWith(
-      "dispand-runner: session ses_1: Claude Code stopped with an error:",
+      `dispand-runner: session ses_1: ${message?.endsWith(WHY_SUFFIX) ? message.slice(0, -WHY_SUFFIX.length) : message}:`,
       how.end instanceof Error ? how.end.message : how.end,
     );
 });

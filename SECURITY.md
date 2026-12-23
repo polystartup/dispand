@@ -438,6 +438,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`mcp.test.ts`](apps/runner/src/mcp.test.ts): "isConnectorUrl: its own /mcp and /mcp/chatgpt, whatever the host's case, an explicit default port, a trailing slash or a query".
 - **The runner's container image runs each session's CLI in a worker of its own.**
   [`contract.test.ts`](apps/runner/test/sandbox/contract.test.ts): "non-root, read-only image, no capability, no network, only its own storage and its own variables";
+  [`limits.test.ts`](apps/runner/src/sandbox/limits.test.ts): "every worker has memory, CPU, process and tmpfs limits, the defaults unless the runner's config sets them";
   [`launch-sites.test.ts`](apps/runner/src/sandbox/launch-sites.test.ts): "every process the runner starts is classified, and each worker site passes a worker's launch";
   [`claude-code.test.ts`](apps/runner/src/claude-code.test.ts): "a package that doesn't match the lockfile's integrity hash is never installed".
 - **A worker's only route is its supervisor.**

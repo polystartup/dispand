@@ -33,6 +33,9 @@ export function serverUrl(server: string): string {
   return server.replace(/\/+$/, "");
 }
 
+/** A size as Docker reads it (`512m`, `4g`): digits and one unit, nothing that could add a mount option. */
+const DockerSize = z.string().regex(/^[1-9][0-9]*[bkmg]?$/i, "a size such as 512m or 4g");
+
 /** A plugin's stdio launch entry, as its `mcp.json` writes it. */
 export const PluginEntry = z.strictObject({
   command: z.string().min(1),
@@ -72,6 +75,18 @@ const RunnerConfig = z.object({
   modelKeys: z
     .object({ anthropic: z.string().min(1).optional(), openai: z.string().min(1).optional() })
     .strict()
+    .optional(),
+  /**
+   * Each session worker's limits (container image only), on top of `WORKER_LIMITS`'s defaults:
+   * memory and tmpfs as Docker sizes (`4g`), CPUs and processes as numbers. Never from the server.
+   */
+  workerLimits: z
+    .strictObject({
+      memory: DockerSize.optional(),
+      cpus: z.number().positive().optional(),
+      pids: z.number().int().min(64).optional(),
+      tmpfs: DockerSize.optional(),
+    })
     .optional(),
   /** The runner's token, in the same file so pairing writes both at once (mode 0600). */
   token: z.string().min(1).optional(),

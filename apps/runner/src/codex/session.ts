@@ -52,7 +52,7 @@ import type { SubAgentActivityKind } from "./protocol/v2/SubAgentActivityKind.ts
 import type { ThreadItem } from "./protocol/v2/ThreadItem.ts";
 import type { Turn } from "./protocol/v2/Turn.ts";
 import { CodexRpc } from "./rpc.ts";
-import { failure, Told } from "../failure.ts";
+import { failure, KILLED, Told } from "../failure.ts";
 import { codexUsage } from "../usage.ts";
 import { codexPlanLimits } from "../plan-limits.ts";
 
@@ -1214,7 +1214,8 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
       if (!start.prompt && start.interactive && input.waiting() === 0 && !state.held) emit({ type: "turn-end" });
       void input.nextTurn();
       await codex.exited;
-      if (!state.finished && !state.closing) finish({ type: "error", message: "codex exited before the session finished" });
+      if (!state.finished && !state.closing)
+        finish({ type: "error", message: codex.exitCode === 137 ? `Codex ${KILLED}` : "codex exited before the session finished" });
     } catch (err) {
       // Held, then ended while it started: its stop cut what was pending, which fails nothing.
       if (!(state.held && state.closing)) finish(failure("codex", err, start.sessionId));

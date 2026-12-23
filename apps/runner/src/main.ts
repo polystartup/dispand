@@ -13,7 +13,18 @@ import pkg from "../package.json" with { type: "json" };
 import { createInterface } from "node:readline/promises";
 import { canonicalEntry, contentDigest } from "@dispand/runner-protocol/digest";
 import { checkPluginFiles, type FetchedPlugin, fetchPlugin, launchPluginServer } from "./plugin-servers.ts";
-import { claudeEnv, codexEnv, configDir, loadConfig, PLUGIN_NAME, loadToken, machineConfigPaths, runnerStateDir, stateDir } from "./config.ts";
+import {
+  claudeEnv,
+  codexEnv,
+  configDir,
+  loadConfig,
+  PLUGIN_NAME,
+  loadToken,
+  machineConfigPaths,
+  type RunnerConfig,
+  runnerStateDir,
+  stateDir,
+} from "./config.ts";
 import { callTool, credentialValues, discoverTool } from "./mcp.ts";
 import { PROXY_SPEC, PROXY_TOKEN, ProxySpec, runProxy } from "./mcp-proxy.ts";
 import { codexDenied } from "./boundary.ts";
@@ -115,6 +126,19 @@ async function ownImage(): Promise<string | undefined> {
  * where a manager approves it; then waits, collecting with the secret, until it is approved (the
  * token is written), refused or expired.
  */
+/** The image's sandbox: its state volume (HOME), and from the machine's config its model keys and workers' limits. */
+function sandboxFor(image: string, runtime: string, config: RunnerConfig): Sandbox {
+  return new Sandbox({
+    image,
+    runtime,
+    stateDir: homedir(),
+    stateSource: process.env.DISPAND_STATE_VOLUME || "dispand-runner",
+    keys: config.modelKeys ?? {},
+    ...(config.workerLimits ? { limits: config.workerLimits } : {}),
+    hostAddresses: (process.env.DISPAND_HOST_ADDRESSES ?? "").split(/[\s,]+/).filter(Boolean),
+  });
+}
+
 async function pair(args: string[]) {
   // The lines logged hold only what `pair.ts` checked: a code of its pattern, our registry's image.
   await pairCommand(args, { usage: USAGE, ownImage, log: (line) => console.log(line), stop: fail }); // NOSONAR
@@ -494,16 +518,7 @@ async function run(args: string[]) {
   const runtime = image ? await detectRuntime(image) : undefined;
   /** Set once this host passed the sandbox's self-test at this start: until then, the image starts nothing. */
   let verified = false;
-  const sandbox = image
-    ? new Sandbox({
-        image,
-        runtime: runtime!,
-        stateDir: homedir(),
-        stateSource: process.env.DISPAND_STATE_VOLUME || "dispand-runner",
-        keys: config.modelKeys ?? {},
-        hostAddresses: (process.env.DISPAND_HOST_ADDRESSES ?? "").split(/[\s,]+/).filter(Boolean),
-      })
-    : undefined;
+  const sandbox = image ? sandboxFor(image, runtime!, config) : undefined;
   /**
    * A discovery's CLI (it can load native plugins): in the image, in a worker of its own with a
    * scratch folder, both gone after; on the bare install, on the machine as before.
