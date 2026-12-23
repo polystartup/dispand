@@ -32,7 +32,7 @@ The section then reads "On: this browser tells you when an agent asks, even with
 
 Items asked within 10 seconds of the first go out as one notification. If a device can't be reached, Dispand tries again after 1 minute, then waits twice as long each time, up to 1 hour.
 
-Signing out removes that browser's subscription.
+Signing out removes that browser's subscription, and so does **Switch account** on an invitation page.
 
 ### If it doesn't work
 

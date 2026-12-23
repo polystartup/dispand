@@ -5,6 +5,8 @@ import { createI18n } from "./i18n.ts";
 
 const client = vi.hoisted(() => ({ signOut: vi.fn(), signIn: { email: vi.fn() }, changePassword: vi.fn() }));
 vi.mock("better-auth/react", () => ({ createAuthClient: () => client }));
+const push = vi.hoisted(() => ({ unsubscribeDevice: vi.fn(async () => {}) }));
+vi.mock("./push.ts", () => push);
 const { AuthCallError, authCall, authErrorMessage, changePassword, signIn, signOut } = await import("./auth-call.ts");
 
 test("authCall returns the data when the call succeeds", async () => {
@@ -83,4 +85,12 @@ test("changePassword ends the person's other sessions", async () => {
   client.changePassword.mockResolvedValueOnce({ data: { token: "t" }, error: null });
   await changePassword("old-password", "new-password");
   expect(client.changePassword).toHaveBeenCalledWith({ currentPassword: "old-password", newPassword: "new-password", revokeOtherSessions: true });
+});
+
+test("signOut turns off this browser's notifications while still signed in, Sign out and Switch account alike", async () => {
+  const order: string[] = [];
+  push.unsubscribeDevice.mockImplementationOnce(async () => void order.push("device"));
+  client.signOut.mockImplementationOnce(async () => (order.push("session"), { data: {}, error: null }));
+  await signOut();
+  expect(order).toEqual(["device", "session"]);
 });
