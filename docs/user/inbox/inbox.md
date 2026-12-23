@@ -96,7 +96,7 @@ An item asked in a chat shows both in the chat and in the Inbox. Answering in on
 
 **Outside a chat**, an Approval goes to the first of these who can still open the workspace:
 
-1. the person the run is for: who started it by hand, or who last saved the trigger;
+1. the person the run is for: who started it by hand, or the trigger's owner;
 2. the agent's creator;
 3. the organization owner.
 

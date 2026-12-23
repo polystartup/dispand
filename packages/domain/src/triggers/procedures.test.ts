@@ -71,14 +71,18 @@ test("forms counts the trigger's forms on everyone's pages, and those on other p
   await expect(call(router.triggers.forms, { id: trigger.id }, { context: b })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
-test("an automatic trigger names whose its Jobs are, which becomes whoever saves it; a manual one names no one", async () => {
+test("an automatic trigger names whose its Jobs are, which stays its owner's whoever saves it, until someone takes it over; a manual one names no one", async () => {
   const { context, agent } = await setup();
   const weekly = await call(router.triggers.create, { agentId: agent.id, name: "Weekly", instructions: "Sum up.", config: schedule }, { context });
   const name = (await context.db.select({ name: user.name }).from(user).where(eq(user.id, context.ownerId)))[0]!.name;
   expect(weekly.owner).toEqual({ name, you: true });
+  expect(weekly).not.toHaveProperty("changedBy");
   const bob = await personContext(context, "bob", "member");
   expect((await call(router.triggers.get, { id: weekly.id }, { context: bob })).owner).toEqual({ name, you: false });
-  await call(router.triggers.update, { id: weekly.id, name: "Monday" }, { context: bob });
+  const renamed = await call(router.triggers.update, { id: weekly.id, name: "Monday" }, { context: bob });
+  expect(renamed.owner).toEqual({ name, you: false });
+  expect(renamed.changedBy).toEqual({ name: "bob", at: expect.any(Date) });
+  await call(router.triggers.update, { id: weekly.id, takeOver: true }, { context: bob });
   expect((await call(router.triggers.get, { id: weekly.id }, { context })).owner).toEqual({ name: "bob", you: false });
   expect((await call(router.triggers.get, { id: weekly.id }, { context: bob })).owner).toEqual({ name: "bob", you: true });
   // Bob gone from the workspace, his name is no longer shown: his Jobs' questions go to someone else now.

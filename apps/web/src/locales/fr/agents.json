@@ -234,8 +234,8 @@
   "recipient": {
     "new": "Ses Jobs seront les vôtres : vous recevez leurs demandes d’approbation en premier.",
     "yours": "Ses Jobs sont les vôtres : vous recevez leurs demandes d’approbation en premier.",
-    "theirs": "Ses Jobs sont ceux de {{name}}, qui reçoit leurs demandes d’approbation en premier. Une fois enregistré par vous, ses prochains Jobs sont les vôtres, et leurs demandes d’approbation vous arrivent.",
-    "nobody": "Une fois enregistré par vous, ses prochains Jobs sont les vôtres, et leurs demandes d’approbation vous arrivent en premier."
+    "theirs": "Ses Jobs sont ceux de {{name}}, qui reçoit leurs demandes d’approbation en premier. Enregistrer vos modifications le laisse à {{name}}.",
+    "nobody": "Son propriétaire est parti. Une fois enregistré par vous, ses prochains Jobs sont les vôtres, et leurs demandes d’approbation vous arrivent en premier."
   },
   "deleteTrigger": {
     "title": "Supprimer {{name}} ?",

@@ -21,11 +21,13 @@ Your subscription runs your own work on that runner, with that CLI's harness:
 - the Jobs and chats you start by hand,
 - the workflow runs you start yourself. Runs started on an older version of Dispand, which did not record who started them, stay on the model key,
 - the consults your own Jobs make, and the consults those make in turn, when every Job of the chain is yours and the first one is a Job or chat you started by hand,
-- the Jobs and workflow runs of your own schedules: a schedule you saved last, or a workflow you created. If someone else changes the schedule's agent, or the workflow's steps (an agent's change counts as the change of whoever approved it), the schedule moves to the model key until you save it again. A workflow run that started on someone else's version of the steps stays on the model key.
+- the Jobs and workflow runs of your own schedules: a schedule you created or took over, or the schedule of a workflow you created, unless it is kept on the workspace's model key.
+
+Your schedules run on your subscription even after someone else edits them, their agent or their workflow: anyone who may edit them can change what runs on your subscription, and you aren't told (the schedule's sheet names who changed it last). It moves off your subscription only when someone puts it on the workspace's model key, which anyone who may edit it can do, or takes it over, which makes it theirs, Jobs included. Only you take it back off the model key. An agent can propose either change; putting a schedule on your subscription is applied only when you approve it yourself. A schedule an agent creates is the subscription of the person who approved it, and on the model key when no one did.
 
 It is never used for:
 
-- Jobs started by a table change or a poll, other people's schedules, and the consults any schedule's Jobs make,
+- Jobs started by a table change or a poll, other people's schedules, schedules kept on the workspace's model key, and the consults any schedule's Jobs make,
 - Jobs and workflow runs started by a page, and workflow runs started by a Job,
 - other people's work.
 

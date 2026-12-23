@@ -13,12 +13,12 @@ There are six kinds. There is no inbound e-mail address: mail reaches an agent t
 | --- | --- | --- |
 | **Chat** | Someone opens a conversation with the agent. | The person who writes. |
 | **Button** | Someone presses **Start**, or a button on a page. | The person who presses it. |
-| **Schedule** | The clock reaches a time you set. | The person who last saved the trigger. |
-| **Table change** | A row of a primitive table is created, changed or deleted, or another agent's Job is created, finishes, or fails or is stopped. | The person who last saved the trigger. |
-| **Poll** | A tool lists something new. | The person who last saved the trigger. |
-| **Webhook** | Another service calls the trigger's URL. | The person who last saved the trigger. |
+| **Schedule** | The clock reaches a time you set. | The trigger's owner: the person who created it, until someone takes it over. |
+| **Table change** | A row of a primitive table is created, changed or deleted, or another agent's Job is created, finishes, or fails or is stopped. | The trigger's owner: the person who created it, until someone takes it over. |
+| **Poll** | A tool lists something new. | The trigger's owner: the person who created it, until someone takes it over. |
+| **Webhook** | Another service calls the trigger's URL. | The trigger's owner: the person who created it, until someone takes it over. |
 
-The Job's person receives its Approvals first and is the one who can stop it from its page. For a schedule, a table change, a poll or a webhook, whoever saves the trigger becomes the person of its later Jobs. Who reads a Job and where its Questions go are in [Jobs](jobs.md) and [When agents ask agents or people](../agents/asking.md).
+The Job's person receives its Approvals first and is the one who can stop it from its page. For a schedule, a table change, a poll or a webhook, the trigger stays its owner's when someone else edits it: its later Jobs are still theirs, and a schedule's still use their subscription. Someone else makes it theirs only by taking it over. Who reads a Job and where its Questions go are in [Jobs](jobs.md) and [When agents ask agents or people](../agents/asking.md).
 
 A trigger keeps its kind for life: to change it, create another trigger. A **Chat** trigger and a **Button** trigger can be switched into each other.
 
@@ -38,7 +38,7 @@ To delete one, select **Delete trigger**. Dispand asks first, and says how many 
 
 Every member can create and edit triggers. Only managers set the trigger's budget (see [Budgets and spending](budgets.md)).
 
-For a trigger that starts by itself (any kind but **Chat** and **Button**), the sheet says above **Save** whose its Jobs are, so who receives their approval requests first. When they are someone else's, it says that once you save, its future Jobs are yours and their approval requests come to you. **Turn off instead**, when deleting, saves the trigger too. Jobs already started stay whose they were. When the person who saved it last can no longer open the workspace, the sheet names no one: its Jobs' approval requests go to the agent's creator, or else the organization's owner, until someone saves it.
+For a trigger that starts by itself (any kind but **Chat** and **Button**), the sheet says above **Save** whose its Jobs are, so who receives their approval requests first. Saving someone else's trigger leaves it theirs, and they aren't told; Jobs already started stay whose they were. When its owner can no longer open the workspace, the sheet names no one: its Jobs' approval requests go to the agent's creator, or else the organization's owner, until someone saves it, which makes it theirs.
 
 :::note
 Any member can chat with any agent: if the agent has no enabled **Chat** trigger, Dispand creates one named "Chat" when someone starts a conversation. See [Chat with agents](../agents/chats.md).
