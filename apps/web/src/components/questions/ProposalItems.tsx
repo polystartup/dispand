@@ -899,7 +899,7 @@ export function ProposalItems({
               {SPENDING.has(item.tool) ? null : item.tool === "plugins_install" ? (
                 <PluginInstallItem input={asked.items[i]!.input as never} shown={asked.items[i]!.shown as never} />
               ) : item.tool === "skills_write" ? (
-                <SkillProposal input={item.input as never} shown={item.shown as never} />
+                <SkillProposal input={asked.items[i]!.input as never} shown={asked.items[i]!.shown as never} />
               ) : item.tool === "pages_build" ? (
                 <div className="mt-2 flex flex-col gap-2">
                   <PagePowers page={item} names={names} />

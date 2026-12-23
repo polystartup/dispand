@@ -85,7 +85,8 @@
   `configure` can't propose: its call is stored as a one-item proposal (`asksItself`, `proposeCall`), as a steered Job's
   write is. Without `configure` it reaches only a skill its agent holds, or a new one for its agent; with it, any of the
   workspace's own. A built-in, plugin or community package is refused at the proposal and again at the write, read in
-  that transaction. Text files only. The approval is the consent, so the card is the safety: the server stores with the
+  that transaction. Text files only. The approval is the consent, so the card is the safety: a skill is a proposal of its
+  own (`createProposal` refuses it among other items, whose card groups them closed), and the server stores with the
   item (`shown`) the skill's files as they were (every file whole; the proposal's 64 KiB cap refuses one too large to show),
   the agents that hold it, which all follow it, and whether the Job was steered then, which the card says plainly. The
   write locks the package and saves nothing when its files no longer have the fingerprint read then, or other agents

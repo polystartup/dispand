@@ -82,8 +82,8 @@ test("a Job's page counts its questions and approvals by how they were answered,
     recordAudit(s.db, { ...row, action: "platform.call", result, resource: { type: "table", id: tableId }, details: { tool: "rows_create", tableId } });
   await write("refused", "table_gone");
   await write("failed", "table_gone");
-  // A steered Job's change sent to its person first waits for its approval: never counted as refused.
-  for (const reason of ["steered-asked", "steered-propose"])
+  // A steered Job's change, or one its agent may only propose, sent to its person first waits for its approval: never counted as refused.
+  for (const reason of ["steered-asked", "steered-propose", "asked"])
     await recordAudit(s.db, {
       ...row,
       action: "platform.call",

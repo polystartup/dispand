@@ -510,6 +510,9 @@ export async function createProposal(
   // So its card opens on everything the page may do: among other writes, that would sit in a closed group.
   if (parsed.data.items.length > 1 && parsed.data.items.some((i) => i.tool.endsWith("pages_build")))
     return { error: "A page is a proposal of its own: one pages_build item, and nothing else. Make what it needs, such as its tables, first" };
+  // So its card shows the instructions agents will follow, and who: among other writes, they would sit in a closed group.
+  if (parsed.data.items.length > 1 && parsed.data.items.some((i) => i.tool.endsWith("skills_write")))
+    return { error: "A skill is a proposal of its own: one skills_write item, and nothing else" };
   // What a reference stands for while its item is parsed: no text an agent could write.
   const nonce = randomBytes(12).toString("hex");
   const [run] = await db.select({ workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, job.runId));

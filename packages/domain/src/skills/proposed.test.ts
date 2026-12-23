@@ -1,8 +1,8 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { call } from "@orpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { agentSkills, audit, proposals, runs, skillPackages } from "../db/schema.ts";
+import { agents, agentSkills, audit, messages, proposals, runs, skillFiles, skillPackages } from "../db/schema.ts";
 import { markSteered } from "../engine/steering.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { handleJobMcp } from "../platform/mcp.ts";
@@ -155,6 +155,20 @@ test("skills write › refused before a person is asked: a skill the agent doesn
     s.tool("propose", { outcome: "A skill", difference: "Agents follow it.", items: [{ tool: "skills_write", input }] }, stemJob);
   expect(await propose(change("dispand-platform"))).toMatchObject({ ok: false, error: expect.stringContaining("built-in") });
   expect(await propose(change("other"))).toMatchObject({ ok: true });
+  // On its own, so its card opens on the instructions: never one item among others.
+  const twice = await s.tool(
+    "propose",
+    {
+      outcome: "Skills",
+      difference: "Agents follow them.",
+      items: [
+        { tool: "skills_write", input: change("other") },
+        { tool: "skills_write", input: change("quoting") },
+      ],
+    },
+    stemJob,
+  );
+  expect(twice).toMatchObject({ ok: false, error: expect.stringContaining("proposal of its own") });
   expect(await s.context.db.select().from(proposals).where(eq(proposals.runId, s.job.runId))).toEqual([]);
 });
 
@@ -206,4 +220,99 @@ test("skills write › a skill given to the agent after its Job started isn't th
   );
   expect(await s.tool("skills_read", { name: "other" })).toMatchObject({ ok: false, error: expect.stringContaining("doesn't hold") });
   expect(await s.tool("skills_read", { name: "other" }, await s.start())).toMatchObject({ ok: true });
+});
+
+test("skills read and write › the skill comes back whole, its files in order and one that isn't text as null; a package that can't be is refused before anyone is asked", async () => {
+  const s = await setup();
+  const logo = await call(
+    router.skills.create,
+    {
+      name: "branding",
+      description: "The brand",
+      instructions: "Use the logo.",
+      files: [
+        { path: "z-notes.md", base64: b64("Last") },
+        { path: "logo.png", base64: Buffer.from([0xff, 0xd8, 0xff]).toString("base64") },
+      ],
+      requiredToolIds: [],
+    },
+    { context: s.context },
+  );
+  await s.context.db.insert(agentSkills).values({ agentId: s.agent.id, packageId: logo.packageId });
+  const job = await s.start();
+  expect(await s.tool("skills_read", { name: "branding" }, job)).toMatchObject({
+    ok: true,
+    output: {
+      skillMd: expect.stringContaining("Use the logo."),
+      files: [
+        { path: "logo.png", text: null },
+        { path: "z-notes.md", text: "Last" },
+      ],
+    },
+  });
+  const twice = [
+    { path: "a.md", text: "x" },
+    { path: "a.md", text: "y" },
+  ];
+  expect(await s.tool("skills_write", { ...NEW, files: twice }, job)).toMatchObject({ ok: false, error: expect.stringContaining("a.md") });
+  expect(await s.tool("skills_write", { ...NEW, name: "dispand-platform" }, job)).toMatchObject({ ok: false, error: expect.stringContaining("taken") });
+});
+
+test("skills write › a new skill raises its agent's revision, and the Job that made it may correct it at once", async () => {
+  const s = await setup();
+  const revision = async () => (await s.context.db.select({ revision: agents.revision }).from(agents).where(eq(agents.id, s.agent.id)))[0]!.revision;
+  const before = await revision();
+  const make = { ...NEW, forMe: true };
+  await approveAs(s.context.db, proposalOf(((await s.tool("skills_write", make)) as { error: string }).error)!, s.context.ownerId);
+  expect(await s.tool("skills_write", make)).toMatchObject({ ok: true });
+  // New standing instructions: a remembered Run under strict permissions asks again.
+  expect(await revision()).toBe(before + 1);
+  const [run] = await s.context.db.select({ snapshot: runs.snapshot }).from(runs).where(eq(runs.id, s.job.runId));
+  expect(run!.snapshot!.revision).toBe(before + 1);
+  // "No, logo on the right": the same Job reads and changes it, as a skill its agent holds.
+  expect(await s.tool("skills_read", { name: "layout" })).toMatchObject({ ok: true, output: { name: "layout" } });
+  const change = { kind: "change", name: "layout", description: "The quote layout", instructions: "Logo top right." };
+  const asked = await s.tool("skills_write", change);
+  expect(asked).toMatchObject({ ok: false, error: expect.stringContaining("request_approval") });
+  await approveAs(s.context.db, proposalOf((asked as { error: string }).error)!, s.context.ownerId);
+  expect(await s.tool("skills_write", change)).toMatchObject({ ok: true });
+  expect((await s.skill("layout"))!.instructions).toBe("Logo top right.\n");
+});
+
+test("skills write › a Job that runs an older revision of its agent goes on as it was: it never runs as the agent now is", async () => {
+  const s = await setup();
+  const runOf = async () => (await s.context.db.select({ snapshot: runs.snapshot }).from(runs).where(eq(runs.id, s.job.runId)))[0]!.snapshot!;
+  const before = await runOf();
+  // Its agent edited since it started.
+  await s.context.db
+    .update(agents)
+    .set({ revision: sql`${agents.revision} + 1` })
+    .where(eq(agents.id, s.agent.id));
+  const make = { ...NEW, forMe: true };
+  await approveAs(s.context.db, proposalOf(((await s.tool("skills_write", make)) as { error: string }).error)!, s.context.ownerId);
+  expect(await s.tool("skills_write", make)).toMatchObject({ ok: true });
+  expect(await runOf()).toMatchObject({ revision: before.revision, skills: before.skills });
+});
+
+test("skills write › a skill kept from a plugin, its files under another name than its package's, is never changed this way", async () => {
+  const s = await setup();
+  // As an uninstalled plugin's kept skill is: the package named after the plugin, its files after the skill.
+  await s.context.db
+    .update(skillFiles)
+    .set({ path: sql`replace(${skillFiles.path}, 'quoting/', 'pricing/')` })
+    .where(eq(skillFiles.packageId, s.quoting.packageId));
+  const read = await s.tool("skills_read", { name: "quoting" });
+  expect(read).toMatchObject({ ok: false, error: expect.stringContaining("a plugin's layout") });
+  const change = { kind: "change", name: "quoting", description: "How to write a quote", instructions: "Never more than 10% off.", files: [] };
+  expect(await s.tool("skills_write", change)).toMatchObject({ ok: false, error: expect.stringContaining("a plugin's layout") });
+  const files = await s.context.db.select({ path: skillFiles.path }).from(skillFiles).where(eq(skillFiles.packageId, s.quoting.packageId));
+  expect(files.map((f) => f.path).sort()).toEqual(["pricing/SKILL.md", "pricing/terms.md"]);
+});
+
+test("skills write › saving a skill adds no setup card to the conversation", async () => {
+  const s = await setup();
+  await approveAs(s.context.db, proposalOf(((await s.tool("skills_write", NEW)) as { error: string }).error)!, s.context.ownerId);
+  expect(await s.tool("skills_write", NEW)).toMatchObject({ ok: true });
+  const cards = await s.context.db.select({ result: messages.result }).from(messages).where(eq(messages.runId, s.job.runId));
+  expect(cards.filter((m) => m.result && (m.result as { kind?: string }).kind === "setup")).toEqual([]);
 });

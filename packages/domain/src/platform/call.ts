@@ -371,8 +371,8 @@ async function steer(app: PlatformApp, job: JobIdentity, tool: PlatformTool): Pr
  * was made into a refusal.
  */
 async function setupCard(app: PlatformApp, job: JobIdentity, tool: PlatformTool): Promise<void> {
-  // A page works as soon as it is made.
-  if ((!tool.creates && !tool.grant) || tool.spending || tool === PAGES_BUILD) return;
+  // A page works as soon as it is made; a skill sets nothing up.
+  if ((!tool.creates && !tool.grant) || tool.spending || tool === PAGES_BUILD || tool === SKILLS_WRITE) return;
   await showSetup(app, job);
 }
 

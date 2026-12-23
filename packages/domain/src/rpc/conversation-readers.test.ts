@@ -88,6 +88,7 @@ const CHANGES = new Set(
 
 const TOOL_CHANGES = [
   "propose",
+  "skills_write",
   "setup_propose",
   "proposal_apply",
   "questions_answer",

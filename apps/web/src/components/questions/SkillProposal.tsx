@@ -1,3 +1,4 @@
+import { visibleDeep } from "@dispand/domain/visible-text";
 import { useTranslation } from "react-i18next";
 import { lineDiff } from "../../lib/line-diff.ts";
 import { LineDiff } from "./LineDiff.tsx";
@@ -26,15 +27,40 @@ function filesOf(input: Input, shown: Shown): File[] {
   }));
 }
 
+type State = "added" | "notText" | "removed" | "replaced" | "same" | "changed" | null;
+const stateOf = (file: File, change: boolean): State =>
+  !change || file.before === undefined
+    ? change
+      ? "added"
+      : null
+    : file.kept
+      ? "notText"
+      : file.after === undefined
+        ? "removed"
+        : file.before === null
+          ? "replaced"
+          : file.before === file.after
+            ? "same"
+            : "changed";
+
 /**
  * The card of a skill an agent wrote: what the person approves is standing instructions, so it shows every file whole,
  * a change as each file before and after, the agents that follow it, and a plain warning when the Job had read outside text.
  */
-export function SkillProposal({ input, shown }: Readonly<{ input: Input; shown?: Shown }>) {
+export function SkillProposal({ input, shown: given }: Readonly<{ input: Input; shown?: Shown }>) {
   const { t } = useTranslation("questions");
   // Decided or made long ago: the input alone, which is still what was saved.
-  if (!shown) return null;
+  if (!given) return null;
   const change = input.kind === "change";
+  // Files are matched and compared as they came, so two paths that read the same once written out are both shown; then
+  // shown with their hidden characters written out (`visibleText`).
+  const files = filesOf(input, given).map((file) => {
+    const state = stateOf(file, change);
+    // Compared as they came too: LineDiff writes the lines out itself.
+    return { file: visibleDeep(file), state, diff: state === "changed" ? lineDiff(file.before!, file.after!) : null };
+  });
+  const shown = visibleDeep(given);
+  const name = visibleDeep(input.name);
   return (
     <div className="mt-2 flex flex-col gap-2 text-sm">
       {shown.steered && <p className="font-medium text-danger">{t("proposal.skill.steered")}</p>}
@@ -42,10 +68,10 @@ export function SkillProposal({ input, shown }: Readonly<{ input: Input; shown?:
         <span className="text-muted">{t("proposal.skill.holders")} </span>
         {shown.holders.length ? shown.holders.join(", ") : t("proposal.skill.noHolder")}
       </p>
-      <ul aria-label={t("proposal.skill.files", { skill: input.name })} className="flex flex-col gap-1">
-        {filesOf(input, shown).map((file) => (
-          <li key={file.path}>
-            <SkillFileChange file={file} change={change} />
+      <ul aria-label={t("proposal.skill.files", { skill: name })} className="flex flex-col gap-1">
+        {files.map(({ file, state, diff }, i) => (
+          <li key={i}>
+            <SkillFileChange file={file} state={state} diff={diff} />
           </li>
         ))}
       </ul>
@@ -53,30 +79,15 @@ export function SkillProposal({ input, shown }: Readonly<{ input: Input; shown?:
   );
 }
 
-function SkillFileChange({ file, change }: Readonly<{ file: File; change: boolean }>) {
+function SkillFileChange({ file, state, diff }: Readonly<{ file: File; state: State; diff: ReturnType<typeof lineDiff> }>) {
   const { t } = useTranslation("questions");
-  const state =
-    !change || file.before === undefined
-      ? change
-        ? "added"
-        : null
-      : file.kept
-        ? "notText"
-        : file.after === undefined
-          ? "removed"
-          : file.before === null
-            ? "replaced"
-            : file.before === file.after
-              ? "same"
-              : "changed";
   // A new skill's files and a change's changed ones start open: nothing the person approves is a click away from being missed.
   const open = state !== "same" && state !== "notText";
-  const diff = state === "changed" ? lineDiff(file.before!, file.after!) : null;
   return (
     <details open={open} className="rounded-lg">
       <summary className="cursor-pointer px-1 py-0.5 [overflow-wrap:anywhere]">
         <span className="font-mono">{file.path}</span>
-        {state && <span className="ml-2 text-muted">{t(`proposal.skill.state.${state}`)}</span>}
+        {state && <span className="ml-2 text-muted">{` ${t(`proposal.skill.state.${state}`)}`}</span>}
       </summary>
       {state === "notText" ? null : state === "removed" ? (
         file.before === null ? null : (

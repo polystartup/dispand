@@ -81,10 +81,14 @@ Click **Edit** on the skill, then **Delete**. It is refused while an agent uses 
 An agent can propose a new skill, or a change of a skill of the workspace's own, when you correct how it does a kind of work or walk it through a task ("make that a skill"). Nothing is saved until you approve it.
 
 - An agent that can't configure the workspace proposes only a new skill for itself, or a change of a skill it holds. Stem and agents with **Configure** may propose a change of any skill the workspace made, and a new skill for another agent.
-- Built-in, plugin and community skills are never changed this way.
+- Built-in, plugin and community skills are never changed this way, nor a skill kept from a plugin you uninstalled: change those in **Skills**.
 - Text files only. A change keeps the skill's name and the tools it requires.
+- A skill is a proposal of its own, so its card opens on it: two skills, or a skill and another change, are proposed one after the other.
 - The approval card shows every file in full: a new skill's text, or for a change each file before and after, with added lines and removed lines marked. It names the agents that will follow the skill. When the conversation had read text from outside the workspace first (a community skill, a skill directory, a marketplace), the card says so in red: read every line, as the skill becomes instructions agents follow.
-- If the skill changed after the agent proposed its change, approving saves nothing: the item reads "Refused" and the agent is told to read the skill again and propose again.
+- A file that isn't text is shown as kept, removed, or replaced by the new text, which shows in full.
+- If the skill changed after the agent proposed its change, or another agent was given it since, approving saves nothing: the item reads "Refused" and the agent is told to propose again.
+- A new skill for an agent that already holds 50 skills is refused.
+- The whole card fits in 64 KiB, and a change shows the instructions before and after: a skill of about 20,000 characters or more can only be changed by a person, with **Edit**.
 - Once approved, the skill is the workspace's own: it is on the **Skills** tab and you edit or delete it like one you wrote. The Audit records who approved it, the skill's name and its number of files.
 
 ## Built-in and plugin skills

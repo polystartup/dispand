@@ -295,6 +295,9 @@ const LISTED: Record<string, string[]> = {
   "secrets-reseal.ts": ["update runs", "update triggers"],
   // Another table: a skill package.
   "skills/procedures.ts": ["lock ? update"],
+  // An approved skill: its package, then the Job's agent alone, its path's first wait among these rows, and rows of the agent it holds,
+  // then the Job's own run (its snapshot), after its agent.
+  "skills/proposed.ts": ["insert agentSkills", "lock ? update", "lock agents update", "lock runs update", "update agents", "update runs"],
   // Other tables: a budget's items and spending rows, and their Approvals, questions naming no agent.
   "spending/items.ts": ["insert questions", "lock ? update", "lock ? update", "lock ? update"],
   // A trigger's deletion: its triggers, runs and fires through the helpers, then its delete and the

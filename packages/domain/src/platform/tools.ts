@@ -1163,7 +1163,7 @@ export const SKILLS_WRITE: PlatformTool = {
   bundle: null,
   available: own,
   description: WRITE_DESCRIPTION,
-  input: WriteSkillInput,
+  input: strictInput(WriteSkillInput),
   tables: none,
   grant: true,
   asksItself: true,

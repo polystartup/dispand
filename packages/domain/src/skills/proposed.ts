@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { recordAgentUpdated } from "../agents/audit.ts";
 import { recordAudit } from "../audit/record.ts";
@@ -15,7 +15,7 @@ import { inSpan, tracer } from "../telemetry/index.ts";
 import { StorableText } from "../workflows/model.ts";
 import { MAX_DESCRIPTION, MAX_FILES, PackageError, PLATFORM_SKILL, SKILL_NAME, skillMd, type SkillFile, validatePackage } from "./package.ts";
 import { fingerprintOf, store } from "./procedures.ts";
-import { sentence } from "../messages/index.ts";
+import { message, sentence } from "../messages/index.ts";
 
 // `skills_write`: an agent proposes a new skill, or a change of one of the workspace's own, as
 // text files, and nothing is saved before a person approves it: the tool is a grant, made only as
@@ -117,6 +117,8 @@ async function ownSkill(db: Db | Tx, job: JobIdentity, rights: Rights, name: str
       return `Your agent doesn't hold ${name}: you may change only the skills it holds`;
   }
   const files = await db.select({ path: skillFiles.path, content: skillFiles.content }).from(skillFiles).where(eq(skillFiles.packageId, pkg.id));
+  // A skill kept from an uninstalled plugin is named after the plugin, its files after the skill: changed whole, they'd be lost.
+  if (files.some((f) => !f.path.startsWith(`${pkg.name}/`))) return `${name} keeps a plugin's layout: only a person can change it, in Skills`;
   return { pkg, files };
 }
 
@@ -244,7 +246,7 @@ export function writeSkill(
         resource: { type: "skill", id: packageId },
         details: { skillName: given.name, files: files.length },
       });
-      if (given.forMe) await giveToAgent(tx, job, by, packageId);
+      if (given.forMe) await giveToAgent(tx, job, by, packageId, given.name);
       return { ok: true, output: { id: packageId, name: given.name } };
     });
     // Live runner sessions follow the skill's new files, as a person's edit makes them.
@@ -254,18 +256,27 @@ export function writeSkill(
 }
 
 /** A new skill joins the Job's agent; on a plugin's agent, its skills become the owner's override, as a save of theirs would. */
-async function giveToAgent(tx: Tx, job: JobIdentity, by: Parameters<typeof recordAgentUpdated>[1], packageId: string) {
+async function giveToAgent(tx: Tx, job: JobIdentity, by: Parameters<typeof recordAgentUpdated>[1], packageId: string, name: string) {
   const [agent] = await tx.select().from(agents).where(eq(agents.id, job.agentId)).for("update");
   const held = await tx.select({ id: agentSkills.packageId }).from(agentSkills).where(eq(agentSkills.agentId, job.agentId));
   // The most an agent's form takes: past it, its person could no longer save the agent.
-  if (held.length >= MAX_AGENT_SKILLS)
-    throw new ORPCError("BAD_REQUEST", { message: `Your agent holds ${MAX_AGENT_SKILLS} skills already: nothing was saved` });
+  if (held.length >= MAX_AGENT_SKILLS) throw new ORPCError("BAD_REQUEST", message("skills.agentFull", { max: MAX_AGENT_SKILLS }));
   await tx.insert(agentSkills).values({ agentId: job.agentId, packageId });
+  // New standing instructions: a configuration write, so what a person let run unasked under strict permissions asks again.
   await tx
     .update(agents)
-    .set({ overridden: overriddenAfter("agent", agent!, { skillPackageIds: [...held.map((h) => h.id), packageId] }) })
+    .set({ overridden: overriddenAfter("agent", agent!, { skillPackageIds: [...held.map((h) => h.id), packageId] }), revision: sql`${agents.revision} + 1` })
     .where(eq(agents.id, job.agentId));
   await recordAgentUpdated(tx, by, job.agentId, { access: "changed" });
+  // The Job that made it holds it too, as a table it makes joins it (`platform/rights.ts`): it may correct it in the same conversation.
+  // Only a Job that runs the agent as it was until now: it runs the agent's new revision then, so what its person let run
+  // unasked under strict permissions asks again in it too. One that runs an older revision goes on as it was, without it.
+  const [run] = await tx.select({ snapshot: runs.snapshot }).from(runs).where(eq(runs.id, job.runId)).for("update");
+  if (run?.snapshot && run.snapshot.revision === agent!.revision)
+    await tx
+      .update(runs)
+      .set({ snapshot: { ...run.snapshot, revision: agent!.revision + 1, skills: [...run.snapshot.skills, { packageId, name }] } })
+      .where(eq(runs.id, job.runId));
 }
 
 /** `skills_read`: a skill of the workspace's own, whole, for the agent to change it. */
