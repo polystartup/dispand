@@ -27,6 +27,32 @@ export const PROXY_SPEC = "DISPAND_PROXY";
 export const PROXY_TOKEN = "DISPAND_JOB_TOKEN";
 
 const UPLOAD_TIMEOUT_MS = 120_000;
+/** The longest message a server may send (a screenshot fits many times over): a longer one stops it. */
+export const MAX_LINE = 64 * 1024 * 1024;
+
+/**
+ * `stream`'s lines, as readline gives them, but bounded: past `max` characters without a newline, `onOverflow`
+ * runs and the rest of that line is dropped, so a server (a worker a hostile page took over) can't grow the proxy.
+ */
+export function boundedLines(stream: Readable, max: number, onLine: (line: string) => void, onOverflow: () => void): void {
+  let pending: string[] = [];
+  let size = 0;
+  stream.setEncoding("utf8");
+  stream.on("data", (chunk: string) => {
+    let start = 0;
+    for (let end = chunk.indexOf("\n"); end >= 0; end = chunk.indexOf("\n", start)) {
+      if (size >= 0 && size + end - start > max) onOverflow();
+      else if (size >= 0) onLine((pending.join("") + chunk.slice(start, end)).replace(/\r$/, ""));
+      [pending, size, start] = [[], 0, end + 1];
+    }
+    if (size < 0 || start === chunk.length) return;
+    pending.push(chunk.slice(start));
+    size += chunk.length - start;
+    if (size > max) [pending, size] = [[], -1];
+    if (size < 0) onOverflow();
+  });
+  stream.on("end", () => size > 0 && onLine(pending.join("")));
+}
 
 type FileOut = { name: string; base64: string };
 type Json = Record<string, unknown>;
@@ -127,7 +153,11 @@ export function runProxy(spec: ProxySpec, token: string | undefined, input: Read
   child.stdin.on("error", () => undefined);
   // Every line to the CLI in the order the server sent it: a result being kept holds back what follows.
   let written = Promise.resolve();
-  createInterface({ input: child.stdout, crlfDelay: Infinity }).on("line", (line) => {
+  // One line at a time: the server's output waits in its pipe, never in the proxy, while a result is kept or the CLI is slow.
+  let queued = 0;
+  const relay = (line: string) => {
+    queued++;
+    child.stdout.pause();
     const msg = keep ? parse(line) : null;
     const response = msg && msg.method === undefined && msg.id !== undefined && calls.delete(JSON.stringify(msg.id));
     written = written.then(async () => {
@@ -137,7 +167,12 @@ export function runProxy(spec: ProxySpec, token: string | undefined, input: Read
           : line;
       // Written out before the next: the proxy exits once the last line is through.
       await new Promise<void>((done) => output.write(`${out}\n`, () => done()));
+      if (--queued === 0) child.stdout.resume();
     });
+  };
+  boundedLines(child.stdout, MAX_LINE, relay, () => {
+    console.error(`dispand-runner: mcp-proxy: the server sent a message over ${MAX_LINE} characters: it was stopped`);
+    child.kill("SIGKILL");
   });
   return new Promise((resolve) => {
     child.on("error", () => {

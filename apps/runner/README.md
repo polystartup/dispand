@@ -187,6 +187,14 @@ written by the supervisor and mounted read-only in its worker, that session's fo
   server itself marks read-only. Polls call the read-only ones without it; `"pollable": []`
   forbids every poll on that server.
 
+  In the container image under gVisor, a server may run in a worker of its own instead, from
+  an image pinned by digest: `"sandbox": { "image": "<name>@sha256:<digest>" }`, its `command`
+  the image's entrypoint and `args` after it. That worker gets only an empty scratch folder in
+  memory (256 MiB) and its own `env`, reaches the public internet only over https (port 443), never the model forwarder,
+  and has 1.5 GiB and 512 processes at most. The runner pulls the image at its start; until
+  then the tool says it isn't ready yet. Such a server is never polled, and under runc or on the
+  bare install it is refused (`docs/security/sessions.md`).
+
 File tools read and write only inside the session folder (reads also inside the CLI's
 `plugins/cache`, `plugins/marketplaces` and `skills/`, where skills keep their own files, and
 the session's own skill packages; never

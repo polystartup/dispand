@@ -445,6 +445,14 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`egress.test.ts`](apps/runner/test/sandbox/egress.test.ts): "reaches no metadata, host, supervisor or other worker address, by any form or name; a public host, and the model forwarder".
 - **Every charged call a worker sends on the runner's model key is counted, and none goes out once a limit holds its session.**
   [`egress.test.ts`](apps/runner/src/sandbox/egress.test.ts): "each charged call through the forwarder is reported by its provider's counts, and none goes out once held".
+- **A runner tool with its own image (`sandbox.image`) runs only in a worker of its own under gVisor, on the public internet only.**
+  It holds an empty scratch folder in memory and nothing of the runner's, reaches port 443 only, gets no model route and no polls, and is refused under runc and on the bare install.
+  [`browser.test.ts`](apps/runner/test/sandbox/browser.test.ts): "holds no runner file or login, no Docker socket and no capability; a screenshot's path can't reach the runner's config",
+  "reaches no local network, by address or by a name resolving to one, nor plain http; the public internet only", "a page can't use the supervisor's model forwarder",
+  "sees no other session, and each worker is gone once its session ends", "a runner tool with its own image is refused under runc";
+  [`egress.test.ts`](apps/runner/src/sandbox/egress.test.ts): "a public-only list refuses every private and special-purpose range, in every form, and still lets public addresses through",
+  "a CONNECT to a name resolving to a private address is refused on a public-only route, not on another";
+  [`sessions.test.ts`](apps/runner/src/sessions.test.ts): "a runner tool with its own image ends the start on a runner without gVisor, before the CLI starts or any folder is made".
 - **A personal subscription is spent only on its subscriber's own work, and never enters a worker.** Their own work: a Job
   or chat they start by hand, a workflow run they start themselves (not a page's code or a Job), a consult whose
   every Job up its chain is theirs, the first one started by hand, and the Jobs and runs of a schedule they own unless it

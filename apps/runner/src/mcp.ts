@@ -22,6 +22,7 @@ import { cleanJson, FRAME_BUDGET, protocolString } from "./sanitize.ts";
 import { PROXY_SPEC, PROXY_TOKEN, type ProxySpec } from "./mcp-proxy.ts";
 import type { Launch } from "./plugin-servers.ts";
 import { Told } from "./failure.ts";
+import { TOOL_NEEDS_GVISOR } from "./sandbox/worker.ts";
 
 /** A server the runner starts: one of its config's, from the home folder, or a plugin's `Launch`, from its `cwd`. */
 /** `secrets`: values it may echo that aren't in `env` (a plugin's, when `env` only starts its worker). */
@@ -171,7 +172,10 @@ export type McpOptions = {
   /** In a Job's session: the files its runner tools return go to that Job (`mcp-proxy.ts`). */
   files?: ProxyFiles;
   entry?: { command: string; args: string[] };
-  /** How each `plugin` ref starts, by its session name: launched beforehand, as its runner's record allows (`plugin-servers.ts`). */
+  /**
+   * How each `plugin` ref starts, by its session name: launched beforehand, as its runner's record allows (`plugin-servers.ts`);
+   * and each runner tool with its own image (`sandbox.image`), from its worker (`serveToolInWorker`).
+   */
   launches?: Map<string, Launch>;
 };
 
@@ -200,7 +204,11 @@ export function mcpConfigFor(
     if (ref.type === "plugin" && !launch) throw new ToolRefused(`the plugin ${ref.plugin} wasn't launched on this runner`);
     const server = ref.type === "runner" && Object.hasOwn(local ?? {}, ref.tool) ? local![ref.tool] : undefined;
     if (ref.type === "runner" && !server) throw new ToolRefused(`this runner has no MCP server ${ref.tool} in its config`);
-    const spec: ProxySpec = launch ? { ...launch } : { command: server!.command, args: server!.args ?? [], env: server!.env ?? {}, cwd: dir };
+    // A runner tool with its own image runs only from its worker's launch, never on the machine.
+    const own = server?.sandbox ? launches?.get(ref.name) : undefined;
+    if (server?.sandbox && !own) throw new ToolRefused(TOOL_NEEDS_GVISOR);
+    const spec: ProxySpec =
+      (launch ?? own) ? { ...(launch ?? own)! } : { command: server!.command, args: server!.args ?? [], env: server!.env ?? {}, cwd: dir };
     if (files) spec.files = files.url;
     out[ref.name] = {
       type: "stdio",

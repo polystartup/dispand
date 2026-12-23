@@ -7,6 +7,7 @@ import {
   type HarnessEvent,
   JOB_FILES_PATH,
   JOB_SERVER_NAME,
+  type McpServerRef,
   MAX_LIVE_SESSIONS,
   MIN_CLAUDE,
   ReceivedInputs,
@@ -36,9 +37,9 @@ import { usageStore } from "./usage.ts";
 import { withKeptWindows } from "./plan-limits.ts";
 import { copyAttachments } from "./attachments.ts";
 import type { Meter } from "./sandbox/egress.ts";
-import { NATIVE_PLUGINS, type Sandbox, type Worker } from "./sandbox/worker.ts";
+import { NATIVE_PLUGINS, type Sandbox, TOOL_NEEDS_GVISOR, type Worker } from "./sandbox/worker.ts";
 import { connectTools, type SessionTools } from "./sandbox/tools.ts";
-import { serveInWorker } from "./sandbox/plugins.ts";
+import { type SandboxedTool, serveInWorker, serveToolInWorker } from "./sandbox/plugins.ts";
 import {
   CODEX_MARKETPLACE,
   codexMarketplace,
@@ -164,7 +165,7 @@ export const STOPPED = "Stopped";
 export const RUNNER_REVOKED = "This runner was revoked in Dispand";
 
 /** Retries until the runtime confirms the worker is gone: until then, its session hasn't ended. */
-async function removed(worker: Worker, named: string): Promise<void> {
+async function removed(worker: Pick<Worker, "remove">, named: string): Promise<void> {
   for (;;) {
     try {
       return await worker.remove();
@@ -475,6 +476,18 @@ export class Sessions {
   }
 
   /** Whether another session of this run is starting, or live until its worker is confirmed gone. */
+  /** The runner tool with its own image (`sandbox.image`) a ref names: in a worker of its own under gVisor, or the session doesn't start. */
+  private ownImage(ref: McpServerRef): SandboxedTool | undefined {
+    const server = ref.type === "runner" && Object.hasOwn(this.config.mcpServers ?? {}, ref.tool) ? this.config.mcpServers![ref.tool] : undefined;
+    return server?.sandbox ? (server as SandboxedTool) : undefined;
+  }
+
+  /** Why a start that names a runner tool with its own image can't run here: no gVisor sandbox. */
+  private needsGvisor(start: SessionStart): string | undefined {
+    const tools = start.restricted ? [] : start.mcpServers.filter((r) => this.ownImage(r));
+    return tools.length > 0 && this.options.sandbox?.runtime !== "runsc" ? TOOL_NEEDS_GVISOR : undefined;
+  }
+
   private runInUse(runKey: string, sessionId: string): boolean {
     for (const [id, other] of this.starting) if (id !== sessionId && other.cwd.runKey === runKey) return true;
     for (const [id, folder] of this.folders) if (id !== sessionId && basename(folder) === runKey) return true;
@@ -681,8 +694,8 @@ export class Sessions {
     if (sandbox && this.runInUse(start.cwd.runKey, start.sessionId)) {
       return emit({ type: "error", message: "this run's previous session is still running on this runner: try again once it has ended" });
     }
-    // A mode not verified on this host's runtime: refused before its worker starts, never retried in bypass.
-    const notVerified = sandbox ? unverified(sandbox.runtime, start) : undefined;
+    // A mode not verified on this host's runtime, or a tool with its own image off gVisor: refused before its worker starts, never retried in bypass.
+    const notVerified = (sandbox ? unverified(sandbox.runtime, start) : undefined) ?? this.needsGvisor(start);
     if (notVerified) return emit({ type: "error", message: notVerified });
     // A plugin's stdio servers, launched once the start is registered (in the `try` below): until then they are left out of the checks.
     const launches = new Map<string, Launch>();
@@ -697,7 +710,7 @@ export class Sessions {
       const refs = start.restricted
         ? withJobServer([], this.config.server, start.jobToken).filter((r) => r.name === JOB_SERVER_NAME)
         : withJobServer(
-            start.mcpServers.filter((r) => launched || r.type !== "plugin"),
+            start.mcpServers.filter((r) => launched || (r.type !== "plugin" && !this.ownImage(r))),
             this.config.server,
             start.jobToken,
           );
@@ -749,7 +762,8 @@ export class Sessions {
       void sessionTools?.close();
       // A start cancelled after its worker was set up: its route and network go too, and its plugin servers' workers.
       const own = worker && (confirm ? removed(worker, `session ${start.sessionId} of run ${start.cwd.runKey}`) : worker.remove().catch(() => undefined));
-      const served = pluginWorkers.splice(0).map((w) => w.remove().catch(() => undefined));
+      // Retried until the runtime confirms each gone, whether or not the caller waits.
+      const served = pluginWorkers.splice(0).map((w) => removed(w, `session ${start.sessionId}`));
       if (created && !recorded) rmSync(created, { recursive: true, force: true });
       const memory = !(created && !recorded) && memoryIn ? removeMemoryFiles(memoryIn).catch(() => undefined) : undefined;
       return Promise.all([memory, dropSkills(), program?.done().catch(() => undefined), ...(confirm ? [own, ...served] : [])]).then(() => undefined);
@@ -770,13 +784,15 @@ export class Sessions {
       if (this.shuttingDown || stopped()) return await halt(); // Stopped while it waited (queued, or for its run's last worker): nothing is fetched.
       // Fetched, checked against this machine's record and written before the run folder exists, the start registered meanwhile.
       for (const ref of start.restricted ? [] : start.mcpServers) {
-        if (ref.type !== "plugin") continue;
-        const launch = await this.pluginServer(ref);
-        if (!sandbox) launches.set(ref.name, launch);
+        const tool = this.ownImage(ref);
+        if (ref.type !== "plugin" && !tool) continue;
+        const launch = ref.type === "plugin" ? await this.pluginServer(ref) : undefined;
+        if (!sandbox) launches.set(ref.name, launch!);
         else {
           if (this.shuttingDown || stopped()) return await halt();
-          // Its code runs in a worker of its own, which goes with the session.
-          const served = await serveInWorker(sandbox, launch, this.config.roots[0]!);
+          // Its code, or its image, runs in a worker of its own, which goes with the session.
+          const root = this.config.roots[0]!;
+          const served = tool ? await serveToolInWorker(sandbox, tool, root) : await serveInWorker(sandbox, launch!, root);
           pluginWorkers.push(served);
           launches.set(ref.name, served.launch);
         }
@@ -955,7 +971,8 @@ export class Sessions {
         } finally {
           // Ended only once the runtime confirms its worker, and every process in it, is gone.
           if (worker) await removed(worker, named);
-          await cleanUp();
+          // Its tool and plugin servers' workers too: a browser never outlives its session.
+          await Promise.all([...pluginWorkers.splice(0).map((w) => removed(w, named)), cleanUp()]);
         }
       })
         .catch(() => undefined)

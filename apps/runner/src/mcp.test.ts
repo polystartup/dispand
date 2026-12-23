@@ -57,6 +57,17 @@ test("a runner tool is the machine's own server of that name, started behind the
   });
 });
 
+test("a runner tool with its own image starts only from its worker's launch, never on the machine", () => {
+  const browser = { command: "node", sandbox: { image: `mcr.example/playwright/mcp@sha256:${"a".repeat(64)}` } };
+  const ref = { name: "web", type: "runner" as const, tool: "browser" };
+  expect(() => mcpConfigFor([ref], { browser }, { dir: "/opt/me", entry })).toThrow(ToolRefused);
+  expect(() => codexMcpServers([ref], { browser }, { dir: "/opt/me", entry })).toThrow(ToolRefused);
+  const launch = { command: "docker", args: ["run", "-i"], env: { PATH: "/usr/bin" }, cwd: "/state/cli/tool-1" };
+  expect(mcpConfigFor([ref], { browser }, { dir: "/opt/me", entry, launches: new Map([["web", launch]]) })).toEqual({
+    web: { type: "stdio", ...entry, env: { DISPAND_PROXY: JSON.stringify(launch) } },
+  });
+});
+
 test("never from the session's folder, where the agent could plant an .npmrc", async () => {
   const dir = await realpath(await mkdtemp(join(tmpdir(), "mcp-home-")));
   const config = mcpConfigFor([{ name: "pwd", type: "runner", tool: "pwd" }], { pwd: { command: "pwd" } }, { dir, entry });

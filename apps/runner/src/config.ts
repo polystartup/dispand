@@ -33,6 +33,8 @@ export function serverUrl(server: string): string {
   return server.replace(/\/+$/, "");
 }
 
+/** A runner tool's image (`sandbox.image`), by digest only: what its owner pasted is what runs. */
+export const PINNED_IMAGE = /^[a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64}$/;
 /** A size as Docker reads it (`512m`, `4g`): digits and one unit, nothing that could add a mount option. */
 const DockerSize = z.string().regex(/^[1-9][0-9]*[bkmg]?$/i, "a size such as 512m or 4g");
 
@@ -108,6 +110,12 @@ const RunnerConfig = z.object({
         env: z.record(z.string(), z.string()).optional(),
         // The actions a poll may call besides those the server marks read-only; `[]` forbids polls.
         pollable: z.array(z.string()).optional(),
+        /**
+         * Runs the server in a worker of its own, from this image pinned by digest, `command` its
+         * entrypoint (container runner under gVisor only): an empty scratch folder, the public
+         * internet only, no model key, no polls. The runner pulls it at its start.
+         */
+        sandbox: z.strictObject({ image: z.string().regex(PINNED_IMAGE, "an image pinned by digest: name@sha256:<64 hex digits>") }).optional(),
       }),
     )
     // `hello` lists them all, up to the protocol's limit.
