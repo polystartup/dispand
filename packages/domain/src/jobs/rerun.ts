@@ -65,6 +65,8 @@ export async function rerunJob(
   if (run.source !== "agent" || !(await failureOf(db, run.id))) throw new RerunRefused("jobs.rerunNotFailed");
   const kept = keptOf(run);
   if (!kept) throw new RerunRefused("jobs.rerunKinds");
+  // Said first: retention emptied the input, so nothing about it can be compared (checked again under its lock, below).
+  if (run.contentRemovedAt) throw new RerunRefused("jobs.rerunRemoved");
   const ownerId = run.ownerId;
   if (!run.triggerId || !run.agentId || !ownerId) throw new RerunRefused("jobs.rerunGone");
   const triggerId = run.triggerId;
