@@ -64,6 +64,21 @@ test("an open approval shows its tag, where it comes from and its form", () => {
   expect(screen.getByRole("link", { name: /Open the run/ }).getAttribute("href")).toBe("/runs/run_abcdef");
 });
 
+test("an approval says what started its Job and when, and nothing for a start by hand", () => {
+  mount({ ...approval, cause: { kind: "poll", at } });
+  expect(screen.getByText(/^Started by a new item its poll found, /)).toBeTruthy();
+  cleanup();
+  mount({ ...approval, cause: { kind: "event", at, table: "Clients", operation: "updated" } });
+  expect(screen.getByText(/^Started by a row changed in Clients, /)).toBeTruthy();
+  cleanup();
+  // The table is gone: the line still reads.
+  mount({ ...approval, cause: { kind: "event", at, table: null, operation: "created" } });
+  expect(screen.getByText(/^Started by a row added to a deleted table, /)).toBeTruthy();
+  cleanup();
+  mount({ ...approval, cause: null });
+  expect(screen.queryByText(/^Started by/)).toBeNull();
+});
+
 test("an open question is tagged a question", () => {
   mount({ ...base, kind: "question", status: "pending", payload: choice });
   expect(screen.getByText("Question")).toBeTruthy();
