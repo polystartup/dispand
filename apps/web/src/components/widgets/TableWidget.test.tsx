@@ -53,3 +53,27 @@ test("a table shows a row per record, an image as its thumbnail, and opens a row
   fireEvent.keyDown(name.closest("tr")!, { key: "Enter" });
   expect(navigate).toHaveBeenCalledOnce();
 });
+
+test("a table shows the label of a linked row, not its id", async () => {
+  fake.tables.get.mockResolvedValue({
+    ...table,
+    fields: [{ id: "f_client", tableId: "tbl_1", name: "Client", type: "reference" as const, choices: [], position: 0, referencesTableId: "tbl_2" }],
+  });
+  fake.rows.list.mockResolvedValue({
+    rows: [rowView({ tableId: "tbl_1", values: { f_client: "row_9" } })],
+    total: 1,
+    attachments: {},
+    references: { row_9: { tableId: "tbl_2", label: "Acme" } },
+  });
+  fake.rows.stream.mockResolvedValue((async function* () {})());
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TableWidget
+        widget={{ id: "w1", pageId: "p", type: "table", title: "Projects", tableId: "tbl_1", config: { fieldIds: ["f_client"] }, layout: {} } as never}
+        editing={false}
+      />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Acme")).toBeTruthy();
+  expect(screen.queryByText("row_9")).toBeNull();
+});

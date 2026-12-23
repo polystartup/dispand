@@ -69,9 +69,19 @@ export function dataNotice(t: TFunction<["dashboard", "common"]>, table: { error
 }
 
 /** A cell as the widgets show it: the files of a files cell as thumbnails, the rest read-only. */
-export function WidgetCell({ field, value, files }: { field: FieldSchema; value: Parameters<typeof CellView>[0]["value"]; files: Files }) {
+export function WidgetCell({
+  field,
+  value,
+  files,
+  references,
+}: {
+  field: FieldSchema;
+  value: Parameters<typeof CellView>[0]["value"];
+  files: Files;
+  references: Parameters<typeof CellView>[0]["references"];
+}) {
   if (field.type === "attachment") return Array.isArray(value) && value.length > 0 ? <AttachmentCell ids={value} files={files} /> : null;
-  return <CellView field={field} value={value} />;
+  return <CellView field={field} value={value} references={references} />;
 }
 
 /** "Showing 100 of N · Open in Data". */

@@ -71,3 +71,47 @@ test("in French, a grid says how many rows it shows and links to Data", async ()
   expect(screen.getByRole("link", { name: "Ouvrir dans Données" })).toBeTruthy();
   expect(screen.getByLabelText("Supprimer Projects")).toBeTruthy();
 });
+
+test("a grid shows the label of a linked row, not its id", async () => {
+  fake.tables.get.mockResolvedValue({
+    ...table,
+    fields: [
+      ...table.fields,
+      { id: "f_client", tableId: "tbl_1", name: "Client", type: "reference" as const, choices: [], position: 1, referencesTableId: "tbl_2" },
+    ],
+  });
+  fake.rows.list.mockResolvedValue({
+    rows: [rowView({ tableId: "tbl_1", values: { f_name: "Site", f_client: "row_9" } })],
+    total: 1,
+    attachments: {},
+    references: { row_9: { tableId: "tbl_2", label: "Acme" } },
+  });
+  fake.rows.stream.mockResolvedValue((async function* () {})());
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <GridWidget widget={widget(["f_name", "f_client"])} editing={false} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Acme")).toBeTruthy();
+  expect(screen.queryByText("row_9")).toBeNull();
+});
+
+test("a grid titled by a link field shows the linked row's label", async () => {
+  fake.tables.get.mockResolvedValue({
+    ...table,
+    fields: [{ id: "f_client", tableId: "tbl_1", name: "Client", type: "reference" as const, choices: [], position: 0, referencesTableId: "tbl_2" }],
+  });
+  fake.rows.list.mockResolvedValue({
+    rows: [rowView({ tableId: "tbl_1", values: { f_client: "row_9" } })],
+    total: 1,
+    attachments: {},
+    references: { row_9: { tableId: "tbl_2", label: "Acme" } },
+  });
+  fake.rows.stream.mockResolvedValue((async function* () {})());
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <GridWidget widget={widget(["f_client"])} editing={false} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Acme")).toBeTruthy();
+});
