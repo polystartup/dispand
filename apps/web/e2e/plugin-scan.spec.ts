@@ -14,7 +14,7 @@ const BASE = "http://localhost:3107";
 test.use({ baseURL: BASE });
 
 const owner = { name: "Ada", email: "ada@example.com", password: "correct horse battery" };
-const member = { name: "Mia", email: "mia@example.test", password: "a-member-password" };
+const member = { name: "Mia", email: "mia@example.test", password: "mia's own password" };
 const ENTRIES = ["warning", "clean", "notes", "pending", "failed", "limited", "malware", "soon"];
 
 const env = {
