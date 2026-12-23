@@ -44,7 +44,14 @@ export async function sendSmtp(
   const ip = await checkedAddress(server.host, options);
   // A lookup that outlived the call's deadline sends nothing.
   if (signal.aborted) throw new ToolError("tools.fail.timeout", { host: server.host });
+  // The install's own way there, if it has one: a byte stream to the checked IP, over which TLS runs as on a direct connection.
+  const connection = options.openSmtp
+    ? await options.openSmtp({ host: server.host, ip, port: server.port }, signal).catch((error: unknown) => {
+        throw signal.aborted ? new ToolError("tools.fail.timeout", { host: server.host }) : smtpReason(error, server.host);
+      })
+    : undefined;
   const transport = createTransport({
+    ...(connection ? { connection } : {}),
     host: ip,
     port: options.ports?.[server.port] ?? server.port,
     secure: server.port === 465,
@@ -64,5 +71,6 @@ export async function sendSmtp(
     throw signal.aborted ? new ToolError("tools.fail.timeout", { host: server.host }) : smtpReason(error, server.host);
   } finally {
     transport.close();
+    connection?.destroy();
   }
 }
