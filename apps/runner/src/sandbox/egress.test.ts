@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { blockList, checkDestination, modelForwarder, openEgress, refused } from "./egress.ts";
+import { blockList, checkDestination, MAX_MODEL_REQUEST, modelForwarder, openEgress, refused } from "./egress.ts";
 
 /** Names for IPv6 metadata services, and a public one: what a name resolves to is checked, not the name. */
 const NAMES: Record<string, string> = {
@@ -106,5 +106,91 @@ test("a malformed request target gets a 400, and the forwarder keeps serving", a
     expect(await raw("POST /anthropic/v1/files HTTP/1.1")).toBe("HTTP/1.1 403 Forbidden");
   } finally {
     server.close();
+  }
+});
+
+test("each charged call through the forwarder is reported by its provider's counts, and none goes out once held", async () => {
+  const { createServer } = await import("node:http");
+  const listen = async (s: import("node:http").Server) => {
+    await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
+    return `http://127.0.0.1:${(s.address() as { port: number }).port}`;
+  };
+  const sse = [
+    {
+      type: "message_start",
+      message: {
+        model: "claude-haiku-4-5-20251001",
+        usage: { input_tokens: 10, cache_read_input_tokens: 4, cache_creation_input_tokens: 6, cache_creation: { ephemeral_1h_input_tokens: 2 } },
+      },
+    },
+    { type: "content_block_delta", delta: { text: "hi" } },
+    { type: "message_delta", usage: { output_tokens: 7 } },
+    { type: "message_stop" },
+  ];
+  const provider = createServer((req, res) => {
+    req.resume();
+    if (req.url === "/v1/messages/count_tokens") return void res.end('{"input_tokens":3}');
+    if (req.headers["x-moved"]) return void res.writeHead(302, { location: "http://elsewhere.invalid/" }).end();
+    // Never answers: the worker gives up before any header.
+    if (req.headers["x-slow"]) return;
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    // Split mid-line: a frame across two chunks is read whole.
+    const body = sse.map((f) => `event: ${f.type}\ndata: ${JSON.stringify(f)}\n\n`).join("");
+    res.write(body.slice(0, 40));
+    res.end(body.slice(40));
+  });
+  let held = false;
+  const reports: unknown[] = [];
+  const forwarder = createServer(
+    modelForwarder({ anthropic: "k" }, new Set(), { anthropic: await listen(provider) }, { held: () => held, used: (r) => reports.push(r) }),
+  );
+  const base = await listen(forwarder);
+  const post = (path: string) => fetch(`${base}/anthropic${path}`, { method: "POST", body: "{}" });
+  try {
+    await (await post("/v1/messages")).text();
+    await (await post("/v1/messages/count_tokens")).text();
+    await vi.waitFor(() => expect(reports).toHaveLength(1));
+    expect(reports[0]).toEqual({
+      type: "usage",
+      login: "key",
+      models: [{ model: "claude-haiku-4-5", input: 10, cacheRead: 4, cacheWrite: 6, cacheWrite1h: 2, output: 7 }],
+    });
+    // Cut before its provider answered: still reported, sized from the request.
+    const cut = new AbortController();
+    const slow = fetch(`${base}/anthropic/v1/messages`, { method: "POST", body: "x".repeat(300), headers: { "x-slow": "1" }, signal: cut.signal });
+    await new Promise((r) => setTimeout(r, 100));
+    cut.abort();
+    await slow.catch(() => undefined);
+    await vi.waitFor(() => expect(reports).toHaveLength(2));
+    expect(reports[1]).toMatchObject({ estimated: true, models: [{ model: "unknown", input: 100, output: 0 }] });
+    // A redirect is never followed, and charges nothing.
+    expect((await fetch(`${base}/anthropic/v1/messages`, { method: "POST", body: "{}", headers: { "x-moved": "1" } })).status).toBe(502);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(reports).toHaveLength(2);
+    held = true;
+    expect((await post("/v1/messages")).status).toBe(403);
+    expect(reports).toHaveLength(2);
+  } finally {
+    forwarder.close();
+    provider.close();
+  }
+});
+
+test("the forwarder refuses an OpenAI response asked to run in the background, which it couldn't count or stop, and a request past 32 MiB", async () => {
+  const { createServer } = await import("node:http");
+  const provider = createServer((_req, res) => res.end("{}"));
+  await new Promise<void>((r) => provider.listen(0, "127.0.0.1", r));
+  const origin = `http://127.0.0.1:${(provider.address() as { port: number }).port}`;
+  const forwarder = createServer(modelForwarder({ openai: "k" }, new Set(), { openai: origin }, { held: () => false, used: () => {} }));
+  await new Promise<void>((r) => forwarder.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${(forwarder.address() as { port: number }).port}/openai/v1/responses`;
+  try {
+    expect((await fetch(base, { method: "POST", body: JSON.stringify({ model: "m", background: true }) })).status).toBe(403);
+    expect((await fetch(base, { method: "POST", body: JSON.stringify({ model: "m" }) })).status).toBe(200);
+    // Past the providers' own request limit, it isn't read further.
+    expect((await fetch(base, { method: "POST", body: Buffer.alloc(MAX_MODEL_REQUEST + 1) })).status).toBe(413);
+  } finally {
+    forwarder.close();
+    provider.close();
   }
 });

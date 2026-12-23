@@ -17,6 +17,7 @@ import {
   type EgressOptions,
   guardedFetch,
   type HostAddresses,
+  type Meter,
   hostAddressesFrom,
   OWNER_LABEL,
   selfContainer,
@@ -189,8 +190,11 @@ export class Sandbox {
       plugins = [],
       marketplace,
       requirements,
+      meter,
     }: {
       model?: boolean;
+      /** The session's: refusals while it is held, and a report for each call its forwarder sends on the runner's key. */
+      meter?: Meter;
       relay?: (req: IncomingMessage, res: ServerResponse) => void;
       plugins?: { pluginId: string; dir: string }[];
       marketplace?: string;
@@ -244,7 +248,7 @@ export class Sandbox {
           owner,
           keys: model && !relay ? (this.options.keys ?? {}) : {},
           hostAddresses: this.hostAddresses(),
-          ...(relay ? { relay } : {}),
+          ...(relay ? { relay } : meter ? { meter } : {}),
           ...(this.options.origins ? { origins: this.options.origins } : {}),
           ...(this.options.docker ? { docker: this.options.docker } : {}),
         });

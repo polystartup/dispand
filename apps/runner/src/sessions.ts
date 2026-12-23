@@ -35,6 +35,7 @@ import { removeMemoryFiles, writeMemoryFiles } from "./memory.ts";
 import { usageStore } from "./usage.ts";
 import { withKeptWindows } from "./plan-limits.ts";
 import { copyAttachments } from "./attachments.ts";
+import type { Meter } from "./sandbox/egress.ts";
 import { NATIVE_PLUGINS, type Sandbox, type Worker } from "./sandbox/worker.ts";
 import { connectTools, type SessionTools } from "./sandbox/tools.ts";
 import { serveInWorker } from "./sandbox/plugins.ts";
@@ -261,6 +262,8 @@ export class Sessions {
   private readonly endedGrants = new Set<string>();
   /** Sessions between turns (after `turn-end`): a grant that ends there retires the worker, which is no failure. */
   private readonly idle = new Set<string>();
+  /** Sessions the server held at a limit (`session.interrupt`'s `hold`): their forwarder sends no call on the runner's key. */
+  private readonly held = new Set<string>();
   /** Each run's session that holds a grant, until the runtime confirms its worker gone. */
   private readonly grantRuns = new Map<string, Promise<unknown>>();
 
@@ -555,8 +558,14 @@ export class Sessions {
     } else if (msg.type === "session.answer") session.answer(msg.questionId, msg.answer);
     else if (msg.hold) {
       console.log(`dispand-runner: session ${msg.sessionId} held (${msg.hold})`);
+      this.held.add(msg.sessionId);
       await session.hold();
     } else await session.interrupt();
+  }
+
+  /** A session's side of its worker's model forwarder: refused while held, and each call's report sent as the session's. */
+  private meter(sessionId: string, emit: (event: HarnessEvent) => void): Meter {
+    return { held: () => this.held.has(sessionId), used: (report) => void (report && emit(report)) };
   }
 
   /** Fetches a plugin's server, checked against this machine's record, ready to start. */
@@ -818,7 +827,7 @@ export class Sessions {
             plugins,
             ...(market ? { marketplace: market.dir } : {}),
             ...(requirements ? { requirements: requirements.dir } : {}),
-            ...(relay ? { relay: relay.handle } : {}),
+            ...(relay ? { relay: relay.handle } : { meter: this.meter(start.sessionId, emit) }),
           })
         : undefined;
       if (relay) {
@@ -868,9 +877,11 @@ export class Sessions {
         ...this.planLimits(start.harness, start.grant?.enrollmentId),
         ...jobServer,
       };
+      // Its worker's forwarder reports each call on the runner's key: the CLI's own reports would count them twice.
+      const cliEmit = worker && !relay ? (event: HarnessEvent) => void (event.type !== "usage" && emit(event)) : emit;
       const session =
         start.harness === "codex"
-          ? startCodexSession(start, cwd, emit, {
+          ? startCodexSession(start, cwd, cliEmit, {
               codexPath: program?.path ?? codex!.codexPath,
               ...(program?.copiesDir ? { copiesDir: program.copiesDir } : {}),
               ...(codex!.env ? { env: codex!.env } : {}),
@@ -898,7 +909,7 @@ export class Sessions {
               skillAliases: aliases,
               ...(codexMcp ? { mcp: codexMcp } : {}),
             })
-          : startClaudeSession(start, cwd, emit, {
+          : startClaudeSession(start, cwd, cliEmit, {
               ...claude,
               // Loaded whole by Claude Code from their read-only mounts.
               ...(plugins.length
@@ -950,6 +961,7 @@ export class Sessions {
         .catch(() => undefined)
         .finally(() => {
           this.live.delete(start.sessionId);
+          this.held.delete(start.sessionId);
           this.inputs.end(start.sessionId);
           this.bridges.delete(start.sessionId);
           this.folders.delete(start.sessionId);
