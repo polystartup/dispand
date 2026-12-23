@@ -789,6 +789,7 @@
     "rerunOff": "Its trigger is off: turn it on to run this Job again.",
     "rerunChanged": "Its trigger changed since: this Job can't run again on the same input.",
     "rerunRemoved": "What started this Job was removed after the retention period: it can't run again.",
+    "rerunAccess": "Its agent may no longer read what started this Job: it can't run again.",
     "rerunDone": "This Job was already run again.",
     "rerunHeld": "A budget holds this trigger's new Jobs: this Job can't run again now.",
     "rerunNoRoom": "This trigger can't start another Job now: it reached its Jobs per hour, or it runs one at a time and a Job is running. Try again later."

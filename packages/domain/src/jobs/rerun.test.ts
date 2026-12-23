@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { audit, runs, triggers } from "../db/schema.ts";
+import { agents, audit, runs, triggers } from "../db/schema.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { STOPPED } from "../engine/errors.ts";
@@ -65,6 +65,9 @@ test("a manager runs a member's failed Job again as theirs, on the workspace's c
   const { runId } = await s.rerun(failed, s.mia);
   expect(await s.runOf(runId)).toMatchObject({ ownerId: s.ana.ownerId, rerunOf: failed, trigger: { type: "manual", byOther: true } });
   expect(await ownActor(s.db, await s.runOf(runId), "claude-code")).toBeNull();
+  // Nor a consult it asks: its chain isn't all hers, its first Job pressed by someone else.
+  const consult = { ...(await s.runOf(runId)), trigger: { type: "consult" as const, questionId: "question_q", outputs: {} } };
+  expect(await ownActor(s.db, { ...consult, cause: { kind: "consult", questionId: "question_q", jobId: runId, depth: 1 } }, "claude-code")).toBeNull();
   expect(await s.runOf(failed)).toMatchObject({ failureAcknowledgedBy: s.mia.ownerId });
 });
 
@@ -122,4 +125,30 @@ test("a table change's input starts an event Job; a trial is of a schedule or a 
     firing: { type: "event", eventId: "event_e", outputs: { row_id: "row_r" }, byOther: true },
   });
   expect(startOf(trigger, input, true)).toBeNull();
+});
+
+test("a table change's Job doesn't run again once its agent may no longer read that table", async () => {
+  const s = await setup();
+  const table = await call(router.tables.create, { name: "Leads" }, { context: s.owner });
+  await call(router.tables.setPrimitive, { id: table.id, primitive: true }, { context: s.owner });
+  await s.db
+    .update(agents)
+    .set({ bundles: ["data"] })
+    .where(eq(agents.id, s.clerk.id));
+  const watch = await call(
+    router.triggers.create,
+    { agentId: s.clerk.id, name: "New lead", instructions: "Look.", config: { kind: "primitive", tableId: table.id, operations: ["created"] } },
+    { context: s.owner },
+  );
+  const input = { kind: "event" as const, eventId: "event_e", outputs: { operation: "created", table_id: table.id, row_id: "row_r" } };
+  const failed = await s.engine.startFromInput(watch.id, s.owner.ownerId, input, { trial: false });
+  await s.fail(failed);
+  await s.db.update(agents).set({ bundles: [] }).where(eq(agents.id, s.clerk.id));
+  await expect(s.rerun(failed, s.owner)).rejects.toMatchObject({ data: { key: "jobs.rerunAccess" } });
+  await s.db
+    .update(agents)
+    .set({ bundles: ["data"] })
+    .where(eq(agents.id, s.clerk.id));
+  const { runId } = await s.rerun(failed, s.owner);
+  expect(await s.runOf(runId)).toMatchObject({ cause: { kind: "event", eventId: "event_e", depth: 0 }, trigger: { type: "event", outputs: input.outputs } });
 });

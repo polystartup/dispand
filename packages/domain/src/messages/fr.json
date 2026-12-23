@@ -789,6 +789,7 @@
     "rerunOff": "Son déclencheur est désactivé : activez-le pour relancer ce Job.",
     "rerunChanged": "Son déclencheur a changé depuis : ce Job ne peut pas être relancé sur la même entrée.",
     "rerunRemoved": "Ce qui a lancé ce Job a été supprimé après la durée de conservation : il ne peut pas être relancé.",
+    "rerunAccess": "Son agent ne peut plus lire ce qui a lancé ce Job : il ne peut pas être relancé.",
     "rerunDone": "Ce Job a déjà été relancé.",
     "rerunHeld": "Un budget retient les nouveaux Jobs de ce déclencheur : ce Job ne peut pas être relancé maintenant.",
     "rerunNoRoom": "Ce déclencheur ne peut pas lancer un autre Job maintenant : il a atteint ses Jobs par heure, ou il lance un Job à la fois et un Job est en cours. Réessayez plus tard."
