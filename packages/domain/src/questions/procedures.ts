@@ -103,6 +103,16 @@ const waiting = (db: Db, userId: string, workspaceId: string) => and(inbox(db, u
 /** What waits for the person, as the Inbox lists it and the bell counts it: their pending items, and the answers awaiting their consent. */
 const waitingFor = (db: Db, userId: string, workspaceId: string) => or(waiting(db, userId, workspaceId), awaitingConsentOf(db, userId, workspaceId));
 
+/** How many items wait for the person in the workspace, the Inbox's own items only (no failures, no setups): a push's badge. */
+export async function waitingTotal(db: Db, userId: string, workspaceId: string): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(questionsTable)
+    .leftJoin(stepRuns, eq(stepRuns.id, questionsTable.stepRunId))
+    .where(waitingFor(db, userId, workspaceId));
+  return row!.n;
+}
+
 /**
  * How many items need the person: after the Inbox's own check at use, what waits for them, the
  * items their failures make (`jobs/failures.ts`, one per source), and their setups (`platform/setup-inbox.ts`, one per
@@ -111,18 +121,14 @@ const waitingFor = (db: Db, userId: string, workspaceId: string) => or(waiting(d
  */
 async function pendingCount(context: Parameters<typeof checkListed>[0] & Pick<RunReader, "job">) {
   await checkListed(context);
-  const [row] = await context.db
-    .select({ n: count() })
-    .from(questionsTable)
-    .leftJoin(stepRuns, eq(stepRuns.id, questionsTable.stepRunId))
-    .where(waitingFor(context.db, context.actorId, context.access.workspaceId));
+  const waitingNow = await waitingTotal(context.db, context.actorId, context.access.workspaceId);
   const failed = await failureItemsOf({ db: context.db, job: context.job, ownerId: context.actorId }, context.access.workspaceId);
   const setups = await setupsWaiting(context, context.actorId, context.access);
   const stuck =
     (await lostSignIns(context.db, context.actorId, context.access)).length +
     (await failingPolls(context.db, context.actorId, context.access)).length +
     (await heldRunners({ db: context.db, job: context.job, ownerId: context.actorId }, context.hub, context.access)).length;
-  return { count: row!.n + failed + setups.length + stuck };
+  return { count: waitingNow + failed + setups.length + stuck };
 }
 
 /** The most done items the Inbox lists (every open one is listed). */
