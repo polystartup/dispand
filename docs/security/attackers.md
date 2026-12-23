@@ -208,7 +208,8 @@ change. [agents.md](agents.md), [plugins.md](plugins.md), [sessions.md](sessions
 
 - **A tool server** sees the arguments and headers sent to it, and writes its actions' names,
   descriptions and results (an author above). Its headers go only to its origin, what it returns is
-  bounded and redacted of them, and its errors reach people as short reasons.
+  bounded and redacted of them, and its errors reach people as short reasons, quoting at most one
+  bounded, redacted line of what it said.
 - **A model provider** sees every prompt, tool result and attachment of the sessions sent to it.
 - **A push service** carries each notification, encrypted to the browser: a sentence saying the
   item's kind and, when there is one, the agent or workflow it is for, a count and an item's id.
