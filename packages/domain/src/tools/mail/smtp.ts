@@ -31,8 +31,17 @@ export function smtpReason(error: unknown, host: string): ToolError {
  * checked against the host name, TLS from the start on 465 and STARTTLS required on 587, so the
  * password never goes out in the clear.
  */
-export async function sendSmtp(server: MailServerAddress, target: ToolTarget, options: MailServerOptions, signal: AbortSignal, built: Built) {
+/** Returns the recipients the server refused while taking the message for the others. */
+export async function sendSmtp(
+  server: MailServerAddress,
+  target: ToolTarget,
+  options: MailServerOptions,
+  signal: AbortSignal,
+  built: Built,
+): Promise<string[]> {
   const ip = await checkedAddress(server.host, options);
+  // A lookup that outlived the call's deadline sends nothing.
+  if (signal.aborted) throw new ToolError("tools.fail.timeout", { host: server.host });
   const transport = createTransport({
     host: ip,
     port: options.ports?.[server.port] ?? server.port,
@@ -48,7 +57,8 @@ export async function sendSmtp(server: MailServerAddress, target: ToolTarget, op
   const stop = () => transport.close();
   signal.addEventListener("abort", stop, { once: true });
   try {
-    await transport.sendMail({ envelope: built.envelope, raw: built.raw });
+    const info = await transport.sendMail({ envelope: built.envelope, raw: built.raw });
+    return (info.rejected ?? []).map(String);
   } catch (error) {
     throw signal.aborted ? new ToolError("tools.fail.timeout", { host: server.host }) : smtpReason(error, server.host);
   } finally {

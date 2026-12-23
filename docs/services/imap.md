@@ -40,7 +40,10 @@ polls and the same-tool check apply as they are.
 - **Sending.** `send_message` builds the message the same way and sends it through the address's SMTP
   server with nodemailer: the checked IP, the host name as TLS `servername`, TLS from the start on
   465 and STARTTLS required on 587 (`requireTLS`), so the password never goes out in the clear.
-  The catalog makes it ask by default. A copy goes to the folder marked `\Sent` (else a top-level
+  The catalog makes it ask by default, and its recipients and subject are always arguments (a reply
+  takes only its threading headers from the original), so the question shows all of them.
+  Recipients the server refuses while taking the others come back as `rejected`; a lookup that
+  outlives the deadline sends nothing. A copy goes to the folder marked `\Sent` (else a top-level
   `Sent`), except for Gmail, whose SMTP server keeps one; a copy that fails is said in the result
   (`sentCopy: false`), never as a failure an agent would retry by sending again.
   `DISPAND_MAIL_SMTP=off` (`imapServer({ smtp: false })`) leaves it out of the listing, and a call

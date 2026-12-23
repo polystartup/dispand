@@ -194,7 +194,7 @@ const TOOLS: Tool[] = [
   {
     name: "send_message",
     description:
-      "Send a message now through the mailbox's SMTP server, and keep a copy in Sent. With `replyToMessageId`, a reply: to its sender and with its subject unless given.",
+      "Send a message now through the mailbox's SMTP server, and keep a copy in Sent. With `replyToMessageId`, a reply in that message's thread: give its recipients and subject all the same.",
     inputSchema: {
       type: "object",
       properties: {
@@ -205,7 +205,7 @@ const TOOLS: Tool[] = [
         replyToMessageId: { type: "string", description: "The id of the message it replies to, as search_messages gives it." },
         folder: { type: "string", description: "The folder of the message it replies to, INBOX by default." },
       },
-      required: ["body"],
+      required: ["to", "subject", "body"],
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
   },
@@ -312,7 +312,7 @@ async function specialFolder(client: ImapFlow, use: "\\Drafts" | "\\Sent", name:
 }
 
 /** What an action may do besides IMAP: who the mail is from, and sending it within the call's deadline. */
-type Mailbox = { from: string; signal: AbortSignal; send: (built: Built, signal: AbortSignal) => Promise<void>; savesSent: boolean };
+type Mailbox = { from: string; signal: AbortSignal; send: (built: Built, signal: AbortSignal) => Promise<string[]>; savesSent: boolean };
 
 /** A new message, or a reply in its thread (to its sender, with its subject, unless given), built within the budget. */
 async function outgoing(client: ImapFlow, args: Record<string, unknown>, from: string) {
@@ -341,9 +341,10 @@ async function createDraft(client: ImapFlow, args: Record<string, unknown>, box:
 }
 
 async function sendMessage(client: ImapFlow, args: Record<string, unknown>, box: Mailbox): Promise<CallToolResult> {
-  const { built, to, subject } = await outgoing(client, args, box.from);
+  // Nothing taken from the original: the question before sending shows every recipient and the subject.
+  const { built, to, subject } = await outgoing(client, { ...args, to: text(args.to), subject: text(args.subject) }, box.from);
   if (built.envelope.to.length === 0) throw new ToolError("tools.fail.mailNoRecipient");
-  await box.send(built, box.signal);
+  const rejected = await box.send(built, box.signal);
   // Sent: a copy where the mail app shows it, unless the provider keeps one itself. Once sent, a
   // copy that fails is said, never a failure an agent would retry by sending again.
   const copied =
@@ -354,7 +355,7 @@ async function sendMessage(client: ImapFlow, args: Record<string, unknown>, box:
         () => true,
         () => false,
       ));
-  return json({ sent: true, to, subject, ...(copied ? {} : { sentCopy: false }) });
+  return json({ sent: true, to, subject, ...(rejected.length ? { rejected } : {}), ...(copied ? {} : { sentCopy: false }) });
 }
 
 type Action = (client: ImapFlow, args: Record<string, unknown>, box: Mailbox) => Promise<CallToolResult>;

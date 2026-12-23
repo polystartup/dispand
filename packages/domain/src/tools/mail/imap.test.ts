@@ -252,8 +252,16 @@ describe("sending", () => {
     expect(sent.structured).toEqual({ sent: true, to: mail.user, subject: "Sent now" });
     await expect.poll(async () => (await rawOf("INBOX", "Sent now"))?.source).toContain("Hello");
     expect((await rawOf("Sent", "Sent now"))?.flags).toEqual(["\\Seen"]);
+    // A reply threads, yet takes nobody from the original: the question showed every recipient.
+    await deliver("Replies", [{ raw: message("Plan", "OK?"), at: new Date() }]);
+    const [plan] = (await tools.callAction(target(), "search_messages", { folder: "Replies" }, signal())).structured!.messages as { id: string }[];
+    const reply = { replyToMessageId: plan!.id, folder: "Replies", body: "Yes" };
+    await expect(tools.callAction(target(), "send_message", reply, signal())).rejects.toMatchObject({ say: { key: "tools.fail.mailNoRecipient" } });
+    await tools.callAction(target(), "send_message", { ...reply, to: mail.user, subject: "Re: Plan" }, signal());
+    expect((await rawOf("Sent", "Re: Plan"))?.source).toMatch(/^In-Reply-To: <Plan@mail\.test>\r$/m);
     // The inbox is shared with the other tests: what arrived there goes.
-    await removeFrom("INBOX", "Sent now");
+    await expect.poll(async () => (await rawOf("INBOX", "Re: Plan")) !== undefined).toBe(true);
+    for (const subject of ["Sent now", "Re: Plan"]) await removeFrom("INBOX", subject);
     await expect(tools.callAction(target(), "send_message", { subject: "Nobody", body: "x" }, signal())).rejects.toMatchObject({
       say: { key: "tools.fail.mailNoRecipient" },
     });
