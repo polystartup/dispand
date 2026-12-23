@@ -1,3 +1,4 @@
+import "./dispatcher.ts";
 import { commandSources, discoverCommands } from "./commands.ts";
 import { stagedSources } from "./native-skills.ts";
 import { discoverModels } from "./models.ts";
