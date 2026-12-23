@@ -185,7 +185,7 @@
     },
     "mail": {
       "address": "Enter a valid email address.",
-      "useMicrosoft": "Outlook.com, Hotmail and Live addresses don't accept passwords from other apps: sign in with Microsoft instead.",
+      "useMicrosoft": "Outlook.com, Hotmail and Live addresses don't accept passwords from other apps: connect them with Microsoft 365 mail instead.",
       "servers": "Dispand doesn't know the mail servers of {{domain}}: enter them, as your provider or IT team gives them.",
       "host": "Enter the server's name, such as imap.example.com.",
       "port": "Use port 993 or 143 for IMAP, and 465 or 587 for SMTP.",

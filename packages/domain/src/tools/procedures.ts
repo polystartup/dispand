@@ -19,7 +19,7 @@ import { tickStep } from "../platform/setup-steps.ts";
 import { readableRun, runNotFound, stillReadable } from "../workspace/access.ts";
 import { CATALOG, catalogEntry, declaredActions, defaultDisabled, fillHeaders, MissingSetting, runnerSnippet, searchCatalog } from "./catalog.ts";
 import { IMAP_ENTRY, mailTool } from "./mail/address.ts";
-import { AUTHS, TRANSPORTS } from "./mcp.ts";
+import { AUTHS, ToolError, TRANSPORTS } from "./mcp.ts";
 import { newSignIn, noSignIn, oauthStep, oauthStore, sameTarget } from "./oauth-store.ts";
 import { pollableActions, pollableNames } from "./pollable.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
@@ -156,6 +156,12 @@ const fromEntry = (entry: HttpEntry, name: string | undefined) => ({
   actions: declaredActions(entry),
 });
 
+/** A listing's failure as the caller's refusal, in Dispand's words. */
+function refused(error: unknown): never {
+  if (error instanceof ToolError) bad(error.say.key, error.say.values);
+  throw error;
+}
+
 /**
  * An HTTP entry's address and headers from what was entered: its own address and its header
  * templates filled, or for an IMAP mailbox, the address built from its servers and its user and
@@ -196,6 +202,8 @@ const installFromCatalog = managerProcedure
     // An OAuth entry is connected afterwards, on the tool's page, with the owner's own client.
     if (entry.oauth) return { tool: await createTool(context, { ...fromEntry(entry, input.name), oauth: true }) };
     const { url, headers, name } = entryTarget(entry, input.settings);
+    // A mailbox signs in before it is added: a refused password or server is said on the form, and nothing is left half made.
+    if (entry.id === IMAP_ENTRY) await context.tools.listActions({ url, transport: entry.transport, headers, catalogId: entry.id }).catch(refused);
     const tool = await createTool(context, { ...fromEntry(entry, input.name ?? name), url, headers });
     return { tool };
   });

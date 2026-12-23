@@ -52,7 +52,7 @@ The callback is `https://app.dispand.com/oauth/callback`.
 
 Then, in Dispand:
 
-1. Open the account menu, then **Plugins**, then the **Tools** tab, click **Browse catalog**, pick **Gmail** and click **Install**. The tool is added but not connected: nothing calls it before you sign in.
+1. Open the account menu, then **Plugins**, then the **Tools** tab, click **Browse catalog**, pick **Mail**, then **Google**, and click **Install**. The tool is added but not connected: nothing calls it before you sign in.
 2. Open the tool, click **Enter a client id**, enter the **Client id** and **Client secret**, then click **Connect**. If the tool says it uses the Google client this install provides, you may click **Connect** without entering one. Entering the client is for a manager; any member can click **Connect** afterwards.
 3. Google asks you to pick the account and to allow reading, drafting and sending mail. Accept. Back in Dispand the tool says "Connected." and lists its actions.
 

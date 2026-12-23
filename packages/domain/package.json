@@ -31,7 +31,8 @@
     "./plugins/names": "./src/plugins/names.ts",
     "./test-support": "./src/runners/test-support.ts",
     "./test-wait": "./src/runners/test-wait.ts",
-    "./test-support-source": "./src/test-support-source.ts"
+    "./test-support-source": "./src/test-support-source.ts",
+    "./tools/mail/address": "./src/tools/mail/address.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",
