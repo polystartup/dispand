@@ -101,6 +101,8 @@ type Call = Extract<ServerToRunner, { type: "tool.call" }>;
 type Called = Extract<RunnerToServer, { type: "tool.called" }>;
 type FilesFetch = Extract<ServerToRunner, { type: "files.fetch" }>;
 type FilesFetched = Extract<RunnerToServer, { type: "files.fetched" }>;
+type FilesSend = Extract<ServerToRunner, { type: "files.send" }>;
+type FilesSent = Extract<RunnerToServer, { type: "files.sent" }>;
 /** A `request` waiting for its reply, from that runner only. */
 type Waiting = { runnerId: string; type: Reply["type"]; resolve: (reply: Reply) => void; reject: (err: Error) => void };
 
@@ -189,6 +191,8 @@ export class RunnerHub {
   private subscribedHandler: SubscribedHandler = async () => {};
   /** `request`s waiting for their reply, by request id. */
   private readonly waiting = new Map<string, Waiting>();
+  /** The bytes a runner uploaded for its `files.send` still waiting (`takeUpload`), until `sendFile` settles. */
+  private readonly uploads = new Map<string, Buffer>();
   /** Last-seen writes of ended connections, until they settle: `close()` waits for them. */
   private readonly lastSeenWrites = new Set<Promise<unknown>>();
 
@@ -402,6 +406,39 @@ export class RunnerHub {
         }
       },
     );
+  }
+
+  /**
+   * Asks the runner for a file in a session's run folder (`files.send`): its bytes, uploaded to `RUNNER_FILES_PATH/<requestId>`
+   * while the request waits, or the runner's reason for the agent. The request id is this server's, minted for one session.
+   */
+  sendFile(runnerId: string, msg: FilesSend, timeoutMs = 75_000): Promise<{ bytes: Buffer } | { error: string }> {
+    return traces.startActiveSpan("runner.files_send", { attributes: { "dispand.runner.id": runnerId, "dispand.session.id": msg.sessionId } }, async (span) => {
+      let result = "failed";
+      try {
+        const reply = (await this.ask(runnerId, msg, timeoutMs)) as FilesSent;
+        const bytes = this.uploads.get(msg.requestId);
+        result = reply.error === undefined && bytes ? "ok" : "refused";
+        return bytes && reply.error === undefined ? { bytes } : { error: reply.error ?? "The runner didn't hand over the file." };
+      } catch (err) {
+        recordError(span, errorKind(err));
+        logError("runner file send failed", err, { runnerId });
+        throw err;
+      } finally {
+        this.uploads.delete(msg.requestId);
+        span.setAttribute("dispand.result", result);
+        span.end();
+        counts.counter("dispand.runner.file_sends").add(1, { "dispand.result": result });
+      }
+    });
+  }
+
+  /** Keeps a runner's upload for its own `files.send` that is still waiting, once; false for anything else. */
+  takeUpload(runnerId: string, requestId: string, bytes: Buffer): boolean {
+    const waiting = this.waiting.get(requestId);
+    if (waiting?.runnerId !== runnerId || waiting.type !== "files.sent" || this.uploads.has(requestId)) return false;
+    this.uploads.set(requestId, bytes);
+    return true;
   }
 
   refreshClis(runnerId: string, requestId: string): Promise<CliReply> {
