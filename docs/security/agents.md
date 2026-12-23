@@ -467,14 +467,15 @@
   run folder, where it stays with the run folder's other files: a Job that loses the right later reads no new copy, but
   its CLI can still read the one already there. Stem doesn't hold the tool: a connected AI app holds exactly Stem's tools and has no model call of ours
   to carry a file. Its Audit row holds the file's id and size.
-- **A Job hands over only a file it makes or may read, and only in its own chat.** `files_save` (`platform/files-save.ts`)
+- **A Job hands over only a file of its own, and only in its own chat.** `files_save` (`platform/files-save.ts`)
   stores a name and text as a file of the Job, within the Job's limits and the organization's (`storeJobFiles`), or hands
-  over a file the Job may read now (`readableFiles`, the same check and the same "Not found" as `files_read`). The tool
+  over a file of the Job's own it may read now (`readableFiles`, the same "Not found" as `files_read` for any other). The tool
   message it writes carries the file (`messages.files`) with a `file` result, the only writer of one: that is what lets
   every reader of the run download the file (`openAttachment`, through `readableRun`, so a private conversation's file
   stays its person's until it is shared), where a tool's file no message hands over stays its Job owner's. The download
   is always an attachment, never shown in the app's origin. Stem doesn't hold the tool. Its Audit row holds the file's id
-  and size.
+  and size. Left as they are: a steered Job may hand over a file (as it may write in its chat what it read, the file
+  shows nothing a message couldn't), and the Audit row is written after the message, as for every platform call.
 - **A Job writes memory only where its agent's self-learning says, and only as itself.** The
   memory tools (`memory/tools.ts`) are the Job's own: `memory_read` reads the workspace's
   memory, its own agent's, its tables' (with `data`) and another agent's only with
