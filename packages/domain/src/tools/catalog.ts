@@ -142,7 +142,11 @@ export const CATALOG: readonly CatalogEntry[] = [
     description: "Repositories, issues, pull requests and code search, as the account of the token.",
     url: "https://api.githubcopilot.com/mcp/",
     transport: "streamable-http",
-    headers: [{ name: "authorization", template: "Bearer {token}" }],
+    // Its default toolsets plus labels, so an agent can list a repository's labels (X-MCP-Toolsets, its remote-server docs).
+    headers: [
+      { name: "authorization", template: "Bearer {token}" },
+      { name: "x-mcp-toolsets", template: "default,labels" },
+    ],
     settings: [
       {
         key: "token",
@@ -151,8 +155,8 @@ export const CATALOG: readonly CatalogEntry[] = [
       },
     ],
     evidence: "https://github.com/github/github-mcp-server/blob/main/README.md",
-    // The reads of its README's default toolsets (context, repos, issues, pull_requests, users),
-    // all marked read-only there; the server lists many more once signed in, and those ask.
+    // The reads of its README's default toolsets (context, repos, issues, pull_requests, users) and
+    // of labels, all marked read-only there and in its live listing; its other actions ask.
     actions: [
       read("get_me", "Get my user profile"),
       read("get_teams", "Get teams"),
@@ -174,13 +178,14 @@ export const CATALOG: readonly CatalogEntry[] = [
       read("search_issues", "Search issues"),
       read("issue_read", "Get issue details"),
       read("get_label", "Get a specific label from a repository"),
+      read("list_label", "List labels from a repository"),
+      write("label_write", "Create, update or delete a label"),
       read("list_issue_types", "List available issue types"),
       read("list_issue_fields", "List issue fields"),
       read("list_pull_requests", "List pull requests"),
       read("search_pull_requests", "Search pull requests"),
       read("pull_request_read", "Get details for a single pull request"),
       read("search_users", "Search users"),
-      read("list_notifications", "List notifications"),
       write("issue_write", "Create or update issue/pull request"),
     ],
   }),

@@ -24,13 +24,14 @@ gives its key, in Dispand once the setup is in: a draft holds no credentials.
   - `search_issues` (reads): Search issues
   - `issue_read` (reads): Get issue details
   - `get_label` (reads): Get a specific label from a repository
+  - `list_label` (reads): List labels from a repository
+  - `label_write`: Create, update or delete a label
   - `list_issue_types` (reads): List available issue types
   - `list_issue_fields` (reads): List issue fields
   - `list_pull_requests` (reads): List pull requests
   - `search_pull_requests` (reads): Search pull requests
   - `pull_request_read` (reads): Get details for a single pull request
   - `search_users` (reads): Search users
-  - `list_notifications` (reads): List notifications
   - `issue_write`: Create or update issue/pull request
 - `catalog:firecrawl`, Firecrawl: Scrape, crawl, map and search the web, with clean Markdown results.
   - `firecrawl_scrape`: Scrape one page's content, as Markdown

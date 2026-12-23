@@ -206,7 +206,7 @@ To provide one, create it at the vendor as described above, with Dispand's callb
 
 Dropbox, Zoom, Calendly and DocuSign publish no read-only marks for their actions, so every action of theirs asks.
 
-GitHub acts as the token's account, with the token's permissions, for every agent you give the tool to. Give the token access only to the repositories and with the permissions those agents need: read access for what they read, write access for what they change, such as labels or comments on issues. See GitHub's [documentation on personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens).
+GitHub acts as the token's account, with the token's permissions, for every agent you give the tool to. Give the token access only to the repositories and with the permissions those agents need: read access for what they read, write access for what they change, such as labels or comments on issues. See GitHub's [documentation on personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens). Besides GitHub's default tools, the entry turns on its label tools, so agents can list a repository's labels without asking; creating, changing or deleting a label asks. A GitHub tool installed before this gets the label tools once a manager opens it, enters the token again and clicks **Save settings**.
 
 A tool you later point at another URL, transport or runner server stops being a catalog tool, and the catalog's defaults no longer apply to it.
 
@@ -239,7 +239,7 @@ In a Codex session, and in any session on a container runner, one call of a runn
 Give a tool to an agent on the agent's page under **Tools**, with **Add a tool**. See [Create and edit agents](../agents/agents.md). Each action then has its own permission: off, ask before use, or run without asking. The defaults depend on how the tool was added:
 
 - A tool added by URL: actions the server marks read-only run without asking; the others ask. An action the server also marks as reaching the open internet (`openWorldHint`), such as a web fetch, asks: what it sends out can carry what the agent read. A tool listed by an earlier version of Dispand keeps its earlier marks until you click **Refresh** on it; a runner tool counts no marks until its runner is updated.
-- A catalog tool: only the actions its entry lists run without asking. Gmail, for example, runs search, read and draft without asking, and asks before sending. GitHub runs its reads (issues, pull requests, repositories, code search) without asking, and asks before every write, such as creating or updating an issue, or adding a label or a comment.
+- A catalog tool: only the actions its entry lists run without asking. Gmail, for example, runs search, read and draft without asking, and asks before sending. GitHub runs its reads (issues, pull requests, repositories, code search, labels) without asking, and asks before every write, such as creating or updating an issue, or adding a label or a comment.
 - An action that appears later asks.
 
 An agent that works on a schedule stops at an Approval for each action that asks, such as each write of a GitHub triage agent. On the first Approval of each action you accept, choose **Remember this for this and all future runs**, or turn **Ask before use** off for those actions on the agent's **Settings** tab, under **Tools**. Keep it on for an action whose server asks for its own confirmation, such as sending mail with Gmail (below).

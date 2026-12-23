@@ -36,15 +36,25 @@ test('installing github seals "Bearer x" in Authorization', async () => {
   const { context, targets } = await setup();
   const result = await call(router.tools.installFromCatalog, { catalogId: "github", settings: { token: "ghp_x123" } }, { context });
   if (!("tool" in result)) throw new Error("expected a tool");
-  expect(result.tool).toMatchObject({ name: "GitHub", url: "https://api.githubcopilot.com/mcp/", headerNames: ["authorization"], catalogId: "github" });
+  expect(result.tool).toMatchObject({
+    name: "GitHub",
+    url: "https://api.githubcopilot.com/mcp/",
+    headerNames: ["authorization", "x-mcp-toolsets"],
+    catalogId: "github",
+  });
   expect(result.tool.actions.map((a) => a.name)).toEqual(["create_repository"]);
   expect(targets).toEqual([
-    { url: "https://api.githubcopilot.com/mcp/", transport: "streamable-http", headers: { authorization: "Bearer ghp_x123" }, catalogId: "github" },
+    {
+      url: "https://api.githubcopilot.com/mcp/",
+      transport: "streamable-http",
+      headers: { authorization: "Bearer ghp_x123", "x-mcp-toolsets": "default,labels" },
+      catalogId: "github",
+    },
   ]);
   expect(JSON.stringify(result)).not.toContain("ghp_x123");
   const [row] = await context.db.select().from(tools).where(eq(tools.id, result.tool.id));
   expect(JSON.stringify(row)).not.toContain("ghp_x123");
-  expect(toolTarget(row!, context.secrets).headers).toEqual({ authorization: "Bearer ghp_x123" });
+  expect(toolTarget(row!, context.secrets).headers).toEqual({ authorization: "Bearer ghp_x123", "x-mcp-toolsets": "default,labels" });
 });
 
 test("a missing setting is BAD_REQUEST naming it", async () => {
