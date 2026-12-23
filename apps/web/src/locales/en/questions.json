@@ -777,6 +777,17 @@
     "changeBudget": "Change the budget",
     "openSpending": "Open Spending",
     "loadFailed": "Could not load your notices.",
+    "openPlugin": "Open the plugin",
+    "malware": {
+      "title": "Malware found in {{plugin}}",
+      "text": "A scan found malware in the version this workspace installed. It is still installed. Open the plugin to remove or update it."
+    },
+    "lateScan": {
+      "title_one": "{{plugin}}'s scan found {{count}} warning",
+      "title_other": "{{plugin}}'s scan found {{count}} warnings",
+      "text": "{{name}} installed it before its scan finished. Read what the scan found and decide whether to keep it.",
+      "textSomeone": "It was installed before its scan finished. Read what the scan found and decide whether to keep it."
+    },
     "upgrade": {
       "title": "This workspace now has a monthly budget of {{budget}}",
       "text": "Its agents may now spend up to {{budget}} a month, and {{jobLimit}} for each Job. When a limit is reached, the work pauses; none is lost."

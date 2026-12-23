@@ -26,6 +26,7 @@ import { inStreamScope, untilRefused, managerProcedure, memberProcedure, notJob 
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
 import { type Access, authorize, hasRole } from "../workspace/authorize.ts";
 import { awaitingPersonalConsent } from "./consent.ts";
+import { pluginScanWords } from "../plugins/scan-notices.ts";
 import { answerItem, inbox, ofWorkspace } from "./answer.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
 
@@ -305,6 +306,8 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
       // The other limits on the same work (which say when a top-up leaves it held), and the trigger spending most.
       ...(reads ?? {}),
       ...(jobs ? { jobLimit: jobs } : {}),
+      // A plugin scan's notice: its plugin and who installed it, read now (`plugins/scan-notices.ts`).
+      ...(p.notice === "pluginScan" && q.pluginId ? { plugin: await pluginScanWords(context.db, context.access.workspaceId, q.pluginId, p.by) } : {}),
     });
   }
   return out;

@@ -163,6 +163,8 @@ export const RUN_ROWS = [
       "consent",
       // A run-less item's spending row: a run's own questions have none.
       "spendingId",
+      // A plugin scan's notice: its plugin.
+      "pluginId",
     ],
   ),
   // The agent's words leading its card go. Of its items, the workspace's configuration stays, and a row's or a memory's

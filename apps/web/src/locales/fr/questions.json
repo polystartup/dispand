@@ -777,6 +777,17 @@
     "changeBudget": "Modifier le budget",
     "openSpending": "Ouvrir Dépenses",
     "loadFailed": "Impossible de charger vos avis.",
+    "openPlugin": "Ouvrir le plugin",
+    "malware": {
+      "title": "Logiciel malveillant trouvé dans {{plugin}}",
+      "text": "Une analyse a trouvé un logiciel malveillant dans la version installée dans cet espace de travail. Il est toujours installé. Ouvrez le plugin pour le retirer ou le mettre à jour."
+    },
+    "lateScan": {
+      "title_one": "L’analyse de {{plugin}} a trouvé {{count}} avertissement",
+      "title_other": "L’analyse de {{plugin}} a trouvé {{count}} avertissements",
+      "text": "{{name}} l’a installé avant la fin de son analyse. Lisez ce que l’analyse a trouvé et décidez de le garder ou non.",
+      "textSomeone": "Il a été installé avant la fin de son analyse. Lisez ce que l’analyse a trouvé et décidez de le garder ou non."
+    },
     "upgrade": {
       "title": "Cet espace de travail a désormais un budget mensuel de {{budget}}",
       "text": "Ses agents peuvent désormais dépenser jusqu’à {{budget}} par mois, et {{jobLimit}} par Job. Quand une limite est atteinte, le travail se met en pause ; rien n’est perdu."

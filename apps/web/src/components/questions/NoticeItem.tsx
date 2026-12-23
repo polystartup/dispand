@@ -261,6 +261,28 @@ function useNoticeWords() {
           still: null,
           failed: t("jobLimit.failed"),
         };
+      // A scan that finished after its plugin was installed: fixed words, the plugin and who installed it read now.
+      case "pluginScan": {
+        const plugin = entry.plugin?.name ?? "";
+        const by = entry.plugin?.by;
+        const late = notice.scan === "lateWarnings";
+        const title = late ? t("notice.lateScan.title", { plugin, count: notice.count }) : t("notice.malware.title", { plugin });
+        const text = late ? (by ? t("notice.lateScan.text", { name: by.name }) : t("notice.lateScan.textSomeone")) : t("notice.malware.text");
+        return {
+          title,
+          text: [text],
+          lines: [],
+          link: t("notice.openPlugin"),
+          plugin: entry.plugin?.id,
+          act: t("notice.acknowledge"),
+          acted: t("notice.acknowledged"),
+          mute: null,
+          others: [] as string[],
+          still: null,
+          failed: t("notice.acknowledgeFailed"),
+          done: t("notice.acknowledged"),
+        };
+      }
       // The upgrade notice (unnamed here: a web file naming that word is taken for a WebSocket upgrade, `server/upgrade-entries.test.ts`).
       default: {
         const values = { budget: format.money.limit(notice.budgetCents), jobLimit: format.money.limit(notice.jobLimitCents) };
@@ -450,7 +472,13 @@ export function NoticeItem({ notice, onDone }: { notice: NoticeEntry; onDone?: O
             )}
             {words.link && (
               <Button variant="outline" asChild className={control}>
-                <Link to="/settings/spending">{words.link}</Link>
+                {"plugin" in words && words.plugin ? (
+                  <Link to="/settings/plugins/installed" search={{ plugin: words.plugin }}>
+                    {words.link}
+                  </Link>
+                ) : (
+                  <Link to="/settings/spending">{words.link}</Link>
+                )}
               </Button>
             )}
           </div>

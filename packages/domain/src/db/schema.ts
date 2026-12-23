@@ -1702,6 +1702,8 @@ export const questions = pgTable(
     // Null for a notice about spending, which hangs on its spending row instead (`runBound` reads the others) and is the workspace's, not an owner's.
     runId: text("run_id").references(() => runs.id, { onDelete: "cascade" }),
     spendingId: text("spending_id").references(() => spending.id, { onDelete: "cascade" }),
+    // A notice about an installed plugin's scan hangs on its plugin instead, and goes with it.
+    pluginId: text("plugin_id").references((): AnyPgColumn => plugins.id, { onDelete: "cascade" }),
     // A checkpoint's Approval has no session (and, outside a chat, no step).
     stepRunId: text("step_run_id").references(() => stepRuns.id, { onDelete: "cascade" }),
     sessionId: text("session_id"),
@@ -1763,8 +1765,14 @@ export const questions = pgTable(
     index("questions_spending_idx")
       .on(t.spendingId)
       .where(sql`${t.spendingId} is not null`),
+    index("questions_plugin_idx")
+      .on(t.pluginId)
+      .where(sql`${t.pluginId} is not null`),
     // A notice is never a run's.
-    check("questions_run_or_spending", sql`(${t.runId} is not null or ${t.spendingId} is not null) and (${t.kind} <> 'notice' or ${t.runId} is null)`),
+    check(
+      "questions_run_or_spending",
+      sql`(${t.runId} is not null or ${t.spendingId} is not null or ${t.pluginId} is not null) and (${t.kind} <> 'notice' or ${t.runId} is null)`,
+    ),
     index("questions_consult_run_idx").on(t.consultRunId),
     index("questions_addressee_agent_idx").on(t.addresseeAgentId),
     index("questions_addressee_idx").on(t.addresseeId),
