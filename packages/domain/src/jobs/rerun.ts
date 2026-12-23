@@ -7,7 +7,7 @@ import { JOB } from "../triggers/model.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 import type { Engine } from "../engine/engine.ts";
 import { hourRoom, type KeptInput, startOf } from "../engine/kept-input.ts";
-import { lockAgents } from "../engine/step-rows.ts";
+import { lockAgents, lockRuns } from "../engine/step-rows.ts";
 import { recordAudit } from "../audit/record.ts";
 import type { MessageKey } from "../messages/index.ts";
 import { triggerHold } from "../spending/holds.ts";
@@ -81,8 +81,6 @@ export async function rerunJob(
       .for("no key update");
     if (!trigger) throw new RerunRefused("jobs.rerunGone");
     if (!trigger.enabled) throw new RerunRefused("jobs.rerunOff");
-    const [failed] = await tx.select({ removedAt: runs.contentRemovedAt }).from(runs).where(eq(runs.id, run.id));
-    if (!failed || failed.removedAt) throw new RerunRefused("jobs.rerunRemoved");
     // A poll's item is read by its tool's action, a change by the trigger's table: once either changed, the input isn't what the trigger would take.
     const { config } = trigger;
     const t = run.trigger;
@@ -114,6 +112,10 @@ export async function rerunJob(
       before: admit,
       byOther: actorId !== ownerId,
       inTx: async (tx, id) => {
+        // Locked after the new Job's root, as runs come after roots (`lockRuns`): a retention sweep of its input is seen here, never after.
+        await lockRuns(tx, [run.id]);
+        const [failed] = await tx.select({ removedAt: runs.contentRemovedAt }).from(runs).where(eq(runs.id, run.id));
+        if (!failed || failed.removedAt) throw new RerunRefused("jobs.rerunRemoved");
         await tx.update(runs).set({ rerunOf: run.id }).where(eq(runs.id, id));
         const seen = await tx
           .update(runs)
