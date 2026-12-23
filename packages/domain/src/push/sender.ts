@@ -238,6 +238,8 @@ type Failed = Awaited<ReturnType<typeof failedItems>>[number];
 type Item = Pick<Failed, "organizationId" | "workspaceId" | "itemId" | "subscriptionId" | "ownerId" | "endpoint" | "keys" | "language" | "chosen">;
 /** One kind of push: which of a device's items are still the recipient's (checked at use), what it says, and its sent-once record. */
 type Kind<T extends Item> = {
+  /** Run first, before the recipient's role is read: what moves on with no regard to them (an escalation). */
+  settle?: (items: T[]) => Promise<T[]>;
   theirs: (items: T[], to: T) => Promise<T[]>;
   text: (newest: T, language: Language, count: number) => Promise<string>;
   record: (items: T[]) => Promise<unknown>;
@@ -356,11 +358,14 @@ export class PushSender {
 
   /** What waits in the Inbox: an escalation still theirs, and an item still for them. */
   private readonly waitingKind: Kind<Waiting> = {
-    theirs: async (waiting, to) => {
+    settle: async (waiting) => {
       // Check at use, on every flush, retries included: an escalation whose addressee may no longer
       // be asked moves on (`checkEscalation`), and reaches its new addressee on the next flush instead.
       const items: Waiting[] = [];
       for (const item of waiting) if (!item.route || (await this.engine.checkEscalation(item.itemId, { type: "scheduler" })) === item.ownerId) items.push(item);
+      return items;
+    },
+    theirs: async (items, to) => {
       const theirs = await this.db
         .select({ id: questions.id })
         .from(questions)
@@ -432,10 +437,11 @@ export class PushSender {
   /** One push to one subscription for its waiting items (newest first): sent, gone (404 or 410: deleted), or failed (tried again). */
   private async sendOne<T extends Item>(group: T[], vapid: { publicKey: string; privateKey: string }, kind: Kind<T>): Promise<string> {
     const to = group[0]!;
+    const settled = kind.settle ? await kind.settle(group) : group;
     // The recipient's role now, read on every flush, retries included: a person removed from the workspace gets nothing more,
     // nor one who manages it no more its notices.
     if (!(await authorize(this.db, to.ownerId, to.organizationId, to.workspaceId))) return "skipped";
-    const items = await kind.theirs(group, to);
+    const items = await kind.theirs(settled, to);
     const newest = items[0];
     if (!newest) return "skipped";
     return traces.startActiveSpan(
