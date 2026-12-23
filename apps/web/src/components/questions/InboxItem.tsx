@@ -13,6 +13,12 @@ import { type About, approvalWords, checkpointInput, checkpointKind, QuestionFor
 
 export type InboxEntry = Awaited<ReturnType<typeof api.questions.list>>[number];
 
+/** What came of an allowed Approval (`outcomeOf`): done or failed for a call Dispand makes, else whether the answer reached the agent. */
+function OutcomeLine({ outcome }: { outcome: NonNullable<InboxEntry["outcome"]> }) {
+  const { t } = useTranslation("questions");
+  return <p className={`text-[13px] ${outcome === "failed" || outcome === "notDone" ? "text-danger" : "text-muted"}`}>{t(`outcome.${outcome}`)}</p>;
+}
+
 /** What started an unattended Job (`causeView`): when, and for a row change which table and how; null for any other start. */
 function CauseLine({ cause }: { cause: NonNullable<InboxEntry["cause"]> }) {
   const { t } = useTranslation("questions");
@@ -75,6 +81,32 @@ function useInboxText() {
   return { askedText, answerLine };
 }
 
+/** Who answered a done item, and when: an agent (with its Job), you, or someone else. */
+function AnsweredBy({ item }: { item: InboxEntry }) {
+  const { t } = useTranslation("questions");
+  const format = useFormat();
+  return (
+    <p className="text-[13px] text-faint">
+      {item.answeredBy?.type === "agent" ? (
+        <>
+          {t("answeredByAgent", { name: item.answeredBy.name })}
+          {item.answeredBy.runId && (
+            <>
+              {" · "}
+              <Link to="/settings/workflows/runs/$runId" params={{ runId: item.answeredBy.runId }} className="text-accent hover:underline">
+                {t("openJob")}
+              </Link>
+            </>
+          )}
+        </>
+      ) : (
+        <>{item.answeredBy?.type === "user" ? t(item.yoursToConsent ? "consent.answeredByOther" : "answeredByYou") : t("answered")}</>
+      )}
+      {item.answeredAt ? ` · ${format.dateTimeSeconds(item.answeredAt)}` : ""}
+    </p>
+  );
+}
+
 /** One Question or Approval of the Inbox: answerable while it waits, then shown with its answer, who gave it and when. */
 export function InboxItem({
   item: askedItem,
@@ -88,7 +120,6 @@ export function InboxItem({
   const item = visibleDeep(askedItem); // shown; the forms below get it as asked, and show it their own way
   const { t } = useTranslation("questions");
   const { t: tm } = useTranslation("messages");
-  const format = useFormat();
   const { askedText, answerLine } = useInboxText();
   const queryClient = useQueryClient();
   const [conflict, setConflict] = useState(false);
@@ -197,24 +228,8 @@ export function InboxItem({
           {item.status === "answered" && item.answer ? (
             <>
               <p className="font-medium">{item.update ? t("update.answered") : answerLine(item.answer, item.payload, item.rootId, item.replied)}</p>
-              <p className="text-[13px] text-faint">
-                {item.answeredBy?.type === "agent" ? (
-                  <>
-                    {t("answeredByAgent", { name: item.answeredBy.name })}
-                    {item.answeredBy.runId && (
-                      <>
-                        {" · "}
-                        <Link to="/settings/workflows/runs/$runId" params={{ runId: item.answeredBy.runId }} className="text-accent hover:underline">
-                          {t("openJob")}
-                        </Link>
-                      </>
-                    )}
-                  </>
-                ) : (
-                  <>{item.answeredBy?.type === "user" ? t(item.yoursToConsent ? "consent.answeredByOther" : "answeredByYou") : t("answered")}</>
-                )}
-                {item.answeredAt ? ` · ${format.dateTimeSeconds(item.answeredAt)}` : ""}
-              </p>
+              {item.outcome && <OutcomeLine outcome={item.outcome} />}
+              <AnsweredBy item={item} />
             </>
           ) : (
             <p className="text-[13px] text-faint">{item.update ? t("update.expired") : item.orphaned ? t("expiredRestarted") : t("expiredEnded")}</p>

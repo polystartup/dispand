@@ -992,6 +992,9 @@ test("always allow skips the next question for that tool only", async () => {
   await until(engine, runId, "succeeded");
   expect(calls).toHaveLength(3);
   expect(lastTool(model.inputs[3]!.items)).toMatchObject({ callId: "c", result: "ran t1:create_repo", isError: false });
+  // Each Approval says what came of the call it allowed.
+  const outcomes = await engine.db.select({ id: questions.id, outcome: questions.outcome }).from(questions).where(eq(questions.runId, runId));
+  expect(Object.fromEntries(outcomes.map((q) => [q.id, q.outcome]))).toEqual({ [first.id]: "done", [second.id]: "done" });
 });
 
 /** A button Job whose cloud session runs `create_repo`, held there (`inFlight`): the process driving it is then taken as gone. */

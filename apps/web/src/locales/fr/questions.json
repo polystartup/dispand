@@ -20,6 +20,14 @@
     },
     "deletedTable": "une table supprimée"
   },
+  "outcome": {
+    "done": "Fait.",
+    "failed": "L’outil a répondu par une erreur.",
+    "notYet": "Permis, pas encore fait.",
+    "notDone": "Pas fait : le Job s’est terminé avant.",
+    "reached": "La réponse est parvenue à l’agent.",
+    "ended": "Le Job s’est terminé avant que la réponse lui parvienne."
+  },
   "openRun": "Ouvrir l’exécution",
   "openJob": "Ouvrir son Job",
   "openAnsweringJob": "Ouvrir le Job qui y répond",
@@ -184,6 +192,8 @@
     "installMyself": "L’installer moi-même…",
     "changeCount_one": "{{count}} modification proposée",
     "changeCount_other": "{{count}} modifications proposées",
+    "madeCount_one": "{{made}} sur {{count}} modification faite.",
+    "madeCount_other": "{{made}} sur {{count}} modifications faites.",
     "refusedCount_one": "{{count}} modification a été refusée.",
     "refusedCount_other": "{{count}} modifications ont été refusées.",
     "contentRemoved": "La conservation des données a effacé le contenu de cette modification.",

@@ -27,6 +27,12 @@ When nothing waits, the page says "Nothing waits for you". At the bottom of the 
 
 Each item shows a tag (**Approval** or **Question**), the name of the agent or workflow and, when there is one, the trigger that started it, and **Open the run** to see the Job that asked. An item asked in a chat also carries **Asked in a chat**. When a schedule, a poll, a webhook, a change to a table or another Job’s start or end started the Job, and you may open its run, a line below says what started it and when, for example "Started by a new item its poll found, Dec 23, 2026, 2:02 PM" or "Started by a row changed in Clients, …". It never shows the item or the row itself: **Open the run** does. A Done item says "Answered by you" or "Answered by the agent *name*", with the time.
 
+An allowed Approval in Done also says what came of it:
+
+- For an action of an installed tool, which Dispand calls itself: "Done.", "The tool answered with an error.", "Allowed, not made yet." or "Not done: the Job ended before it could."
+- For anything else, such as a command of Claude Code or Codex, Dispand never learns what the agent did with your answer: it says "The answer reached the agent." or "The Job ended before the answer reached it."
+- For a set of proposed changes: how many were made, for example "2 of 3 changes made.", and how many were refused.
+
 ### See what an agent waits for
 
 The **Inbox of** selector at the top shows **Me** by default. Pick an agent to see its own inbox, which holds the consults other agents addressed to it ([When agents ask agents or people](../agents/asking.md)). An agent's inbox is read only: its own Jobs answer it. It reads "Nothing waits for this agent" when empty. An agent's page has an **Inbox** link that opens the same view.

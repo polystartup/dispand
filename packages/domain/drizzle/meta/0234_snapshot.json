@@ -1,6 +1,6 @@
 {
-  "id": "1e6e9d8e-0b40-43f6-b116-de54e6f683d9",
-  "prevId": "0428db1e-0c6e-438b-8dff-fb613f327458",
+  "id": "a9033e30-1dd3-4f43-ba18-ec5685158141",
+  "prevId": "4e0c73b4-dadc-4de2-96de-c21a419c976d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5801,6 +5801,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "native_scan_digest": {
+          "name": "native_scan_digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "native_digest": {
           "name": "native_digest",
           "type": "text",
@@ -6776,6 +6782,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "input": {
           "name": "input",
           "type": "integer",
@@ -7133,6 +7145,10 @@
         "questions_status_check": {
           "name": "questions_status_check",
           "value": "\"questions\".\"status\" in ('pending', 'answered', 'expired')"
+        },
+        "questions_outcome_check": {
+          "name": "questions_outcome_check",
+          "value": "\"questions\".\"outcome\" in ('done', 'failed')"
         }
       },
       "isRLSEnabled": false
