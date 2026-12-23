@@ -58,6 +58,7 @@ import type { PendingAction } from "../db/jsonb.ts";
 import { CLOUD_SOURCE, type CliHarness, type Harness, type StartParams } from "./harness.ts";
 import { FakeAdapter as Fake } from "./test-support.ts";
 import { stored, storedText } from "../messages/index.ts";
+import { messageText } from "./message-parts.ts";
 import type { RecordToolResult } from "../messages/record-result.ts";
 import { messageView, runBound, runView } from "./views.ts";
 
@@ -2610,6 +2611,33 @@ async function jobSetup(placement: "chat" | "button" = "button", instructions = 
   );
   return { ...s, trigger };
 }
+
+test("a CLI's words after its outputs ended the chat are its answer: kept once, and a step that failed takes none", async () => {
+  const { context, engine, adapter, emit, trigger } = await jobSetup("chat");
+  const runId = await engine.startJob(trigger.id, context.ownerId);
+  await vi.waitFor(() => expect(adapter.starts).toHaveLength(1));
+  const session = adapter.starts[0]!.start.sessionId;
+  // Claude Code's order: the outputs, accepted at once, then the turn's last message, then its result with the same words.
+  await emit(session, { type: "tool", name: "mcp__dispand__submit_outputs", status: "started" });
+  await emit(session, { type: "outputs-accepted", values: {} });
+  await emit(session, { type: "text", delta: "The total is ", newMessage: true });
+  await emit(session, { type: "text", delta: "93.24." });
+  await emit(session, { type: "result", text: "The total is 93.24." });
+  const rows = await context.db.select({ role: messages.role, text: messageText }).from(messages).where(eq(messages.runId, runId)).orderBy(messages.position);
+  expect(rows.filter((r) => r.role !== "user")).toEqual([
+    { role: "tool", text: "mcp__dispand__submit_outputs" },
+    { role: "assistant", text: "The total is 93.24." },
+  ]);
+  expect((await runOf(engine, runId)).run.status).toBe("succeeded");
+
+  const failed = await engine.startJob(trigger.id, context.ownerId);
+  await vi.waitFor(() => expect(adapter.starts).toHaveLength(2));
+  const other = adapter.starts[1]!.start.sessionId;
+  await emit(other, { type: "error", message: "boom" });
+  await emit(other, { type: "text", delta: "Late words", newMessage: true });
+  const late = await context.db.select({ role: messages.role }).from(messages).where(eq(messages.runId, failed));
+  expect(late.filter((r) => r.role === "assistant")).toEqual([]);
+});
 
 test("native rules are filtered per CLI on Job starts and re-read after removal on resume", async () => {
   const s = await jobSetup();
