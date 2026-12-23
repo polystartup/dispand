@@ -138,7 +138,7 @@ test("deleting an agent and changing a field's type say they can't be undone, wi
   expect(within(agent!).getByText("Delete an agent, with its triggers: its Jobs still going stop")).toBeTruthy();
   expect(within(agent!).getByText("This can't be undone.")).toBeTruthy();
   expect(agent!.textContent).toContain("Clerk");
-  expect(within(field!).getByText("Change a field's type: a value the new type can't hold is cleared")).toBeTruthy();
+  expect(within(field!).getByText("Change a field's type: a value the new type can't hold is cleared, and a Files field's files are deleted")).toBeTruthy();
   expect(within(field!).getByText("This can't be undone.")).toBeTruthy();
   expect(within(field!).getByText("New type")).toBeTruthy();
   expect(field!.textContent).toContain("Amount");
@@ -819,7 +819,7 @@ test("a field's sentences carry its type in words", () => {
   );
   const [create, retype] = [...container.querySelectorAll("li")].map((li) => li.querySelectorAll(":scope > p")[1]?.textContent);
   expect(create).toMatch(/^Add the field Owner, of type .+, to Clients, naming rows of Orders\.$/);
-  expect(retype).toMatch(/^Change the type of the field Phone to .+; a value the new type can't hold is cleared\.$/);
+  expect(retype).toMatch(/^Change the type of the field Phone to .+; a value the new type can't hold is cleared, and a Files field's files are deleted\.$/);
 });
 
 test("an agent's instruction change marks only its changed lines, other changed fields read was and becomes", () => {

@@ -231,6 +231,36 @@ test("retyping an attachment field to text keeps the file names", async () => {
   expect((await call(router.rows.get, { id: row.id }, { context })).values[logo.id]).toBe("a.png, b.svg");
 });
 
+test("retyping a files field counts the files it deletes, and the sweep then deletes exactly those", async () => {
+  const context = await ownerContext();
+  const { table, logo } = await projects(context);
+  const other = await call(router.fields.create, { tableId: table.id, name: "Other", type: "attachment" }, { context });
+  const [a, b, elsewhere] = [
+    await upload(context, table.id, PNG, "a.png"),
+    await upload(context, table.id, PNG, "b.png"),
+    await upload(context, table.id, PNG, "c.png"),
+  ];
+  // A file a chat message carries stays with its conversation.
+  const chat = await upload(context, table.id, PNG, "d.png");
+  await context.db
+    .insert(runs)
+    .values({ id: "run_chat", ownerId: context.ownerId, workspaceId: context.workspaceId, version: 0, status: "succeeded", source: "agent" });
+  await context.db.update(attachments).set({ jobId: "run_chat" }).where(eq(attachments.id, chat.id));
+  await context.db.insert(stepRuns).values({ id: "step_chat", runId: "run_chat", nodeId: "chat", status: "succeeded" });
+  await context.db
+    .insert(messages)
+    .values({ id: "msg_1", runId: "run_chat", stepRunId: "step_chat", ownerId: context.ownerId, role: "user", text: "", files: [chat] });
+  await call(router.rows.create, { tableId: table.id, values: { [logo.id]: [a.id, b.id, elsewhere.id, chat.id], [other.id]: [elsewhere.id] } }, { context });
+  // The same file twice is one file.
+  await call(router.rows.create, { tableId: table.id, values: { [logo.id]: [a.id] } }, { context });
+  const retype = { id: logo.id, type: "text" as const };
+  expect(await call(router.fields.retype, { ...retype, dryRun: true }, { context })).toMatchObject({ converted: 2, cleared: 0, files: 2 });
+  expect(await call(router.fields.retype, { ...retype, dryRun: false }, { context })).toMatchObject({ converted: 2, cleared: 0, files: 2 });
+  expect(await sweepAttachments(context.db, context.files, new Date(Date.now() + 2 * 3600_000))).toEqual({ removed: 2 });
+  const left = (await context.db.select({ id: attachments.id }).from(attachments)).map((f) => f.id).sort();
+  expect(left).toEqual([elsewhere.id, chat.id].sort());
+});
+
 test("editFiles adds and removes against the cell as stored, so one change never drops another", async () => {
   const context = await ownerContext();
   const { table, logo } = await projects(context);

@@ -678,7 +678,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   tool(
     "fields.retype",
     "configure",
-    `Changes a field's type, the field given by its id (tables_get lists them), and converts its value in every row; a value the new type can't hold is cleared, and that can't be undone. With dryRun: true it only counts (converted, cleared), changes nothing and runs at once: call it so first, and give the counts when you ask. With dryRun: false: ${NEEDS_PROPOSAL}`,
+    `Changes a field's type, the field given by its id (tables_get lists them), and converts its value in every row; a value the new type can't hold is cleared, a files field's files are deleted, and that can't be undone. With dryRun: true it only counts (converted, cleared, and files, those deleted), changes nothing and runs at once: call it so first, and give the counts when you ask. With dryRun: false: ${NEEDS_PROPOSAL}`,
     {
       tables: tableOfField,
       grant: true,

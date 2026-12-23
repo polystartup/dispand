@@ -12,6 +12,7 @@ import { tableIdsOf, type TableSchema } from "../workflows/data-steps.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { StorableText } from "../workflows/model.ts";
 import type { DataEvent } from "./events.ts";
+import { inMessage } from "./files.ts";
 import { refuseOwnDelete } from "../plugins/overrides.ts";
 import { joinCreatedTable, tablesOfCaller } from "../platform/rights.ts";
 import { type Cell, Choice, convertCells, FIELD_TYPES, type FieldSchema, type FieldType, MAX_CHOICES } from "./fields.ts";
@@ -479,17 +480,19 @@ const reorder = memberProcedure
     return view;
   });
 
-/** The names of a table's files, for a retype from attachment to a text type. */
-async function attachmentNames(tx: Tx, tableId: string): Promise<Record<string, string>> {
-  const found = await tx.select({ id: attachments.id, name: attachments.name }).from(attachments).where(eq(attachments.tableId, tableId));
-  return Object.fromEntries(found.map((a) => [a.id, a.name]));
-}
+/** A table's files, for a retype from attachment: their names, and whether a message keeps them whatever the cells hold. */
+const filesOf = (tx: Tx, tableId: string) =>
+  tx
+    .select({ id: attachments.id, name: attachments.name, inMessage: sql<boolean>`${inMessage}` })
+    .from(attachments)
+    .where(eq(attachments.tableId, tableId));
 
 const isEmpty = (cell: Cell) => cell === null || cell === "" || (Array.isArray(cell) && cell.length === 0);
 
 /**
  * Changes a field's type and converts every cell (`convertCells`). With `dryRun`, only counts:
- * `converted` non-empty cells keep a value, `cleared` become empty.
+ * `converted` non-empty cells keep a value, `cleared` become empty, and `files` lose their last
+ * cell, so the sweep deletes them.
  */
 const retype = memberProcedure.input(z.object({ id: z.string(), type: z.enum(FIELD_TYPES), dryRun: z.boolean() })).handler(async ({ input, context }) => {
   // A reference names a table, which a retype can't say: a reference field is created as one.
@@ -500,7 +503,7 @@ const retype = memberProcedure.input(z.object({ id: z.string(), type: z.enum(FIE
     return retyped;
   });
   if (!input.dryRun) publish(context.dataEvents, result.field.tableId, result.rowIds);
-  return { converted: result.converted, cleared: result.cleared, field: fieldView(result.field) };
+  return { converted: result.converted, cleared: result.cleared, files: result.files, field: fieldView(result.field) };
 });
 
 /** `fields.retype`'s change of a field already read under its table's lock, in the caller's transaction. */
@@ -515,8 +518,16 @@ export async function retypeIn(tx: Tx, field: FieldRow, type: (typeof FIELD_TYPE
   const from = schemaOf(field);
   const to: FieldSchema = { ...from, type: type, choices: type === "single-select" && field.type === "single-select" ? field.choices : [] };
   const cells = stored.map((r) => r.values[field.id] ?? null);
-  const converted = convertCells(cells, from, to, () => newId("choice"), from.type === "attachment" ? await attachmentNames(tx, field.tableId) : {});
-  const counts = { converted: cells.filter((c) => !isEmpty(c)).length - converted.cleared, cleared: converted.cleared };
+  const files = from.type === "attachment" && type !== "attachment" ? await filesOf(tx, field.tableId) : [];
+  const converted = convertCells(cells, from, to, () => newId("choice"), Object.fromEntries(files.map((f) => [f.id, f.name])));
+  // Only a files cell holds a list: a file another field holds too is kept.
+  const held = new Set(cells.flat());
+  const elsewhere = new Set(stored.flatMap((r) => Object.entries(r.values).flatMap(([id, v]) => (id !== field.id && Array.isArray(v) ? v : []))));
+  const counts = {
+    converted: cells.filter((c) => !isEmpty(c)).length - converted.cleared,
+    cleared: converted.cleared,
+    files: files.filter((f) => held.has(f.id) && !elsewhere.has(f.id) && !f.inMessage).length,
+  };
   if (dryRun) return { ...counts, field, rowIds: [] as string[] };
   const changes = stored
     .map((r, i) => ({ id: r.id, before: r.values[field.id], v: converted.cells[i]! }))

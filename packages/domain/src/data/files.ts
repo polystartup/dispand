@@ -445,7 +445,7 @@ const referenced = sql`exists (select 1 from ${rowsTable} where ${rowsTable.tabl
 /** A message of the attachment's Job carries it: the chat's history reads it at every turn. */
 const carriesFile = sql`${messages.runId} = ${attachments.jobId}
   and ${messages.files} @> jsonb_build_array(jsonb_build_object('id', ${attachments.id}))`;
-const inMessage = sql`exists (select 1 from ${messages} where ${carriesFile})`;
+export const inMessage = sql`exists (select 1 from ${messages} where ${carriesFile})`;
 const inUserMessage = sql`exists (select 1 from ${messages} where ${carriesFile} and ${messages.role} = 'user')`;
 
 /**

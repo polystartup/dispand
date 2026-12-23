@@ -39,7 +39,7 @@ A table has at most 200 fields. Field names are unique in their table, ignoring 
 Open a field's menu (the arrow next to its name) for these actions:
 
 - **Rename**.
-- **Change type**. The dialog counts how many values will be converted and how many cannot be and will be cleared. Values that fit the new type are converted, the others are cleared. You cannot change a field into a **Link to a row**: create a link field instead.
+- **Change type**. The dialog counts how many values will be converted and how many cannot be and will be cleared. Values that fit the new type are converted, the others are cleared. When you change a **Files** field, the dialog also counts the files that will be deleted for good: at most their names stay, as text. You cannot change a field into a **Link to a row**: create a link field instead.
 - **Move left** and **Move right**.
 - **Delete field**. Its values are deleted from every row. A table keeps at least one field, so **Delete field** is off when only one is left.
 

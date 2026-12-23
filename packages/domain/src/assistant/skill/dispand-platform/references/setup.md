@@ -22,9 +22,10 @@ These calls run only as an item of a proposal a person approved, in the same Job
 - `tools_add_from_catalog` (a catalog entry's id, and a name if you want another), `tools_add`
   (a name, a URL and a transport), `tools_delete`: neither takes a credential;
 - `tables_delete`, `fields_delete` (they can't be undone);
-- `fields_retype` with `dryRun: false` (a value the new type can't hold is cleared, and that
-  can't be undone). Call it with `dryRun: true` first, directly: it only counts the values kept
-  and cleared, and you give those counts when you ask;
+- `fields_retype` with `dryRun: false` (a value the new type can't hold is cleared, a files
+  field's files are deleted, and that can't be undone). Call it with `dryRun: true` first,
+  directly: it only counts the values kept and cleared and the files deleted, and you give those
+  counts when you ask;
 - `harnesses_set_limit`; `workspace_set_checkpoint`, with `before`, the checkpoint now
   (`workspace_checkpoint`): it applies only while the checkpoint still is that;
 - what the workspace may spend: `spending_set_budget`, `spending_set_job_limit`,

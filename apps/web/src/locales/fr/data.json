@@ -162,6 +162,8 @@
     "converted_other": "{{count}} valeurs seront converties.",
     "convertedCleared_one": "{{count}} valeur sera convertie, {{cleared}} ne peuvent pas l’être et seront effacées.",
     "convertedCleared_other": "{{count}} valeurs seront converties, {{cleared}} ne peuvent pas l’être et seront effacées.",
+    "files_one": "{{count}} fichier sera supprimé définitivement.",
+    "files_other": "{{count}} fichiers seront supprimés définitivement.",
     "title": "Changer le type de « {{name}} »",
     "description": "Les valeurs qui conviennent au nouveau type sont converties ; les autres sont effacées.",
     "newType": "Nouveau type",

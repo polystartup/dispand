@@ -162,6 +162,8 @@
     "converted_other": "{{count}} values will be converted.",
     "convertedCleared_one": "{{count}} value will be converted, {{cleared}} can't be and will be cleared.",
     "convertedCleared_other": "{{count}} values will be converted, {{cleared}} can't be and will be cleared.",
+    "files_one": "{{count}} file will be deleted for good.",
+    "files_other": "{{count}} files will be deleted for good.",
     "title": "Change the type of “{{name}}”",
     "description": "Values that fit the new type are converted; the others are cleared.",
     "newType": "New type",

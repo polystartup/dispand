@@ -150,7 +150,7 @@ test("retype dry run changes nothing and counts what would clear", async () => {
   const name = table.fields[0]!;
   await addRows(context, table.id, [{ [name.id]: "12" }, { [name.id]: "about 20" }, {}]);
   const dry = await call(router.fields.retype, { id: name.id, type: "number", dryRun: true }, { context });
-  expect(dry).toEqual({ converted: 1, cleared: 1, field: name });
+  expect(dry).toEqual({ converted: 1, cleared: 1, files: 0, field: name });
   expect(await valuesOf(context, table.id)).toEqual([{ [name.id]: "12" }, { [name.id]: "about 20" }, {}]);
   expect((await call(router.tables.get, { id: table.id }, { context })).fields[0]!.type).toBe("text");
 });
@@ -162,7 +162,7 @@ test("retype converts every cell and publishes the changed rows", async () => {
   const ids = await addRows(context, table.id, [{ [name.id]: "12" }, { [name.id]: "about 20" }, {}]);
   const events = context.dataEvents.subscribe([table.id]);
   const res = await call(router.fields.retype, { id: name.id, type: "number", dryRun: false }, { context });
-  expect(res).toEqual({ converted: 1, cleared: 1, field: { ...name, type: "number" } });
+  expect(res).toEqual({ converted: 1, cleared: 1, files: 0, field: { ...name, type: "number" } });
   expect(await valuesOf(context, table.id)).toEqual([{ [name.id]: 12 }, { [name.id]: null }, {}]);
   expect((await events.next()).value).toEqual({ type: "rows", tableId: table.id, rowIds: [ids[0], ids[1]] });
   expect((await events.next()).value).toEqual({ type: "schema", tableId: table.id });
