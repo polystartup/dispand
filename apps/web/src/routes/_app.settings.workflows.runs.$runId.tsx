@@ -10,6 +10,7 @@ import { RunConsults } from "../components/runs/RunConsults.tsx";
 import { RunDid } from "../components/runs/RunDid.tsx";
 import { JobSpend } from "../components/runs/JobSpend.tsx";
 import { RunFailure } from "../components/runs/RunFailure.tsx";
+import { RunFiles } from "../components/runs/RunFiles.tsx";
 import { RunSteps } from "../components/runs/RunSteps.tsx";
 import { StopRun } from "../components/runs/StopRun.tsx";
 import { Status } from "../components/workflow/Runs.tsx";
@@ -188,6 +189,7 @@ function RunPage() {
       </header>
       {run.source === "agent" && <RunDid runId={run.id} live={!run.finishedAt} succeeded={run.status === "succeeded"} />}
       {run.source === "agent" && <RunConsults runId={run.id} live={!run.finishedAt} />}
+      {run.source === "agent" && !run.contentRemovedAt && <RunFiles messages={state.messages} />}
       {/* To a colleague its cards and lines speak of its person, as the chat's do: a Job in no conversation is its starter's. */}
       <ConversationPerson.Provider
         value={access.conversation ? (access.conversation.mine ? undefined : access.conversation.person) : canManage ? undefined : access.startedBy}
