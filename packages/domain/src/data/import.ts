@@ -161,7 +161,8 @@ export function fieldNames(header: string[]): string[] {
     // Cut first, then made storable: a cut can split a surrogate pair.
     const base = storableText((column || `Column ${i + 1}`).slice(0, 95));
     let name = base;
-    for (let n = 2; seen.has(name.toLowerCase()); n++) name = `${base} ${n}`;
+    let n = 1;
+    while (seen.has(name.toLowerCase())) name = `${base} ${++n}`;
     seen.add(name.toLowerCase());
     return name;
   });
