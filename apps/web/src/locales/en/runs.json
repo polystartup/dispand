@@ -51,7 +51,11 @@
   "trigger": {
     "consult": "Consulted by another agent",
     "schedule": "Scheduled for {{when}}",
-    "manual": "Manual"
+    "manual": "Manual",
+    "event": "Table change",
+    "poll": "Poll",
+    "webhook": "Webhook",
+    "stem": "Plugin changes"
   },
   "tabs": {
     "workflows": "Workflows",
