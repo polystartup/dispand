@@ -333,6 +333,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`provided-client.test.ts`](packages/domain/src/tools/provided-client.test.ts): "a Gmail server naming another authorization server never gets the install's client",
   "a look-alike address, or a custom tool at Google's address, signs in without the install's client",
   "the install's client %s between sign-in and refresh: the tool asks to re-authorize, and no secret is sent".
+- **The install's Microsoft client goes only to Microsoft's sign-in, for the catalog's Microsoft mail tool, and that tool's tokens only to Graph.**
+  [`microsoft-mail.test.ts`](packages/domain/src/tools/microsoft-mail.test.ts): "connecting with the install's client: Microsoft's fixed endpoints, its secret to the token endpoint alone, its tokens to Graph alone",
+  "a look-alike address, or a custom tool at Graph's address, gets neither the install's client nor the in-process server",
+  "Graph's own words never reach the agent, and a page token elsewhere gets no token".
 - **A Web Push carries no content**: a sentence saying the item's kind (a question, a decision, a reached budget or limit per Job) and,
   when there is one, the agent or workflow it is for, how many items it announces, and the newest one's id.
   [`sender.test.ts`](packages/domain/src/push/sender.test.ts): "a new approval sends one payload of exactly the sentence, the count and the item's id, no question text".

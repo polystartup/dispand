@@ -176,9 +176,10 @@ export function screenedFetch(
       return new Response(body, meta);
     }
     // Read whole (within the budget), so the SDK gets a checked message or nothing, whatever its declared type.
-    const text = await new Response(counted(response.body)).text();
-    guarded(() => checkJson(text));
-    return new Response(text, meta);
+    // The bytes go on as they came: a file (an attachment) isn't text, and decoding it would change it.
+    const bytes = await new Response(counted(response.body)).arrayBuffer();
+    guarded(() => checkJson(new TextDecoder().decode(bytes)));
+    return new Response(bytes, meta);
   };
   return { fetch: screened, refused: () => refused };
 }

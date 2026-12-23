@@ -103,7 +103,13 @@ async function finishFlow(
     return { ...back, ok: false };
   };
   // With the install's client, Google may refuse who may use it, or an account type: the way out is the workspace's own client.
-  if (params.has("error")) return fail(stored(pending.provided ? "tools.fail.providedClientRefused" : "tools.fail.signInRefused"));
+  // Microsoft refuses a work account whose organization hasn't approved the app: its administrator's step, said in plain words.
+  if (params.has("error"))
+    return fail(
+      stored(
+        row.catalogId === "microsoft-mail" ? "tools.fail.microsoftRefused" : pending.provided ? "tools.fail.providedClientRefused" : "tools.fail.signInRefused",
+      ),
+    );
   try {
     await oauthStep("callback", row.id, () => app.tools.finishAuthorization({ ...toolTarget(row, app.secrets), oauth: store }, pending, params));
   } catch (error) {

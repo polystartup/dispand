@@ -58,6 +58,7 @@ vi.mock("@dispand/domain", () => ({
   sealToolUrls: async () => step("sealToolUrls", { sealed: 0 })(),
   resealSecrets: async () => step("resealSecrets", { resealed: 0, unopened: 0, failed: 0 })(),
   createMcpConnector: () => ({}),
+  graphMailServer: () => ({}),
   memoryRateLimits: () => ({}),
   guardedFetch: () => fetch,
   ownAddresses: () => ({}),

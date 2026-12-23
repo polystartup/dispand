@@ -13,6 +13,8 @@ type Props = {
   busy?: boolean;
   /** The install provides a client for this sign-in, used unless the owner enters one: it says so, and how to use their own. */
   providedClient?: boolean;
+  /** The tool's catalog entry: its provided client's hint names its provider. */
+  catalogId?: string | null;
   /** The last Connect failed for want of a client id: its fields are shown. */
   askClient?: boolean;
   /** Starts the sign-in, with the client the owner entered (or `null` to remove it); the page then leaves for the server's. */
@@ -29,7 +31,7 @@ const tones: Record<OAuthStatus, string> = { authorize: "text-muted", connected:
  * an authorization server gave the owner, for one that supports neither metadata documents nor
  * registration.
  */
-export function ToolSignIn({ status, clientId, busy, providedClient, askClient, onConnect, name }: Props) {
+export function ToolSignIn({ status, clientId, busy, providedClient, catalogId, askClient, onConnect, name }: Props) {
   const { t } = useTranslation("tools");
   // Several sign-ins may share a page (a setup card's rows): each its own ids.
   const id_ = useId();
@@ -58,7 +60,9 @@ export function ToolSignIn({ status, clientId, busy, providedClient, askClient, 
           {t(`signIn.${status}.text`)}
         </p>
       )}
-      {providedClient && name === undefined && !open && <p className="text-[13px] text-muted">{t("signIn.providedClient")}</p>}
+      {providedClient && name === undefined && !open && (
+        <p className="text-[13px] text-muted">{t(catalogId === "microsoft-mail" ? "signIn.providedMicrosoft" : "signIn.providedClient")}</p>
+      )}
       {open ? (
         <div className="space-y-3">
           <FormField label={t("signIn.clientId")} htmlFor={`${id_}-client-id`} hint={t("signIn.clientIdHint")}>

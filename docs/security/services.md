@@ -64,6 +64,17 @@
   secrets (from what the server sends back, and from telemetry) and is never in a view, a log or
   an error; a workspace's views say only that a client is provided. Its client id is public by
   OAuth's design: it is in the authorization URL the browser is sent to.
+- **The install's Microsoft client goes to Microsoft alone, and the Microsoft mail tool's tokens
+  to Graph alone.** The catalog's Microsoft mail entry is served in process
+  (`tools/graph-mail.ts`), only for a tool made from that entry at exactly
+  `https://graph.microsoft.com/v1.0/me`. Its sign-in uses Microsoft's endpoints fixed in code
+  (`MICROSOFT_DISCOVERY`), never discovered, so no server can name another authorization server.
+  An operator's client (`MICROSOFT_OAUTH_CLIENT_ID`, `MICROSOFT_OAUTH_CLIENT_SECRET`) follows the
+  Google client's rules above, bound to the issuer `https://login.microsoftonline.com/common/v2.0`.
+  The server adds the access token only to requests it builds under that address, and accepts a
+  page token only under it, so an argument can't send the token elsewhere; Graph's error text
+  never reaches the agent. Message bodies and attachments are kept only in the Job's transcript and
+  tool results, like any tool's. Mail is attacker-authored input ([attackers.md](attackers.md)).
 - **An OAuth tool's tokens, client secret and code verifier never leave the server.** They are
   sealed per tool, keyed by authorization server, and go only where the MCP SDK's flow sends
   them: the access token to the tool's URL, the rest to its authorization server's token

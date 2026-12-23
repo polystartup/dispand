@@ -161,14 +161,61 @@ function authorizationUrl(url: URL): URL {
  */
 export type ProvidedClient = { client_id: string; client_secret: string };
 
+/** A provided client with the issuer it is bound to (`providedIssuer`). */
+export type BoundClient = ProvidedClient & { issuer: string };
+
 /** Google's authorization server, the only one the provided client is ever sent to. */
 export const GOOGLE_ISSUER = "https://accounts.google.com";
 
 /** The address of the catalog's Gmail server (`catalog.ts`), the only server whose sign-in is offered the provided client. */
 export const GMAIL_URL = "https://gmailmcp.googleapis.com/mcp/v1";
 
-/** Whether a tool's sign-in is offered the provided client: the catalog's Gmail entry at its address, exactly; a custom tool, or this one moved elsewhere, never. */
-export const providesClient = (tool: { catalogId?: string | null; url: string | null }) => tool.catalogId === "gmail" && tool.url === GMAIL_URL;
+/** Microsoft's authorization server for every account (work, school and personal): its `common` endpoints. */
+export const MICROSOFT_ISSUER = "https://login.microsoftonline.com/common/v2.0";
+
+/** The address of the catalog's Microsoft mail entry: Microsoft Graph for the signed-in person, served in process (`graph-mail.ts`). */
+export const GRAPH_URL = "https://graph.microsoft.com/v1.0/me";
+
+/**
+ * Microsoft's sign-in, fixed here rather than discovered: Graph publishes no resource metadata, and
+ * the `common` metadata names a per-tenant issuer (`{tenantid}`) no token response matches. Nothing
+ * of it is fetched. Its metadata says nothing of PKCE, which Microsoft supports; the form post is the
+ * client authentication it documents.
+ */
+export const MICROSOFT_DISCOVERY: OAuthDiscoveryState = {
+  authorizationServerUrl: MICROSOFT_ISSUER,
+  resourceMetadata: { resource: GRAPH_URL, authorization_servers: [MICROSOFT_ISSUER] },
+  authorizationServerMetadata: {
+    issuer: MICROSOFT_ISSUER,
+    authorization_endpoint: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+    token_endpoint: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+    response_types_supported: ["code"],
+    code_challenge_methods_supported: ["S256"],
+    token_endpoint_auth_methods_supported: ["client_secret_post"],
+  },
+};
+
+/** The catalog's sign-ins an install may provide a client for: each entry at its exact address, and the one issuer its client goes to. */
+const PROVIDED_FOR = {
+  gmail: { url: GMAIL_URL, issuer: GOOGLE_ISSUER },
+  "microsoft-mail": { url: GRAPH_URL, issuer: MICROSOFT_ISSUER },
+} as const;
+
+/** Which provided client a tool's sign-in is offered: the catalog's entry at its address, exactly; a custom tool, or one moved elsewhere, none. */
+export function providedKind(tool: { catalogId?: string | null; url: string | null }): keyof typeof PROVIDED_FOR | undefined {
+  const id = tool.catalogId as keyof typeof PROVIDED_FOR | undefined;
+  return id && Object.hasOwn(PROVIDED_FOR, id) && PROVIDED_FOR[id].url === tool.url ? id : undefined;
+}
+
+/** The issuer an entry's provided client is bound to. */
+export const providedIssuer = (kind: keyof typeof PROVIDED_FOR) => PROVIDED_FOR[kind].issuer;
+
+/** Whether a tool's sign-in is offered Google's provided client: the catalog's Gmail entry at its address, exactly. */
+export const providesClient = (tool: { catalogId?: string | null; url: string | null }) => providedKind(tool) === "gmail";
+
+/** The catalog's Microsoft mail entry at its address signs in at Microsoft's fixed endpoints, whatever client it uses; any other tool discovers. */
+export const fixedDiscovery = (tool: { catalogId?: string | null; url: string | null }) =>
+  providedKind(tool) === "microsoft-mail" ? MICROSOFT_DISCOVERY : undefined;
 
 /** The issuer of the tokens saved last, or the one an SDK call names. */
 const issuerOf = (state: OAuthState, ctx?: OAuthClientInformationContext) => ctx?.issuer ?? state.current;
@@ -218,7 +265,7 @@ function redactProvided(provided: ProvidedClient, secrets: Set<string>) {
 async function providedFor(
   store: OAuthStore,
   mode: OAuthMode,
-  provided: ProvidedClient | undefined,
+  provided: BoundClient | undefined,
   state: OAuthState,
   ctx: OAuthClientInformationContext | undefined,
 ) {
@@ -230,12 +277,12 @@ async function providedFor(
   if (!provided || !ctx) return undefined;
   const fits = mode.kind === "authorize" || (mode.kind === "finish" ? mode.pending.provided : state.provided) === provided.client_id;
   if (!fits) return undefined;
-  // Tokens obtained from Google never go to another authorization server the server names later.
-  if (ctx.issuer.replace(/\/$/, "") !== GOOGLE_ISSUER) {
+  // Tokens obtained from its issuer never go to another authorization server the server names later.
+  if (ctx.issuer.replace(/\/$/, "") !== provided.issuer) {
     if (mode.kind === "use") throw new ToolError("tools.fail.otherAuthServer");
     return undefined;
   }
-  return { ...provided, issuer: ctx.issuer };
+  return { client_id: provided.client_id, client_secret: provided.client_secret, issuer: ctx.issuer };
 }
 
 /**
@@ -244,7 +291,10 @@ async function providedFor(
  * refresh; this only keeps what it hands over. `secrets` collects every token and client secret
  * it read or saved, so what the server sends back is redacted of them.
  */
-export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: string, secrets: Set<string>, provided?: ProvidedClient) {
+/** `provided`: the install's client, bound to its issuer. `fixed`: a sign-in whose authorization server is fixed (`fixedDiscovery`), never discovered, with no resource indicator. */
+export type ProviderOptions = { provided?: BoundClient; fixed?: OAuthDiscoveryState };
+
+export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: string, secrets: Set<string>, { provided, fixed }: ProviderOptions = {}) {
   const request = mode.kind === "authorize" ? mode.request : undefined;
   const metadata = { ...clientMetadata(appUrl), ...(request ? { scope: request.scopes.join(" ") } : {}) };
   // The SDK refuses a metadata document's URL that isn't https: it registers instead (development).
@@ -261,7 +311,7 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
   /** Whether this connection handed the provided client: the tokens it saves were obtained with it. */
   let handed = false;
   if (provided) redactProvided(provided, secrets);
-  let discovered = false;
+  let discovered = fixed !== undefined;
   let client = false;
   /** Use only: this connection's turn to refresh, held from the SDK's token read until it saves or gives up. */
   let held: (() => void) | undefined;
@@ -392,8 +442,10 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
       if (mode.kind !== "finish" || !mode.pending.verifier) throw new ToolError("tools.fail.noSignIn");
       return mode.pending.verifier;
     },
+    ...(fixed ? { validateResourceURL: async () => undefined } : {}), // Microsoft's token endpoint refuses a `resource` parameter.
     async saveDiscoveryState(discovery) {
       discovered = true;
+      if (fixed) return;
       if (mode.kind === "authorize") flow.discovery = discovery;
       else if (mode.kind === "use") {
         await store.change((state) => {
@@ -402,6 +454,7 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
       }
     },
     async discoveryState() {
+      if (fixed) return fixed;
       if (mode.kind === "authorize") return undefined;
       if (mode.kind === "finish") return mode.pending.discovery;
       return (await store.read()).discovery;

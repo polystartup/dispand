@@ -1,6 +1,6 @@
 import type { PollContinuation } from "../triggers/model.ts";
 import { refusedListing, type ToolAction, type ToolTransport } from "./mcp.ts";
-import { GMAIL_URL, type OAuthRequest } from "./oauth-provider.ts";
+import { GMAIL_URL, GRAPH_URL, type OAuthRequest } from "./oauth-provider.ts";
 
 /** A setting the owner fills in when installing an HTTP entry (`{key}` in its header templates). */
 export type CatalogSetting = { key: string; label: string; help: string };
@@ -198,6 +198,32 @@ export const CATALOG: readonly CatalogEntry[] = [
       continuation: { path: "nextPageToken", argument: "pageToken" },
     },
     docs: "docs/services/gmail.md",
+  }),
+  http({
+    id: "microsoft-mail",
+    name: "Microsoft mail",
+    description:
+      "Search and read mail and its attachments, for Outlook.com and Microsoft 365 accounts, through Microsoft Graph, called by Dispand itself. Signs in with the Microsoft client your install provides, if any, or with your own Microsoft Entra app; its permissions also allow drafting and sending, which no action uses yet.",
+    url: GRAPH_URL,
+    transport: "streamable-http",
+    headers: [],
+    settings: [],
+    // The permissions the app is registered with, all of them now: drafts and sending come next, without signing in again.
+    oauth: { scopes: ["Mail.ReadWrite", "Mail.Send", "offline_access", "User.Read"], params: { prompt: "select_account" } },
+    actions: [
+      read("search_messages", "Search messages, newest first", { pollable: true }),
+      read("get_message", "Get a message"),
+      read("get_attachment", "Get an attachment"),
+    ],
+    // A new message is an item, a reply included.
+    poll: {
+      action: "search_messages",
+      arguments: { since: "{{lastPoll}}" },
+      itemsPath: "messages",
+      idPath: "id",
+      continuation: { path: "next", argument: "pageToken" },
+    },
+    docs: "docs/services/microsoft.md",
   }),
   {
     id: "gmail-runner",

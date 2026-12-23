@@ -144,6 +144,7 @@
       "listFailed": "Impossible de lister les actions de l’outil.",
       "signInRefused": "La connexion a été refusée ou annulée : connectez de nouveau l’outil.",
       "providedClientRefused": "Google a refusé la connexion avec le client que fournit cette installation, ou elle a été annulée. Si Google n’autorise pas votre compte à l’utiliser, saisissez votre propre client OAuth Google Cloud sur la page de l’outil, puis connectez de nouveau l’outil.",
+      "microsoftRefused": "Microsoft a refusé la connexion, ou elle a été annulée. Avec un compte professionnel ou scolaire, l’administrateur de votre organisation doit peut-être d’abord approuver Dispand : demandez-le-lui, puis connectez de nouveau l’outil. Un compte Outlook.com personnel n’a besoin d’aucune approbation.",
       "signInUnfinished": "La connexion n’a pas pu être terminée : connectez de nouveau l’outil.",
       "runnerNoActions": "Le runner n’a listé aucune action.",
       "runnerTimeout": "Le runner n’a pas répondu à temps.",

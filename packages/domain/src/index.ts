@@ -49,6 +49,7 @@ export {
 } from "./messages/index.ts";
 export { syncPlatformSkills } from "./assistant/skill.ts";
 export { createMcpConnector, type InProcessContext, type InProcessServer, type ToolConnector, type ToolTarget } from "./tools/mcp.ts";
+export { graphMailServer } from "./tools/graph-mail.ts";
 export { InstalledTools } from "./tools/executor.ts";
 export { pollCaller } from "./tools/poll.ts";
 export { resealToolHeaders, sealToolUrls } from "./tools/reseal.ts";

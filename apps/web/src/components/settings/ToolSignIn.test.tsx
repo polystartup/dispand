@@ -63,3 +63,9 @@ test("ToolSignIn says when the install provides a client, connects with it, and 
   await user.click(screen.getByRole("button", { name: "Connect" }));
   expect(connect).toHaveBeenLastCalledWith({ clientId: "own-id" });
 });
+
+test("ToolSignIn's hint for Microsoft's provided client says a work account may need its administrator's approval", () => {
+  render(<ToolSignIn status="authorize" clientId={null} providedClient catalogId="microsoft-mail" onConnect={vi.fn()} />);
+  expect(screen.getByText(/Uses the Microsoft client this install provides.*administrator may have to approve Dispand/)).toBeTruthy();
+  expect(screen.queryByText(/Google/)).toBeNull();
+});
