@@ -166,6 +166,7 @@ export function InboxItem({
         <span className={`rounded-lg px-2 py-1 text-xs font-semibold ${item.kind === "approval" ? "bg-warning/10 text-warning" : "bg-soft text-accent"}`}>
           {t(item.kind === "approval" ? "approval" : "question")}
         </span>
+        {item.trial && <span className="rounded-lg bg-hover px-2 py-1 text-xs font-semibold text-fg">{t("trial.tag")}</span>}
         <span>{from}</span>
         {item.trigger && (
           <>

@@ -222,7 +222,7 @@
     "changed": "It was changed since this trial: try it once more before you turn it on.",
     "banner": {
       "title": "This Job is a trial",
-      "body": "Each change it wants waits for your approval. What you approve happens for real; what you skip doesn't happen.",
+      "body": "Each change it wants waits for your approval in the Inbox. What you approve happens for real; what you skip doesn't happen.",
       "off": "Its trigger is still off: nothing starts it on its own until you turn it on."
     }
   }

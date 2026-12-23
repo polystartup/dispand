@@ -84,7 +84,7 @@ test("a table's Triggers tab lists every agent's triggers on it, and New trigger
     await expect(page.getByRole("tab", { name: "Triggers (4)" })).toHaveAttribute("aria-selected", "true");
     const line = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Check new orders" }) });
     await expect(line).toContainText("Order clerk · On");
-    await expect(line).toContainText("A Job starts when a row is changed.");
+    await expect(line).toContainText("Starts a Job when a row of Orders to check is changed.");
     await expect(page.getByRole("listitem").filter({ hasText: "Archive refunds" })).toContainText("Off");
     expect(await axeViolations(page)).toEqual([]);
     await shots(page, "table-triggers-list");

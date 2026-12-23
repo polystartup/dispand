@@ -115,12 +115,12 @@
   (`tools.tickSetupStep`, their own conversation only) approves nothing and grants nothing. A tool whose refresh is refused is marked "re-authorize": its calls fail before
   any request until someone in the workspace signs in again; a call never starts a flow. The client metadata
   document (`/oauth/metadata`) is public on purpose: it holds the app's name and callback only.
-- **A Web Push carries the item's kind, the name of its agent or workflow when there is one, a count, the newest item's id and the number of items waiting, nothing else.** What
+- **A Web Push carries the item's kind (an Approval of a trial says so), the name of its agent or workflow when there is one, a count, the newest item's id and the number of items waiting, nothing else.** What
   agents wait on reaches the browsers the item's addressee allowed (`push_subscriptions`, from the Inbox) through
   the browser vendor's push service: the payload is exactly `{ text, count, itemId, waiting }`, `waiting` how many Inbox items wait for the addressee in that
   workspace (a number, which the service worker shows as the app icon's badge; we decided this number may pass through that
   service), `text` a
-  sentence saying the kind and, when there is one, the agent or workflow ("Drafting needs your decision.",
+  sentence saying the kind and, when there is one, the agent or workflow ("Drafting needs your decision.", "Drafting's trial needs your decision. …": we decided a trial's Approval says that what is approved happens for real,
   "Stem's budget is holding its work.", the same whether the budget is spent or only has too little left for
   the next call: no amount, nor whether one was spent), `itemId` the newest item's opaque id (a ULID: its
   creation time and random bits), never a question's text, an answer or a proposal's items. We decided an agent's or workflow's
