@@ -70,7 +70,10 @@ function fakeMicrosoft() {
         token_type: "Bearer",
         scope: "Mail.ReadWrite Mail.Send User.Read",
         expires_in: 3600,
+        // The fake's own throwaway tokens (a Semgrep hard-coded-token false positive).
+        // nosemgrep
         access_token: accessToken,
+        // nosemgrep
         refresh_token: refreshToken,
         id_token: "x.y.z",
       });
