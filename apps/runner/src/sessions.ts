@@ -610,18 +610,23 @@ export class Sessions {
    * with a fixed reason, never the error's own words.
    */
   async sendFile(msg: Extract<ServerToRunner, { type: "files.send" }>): Promise<Extract<RunnerToServer, { type: "files.sent" }>> {
-    const cwd = this.live.has(msg.sessionId) && !this.stopping.has(msg.sessionId) ? this.folders.get(msg.sessionId) : undefined;
+    const session = this.live.get(msg.sessionId);
+    const gone = () => this.live.get(msg.sessionId) !== session || this.stopping.has(msg.sessionId);
+    const cwd = session && !gone() ? this.folders.get(msg.sessionId) : undefined;
     const skills = this.options.skills;
+    const ended = "This session isn't running on its runner any more.";
     let error: string | undefined;
-    if (!cwd) error = "This session isn't running on its runner any more.";
+    if (!cwd) error = ended;
     else if (!skills) error = "This runner has no way to send files to Dispand.";
     else
-      error = await readRunFile(cwd, msg.path)
-        .then((bytes) => uploadRunFile(skills.server, skills.token, msg.requestId, bytes, this.closing.signal))
-        .then(
-          () => undefined,
-          (err: unknown) => `The runner couldn't hand over the file: ${err instanceof AttachmentsRefused ? err.message : "it couldn't be read or sent"}.`,
-        );
+      try {
+        const bytes = await readRunFile(cwd, msg.path);
+        // Not for a session that ended while its file was read.
+        if (gone()) error = ended;
+        else await uploadRunFile(skills.server, skills.token, msg.requestId, bytes, this.closing.signal);
+      } catch (err) {
+        error = `The runner couldn't hand over the file: ${err instanceof AttachmentsRefused ? err.message : "it couldn't be read or sent"}.`;
+      }
     return { type: "files.sent", requestId: msg.requestId, ...(error ? { error } : {}) };
   }
 
