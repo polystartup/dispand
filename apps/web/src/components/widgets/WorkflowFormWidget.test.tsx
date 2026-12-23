@@ -54,6 +54,7 @@ test("a run keeps the trigger of its own version: the chat stays a chat after it
     startedBy: null,
     acknowledged: null,
     canAcknowledge: false,
+    rerun: { of: null, by: null, can: false },
     conversation: { id: run.id, workspaceId: "w_1", shared: true, version: 1, mine: true, person: "Ada" },
   });
   const widget = { id: "w1", pageId: "p", type: "workflow-form", title: "W", workflowId: "wf_1", layout: {} } as never;

@@ -33,7 +33,7 @@ Select a Job to open its page. It shows:
 - who can read the conversation, when the Job is a conversation. **Continue in the chat** opens it again, or **Open in the chat** when you can read it but not continue it;
 - the spend so far, its limit per Job and what holds it, if anything. See [Budgets and spending](budgets.md);
 - **Stop**, on a Job that is yours, while it runs or waits;
-- on a failure, the reason and **Acknowledge**;
+- on a failure, the reason, **Acknowledge** and **Run again**. See [Run a failed Job again](#run-a-failed-job-again);
 - **What it did**: in each table, the rows created, changed and deleted, each tool action with how often it ran and how it ended, the questions and approvals it asked and how they were answered, memory written, files handed over in its chat, consults and refused calls. See [What it did](#what-it-did);
 - **Consults** and **Consulted by**, each with **Open its Job**;
 - **Files**, the files the Job handed over, each with **Download**. See [Files agents hand over](../data/files.md#files-agents-hand-over);
@@ -88,6 +88,17 @@ To stop a trigger from starting more Jobs, turn **Enabled** off in the trigger's
 ## When a Job fails
 
 A failed Job shows its reason on its page. A failure of your own Job also reaches your Inbox; repeated failures of one schedule, table change or poll trigger show as one item. A stopped Job doesn't reach it. Select **Acknowledge** to clear it: it leaves your Inbox and the Job stays failed. The Job's person can always acknowledge it. The organization owner and managers can also acknowledge failed Jobs of agents that they can read: not of workflows, and not of another person's private conversation.
+
+### Run a failed Job again
+
+A failed Job of a schedule, a button, a poll, a webhook or a table change can run again once. Whoever can acknowledge it can run it again. Select **Run again** on its page:
+
+1. If the failed Job already changed something, the page lists it under "Running it again may do this twice:". Select **Run it again** to go on, or **Keep it as it is**.
+2. A new Job of the same trigger starts from the same input: the same scheduled time, poll item, webhook delivery or table change. It uses the agent as it is now. Its page opens.
+
+The failure is acknowledged at the same time. The new Job is the failed Job's person's. It uses their own subscription only when they select **Run again** themselves. Each Job links to the other: **Run again: open the new Job** and **Runs again a failed Job: open it**.
+
+It counts toward the trigger's Jobs per hour and waits on its budget. It isn't one of a poll item's automatic tries. A Job can't run again when it was stopped, when it is a chat or a trial, when its trigger is off, deleted or now takes another input, when its agent can no longer read that input, or when retention removed it. The page says which.
 
 Frequent reasons are the ones a runner reports, such as a CLI that is too old or not signed in. They come with the command to run. See [Troubleshooting runners](../runners/troubleshooting.md).
 
