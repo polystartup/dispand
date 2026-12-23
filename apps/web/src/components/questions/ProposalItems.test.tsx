@@ -628,6 +628,27 @@ test("a schedule's Runs on reads plainly, before and after, and taking it over s
   for (const item of [off, takeOver, key]) expect(item!.textContent).not.toMatch(/takeOver|workspaceKey/);
 });
 
+test("a workflow's new schedule says it runs on your subscription; another trigger taken over says only whose its Jobs become", () => {
+  const def = { trigger: { type: "schedule", field: { id: "n1", cron: "0 9 * * *", timezone: "UTC" } }, nodes: [], edges: [] };
+  const setup: ProposalView = {
+    id: "prop_8",
+    status: "asked",
+    items: [
+      { tool: "workflows_save", used: false, refs: [], creates: "workflow", createdId: null, input: { name: "Digest", def }, shown: { newSchedule: true } },
+      { tool: "triggers_update", used: false, refs: ["id"], creates: null, createdId: null, input: { id: "trg_2", takeOver: true }, shown: { owner: "Ada" } },
+      // Nothing the card can summarize: the fields read as they are.
+      { tool: "triggers_update", used: false, refs: ["id"], creates: null, createdId: null, input: { id: "trg_3", workspaceKey: false } },
+    ],
+    names: { trg_2: { kind: "trigger", name: "On new rows" }, trg_3: { kind: "trigger", name: "Gone" } },
+  };
+  render(<ProposalItems proposal={setup} />);
+  const [workflow, webhook, raw] = screen.getAllByRole("listitem");
+  expect(workflow!.textContent).toContain("Runs onYour subscription");
+  expect(webhook!.textContent).toContain("Its JobsAda's → YoursApproved, it becomes yours");
+  expect(webhook!.textContent).not.toContain("subscription");
+  expect(raw!.textContent).toContain("workspaceKey");
+});
+
 test("a proposal names the generated plugin that will record what it creates; one without says nothing of it", () => {
   const { unmount } = render(<ProposalItems proposal={{ ...proposal, plugin: "Generated: Acme Law" }} />);
   expect(screen.getByText("Generated: Acme Law")).toBeTruthy();

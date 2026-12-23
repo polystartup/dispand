@@ -236,6 +236,9 @@
     "polls": "Interroge <0/>",
     "parentRequired": "<0/>, que chaque ligne doit nommer",
     "runsOn": {
+      "whose": "Ses Jobs",
+      "theirJobs": "Ceux de {{name}}",
+      "yourJobs": "Les vôtres",
       "label": "S’exécute sur",
       "key": "Clé de modèle de l’espace de travail",
       "yours": "Votre abonnement",
