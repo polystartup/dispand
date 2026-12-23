@@ -2229,6 +2229,11 @@ export const plugins = pgTable(
     /** When the hourly sweep last looked for its newer version (`followPlugins`), at most once a day; null: never. */
     checkedAt: timestamp("checked_at", { withTimezone: true }),
     /**
+     * The content digest (`readDigest`) of the read its native revision was pinned from, moved with the pin: what a
+     * malicious scan withholds from new sessions (`plugins/native-withheld.ts`). Null with no revision, or pinned before it was kept.
+     */
+    nativeScanDigest: text("native_scan_digest"),
+    /**
      * The content digest of its native revision (`@dispand/runner-protocol/digest`), over
      * `plugin_native_files`: what a conversation granted it mounts in the container runner. Moved by
      * a manager's own install or update, or a Job's that a person approved, never a Job's own

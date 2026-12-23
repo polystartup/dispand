@@ -30,6 +30,7 @@ function fakeScans() {
     stateOf: async (digest, _read, ask) => (asked.push(ask), states[digest] ?? { status: "pending" }),
     scanOf: async (digest) => states[digest] ?? null,
     latestScanned: async (_url, _entry, since) => (after.push(since), offer.latest),
+    malicious: async () => new Set(),
   };
   return { scans, states, asked, after, offer };
 }

@@ -73,6 +73,7 @@ const LEFT_OUT: Partial<Record<keyof typeof schema, Record<string, string>>> = {
       autoUpdateBy: ROW,
       availableSha: ROW,
       checkedAt: ROW,
+      nativeScanDigest: ROW,
     },
     ...{ nativeWanted: ROW, nativeDeclined: ROW, installedAt: ROW, updatedAt: ROW },
   },

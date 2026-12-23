@@ -780,7 +780,8 @@
     "openPlugin": "Ouvrir le plugin",
     "malware": {
       "title": "Logiciel malveillant trouvé dans {{plugin}}",
-      "text": "Une analyse a trouvé un logiciel malveillant dans la version installée dans cet espace de travail. Il est toujours installé. Ouvrez le plugin pour le retirer ou le mettre à jour."
+      "text": "Une analyse a trouvé un logiciel malveillant dans la version installée dans cet espace de travail. Il est toujours installé. Ouvrez le plugin pour le retirer ou le mettre à jour.",
+      "textNative": "Une analyse a trouvé un logiciel malveillant dans la version installée dans cet espace de travail. Sa version native ne se charge plus dans les nouvelles sessions. Ouvrez le plugin pour le retirer ou le mettre à jour."
     },
     "autoOff": {
       "title": "La mise à jour automatique de {{plugin}} est désactivée",

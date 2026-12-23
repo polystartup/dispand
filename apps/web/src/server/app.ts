@@ -190,6 +190,7 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
     files,
     gate: options.gate,
     ...(options.connection ? { connection: options.connection } : {}),
+    ...(options.pluginScans ? { pluginScans: options.pluginScans } : {}),
   });
   // Filled before anything can call a tool: recovery in `startApp` may already need it.
   return Object.assign(app, {

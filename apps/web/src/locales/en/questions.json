@@ -780,7 +780,8 @@
     "openPlugin": "Open the plugin",
     "malware": {
       "title": "Malware found in {{plugin}}",
-      "text": "A scan found malware in the version this workspace installed. It is still installed. Open the plugin to remove or update it."
+      "text": "A scan found malware in the version this workspace installed. It is still installed. Open the plugin to remove or update it.",
+      "textNative": "A scan found malware in the version this workspace installed. Its native version no longer loads in new sessions. Open the plugin to remove or update it."
     },
     "autoOff": {
       "title": "Auto-update is off for {{plugin}}",

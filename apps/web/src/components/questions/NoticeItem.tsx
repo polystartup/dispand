@@ -126,7 +126,7 @@ function usePluginScanWords() {
       ? by
         ? t("notice.lateScan.text", { name: by.name })
         : t("notice.lateScan.textSomeone")
-      : t(off ? "notice.autoOff.text" : "notice.malware.text");
+      : t(off ? "notice.autoOff.text" : entry.plugin?.withheld ? "notice.malware.textNative" : "notice.malware.text");
     return {
       title,
       text: [text],

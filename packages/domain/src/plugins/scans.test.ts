@@ -27,6 +27,7 @@ function fakeScans(states: Record<string, ScanState> = {}) {
     stateOf: async (digest, _read, ask) => (asked.push({ digest, ask }), states[digest] ?? { status: "pending" }),
     scanOf: async (digest) => states[digest] ?? null,
     latestScanned: async () => null,
+    malicious: async (digests) => new Set(digests.filter((d) => states[d]?.status === "scanned" && states[d].verdict === "malicious")),
   };
   return { scans, states, asked };
 }
@@ -229,6 +230,15 @@ test("updates check the scan of the read they store, a silent one included; a na
     await expect(approve()).rejects.toMatchObject({ code: "CONFLICT", data: { key: "plugins.scan.changed" } });
     states[native.digest!] = scanned("notes", "native");
     expect(await approve({ scanId: "native" })).toEqual({ ok: true });
+    // The pin keeps the digest of the read it came from: found malicious later, its native revision is withheld, read at use.
+    expect((await m.row(pluginId)).nativeScanDigest).toBe(native.digest);
+    const listed = async () => (await call(router.plugins.list, undefined, { context: m.ctx })).find((p) => p.id === pluginId)!;
+    expect((await listed()).nativeWithheld).toBe(false);
+    states[native.digest!] = scanned("malicious", "late");
+    expect((await listed()).nativeWithheld).toBe(true);
+    // Cleared by hand: nothing to undo.
+    states[native.digest!] = scanned("notes", "cleared");
+    expect((await listed()).nativeWithheld).toBe(false);
   } finally {
     m.remove();
   }
@@ -253,7 +263,12 @@ test("an unscanned write is judged on the state its own ask returns, a scan that
   const r = read();
   const where = { marketplaceUrl: "https://example.com/m.git", entryName: "a", sha: r.sha, listed: false };
   // No scan when looked up, malware by the time the write asks for one.
-  const scans: PluginScans = { stateOf: async () => scanned("malicious"), scanOf: async () => null, latestScanned: async () => null };
+  const scans: PluginScans = {
+    stateOf: async () => scanned("malicious"),
+    scanOf: async () => null,
+    latestScanned: async () => null,
+    malicious: async () => new Set(),
+  };
   await expect(checkScan({ pluginScans: scans, access: { organizationId: "org" } }, r, where, "unscanned", "a")).rejects.toMatchObject({
     code: "FORBIDDEN",
     data: { key: "plugins.scan.blocked" },

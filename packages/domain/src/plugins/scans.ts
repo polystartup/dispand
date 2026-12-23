@@ -83,6 +83,11 @@ export interface PluginScans {
    * entry has a malicious scan (its author's account may have been taken): every read at an offered commit asks again.
    */
   latestScanned(marketplaceUrl: string, entryName: string, after?: { sha: string; at: Date }): Promise<{ sha: string; digest: string } | null>;
+  /**
+   * Of these digests, those whose scan stands malicious now: confirmed, and not cleared by hand. One call for all a
+   * session start needs; read at each start, so a hand clearing delivers the native revision again with nothing to undo.
+   */
+  malicious(digests: string[]): Promise<Set<string>>;
 }
 
 const hashed = (files: { path: string; content: Uint8Array | string }[] | undefined) =>

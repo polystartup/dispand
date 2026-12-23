@@ -75,7 +75,7 @@ test("a plugin scan's notice says what the scan found in fixed words, opens the 
   fake.questions.acknowledge.mockResolvedValue(undefined);
   const late = {
     ...notice({ kind: "notice", notice: "pluginScan", scan: "lateWarnings", count: 2 }),
-    plugin: { id: "plugin_1", name: "Forge", by: { name: "Ada" } },
+    plugin: { id: "plugin_1", name: "Forge", by: { name: "Ada" }, withheld: false },
   };
   show(late);
   const item = screen.getByRole("article", { name: "Notice: Forge's scan found 2 warnings" });
@@ -85,16 +85,22 @@ test("a plugin scan's notice says what the scan found in fixed words, opens the 
   expect(fake.questions.acknowledge).toHaveBeenCalledWith({ questionId: "q_notice" }, expect.anything());
   cleanup();
 
-  show(
-    { ...late, notice: { kind: "notice", notice: "pluginScan", scan: "malware", count: 1 }, plugin: { id: "plugin_1", name: "Forge", by: null } },
-    undefined,
-    "fr",
-  );
-  const malware = screen.getByRole("article", { name: "Avis : Logiciel malveillant trouvé dans Forge" });
-  expect(within(malware).getByText(/Il est toujours installé\./)).toBeTruthy();
+  const malware = {
+    ...late,
+    notice: { kind: "notice", notice: "pluginScan", scan: "malware", count: 1 } as const,
+    plugin: { id: "plugin_1", name: "Forge", by: null, withheld: false },
+  };
+  show(malware, undefined, "fr");
+  const item2 = screen.getByRole("article", { name: "Avis : Logiciel malveillant trouvé dans Forge" });
+  expect(within(item2).getByText(/Il est toujours installé\./)).toBeTruthy();
   cleanup();
 
-  show({ ...late, notice: { kind: "notice", notice: "pluginScan", scan: "autoOff", count: 0 }, plugin: { id: "plugin_1", name: "Forge", by: null } });
+  // Its native revision withheld from new sessions: it says so.
+  show({ ...malware, plugin: { ...malware.plugin, withheld: true } });
+  expect(screen.getByText(/Its native version no longer loads in new sessions\./)).toBeTruthy();
+  cleanup();
+
+  show({ ...malware, notice: { kind: "notice", notice: "pluginScan", scan: "autoOff", count: 0 } });
   const off = screen.getByRole("article", { name: "Notice: Auto-update is off for Forge" });
   expect(within(off).getByText(/no longer manages this workspace/)).toBeTruthy();
 });
