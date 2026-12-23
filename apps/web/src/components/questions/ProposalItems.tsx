@@ -785,6 +785,12 @@ export const originalOf = (proposal: ProposalView) => originals.get(proposal) ??
  * The writes of a proposal, each whole: what the owner approves, read from the server and not
  * from the agent's words. `only`: the indexes of one group's items, numbered as in the proposal.
  */
+/** A trigger a Job makes that starts by itself, made off unless its item turns it on (`triggers.create`). */
+export const madeOff = (item: { tool: string; input?: unknown }): boolean => {
+  const input = (item.input ?? {}) as { enabled?: unknown; config?: { kind?: unknown } };
+  return item.tool === "triggers_create" && input.config?.kind !== "manual" && input.enabled !== true;
+};
+
 export function ProposalItems({ proposal: askedProposal, only, label: askedLabel }: { proposal: ProposalView; only?: number[]; label?: string }) {
   // Shown with its hidden characters written out (`visibleText`).
   const proposal = shownProposal(askedProposal);
@@ -824,6 +830,7 @@ export function ProposalItems({ proposal: askedProposal, only, label: askedLabel
                   {t("proposal.notKept", { fields: format.list(notKept(item).map((key) => word(`proposal.labels.${key}`, key))) })}
                 </p>
               )}
+              {madeOff(item) && <p className="mt-1 text-[13px] font-medium">{t("proposal.offUntil")}</p>}
               {IRREVERSIBLE.has(item.tool) && <p className="mt-1 text-[13px] font-medium text-danger">{t("proposal.undone")}</p>}
               {SPENDING.has(item.tool) ? null : item.tool === "plugins_install" ? (
                 <PluginInstallItem input={asked.items[i]!.input as never} shown={asked.items[i]!.shown as never} />
