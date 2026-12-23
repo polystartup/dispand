@@ -15,7 +15,7 @@ import { InstalledTools } from "../executor.ts";
 import { createMcpConnector, type ToolTarget } from "../mcp.ts";
 import { ownAddresses } from "../network.ts";
 import { pollCaller } from "../poll.ts";
-import { htmlText, imapServer, type MailServerOptions } from "./imap.ts";
+import { htmlText, imapServer, mailReason, type MailServerOptions } from "./imap.ts";
 import { startTestMailServer, type TestMailServer } from "./test-mail-server.ts";
 
 // Against GreenMail, a throwaway IMAP server in a container: never a real person's mailbox.
@@ -223,6 +223,21 @@ describe("refusals", () => {
     const once = connector();
     await once.tools.listActions(target());
     expect(once.lookups).toEqual(["mail.test"]);
+  });
+
+  test("a name that doesn't resolve is unreachable, and every failure is one of Dispand's reasons", async () => {
+    for (const lookup of [async () => Promise.reject(new Error("ENOTFOUND")), async () => []])
+      await expect(connector({ lookup }).tools.listActions(target())).rejects.toMatchObject({ say: { key: "tools.fail.unreachable" } });
+    const reasons: [unknown, string][] = [
+      [{ authenticationFailed: true }, "tools.fail.mailSignIn"],
+      [{ tlsFailed: true }, "tools.fail.mailNoTls"],
+      [{ code: "ERR_TLS_CERT_ALTNAME_INVALID" }, "tools.fail.mailCertificate"],
+      [{ cause: { code: "SELF_SIGNED_CERT_IN_CHAIN" } }, "tools.fail.mailCertificate"],
+      [{ code: "ETIMEDOUT" }, "tools.fail.timeout"],
+      [new Error("* BYE the server's own words"), "tools.fail.unreachable"],
+      [undefined, "tools.fail.unreachable"],
+    ];
+    for (const [error, key] of reasons) expect(mailReason(error, "mail.test").say).toEqual({ key, values: { host: "mail.test" } });
   });
 
   test("a custom tool naming the reserved address, or another entry, gets no server", async () => {

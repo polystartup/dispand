@@ -54,7 +54,7 @@ const answers = (port: number) =>
   });
 
 export async function startTestMailServer(): Promise<TestMailServer> {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "mail-test-"));
+  const dir = mkdtempSync(join(tmpdir(), "mail-test-"));
   const ca = certificates(dir);
   const user = "someone@mail.test";
   const password = "app.pass.0123";
