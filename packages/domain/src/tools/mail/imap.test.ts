@@ -347,7 +347,19 @@ describe("sending", () => {
     const refused = failing.callAction(target(), "send_message", { to: mail.user, subject: "Failing", body: "x" }, signal());
     await expect(refused).rejects.toMatchObject({ say: { key: "tools.fail.unreachable" } });
     await expect(refused).rejects.not.toThrow(/own words/);
-    for (const subject of ["Other", "Plain", "Own", "Failing"]) expect(await rawOf("INBOX", subject)).toBeUndefined();
+    // A call that ends while the opener works ends there: the opener gets the call's signal.
+    const call = new AbortController();
+    let reached = false;
+    const ending = connector({
+      openSmtp: (_to, opening) =>
+        new Promise((_resolve, reject) => {
+          opening.addEventListener("abort", () => ((reached = true), reject(new Error("aborted"))), { once: true });
+          call.abort();
+        }),
+    }).tools.callAction(target(), "send_message", { to: mail.user, subject: "Ending", body: "x" }, call.signal);
+    await expect(ending).rejects.toMatchObject({ say: { key: "tools.fail.cancelled" } });
+    expect(reached).toBe(true);
+    for (const subject of ["Other", "Plain", "Own", "Failing", "Ending"]) expect(await rawOf("INBOX", subject)).toBeUndefined();
   });
 
   test("a call that ends while the SMTP server talks closes the connection: nothing goes out after it", async () => {
