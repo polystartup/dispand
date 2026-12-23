@@ -1083,5 +1083,8 @@
   },
   "assistant": {
     "starterNotFound": "There is no ready-made setup by that name: starters_get without an id lists them."
+  },
+  "help": {
+    "pageNotFound": "This page is not in the guide of this version."
   }
 }

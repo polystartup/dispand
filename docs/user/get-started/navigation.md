@@ -24,7 +24,7 @@ From top to bottom:
 
 ### Search
 
-Search covers the whole workspace. Results are grouped as Pages, Agents, Workflows, **Go to**, Memory, Plugins, Tools, Skills, Harnesses, Runners, People, Data structures, **Your conversations** and **Conversations shared by others**. Pages, Agents, Workflows and the others list records by name, the workflows you may open included. People results show for managers only. **Go to** lists destinations: the **Inbox**, **Help**, the account menu entries described below and their tabs and parts: **Runs** and **Workflow starts** under Workflows, **Discover** and **Installed** under Plugins, **Agent triggers** and **Agent Jobs** under Agents. A tab or part shows the entry it belongs to beneath its name. **Agent triggers** and **Agent Jobs** open the agent list: they are tabs of each agent. Pick a result to open it.
+Search covers the whole workspace. Results are grouped as Pages, Agents, Workflows, **Go to**, Memory, Plugins, Tools, Skills, Harnesses, Runners, People, Data structures, **Help**, **Your conversations** and **Conversations shared by others**. Pages, Agents, Workflows and the others list records by name, the workflows you may open included. People results show for managers only. **Help** lists up to five pages of this guide that hold the words, opened on the **Help** page. **Go to** lists destinations: the **Inbox**, **Help**, the account menu entries described below and their tabs and parts: **Runs** and **Workflow starts** under Workflows, **Discover** and **Installed** under Plugins, **Agent triggers** and **Agent Jobs** under Agents. A tab or part shows the entry it belongs to beneath its name. **Agent triggers** and **Agent Jobs** open the agent list: they are tabs of each agent. Pick a result to open it.
 
 ### Inbox
 
@@ -61,7 +61,7 @@ Choose your name at the bottom of the sidebar. The menu shows, in order:
 2. **Your profile**: a free-text description (up to 1,000 characters) of what you know and can answer. Agents in every workspace you belong to read it to decide whether to ask you.
 3. Two icon buttons side by side, for the theme (**System**, **Light** or **Dark**) and the language (**Browser's language**, **English** or **Français**). Your language choice is saved with your account.
 4. The workspace entries in the table below.
-5. **Help**. It is a placeholder that tells you to ask Stem.
+5. **Help**. This user guide, for the version your Dispand runs, shipped with it: no internet needed. It lists the pages by section, **Search the guide** finds the pages whose title, description or text holds your words, and a page opens in the app, its links to other pages too. **Ask Stem** beside it starts a conversation with Stem, about the page you are reading. The guide is in English, whatever the language of the app.
 6. **Sign out**.
 
 :::hosted
