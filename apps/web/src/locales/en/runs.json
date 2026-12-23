@@ -55,7 +55,8 @@
     "event": "Table change",
     "poll": "Poll",
     "webhook": "Webhook",
-    "stem": "Plugin changes"
+    "stem": "Plugin changes",
+    "connector": "AI app"
   },
   "tabs": {
     "workflows": "Workflows",

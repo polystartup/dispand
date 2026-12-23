@@ -55,7 +55,8 @@
     "event": "Changement de table",
     "poll": "Interrogation",
     "webhook": "Webhook",
-    "stem": "Changements du plugin"
+    "stem": "Changements du plugin",
+    "connector": "Application d'IA"
   },
   "tabs": {
     "workflows": "Workflows",
