@@ -54,6 +54,13 @@ test("a schedule whose owner left isn't pinned to the key by a save: it becomes 
   expect(ownershipAsk(left, firstChoice(left, false), false, false)).toEqual({});
   expect(ownershipAsk(left, "key", false, true)).toEqual({ workspaceKey: true });
   expect(ownershipAsk(left, "mine", false, true)).toEqual({});
-  // Made yours with no subscription of yours: on the key without pinning it there.
-  expect(ownershipAsk({ owner: { name: "Ada", you: false }, workspaceKey: false }, "key", true, false)).toEqual({ takeOver: true });
+  // Made yours on the key, with no subscription of yours: kept there, whatever you enroll later.
+  expect(ownershipAsk({ owner: { name: "Ada", you: false }, workspaceKey: false }, "key", true, false)).toEqual({ takeOver: true, workspaceKey: true });
+});
+
+test("a workflow's schedule whose owner left: Make it mine claims it", async () => {
+  fake.runners.subscriptions.mockResolvedValue([]);
+  const { user, onApply } = mount({ owner: null, workspaceKey: false });
+  await user.click(screen.getByRole("button", { name: "Make it mine" }));
+  expect(onApply).toHaveBeenLastCalledWith({ takeOver: true });
 });
