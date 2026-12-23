@@ -1393,18 +1393,21 @@ function pointsAt(item: ProposalItem, before: Record<string, unknown> | undefine
   // What a used item created, named as it is now: a table's Name field too.
   const kind = createsOf(tool);
   if (kind) points.push([kind, strings(item.createdId)], ["field", strings(item.nameFieldId)]);
-  // A trigger's config, as it becomes and as it is now: a table change's table and fields, the tool a poll calls.
+  // A trigger's config, as it becomes and as it is now: a table change's table, fields and conditions' fields, the tool a poll calls.
   if (tool.startsWith("triggers_")) for (const config of [input.config, before?.config as Config]) points.push(...configPointsAt(config));
   // "all", every table, is no id.
   return points.map(([kind, ids]) => [kind, ids.filter((id) => id !== "all")]);
 }
 
-function configPointsAt(config: { kind?: unknown; tableId?: unknown; fields?: unknown; toolId?: unknown } | undefined): [ProposalName["kind"], string[]][] {
+function configPointsAt(
+  config: { kind?: unknown; tableId?: unknown; fields?: unknown; conditions?: unknown; toolId?: unknown } | undefined,
+): [ProposalName["kind"], string[]][] {
   if (config?.kind === "poll") return [["tool", strings(config.toolId)]];
   if (config?.kind !== "primitive") return [];
+  const conditions = Array.isArray(config.conditions) ? config.conditions.map((c: { fieldId?: unknown }) => c?.fieldId) : [];
   return [
     ["table", strings(config.tableId)],
-    ["field", strings(config.fields)],
+    ["field", [...strings(config.fields), ...strings(conditions)]],
   ];
 }
 

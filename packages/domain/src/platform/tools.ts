@@ -709,7 +709,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   tool(
     "triggers.create",
     "configure",
-    `Creates a trigger for an agent: what starts a Job and what the agent is told then. On a table's changes, fields takes the fields' names. A trigger that starts by itself (a schedule, a table change, a poll, a webhook) is made off unless enabled is true: leave it off, so the person tries it and turns it on. ${NEEDS_PROPOSAL}`,
+    `Creates a trigger for an agent: what starts a Job and what the agent is told then. On a table's changes, fields takes the fields' names, and conditions (up to five, all of which must hold) the filters of rows_list by field name: Status is Approved with fields [Status] starts a Job when Status becomes Approved. A trigger that starts by itself (a schedule, a table change, a poll, a webhook) is made off unless enabled is true: leave it off, so the person tries it and turns it on. ${NEEDS_PROPOSAL}`,
     {
       tables: async (_db, _workspaceId, input) => watchedBy((input as { config?: unknown })?.config),
       grant: true,

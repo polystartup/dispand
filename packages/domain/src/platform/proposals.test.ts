@@ -1588,6 +1588,30 @@ test("a proposed row's value goes only to the field the proposal made, never to 
   }
 });
 
+test("a proposed table-change trigger names its conditions' fields by name: stored, shown and made by id", async () => {
+  const s = await setup(["configure", "data"]);
+  const as = { context: s.context };
+  const table = await call(router.tables.create, { name: "Invoices" }, as);
+  const status = await call(router.fields.create, { tableId: table.id, name: "Status", type: "text" }, as);
+  await call(router.tables.setPrimitive, { id: table.id, primitive: true }, as);
+  const config = {
+    kind: "primitive",
+    tableId: table.id,
+    operations: ["updated"],
+    fields: ["Status"],
+    conditions: [{ fieldId: "status", op: "is", value: "Approved" }],
+  };
+  const watch = { tool: "triggers_create", input: { agentId: s.agent.id, name: "Approved", instructions: "Pay it.", config } };
+  const id = await approve(s, [watch]);
+  const [stored] = await s.context.db.select().from(proposals).where(eq(proposals.id, id));
+  expect(stored!.items[0]!.input).toMatchObject({ config: { fields: [status.id], conditions: [{ fieldId: status.id, op: "is", value: "Approved" }] } });
+  // The card reads the condition's field by its name.
+  expect((await proposalView(s.context.db, s.context.ownerId, id))!.names[status.id]).toMatchObject({ name: "Status" });
+  expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made"]);
+  const [made] = await call(router.triggers.list, { agentId: s.agent.id }, as).then((list) => list.filter((t) => t.name === "Approved"));
+  expect(made!.config).toMatchObject({ conditions: [{ fieldId: status.id }] });
+});
+
 test("an item names a field by the name the items before it give it, swapped names included, and is made so", async () => {
   const s = await setup(["configure", "data"]);
   const as = { context: s.context };
