@@ -158,10 +158,13 @@ async function conversationOf(tx: Tx, runId: string, def: WorkflowDef, cause: Jo
   return { id: def.trigger.field.type === "chat" ? runId : null, shareVersion: 0 };
 }
 
-/** Who made a Job, for its `job.created` row: the person who started it, from a page too, the asking Job of a consult, else its agent, fired unattended. */
-function creatorOf(ownerId: string | null, agentId: string, cause: JobCause): AuditActor {
+/**
+ * Who made a Job, for its `job.created` row: the person who started it, from a page or as a trial too, the asking Job of a
+ * consult, else its agent, fired unattended.
+ */
+function creatorOf(ownerId: string | null, agentId: string, cause: JobCause, firing: RunTrigger): AuditActor {
   if (cause.kind === "consult") return { type: "job", runId: cause.jobId };
-  if ((startedByHand(cause) || cause.kind === "page") && ownerId) return { type: "user", userId: ownerId };
+  if ((startedByHand(cause) || cause.kind === "page" || ("trial" in firing && firing.trial)) && ownerId) return { type: "user", userId: ownerId };
   return { type: "agent", agentId };
 }
 
@@ -741,7 +744,7 @@ export class Engine {
       { id: runId, workspaceId: agent.workspaceId, ownerId, agentId, triggerId: triggerId ?? null, cause, status: "running", rootId },
       "created",
     );
-    const creator = creatorOf(ownerId, agentId, cause);
+    const creator = creatorOf(ownerId, agentId, cause, firing);
     // In the Job's trace, which is a new one when nothing was traced around its creation (a recovery).
     await inJobTrace(span ?? {}, () =>
       recordAudit(tx, {

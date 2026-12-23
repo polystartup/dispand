@@ -656,6 +656,13 @@ const CHECKS_PER_WINDOW = 10;
 // shortcut: counted in this process only, per person; move to the database if several servers answer one workspace.
 const checksBy = new Map<string, number[]>();
 
+/** One more read of a poll by `actorId` outside its schedule, a check's or a trial's; refused past the limit they share. */
+export function countCheck(actorId: string, now: Date): void {
+  const recent = (checksBy.get(actorId) ?? []).filter((t) => now.getTime() - t < CHECK_WINDOW_MS);
+  if (recent.length >= CHECKS_PER_WINDOW) throw new ORPCError("TOO_MANY_REQUESTS", message("triggers.checkThrottled"));
+  checksBy.set(actorId, [...recent, now.getTime()]);
+}
+
 /**
  * A poll's settings tried once, as the sheet holds them (saved or not): the action called under a
  * real poll's rules (`pollProblem`, a tool waiting for its sign-in calls nothing), for items since
@@ -670,9 +677,7 @@ const checkPoll = memberProcedure
   .handler(async ({ input, context }) => {
     const { db, actorId } = context;
     const now = (context.now ?? (() => new Date()))();
-    const recent = (checksBy.get(actorId) ?? []).filter((t) => now.getTime() - t < CHECK_WINDOW_MS);
-    if (recent.length >= CHECKS_PER_WINDOW) throw new ORPCError("TOO_MANY_REQUESTS", message("triggers.checkThrottled"));
-    checksBy.set(actorId, [...recent, now.getTime()]);
+    countCheck(actorId, now);
     const agent = await requireAgent(db, context.access.workspaceId, input.agentId);
     // The check is recorded on the trigger only when it is this agent's poll trigger.
     if (input.triggerId) {

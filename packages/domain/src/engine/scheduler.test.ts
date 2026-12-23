@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { audit, runs, scheduleFires, schedules, stepRuns, triggerFires, triggers, user, workflows } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
@@ -268,6 +268,20 @@ test("fires a due schedule trigger once and records the fire", async () => {
   // The same time never fires again.
   expect(await scheduler.tick()).toEqual([]);
   expect(await jobsOf()).toHaveLength(1);
+});
+
+test("a trial of a one-at-a-time schedule, still going, skips none of its own firings, and names its person as its maker", async () => {
+  const { context, time, scheduler, engine, trigger, jobsOf, firesOf } = await triggerSetup();
+  const trial = await engine.startFromInput(trigger.id, context.ownerId, { kind: "schedule", scheduledFor: "2026-11-05T09:30:00.000Z" }, { trial: true });
+  const [made] = await context.db
+    .select()
+    .from(audit)
+    .where(and(eq(audit.action, "job.created"), eq(audit.jobId, trial)));
+  expect(made!.actor).toEqual({ type: "user", userId: context.ownerId });
+  time.set("2026-11-05T11:00:10+01:00");
+  expect(await scheduler.tick()).toHaveLength(1);
+  expect(await firesOf()).toMatchObject([{ status: "started" }]);
+  expect(await jobsOf()).toHaveLength(2);
 });
 
 test("coalesces missed times into one fire for the latest", async () => {

@@ -213,6 +213,19 @@ function useItemText() {
   };
 }
 
+/** Whether the sheet's poll settings read what `saved` reads: same tool, action, arguments and paths. */
+function sameSource(saved: { toolId: string; action: string; arguments: Record<string, unknown>; itemsPath: string; idPath: string }, form: PollForm): boolean {
+  let args: unknown;
+  try {
+    args = JSON.parse(form.arguments || "{}");
+  } catch {
+    return false;
+  }
+  const key = (c: { toolId: string; action: string; arguments: unknown; itemsPath: string; idPath: string }) =>
+    JSON.stringify([c.toolId, c.action, c.arguments, c.itemsPath, c.idPath]);
+  return key(saved) === key({ ...form, arguments: args });
+}
+
 /**
  * Check: the poll's settings as the sheet holds them, tried once for items since a day ago. It saves nothing and starts no
  * Job. Its result describes these settings only: once one changes, it is gone. On a saved trigger, the item it shows can be
@@ -250,6 +263,8 @@ function PollCheck({ agentId, trigger, config }: { agentId: string; trigger?: Tr
     });
   }
   const current = checked?.for === config;
+  // A trial reads the saved poll: offered only for a check of the settings as saved.
+  const asSaved = trigger?.config.kind === "poll" && sameSource(trigger.config, config);
   const result = current && !checked.problem ? check.data : undefined;
   const problem = current ? (checked.problem ?? (check.error ? check.error.message : undefined)) : undefined;
   const since = result ? format.dateTime(result.since, { dateStyle: "short", timeStyle: "short" }) : "";
@@ -282,7 +297,7 @@ function PollCheck({ agentId, trigger, config }: { agentId: string; trigger?: Tr
                   </pre>
                 </div>
               )}
-              {trigger && result.itemId !== null && <TryTrigger trigger={trigger} itemId={result.itemId} label={t("try.item")} />}
+              {trigger && asSaved && result.itemId !== null && <TryTrigger trigger={trigger} itemId={result.itemId} label={t("try.item")} />}
             </>
           ) : (
             <p className="text-danger">{stored(result.message)}</p>
