@@ -63,14 +63,15 @@ function fakeMicrosoft() {
       const grant = form.get("grant_type") === "authorization_code" ? codes.get(form.get("code") ?? "") : refresh.get(form.get("refresh_token") ?? "");
       if (grant !== id) return Response.json({ error: "invalid_grant", error_description: "AADSTS70000: consent revoked" }, { status: 400 });
       n++;
-      access.add(`at-${n}`);
-      refresh.set(`rt-${n}`, id);
+      const [accessToken, refreshToken] = [`at-${n}`, `rt-${n}`];
+      access.add(accessToken);
+      refresh.set(refreshToken, id);
       return Response.json({
         token_type: "Bearer",
         scope: "Mail.ReadWrite Mail.Send User.Read",
         expires_in: 3600,
-        access_token: `at-${n}`,
-        refresh_token: `rt-${n}`,
+        access_token: accessToken,
+        refresh_token: refreshToken,
         id_token: "x.y.z",
       });
     }
