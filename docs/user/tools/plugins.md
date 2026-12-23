@@ -104,6 +104,18 @@ The result reads "Updated to `<sha>`.", "Updated to `<sha>`, except `<failed>`."
 
 Tools a plugin update gives an agent you already have ask before every action until you say otherwise.
 
+### Update by itself
+
+A manager can turn on **Update by itself** on a plugin's row in the **Installed** tab. It is off on every install. Turning it on takes effect at once; the sentence under the switch says what you accept, and turning it off is as easy. Once on, the row says who turned it on ("Turned on by `<name>`."). Members only read "Updates by itself". A skill site has no versions to follow, so its switch stays off ("A skill site has no versions to follow: update it by hand.").
+
+Dispand looks for a newer version of each plugin about once a day. The row shows it when there is one ("A newer version is on offer: `<sha>`."). A plugin set to update by itself moves to it only when nothing in it needs a decision. Changes that give agents more, change what its agents are told, or touch text you edited wait for a manager, who updates by hand with **Update**.
+
+Where your install doesn't scan plugins, nobody checks the versions it follows, and the switch says so. Skill text moves without anyone reading it. It also moves only to a version built on the installed one. Changes to the code the plugin runs on your runners don't move by themselves: after such an update, the row reads "It updated by itself, but its code on your runners stays at the revision a manager approved…". Conversations keep running the approved code until a manager clicks **Approve this revision for native execution**, reads what the new code runs, and approves it.
+
+Where your install scans plugins, it follows the latest scanned version instead. It moves only when that version's scan finds nothing new to warn about, and then the code it runs on your runners moves too. The switch can be turned on only once the installed version has a finished scan with no malware.
+
+If the manager who turned it on no longer manages the workspace, it turns itself off and the workspace's managers get a Notice. Each move and each change of the switch is in [Audit](../workspace/audit.md).
+
 ### Let Stem deal with it
 
 Pick **Let Stem deal with it** on a conflict and Stem decides after the update, with no tool but its decision. Until it does, the value stays yours. Stem must be set up first ("Set Stem up first.").
@@ -140,6 +152,24 @@ While the scan runs, the sheet says "Being scanned" and **Install** stays off un
 A version found to be malware reads "This version is blocked" and can't be installed in any workspace. If you think the scan is wrong, write to the address the sheet gives, with the code it shows. In Discover, such a plugin reads "Blocked: malware" where **Install** was; its name still opens the sheet, so you can read why.
 
 An update applies at once only when its scan is finished with no warning. Approving a native revision always waits for a finished scan. An agent's proposal never installs a plugin without a scan: its card shows the scan, and **Approve** turns on when the scan finishes. To install it before then, choose **Install it myself…**: the install sheet opens with the proposal's skills and setup ticked, and the warning is there. A proposal to install a blocked version leaves only **Deny**. If scans are turned off after a proposal is made, its **Approve** no longer waits. Members see the scan, but only managers and the organization owner can install.
+
+### On the installed row
+
+Where your install scans plugins, each row of the **Installed** tab says what the scan of the installed version found ("Scanned `<date>` · `<summary>`", with **See the report**). A row may also say "Not scanned: it was installed before its scan finished." or "Not scanned yet: installed before plugins were scanned." When a version's source moved, the row adds that it can't be scanned again.
+
+When a scan finds malware in the version you installed, the row starts with "Malware found in the installed version", what was found, and what still works. The plugin stays installed, and agents given it keep its skills. Its native code no longer loads in new sessions, though sessions already running keep it until they end. A manager can remove it, or update it to a version with no malware. Members read "Managers have been told." Update by itself stops for that plugin.
+
+The native code can also be held back while the installed version itself is clean: the native revision your runners load is the one found to be malware. The row then says "Its native code doesn't load in new sessions…", that its skills, agents and tools still work, and what to do: approve the native code of the version installed now, or remove the plugin.
+
+### Notices to managers
+
+A plugin's managers get a Notice in their [Inbox](../inbox/inbox.md), with **Open the plugin**, when:
+
+- a scan that finished after the plugin was installed found warnings, in a version installed before its scan finished: read what it found and decide whether to keep it;
+- a scan found malware in the installed version: remove or update it;
+- Update by itself turned off because the manager who turned it on no longer manages the workspace: turn it back on if you want it.
+
+There is one Notice at a time per plugin and kind. Members get none.
 
 ## Safety
 

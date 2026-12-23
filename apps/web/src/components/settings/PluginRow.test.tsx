@@ -48,6 +48,7 @@ const base = {
   nativeBehind: false,
   community: false,
   autoUpdate: { by: null, scanned: false },
+  availableSha: null,
 };
 
 function mount(plugin: Parameters<typeof PluginRow>[0]["plugin"]) {
@@ -321,6 +322,7 @@ test("a plugin whose code moved past its native revision says so; a manager appr
     nativeBehind: true,
     community: false,
     autoUpdate: { by: null, scanned: false },
+    availableSha: null,
   };
   fake.plugins.approveNative.mockResolvedValue({ ok: true });
   const hook = (text: string) => ({ key: "hook:hooks/hooks.json:Stop:0:0", kind: "hook" as const, label: "Stop", text });

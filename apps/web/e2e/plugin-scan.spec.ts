@@ -18,7 +18,7 @@ const owner = { name: "Ada", email: "ada@example.com", password: "correct horse 
 const member = { name: "Mia", email: "mia@example.test", password: "mia's own password" };
 let model: FakeModel | undefined;
 test.afterAll(() => model?.close());
-const ENTRIES = ["warning", "clean", "notes", "pending", "failed", "limited", "malware", "soon"];
+const ENTRIES = ["warning", "clean", "notes", "pending", "failed", "limited", "malware", "soon", "late"];
 
 const env = {
   ...process.env,
@@ -168,6 +168,37 @@ test("every state of a plugin's scan: the report, waiting, the unscanned choice,
   await sheet.getByRole("button", { name: "Install without a scan", exact: true }).click();
   expect((await installed).ok()).toBe(true);
   await expect(sheet).toBeHidden();
+
+  // Installed: a scanned row with its switch, and the malware a scan found after an install that didn't wait for it.
+  sheet = await open(page, "clean");
+  const clean = page.waitForResponse((res) => res.url().includes("/api/rpc/plugins/install"));
+  await sheet.getByRole("button", { name: "Install", exact: true }).click();
+  expect((await clean).ok()).toBe(true);
+  sheet = await open(page, "late");
+  await sheet.getByRole("button", { name: "Install without a scan…" }).click();
+  const late = page.waitForResponse((res) => res.url().includes("/api/rpc/plugins/install"));
+  await sheet.getByRole("button", { name: "Install without a scan", exact: true }).click();
+  expect((await late).ok()).toBe(true);
+  await page.getByRole("link", { name: "Installed", exact: true }).click();
+  const cleanRow = page.getByRole("listitem", { name: "acme-clean" });
+  await expect(cleanRow.getByText(/^Scanned .* nothing found/i)).toBeVisible();
+  await expect(cleanRow.getByRole("switch", { name: "Update by itself" })).toBeEnabled();
+  await cleanRow.scrollIntoViewIfNeeded();
+  expect(await axeViolations(page, '[aria-label="acme-clean"]'), "row-scanned").toEqual([]);
+  await shots(page, "row-scanned");
+  // The stand-in finds malware in `late` a few seconds after it was asked.
+  const lateRow = page.getByRole("listitem", { name: "acme-late" });
+  await expect(async () => {
+    await page.reload();
+    await expect(lateRow.getByRole("heading", { name: "Malware found in the installed version" })).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 30_000 });
+  await expect(lateRow.getByRole("switch", { name: "Update by itself" })).toBeDisabled();
+  await lateRow.scrollIntoViewIfNeeded();
+  expect(await axeViolations(page, '[aria-label="acme-late"]'), "row-malware").toEqual([]);
+  await shots(page, "row-malware");
+  await page.goto(`/settings/plugins?w=${engineering.workspaceId}`);
+  await hydrated(page);
+  await page.getByLabel("Search plugins").fill("acme-");
 
   // A member reads the scan, with no choice.
   const scope = { workspaceId: engineering.workspaceId, organizationId: engineering.organizationId };

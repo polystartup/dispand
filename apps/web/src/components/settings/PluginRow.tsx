@@ -15,6 +15,7 @@ import { api, orpc } from "../../lib/api.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { needsReview, says } from "./PluginUpdate.tsx";
 import { PluginUpdateSheet, type UpdatePreview } from "./PluginUpdateSheet.tsx";
+import { AutoUpdate, installedMalware, Newer, RowScan } from "./PluginRowScan.tsx";
 import { acceptedScan, asScan } from "./PluginScan.tsx";
 
 /**
@@ -152,6 +153,9 @@ export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: 
           </Button>
         </div>
       </div>
+      <RowScan plugin={p} manages={manages} onRemove={() => setRemoving(true)} />
+      {p.sha !== null && <AutoUpdate plugin={p} manages={manages} onChanged={refresh} />}
+      <Newer plugin={p} />
       {p.sha !== null && (
         <p className="text-[13px]">
           <span className="text-muted">{t("row.skills")}</span>
@@ -268,10 +272,11 @@ export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: 
         </div>
       ))}
       {p.nativeBehind && (
-        // Its code moved past the revision a container runner mounts natively: a manager approves the new one.
+        // Its code moved past the revision a container runner mounts natively: a manager approves the new one. Moved by
+        // itself without a scanner, it says so; malware in the installed version leaves nothing to approve.
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
-          <p className="text-muted">{t("row.nativeBehind")}</p>
-          {manages && (
+          <p className="text-muted">{t(p.autoUpdate.by && !p.autoUpdate.scanned ? "row.nativeAfterAuto" : "row.nativeBehind")}</p>
+          {manages && !installedMalware(p) && (
             <Button
               size="sm"
               variant="ghost"

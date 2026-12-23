@@ -463,6 +463,15 @@ export const list = memberProcedure.handler(async ({ context }) => {
   const auto = await autoUpdates(context.db, context.pluginScans, rows, markets);
   // With plugin scans: whose native revision no new session gets, its read found malicious (`plugins/native-withheld.ts`).
   const withheld = await withheldNative(context.db, context.pluginScans, ids);
+  // With plugin scans: the installed version's scan, asking nothing (null: installed before scans), and who scans.
+  const scans = context.pluginScans;
+  const scanned = new Map(
+    scans ? await Promise.all(rows.map(async (r) => [r.id, r.contentDigest ? await scans.scanOf(r.contentDigest) : null] as const)) : [],
+  );
+  const installedScan = (r: PluginRow) => {
+    const scan = scanned.get(r.id) ?? null;
+    return scans ? { scan: scan && context.job ? forJob(scan) : scan, scannedBy: scans.by } : {};
+  };
   return rows.map((r) => {
     const named = created.get(r.id)!;
     if (r.source === "generated") {
@@ -486,6 +495,7 @@ export const list = memberProcedure.handler(async ({ context }) => {
         available: { skills: [], mcpServers: [], agents: [] },
         notImported: [],
         autoUpdate: auto.get(r.id)!,
+        availableSha: null,
         nativeBehind: false,
         ...(context.pluginScans ? { nativeWithheld: false } : {}),
         community: false,
@@ -509,6 +519,9 @@ export const list = memberProcedure.handler(async ({ context }) => {
       autoUpdate: auto.get(r.id)!,
       nativeBehind,
       ...(context.pluginScans ? { nativeWithheld: withheld.has(r.id) } : {}),
+      ...installedScan(r),
+      // The newer version on offer (`plugins/follow.ts`): with plugin scans the latest scanned one, without the listed one.
+      availableSha: r.availableSha,
       community: r.community,
       updatedAt: r.updatedAt,
       // The package its skills were imported as: what an agent's skillPackageIds names.

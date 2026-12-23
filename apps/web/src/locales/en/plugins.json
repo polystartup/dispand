@@ -178,7 +178,25 @@
     "applyMayStop_other": "Applied, it may stop the workflows {{workflows}}: their data steps name this field.",
     "applied": "Applied to {{table}}.",
     "appliedExcept": "Not applied: {{failed}}.",
-    "applyFailed": "Could not apply the change. It may have changed since: look at it again."
+    "applyFailed": "Could not apply the change. It may have changed since: look at it again.",
+    "nativeAfterAuto": "It updated by itself, but its code on your runners stays at the revision a manager approved: nobody checked the new one. Approve it to run the new code.",
+    "scanned": "Scanned {{date}} · {{summary}}",
+    "report": "See the report",
+    "unscanned": "Not scanned: it was installed before its scan finished.",
+    "beforeScans": "Not scanned yet: installed before plugins were scanned.",
+    "rescanMoved": "Its source moved: this version can't be scanned again.",
+    "newer": "A newer version is on offer: <0>{{sha}}</0>.",
+    "malware": {
+      "title": "Malware found in the installed version",
+      "text": "A scan of the version you installed found malware: {{kinds}}. It is still installed, and agents given it still use it. Remove it now, unless you know why this is wrong.",
+      "textNative": "A scan of the version you installed found malware: {{kinds}}. Its native version no longer loads in new sessions; sessions already running keep it until they end. Its skills stay with the agents given them. Remove it now, unless you know why this is wrong.",
+      "told": "Managers have been told."
+    },
+    "withheld": {
+      "works": "Its skills, agents and tools still work; sessions already running keep its native code until they end.",
+      "approve": "Approve the native code of the version installed now, or remove the plugin.",
+      "act": "Remove the plugin, or update it to a version with no malware."
+    }
   },
   "removal": {
     "kind": {
@@ -372,7 +390,8 @@
     "changed": "changed",
     "unreadable": "This declaration can't be read: the runner leaves it out.",
     "declarationChanged": "This declaration changed: what it starts is listed above; its values (environment, headers) aren't shown.",
-    "instructionsChanged": "Changed: its text is shown with the skills, commands and agents above."
+    "instructionsChanged": "Changed: its text is shown with the skills, commands and agents above.",
+    "withheld": "Its native code doesn't load in new sessions: malware was found in that version."
   },
   "approveNative": {
     "title": "Approve {{name}} for native execution",
@@ -512,5 +531,16 @@
   "member": {
     "install": "Only a manager can install plugins. Ask a manager of {{workspace}}.",
     "update": "Only a manager can update plugins. Ask a manager of {{workspace}}."
+  },
+  "auto": {
+    "label": "Update by itself",
+    "text": "When a newer version is scanned and its scan finds nothing new to warn about, Dispand installs it. Skill text and the code it runs on your runners then change without anyone reading them. Changes that give agents more, change what its agents are told, or touch text you edited, still wait for a manager.",
+    "textNoScan": "When its marketplace lists a newer version, Dispand installs it. Nobody checks those versions: skill text then changes without anyone reading it. Changes to the code it runs on your runners still wait for a manager to approve them, as do changes that give agents more, change what its agents are told, or touch text you edited.",
+    "on": "Updates by itself",
+    "needsScan": "Turns on once the installed version has a finished scan.",
+    "site": "A skill site has no versions to follow: update it by hand.",
+    "stopped": "Stopped: malware was found in the installed version.",
+    "by": "Turned on by {{name}}.",
+    "failed": "Could not change Update by itself. Try again."
   }
 }
