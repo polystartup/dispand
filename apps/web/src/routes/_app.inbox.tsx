@@ -294,7 +294,12 @@ function BrowserOptIn() {
     setFailed(null);
     try {
       const permission = await Notification.requestPermission();
-      if (permission === "granted" && pushSupported()) setMine(await subscribeDevice());
+      if (permission === "granted" && pushSupported()) {
+        const id = await subscribeDevice();
+        // The server took it for another person's browser (a shared browser): not on for this one.
+        if (!id) throw new Error("not registered");
+        setMine(id);
+      }
       setState(permission);
       void devices.refetch();
     } catch {
@@ -335,7 +340,7 @@ function BrowserOptIn() {
             {t("inbox.browser.turnOn")}
           </Button>
         )}
-        {state === "granted" && (
+        {state === "granted" && mine && (
           <Button variant="outline" onClick={() => void remove(null)}>
             {t("inbox.browser.turnOff")}
           </Button>

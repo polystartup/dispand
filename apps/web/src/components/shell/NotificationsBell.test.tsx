@@ -234,3 +234,33 @@ test("the count shifts in place, up as it grows and down as it shrinks, but not 
   await waitFor(() => expect(badge()).toBe("4"));
   expect(el().dataset.shift).toBeUndefined();
 });
+
+test("a browser whose notifications were turned off shows none from the open tab either", async () => {
+  const shown: string[] = [];
+  vi.stubGlobal(
+    "Notification",
+    class {
+      static permission = "granted";
+      constructor(title: string) {
+        shown.push(title);
+      }
+    },
+  );
+  vi.stubGlobal("isSecureContext", true);
+  localStorage.setItem("dispand-push-off", "1");
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    localStorage.removeItem("dispand-push-off");
+  });
+  fake.questions.count.mockResolvedValue({ count: 0 });
+  fake.questions.list.mockResolvedValue([]);
+  const push = streamed();
+  renderBell();
+  push(0);
+  await waitFor(() => expect(fake.questions.list).toHaveBeenCalledTimes(1));
+  fake.questions.list.mockResolvedValue([questionRow({ id: "q2", kind: "question", agent: { id: "a1", name: "Drafting" } })]);
+  push(1);
+  await waitFor(() => expect(fake.questions.list).toHaveBeenCalledTimes(2));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(shown).toEqual([]);
+});
