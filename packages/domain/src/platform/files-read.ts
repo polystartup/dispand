@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
-import { attachmentPath, FILES_FETCH_PROTOCOL } from "@dispand/runner-protocol";
+import { attachmentPath, FILES_FETCH_PROTOCOL, FILES_SEND_PROTOCOL } from "@dispand/runner-protocol";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { attachments, runners, runs, stepRuns } from "../db/schema.ts";
@@ -156,6 +156,26 @@ async function fetchToRunner(
       files: [{ attachmentId: file.id, path }],
     });
     return reply.error ? { error: reply.error, result: "refused" } : { path };
+  } catch (err) {
+    if (err instanceof RunnerRequestFailed) return { error: UNREACHED, result: "unreached" };
+    throw err;
+  }
+}
+
+const OLD_SENDER = "This agent's runner is too old to hand over files: ask its owner to update it.";
+const NO_SENDER = "This Job has no session on a runner to hand a file from: give a name and text instead.";
+
+/**
+ * Asks the Job's runner for the file at `path` in its session's run folder (`files.send`): its bytes, uploaded by that runner
+ * for this request only (`RunnerHub.takeUpload`), or why not, for the agent.
+ */
+export async function fileFromRunner(app: PlatformApp, runId: string, path: string): Promise<{ bytes: Buffer } | { error: string; result: string }> {
+  const session = await runnerSession(app.db, runId);
+  if (!session?.sessionId || !session.runnerId) return { error: NO_SENDER, result: "no-session" };
+  if ((session.protocol ?? 0) < FILES_SEND_PROTOCOL) return { error: OLD_SENDER, result: "old-runner" };
+  try {
+    const sent = await app.hub.sendFile(session.runnerId, { type: "files.send", requestId: newId("req"), sessionId: session.sessionId, path });
+    return "bytes" in sent ? sent : { error: sent.error, result: "refused" };
   } catch (err) {
     if (err instanceof RunnerRequestFailed) return { error: UNREACHED, result: "unreached" };
     throw err;

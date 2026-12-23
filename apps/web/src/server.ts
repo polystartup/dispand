@@ -52,7 +52,7 @@ export async function closeApp(): Promise<void> {
 }
 
 // No request needs more than 1 MiB but an upload (`files.upload`, `files.hold` and `rows.import`, 10 MiB of file plus multipart
-// overhead; `skills.create` and `skills.update`, 8 MiB of files in base64) and a runner tool's
+// overhead; `skills.create` and `skills.update`, 8 MiB of files in base64; a file a runner hands back, `/runner/files/<id>`) and a runner tool's
 // result (`/mcp/job/files`, up to 20 files of 10 MiB in base64, kept or refused whole): the API
 // and auth take small JSON bodies. A body announced larger than its path's cap
 // gets a 413 at once, and one without a length (chunked) a 411, so no body runs past its cap;
@@ -72,7 +72,8 @@ const UPLOAD_PATHS = new Set([
 const capOf = (request: Request) => {
   const path = URL.parse(request.url)?.pathname ?? "";
   if (path === "/mcp" || path === "/mcp/") return MAX_CONNECTOR_BODY_BYTES;
-  return path === "/mcp/job/files" ? MAX_RESULT_BODY_BYTES : UPLOAD_PATHS.has(path) ? MAX_UPLOAD_BODY_BYTES : MAX_REQUEST_BODY_BYTES;
+  if (path === "/mcp/job/files") return MAX_RESULT_BODY_BYTES;
+  return UPLOAD_PATHS.has(path) || path.startsWith("/runner/files/") ? MAX_UPLOAD_BODY_BYTES : MAX_REQUEST_BODY_BYTES;
 };
 const refuseLargeBodies = (request: Request, next: () => Response | Promise<Response>) => {
   if (request.headers.has("transfer-encoding") && !request.headers.has("content-length")) return new Response(null, { status: 411 });

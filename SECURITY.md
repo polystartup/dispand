@@ -142,6 +142,13 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`files-save.test.ts`](packages/domain/src/platform/files-save.test.ts): "a file of the Job's own is handed as it is, a table's taking it since; any other file, or none: the same words",
   "whoever may read the run downloads the file; one made in a person's private chat stays theirs until shared" and
   "Stem has no files_save, so neither has a connected AI app".
+- **A runner hands back only a regular file inside the session's run folder, and only to the request it was sent**: no
+  link, `..`, hard link or swap between check and read, at most 10 MiB; the server takes the upload only from that runner,
+  for a request of that Job's session still waiting, once.
+  [`send-file.test.ts`](apps/runner/src/send-file.test.ts): "a regular file inside the run folder is read; nothing outside it, through a link, or not a plain file",
+  "a folder swapped for a link before the read is refused, never followed";
+  [`hub.test.ts`](packages/domain/src/runners/hub.test.ts): "sendFile takes the file only its own runner uploads while the request waits, once, and is traced";
+  [`files-send-cli.test.ts`](packages/domain/src/platform/files-send-cli.test.ts): "a path outside the working folder, or given with another file, is refused before any runner is asked".
 - **File downloads never run in the app's origin**: only a sniffed raster image is shown inline.
   [`files.test.ts`](apps/web/src/server/files.test.ts): "an SVG or HTML named .png is served as a download, never inline".
 - **First-run setup creates the initial owner** only with the setup code, and only once.
