@@ -93,6 +93,9 @@ for (const motion of ["no-preference", "reduce"] as const) {
         const chat = page.getByRole("region", { name: "Stem" });
         const field = chat.getByLabel("Message", { exact: true });
         await expect(chat.getByText("Let's get to work.")).toBeVisible();
+        // The composer's picker gets its label and its "Agent default" line once the agents and harnesses load: 16 px more
+        // composer, and the greeting centred above it moves. Measured after, so the greeting only moves as the spec makes it.
+        await expect(chat.getByText("Agent default")).toBeVisible();
         const mark = chat.locator(".stem-mark");
         const starter = chat.getByRole("button", { name: "Set up an agent" });
         for (const size of [
