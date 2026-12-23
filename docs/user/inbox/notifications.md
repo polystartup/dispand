@@ -19,7 +19,7 @@ With browser notifications on, your browser alerts you when something needs you,
 
 Open the account menu and select **Your profile**. Under **Notifications**:
 
-- **Tell me when** has two switches: **An approval or question waits for me** and **A Job of mine fails**. Both are on to start.
+- **Tell me when** has three switches: **An approval or question waits for me** and **A Job of mine fails**, both on to start, and **An agent leaves me a note**, off to start, so notes never become noise.
 - **Tell me by** has **Notifications on my devices**, on to start, with the browser's own settings below it, and **E-mail to** *your address*, off to start (see [E-mail](#e-mail)).
 
 Each switch saves as you flip it, and the page says "Saved.". With a switch off, nothing of that kind is sent to any of your devices; turned on again, what still waits goes out as one notification. The Inbox links there at the bottom: "Choose what you hear about and how in Your profile."
@@ -60,8 +60,9 @@ The list shows even in a browser that can't get notifications, so you can remove
 
 - With **An approval or question waits for me** on: a new Question or Approval of yours, asked after you turned notifications on in that browser. Managers also get one for a spending item: a budget that holds work, or a Job at its limit per Job. Consults between agents, setup items and the warning at 80% of a budget aren't sent.
 - With **A Job of mine fails** on: a Job of yours that failed by itself, after you turned notifications on in that browser. Yours means you started it, or it was started by a schedule or a trigger that is yours. A Job stopped by someone isn't sent. A schedule or trigger that keeps failing sends one notification, then none until you see to its failure in the Inbox (see [Failed Jobs](inbox.md)); its next failure after that sends one again.
+- With **An agent leaves me a note** on: a note an agent left you ([Notes from your agents](inbox.md#notes-from-your-agents)) that you haven't read yet. It reads "*agent* left you a note.", never the note's words.
 - A short text, such as "*agent* has a question for you." or "*agent* needs your decision.", with ", and *n* items wait in all" when several wait. A trial's Approval reads "*agent*'s trial needs your decision. Nothing happens unless you approve, and what you approve happens for real." A spending item reads like "*agent*'s budget is holding its work." or "Jobs of *agent* reached their limit per Job.", and one about a conversation you can't read names no agent. A failure reads "A Job of *agent* failed.", with ", and *n* Jobs failed in all" when several did. It is in the language you chose under **Language** in the account menu, else in your browser's.
-- Never a question's text, an answer, a proposal, an amount or why a Job failed.
+- Never a question's text, an answer, a proposal, an amount, why a Job failed or a note's words.
 - A new alert replaces the previous one of its kind (a failure never hides an Approval). Selecting it opens the Inbox at that item.
 - The number of items waiting for you, shown on the app's icon where the device has badges (an iPhone or Android Home Screen app, an installed desktop app) and you allowed notifications. The open app keeps it current, and clears it when nothing waits, when you turn notifications off in that browser and when you sign out. A notification that arrives while the app is closed sets it to what waits in its workspace and your failures there, without setup items.
 
@@ -75,9 +76,9 @@ If your session ends without signing out and someone else signs in on that brows
 
 With **E-mail to** *your address* on in **Your profile**, Dispand e-mails you what you chose under **Tell me when**:
 
-- What came after you turned it on, each item once. Each workspace has its own e-mails, at most one an hour: what comes in the meantime goes in its next one. A failing schedule or trigger is mailed once until you acknowledge its failure in the Inbox.
-- The same sentence as the notification, for the newest item, such as "A Job of *agent* failed.", then how many items wait for you in that workspace, with a link to its Inbox. It is in the language you chose under **Language**, else in English.
-- Never a question's text, an answer, a proposal, an amount or why a Job failed.
+- What came after you turned it on, each item once, and at most one e-mail an hour. What comes in the meantime goes in the next one. A failing schedule or trigger is mailed once until you acknowledge its failure in the Inbox.
+- The same sentence as the notification, for the newest item, such as "A Job of *agent* failed.", then how many items wait for you, with a link to the Inbox. It is in the language you chose under **Language**, else in English.
+- Never a question's text, an answer, a proposal, an amount, why a Job failed or a note's words. An e-mail about a note alone says "Nothing waits for you." with the link to the Inbox.
 - A link to **Your profile** to turn it off. Replies to the address it comes from aren't read.
 
 The switch shows only where it can reach you. Otherwise the section says why:

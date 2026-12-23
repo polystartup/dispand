@@ -75,6 +75,8 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   // What went with the acknowledged failure: its run's access, the failures and the Inbox's count, and its Audit row (which a
   // run's own list, stopped polling once the run ended, reads).
   "runs.acknowledge": ["runs.access", "runs.failures", "questions.count", "audit.list"],
+  // A note marked read: the Updates, and its Audit row.
+  "notes.markRead": ["notes.list", "audit.list"],
   // A Job started: its trigger's next fire, and the runs a trigger's widget lists.
   "jobs.start": ["jobs", "triggers", "runs.list", "runs.conversations"],
   // A limit set lets held work go on: the trigger list says "Waiting for a budget".

@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { WebPushError } from "web-push";
 import { expect, onTestFinished, test, vi } from "vitest";
 import {
-  emailSends,
+  notes,
   notificationSettings,
   organizationMembers,
   pushSubscriptions,
@@ -119,7 +119,25 @@ async function setup() {
     });
     return { triggerId: "trigger_daily", trigger: { type: "schedule" as const, scheduledFor: "2026-11-29T08:00:00.000Z" } };
   };
-  return { context, runId, ask, failed, schedule, sent, send, failing, subscribe, sender, endpoint: (device: string) => `https://push.example.com/${device}` };
+  /** A note the Job left the owner now. */
+  const note = async (id: string) => {
+    await tick();
+    await context.db.insert(notes).values({ id, runId, addresseeId: context.ownerId, text: SECRET });
+  };
+  return {
+    context,
+    runId,
+    ask,
+    failed,
+    note,
+    schedule,
+    sent,
+    send,
+    failing,
+    subscribe,
+    sender,
+    endpoint: (device: string) => `https://push.example.com/${device}`,
+  };
 }
 
 test("a new approval sends one payload of exactly the sentence, the count, the item's id and the number waiting, no question text", async () => {
@@ -501,6 +519,7 @@ test("Your profile's switches: off for failures or for what waits stops that pus
   expect(await call(router.notifications.get, undefined, { context })).toEqual({
     waiting: true,
     jobFailed: true,
+    note: false,
     push: true,
     email: false,
     mail: "noMail",
@@ -519,6 +538,7 @@ test("Your profile's switches: off for failures or for what waits stops that pus
   expect(await call(router.notifications.update, { waiting: true, push: false }, { context })).toEqual({
     waiting: true,
     jobFailed: true,
+    note: false,
     push: false,
     email: false,
   });
@@ -597,6 +617,30 @@ test("e-mail is off by default, can't be turned on unverified or where the insta
     ].join("\n"),
   });
   expect(JSON.stringify(mails)).not.toContain("Ship");
+});
+
+test("a note is mailed once its person turned notes on, by its agent's name, never its words, and once", async () => {
+  const s = await setup();
+  const { mails, sender, verify } = mailing(s);
+  await verify();
+  const asOwner = { ...s.context, noticeEmail: async () => {} };
+  await call(router.notifications.update, { email: true, push: false }, { context: asOwner });
+  await s.note("note_off");
+  await sender.flush();
+  expect(mails).toEqual([]);
+  await call(router.notifications.update, { note: true }, { context: asOwner });
+  await sender.flush();
+  expect(mails).toHaveLength(1);
+  expect(mails[0]!.subject).toBe("Dispand: an agent left you a note");
+  expect(mails[0]!.text.split("\n").slice(0, 3)).toEqual([
+    "Drafting left you a note.",
+    "",
+    "Nothing waits for you. Read it in Dispand: https://dispand.example.com/inbox",
+  ]);
+  expect(JSON.stringify(mails)).not.toContain("Example Street");
+  await s.context.db.update(notificationSettings).set({ emailedAt: null });
+  await sender.flush();
+  expect(mails).toHaveLength(1);
 });
 
 test("at most one e-mail an hour: what comes meanwhile goes in the next one, once the hour is up", async () => {
@@ -758,4 +802,23 @@ test("an e-mail that couldn't go is tried again, and a French person's e-mail is
   refuse = false;
   await sender.flush();
   expect(mails).toEqual(["Dispand : quelque chose vous attend"]);
+});
+
+test("a note pushes only once its person turned notes on: its agent's name, never its words, and once per device", async () => {
+  const { context, note, sent, subscribe, sender } = await setup();
+  await subscribe("phone");
+  await note("note_off");
+  await sender().flush();
+  expect(sent).toEqual([]);
+  await call(router.notifications.update, { note: true }, { context });
+  await note("note_on");
+  await sender().flush();
+  await sender().flush();
+  expect(sent.map((x) => x.payload)).toEqual([{ text: "Drafting left you a note, and 2 notes are unread.", count: 2, itemId: "note_on", waiting: 0 }]);
+  expect(JSON.stringify(sent)).not.toContain("Example Street");
+  // Read before it is pushed: not pushed.
+  await note("note_read");
+  await context.db.update(notes).set({ readAt: new Date() }).where(eq(notes.id, "note_read"));
+  await sender().flush();
+  expect(sent).toHaveLength(1);
 });

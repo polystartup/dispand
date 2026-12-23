@@ -42,6 +42,9 @@
       "failureAcknowledged": "Échec pris en compte",
       "rerun": "Job en échec relancé"
     },
+    "note": {
+      "read": "Note marquée comme lue"
+    },
     "checkpoint": {
       "reached": "Point de contrôle atteint",
       "answered": "Point de contrôle répondu"
@@ -218,6 +221,7 @@
     "questionId": "Question",
     "consultedJobId": "Job consulté",
     "rerunOfJobId": "Job relancé",
+    "noteId": "Note",
     "proposalId": "Proposition",
     "toolId": "Id de l’outil",
     "tableId": "Id de la table",
@@ -340,6 +344,7 @@
   },
   "family": {
     "job": "Jobs",
+    "note": "Notes",
     "checkpoint": "Points de contrôle",
     "question": "Questions et approbations",
     "consult": "Consultations",

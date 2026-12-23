@@ -129,6 +129,7 @@
     "when": "Tell me when",
     "waiting": "An approval or question waits for me",
     "jobFailed": "A Job of mine fails",
+    "note": "An agent leaves me a note",
     "by": "Tell me by",
     "push": "Notifications on my devices",
     "email": "E-mail to {{email}}",

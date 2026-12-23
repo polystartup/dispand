@@ -7,6 +7,7 @@ import { type FailureEntry, FailureItem } from "../components/questions/FailureI
 import type { FailingPoll, HeldRunner, LostSignIn } from "../components/questions/StuckItem.tsx";
 import { InboxItem } from "../components/questions/InboxItem.tsx";
 import { NoticeItem } from "../components/questions/NoticeItem.tsx";
+import { type NoteEntry, NoteItem } from "../components/questions/NoteItem.tsx";
 import { Empty } from "../components/settings/parts.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { NotifyPrompt } from "../components/shell/NotifyPrompt.tsx";
@@ -54,6 +55,8 @@ function Inbox() {
   const stuckCount = actor ? 0 : (stuckList.data?.signIns.length ?? 0) + (stuckList.data?.runners.length ?? 0) + (stuckList.data?.polls.length ?? 0);
   const toldList = useQuery({ ...orpc.questions.notices.queryOptions({ input: { status: "all" } }), enabled: !actor });
   const told = actor ? [] : (toldList.data ?? []);
+  // The notes agents left you: below what waits, as nothing waits on them.
+  const updates = useQuery({ ...orpc.notes.list.queryOptions(), enabled: !actor });
   const setupList = useWaitingSetups(!actor);
   const setups = actor ? [] : (setupList.data ?? []);
   // With the questions, newest first: what waits by when it came, what is done by when it was.
@@ -88,7 +91,7 @@ function Inbox() {
     if (!shown) return;
     shown.scrollIntoView({ block: "center" });
     scrolled.current = item ?? null;
-  }, [item, items.data, toldList.data, failures.data]);
+  }, [item, items.data, toldList.data, failures.data, updates.data]);
   // After an action on a notice or a setup: what it did, said as a polite status (shown when another person had
   // answered it `first`, as nothing the reader did says it), and focus on the next waiting
   // item's heading, or on Done's once none is left (there once the lists are read again).
@@ -167,6 +170,7 @@ function Inbox() {
       </p>
       {!actor && <StuckGroup list={stuckList} />}
       {!actor && <FailedGroup list={failures} />}
+      {!actor && <UpdatesGroup list={updates} onMarked={(text) => setSaid({ text, first: false })} />}
       {doneNow.length > 0 && (
         <section aria-label={t("inbox.done")} className="mt-10">
           <h2 ref={doneHeading} tabIndex={-1} className="mb-3 text-[13px] font-medium uppercase tracking-wide text-muted">
@@ -253,6 +257,33 @@ function FailedGroup({ list }: { list: UseQueryResult<FailureEntry[]> }) {
         {failed.map((f) => (
           <li key={f.id} id={`item-${f.id}`}>
             <FailureItem failure={f} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** The notes agents left you (`notes.list`), unread first: what they did, nothing to decide. */
+function UpdatesGroup({ list, onMarked }: { list: UseQueryResult<NoteEntry[]>; onMarked: (text: string) => void }) {
+  const { t } = useTranslation("questions");
+  const notes = list.data ?? [];
+  if (list.error && !list.data)
+    return (
+      <p role="alert" className="mt-6 text-[14px] text-danger">
+        {t("note.loadFailed")}
+      </p>
+    );
+  if (notes.length === 0) return null;
+  return (
+    <section aria-labelledby="inbox-updates" className="mt-10">
+      <h2 id="inbox-updates" className="mb-3 text-[13px] font-medium uppercase tracking-wide text-muted">
+        {t("note.section")}
+      </h2>
+      <ul className="flex flex-col gap-4">
+        {notes.map((n) => (
+          <li key={n.id} id={`item-${n.id}`}>
+            <NoteItem note={n} onMarked={onMarked} />
           </li>
         ))}
       </ul>

@@ -23,8 +23,16 @@ function show() {
 }
 
 test("Notifications › what to hear about and how, each switch saved as it is flipped, and a word when no device gets them", async () => {
-  fake.notifications.get.mockResolvedValue({ waiting: true, jobFailed: true, push: true, email: false, mail: "noMail", address: "ada@example.com" });
-  fake.notifications.update.mockResolvedValue({ waiting: true, jobFailed: false, push: true, email: false });
+  fake.notifications.get.mockResolvedValue({
+    waiting: true,
+    jobFailed: true,
+    note: false,
+    push: true,
+    email: false,
+    mail: "noMail",
+    address: "ada@example.com",
+  });
+  fake.notifications.update.mockResolvedValue({ waiting: true, jobFailed: false, note: false, push: true, email: false });
   fake.push.list.mockResolvedValue({ publicKey: "AAAA", devices: [] });
   show();
   const section = await screen.findByRole("region", { name: "Notifications" });
@@ -32,6 +40,8 @@ test("Notifications › what to hear about and how, each switch saved as it is f
   const failed = await within(when).findByRole<HTMLInputElement>("switch", { name: "A Job of mine fails" });
   await vi.waitFor(() => expect(failed.checked).toBe(true));
   expect(within(when).getByRole<HTMLInputElement>("switch", { name: "An approval or question waits for me" }).checked).toBe(true);
+  // Notes are off unless turned on: they never become noise.
+  expect(within(when).getByRole<HTMLInputElement>("switch", { name: "An agent leaves me a note" }).checked).toBe(false);
   const by = within(section).getByRole("group", { name: "Tell me by" });
   expect(within(by).getByRole<HTMLInputElement>("switch", { name: "Notifications on my devices" }).checked).toBe(true);
   expect(await within(by).findByText("No device gets notifications yet. Turn them on here, on each phone or computer you use.")).toBeTruthy();
@@ -42,7 +52,15 @@ test("Notifications › what to hear about and how, each switch saved as it is f
 });
 
 test("Notifications › a switch the server didn't save stays as it was and says so", async () => {
-  fake.notifications.get.mockResolvedValue({ waiting: true, jobFailed: true, push: true, email: false, mail: "noMail", address: "ada@example.com" });
+  fake.notifications.get.mockResolvedValue({
+    waiting: true,
+    jobFailed: true,
+    note: false,
+    push: true,
+    email: false,
+    mail: "noMail",
+    address: "ada@example.com",
+  });
   fake.notifications.update.mockRejectedValue(new Error("offline"));
   fake.push.list.mockResolvedValue({ publicKey: "AAAA", devices: [] });
   show();
@@ -54,9 +72,9 @@ test("Notifications › a switch the server didn't save stays as it was and says
 });
 
 test("Notifications › e-mail: a switch with the address where it can go, else why not and what to do instead", async () => {
-  const settings = { waiting: true, jobFailed: true, push: true, email: false, address: "ada@example.com" };
+  const settings = { waiting: true, jobFailed: true, note: false, push: true, email: false, address: "ada@example.com" };
   fake.notifications.get.mockResolvedValue({ ...settings, mail: "ready" });
-  fake.notifications.update.mockResolvedValue({ waiting: true, jobFailed: true, push: true, email: true });
+  fake.notifications.update.mockResolvedValue({ waiting: true, jobFailed: true, note: false, push: true, email: true });
   fake.push.list.mockResolvedValue({ publicKey: "AAAA", devices: [] });
   show();
   const email = await screen.findByRole<HTMLInputElement>("switch", { name: "E-mail to ada@example.com" });

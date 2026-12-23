@@ -198,6 +198,7 @@ test("a tool of a bundle the Job doesn't have is refused", async () => {
     "files_read",
     "files_save",
     "memory_read",
+    "notes_leave",
     "questions_answer",
     "questions_get",
     "questions_list",
@@ -246,6 +247,7 @@ test("a bundle or a table removed from the agent applies to its running Job", as
     "files_save",
     "skills_read",
     "skills_write",
+    "notes_leave",
   ]);
 });
 

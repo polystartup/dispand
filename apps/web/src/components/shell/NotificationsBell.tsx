@@ -84,6 +84,8 @@ export function usePendingQuestionsStream() {
             void queryClient.invalidateQueries({ queryKey: orpc.tools.setupReadiness.key() });
             // What needs the person counts their failures too (`runs.failures`).
             void queryClient.invalidateQueries({ queryKey: orpc.runs.failures.key() });
+            // And the notes agents left them (`notes.list`), which the count leaves out: nothing waits on one.
+            void queryClient.invalidateQueries({ queryKey: orpc.notes.list.key() });
             void queryClient.invalidateQueries({ queryKey: orpc.runs.conversations.key() });
           }
         } catch {

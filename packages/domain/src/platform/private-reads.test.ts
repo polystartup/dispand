@@ -57,6 +57,7 @@ const NO_RUN_CONTENT: Record<string, string[]> = {
   "the conversation's own": ["propose", "setup_propose", "proposal_apply", "setup_readiness", "setup_steps", "artifact_show", "plugin_decide"],
   "text from outside the workspace": ["plugins_discover", "plugins_preview", "skills_search"],
   "a write: what it answers is what it made": [
+    "notes_leave",
     "rows_create",
     "rows_update",
     "rows_delete",

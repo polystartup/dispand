@@ -24,6 +24,8 @@ export const AUDIT_ACTIONS = [
   "job.failed",
   "job.skipped",
   "job.failureAcknowledged",
+  // A person marked a note a Job left them read (`notes/notes.ts`): the note's id, never its words.
+  "note.read",
   "job.rerun",
   "checkpoint.reached",
   "checkpoint.answered",
@@ -208,6 +210,8 @@ export const AuditDetails = z
     consultedJobId: id,
     /** The failed Job a Job runs again (`job.rerun`). */
     rerunOfJobId: id,
+    /** A note a Job left its person (`platform.call` of `notes_leave`, `note.read`). */
+    noteId: id,
     proposalId: id,
     toolId: id,
     tableId: id,

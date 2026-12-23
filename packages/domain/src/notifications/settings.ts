@@ -8,7 +8,7 @@ import { notJob, signedInProcedure } from "../rpc/context.ts";
 // What a person hears about and how: theirs, whichever workspace they open, and never written by an agent.
 
 /** No row: the defaults, as each column's. */
-export const DEFAULT_SETTINGS = { waiting: true, jobFailed: true, push: true, email: false };
+export const DEFAULT_SETTINGS = { waiting: true, jobFailed: true, note: false, push: true, email: false };
 
 /**
  * How an install sends a notice by e-mail (`buildApp`'s `noticeEmail`): an edition that sends mail gives one; a plain
@@ -16,13 +16,15 @@ export const DEFAULT_SETTINGS = { waiting: true, jobFailed: true, push: true, em
  */
 export type NoticeEmail = (mail: { to: string; subject: string; text: string }) => Promise<void>;
 
-/** Whether `ownerId` hears of `what` by push, as an SQL condition: their row's, or the default. */
-export const pushes = (ownerId: unknown, what: "waiting" | "jobFailed") =>
-  sql`coalesce((select ${sql.identifier(what === "waiting" ? "waiting" : "job_failed")} and push from ${notificationSettings} where ${notificationSettings.userId} = ${ownerId}), true)`;
+const COLUMN = { waiting: "waiting", jobFailed: "job_failed", note: "note" } as const;
+/** Whether `ownerId` hears of `what` by push, as an SQL condition: their row's, or the default (notes off). */
+export const pushes = (ownerId: unknown, what: keyof typeof COLUMN) =>
+  sql`coalesce((select ${sql.identifier(COLUMN[what])} and push from ${notificationSettings} where ${notificationSettings.userId} = ${ownerId}), ${DEFAULT_SETTINGS[what]})`;
 
 const columns = {
   waiting: notificationSettings.waiting,
   jobFailed: notificationSettings.jobFailed,
+  note: notificationSettings.note,
   push: notificationSettings.push,
   email: notificationSettings.email,
 };
@@ -41,7 +43,7 @@ const get = signedInProcedure.use(notJob).handler(async ({ context }) => {
 /** Changes the switches given, keeps the others. E-mail turns on only where it can reach the person. */
 const update = signedInProcedure
   .use(notJob)
-  .input(z.object({ waiting: z.boolean(), jobFailed: z.boolean(), push: z.boolean(), email: z.boolean() }).partial())
+  .input(z.object({ waiting: z.boolean(), jobFailed: z.boolean(), note: z.boolean(), push: z.boolean(), email: z.boolean() }).partial())
   .handler(async ({ context, input }) => {
     if (input.email) {
       const [person] = await context.db.select({ verified: user.emailVerified }).from(user).where(eq(user.id, context.ownerId));

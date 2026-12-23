@@ -2,7 +2,20 @@ import { and, desc, eq, exists, gt, gte, inArray, isNull, ne, not, or, sql } fro
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { generateRequestDetails, type PushSubscription, type RequestOptions, WebPushError } from "web-push";
 import type { Db } from "../db/client.ts";
-import { agents, pushDeliveries, pushFailureDeliveries, pushSubscriptions, questions, runs, spending, user, workflows, workspaces } from "../db/schema.ts";
+import {
+  agents,
+  notePushDeliveries,
+  notes,
+  pushDeliveries,
+  pushFailureDeliveries,
+  pushSubscriptions,
+  questions,
+  runs,
+  spending,
+  user,
+  workflows,
+  workspaces,
+} from "../db/schema.ts";
 import { detached, eachScope, inScope, type Scope, SYSTEM } from "../db/scope.ts";
 import { ANY_WORKSPACE, type Engine } from "../engine/engine.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
@@ -135,6 +148,18 @@ const failing = and(
   ),
 );
 
+/**
+ * A note its person hears of by push: unread, to each of their devices made before it that hasn't got it. Read under SYSTEM
+ * too, so by ids and times only; whether it is still theirs is checked at use (`noteKind.theirs`).
+ */
+const noteReached = and(eq(notePushDeliveries.noteId, notes.id), eq(notePushDeliveries.subscriptionId, pushSubscriptions.id));
+const noteUnsent = and(
+  isNull(notes.readAt),
+  gt(notes.createdAt, pushSubscriptions.createdAt),
+  isNull(notePushDeliveries.noteId),
+  pushes(pushSubscriptions.ownerId, "note"),
+);
+
 /** Each workspace's recipients with an item waiting (`waitingItems`) or a failure to hear of (`failedItems`), as scopes, read under SYSTEM. */
 export function pushTargets(db: Db): Promise<Scope[]> {
   return inScope(SYSTEM, async () => {
@@ -171,8 +196,15 @@ export function pushTargets(db: Db): Promise<Scope[]> {
           pushes(pushSubscriptions.ownerId, "jobFailed"),
         ),
       );
-    const seen = new Set(waitingFor.map((t) => `${t.workspaceId}\u0000${t.userId}`));
-    return [...waitingFor, ...failedFor.filter((t) => !seen.has(`${t.workspaceId}\u0000${t.userId}`))];
+    const notedFor = await db
+      .selectDistinct({ organizationId: workspaces.organizationId, workspaceId: workspaces.id, userId: pushSubscriptions.ownerId })
+      .from(notes)
+      .innerJoin(runs, eq(runs.id, notes.runId))
+      .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
+      .innerJoin(pushSubscriptions, eq(pushSubscriptions.ownerId, notes.addresseeId))
+      .leftJoin(notePushDeliveries, noteReached)
+      .where(noteUnsent);
+    return [...new Map([...waitingFor, ...failedFor, ...notedFor].map((t) => [`${t.workspaceId}\u0000${t.userId}`, t])).values()];
   });
 }
 
@@ -238,6 +270,34 @@ function failedItems(db: Db) {
 }
 
 type Failed = Awaited<ReturnType<typeof failedItems>>[number];
+
+/** Every note its person's devices haven't got (`noteUnsent`), with each of those devices, newest first. */
+function noteItems(db: Db) {
+  return db
+    .select({
+      organizationId: workspaces.organizationId,
+      workspaceId: workspaces.id,
+      itemId: notes.id,
+      agentName: jobAgentNameSql,
+      subscriptionId: pushSubscriptions.id,
+      ownerId: pushSubscriptions.ownerId,
+      endpoint: pushSubscriptions.endpoint,
+      keys: pushSubscriptions.keys,
+      language: pushSubscriptions.language,
+      chosen: user.language,
+    })
+    .from(notes)
+    .innerJoin(runs, eq(runs.id, notes.runId))
+    .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
+    .innerJoin(pushSubscriptions, eq(pushSubscriptions.ownerId, notes.addresseeId))
+    .innerJoin(user, eq(user.id, pushSubscriptions.ownerId))
+    .leftJoin(agents, eq(agents.id, runs.agentId))
+    .leftJoin(notePushDeliveries, noteReached)
+    .where(noteUnsent)
+    .orderBy(desc(notes.createdAt), desc(notes.id));
+}
+
+type Noted = Awaited<ReturnType<typeof noteItems>>[number];
 /** What one push needs of each item it stands for, whichever kind. */
 type Item = Pick<Failed, "organizationId" | "workspaceId" | "itemId" | "subscriptionId" | "ownerId" | "endpoint" | "keys" | "language" | "chosen">;
 /** One kind of push: which of a device's items are still the recipient's (checked at use), what it says, and its sent-once record. */
@@ -345,14 +405,16 @@ export class PushSender {
       await eachScope(this.db, pushTargets, async () => {
         const waiting = await waitingItems(this.db);
         const failed = await failedItems(this.db);
-        items += waiting.length + failed.length;
-        if (waiting.length + failed.length === 0) return;
+        const noted = await noteItems(this.db);
+        items += waiting.length + failed.length + noted.length;
+        if (waiting.length + failed.length + noted.length === 0) return;
         // One push per device and workspace for what waits, and one for failures: each workspace's items go only once its access is checked.
         const vapid = await vapidKeys(this.db, this.secrets);
         outcomes.push(
           ...(await Promise.all([
             ...byDevice(waiting).map((group) => this.sendOne(group, vapid, this.waitingKind)),
             ...byDevice(failed).map((group) => this.sendOne(group, vapid, this.failedKind)),
+            ...byDevice(noted).map((group) => this.sendOne(group, vapid, this.noteKind)),
           ])),
         );
       });
@@ -473,6 +535,35 @@ export class PushSender {
         .insert(pushFailureDeliveries)
         .values(items.map((i) => ({ runId: i.itemId, subscriptionId: i.subscriptionId })))
         .onConflictDoUpdate({ target: [pushFailureDeliveries.runId, pushFailureDeliveries.subscriptionId], set: { sentAt: sql`now()` } }),
+  };
+
+  /** A note an agent left them: still theirs and unread, named by its agent, never its words. */
+  private readonly noteKind: Kind<Noted> = {
+    theirs: async (noted, to) => {
+      const theirs = await this.db
+        .select({ id: notes.id })
+        .from(notes)
+        .innerJoin(runs, eq(runs.id, notes.runId))
+        .where(
+          and(
+            inArray(
+              notes.id,
+              noted.map((i) => i.itemId),
+            ),
+            eq(notes.addresseeId, to.ownerId),
+            eq(runs.workspaceId, to.workspaceId),
+            isNull(notes.readAt),
+          ),
+        );
+      const ids = new Set(theirs.map((n) => n.id));
+      return noted.filter((i) => ids.has(i.itemId));
+    },
+    text: async ({ agentName }, language, count) => rendered(language, "push.note", { agent: agentName ?? "", count }),
+    record: (items) =>
+      this.db
+        .insert(notePushDeliveries)
+        .values(items.map((i) => ({ noteId: i.itemId, subscriptionId: i.subscriptionId })))
+        .onConflictDoNothing(),
   };
 
   /** One push to one subscription for its waiting items (newest first): sent, gone (404 or 410: deleted), or failed (tried again). */

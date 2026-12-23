@@ -42,6 +42,9 @@
       "failureAcknowledged": "Failure acknowledged",
       "rerun": "Failed Job run again"
     },
+    "note": {
+      "read": "Note marked as read"
+    },
     "checkpoint": {
       "reached": "Checkpoint reached",
       "answered": "Checkpoint answered"
@@ -218,6 +221,7 @@
     "questionId": "Question",
     "consultedJobId": "Consulted Job",
     "rerunOfJobId": "Job run again",
+    "noteId": "Note",
     "proposalId": "Proposal",
     "toolId": "Tool id",
     "tableId": "Table id",
@@ -340,6 +344,7 @@
   },
   "family": {
     "job": "Jobs",
+    "note": "Notes",
     "checkpoint": "Checkpoints",
     "question": "Questions and Approvals",
     "consult": "Consults",

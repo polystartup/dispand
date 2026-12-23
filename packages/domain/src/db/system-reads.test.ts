@@ -62,6 +62,7 @@ const ALSO = new Set([
   "notification_settings.job_failed", // a flag
   "notification_settings.push", // a flag
   "notification_settings.email", // a flag
+  "notification_settings.note", // a flag
 ]);
 /** Whether SYSTEM may read `table.column`. */
 const allowed = (table: string, column: string) => ALLOWED.test(column) || ALSO.has(`${table}.${column}`);

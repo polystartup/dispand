@@ -26,6 +26,7 @@ const { Route } = await import("./_app.inbox.tsx");
 beforeEach(() => {
   fake.questions.setups.mockResolvedValue([]);
   fake.questions.stuck.mockResolvedValue({ signIns: [], runners: [], polls: [] });
+  fake.notes.list.mockResolvedValue([]);
 });
 afterEach(() => {
   cleanup();
@@ -162,6 +163,46 @@ test("your runs that failed by themselves wait with what you are asked, until yo
   expect(await screen.findByText("Nothing waits for you")).toBeTruthy();
   expect(document.querySelector('[data-illustration="inbox"]')).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Failed" })).toBeNull();
+});
+
+test("a note an agent left sits under Updates as plain text, below what waits, and Mark as read keeps it, muted", async () => {
+  fake.questions.list.mockResolvedValue([]);
+  fake.agents.list.mockResolvedValue([]);
+  fake.runs.failures.mockResolvedValue([]);
+  fake.questions.notices.mockResolvedValue([]);
+  const note = {
+    id: "note_1",
+    text: "3 reply drafts wait in your Gmail Drafts.\nSee https://example.com/x",
+    createdAt: new Date("2026-11-16T07:00:00Z"),
+    readAt: null as Date | null,
+    runId: "run_n",
+    agentName: "Mail desk",
+    triggerName: "Nightly",
+  };
+  fake.notes.list.mockResolvedValueOnce([note]).mockResolvedValue([{ ...note, readAt: new Date("2026-11-16T08:00:00Z") }]);
+  fake.notes.markRead.mockResolvedValue({ id: "note_1" });
+  const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
+  render(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  const updates = await screen.findByRole("region", { name: "Updates" });
+  const item = within(updates).getByRole("article", { name: "Note from Mail desk" });
+  expect(within(item).getByText("Nightly")).toBeTruthy();
+  // Its words as they are: the address is text, not a link (the only link opens the run).
+  expect(within(item).getByText(/See https:\/\/example\.com\/x/)).toBeTruthy();
+  expect(
+    within(item)
+      .getAllByRole("link")
+      .map((a) => a.textContent),
+  ).toEqual(["Open the run"]);
+  // Nothing waits on a note.
+  expect(await screen.findByText("Nothing waits for you")).toBeTruthy();
+  await userEvent.click(within(item).getByRole("button", { name: "Mark as read" }));
+  expect(fake.notes.markRead.mock.calls[0]![0]).toEqual({ noteId: "note_1" });
+  expect(await within(updates).findByText("Read")).toBeTruthy();
+  expect(screen.getByText("Note marked as read.")).toBeTruthy();
 });
 
 test("repeated failures from one source are one item that says how many, and its Acknowledge sees to all it shows", async () => {

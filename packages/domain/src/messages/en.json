@@ -631,7 +631,9 @@
     "trialApproval_one": "{{agent}}'s trial needs your decision. Nothing happens unless you approve, and what you approve happens for real.",
     "trialApproval_other": "{{agent}}'s trial needs your decision, and {{count}} items wait in all. What you approve happens for real.",
     "failed_one": "A Job of {{agent}} failed.",
-    "failed_other": "A Job of {{agent}} failed, and {{count}} Jobs failed in all."
+    "failed_other": "A Job of {{agent}} failed, and {{count}} Jobs failed in all.",
+    "note_one": "{{agent}} left you a note.",
+    "note_other": "{{agent}} left you a note, and {{count}} notes are unread."
   },
   "engine": {
     "selectionSteered": "This conversation received text from an agent that can't change the workspace: it goes on only on a cloud harness, or on a runner updated since.",
@@ -1099,6 +1101,8 @@
     "waiting_one": "1 item waits for you in this workspace of Dispand:",
     "waiting_other": "{{count}} items wait for you in this workspace of Dispand:",
     "off": "You get this e-mail because e-mail notifications are on in Your profile. Turn them off there:",
-    "noReply": "Replies to this address aren't read."
+    "noReply": "Replies to this address aren't read.",
+    "noteSubject": "Dispand: an agent left you a note",
+    "noteOnly": "Nothing waits for you. Read it in Dispand:"
   }
 }

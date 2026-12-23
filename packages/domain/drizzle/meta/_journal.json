@@ -1695,6 +1695,13 @@
       "when": 1798111430901,
       "tag": "0241_notification_email",
       "breakpoints": true
+    },
+    {
+      "idx": 242,
+      "version": "7",
+      "when": 1798111431645,
+      "tag": "0242_agent_notes",
+      "breakpoints": true
     }
   ]
 }
