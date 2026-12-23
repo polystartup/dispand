@@ -83,7 +83,7 @@ const RunnerConfig = z.object({
   workerLimits: z
     .strictObject({
       memory: DockerSize.optional(),
-      cpus: z.number().positive().optional(),
+      cpus: z.number().min(0.01).optional(),
       pids: z.number().int().min(64).optional(),
       tmpfs: DockerSize.optional(),
     })

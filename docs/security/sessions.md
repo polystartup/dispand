@@ -8,7 +8,9 @@
   privileges, and within limits of memory (4 GiB, swap included, which covers its tmpfs too), CPUs (2,
   at most the host's), processes (4096) and size of each tmpfs (1 GiB): one session can't take the
   host's resources from the others. Only the runner's own config changes them (`workerLimits`),
-  never the server. Under gVisor a worker gets no OCI seccomp profile (`seccomp=unconfined`): gVisor's
+  never the server. Docker enforces them through the host's cgroups; a host that can't (rootless
+  Docker without cgroup v2 delegation) starts workers without them, which the runner doesn't check.
+  A worker's run folder and transcripts share the runner volume's disk, with no quota of their own. Under gVisor a worker gets no OCI seccomp profile (`seccomp=unconfined`): gVisor's
   own kernel is the boundary, its host-side filters stay, and runsc ignored that profile until
   release 20261123.1, whose default (Docker's) would stop Codex's sandbox (bubblewrap) from making
   its namespaces. Under runc, Docker's default profile stays. Each mounts only its session's run

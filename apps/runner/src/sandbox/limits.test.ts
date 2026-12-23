@@ -70,6 +70,6 @@ test("the runner's config takes only sizes Docker reads, nothing that adds a mou
     return () => loadConfig(path);
   };
   expect((await load({ memory: "6g", cpus: 1.5, pids: 2048, tmpfs: "512m" }))().workerLimits).toEqual({ memory: "6g", cpus: 1.5, pids: 2048, tmpfs: "512m" });
-  for (const bad of [{ tmpfs: "1g,dst=/etc" }, { memory: "-1" }, { cpus: 0 }, { pids: 10 }, { swap: "1g" }])
+  for (const bad of [{ tmpfs: "1g,dst=/etc" }, { memory: "-1" }, { cpus: 0.001 }, { pids: 10 }, { swap: "1g" }])
     expect(await load(bad), JSON.stringify(bad)).toThrow();
 });

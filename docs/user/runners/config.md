@@ -72,11 +72,11 @@ Each session in a container runner runs in a worker container of its own, with t
 | Key | Default | What it limits |
 | --- | --- | --- |
 | `memory` | `"4g"` | The worker's memory, files in its temporary folders included. A size: digits and `b`, `k`, `m` or `g`. |
-| `cpus` | `2` | How many CPUs it may use, never more than the machine has. Decimals are allowed. |
+| `cpus` | `2` | How many CPUs it may use, never more than the machine has. Decimals are allowed, from `0.01`. |
 | `pids` | `4096` | How many processes and threads it may run at once. At least 64. |
 | `tmpfs` | `"1g"` | The size of each temporary folder (`/tmp` and each CLI's home). |
 
-Set only the keys you want to change. The defaults leave room for Claude Code or Codex and an ordinary build. Each session has its own limits: on a machine that runs several sessions at once, keep their total within the machine's memory.
+Set only the keys you want to change. A re-pair keeps them. Docker applies these limits through the host's cgroups: rootless Docker applies them only with cgroup v2 and systemd delegation, and otherwise warns in the runner's log and starts the worker without them. The run folder and transcripts are on the runner's volume and share its disk, with no limit of their own. The defaults leave room for Claude Code or Codex and an ordinary build. Each session has its own limits: on a machine that runs several sessions at once, keep their total within the machine's memory.
 
 When a session reaches its memory limit, the process that uses the most memory is usually the one stopped. When that is a build or a test run, the command fails as killed and the agent reads it. When it is Claude Code or Codex itself, the session ends with `Claude Code was stopped by its worker, most likely past the runner's memory limit for a session (workerLimits)`, or the same for Codex. Raise `memory`, restart the runner and try again. Past `pids`, new processes fail to start; past `tmpfs`, writes to that folder fail as out of space.
 
