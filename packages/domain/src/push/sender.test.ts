@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { WebPushError } from "web-push";
 import { expect, onTestFinished, test, vi } from "vitest";
 import {
+  emailSends,
   notes,
   notificationSettings,
   organizationMembers,
@@ -635,10 +636,10 @@ test("a note is mailed once its person turned notes on, by its agent's name, nev
   expect(mails[0]!.text.split("\n").slice(0, 3)).toEqual([
     "Drafting left you a note.",
     "",
-    "Nothing waits for you. Read it in Dispand: https://dispand.example.com/inbox",
+    `Read it in Dispand: https://dispand.example.com/inbox?w=${s.context.workspaceId}`,
   ]);
   expect(JSON.stringify(mails)).not.toContain("Example Street");
-  await s.context.db.update(notificationSettings).set({ emailedAt: null });
+  await s.context.db.delete(emailSends);
   await sender.flush();
   expect(mails).toHaveLength(1);
 });
@@ -814,7 +815,9 @@ test("a note pushes only once its person turned notes on: its agent's name, neve
   await note("note_on");
   await sender().flush();
   await sender().flush();
-  expect(sent.map((x) => x.payload)).toEqual([{ text: "Drafting left you a note, and 2 notes are unread.", count: 2, itemId: "note_on", waiting: 0 }]);
+  expect(sent.map((x) => x.payload)).toEqual([
+    { text: "Drafting left you a note, and 2 new notes in all.", count: 2, itemId: "note_on", waiting: 0, tag: "dispand-note" },
+  ]);
   expect(JSON.stringify(sent)).not.toContain("Example Street");
   // Read before it is pushed: not pushed.
   await note("note_read");

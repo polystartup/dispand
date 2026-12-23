@@ -1197,7 +1197,7 @@ export const NOTES_LEAVE: PlatformTool = {
   bundle: null,
   available: () => true,
   description: LEAVE_NOTE_DESCRIPTION,
-  input: LeaveNoteInput,
+  input: strictInput(LeaveNoteInput),
   tables: none,
   details: leaveNoteDetails,
   run: (app, job, input) => leaveNote(app, job, input as never),

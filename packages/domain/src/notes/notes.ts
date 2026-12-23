@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, count, desc, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { recordAudit } from "../audit/record.ts";
 import { agents, notes, runs } from "../db/schema.ts";
@@ -8,6 +8,7 @@ import { lockRun } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { errorKind } from "../log.ts";
+import { message } from "../messages/index.ts";
 import { isConversation } from "../platform/manager-items.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "../platform/call.ts";
 import { memberProcedure, notJob } from "../rpc/context.ts";
@@ -44,8 +45,10 @@ export function leaveNote(app: PlatformApp, job: JobIdentity, input: z.infer<typ
   return inSpan(traces, "platform.notes_leave", { "dispand.job.id": job.runId }, errorKind, async (span): Promise<ToolResult> => {
     const made = await app.db.transaction(async (tx): Promise<{ error: string } | { id: string; addresseeId: string }> => {
       // Locked, so two calls at once never pass the cap together.
-      await lockRun(tx, job.runId);
-      if (await isConversation(tx, job.runId)) return { error: "A conversation talks to its person in the chat: say it there instead of leaving a note" };
+      const run = await lockRun(tx, job.runId);
+      // A chat's own Job, or one it consulted (which carries its conversation): the person reads it there.
+      if (run?.conversationId || (await isConversation(tx, job.runId)))
+        return { error: "A conversation talks to its person in the chat: say it there instead of leaving a note" };
       const [left] = await tx.select({ n: count() }).from(notes).where(eq(notes.runId, job.runId));
       if (left!.n >= MAX_NOTES) return { error: `This Job left its ${MAX_NOTES} notes already: put what is left in the last one next time` };
       const id = newId("note");
@@ -76,23 +79,29 @@ const mine = (userId: string, workspaceId: string) => and(eq(notes.addresseeId, 
  * agent (by its name then, `jobAgentNameSql`) and the trigger of the Job that left it.
  */
 const list = memberProcedure.use(notJob).handler(async ({ context }) => {
-  const select = (read: boolean) =>
-    context.db
-      .select({
-        id: notes.id,
-        text: notes.text,
-        createdAt: notes.createdAt,
-        readAt: notes.readAt,
-        runId: notes.runId,
-        agentName: jobAgentNameSql,
-        triggerName: runs.jobTriggerName,
-      })
-      .from(notes)
-      .innerJoin(runs, eq(runs.id, notes.runId))
-      .leftJoin(agents, eq(agents.id, runs.agentId))
-      .where(and(mine(context.actorId, context.access.workspaceId), read ? isNotNull(notes.readAt) : isNull(notes.readAt)))
-      .orderBy(desc(notes.createdAt), desc(notes.id));
-  return [...(await select(false)), ...(await select(true).limit(READ_SHOWN))];
+  // One statement, so a note marked read meanwhile is never listed twice.
+  const readShown = context.db
+    .select({ id: notes.id })
+    .from(notes)
+    .innerJoin(runs, eq(runs.id, notes.runId))
+    .where(and(mine(context.actorId, context.access.workspaceId), isNotNull(notes.readAt)))
+    .orderBy(desc(notes.createdAt), desc(notes.id))
+    .limit(READ_SHOWN);
+  return context.db
+    .select({
+      id: notes.id,
+      text: notes.text,
+      createdAt: notes.createdAt,
+      readAt: notes.readAt,
+      runId: notes.runId,
+      agentName: jobAgentNameSql,
+      triggerName: runs.jobTriggerName,
+    })
+    .from(notes)
+    .innerJoin(runs, eq(runs.id, notes.runId))
+    .leftJoin(agents, eq(agents.id, runs.agentId))
+    .where(and(mine(context.actorId, context.access.workspaceId), or(isNull(notes.readAt), inArray(notes.id, readShown))))
+    .orderBy(sql`${notes.readAt} is not null`, desc(notes.createdAt), desc(notes.id));
 });
 
 /** Marks one of the caller's notes read, with its Audit row; NOT_FOUND for anyone else's. Marking it again changes nothing. */
@@ -123,7 +132,7 @@ const markRead = memberProcedure
       });
       return note;
     });
-    if (!marked) throw new ORPCError("NOT_FOUND");
+    if (!marked) throw new ORPCError("NOT_FOUND", message("notes.notFound"));
     context.engine.attentionChanged(workspaceId, context.actorId);
     return { id: marked.id };
   });

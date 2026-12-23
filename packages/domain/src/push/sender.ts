@@ -539,6 +539,7 @@ export class PushSender {
 
   /** A note an agent left them: still theirs and unread, named by its agent, never its words. */
   private readonly noteKind: Kind<Noted> = {
+    tag: "dispand-note",
     theirs: async (noted, to) => {
       const theirs = await this.db
         .select({ id: notes.id })
@@ -553,12 +554,14 @@ export class PushSender {
             eq(notes.addresseeId, to.ownerId),
             eq(runs.workspaceId, to.workspaceId),
             isNull(notes.readAt),
+            // Still on: a switch turned off since the batch was read wins.
+            pushes(to.ownerId, "note"),
           ),
         );
       const ids = new Set(theirs.map((n) => n.id));
       return noted.filter((i) => ids.has(i.itemId));
     },
-    text: async ({ agentName }, language, count) => rendered(language, "push.note", { agent: agentName ?? "", count }),
+    text: async ({ agentName }, language, count) => visibleText(rendered(language, "push.note", { agent: agentName ?? "", count })),
     record: (items) =>
       this.db
         .insert(notePushDeliveries)

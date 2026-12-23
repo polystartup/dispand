@@ -62,6 +62,9 @@ const NOT_USES: Record<string, string> = {
     "whose an Inbox item is: the first condition of the listings, and a workflow run's limit per Job, which is no escalation: it has no route",
   "assistant/review.ts": "counts stale items for the Assistant's review: never shows, answers or notifies one",
   "retention/runs.ts": "lists the column among what retention keeps of a question: never reads, answers or notifies one",
+  "notes/notes.ts":
+    "a note's own addressee, written as its Job's Approval would go (`addresseeOf`), and the listings of a person's notes: a note is no question, it has no route",
+  "notifications/email.ts": "a note's own addressee, whom it mails: a note is no question, it has no route",
 };
 
 function files(dir: string): string[] {

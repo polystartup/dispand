@@ -4,6 +4,7 @@ import type { Db } from "../db/client.ts";
 import {
   agents,
   emailDeliveries,
+  emailSends,
   emailFailureDeliveries,
   notes,
   notificationSettings,
@@ -27,7 +28,8 @@ import { authorize } from "../workspace/authorize.ts";
 import type { NoticeEmail } from "./settings.ts";
 
 // Notices by e-mail (Your profile's "E-mail to …"), and notes for whoever turned them on: the push's sentence, how many items wait, a link to the Inbox and how to
-// turn them off, never a question's text, an answer, a proposal or why a Job failed. At most one an hour per person. Each item
+// turn them off, never a question's text, an answer, a proposal or why a Job failed. One e-mail per workspace, at most one an hour
+// per person and workspace: on an install whose data is separated by workspace, each is sent in its own scope. Each item
 // is mailed once to each person (`email_deliveries`, `email_failure_deliveries`), as a push is once to each device: an item
 // held back by the hour, escalated to them, or committed late still goes in the next e-mail.
 
@@ -141,6 +143,7 @@ const person = {
   chosen: user.language,
   emailedAt: emailSends.sentAt,
 };
+const lastSend = and(eq(emailSends.userId, notificationSettings.userId), eq(emailSends.workspaceId, workspaces.id));
 const mailing = (what: "waiting" | "jobFailed" | "note") => and(eq(notificationSettings.email, true), eq(notificationSettings[what], true));
 
 /** What waits for each person with e-mail on and wasn't mailed to them, and their failures, newest first; only to a verified address. */
@@ -205,6 +208,7 @@ async function emailItems(db: Db) {
     .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
     .innerJoin(notificationSettings, and(eq(notificationSettings.userId, notes.addresseeId), mailing("note")))
     .innerJoin(user, and(eq(user.id, notificationSettings.userId), eq(user.emailVerified, true)))
+    .leftJoin(emailSends, lastSend)
     .leftJoin(agents, eq(agents.id, runs.agentId))
     .where(and(isNull(notes.readAt), isNull(notes.emailedAt), afterOn(notes.createdAt)));
   return [
@@ -277,13 +281,14 @@ export async function sendEmails(
           .where(and(inArray(questions.id, ids), isFor(db, ownerId, workspaceId)));
         for (const row of rows) stillFor.add(row.id);
       }
-      // A note: still theirs, of a run in that workspace, and unread.
+      // A note: still theirs, of a run in that workspace, unread, and notes still on for them.
       const noteIds = settled.filter((i) => i.note && i.workspaceId === workspaceId).map((i) => i.itemId);
       if (noteIds.length === 0) continue;
       const unread = await db
         .select({ id: notes.id })
         .from(notes)
         .innerJoin(runs, eq(runs.id, notes.runId))
+        .innerJoin(notificationSettings, and(eq(notificationSettings.userId, notes.addresseeId), eq(notificationSettings.note, true)))
         .where(and(inArray(notes.id, noteIds), eq(notes.addresseeId, ownerId), eq(runs.workspaceId, workspaceId), isNull(notes.readAt)));
       for (const row of unread) stillFor.add(row.id);
     }
@@ -334,13 +339,21 @@ async function emailOne(db: Db, send: NoticeEmail, appUrl: string, items: Row[])
       const text = [
         sentence,
         "",
-        // Only notes: nothing waits, so the mail says so rather than "0 items wait".
-        `${count === 0 ? rendered(language, "email.noteOnly") : rendered(language, "email.waiting", { count })} ${appUrl}/inbox`,
+        // Only notes counted: the mail sends them to the note rather than saying "0 items wait".
+        `${count === 0 ? rendered(language, "email.noteOnly") : rendered(language, "email.waiting", { count })} ${appUrl}/inbox?w=${workspaceId}`,
         "",
         `${rendered(language, "email.off")} ${appUrl}/profile#notifications`,
         rendered(language, "email.noReply"),
       ].join("\n");
-      await send({ to: newest.to, subject: count === 0 ? rendered(language, "email.noteSubject") : rendered(language, "email.subject", { count }), text });
+      const sent = send({
+        to: newest.to,
+        subject: count === 0 ? rendered(language, "email.noteSubject") : rendered(language, "email.subject", { count }),
+        text,
+      });
+      // A mail service that never answers mustn't hold every push back: past the push's own limit, it failed.
+      let timer: NodeJS.Timeout | undefined;
+      const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error("timed out")), EMAIL_TIMEOUT_MS)));
+      await Promise.race([sent, late]).finally(() => clearTimeout(timer));
     } catch (err) {
       outcome = "failed";
       logError("push.email failed", err);

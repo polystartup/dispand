@@ -60,6 +60,7 @@ const PERSONAL = [
   "notification_settings",
   "email_deliveries",
   "email_failure_deliveries",
+  "email_sends",
   // The notes Jobs left them: theirs alone.
   "notes",
   "agent_escalations",

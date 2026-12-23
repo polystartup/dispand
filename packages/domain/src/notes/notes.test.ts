@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, notes, stepRuns } from "../db/schema.ts";
+import { audit, notes, runs, stepRuns } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
@@ -92,6 +92,12 @@ test("in a conversation a note is refused: the chat is where it talks to its per
   const { context, leave } = await world("chat");
   expect(await leave("Done.")).toMatchObject({ ok: false, error: expect.stringContaining("say it there") });
   expect(await context.db.select().from(notes)).toEqual([]);
+});
+
+test("a Job a chat consulted, which carries its conversation, leaves no note either", async () => {
+  const { context, runId, leave } = await world();
+  await context.db.update(runs).set({ conversationId: runId }).where(eq(runs.id, runId));
+  expect(await leave("Done.")).toMatchObject({ ok: false, error: expect.stringContaining("say it there") });
 });
 
 test("a note goes with its Job's content", async () => {

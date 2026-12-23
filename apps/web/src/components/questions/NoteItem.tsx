@@ -1,3 +1,4 @@
+import { visibleDeep } from "@dispand/domain/visible-text";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -12,7 +13,9 @@ export type NoteEntry = Awaited<ReturnType<typeof api.notes.list>>[number];
  * link to the run, and its words as plain text: never Markdown, never a clickable link, since a Job that read outside text
  * may write a misleading one. Mark as read keeps it in the list, muted.
  */
-export function NoteItem({ note, onMarked }: { note: NoteEntry; onMarked: (text: string) => void }) {
+export function NoteItem({ note: left, onMarked }: { note: NoteEntry; onMarked: (text: string) => void }) {
+  // Shown with its hidden characters written out (`visibleText`).
+  const note = visibleDeep(left);
   const { t } = useTranslation("questions");
   const format = useFormat();
   const mark = useMutation(orpc.notes.markRead.mutationOptions({ onSuccess: () => onMarked(t("note.marked")) }));

@@ -633,7 +633,7 @@
     "failed_one": "Un Job de {{agent}} a échoué.",
     "failed_other": "Un Job de {{agent}} a échoué, et {{count}} Jobs ont échoué en tout.",
     "note_one": "{{agent}} vous a laissé une note.",
-    "note_other": "{{agent}} vous a laissé une note, et {{count}} notes sont non lues."
+    "note_other": "{{agent}} vous a laissé une note, et {{count}} nouvelles notes en tout."
   },
   "engine": {
     "selectionSteered": "Cette conversation a reçu le texte d’un agent qui ne peut pas modifier l’espace de travail : elle ne continue que sur un harnais cloud, ou sur un runner mis à jour depuis.",
@@ -803,6 +803,9 @@
     "rerunCheckpoint": "Sa chaîne attend une approbation à un point de contrôle, ou y a été refusée : ce Job ne peut pas être relancé.",
     "rerunHeld": "Un budget retient les nouveaux Jobs de ce déclencheur : ce Job ne peut pas être relancé maintenant.",
     "rerunNoRoom": "Ce déclencheur ne peut pas lancer un autre Job maintenant : il a atteint ses Jobs par heure, ou il lance un Job à la fois et un Job est en cours. Réessayez plus tard."
+  },
+  "notes": {
+    "notFound": "Cette note n'existe pas."
   },
   "skills": {
     "changed": "Cette compétence a changé depuis que vous l’avez ouverte. Rien n’a été enregistré : copiez votre texte, puis fermez cette fenêtre et rouvrez la compétence.",
@@ -1103,6 +1106,6 @@
     "off": "Vous recevez cet e-mail car les notifications par e-mail sont activées dans Votre profil. Désactivez-les là :",
     "noReply": "Les réponses à cette adresse ne sont pas lues.",
     "noteSubject": "Dispand : un agent vous a laissé une note",
-    "noteOnly": "Rien ne vous attend. Lisez-la dans Dispand :"
+    "noteOnly": "Lisez-la dans Dispand :"
   }
 }
