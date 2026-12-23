@@ -1,6 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
+import { recordAudit } from "../audit/record.ts";
 import { recordToolCall } from "../audit/tool-call.ts";
 import { organizations, runs } from "../db/schema.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
@@ -56,6 +57,36 @@ test("a Job's page counts what it did per table and per tool action, from its Au
   expect(did.tables).toEqual([{ tableId: leads.id, name: "Leads", created: 2, changed: 1, deleted: 1, refused: 0, failed: 0 }]);
   expect(did.actions).toEqual([{ name: "Mail", action: "send", ok: 1, failed: 1, refused: 1 }]);
   expect(did).toMatchObject({ kept: true, ranOn: "cli", changed: true, refused: 1, memoryWrites: 0, consults: 0 });
+});
+
+test("a Job's page counts its questions and approvals by how they were answered, and the row writes refused or failed", async () => {
+  const s = await setup();
+  const row = {
+    workspaceId: s.workspaceId,
+    ownerId: s.ana.ownerId,
+    actor: { type: "job" as const, runId: s.chat.runId },
+    agentId: s.chat.agentId,
+    jobId: s.chat.runId,
+  };
+  const ask = (action: "question.asked" | "question.answered", questionKind: string, decision?: string) =>
+    recordAudit(s.db, { ...row, action, resource: { type: "question", id: newId("question") }, details: { questionKind, ...(decision ? { decision } : {}) } });
+  await ask("question.asked", "question");
+  await ask("question.asked", "question");
+  await ask("question.answered", "question");
+  for (const decision of ["allow", "allow-always", "deny"]) {
+    await ask("question.asked", "approval");
+    await ask("question.answered", "approval", decision);
+  }
+  const write = (result: "refused" | "failed", tableId: string) =>
+    recordAudit(s.db, { ...row, action: "platform.call", result, resource: { type: "table", id: tableId }, details: { tool: "rows_create", tableId } });
+  await write("refused", "table_gone");
+  await write("failed", "table_gone");
+
+  const did = await s.did(s.ana);
+  expect(did.questions).toEqual({ asked: 2, answered: 1 });
+  expect(did.approvals).toEqual({ asked: 3, allowed: 2, denied: 1 });
+  expect(did.tables).toEqual([{ tableId: "table_gone", name: null, created: 0, changed: 0, deleted: 0, refused: 1, failed: 1 }]);
+  expect(did).toMatchObject({ refused: 1, changed: false });
 });
 
 test("a Job that changed nothing says so, and one older than the Audit's period says it isn't all kept", async () => {
