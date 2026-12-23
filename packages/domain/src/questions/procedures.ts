@@ -117,7 +117,9 @@ async function pendingCount(context: Parameters<typeof checkListed>[0] & Pick<Ru
     .where(waitingFor(context.db, context.actorId, context.access.workspaceId));
   const failed = await failureItemsOf({ db: context.db, job: context.job, ownerId: context.actorId }, context.access.workspaceId);
   const setups = await setupsWaiting(context, context.actorId, context.access);
-  const stuck = (await lostSignIns(context.db, context.actorId, context.access)).length + (await heldRunners(context.db, context.hub, context.access)).length;
+  const stuck =
+    (await lostSignIns(context.db, context.actorId, context.access)).length +
+    (await heldRunners({ db: context.db, job: context.job, ownerId: context.actorId }, context.hub, context.access)).length;
   return { count: row!.n + failed + setups.length + stuck };
 }
 
@@ -434,7 +436,7 @@ const setups = memberProcedure.use(notJob).handler(({ context }) => setupsWaitin
 /** The Inbox's Stuck group (`questions/stuck.ts`): the tools whose sign-in stopped working, for whoever signed each in and managers, and the runners that hold work back, for managers. */
 const stuck = memberProcedure.use(notJob).handler(async ({ context }) => ({
   signIns: await lostSignIns(context.db, context.actorId, context.access),
-  runners: await heldRunners(context.db, context.hub, context.access),
+  runners: await heldRunners({ db: context.db, job: context.job, ownerId: context.actorId }, context.hub, context.access),
 }));
 
 const countPending = memberProcedure.handler(({ context }) => pendingCount(context));

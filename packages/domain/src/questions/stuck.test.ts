@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { agentTools, runners, runs, tools } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
@@ -58,6 +58,19 @@ test("a runner that holds open Jobs back for 15 minutes is stuck for managers, r
   await owner.db.update(runners).set({ lastSeenAt: since }).where(eq(runners.id, runnerId));
   expect(await held(owner)).toEqual([{ id: runnerId, name: "Office-mac", since, jobs: 2, refused: false }]);
   expect(await held(member)).toEqual([]);
+  // Another person's conversation of their own: held back too, but how much private work there is isn't said.
+  await liveSession(owner.db, { workspaceId: owner.workspaceId, ownerId: "bo" }, runnerId, agent.id, "run_p");
+  await owner.db.update(runs).set({ conversationId: "run_p" }).where(eq(runs.id, "run_p"));
+  expect(await held(owner)).toMatchObject([{ jobs: 2 }]);
+  await owner.db
+    .update(runs)
+    .set({ status: "succeeded" })
+    .where(inArray(runs.id, ["run_a", "run_b"]));
+  expect(await held(owner)).toMatchObject([{ jobs: 0 }]);
+  await owner.db
+    .update(runs)
+    .set({ status: "running" })
+    .where(inArray(runs.id, ["run_a", "run_b"]));
   await owner.db.update(runners).set({ protocolVersion: 1 }).where(eq(runners.id, runnerId));
   expect(await held(owner)).toMatchObject([{ refused: true }]);
   // A Job that ended holds nothing back.

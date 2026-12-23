@@ -437,6 +437,7 @@ test("a runner that holds Jobs back is stuck, offline or refused for its version
     runners: [
       { id: "rnr_1", name: "Office-mac", since, jobs: 3, refused: false },
       { id: "rnr_2", name: "Lab box", since, jobs: 1, refused: true },
+      { id: "rnr_3", name: "Ana's laptop", since, jobs: 0, refused: false },
     ],
   });
   inboxWith([]);
@@ -446,6 +447,8 @@ test("a runner that holds Jobs back is stuck, offline or refused for its version
   expect(office.getByRole("link", { name: "Open the runner" })).toBeTruthy();
   const lab = within(await section.findByRole("article", { name: "1 Job waits for the runner Lab box." }));
   expect(lab.getByText(/, it can't connect until it is updated\.$/)).toBeTruthy();
+  // Only others' private conversations wait there: how many isn't said.
+  expect(await section.findByRole("article", { name: "Work waits for the runner Ana's laptop." })).toBeTruthy();
   expect(screen.queryByText("Nothing waits for you")).toBeNull();
 });
 
