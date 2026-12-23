@@ -179,7 +179,7 @@
     "applied": "Appliqué à {{table}}.",
     "appliedExcept": "Non appliqué : {{failed}}.",
     "applyFailed": "Impossible d’appliquer le changement. Il a peut-être changé depuis : regardez-le à nouveau.",
-    "nativeAfterAuto": "Il s’est mis à jour automatiquement, mais son code sur vos runners reste à la révision approuvée par un responsable : personne n’a vérifié la nouvelle. Approuvez-la pour exécuter le nouveau code.",
+    "nativeAfterAuto": "Son code sur vos runners reste à la révision approuvée par un responsable jusqu’à ce qu’un responsable approuve la nouvelle : la mise à jour automatique ne le déplace jamais, car personne ne vérifie ces versions.",
     "scanned": "Analysé le {{date}} · {{summary}}",
     "report": "Voir le rapport",
     "unscanned": "Non analysé : il a été installé avant la fin de son analyse.",

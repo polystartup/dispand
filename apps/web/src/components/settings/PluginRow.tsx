@@ -272,8 +272,8 @@ export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: 
         </div>
       ))}
       {p.nativeBehind && (
-        // Its code moved past the revision a container runner mounts natively: a manager approves the new one. Moved by
-        // itself without a scanner, it says so; malware in the installed version leaves nothing to approve.
+        // Its code moved past the revision a container runner mounts natively: a manager approves the new one. Set to update by
+        // itself without a scanner, it says such moves never carry that code; malware in the installed version leaves nothing to approve.
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
           <p className="text-muted">{t(p.autoUpdate.by && !p.autoUpdate.scanned ? "row.nativeAfterAuto" : "row.nativeBehind")}</p>
           {manages && !installedMalware(p) && (

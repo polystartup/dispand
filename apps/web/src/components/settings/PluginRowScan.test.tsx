@@ -132,7 +132,7 @@ test("the switch turns update by itself on, names who did, and a moved plugin's 
   mount({ ...plugin, autoUpdate: { by: { id: "u1", name: "Ada" }, scanned: false }, nativeBehind: true, availableSha: "9".repeat(40) });
   expect(screen.getByRole<HTMLInputElement>("switch", { name: "Update by itself" }).checked).toBe(true);
   expect(screen.getByText("Turned on by Ada.")).toBeTruthy();
-  expect(screen.getByText(/It updated by itself, but its code on your runners stays at the revision a manager approved/)).toBeTruthy();
+  expect(screen.getByText(/stays at the revision a manager approved until one approves the new one: updating by itself never moves it/)).toBeTruthy();
   expect(screen.getByRole("button", { name: "Approve this revision for native execution" })).toBeTruthy();
   expect(screen.getByText(/A newer version is on offer/).textContent).toContain("9999999");
 });
@@ -147,4 +147,18 @@ test("a failed change says so; a member reads only that it updates by itself", a
   mount({ ...plugin, autoUpdate: { by: { id: "u1", name: "Ada" }, scanned: true } });
   expect(screen.getByText("Updates by itself")).toBeTruthy();
   expect(screen.queryByRole("switch")).toBeNull();
+});
+
+test("set to update by itself while it can't move, the switch shows it on and a manager can turn it off", async () => {
+  fake.plugins.setAutoUpdate.mockResolvedValue({ on: false });
+  mount({ ...plugin, scan: malware, scannedBy: BY, nativeWithheld: false, autoUpdate: { by: { id: "u1", name: "Ada" }, scanned: true, unavailable: "stopped" } });
+  const toggle = screen.getByRole<HTMLInputElement>("switch", { name: "Update by itself" });
+  expect(toggle.checked).toBe(true);
+  expect(screen.getByText("Stopped: malware was found in the installed version.")).toBeTruthy();
+  await userEvent.click(toggle);
+  await waitFor(() => expect(fake.plugins.setAutoUpdate).toHaveBeenCalledWith({ id: "plugin_1", on: false }, expect.anything()));
+  cleanup();
+  workspace.role = "member";
+  mount({ ...plugin, autoUpdate: { by: { id: "u1", name: "Ada" }, scanned: true, unavailable: "stopped" } });
+  expect(screen.queryByText("Updates by itself")).toBeNull();
 });

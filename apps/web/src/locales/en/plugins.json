@@ -179,7 +179,7 @@
     "applied": "Applied to {{table}}.",
     "appliedExcept": "Not applied: {{failed}}.",
     "applyFailed": "Could not apply the change. It may have changed since: look at it again.",
-    "nativeAfterAuto": "It updated by itself, but its code on your runners stays at the revision a manager approved: nobody checked the new one. Approve it to run the new code.",
+    "nativeAfterAuto": "Its code on your runners stays at the revision a manager approved until one approves the new one: updating by itself never moves it, since nobody checks those versions.",
     "scanned": "Scanned {{date}} · {{summary}}",
     "report": "See the report",
     "unscanned": "Not scanned: it was installed before its scan finished.",

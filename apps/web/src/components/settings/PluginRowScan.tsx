@@ -12,11 +12,12 @@ import { Report, useScanSummary } from "./PluginScan.tsx";
 
 type Plugin = Awaited<ReturnType<typeof api.plugins.list>>[number];
 type Scanned = Extract<ScanState, { status: "scanned" }>;
+type ScanBy = { name: string; contact: string };
 
 /** Whether the installed version's scan found malware: the row's block, and no native approval. */
-export const installedMalware = (p: Plugin) => p.scan?.status === "scanned" && p.scan.verdict === "malicious";
+export const installedMalware = (p: Plugin) => "scan" in p && p.scan?.status === "scanned" && p.scan.verdict === "malicious";
 
-function ReportDisclosure({ scan, by }: { scan: Scanned; by: { name: string; contact: string } }) {
+function ReportDisclosure({ scan, by }: { scan: Scanned; by: ScanBy }) {
   const { t } = useTranslation("plugins");
   return (
     <Collapsible.Root>
@@ -32,7 +33,7 @@ function ReportDisclosure({ scan, by }: { scan: Scanned; by: { name: string; con
 }
 
 /** Malware in the installed version: before every other line, what still works, and what a manager can do. */
-function MalwareBlock({ plugin: p, scan, manages, onRemove }: { plugin: Plugin; scan: Scanned; manages: boolean; onRemove: () => void }) {
+function MalwareBlock({ scan, by, withheld, manages, onRemove }: { scan: Scanned; by?: ScanBy; withheld?: boolean; manages: boolean; onRemove: () => void }) {
   const { t } = useTranslation("plugins");
   const { list } = useFormat();
   const id = useId();
@@ -45,7 +46,7 @@ function MalwareBlock({ plugin: p, scan, manages, onRemove }: { plugin: Plugin; 
         <Octagon size={14} aria-hidden className="shrink-0" />
         {t("row.malware.title")}
       </h3>
-      <p>{t(p.nativeWithheld ? "row.malware.textNative" : "row.malware.text", { kinds })}</p>
+      <p>{t(withheld ? "row.malware.textNative" : "row.malware.text", { kinds })}</p>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {manages ? (
           <Button size="sm" variant="outline" className="text-danger" onClick={onRemove}>
@@ -54,7 +55,7 @@ function MalwareBlock({ plugin: p, scan, manages, onRemove }: { plugin: Plugin; 
         ) : (
           <p className="text-muted">{t("row.malware.told")}</p>
         )}
-        {p.scannedBy && <ReportDisclosure scan={scan} by={p.scannedBy} />}
+        {by && <ReportDisclosure scan={scan} by={by} />}
       </div>
     </section>
   );
@@ -83,9 +84,10 @@ export function RowScan({ plugin: p, manages, onRemove }: { plugin: Plugin; mana
   const { t } = useTranslation("plugins");
   const format = useFormat();
   const summary = useScanSummary();
-  if (p.scan === undefined) return null;
+  if (!("scan" in p) || p.scan === undefined) return null;
   const scan = p.scan;
-  if (scan?.status === "scanned" && scan.verdict === "malicious") return <MalwareBlock plugin={p} scan={scan} manages={manages} onRemove={onRemove} />;
+  if (scan?.status === "scanned" && scan.verdict === "malicious")
+    return <MalwareBlock scan={scan} by={p.scannedBy} withheld={p.nativeWithheld} manages={manages} onRemove={onRemove} />;
   return (
     <>
       {scan?.status === "scanned" ? (
@@ -117,16 +119,17 @@ export function AutoUpdate({ plugin: p, manages, onChanged }: { plugin: Plugin; 
   const set = useMutation(orpc.plugins.setAutoUpdate.mutationOptions());
   const [failed, setFailed] = useState(false);
   const auto = p.autoUpdate;
-  if (!manages) return auto.by ? <p className="text-[13px] text-muted">{t("auto.on")}</p> : null;
   const unavailable = auto.unavailable ? UNAVAILABLE[auto.unavailable as keyof typeof UNAVAILABLE] : null;
-  const on = !!auto.by && !unavailable;
+  if (!manages) return auto.by && !unavailable ? <p className="text-[13px] text-muted">{t("auto.on")}</p> : null;
+  // The saved setting, even while it can't move (no finished scan, malware): a manager may always turn it off.
+  const on = !!auto.by;
   return (
     <div className="space-y-1 text-[13px]">
       <label className="flex items-center gap-2 font-medium">
         <Switch
           aria-describedby={id}
           checked={on}
-          disabled={!!unavailable || set.isPending}
+          disabled={(!!unavailable && !on) || set.isPending}
           className="size-4 accent-[var(--color-accent)]"
           onChange={(e) => {
             setFailed(false);

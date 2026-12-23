@@ -110,11 +110,11 @@ A manager can turn on **Update by itself** on a plugin's row in the **Installed*
 
 Dispand looks for a newer version of each plugin about once a day. The row shows it when there is one ("A newer version is on offer: `<sha>`."). A plugin set to update by itself moves to it only when nothing in it needs a decision. Changes that give agents more, change what its agents are told, or touch text you edited wait for a manager, who updates by hand with **Update**.
 
-Where your install doesn't scan plugins, nobody checks the versions it follows, and the switch says so. Skill text moves without anyone reading it. It also moves only to a version built on the installed one. Changes to the code the plugin runs on your runners don't move by themselves: after such an update, the row reads "It updated by itself, but its code on your runners stays at the revision a manager approved…". Conversations keep running the approved code until a manager clicks **Approve this revision for native execution**, reads what the new code runs, and approves it.
+Where your install doesn't scan plugins, nobody checks the versions it follows, and the switch says so. Skill text moves without anyone reading it. It also moves only to a version built on the installed one. Changes to the code the plugin runs on your runners never move by themselves: the row then says its code "stays at the revision a manager approved until one approves the new one". Conversations keep running the approved code until a manager clicks **Approve this revision for native execution**, reads what the new code runs, and approves it.
 
 Where your install scans plugins, it follows the latest scanned version instead. It moves only when that version's scan finds nothing new to warn about, and then the code it runs on your runners moves too. The switch can be turned on only once the installed version has a finished scan with no malware.
 
-If the manager who turned it on no longer manages the workspace, it turns itself off and the workspace's managers get a Notice. Each move and each change of the switch is in [Audit](../workspace/audit.md).
+While the installed version can't be followed (its scan isn't finished, or found malware), the switch says why; a manager can still turn it off. If the manager who turned it on no longer manages the workspace, it turns itself off and the workspace's managers get a Notice. Each move and each change of the switch is in [Audit](../workspace/audit.md).
 
 ### Let Stem deal with it
 
