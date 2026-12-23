@@ -331,6 +331,13 @@ Status: Prototype
     declines it, and it is made once, only once approved. Granting an agent a community plugin
     natively has the same effect, and its native version never runs: agents use the plugin's
     workspace copy, and it can't be installed natively on a CLI harness.
+  - An agent writes skills: corrected on how it does a kind of work, or walked through a task, it
+    proposes a new skill for itself or a change of one it holds (Stem and agents with `configure`:
+    of any of the workspace's own), text files only. Nothing is saved until a person approves it;
+    the card shows every file whole, a change before and after, the agents that follow it, and a
+    warning when the conversation had read outside text. A skill changed since is never
+    overwritten. Approved, it is the workspace's own, as one a person wrote. Built-in, plugin and
+    community skills are never changed this way.
   - A button or schedule trigger must say what the agent does (its instructions); a chat starts
     with the owner's words.
   - A Tool step cut by a restart **fails and is never called again**: the owner checks the tool

@@ -302,6 +302,8 @@ export const AuditDetails = z
     privateMemories: n,
     /** How many searches a skill directory search sent (`skills_search`): never their words. */
     queries: n,
+    /** How many files a skill holds once saved (`skills_write`). */
+    files: n,
     /** A size in bytes. */
     bytes: n,
     /** A platform tool's name. */

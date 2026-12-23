@@ -315,12 +315,14 @@ test("every item tool marks whether its procedure is a manager's, as the procedu
   const items = ALL_TOOLS.filter(proposable);
   expect(items.length).toBeGreaterThan(10);
   // The item tools that run here, no procedure, each classified by hand: a new one fails until it is. A spending change
-  // is a manager's (it checks its approver at apply); a page and a memory write take any approver.
+  // is a manager's (it checks its approver at apply); a page, a memory write and a skill take any approver.
   const RUN_HERE: Record<string, boolean> = {
     memory_add: false,
     memory_update: false,
     memory_remove: false,
     pages_build: false,
+    // Any member may edit a skill today: any approver.
+    skills_write: false,
     spending_set_budget: true,
     spending_set_job_limit: true,
     spending_set_price: true,

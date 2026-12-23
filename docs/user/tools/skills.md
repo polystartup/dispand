@@ -75,6 +75,17 @@ A skill can require tools. Every agent that has the skill gets those tools too, 
 
 Click **Edit** on the skill, then **Delete**. It is refused while an agent uses it ("The agent “`<name>`” uses this skill."): remove it from the agent first.
 
+## Skills an agent writes
+
+An agent can propose a new skill, or a change of a skill of the workspace's own, when you correct how it does a kind of work or walk it through a task ("make that a skill"). Nothing is saved until you approve it.
+
+- An agent that can't configure the workspace proposes only a new skill for itself, or a change of a skill it holds. Stem and agents with **Configure** may propose a change of any skill the workspace made, and a new skill for another agent.
+- Built-in, plugin and community skills are never changed this way.
+- Text files only. A change keeps the skill's name and the tools it requires.
+- The approval card shows every file in full: a new skill's text, or for a change each file before and after, with added lines and removed lines marked. It names the agents that will follow the skill. When the conversation had read text from outside the workspace first (a community skill, a skill directory, a marketplace), the card says so in red: read every line, as the skill becomes instructions agents follow.
+- If the skill changed after the agent proposed its change, approving saves nothing: the item reads "Refused" and the agent is told to read the skill again and propose again.
+- Once approved, the skill is the workspace's own: it is on the **Skills** tab and you edit or delete it like one you wrote. The Audit records who approved it, the skill's name and its number of files.
+
 ## Built-in and plugin skills
 
 - **dispand-platform** is built in and shows **Read-only**: nobody can edit or delete it. It tells an agent how Dispand works and how to propose a setup, and holds a second skill, `dispand-guide`: this user guide, which an agent reads to answer how-to questions. Each Dispand version replaces it. Stem starts with it. It requires no tool.

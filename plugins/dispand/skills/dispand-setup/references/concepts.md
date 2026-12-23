@@ -48,8 +48,10 @@ their private conversations with it read.
 ## Skills and tools
 
 A **skill** is a folder of instructions (its `SKILL.md`) and files an agent's sessions read:
-this text is one. Skills come from the owner or from plugins; only the owner adds or edits
-them.
+this text is one. Skills come from people, from plugins, or from agents: an agent proposes a
+new skill or a change of one, and nothing is saved until a person approves
+it. Then it is the workspace's own, as one a person wrote. Built-in, plugin and community
+skills are never changed that way.
 
 A **tool** is an MCP server: reached at a URL by the server, or run by a runner on its own
 machine. Each action an agent was given either
