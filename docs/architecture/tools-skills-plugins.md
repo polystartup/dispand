@@ -129,7 +129,10 @@
   navigates in the app for a path with one leading `/` and no `.` or `..` segment (`isAppPath`);
   every other link stays a button that opens a new tab.
   The mail entries (`docs/services/`): `gmail` is an OAuth HTTP entry for Google's hosted Gmail
-  server, whose `oauth` (scopes and authorization parameters) goes into the tool's `ToolTarget`
+  server, whose `oauth` (scopes, authorization parameters and `client`: `registers` when the
+  vendor's authorization server registers Dispand or reads its metadata document, `own` when the
+  owner must enter a client, `google` for the install's provided Google client, which
+  `providesClient` offers only to such an entry at its address; the install text says which) goes into the tool's `ToolTarget`
   (`oauthRequest`, while `catalog_id` names it): `tools.authorize` then starts the flow with the
   SDK's `auth` at once (the server lists its actions without a token), asking for those scopes
   instead of the metadata's whole list, with `access_type=offline`; `gmail-runner`

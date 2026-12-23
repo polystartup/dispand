@@ -1,6 +1,8 @@
 import { permissionsOf } from "../agents/test-support.ts";
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import { tools } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
@@ -131,4 +133,21 @@ test("catalog disabled defaults combine entry and action declarations and exclud
   } finally {
     entry.disabled = before;
   }
+});
+
+const repo = fileURLToPath(new URL("../../../../", import.meta.url));
+const userDocs = readFileSync(`${repo}docs/user/tools/tools.md`, "utf8");
+
+test.each(CATALOG.map((e) => [e.id, e] as const))("%s holds what every entry must", (_, e) => {
+  // A row of the catalog's table in the user docs names it.
+  expect(userDocs).toMatch(new RegExp(`^\\| ${e.name.replace(/[()]/g, "\\$&")} \\|`, "m"));
+  if (e.docs) expect(existsSync(`${repo}${e.docs}`)).toBe(true);
+  if (e.kind === "runner") return;
+  expect(new URL(e.url).protocol).toBe("https:");
+  const names = e.actions.map((a) => a.name);
+  expect(new Set(names).size).toBe(names.length);
+  if (e.poll) expect(e.pollable ?? e.actions.filter((a) => a.readOnly).map((a) => a.name)).toContain(e.poll.action);
+  // An OAuth entry takes no header settings, and only Google's servers are offered the install's Google client.
+  if (e.oauth) expect(e.settings).toEqual([]);
+  if (e.oauth?.client === "google") expect(new URL(e.url).hostname).toMatch(/^[a-z]+mcp\.googleapis\.com$/);
 });

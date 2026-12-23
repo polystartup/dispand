@@ -35,7 +35,12 @@
     "installFailed": "Impossible d’installer l’outil.",
     "name": "Nom",
     "settingHint": "{{help}} Stocké chiffré ; jamais réaffiché.",
-    "oauth": "Il se connecte avec OAuth. Une fois installé, saisissez l’identifiant et le secret de votre client OAuth sur sa page, puis Connecter. La connexion ne demande que {{scopes}}.",
+    "oauth": {
+      "registers": "Il se connecte avec OAuth, sans client à saisir : une fois installé, choisissez Connecter sur sa page.",
+      "own": "Il se connecte avec OAuth, avec un client que vous enregistrez auprès de son éditeur : une fois installé, saisissez l’identifiant et le secret de votre client OAuth sur sa page, puis Connecter.",
+      "google": "Il se connecte avec OAuth, avec le client Google que fournit cette installation, s’il y en a un : une fois installé, choisissez Connecter sur sa page. Sinon, saisissez-y d’abord l’identifiant et le secret de votre propre client OAuth Google Cloud."
+    },
+    "oauthScopes": "La connexion ne demande que {{scopes}}.",
     "calls": "Appelle {{url}}",
     "install": "Installer",
     "runnerSteps": "{{name}} tourne sur votre propre machine. Ajoutez ceci sous <0>mcpServers</0> dans le <1>config.json</1> du runner là-bas, puis redémarrez le runner.",

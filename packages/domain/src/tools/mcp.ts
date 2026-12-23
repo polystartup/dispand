@@ -655,7 +655,7 @@ function boundClient(opts: ConnectorOptions, tool: { catalogId?: string | null; 
  * headers, codes, verifiers, client secrets and tokens never go to another host. A connection
  * reads at most 16 MiB. `appUrl` is the application's public URL, which OAuth tools need (the
  * callback and the client metadata document). `providedClient` is the install's OAuth client for
- * the catalog's Gmail server (`ProvidedClient`), offered to that server's sign-in only.
+ * the catalog's Google entries (`ProvidedClient`), offered to their sign-ins only.
  */
 export function createMcpConnector(opts: ConnectorOptions = {}): ToolConnector {
   const fetcher = opts.fetch ?? fetch;

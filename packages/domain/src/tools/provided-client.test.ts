@@ -8,7 +8,8 @@ import { isOpenedSecret, stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { createMcpConnector } from "./mcp.ts";
 import { finishToolAuthorization } from "./oauth.ts";
-import { GMAIL_URL, GOOGLE_ISSUER, providesClient, type ProvidedClient } from "./oauth-provider.ts";
+import { providesClient } from "./catalog.ts";
+import { GMAIL_URL, GOOGLE_ISSUER, type ProvidedClient } from "./oauth-provider.ts";
 import { openState } from "./oauth-store.ts";
 import { storedText } from "../messages/index.ts";
 

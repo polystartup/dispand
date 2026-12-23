@@ -38,9 +38,17 @@ type Shared = { id: string; name: string; description: string; unasked?: string[
 export type CatalogAction = { name: string; description: string; readOnly?: true; pollable?: true; ask?: boolean; disabled?: true };
 
 /**
+ * Whose OAuth client an entry's sign-in uses. `registers`: Dispand's own, which the vendor's
+ * authorization server registers or reads from its metadata document, so there is nothing to
+ * enter. `own`: one the owner registers with the vendor and enters on the tool's page. `google`:
+ * the Google client the install provides (`ProvidedClient`), or else the owner's own.
+ */
+export type CatalogClient = "registers" | "own" | "google";
+
+/**
  * A tool Dispand knows how to set up. `http` entries become HTTP tools, their headers filled
  * from the settings (and sealed), or signing in with OAuth (`oauth`: the scopes the sign-in asks
- * for, and the authorization request's extra parameters), connected afterwards on the tool's
+ * for, the authorization request's extra parameters, and whose client it uses), connected afterwards on the tool's
  * page. `runner` entries run on the owner's machine: Dispand only shows the snippet to add to the
  * runner's config, and their keys and sign-ins never leave that machine.
  */
@@ -51,7 +59,7 @@ export type CatalogEntry =
       transport: ToolTransport;
       headers: { name: string; template: string }[];
       settings: CatalogSetting[];
-      oauth?: OAuthRequest;
+      oauth?: OAuthRequest & { client: CatalogClient };
       actions: CatalogAction[];
     })
   | (Shared & { kind: "runner"; server: { command: string; args: string[]; env: string[] } });
@@ -178,7 +186,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     settings: [],
     // Google lists every Gmail scope as supported: the sign-in asks for reading and composing only,
     // and for a refresh token (`access_type=offline`, which Google gives on consent).
-    oauth: { scopes: GMAIL_SCOPES, params: { access_type: "offline", prompt: "consent" } },
+    oauth: { scopes: GMAIL_SCOPES, params: { access_type: "offline", prompt: "consent" }, client: "google" },
     // Search, read and draft run. `gmail.compose` allows sending too: send actions aren't declared
     // here, so they ask, as do labels and trash.
     actions: [
@@ -328,6 +336,15 @@ export const CATALOG: readonly CatalogEntry[] = [
 
 /** The catalog entry a tool was installed from, if it is still in the catalog. */
 export const catalogEntry = (catalogId: string | null | undefined) => (catalogId ? CATALOG.find((e) => e.id === catalogId) : undefined);
+
+/**
+ * Whether a tool's sign-in is offered the install's provided client: a catalog entry whose client
+ * is `google`, at that entry's address exactly; a custom tool, or one moved elsewhere, never.
+ */
+export function providesClient(tool: { catalogId?: string | null; url: string | null }): boolean {
+  const entry = catalogEntry(tool.catalogId);
+  return entry?.kind === "http" && entry.oauth?.client === "google" && tool.url === entry.url;
+}
 
 /** Workspace-wide defaults declared by a catalog entry, including its action flags. */
 export function defaultDisabled(entry: { disabled?: string[]; actions?: { name: string; disabled?: true }[] }): string[] {

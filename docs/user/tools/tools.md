@@ -115,7 +115,10 @@ The server sends you back to `https://app.dispand.com/oauth/callback`. Register 
 
 1. Click **Browse catalog**. The "Tool catalog" lists ready-made MCP servers, each tagged **Over HTTP** or **On a runner**. Type in the search box to filter.
 2. Click an entry.
-3. For an HTTP entry, enter its **Name** and the setting it asks for (a token or an API key, stored encrypted), then click **Install**. An entry that signs in with OAuth shows "It signs in with OAuth. Once it is installed, enter your OAuth client's id and secret on its page, then Connect."
+3. For an HTTP entry, enter its **Name** and the setting it asks for (a token or an API key, stored encrypted), then click **Install**. An entry that signs in with OAuth says what its sign-in needs:
+   - "with no client to enter": once it is installed, select **Connect** on its page.
+   - "with a client you register with its vendor": register an OAuth client with the vendor, with Dispand's callback address as its redirect URI (see [Connect a tool with OAuth](#connect-a-tool-with-oauth)), then enter its id and secret on the tool's page and select **Connect**.
+   - "with the Google client this install provides, if any": select **Connect**. Without one, enter your own Google Cloud OAuth client first. See [Gmail](gmail.md).
 4. For a runner entry, follow [Run a tool on a runner](#run-a-tool-on-a-runner).
 5. Give the tool to an agent: open the account menu, then **Agents**, then the agent, then the **Settings** tab. Under **Tools**, choose **Add a tool**, pick the tool, then choose **Save**. See [What an agent may do with a tool](#what-an-agent-may-do-with-a-tool).
 
