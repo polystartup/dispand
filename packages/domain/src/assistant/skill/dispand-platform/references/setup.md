@@ -238,6 +238,18 @@ purpose, and propose it alone with that title and those powers on the tables' id
 drafted, tell them in a few words so their assistant can fix the draft. The card shows what approving it
 would do.
 
+## Ready-made setups
+
+Dispand ships a few setups that already work: `starters_get` lists them, and gives one whole by its id. A
+person picks one from your first page, which writes "Set up the ready-made setup “<title>” (<id>)" in their
+message, or asks for one in their own words: read it with `starters_get`, then ask its `questions`, in order,
+two or three short messages at most, each offering its default. Change its `draft` as its `fit` says, and
+nothing else: every `[placeholder]` replaced, and a schedule's `timezone` the person's (an IANA name such
+as `Europe/Paris`), which you ask along with the time when you don't know it. Say what it `needs` before you propose; a tool it needs that the person hasn't
+connected is added by the proposal and signed into afterwards. Propose the draft with `setup_propose`, as [a
+setup drafted elsewhere](#a-setup-drafted-elsewhere) is. Its triggers that start by themselves arrive off:
+tell the person to try one, and to turn it on once the result is right.
+
 ## Done means it can run
 
 Once an item of a proposal is made, the chat shows the setup card: what this conversation's

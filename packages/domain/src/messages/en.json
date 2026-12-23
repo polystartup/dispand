@@ -1077,5 +1077,8 @@
     "noStem": "This workspace has no Stem to talk to. Ask a manager of the workspace to set it up in Dispand.",
     "failed": "Dispand couldn't do this just now. Try again in a moment.",
     "slowDown": "Dispand is getting too many calls from this connection. Try again in {{seconds}} seconds."
+  },
+  "assistant": {
+    "starterNotFound": "There is no ready-made setup by that name: starters_get without an id lists them."
   }
 }

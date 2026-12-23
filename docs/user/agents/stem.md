@@ -56,6 +56,18 @@ For a change that needs a person, Stem, or any agent with the **Change tables an
 
 The full rules are in [The Inbox](../inbox/inbox.md).
 
+## Ready-made setups
+
+Stem knows a few setups that already work, and can start you from one: ask it for "a ready-made setup", or name what you want, such as chasing unpaid invoices. There are five:
+
+- **Triage my inbox and draft replies**: new mail sorted into To answer, To read or Ignore, with replies drafted in Gmail. Needs Gmail (Gmail only for now). Nothing is sent.
+- **Chase unpaid invoices**: each weekday morning, a reminder written for each overdue invoice of an Invoices table, firmer as the delay grows. Tables only, or Gmail to send them (each mail asks first).
+- **Weekly business summary**: every Monday, a summary of last week from the tables you choose.
+- **Client follow-up reminders**: each week, the clients to call back, with why and a suggested message.
+- **GitHub issue triage**: labels suggested, duplicates found and a first answer drafted for each new issue; labels and comments ask first.
+
+Stem asks two or three questions to fit the setup to your business, then proposes it like any other setup. Its triggers that start by themselves arrive off: try one, and turn it on once the result is right.
+
 ## Setup steps
 
 After a proposal, some steps can only be done by you: sign in to a tool, enter a tool's settings, connect a harness or a runner, or mark an outside step done. Stem shows them in a setup bar above the message box and in your Inbox. Each step has a button (**Sign in**, **Enter settings**, **Connect**, **See how**, **Set up** or **Mark as done**). Keys you enter go straight to the tool: the agent never sees them. In the Inbox, **Not now** takes the list out of the Inbox, and it stays in the conversation.
