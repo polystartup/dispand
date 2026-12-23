@@ -67,7 +67,7 @@ function InertPage() {
       }
     };
     walk(document.body);
-    const release = () => inerted.forEach((child) => child.removeAttribute("inert"));
+    const release = () => inerted.splice(0).forEach((child) => child.removeAttribute("inert"));
     // A choice closes the list at once, but it stays mounted for its exit animation: the page answers again from the
     // choice, not from the end of the animation (a field filled just after it would stay empty).
     const closing = new MutationObserver(() => content.getAttribute("data-state") === "closed" && release());
