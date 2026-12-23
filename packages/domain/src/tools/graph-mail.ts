@@ -240,8 +240,8 @@ function messageOf(m: Draft) {
 
 /**
  * Drafts and sending. A draft waits in the mailbox's Drafts for the person. Sending carries the whole
- * message, and a reply is made as a draft holding exactly it (no quoted text, no address Graph would
- * pick from the original, such as its Reply-To) and sent: what a person approves is what goes out.
+ * message in one request, a reply's included (its addresses replace those Graph would pick from the
+ * original, such as its Reply-To, and its text replaces the quoted one): what a person approves is what goes out.
  * Graph keeps a copy in Sent Items. The catalog makes sending ask by default.
  */
 function writeActions(server: McpServer, post: (path: string, body: unknown) => Promise<Response>) {
@@ -263,12 +263,9 @@ function writeActions(server: McpServer, post: (path: string, body: unknown) => 
     "send_message",
     { description: "Sends a message now, new or as a reply, to exactly the addresses given, and keeps a copy in Sent Items.", inputSchema: Send },
     run(async (m: z.infer<typeof Send>) => {
-      if (!m.replyToMessageId) await post("/sendMail", { message: messageOf(m), saveToSentItems: true });
-      else {
-        const id = await created(`/messages/${segment(m.replyToMessageId)}/createReply`, { message: messageOf(m) });
-        if (!id) throw new Refusal("Microsoft refused the request.");
-        await post(`/messages/${segment(id)}/send`, {});
-      }
+      // One request, the whole message in it: no draft another app could change before it goes.
+      if (m.replyToMessageId) await post(`/messages/${segment(m.replyToMessageId)}/reply`, { message: messageOf(m) });
+      else await post("/sendMail", { message: messageOf(m), saveToSentItems: true });
       return result({ sent: true });
     }),
   );
