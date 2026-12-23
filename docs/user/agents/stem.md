@@ -9,7 +9,7 @@ Every workspace has one built-in agent called Stem. It knows how Dispand works, 
 
 ## What Stem does
 
-- **Answers questions** about the platform, your setup and your business by reading them through its tools.
+- **Answers questions** about the platform, your setup and your business by reading them through its tools. For how to do something in Dispand, or what one of its words means, it answers from this user guide, for the version you run, and ends with a link to the page it used on the **Help** page.
 - **Sets things up.** Ask it to create an agent, a table, a trigger or a tool. Agents, triggers, tools, deletions and spending changes go through a proposal that a person approves. A trigger it makes that starts by itself is off until you turn it on. Tables and fields it may create and change directly, as any agent with the **Change tables and fields** right can.
 - **Guides you through setup steps** it can't do for you, such as signing in to a tool.
 - **Reviews the workspace** every week, when you turn that on.
@@ -24,7 +24,7 @@ Stem starts with these settings:
 | Learns | The workspace's memory |
 | May consult | Auto |
 | May escalate | Whitelist, nobody picked |
-| Skill | The Dispand platform skill, which explains the product to it |
+| Skill | The Dispand platform skill, which explains the product to it and holds this user guide |
 | Trigger | **Chat**, and a weekly review that is off |
 | Budget | $5 a day |
 

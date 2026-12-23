@@ -308,7 +308,11 @@ Status: Prototype
     can be asked for in the chat.
   - The **platform skill** (`dispand-platform`, in Settings › Skills, built in and read-only)
     tells an agent how Dispand works and how to propose a setup. It comes with each version of
-    Dispand. Stem starts with it; any other agent may be given it, which grants nothing.
+    Dispand. Stem starts with it; any other agent may be given it, which grants nothing. Its
+    second skill, `dispand-guide`, is the user guide (`docs/user`) of that version: Stem answers
+    how-to questions from it, reading a page only when asked, and names the page it used.
+  - **Help** lists, searches and shows the same guide in the app, with no internet needed, and
+    finds its pages from the workspace search. Pages for the hosted edition only are left out.
   - Before writing an agent from scratch, Stem looks for **community skills** in the skill
     directory (skills.sh by default; a self-hosted install sets another address or turns it off,
     `DISPAND_SKILLS_DIRECTORY`). Stem searches it directly, with no approval, and every word it

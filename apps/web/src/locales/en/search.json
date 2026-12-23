@@ -21,6 +21,7 @@
     "people": "People",
     "tables": "Data structures",
     "personalConversations": "Your conversations",
-    "workspaceConversations": "Conversations shared by others"
+    "workspaceConversations": "Conversations shared by others",
+    "help": "Help"
   }
 }

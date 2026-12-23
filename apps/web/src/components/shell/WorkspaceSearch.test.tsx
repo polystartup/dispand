@@ -43,6 +43,7 @@ afterEach(() => {
 function open(language: Language = "en") {
   fake.runs.conversations.mockResolvedValue([]);
   fake.search.resources.mockResolvedValue(empty);
+  fake.help.pages.mockResolvedValue([]);
   const onOpenChange = vi.fn();
   render(
     <I18nextProvider i18n={createI18n(language)}>
@@ -74,6 +75,16 @@ test("a field-only match opens its table at that exact field", async () => {
   const fields = await screen.findByRole("group", { name: "Data structures" });
   await user.click(within(fields).getByRole("option", { name: "Postal code Addresses" }));
   expect(navigate).toHaveBeenCalledWith({ to: "/settings/data/$tableId", params: { tableId: "t" }, search: { field: "f" } });
+});
+
+test("pages of the user guide that hold the words are a Help group, opening on the Help page", async () => {
+  const { user, box } = open();
+  fake.help.pages.mockResolvedValue([{ path: "agents/harnesses", group: "Agents and chats", title: "Harnesses", description: "Where agents run." }]);
+  await user.type(box, "harness");
+  const help = await screen.findByRole("group", { name: "Help" });
+  expect(fake.help.pages).toHaveBeenCalledWith({ query: "harness" }, expect.anything());
+  await user.click(within(help).getByRole("option", { name: "Harnesses Agents and chats" }));
+  expect(navigate).toHaveBeenCalledWith({ to: "/help", search: { page: "agents/harnesses" } });
 });
 
 test("an entry of an agent's memory opens on its page, one of the person's private memory with it on theirs", async () => {

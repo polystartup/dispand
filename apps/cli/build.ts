@@ -80,6 +80,7 @@ const bundled = await build({
 });
 for (const file of ["pglite.wasm", "pglite.data", "initdb.wasm"]) copyFileSync(`${pglite}/${file}`, `dist/try/server/${file}`);
 cpSync("../../packages/domain/src/assistant/skill", "dist/try/server/skill", { recursive: true });
+cpSync("../../docs/user", "dist/try/server/guide", { recursive: true });
 cpSync("../../packages/domain/drizzle", "dist/try/drizzle", { recursive: true });
 cpSync(`${webOut}/client`, "dist/try/client", { recursive: true, filter: (path) => !/[\\/]client[\\/](runner|\.vite)([\\/]|$)/.test(path) });
 

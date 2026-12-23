@@ -28,6 +28,7 @@ import { pages, widgets } from "../pages/procedures.ts";
 import { push } from "../push/procedures.ts";
 import { connectedApps } from "../connector/apps.ts";
 import { questions } from "../questions/procedures.ts";
+import { help } from "../help/procedures.ts";
 import { searchResources } from "../search/resources.ts";
 import { runners } from "../runners/procedures.ts";
 import { marketplaces } from "../plugins/marketplace-procedures.ts";
@@ -200,6 +201,7 @@ export const router = {
   assistantCommands,
   starters,
   search: { resources: searchResources },
+  help,
   auth: { setup, resetPassword, status, me },
   runners,
   harnesses,
