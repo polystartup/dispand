@@ -172,6 +172,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "tools.sendSetupStep",
     "tools.setupReadiness",
     "tools.tickSetupStep",
+    "triggers.checkPoll",
     "triggers.replaceUrl",
     "triggers.setSignature",
     "workspace.acceptInvitation",
