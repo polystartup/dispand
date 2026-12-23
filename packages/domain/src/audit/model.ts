@@ -65,6 +65,7 @@ export const AUDIT_ACTIONS = [
   "trigger.updated",
   "trigger.deleted",
   "trigger.urlReplaced",
+  "trigger.workflowSchedule",
   "webhook.received",
   "page.renamed",
   "page.deleted",
@@ -145,6 +146,7 @@ export const AUDIT_RESOURCES = [
   "user",
   "budget",
   "connector",
+  "workflow",
 ] as const;
 export type AuditResource = (typeof AUDIT_RESOURCES)[number];
 
@@ -211,6 +213,9 @@ export const AuditDetails = z
     setupStepId: id,
     /** A plugin's agent, tool or trigger a decision is about. */
     elementId: id,
+    /** A schedule taken over (`owner`), or put on or taken off the workspace's model key (`workspaceKey`): `runners/grants.ts`. */
+    owner: changed,
+    workspaceKey: z.enum(["on", "off"]),
     agentName: name,
     harnessName: name,
     runnerName: name,

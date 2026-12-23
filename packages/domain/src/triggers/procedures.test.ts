@@ -82,7 +82,11 @@ test("an automatic trigger names whose its Jobs are, which stays its owner's who
   const renamed = await call(router.triggers.update, { id: weekly.id, name: "Monday" }, { context: bob });
   expect(renamed.owner).toEqual({ name, you: false });
   expect(renamed.changedBy).toEqual({ name: "bob", at: expect.any(Date) });
-  await call(router.triggers.update, { id: weekly.id, takeOver: true }, { context: bob });
+  await call(router.triggers.update, { id: weekly.id, takeOver: true, workspaceKey: true }, { context: bob });
+  expect((await auditRows(context, "trigger.updated")).map((r) => r.details)).toEqual([
+    { agentId: agent.id, triggerName: "Monday", triggerKind: "schedule", fields: 1 },
+    { agentId: agent.id, triggerName: "Monday", triggerKind: "schedule", fields: 2, owner: "changed", workspaceKey: "on" },
+  ]);
   expect((await call(router.triggers.get, { id: weekly.id }, { context })).owner).toEqual({ name: "bob", you: false });
   expect((await call(router.triggers.get, { id: weekly.id }, { context: bob })).owner).toEqual({ name: "bob", you: true });
   // Bob gone from the workspace, his name is no longer shown: his Jobs' questions go to someone else now.

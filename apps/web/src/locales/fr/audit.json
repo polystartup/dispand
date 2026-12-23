@@ -106,7 +106,8 @@
       "created": "Déclencheur créé",
       "updated": "Déclencheur modifié",
       "deleted": "Déclencheur supprimé",
-      "urlReplaced": "URL de webhook remplacée"
+      "urlReplaced": "URL de webhook remplacée",
+      "workflowSchedule": "Planification de workflow modifiée"
     },
     "page": {
       "renamed": "Page renommée",
@@ -197,7 +198,8 @@
     "workspace": "Espace de travail",
     "user": "Personne",
     "budget": "Budget",
-    "connector": "Application connectée"
+    "connector": "Application connectée",
+    "workflow": "Workflow"
   },
   "detail": {
     "agentId": "Id de l’agent",
@@ -217,6 +219,8 @@
     "grantId": "Autorisation",
     "enrollmentId": "Inscription de l’abonnement",
     "elementId": "Élément du plugin",
+    "owner": "Propriétaire",
+    "workspaceKey": "Clé de modèle de l’espace de travail",
     "agentName": "Agent",
     "memories": "Entrées de mémoire effacées",
     "privateMemories": "Entrées de mémoire privée effacées",

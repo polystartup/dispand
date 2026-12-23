@@ -1491,6 +1491,16 @@ test("anyone who edits it may keep her schedule on the workspace key; only she t
   expect(await o.placed(await o.nightlyRun())).toBe("personal");
   await save({ takeOver: true }, context);
   expect(await o.placed(await o.nightlyRun())).toBe("workspace");
+  const rows = await context.db
+    .select({ details: audit.details, ownerId: audit.ownerId })
+    .from(audit)
+    .where(eq(audit.action, "trigger.workflowSchedule"))
+    .orderBy(audit.id);
+  expect(rows).toEqual([
+    { details: { workspaceKey: "on" }, ownerId: context.ownerId },
+    { details: { workspaceKey: "off" }, ownerId: "mia" },
+    { details: { owner: "changed" }, ownerId: context.ownerId },
+  ]);
   await save({ takeOver: true }, mia);
   expect(await o.placed(await o.nightlyRun())).toBe("personal");
 });
