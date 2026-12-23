@@ -29,7 +29,7 @@ test("the ids are unique, and starters_get lists them and gives one whole", asyn
   expect(new Set(STARTERS.map((s) => s.id)).size).toBe(STARTERS.length);
   const context = await ownerContext();
   const listed = await call(router.starters.get, {}, { context });
-  expect("starters" in listed && listed.starters.map((s) => s.id)).toEqual(STARTERS.map((s) => s.id));
+  expect(listed.starters?.map((s) => s.id)).toEqual(STARTERS.map((s) => s.id));
   expect(await call(router.starters.get, { id: "invoice-chaser" }, { context })).toMatchObject({
     starter: { id: "invoice-chaser", draft: { business: "Invoice chasing" } },
   });
