@@ -294,12 +294,12 @@ export async function readinessOf({ db, hub }: ReadinessApp, workspaceId: string
   const triggerIds = setups.flatMap((s) => [...s.triggerIds]);
   const createdTriggers = triggerIds.length
     ? await db
-        .select({ id: triggers.id, agentId: triggers.agentId, config: triggers.config })
+        .select({ id: triggers.id, agentId: triggers.agentId, config: triggers.config, enabled: triggers.enabled })
         .from(triggers)
-        .where(and(inArray(triggers.id, triggerIds), eq(triggers.enabled, true)))
+        .where(inArray(triggers.id, triggerIds))
     : [];
   for (const s of setups)
-    for (const t of createdTriggers.filter((t) => s.triggerIds.has(t.id))) {
+    for (const t of createdTriggers.filter((t) => t.enabled && s.triggerIds.has(t.id))) {
       s.agentIds.add(t.agentId);
       const toolId = id((t.config as { toolId?: unknown } | null)?.toolId);
       if (toolId) s.toolIds.add(toolId);
@@ -396,6 +396,7 @@ export async function readinessOf({ db, hub }: ReadinessApp, workspaceId: string
       const asked = askedRows.filter((a) => a.runId === runId).map(({ runId: _run, ...a }) => a);
       const waiting = open.filter((q) => q.runId === runId).length;
       const ready = (made || asked.length > 0) && steps.length === 0 && !asked.some(holdsBack) && waiting === 0;
+      // Off too: an agent makes its self-starting trigger off, and it starts Jobs by itself once its person turns it on.
       const startsAlone = createdTriggers.some((t) => s.triggerIds.has(t.id) && (t.config as { kind?: unknown } | null)?.kind !== "manual");
       return [runId, { made, title, steps, done, asked, waiting, ready, startsAlone }];
     }),

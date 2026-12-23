@@ -333,7 +333,7 @@
     },
     {
       "files": ["apps/web/src/components/agents/TriggerSheet.tsx"],
-      "rules": { "max-lines-per-function": ["error", { "max": 264, "skipBlankLines": true, "skipComments": true }] }
+      "rules": { "max-lines-per-function": ["error", { "max": 265, "skipBlankLines": true, "skipComments": true }] }
     },
     {
       "files": ["apps/web/src/components/data/Grid.tsx"],
