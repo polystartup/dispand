@@ -362,6 +362,7 @@ async function agentSetup(
   const named = [
     ...picked.flatMap((a) => (Array.isArray(a.definition.tables) ? a.definition.tables : [])),
     ...triggers.flatMap((t) => (t.config.kind === "primitive" ? [t.config.table] : [])),
+    ...triggers.flatMap((t) => (t.doneWhen?.wroteIn === undefined ? [] : [t.doneWhen.wroteIn])),
   ];
   const outside = [...new Set(named.map((n) => n.toLowerCase()).filter((n) => !tableOf.has(n)))];
   const workspace = await ownTables(db, workspaceId, outside);

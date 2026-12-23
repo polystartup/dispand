@@ -675,10 +675,11 @@ test("a plugin's trigger has no Delete, and a reset that fails says so", async (
     lastEvents: [],
     lastPolls: [],
     plugin: { id: "plugin_1", name: "law-firm" },
-    overridden: ["instructions"],
+    overridden: ["instructions", "doneWhen"],
   };
   const { user } = mount(trigger);
   expect(screen.getByText(/It is law-firm's/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Reset Done when to the plugin's" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Delete trigger" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Reset What the agent is told to the plugin's" }));
   expect(fake.plugins.resetOverride.mock.calls[0]![0]).toEqual({ kind: "trigger", id: "trigger_1", field: "instructions" });

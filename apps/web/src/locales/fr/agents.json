@@ -310,7 +310,8 @@
       "instructions": "Ce qu’on dit à l’agent",
       "config": "Quand il se déclenche",
       "concurrency": "Jobs simultanés",
-      "rateCap": "Jobs par heure"
+      "rateCap": "Jobs par heure",
+      "doneWhen": "Terminé quand"
     },
     "resetFailed": "Impossible de réinitialiser le champ : la valeur du plugin n’est peut-être plus autorisée. Modifiez-le à la main.",
     "name": "Nom",

@@ -646,6 +646,26 @@ test("a trigger waits for its agent, and for a table its agent may not work on",
   }
 });
 
+test("a trigger waits for the table its check writes in, and for a field its check reads", async () => {
+  const { ctx, pluginId, remove } = await installed();
+  try {
+    const harnessId = await cloudHarness(ctx);
+    // A workspace table of that name, without the fields the trigger names.
+    const matters = await call(router.tables.create, { name: "Matters" }, { context: ctx });
+    await setUp(ctx, pluginId, { agents: [{ name: "Matter upkeep", harnessId }] });
+    const pick = { triggers: ["Matter changed"] };
+    const noField = await call(router.plugins.setupPreview, { id: pluginId, pick }, { context: ctx });
+    expect(noField.items).toEqual([]);
+    expect(noField.waiting).toEqual([{ definition: "trigger:Matter changed", reason: expect.objectContaining({ key: "plugins.setup.waiting.noField" }) }]);
+
+    await call(router.tables.delete, { id: matters.id }, { context: ctx });
+    const noTable = await call(router.plugins.setupPreview, { id: pluginId, pick }, { context: ctx });
+    expect(noTable.waiting).toEqual([{ definition: "trigger:Matter changed", reason: say("plugins.setup.waiting.noTable", { table: "Matters" }) }]);
+  } finally {
+    remove();
+  }
+});
+
 test("a poll its tool wouldn't let run is listed as waiting, even when its agent is made by the same setup, and the other triggers are made", async () => {
   const { ctx, pluginId, remove } = await installed();
   try {
