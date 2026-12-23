@@ -12,6 +12,7 @@ import {
   MIN_CLAUDE,
   MODEL_KEY_REFUSED,
   ReceivedInputs,
+  type RunnerToServer,
   type ServerToRunner,
   type PlanLimits,
   SESSION_ALREADY_RUNNING,
@@ -63,6 +64,7 @@ type SessionMessage = Exclude<
       | "clis.request"
       | "tool.discover"
       | "tool.call"
+      | "files.fetch"
       | "plugin.request"
       | "models.request"
       | "commands.request"
@@ -584,6 +586,24 @@ export class Sessions {
       used: (report) => void (report && emit(report)),
       keyRefused: (provider) => this.live.get(sessionId)?.stop(MODEL_KEY_REFUSED[provider]),
     };
+  }
+
+  /**
+   * A file the session's agent read (`files.fetch`), copied into its run folder as a chat message's are, and the reply:
+   * with why not, for the agent, when it isn't there.
+   */
+  async fetchFiles(msg: Extract<ServerToRunner, { type: "files.fetch" }>): Promise<Extract<RunnerToServer, { type: "files.fetched" }>> {
+    const session = this.live.get(msg.sessionId);
+    const cwd = this.folders.get(msg.sessionId);
+    const gone = () => this.live.get(msg.sessionId) !== session || this.stopping.has(msg.sessionId);
+    const skills = this.options.skills;
+    const failed =
+      !session ||
+      !cwd ||
+      (await copyAttachments(cwd, msg.files, skills && { ...skills, sessionId: msg.sessionId }, gone, this.closing.signal).catch(() => true));
+    // A fixed reason, never `copyAttachments`' own words: they can name the runner's folders.
+    const error = !session || !cwd || gone() ? "This session isn't running on its runner any more." : failed ? "The runner couldn't copy the file." : undefined;
+    return { type: "files.fetched", requestId: msg.requestId, ...(error ? { error } : {}) };
   }
 
   /** Fetches a plugin's server, checked against this machine's record, ready to start. */

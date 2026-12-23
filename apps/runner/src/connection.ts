@@ -439,6 +439,7 @@ export class Connection {
           | "plugin.replied"
           | "models.replied"
           | "commands.replied"
+          | "files.fetched"
           | "subscription.enroll"
           | "grant.check"
           | "plan.limits";

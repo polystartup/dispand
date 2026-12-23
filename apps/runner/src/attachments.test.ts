@@ -398,3 +398,62 @@ test("a stop that comes while a resume's start fetches its files: its CLI never 
   expect(events.map(([, e]) => e.type)).toEqual(["session-ended"]);
   await sessions.shutdown();
 });
+
+test("a file a session's agent read is fetched naming that session, and lands in its run folder; a session not running gets none", async () => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "sessions-")));
+  made.push(base);
+  const asked: string[] = [];
+  const http = createServer((req, res) => {
+    asked.push(req.url ?? "");
+    res.writeHead(200, { "content-type": "application/octet-stream" }).end("%PDF-1.7");
+  });
+  await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
+  onTestFinished(() => new Promise<void>((r) => http.close(() => r())));
+  const server = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+  let cwd = "";
+  const fake = (({ prompt, options }: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => {
+    cwd = options!.cwd!;
+    async function* script(): AsyncGenerator<SDKMessage> {
+      yield { type: "system", subtype: "init", session_id: "cli-1" } as SDKMessage;
+      for await (const _ of prompt) yield { type: "result", subtype: "success", result: "ok", session_id: "cli-1" } as SDKMessage;
+    }
+    return Object.assign(script(), { interrupt: vi.fn(async () => undefined), setMcpServers: vi.fn(async () => ({ added: [], removed: [], errors: {} })) });
+  }) as unknown as typeof query;
+  const sessions = new Sessions({ server, roots: [join(base, "root")], allowBypass: false }, () => undefined, {
+    claude: { query: fake },
+    resumeMap: join(base, "state", "sessions.json"),
+    claudeVersion: "2.1.311",
+    skills: { server, token: "rt_1", stateDir: join(base, "state") },
+  });
+  await sessions.handle({
+    type: "session.start",
+    start: {
+      sessionId: "ses_1",
+      harness: "claude-code",
+      cwd: { mode: "per-run", runKey: "run_a" },
+      systemPrompt: "",
+      prompt: "",
+      expectedOutputs: [],
+      interactive: true,
+      permissionMode: "default",
+      skills: [],
+      mcpServers: [],
+    },
+  });
+  await vi.waitFor(() => expect(cwd).not.toBe(""), { timeout: 20_000 });
+  const file = { attachmentId: "att_7", path: attachmentPath("att_7", "invoice.pdf") };
+  expect(await sessions.fetchFiles({ type: "files.fetch", requestId: "q_1", sessionId: "ses_1", files: [file] })).toEqual({
+    type: "files.fetched",
+    requestId: "q_1",
+  });
+  expect(asked).toEqual(["/runner/attachments/att_7?session=ses_1"]);
+  expect(await readFile(join(cwd, file.path), "utf8")).toBe("%PDF-1.7");
+  expect(await sessions.fetchFiles({ type: "files.fetch", requestId: "q_2", sessionId: "ses_other", files: [file] })).toEqual({
+    type: "files.fetched",
+    requestId: "q_2",
+    error: "This session isn't running on its runner any more.",
+  });
+  expect(asked).toHaveLength(1);
+  sessions.stopAll("done");
+  await sessions.shutdown();
+});
