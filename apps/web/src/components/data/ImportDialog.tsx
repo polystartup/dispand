@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SaveButton } from "@/components/ui/save";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { orpc } from "../../lib/api.ts";
 import { selectClass } from "./NewFieldPopover.tsx";
@@ -258,18 +259,13 @@ export function ImportTableButton() {
               {t("tables.name")}
               <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} disabled={make.isPending} />
             </label>
-            {make.error && (
-              <p role="alert" className="text-[14px] text-danger">
-                {make.error.message}
-              </p>
-            )}
             <div className="flex flex-wrap justify-end gap-2">
               <Button type="button" variant="ghost" onClick={close} disabled={make.isPending}>
                 {t("import.cancel")}
               </Button>
-              <Button type="submit" disabled={!file || !name.trim() || make.isPending}>
+              <SaveButton mutation={make} disabled={!file || !name.trim()}>
                 {t("import.create")}
-              </Button>
+              </SaveButton>
             </div>
           </form>
         </DialogContent>
