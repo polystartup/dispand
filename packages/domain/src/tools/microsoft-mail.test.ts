@@ -94,6 +94,12 @@ function fakeMicrosoft() {
       const attachment = attachments.find((a) => path === `/messages/m1/attachments/${a.id}`);
       if (attachment) return Response.json(attachment);
       if (path === "/messages/m1/attachments/a1/$value") return new Response("hello");
+      // An attachment whose bytes outgrow what its metadata said.
+      if (path === "/messages/m1/attachments/a4") return Response.json({ ...attachments[0], id: "a4" });
+      if (path === "/messages/m1/attachments/a4/$value") return new Response(new Uint8Array(MAX_ATTACHMENT_BYTES + 1));
+      const status = { "/messages/forbidden": 403, "/messages/throttled": 429, "/messages/busy": 503 }[path];
+      if (status) return Response.json({ error: { code: "x", message: `secret detail ${token}` } }, { status });
+      if (path === "/messages/down") throw new TypeError(`fetch failed: secret detail ${token}`);
       return Response.json({ error: { code: "ErrorItemNotFound", message: `secret detail ${token}` } }, { status: 404 });
     }
     return new Response("not found", { status: 404 });
@@ -247,6 +253,23 @@ test("Graph's own words never reach the agent, and a page token elsewhere gets n
     result: { isError: true, text: expect.stringMatching(/larger than 10 MiB/) },
   });
   expect(s.ms.seen.some((r) => r.url.endsWith("/a3/$value"))).toBe(false);
+});
+
+test("Graph's refusals, a busy Graph or an unreachable one are told in fixed words; `since` keeps only newer mail", async () => {
+  const s = await setup();
+  await connect(s);
+  const said = async (id: string) => ((await callAction(s, "get_message", { id })).result as { text: string }).text;
+  expect(await said("forbidden")).toMatch(/^Microsoft refused/);
+  expect(await said("throttled")).toMatch(/^Microsoft is busy/);
+  expect(await said("busy")).toMatch(/^Microsoft is busy/);
+  expect(await said("down")).toBe("Microsoft couldn't be reached: try again in a moment.");
+  expect(await callAction(s, "get_attachment", { messageId: "m1", attachmentId: "a4" })).toMatchObject({
+    result: { isError: true, text: expect.stringMatching(/larger than 10 MiB/) },
+  });
+  const since = "2026-12-10T00:00:00Z";
+  expect((await callAction(s, "search_messages", { since })).result.structured?.messages).toEqual([expect.objectContaining({ id: "m2" })]);
+  expect(new URL(s.ms.seen.at(-1)!.url).searchParams.get("$filter")).toBe(`receivedDateTime ge ${new Date(since).toISOString()}`);
+  expect((await callAction(s, "search_messages", { query: "older", since })).result.structured?.messages).toEqual([]);
 });
 
 test("a client the workspace enters signs in at the same fixed endpoints, and the install's is never sent", async () => {
