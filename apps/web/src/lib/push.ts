@@ -72,10 +72,14 @@ export async function subscribeDevice(): Promise<string | null> {
     known ?? (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes((await api.push.list()).publicKey) }));
   const { endpoint, keys } = subscription.toJSON();
   try {
-    setTurnedOff(false);
-    return (
-      await api.push.subscribe({ endpoint: endpoint!, keys: { p256dh: keys!.p256dh!, auth: keys!.auth! }, language: detectLanguage(navigator.languages) })
-    ).id;
+    const { id } = await api.push.subscribe({
+      endpoint: endpoint!,
+      keys: { p256dh: keys!.p256dh!, auth: keys!.auth! },
+      language: detectLanguage(navigator.languages),
+    });
+    // On again only once the server has it: a failed Turn on keeps a Turn off.
+    if (id) setTurnedOff(false);
+    return id;
   } catch (err) {
     // A new one the server never got: no push comes, so the open tab must keep alerting (it stays quiet
     // while subscribed). One the server already has stays: a refresh that failed changes nothing.
