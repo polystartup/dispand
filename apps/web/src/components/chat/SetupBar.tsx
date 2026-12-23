@@ -62,7 +62,7 @@ function Bar({ data, runId, next, onDone }: { data: Setup; runId: string; next: 
           </p>
         )}
         <Collapsible.Content className="max-h-[50dvh] overflow-y-auto px-3">
-          <StepList data={data} runId={runId} mine onDone={onDone} />
+          <StepList where="bar" data={data} runId={runId} mine onDone={onDone} />
         </Collapsible.Content>
       </Collapsible.Root>
     </section>

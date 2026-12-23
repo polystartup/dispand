@@ -1,6 +1,6 @@
 import { useAuiState, type ToolCallMessagePartComponent } from "@assistant-ui/react";
 import type { SetupRef } from "@dispand/domain/messages/record-result.ts";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Check, ChevronDown, Square } from "lucide-react";
 import { Collapsible } from "radix-ui";
@@ -127,7 +127,10 @@ function Steps({ data, runId, mine, onDone }: { data: Setup; runId: string; mine
 }
 
 /** A row per step: what is done first, then what is left, each with its action. */
-export function StepList({ data, runId, mine, onDone }: { data: Setup; runId: string; mine: boolean; onDone: () => void }) {
+/** Where a step list is: the conversation's card, or the bar above the message box (and its Inbox entry), whose button signs in with its rows. */
+export type Where = "card" | "bar";
+
+export function StepList({ data, runId, mine, onDone, where = "card" }: { data: Setup; runId: string; mine: boolean; onDone: () => void; where?: Where }) {
   const { t } = useTranslation("chat");
   return (
     <ul className="flex min-w-0 flex-col">
@@ -149,7 +152,7 @@ export function StepList({ data, runId, mine, onDone }: { data: Setup; runId: st
           <UnmadeStep key={`item-${i}`} step={step} mine={mine} />
         ) : "toolId" in step ? (
           <DetectedStep key={rowOf(step)} step={step} mine={mine}>
-            <ToolStep step={step} runId={mine ? runId : undefined} />
+            <ToolStep step={step} runId={mine ? runId : undefined} where={where} />
           </DetectedStep>
         ) : (
           // An agent's row keeps its key as its step changes (runner, then set-up), so an open flow stays open.
@@ -545,37 +548,47 @@ function DraftSetup({ pluginId, runId, onClose }: { pluginId: string; runId: str
 }
 
 /** Starts the sign-in of tool `id`: the page leaves for the server's, which comes back to conversation `runId`. */
-export function useSignIn(id: string | undefined, runId: string | undefined) {
+export function useSignIn(id: string | undefined, runId: string | undefined, where: Where) {
   const { t } = useTranslation("tools");
-  const authorize = useMutation(orpc.tools.authorize.mutationOptions());
-  const [failed, setFailed] = useState<{ id: string; error: string } | null>(null);
+  // The bar's button and the row in its list sign in to the same tool: both read its last attempt, so a refusal the
+  // button met opens the row's client fields, and is said once.
+  // oRPC's own key first: what a sign-in refreshes when it fails reads it (`query-client.ts`).
+  const mutationKey = [...orpc.tools.authorize.mutationKey(), where, runId, id];
+  const authorize = useMutation({ ...orpc.tools.authorize.mutationOptions(), mutationKey });
+  const last = useMutationState({ filters: { mutationKey, exact: true }, select: (m) => m.state }).at(-1);
   /** The key of what stopped it, or undefined as the page leaves. */
   async function signIn(client?: { client: { clientId: string; clientSecret?: string } | null; reviewed?: string | undefined }): Promise<string | undefined> {
     if (!id) return;
-    setFailed(null);
     try {
       const { url } = await authorize.mutateAsync({ id, ...(runId ? { runId } : {}), ...client });
       window.location.assign(url);
     } catch (e) {
-      setFailed({ id, error: errorMessage(e, t("sheet.connectFailed")) });
-      return (e as { data?: { key?: string } }).data?.key ?? "";
+      return keyOf(e);
     }
   }
-  return { signIn, error: failed?.id === id ? failed?.error : undefined, busy: authorize.isPending };
+  const failed = last?.status === "error" ? last.error : undefined;
+  return {
+    signIn,
+    error: failed && errorMessage(failed, t("sheet.connectFailed")),
+    key: failed && keyOf(failed),
+    busy: last?.status === "pending",
+  };
 }
 
+const keyOf = (e: unknown) => (e as { data?: { key?: string } }).data?.key ?? "";
+
 /** A tool's step and its action: a sign-in for any member, settings for a manager (the line saying so for anyone else). */
-function ToolStep({ step, runId }: { step: Extract<Step, { toolId: string }>; runId: string | undefined }) {
+function ToolStep({ step, runId, where }: { step: Extract<Step, { toolId: string }>; runId: string | undefined; where: Where }) {
   const { t } = useTranslation("chat");
   const read = useQuery(orpc.tools.get.queryOptions({ input: { id: step.toolId } }));
   const manages = useManages();
-  const { signIn, error, busy } = useSignIn(step.toolId, runId);
+  const { signIn, error, key, busy } = useSignIn(step.toolId, runId, where);
   const [askClient, setAskClient] = useState(false);
+  // A server that wants a client id its owner was given: its fields open, for a manager only, and stay open.
+  if (!askClient && manages && ["tools.fail.needsClient", "tools.fail.otherAuthServer"].includes(key ?? "")) setAskClient(true);
 
-  async function connect(client?: { clientId: string; clientSecret?: string } | null) {
-    const failed = await signIn(client === undefined ? undefined : { client, reviewed: read.data?.reviewed });
-    // A server that wants a client id its owner was given: its fields open, for a manager only.
-    if (manages && ["tools.fail.needsClient", "tools.fail.otherAuthServer"].includes(failed ?? "")) setAskClient(true);
+  function connect(client?: { clientId: string; clientSecret?: string } | null) {
+    void signIn(client === undefined ? undefined : { client, reviewed: read.data?.reviewed });
   }
 
   const tool = read.data;
@@ -599,7 +612,7 @@ function ToolStep({ step, runId }: { step: Extract<Step, { toolId: string }>; ru
           clientId={tool.enteredClientId}
           busy={busy}
           askClient={askClient}
-          onConnect={(client) => void connect(client)}
+          onConnect={connect}
         />
       ) : inForm ? (
         <>

@@ -18,7 +18,7 @@ export function useNextStep(data: Setup, runId: string, next: NextStep) {
   const root = useRef<HTMLElement>(null);
   const titleId = useId();
   const tick = useMutation(orpc.tools.tickSetupStep.mutationOptions());
-  const signIn = useSignIn("detected" in next && next.detected.kind === "tool-sign-in" ? next.detected.toolId : undefined, runId);
+  const signIn = useSignIn("detected" in next && next.detected.kind === "tool-sign-in" ? next.detected.toolId : undefined, runId, "bar");
 
   async function act() {
     // A manager's step is sent from its row, to the manager picked there: nobody ticks it.
@@ -26,7 +26,7 @@ export function useNextStep(data: Setup, runId: string, next: NextStep) {
       if (!tick.isPending) tick.mutate({ runId, stepId: next.asked.id, state: "done" });
       return;
     }
-    // What its sign-in asks for besides (a client id) is entered in its row.
+    // Refused, the list opens on its row, which says why and asks for what else it needs (a client id).
     if ("detected" in next && next.detected.kind === "tool-sign-in" && (signIn.busy || (await signIn.signIn()) === undefined)) return;
     flushSync(() => setOpen(true));
     const row = "asked" in next ? `manager:${next.asked.id}` : rowOf(next.detected);
@@ -45,7 +45,8 @@ export function useNextStep(data: Setup, runId: string, next: NextStep) {
     titleId,
     words: t("setup.next", { step }),
     count: t("setup.count", progress(data)),
-    error: refused ? errorMessage(tick.error, t("setup.tickFailed")) : signIn.error,
+    // A sign-in's refusal is said in its row, open below.
+    error: refused ? errorMessage(tick.error, t("setup.tickFailed")) : undefined,
     button: (
       // Only a first click counts: the second of a double click would do the step after it.
       <Button type="button" size="sm" variant="outline" aria-describedby={titleId} onClick={(e) => e.detail < 2 && void act()}>

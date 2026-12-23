@@ -78,7 +78,7 @@ function Item({ entry: { runId, agent, setup }, next, onChanged, onGone }: Props
           </p>
         )}
         <Collapsible.Content className="mt-3 text-[13px]">
-          <StepList data={setup} runId={runId} mine onDone={onChanged} />
+          <StepList where="bar" data={setup} runId={runId} mine onDone={onChanged} />
         </Collapsible.Content>
       </Collapsible.Root>
       <div className="-mb-2 mt-3 flex flex-wrap items-center gap-x-2 pt-2">
