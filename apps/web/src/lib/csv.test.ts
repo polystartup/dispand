@@ -32,3 +32,8 @@ test("writes choices, files and links to a row by their names", () => {
   });
   expect(csv.split("\r\n")[1]).toBe('Paid,"a.pdf, b.png",Acme,true');
 });
+
+test("quotes a semicolon, and treats text in a number field as text", () => {
+  const csv = toCsv([field("t", "text"), field("n", "number")], [{ values: { t: "a;=1+1", n: "=1+1" } }], { files: {}, rows: {} });
+  expect(csv.split("\r\n")[1]).toBe('"a;=1+1",\'=1+1');
+});
