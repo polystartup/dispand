@@ -316,7 +316,9 @@ export function modelForwarder(keys: ModelKeys, aborts: Set<AbortController>, or
     res.once("close", () => abort.abort());
     let size = 0;
     // Its bytes are held until the request is done with.
-    res.once("close", () => void (buffered -= size));
+    res.once("close", () => {
+      buffered -= size;
+    });
     // Counting tokens costs nothing: every other operation is a call its provider charges.
     const counted = meter && !path.endsWith("/count_tokens") ? forwardedCall(name as Provider) : undefined;
     /** Refused by its provider, or never sent: nothing to report. */
@@ -347,7 +349,11 @@ export function modelForwarder(keys: ModelKeys, aborts: Set<AbortController>, or
         signal: abort.signal,
       });
       // Never followed: the key goes only to the provider's own origin.
-      if (upstream.status >= 300 && upstream.status < 400) return void ((uncharged = true), res.writeHead(502).end());
+      if (upstream.status >= 300 && upstream.status < 400) {
+        uncharged = true;
+        res.writeHead(502).end();
+        return;
+      }
       const out: Record<string, string> = {};
       upstream.headers.forEach((v, k) => {
         if (!DROPPED.has(k) && k !== "content-encoding") out[k] = v;

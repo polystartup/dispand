@@ -375,14 +375,21 @@ export function forwardedCall(provider: "anthropic" | "openai") {
   const take = (f: ProviderFrame) => {
     // A stream's generated content: what a cut call's output is sized from, never its framing.
     const d = f.delta;
-    const content =
-      typeof d === "string" ? [d] : d && typeof d === "object" ? Object.entries(d).flatMap(([k, v]) => (k !== "type" && typeof v === "string" ? [v] : [])) : [];
+    let content: string[] = [];
+    if (typeof d === "string") content = [d];
+    else if (d && typeof d === "object") content = Object.entries(d).flatMap(([k, v]) => (k !== "type" && typeof v === "string" ? [v] : []));
     for (const piece of content) delta += Buffer.byteLength(piece);
     const inner = f.message ?? f.response ?? f;
     if (typeof inner.model === "string") model = provider === "anthropic" ? keyOf(inner.model) : inner.model.slice(0, MAX_USAGE_MODEL);
     const u = inner.usage ?? (f.type === "message_delta" ? f.usage : undefined);
     if (!u) return;
-    if (f.type === "message_delta") return void (tokens && ((tokens.output = u.output_tokens ?? tokens.output), (done = true)));
+    if (f.type === "message_delta") {
+      if (tokens) {
+        tokens.output = u.output_tokens ?? tokens.output;
+        done = true;
+      }
+      return;
+    }
     const writes = u.cache_creation_input_tokens ?? 0;
     const hour = Math.min(writes, u.cache_creation?.ephemeral_1h_input_tokens ?? 0);
     const cached = u.input_tokens_details?.cached_tokens ?? 0;
@@ -407,12 +414,19 @@ export function forwardedCall(provider: "anthropic" | "openai") {
     }
   };
   return {
-    sent: (bytes: number) => void (sent += bytes),
+    sent: (bytes: number) => {
+      sent += bytes;
+    },
     /** Its response is a stream of server-sent events, else one JSON body. */
-    events: (stream: boolean) => void (events = stream),
+    events: (stream: boolean) => {
+      events = stream;
+    },
     chunk(b: Buffer) {
       streamed += b.length;
-      if (!events) return void (text.length < MAX_JSON && (text += b.toString()));
+      if (!events) {
+        if (text.length < MAX_JSON) text += b.toString();
+        return;
+      }
       const lines = (text + b.toString()).split("\n");
       text = lines.pop()!.slice(0, MAX_JSON);
       for (const line of lines) if (line.startsWith("data:")) parse(line.slice(5));
