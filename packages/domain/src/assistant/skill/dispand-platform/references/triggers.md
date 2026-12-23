@@ -14,6 +14,13 @@ kinds:
 | `poll` | `{ "kind": "poll", "toolId": "…", "action": "…", "arguments": {}, "itemsPath": "…", "idPath": "…", "interval": 300 }` | Every `interval` seconds (60 to 86400) the server calls the tool's action with `arguments` (`{{lastPoll}}` stands for the time of the newest item found), takes the list at `itemsPath` and starts one Job per item whose `idPath` it hasn't seen. |
 | `webhook` | `{ "kind": "webhook" }` | Another service calls the trigger's URL; each delivery starts one Job told what was sent: its body, content type and delivery id. Only a person makes the URL, from the trigger's settings: tell them to, once the trigger exists. You never see it. |
 
+A primitive trigger on a table may also hold `conditions`: up to five filters, as `rows_list`
+takes them (`{ "fieldId": "Status", "op": "is", "value": "Approved" }`, a field by its name), all
+of which must hold on the row when the change is matched (a deleted row's last values). Use them
+whenever a Job should start on a value, not on every edit: with `"fields": ["Status"]` and
+`Status is Approved`, the trigger starts when Status becomes Approved. A change that doesn't
+meet them starts nothing and costs nothing. Not with `tableId` `job`.
+
 The Job is told what fired it: a primitive trigger gives the operation, the row's id, the
 changed fields and their values before and after; a poll gives the item.
 

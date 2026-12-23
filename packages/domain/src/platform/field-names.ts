@@ -4,7 +4,7 @@ import { fields, rows, tables } from "../db/schema.ts";
 
 // An agent may name a field of a table by its name wherever a tool takes the field's id: the values
 // of a row, the filters and sorts of a query, the order of a table's fields, the fields a
-// table-change trigger watches. The name becomes the id here, once, before a call is compared with
+// table-change trigger watches and its conditions. The name becomes the id here, once, before a call is compared with
 // an approved item, stored as one or run: what is stored, approved and run holds ids, so a field
 // renamed meanwhile changes nothing of it.
 
@@ -21,7 +21,7 @@ type Input = {
   values?: Record<string, unknown>;
   query?: Query;
   fieldIds?: string[];
-  config?: { kind?: string; tableId?: string; fields?: string[] };
+  config?: { kind?: string; tableId?: string; fields?: string[]; conditions?: { fieldId: string }[] };
 };
 
 /** The table whose fields the input names, when the tool takes any: its id, or in a proposal a reference to the item that makes it. */
@@ -88,5 +88,6 @@ export function toFieldIds(input: unknown, known: Named[], table: string): ById 
   }
   if (given.fieldIds) out.fieldIds = given.fieldIds.map(idOf);
   if (given.config?.fields) out.config = { ...given.config, fields: given.config.fields.map(idOf) };
+  if (given.config?.conditions) out.config = { ...(out.config ?? given.config), conditions: refs(given.config.conditions) };
   return error ? { error } : { input: out };
 }
