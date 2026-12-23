@@ -380,13 +380,5 @@
   },
   "file": "Fichier",
   "fileFromAgent": "Fichier de l'agent : {{name}}",
-  "download": "Télécharger",
-  "readyMadePrompt": "Mets en place la configuration prête à l’emploi « {{title}} » ({{id}}).",
-  "readyMade": {
-    "inbox-triage": "Trier ma boîte mail",
-    "invoice-chaser": "Relancer les factures impayées",
-    "weekly-summary": "Résumé hebdomadaire",
-    "client-follow-up": "Relances clients",
-    "github-issue-triage": "Trier les tickets GitHub"
-  }
+  "download": "Télécharger"
 }

@@ -58,7 +58,7 @@ The full rules are in [The Inbox](../inbox/inbox.md).
 
 ## Ready-made setups
 
-Stem knows a few setups that already work, and can start you from one: pick one under Stem's first message (it fills the message box, for you to send), ask it for "a ready-made setup", or name what you want, such as chasing unpaid invoices. There are five:
+Stem knows a few setups that already work, and can start you from one: ask it for "a ready-made setup", or name what you want, such as chasing unpaid invoices. There are five:
 
 - **Triage my inbox and draft replies**: new mail sorted into To answer, To read or Ignore, with replies drafted in Gmail. Needs Gmail (Gmail only for now). Nothing is sent.
 - **Chase unpaid invoices**: each weekday morning, a reminder written for each overdue invoice of an Invoices table, firmer as the delay grows. Tables only, or Gmail to send them (each mail asks first).

@@ -42,6 +42,8 @@ export const RESOURCE_OF: Record<string, AuditResource> = {
   skills: "workspace",
   // `files_read`: a file the Job read, named in its details.
   files: "job",
+  // `starters_get`: the setups Dispand ships, the same for every workspace: no row of their own.
+  starters: "workspace",
 };
 
 /** The key `RESOURCE_OF` holds for a tool. */
