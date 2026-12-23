@@ -36,7 +36,7 @@ import { tools } from "../tools/procedures.ts";
 import { triggers } from "../triggers/procedures.ts";
 import { skills } from "../skills/procedures.ts";
 import { spending } from "../spending/procedures.ts";
-import { runs, workflows } from "../workflows/procedures.ts";
+import { runs as runProcedures, workflows } from "../workflows/procedures.ts";
 import { base, type InitialContext, signedInProcedure } from "./context.ts";
 import { recordAudit } from "../audit/record.ts";
 import { mine } from "../workspace/authorize.ts";
@@ -188,6 +188,12 @@ const status = base.handler(async ({ context }) => {
 });
 
 const me = signedInProcedure.handler(async ({ context }) => ({ ownerId: context.ownerId }));
+
+type RunProcedures = typeof runProcedures;
+/** Named, so the router's declared type refers to it rather than spelling it out: spelt out, it passes what tsc writes (TS7056). */
+// eslint-disable-next-line typescript/no-empty-object-type -- an interface, as an alias of `typeof` carries no name to refer to
+export interface RunsRouter extends RunProcedures {}
+const runs: RunsRouter = runProcedures;
 
 export const router = {
   assistantCommands,
