@@ -48,6 +48,15 @@ table change is tried from its sheet: **Try it now**, **Try it on this item** af
 **Check**, or **Try it on this change** on a recorded change of its table. Only
 the person can press it; you can't start a trial.
 
+When you propose such a trigger, or the person asks how to check one, tell them what a trial
+does, in a sentence or two: one Job starts now, from the trigger as saved, on a real input they
+pick (now, for a schedule; an item a poll's check found; a recorded change of the table, among
+those that meet its conditions). It asks them before every change it wants to make, runs on the
+workspace's credential, never on someone's personal subscription, and asks no other agent. Where
+the agent runs only on a personal subscription, **Try it** is off and says what to add. A trial
+that still waits is ended by stopping it, and what it asked for expires. Once they are happy with
+what it did, they turn the trigger on themselves.
+
 Creating, changing or deleting a trigger is a proposal item (see setup.md). Turning off a
 trigger of your own agent, with no other change in the call, is not: call `triggers_update`
 with its id and `enabled: false`. Turning it back on is a proposal item again.
