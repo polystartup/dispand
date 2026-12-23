@@ -132,6 +132,8 @@ test("the catalog searches its entries, shows a runner snippet without a key, an
   await expect(sheet.getByText("Servers for icloud.com: imap.mail.me.com and smtp.mail.me.com.")).toBeVisible();
   await sheet.getByLabel("App password").fill("abcd-efgh-ijkl-mnop");
   await shots(page, "mail-other");
+  await sheet.getByRole("button", { name: "Change" }).click();
+  await expect(sheet.getByLabel("Incoming mail (IMAP) server")).toHaveValue("imap.mail.me.com");
   await sheet.getByLabel("Email address").fill("sam@outlook.com");
   await expect(sheet.getByText(/don't accept passwords from other apps/)).toBeVisible();
   await expect(sheet.getByLabel("App password")).toHaveCount(0);
@@ -139,6 +141,8 @@ test("the catalog searches its entries, shows a runner snippet without a key, an
   // A server that doesn't exist (`.invalid`): nothing real is ever called.
   await sheet.getByLabel("Email address").fill("sam@example-firm.invalid");
   await expect(sheet.getByText("We couldn't find the settings for example-firm.invalid.", { exact: false })).toBeVisible();
+  // Servers chosen for another domain are gone: the password never goes to them.
+  await expect(sheet.getByLabel("Incoming mail (IMAP) server")).toHaveValue("");
   await sheet.getByLabel("App password").fill("abcd-efgh-ijkl-mnop");
   await sheet.getByLabel("Incoming mail (IMAP) server").fill("mail.example-firm.invalid");
   await sheet.getByLabel("Outgoing mail (SMTP) server").fill("mail.example-firm.invalid");

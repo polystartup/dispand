@@ -70,6 +70,11 @@ const SERVER_LABELS = {
   user: "mail.user",
 } as const;
 const NUMERIC = "numeric";
+const domainOf = (address: string) =>
+  address
+    .slice(address.lastIndexOf("@") + 1)
+    .trim()
+    .toLowerCase();
 
 export function ImapForm({
   microsoft,
@@ -95,6 +100,15 @@ export function ImapForm({
   const outlook = "key" in checked && checked.key === "tools.mail.useMicrosoft";
   const unknownDomain = "key" in checked && checked.key === "tools.mail.servers" ? checked.values.domain : null;
   const showServers = manual || unknownDomain !== null;
+
+  // Servers entered for one domain are never another's: the password would go to them.
+  function changeAddress(next: string) {
+    if (domainOf(next) !== domainOf(address)) {
+      setManual(false);
+      setServers({ imapHost: "", smtpHost: "", user: "", ...DEFAULT_PORTS });
+    }
+    setAddress(next);
+  }
 
   function change() {
     if (known)
@@ -141,7 +155,7 @@ export function ImapForm({
         <ArrowLeft /> {t("mail.back")}
       </Button>
       <FormField label={t("mail.address")} htmlFor="mail-address">
-        <Input id="mail-address" type="email" autoComplete="email" value={address} onChange={(e) => setAddress(e.target.value)} maxLength={320} required />
+        <Input id="mail-address" type="email" autoComplete="email" value={address} onChange={(e) => changeAddress(e.target.value)} maxLength={320} required />
       </FormField>
       {outlook ? (
         <div className="space-y-3 rounded-xl bg-stripe px-4 py-3 text-[14px]">

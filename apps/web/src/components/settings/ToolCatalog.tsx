@@ -34,7 +34,10 @@ export function ToolCatalog({ onClose, onInstalled, onPickRunner }: Props) {
   const listed = entries.data?.filter((e) => !MAIL_ENTRIES.includes(e.id));
   const mail = { name: t("mail.card"), description: t("mail.cardDetail") };
   const q = query.trim().toLowerCase();
-  const mailListed = !q || `${mail.name} ${mail.description} gmail google imap outlook microsoft`.toLowerCase().includes(q);
+  const mailListed =
+    !q ||
+    entries.data?.some((e) => MAIL_ENTRIES.includes(e.id)) ||
+    `${mail.name} ${mail.description} gmail google imap outlook microsoft`.toLowerCase().includes(q);
   const title = entry === "mail" ? t("mail.title") : entry === "imap" ? t("mail.otherTitle") : entry ? entry.name : t("catalog.title");
   const description = entry === "mail" ? t("mail.lede") : entry === "imap" ? t("mail.otherLede") : entry ? entry.description : t("catalog.description");
   const microsoft = all.data?.find((e) => e.id === "microsoft-mail");
