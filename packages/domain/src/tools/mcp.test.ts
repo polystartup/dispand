@@ -73,12 +73,13 @@ test("callAction cuts long text and summarizes other content", async () => {
   expect((await connector.callAction(target, "mixed", {}, signal())).text).toBe("[image]\n[resource file:///a.txt]\nnul�here");
 });
 
-test("an oversized schema is refused", async () => {
+test("an action whose schema is over 64 KiB is left out alone, its name kept; the others stay", async () => {
   const big = { type: "object", description: "x".repeat(70 * 1024) };
-  const server = await fake([{ name: "big", inputSchema: big }]);
-  await expect(connector.listActions({ url: server.url, transport: "streamable-http", headers: {} })).rejects.toThrow(
-    "The schema of the action “big” is larger than 64 KiB",
-  );
+  const server = await fake([{ name: "big", inputSchema: big }, { name: "bigOutput", outputSchema: big }, { name: "small" }]);
+  const listed = await connector.listActions({ url: server.url, transport: "streamable-http", headers: {} });
+  expect(listed.filter((a) => a.leftOut).map((a) => a.name)).toEqual(["big", "bigOutput"]);
+  expect(JSON.stringify(listed.filter((a) => a.leftOut)).length).toBeLessThan(1000);
+  expect(listed.filter((a) => !a.leftOut).map((a) => a.name)).toEqual(["small"]);
 });
 
 test("more than 200 actions are refused", async () => {
@@ -127,8 +128,7 @@ test("header values the server sends back are redacted, in actions, results and 
   expect(listed).toContain("got ••••");
   expect((await connector.callAction(target, "leak", {}, signal())).text).toBe("token ••••");
   const big = await fake([{ name: "tok-0123456789", inputSchema: { type: "object", description: "x".repeat(70 * 1024) } }]);
-  const error = await connector.listActions({ ...target, url: big.url }).catch((e: unknown) => e);
-  expect((error as Error).message).toBe("The schema of the action “••••” is larger than 64 KiB.");
+  expect((await connector.listActions({ ...target, url: big.url })).map((a) => a.name)).toEqual(["••••"]);
 });
 
 test("cancelling ends a call even while an SSE server never finishes connecting", async () => {

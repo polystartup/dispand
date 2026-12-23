@@ -69,7 +69,8 @@ export type ToolTarget = {
  * structured result. `readOnly` is the server's own claim (`readOnlyHint`): it decides nothing
  * by itself, and only fills an agent's unasked actions when a person adds the tool to it.
  */
-export type ToolAction = McpAction & { outputSchema?: Record<string, unknown>; readOnly?: true };
+/** `leftOut`: listed, but its schema is over `MAX_SCHEMA_BYTES`; the store keeps only its name (`actionsLeftOut`). */
+export type ToolAction = McpAction & { outputSchema?: Record<string, unknown>; readOnly?: true; leftOut?: true };
 
 /**
  * A file in a result's content (an image, audio, an embedded resource's blob): its bytes as the server
@@ -499,10 +500,9 @@ export function createMcpConnector(
         ...(tool.annotations?.readOnlyHint === true ? { readOnly: true as const } : {}),
       };
       const name = candidate.name.slice(0, 100);
-      for (const schema of [candidate.inputSchema, candidate.outputSchema]) {
-        if (schema !== undefined && JSON.stringify(schema).length > MAX_SCHEMA_BYTES) {
-          throw new ToolError("tools.fail.schemaLarge", { name });
-        }
+      // An action too large to keep is left out alone: the server's other actions stay usable.
+      if ([candidate.inputSchema, candidate.outputSchema].some((schema) => schema !== undefined && JSON.stringify(schema).length > MAX_SCHEMA_BYTES)) {
+        return { name, description: "", inputSchema: { type: "object" as const }, leftOut: true as const };
       }
       const parsed = Action.safeParse(candidate);
       if (!parsed.success) throw new ToolError("tools.fail.actionInvalid", { name, problem: z.prettifyError(parsed.error).slice(0, 200) });

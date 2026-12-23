@@ -115,6 +115,19 @@ test("refresh keeps the last actions when the server is gone", async () => {
   expect(refreshed.refreshedAt).toEqual(tool.refreshedAt);
 });
 
+test("an action over the schema limit is left out alone: the tool keeps the others and names it, until a listing no longer has it", async () => {
+  const context = await ownerContext();
+  const big: FakeAction = { name: "create_field", inputSchema: { type: "object", description: "x".repeat(70 * 1024) } };
+  const server = await fake([echo, big]);
+  const tool = await call(router.tools.create, { name: "Base", url: server.url, transport: "streamable-http", headers: {} }, { context });
+  expect(tool.actions.map((a) => a.name)).toEqual(["echo"]);
+  expect(tool.actionsLeftOut).toEqual(["create_field"]);
+  expect(tool.actionsError).toBeNull();
+  const smaller = await fake([echo]);
+  const moved = await call(router.tools.update, { id: tool.id, url: smaller.url }, { context });
+  expect((await call(router.tools.refresh, { id: moved.id }, { context })).actionsLeftOut).toEqual([]);
+});
+
 test("update: at the same address an omitted header is kept and an empty one removed", async () => {
   const context = await ownerContext();
   const first = await fake();

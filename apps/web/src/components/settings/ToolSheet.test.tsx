@@ -41,6 +41,7 @@ const tool = {
   actions: [],
   disabled: [],
   actionsError: null,
+  actionsLeftOut: [],
   refreshedAt: null,
   catalogId: null,
   runnerId: null,
@@ -69,6 +70,18 @@ test("the tool sheet is in French", () => {
     </I18nextProvider>,
   );
   expect(screen.getByRole("button", { name: "Connecter" })).toBeTruthy();
+});
+
+test("the actions a listing left out are named, with why, and none when there are none", () => {
+  sheet({ ...tool, actionsLeftOut: ["create_field"] });
+  expect(
+    screen.getByText(
+      "Left out: create_field. Its schema is larger than 64 KiB, the most Dispand keeps for one action, so no agent, poll or workflow can use it.",
+    ),
+  ).toBeTruthy();
+  cleanup();
+  sheet();
+  expect(screen.queryByText(/Left out/)).toBeNull();
 });
 
 test("an OAuth tool's sheet offers Connect for the saved server", () => {

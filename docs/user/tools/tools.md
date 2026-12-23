@@ -58,7 +58,7 @@ Rules:
 | Limit | Value |
 | --- | --- |
 | Actions per server | 200 (and at most 64 pages when listing) |
-| Size of one action's schema | 64 KiB |
+| Size of one action's schema | 64 KiB: a larger action is left out, and the tool's page names it; the server's other actions stay |
 | Listing time | 30 seconds |
 | Time for one call | 5 minutes |
 | Text of one result | 200,000 characters, then cut with `[truncated]` |

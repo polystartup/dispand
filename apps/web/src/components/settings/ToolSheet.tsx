@@ -1,4 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
+import { useFormat } from "../../lib/format.ts";
 import { Plus, RefreshCw, X } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -385,6 +386,7 @@ export function ToolActions({
 }) {
   const { t } = useTranslation("tools");
   const stored = useStored();
+  const { list } = useFormat();
   return (
     <section aria-labelledby="tool-actions" className="space-y-3">
       <div className="flex items-center justify-between gap-2">
@@ -398,6 +400,11 @@ export function ToolActions({
       {tool.actionsError && (
         <p role="status" className="text-[13px] text-danger">
           {stored(tool.actionsError)}
+        </p>
+      )}
+      {tool.actionsLeftOut.length > 0 && (
+        <p role="status" className="text-[13px] text-danger">
+          {t("sheet.leftOut", { count: tool.actionsLeftOut.length, names: list(tool.actionsLeftOut) })}
         </p>
       )}
       <p className="text-[13px] text-muted">{t("sheet.actionsNote")}</p>

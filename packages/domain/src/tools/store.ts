@@ -142,6 +142,7 @@ function toView(row: Row, providedClient: boolean, plugin: PluginRef | null, plu
     actions: row.actions,
     disabled: row.disabled,
     actionsError: row.actionsError,
+    actionsLeftOut: row.actionsLeftOut,
     refreshedAt: row.refreshedAt,
     catalogId: row.catalogId,
     runnerId: row.runnerId,
@@ -346,7 +347,9 @@ export async function refreshActions(db: Db, secrets: SecretBox, connector: Tool
   const asked = new Date();
   let values: Partial<Row>;
   try {
-    values = { actions: await connector.listActions(connectionTarget(db, secrets, row)), actionsError: null, refreshedAt: asked };
+    const listed = await connector.listActions(connectionTarget(db, secrets, row));
+    const actionsLeftOut = listed.flatMap((a) => (a.leftOut ? [a.name] : []));
+    values = { actions: listed.filter((a) => !a.leftOut), actionsLeftOut, actionsError: null, refreshedAt: asked };
   } catch (error) {
     if (!(error instanceof ToolError)) logError("tools.refresh failed", error, { ref: row.id });
     values = { actionsError: error instanceof ToolError ? error.stored : stored("tools.fail.listFailed") };

@@ -128,6 +128,7 @@ async function sealOne(db: Db, secrets: SecretBox, id: string): Promise<number> 
           ...(a.outputSchema ? { outputSchema: clean(a.outputSchema) } : {}),
         })),
         disabled: row.disabled.map(clean),
+        actionsLeftOut: row.actionsLeftOut.map(clean),
         actionsError: row.actionsError === null ? null : clean(row.actionsError),
         // An OAuth tool can't hold a secret URL: it stops until a manager gives it a URL without one.
         ...(row.auth === "oauth" ? { oauthStatus: "reauthorize" as const } : {}),

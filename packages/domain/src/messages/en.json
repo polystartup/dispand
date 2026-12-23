@@ -129,7 +129,6 @@
       "needsClient": "The authorization server of {{host}} supports neither client metadata documents nor registration: enter the client id it gave you.",
       "tooManyActions": "The server offers more than {{max}} actions.",
       "tooManyPages": "The server lists its actions on more than {{max}} pages.",
-      "schemaLarge": "The schema of the action “{{name}}” is larger than 64 KiB.",
       "actionInvalid": "The action “{{name}}” isn't valid: {{problem}}",
       "tooLarge": "{{host}} sent more than 16 MiB.",
       "tooManyValues": "{{host}} sent a message too large to read.",
