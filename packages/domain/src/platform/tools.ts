@@ -584,7 +584,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   tool(
     "tables.setPrimitive",
     "configure",
-    "Makes a table primitive (each change of its rows is an event that can start agents' Jobs) or not, and sets its parent table.",
+    "Makes a table primitive (each change of its rows is an event that can start agents' Jobs) or not, and sets its parent table: left out, the parent stays as it is; null removes it.",
     {
       tables: async (_db, _workspaceId, input) => {
         const parent = (input as { parent?: { tableId?: unknown } | null } | null)?.parent;

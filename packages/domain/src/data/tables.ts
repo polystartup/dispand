@@ -294,7 +294,8 @@ function unusedName(base: string, taken: Set<string>): string {
 /**
  * Makes a table primitive or not, and sets its parent: the table's reference field naming the
  * parent table (created, named after it, when the table has none), and whether every row must
- * name one. Only a primitive table has a parent; a required one can't be set while rows lack it.
+ * name one. Left out, `parent` stays as it is; null removes it. Only a primitive table has a
+ * parent; a required one can't be set while rows lack it.
  */
 const setPrimitive = memberProcedure
   .input(
@@ -315,7 +316,9 @@ const setPrimitive = memberProcedure
         ? await lockNaming(tx, context.access.workspaceId, input.id, input.parent.tableId)
         : { table: await lockTable(tx, context.access.workspaceId, input.id), named: null };
       const table = locked.table;
-      let parentFieldId: string | null = null;
+      // Left out, the parent stays while the table is primitive; only null removes it.
+      const kept = input.primitive && input.parent === undefined;
+      let parentFieldId = kept ? table.parentFieldId : null;
       if (input.parent) {
         const parentTable = locked.named!;
         const fields = await fieldsOf(tx, table.id);
@@ -351,7 +354,12 @@ const setPrimitive = memberProcedure
       }
       const [updated] = await tx
         .update(tablesTable)
-        .set({ primitive: input.primitive, parentFieldId, parentRequired: input.parent?.required ?? false, updatedAt: sql`now()` })
+        .set({
+          primitive: input.primitive,
+          parentFieldId,
+          parentRequired: kept ? table.parentRequired : (input.parent?.required ?? false),
+          updatedAt: sql`now()`,
+        })
         .where(eq(tablesTable.id, table.id))
         .returning();
       const view = await tableView(tx, updated!);

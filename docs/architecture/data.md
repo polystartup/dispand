@@ -55,6 +55,7 @@
   table, created when it has none) and `parent_required`. With a required parent, `writeRow`
   refuses a new row without one and any write that empties it, deleting a parent row with
   children is a `CONFLICT` with their count, and the parent field can't be deleted or retyped.
+  A call that leaves `parent` out keeps it while the table stays primitive; null removes it.
   Each write of a primitive table's row appends one row to the `events` outbox in the write's
   transaction (`recordEvent`, a rollback leaves none): `created` with the values set,
   `updated` with the fields that changed and their values before and after (a write that
