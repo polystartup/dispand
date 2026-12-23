@@ -368,6 +368,8 @@
       "found_other": "{{found}} items since {{since}}, each with an id.",
       "noId_one": "{{noId}} more has no id and would start nothing.",
       "noId_other": "{{noId}} more have no id and would start nothing.",
+      "tooLarge_one": "{{tooLarge}} of them is over 256 KiB: it would start no Job.",
+      "tooLarge_other": "{{tooLarge}} of them are over 256 KiB: they would start no Job.",
       "none": "No item since {{since}}. If some arrived in the last day, check the arguments and “Items at”.",
       "more": "The check reads the first page only; a poll reads them all.",
       "item": "One item, as its Job is told it",

@@ -57,6 +57,25 @@ function secretsOf(headers: Record<string, string>, urlSecrets: string[]): strin
     if (value) found.add(value);
     for (const word of value.split(/\s+/)) if (word && !SCHEMES.has(word.toLowerCase())) found.add(word);
   }
+  // As a server may write each inside a JSON text it returns, which is parsed later (a poll's items): escaped, with any of
+  // what serializers escape besides, alone or together: `/`, what isn't ASCII, and `<`, `>`, `&` (HTML-safe output), in
+  // lower- or uppercase hex (.NET writes `\u003C`).
+  const unicode =
+    (pattern: RegExp, upper = false) =>
+    (text: string) =>
+      text.replace(pattern, (c) => {
+        const hex = c.charCodeAt(0).toString(16).padStart(4, "0");
+        return `\\u${upper ? hex.toUpperCase() : hex}`;
+      });
+  const escapes = [
+    (text: string) => text.replaceAll("/", "\\/"),
+    ...[false, true].flatMap((upper) => [unicode(/[\u007f-\uffff]/g, upper), unicode(/[<>&]/g, upper)]),
+  ];
+  for (const secret of [...found]) {
+    let spellings = [JSON.stringify(secret).slice(1, -1)];
+    for (const escape of escapes) spellings = spellings.flatMap((text) => [text, escape(text)]);
+    for (const text of spellings) found.add(text);
+  }
   return [...found].sort((a, b) => b.length - a.length);
 }
 

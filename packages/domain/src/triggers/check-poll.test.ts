@@ -61,6 +61,10 @@ test("a check says what is wrong: no list where the items should be, an action p
     ok: false,
     message: expect.stringContaining("tools.poll.noList"),
   });
+  // A continuation the result doesn't fit (its token a list, not text): every real poll would fail on it.
+  expect(
+    await call(router.triggers.checkPoll, { agentId: clerk.id, config: { ...config, continuation: { path: "value", argument: "page" } } }, { context }),
+  ).toMatchObject({ ok: false, message: expect.stringContaining("tools.poll.nextNotText") });
   const refused = await call(router.triggers.checkPoll, { agentId: clerk.id, config: { ...config, action: "send" } }, { context });
   expect(refused).toMatchObject({ ok: false, message: expect.stringContaining("tools.poll.notReadable") });
 });
@@ -93,4 +97,14 @@ test("a check names a trigger only when it is this agent's poll trigger, and rec
   expect(await call(router.triggers.checkPoll, { agentId: clerk.id, config: { ...config, toolId: "" } }, { context })).toMatchObject({ ok: false });
   const [row] = await context.db.select().from(audit).where(eq(audit.action, "poll.run"));
   expect(row!.details).toEqual({ agentId: clerk.id, status: "checked", found: 0 });
+});
+
+test("a check of this agent's poll trigger is recorded on the trigger, and leaves its baseline alone", async () => {
+  const { context, clerk, config } = await setup();
+  const poll = await call(router.triggers.create, { agentId: clerk.id, name: "Mail", instructions: "Read it.", config }, { context });
+  expect(await call(router.triggers.checkPoll, { agentId: clerk.id, triggerId: poll.id, config }, { context })).toMatchObject({ ok: true, found: 2 });
+  expect(await context.db.select().from(pollItems)).toEqual([]);
+  const [row] = await context.db.select().from(audit).where(eq(audit.action, "poll.run"));
+  expect(row).toMatchObject({ result: "ok", resourceType: "trigger", resourceId: poll.id });
+  expect(row!.details).toEqual({ agentId: clerk.id, triggerId: poll.id, toolId: config.toolId, action: "list_mail", status: "checked", found: 2 });
 });

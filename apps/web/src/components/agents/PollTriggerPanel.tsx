@@ -267,6 +267,7 @@ function PollCheck({ agentId, triggerId, config }: { agentId: string; triggerId?
                   ? t("poll.check.none", { since })
                   : t("poll.check.found", { count: result.found, found: format.number(result.found), since })}
                 {result.noId > 0 && ` ${t("poll.check.noId", { count: result.noId, noId: format.number(result.noId) })}`}
+                {result.tooLarge > 0 && ` ${t("poll.check.tooLarge", { count: result.tooLarge, tooLarge: format.number(result.tooLarge) })}`}
               </p>
               {result.more && <p className="text-[13px] text-muted">{t("poll.check.more")}</p>}
               {result.item !== null && (

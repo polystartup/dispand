@@ -638,9 +638,10 @@ const checkPoll = memberProcedure
         fillLastPoll(args, since.toISOString()) as Record<string, unknown>,
       );
       const polled = called.ok ? itemsOf(called.data, itemsPath, idPath) : { error: called.error };
-      if ("error" in polled) outcome = { ok: false, message: polled.error };
+      const next = called.ok && continuation && !("error" in polled) ? nextToken(called.data, continuation) : { token: null };
+      // A continuation the result doesn't fit fails every real poll that reaches it: the check fails too.
+      if ("error" in polled || "error" in next) outcome = { ok: false, message: "error" in polled ? polled.error : (next as { error: string }).error };
       else {
-        const next = called.ok && continuation ? nextToken(called.data, continuation) : { token: null };
         const first = polled.items.find((i) => !i.tooLarge);
         outcome = {
           ok: true,
