@@ -301,8 +301,7 @@ export function modelForwarder(keys: ModelKeys, aborts: Set<AbortController>, or
     const key = provider ? keys[name as Provider] : undefined;
     const path = `/${rest.join("/")}`;
     // Only a configured provider's model operations: nothing else is sent with its key.
-    // Held at a limit: no call goes out on the runner's key until the session ends.
-    if (!provider || !key || req.method !== "POST" || !(provider.operations as readonly string[]).includes(path) || meter?.held()) {
+    if (!provider || !key || req.method !== "POST" || !(provider.operations as readonly string[]).includes(path)) {
       return void res.writeHead(403).end();
     }
     const headers: Record<string, string> = {};
@@ -310,45 +309,65 @@ export function modelForwarder(keys: ModelKeys, aborts: Set<AbortController>, or
     const abort = new AbortController();
     aborts.add(abort);
     res.once("close", () => abort.abort());
+    // Counting tokens costs nothing: every other operation is a call its provider charges.
+    const counted = meter && !path.endsWith("/count_tokens") ? forwardedCall(name as Provider) : undefined;
+    /** Refused by its provider, or never sent: nothing to report. */
+    let uncharged = true;
+    // Reported once, when it ends or is cut, its response headers come or not.
+    if (counted) res.once("close", () => uncharged || meter!.used(counted.end()));
     try {
       const origin = origins?.[name as Provider] ?? provider.origin;
-      // Counting tokens costs nothing: every other operation is a call its provider charges.
-      const counted = meter && !path.endsWith("/count_tokens") ? forwardedCall(name as Provider) : undefined;
-      if (counted) req.on("data", (b: Buffer) => counted.sent(b.length));
+      // Read whole before anything is sent: a hold that came meanwhile still stops it, and its options are checked.
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const body = Buffer.concat(chunks);
+      if (meter?.held() || (meter && name === "openai" && background(body))) return void res.writeHead(403).end();
+      counted?.sent(body.length);
+      uncharged = false;
       const upstream = await fetch(`${origin}${path}${url.search}`, {
         method: "POST",
         headers: { ...headers, ...provider.auth(key) },
-        body: Readable.toWeb(req) as ReadableStream,
-        duplex: "half",
+        body,
         redirect: "manual",
         signal: abort.signal,
       });
       // Never followed: the key goes only to the provider's own origin.
-      if (upstream.status >= 300 && upstream.status < 400) return void res.writeHead(502).end();
+      if (upstream.status >= 300 && upstream.status < 400) return void ((uncharged = true), res.writeHead(502).end());
       const out: Record<string, string> = {};
       upstream.headers.forEach((v, k) => {
         if (!DROPPED.has(k) && k !== "content-encoding") out[k] = v;
       });
+      // A refused call (4xx, 5xx) isn't charged.
+      uncharged = !upstream.ok;
+      counted?.events(upstream.headers.get("content-type")?.startsWith("text/event-stream") ?? false);
       res.writeHead(upstream.status, out);
-      // A refused call (4xx, 5xx) isn't charged; a counted one is reported once, when it ends or is cut.
-      const call = counted && upstream.ok ? counted : undefined;
-      if (call) {
-        call.events(upstream.headers.get("content-type")?.startsWith("text/event-stream") ?? false);
-        res.once("close", () => meter!.used(call.end()));
-      }
       if (upstream.body)
         Readable.fromWeb(upstream.body as never)
-          .on("data", (b: Buffer) => call?.chunk(b))
+          .on("data", (b: Buffer) => counted?.chunk(b))
           .on("error", () => res.destroy())
           .pipe(res);
       else res.end();
     } catch {
+      // Failed on its way, not cut by the worker: no call to report.
+      if (!abort.signal.aborted) uncharged = true;
       if (!res.headersSent) res.writeHead(502);
       res.end();
     } finally {
       aborts.delete(abort);
     }
   };
+}
+
+/**
+ * An OpenAI response asked to run in the background: it goes on after its request ends, where the
+ * forwarder can neither count it nor stop it at a hold. A body that isn't JSON is the provider's to refuse.
+ */
+function background(body: Buffer): boolean {
+  try {
+    return (JSON.parse(body.toString()) as { background?: unknown }).background === true;
+  } catch {
+    return false;
+  }
 }
 
 /** The supervisor's own container, from its mounts: without it, no worker gets a route (or starts). */

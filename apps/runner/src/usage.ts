@@ -353,7 +353,7 @@ type ProviderUsage = {
   cache_creation?: { ephemeral_1h_input_tokens?: number } | null;
   input_tokens_details?: { cached_tokens?: number } | null;
 };
-type ProviderFrame = { type?: string; model?: string; usage?: ProviderUsage; message?: ProviderFrame; response?: ProviderFrame };
+type ProviderFrame = { type?: string; model?: string; usage?: ProviderUsage; message?: ProviderFrame; response?: ProviderFrame; delta?: unknown };
 /** At most this much of a JSON response is kept to read its usage: past it, the call is estimated. */
 const MAX_JSON = 4 * 1024 * 1024;
 
@@ -370,8 +370,11 @@ export function forwardedCall(provider: "anthropic" | "openai") {
   let done = false;
   let sent = 0;
   let streamed = 0;
+  let delta = 0;
   let text = "";
   const take = (f: ProviderFrame) => {
+    // A stream's generated content: what a cut call's output is sized from, never its framing.
+    if (f.delta !== undefined) delta += Buffer.byteLength(typeof f.delta === "string" ? f.delta : JSON.stringify(f.delta));
     const inner = f.message ?? f.response ?? f;
     if (typeof inner.model === "string") model = provider === "anthropic" ? keyOf(inner.model) : inner.model.slice(0, MAX_USAGE_MODEL);
     const u = inner.usage ?? (f.type === "message_delta" ? f.usage : undefined);
@@ -414,7 +417,9 @@ export function forwardedCall(provider: "anthropic" | "openai") {
     /** The call's report, once its response ended or was cut. */
     end(): Usage | undefined {
       if (!events && text.length < MAX_JSON) parse(text);
-      const counted = done ? tokens! : { ...(tokens ?? { ...NONE, input: tokensOf(sent) }), output: Math.max(tokens?.output ?? 0, tokensOf(streamed)) };
+      const counted = done
+        ? tokens!
+        : { ...(tokens ?? { ...NONE, input: tokensOf(sent) }), output: Math.max(tokens?.output ?? 0, tokensOf(events ? delta : streamed)) };
       return usage(new Map([[model ?? "unknown", counted]]), "key", !done);
     },
   };

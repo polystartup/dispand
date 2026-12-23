@@ -130,6 +130,8 @@ test("each charged call through the forwarder is reported by its provider's coun
   const provider = createServer((req, res) => {
     req.resume();
     if (req.url === "/v1/messages/count_tokens") return void res.end('{"input_tokens":3}');
+    // Never answers: the worker gives up before any header.
+    if (req.headers["x-slow"]) return;
     res.writeHead(200, { "content-type": "text/event-stream" });
     // Split mid-line: a frame across two chunks is read whole.
     const body = sse.map((f) => `event: ${f.type}\ndata: ${JSON.stringify(f)}\n\n`).join("");
@@ -152,8 +154,34 @@ test("each charged call through the forwarder is reported by its provider's coun
       login: "key",
       models: [{ model: "claude-haiku-4-5", input: 10, cacheRead: 4, cacheWrite: 6, cacheWrite1h: 2, output: 7 }],
     });
+    // Cut before its provider answered: still reported, sized from the request.
+    const cut = new AbortController();
+    const slow = fetch(`${base}/anthropic/v1/messages`, { method: "POST", body: "x".repeat(300), headers: { "x-slow": "1" }, signal: cut.signal });
+    await new Promise((r) => setTimeout(r, 100));
+    cut.abort();
+    await slow.catch(() => undefined);
+    await vi.waitFor(() => expect(reports).toHaveLength(2));
+    expect(reports[1]).toMatchObject({ estimated: true, models: [{ model: "unknown", input: 100, output: 0 }] });
     held = true;
     expect((await post("/v1/messages")).status).toBe(403);
+    expect(reports).toHaveLength(2);
+  } finally {
+    forwarder.close();
+    provider.close();
+  }
+});
+
+test("the forwarder refuses an OpenAI response asked to run in the background, which it couldn't count or stop", async () => {
+  const { createServer } = await import("node:http");
+  const provider = createServer((_req, res) => res.end("{}"));
+  await new Promise<void>((r) => provider.listen(0, "127.0.0.1", r));
+  const origin = `http://127.0.0.1:${(provider.address() as { port: number }).port}`;
+  const forwarder = createServer(modelForwarder({ openai: "k" }, new Set(), { openai: origin }, { held: () => false, used: () => {} }));
+  await new Promise<void>((r) => forwarder.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${(forwarder.address() as { port: number }).port}/openai/v1/responses`;
+  try {
+    expect((await fetch(base, { method: "POST", body: JSON.stringify({ model: "m", background: true }) })).status).toBe(403);
+    expect((await fetch(base, { method: "POST", body: JSON.stringify({ model: "m" }) })).status).toBe(200);
   } finally {
     forwarder.close();
     provider.close();
