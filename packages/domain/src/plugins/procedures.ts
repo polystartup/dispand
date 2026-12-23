@@ -481,6 +481,7 @@ export const list = memberProcedure.handler(async ({ context }) => {
         notImported: [],
         autoUpdate: auto.get(r.id)!,
         nativeBehind: false,
+        ...(context.pluginScans ? { nativeWithheld: false } : {}),
         community: false,
       };
     }
