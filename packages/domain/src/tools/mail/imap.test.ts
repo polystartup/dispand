@@ -15,7 +15,7 @@ import { InstalledTools } from "../executor.ts";
 import { createMcpConnector, type ToolTarget } from "../mcp.ts";
 import { ownAddresses } from "../network.ts";
 import { pollCaller } from "../poll.ts";
-import { imapServer, type MailServerOptions } from "./imap.ts";
+import { htmlText, imapServer, type MailServerOptions } from "./imap.ts";
 import { startTestMailServer, type TestMailServer } from "./test-mail-server.ts";
 
 // Against GreenMail, a throwaway IMAP server in a container: never a real person's mailbox.
@@ -112,6 +112,8 @@ describe("reading a mailbox", () => {
       ["Lunch", "Alex Doe <alex@mail.test>"],
     ]);
     expect(messages[0]!.id).toMatch(/^\d+:\d+$/);
+    // The user is the address: shown where it appears, while the password is redacted.
+    expect(found.structured!.messages).toMatchObject([{ to: "someone@mail.test" }, { to: "someone@mail.test" }]);
     expect(found.structured!.next).toBeUndefined();
 
     const read = await tools.callAction(target(), "get_message", { folder: "Read", id: messages[0]!.id }, signal());
@@ -154,6 +156,10 @@ describe("reading a mailbox", () => {
     });
     await expect(tools.callAction(target(), "get_message", { id: "1:999999" }, signal())).rejects.toMatchObject({ say: { key: "tools.fail.messageNotFound" } });
   });
+});
+
+test("HTML becomes text: blocks on their own lines, entities decoded, an out-of-range one replaced", () => {
+  expect(htmlText("<style>x{}</style><p>One &amp; two</p><p>&#x1F600; &#1114112; &bogus;</p>")).toBe("One & two\n\u{1F600} \ufffd &bogus;");
 });
 
 describe("refusals", () => {

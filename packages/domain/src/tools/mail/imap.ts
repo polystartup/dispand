@@ -97,8 +97,9 @@ async function withImap<T>(
     context.fail(reason);
     throw reason;
   } finally {
-    signal.removeEventListener("abort", stop);
+    // Still within the deadline: a server holding back its answer to LOGOUT is closed with the rest.
     await client?.logout().catch(() => client?.close());
+    signal.removeEventListener("abort", stop);
   }
 }
 
@@ -131,9 +132,10 @@ export function htmlText(html: string): string {
     .replace(/<(br|\/p|\/div|\/li|\/tr|\/h\d)\b[^>]*>/gi, "\n")
     .replace(/<[^>]*>/g, "")
     .replace(/&(#\d+|#x[\da-f]+|[a-z]+);/gi, (all, name: string) => {
-      if (name.startsWith("#x") || name.startsWith("#X")) return String.fromCodePoint(Number.parseInt(name.slice(2), 16) || 0xfffd);
-      if (name.startsWith("#")) return String.fromCodePoint(Number(name.slice(1)) || 0xfffd);
-      return entities[name.toLowerCase()] ?? all;
+      if (!name.startsWith("#")) return entities[name.toLowerCase()] ?? all;
+      const code = /^#x/i.test(name) ? Number.parseInt(name.slice(2), 16) : Number(name.slice(1));
+      // A code point out of Unicode's range is the replacement character, as browsers show it.
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "\ufffd";
     })
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
@@ -194,8 +196,9 @@ async function search(client: ImapFlow, args: Record<string, unknown>) {
   const since = args.since === undefined ? undefined : new Date(text(args.since));
   if (since && Number.isNaN(since.getTime())) throw new ToolError("tools.fail.mailBadDate");
   const query = text(args.query).trim();
-  // IMAP's SINCE is a day: the day is read, and the time kept below.
-  const found = await client.search({ ...(since ? { since } : {}), ...(query ? { text: query } : {}) }, { uid: true });
+  // IMAP's SINCE is a day in the server's time zone: the day before is searched too, and the exact time kept below.
+  const day = since && new Date(since.getTime() - 24 * 3600_000);
+  const found = await client.search({ ...(day ? { since: day } : {}), ...(query ? { text: query } : {}) }, { uid: true });
   const below = args.cursor === undefined ? Infinity : Number(args.cursor);
   const uids = (found || [])
     .filter((uid) => uid < below)
@@ -282,6 +285,8 @@ export function imapServer(options: MailServerOptions): InProcessServer {
   return {
     catalogId: IMAP_ENTRY,
     serves: (url) => parseMailUrl(url) !== null,
+    // The user is the address, in every From and To: only the password is redacted.
+    publicHeaders: ["user"],
     open(target, context) {
       const address = parseMailUrl(target.url)!;
       const server = new Server({ name: "dispand-imap", version: "1.0.0" }, { capabilities: { tools: {} } });

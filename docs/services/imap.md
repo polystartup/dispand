@@ -25,8 +25,8 @@ polls and the same-tool check apply as they are.
   `servername`. Ports: IMAP 993 (TLS) or 143 (STARTTLS required), SMTP 465 or 587; others are
   refused at save. TLS 1.2 or later, the certificate always checked against the host name; an
   operator with a private CA sets `NODE_EXTRA_CA_CERTS`.
-- **Limits.** One connection per call, closed after it, within 30 seconds; a message read whole
-  is at most 16 MiB, an attachment at most 10 MiB. No pool and no IDLE, so any replica serves any
+- **Limits.** One connection per call, closed after it, within 30 seconds; a message is read whole
+  only when the server states it is at most 16 MiB, and an attachment is at most 10 MiB. No pool and no IDLE, so any replica serves any
   call.
 - **Errors.** A server's own text (banner, `NO` or `BAD` replies) never reaches a person, an agent or
   the Audit: Dispand says why in its own words (sign-in refused, certificate refused, no

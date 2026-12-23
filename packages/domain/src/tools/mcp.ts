@@ -128,6 +128,8 @@ export type ToolConnector = {
 export type InProcessServer = {
   catalogId: string;
   serves(url: string): boolean;
+  /** Headers that name an account rather than prove it (a mailbox's user): not redacted from what the server returns. */
+  publicHeaders?: string[];
   open(target: ToolTarget, context: InProcessContext): Server;
 };
 
@@ -185,6 +187,15 @@ function reason(error: unknown, host: string, timedOut: boolean): ToolError {
   return new ToolError("tools.fail.unreachable", { host });
 }
 
+/** The in-process server of a tool: its catalog entry's, at an address that server serves. */
+const servedBy = (target: ToolTarget, inProcess: readonly InProcessServer[]) => inProcess.find((s) => s.catalogId === target.catalogId && s.serves(target.url));
+
+/** The headers whose values are redacted from what a tool's server returns: all but its in-process server's public ones. */
+function secretHeaders(target: ToolTarget, inProcess: readonly InProcessServer[]): Record<string, string> {
+  const open = servedBy(target, inProcess)?.publicHeaders ?? [];
+  return Object.fromEntries(Object.entries(target.headers).filter(([name]) => !open.includes(name)));
+}
+
 /**
  * The transport for one connection, over `fetcher` (which screens every response). Requests the
  * server sends the client are dropped before the SDK sees them: Dispand offers no client
@@ -206,7 +217,7 @@ function transportFor(
   const url = new URL(target.url);
   // An OAuth connection's requests (the flow's included) are https only, and its token refusals bare.
   const fetch = authProvider ? httpsOnly(bareTokenErrors(fetcher)) : fetcher;
-  const own = inProcess.find((s) => s.catalogId === target.catalogId && s.serves(target.url));
+  const own = servedBy(target, inProcess);
   let inner: Transport;
   if (own) {
     const [client, server] = InMemoryTransport.createLinkedPair();
@@ -611,7 +622,7 @@ export function createMcpConnector(opts: ConnectorOptions = {}): ToolConnector {
     );
     // The server got the headers and may send them back: each field the action keeps is redacted
     // before anything reads or cuts it (fields one by one, so the result keeps its own shape).
-    const clean = <T>(value: T) => storable(redact(value, target.headers, [...(target.urlSecrets ?? []), ...secrets]));
+    const clean = <T>(value: T) => storable(redact(value, secretHeaders(target, net.inProcess), [...(target.urlSecrets ?? []), ...secrets]));
     return tools.map((tool) => {
       const candidate = {
         name: clean(tool.name),
@@ -653,7 +664,7 @@ export function createMcpConnector(opts: ConnectorOptions = {}): ToolConnector {
       });
     if (confirming.declined) throw kept(declined(target, confirming.declined), confirming);
     // The server got the headers and may send them back: redacted before the text is cut.
-    const clean = <T>(value: T) => storable(redact(value, target.headers, [...(target.urlSecrets ?? []), ...secrets]));
+    const clean = <T>(value: T) => storable(redact(value, secretHeaders(target, net.inProcess), [...(target.urlSecrets ?? []), ...secrets]));
     return { ...resultOf(result, clean), ...(confirming.confirmed ? { confirmed: true as const } : {}) };
   }
 }
