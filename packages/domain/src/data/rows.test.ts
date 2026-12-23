@@ -2,9 +2,9 @@ import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { say } from "../messages/index.ts";
 import { expect, test } from "vitest";
-import { fields, organizations, rows, tables, user, workspaces } from "../db/schema.ts";
+import { audit, events, fields, organizations, rows, tables, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, recordingDb } from "../runners/test-support.ts";
+import { asCli, ownerContext, recordingDb, runnerWithClis } from "../runners/test-support.ts";
 import { type Cell, cellSchema, FIELD_TYPES, type FieldSchema } from "./fields.ts";
 import { cellProblem, writeRow } from "./rows.ts";
 
@@ -298,4 +298,64 @@ test("a value a field's schema refuses is a keyed message of that field, whichev
   for (const type of FIELD_TYPES) expect(problem(type, { not: "a value" })?.key, type).toMatch(/^data\.cell\.expected\./);
   // A limit is still a limit.
   expect(problem("text", "x".repeat(10_001))?.key).toBe("validation.too_big.string");
+});
+
+test("rows.import: a dry run says what it would add, then every row is added at once, with one Audit row and no event", async () => {
+  const context = await ownerContext();
+  const { table, name, price } = await projects(context);
+  await call(router.tables.setPrimitive, { id: table.id, primitive: true }, { context });
+  const { runnerId } = await runnerWithClis(context);
+  const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
+  const clerk = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "", bundles: ["data"] }, { context });
+  await call(
+    router.triggers.create,
+    { agentId: clerk.id, name: "New project", instructions: "Look.", config: { kind: "primitive", tableId: table.id, operations: ["created"] } },
+    { context },
+  );
+  const file = new File(["name;price;notes\nAlpha;3,5;x\nBeta;many;y\n"], "projects.csv", { type: "text/csv" });
+
+  const preview = await call(router.rows.import, { tableId: table.id, file, dryRun: true }, { context });
+  expect(preview).toMatchObject({
+    header: ["name", "price", "notes"],
+    separator: ";",
+    map: [{ fieldId: name.id }, { fieldId: price.id }, { fieldId: null }],
+    rows: 2,
+    unreadable: [{ column: 1, count: 1, firstRow: 2 }],
+    triggers: ["New project"],
+    added: 0,
+  });
+  expect((await call(router.rows.list, { tableId: table.id }, { context })).total).toBe(0);
+
+  expect(await call(router.rows.import, { tableId: table.id, file, map: preview.map, dryRun: false }, { context })).toMatchObject({ added: 2 });
+  const list = await call(router.rows.list, { tableId: table.id }, { context });
+  expect(list.rows.map((r) => r.values)).toEqual([{ [name.id]: "Alpha", [price.id]: 3.5 }, { [name.id]: "Beta" }]);
+  expect(await context.db.select().from(events)).toEqual([]);
+  const [row] = await context.db.select().from(audit).where(eq(audit.action, "table.imported"));
+  expect(row).toMatchObject({
+    resourceType: "table",
+    resourceId: table.id,
+    details: { tableId: table.id, tableName: "Projects", items: 2, fields: 2, events: 0 },
+  });
+});
+
+test("rows.import with startJobs records each row's event on a primitive table", async () => {
+  const context = await ownerContext();
+  const { table } = await projects(context);
+  await call(router.tables.setPrimitive, { id: table.id, primitive: true }, { context });
+  const file = new File(["Name\nAlpha\nBeta\n"], "p.csv");
+  await call(router.rows.import, { tableId: table.id, file, dryRun: false, startJobs: true }, { context });
+  expect((await context.db.select().from(events)).map((e) => e.operation)).toEqual(["created", "created"]);
+});
+
+test("rows.import refuses a file over 10 MiB before reading it, and a map naming another table's field", async () => {
+  const context = await ownerContext();
+  const { table } = await projects(context);
+  const big = new File([new Uint8Array(10 * 1024 * 1024 + 1)], "big.csv");
+  await expect(call(router.rows.import, { tableId: table.id, file: big, dryRun: true }, { context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  const other = await call(router.tables.create, { name: "Other" }, { context });
+  const file = new File(["Name\nAlpha\n"], "p.csv");
+  await expect(
+    call(router.rows.import, { tableId: table.id, file, map: [{ fieldId: other.fields[0]!.id }], dryRun: false }, { context }),
+  ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  expect((await call(router.rows.list, { tableId: table.id }, { context })).total).toBe(0);
 });

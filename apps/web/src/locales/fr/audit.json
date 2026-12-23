@@ -85,6 +85,9 @@
     "event": {
       "recorded": "Modification de ligne enregistrée"
     },
+    "table": {
+      "imported": "Lignes importées"
+    },
     "memory": {
       "written": "Mémoire écrite"
     },
@@ -339,6 +342,7 @@
     "poll": "Interrogations",
     "webhook": "Livraisons de webhook",
     "event": "Changements de lignes",
+    "table": "Importations de tables",
     "memory": "Écritures en mémoire",
     "agent": "Agents",
     "harness": "Harnais",

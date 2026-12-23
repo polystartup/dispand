@@ -44,7 +44,7 @@
   no stored token).
 - **Runners authenticate with a revocable token**, never a session. The token (32 random
   bytes) is shown once to the runner and stored as SHA-256. Every request body is capped at 1 MiB by the production server (11 MiB for
-  `files.upload`, `files.hold`, `skills.create` and `skills.update`, and up to 20 files of 10 MiB in base64 for `/mcp/job/files`; a chunked body without a length is refused with 411). A runner is bound to its workspace before pairing.
+  `files.upload`, `files.hold`, `rows.import`, `skills.create` and `skills.update`, and up to 20 files of 10 MiB in base64 for `/mcp/job/files`; a chunked body without a length is refused with 411). A runner is bound to its workspace before pairing.
   CLI job placement and runner access to job attachments and agent skills check this binding.
   An upgrade with conflicting legacy runner placement waits for an explicit database administrator
   assignment. Existing bearer tokens keep their values.

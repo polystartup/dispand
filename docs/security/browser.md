@@ -183,7 +183,9 @@
   with that type. Everything else, SVG and HTML included whatever their name or declared type,
   is a download (`application/octet-stream`). Every file gets `X-Content-Type-Options: nosniff`
   and `Content-Security-Policy: default-src 'none'; sandbox`. A cell only holds files of its own
-  table. Files are at most 10 MiB. Agents get no file's content but the files a person attaches
+  table. Files are at most 10 MiB. A CSV import (`rows.import`: any member, refused to a Job, not a tool) reads its
+  file on the server and keeps nothing of it but the rows: a file past 10 MiB is refused before it is read, and parsing
+  stops past 5,000 rows; every cell goes through the checks a typed value does. Agents get no file's content but the files a person attaches
   to a chat message ([runner.md](runner.md)): no tool or prompt carries one. A Job with the `data` bundle sees a row's file names and
   ids, and can set a files cell to files already uploaded to that table (or empty it, after
   which the unused files are swept), like any other value of the row. Files in the result of a

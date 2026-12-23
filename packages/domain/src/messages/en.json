@@ -426,6 +426,16 @@
       "notFilterable": "“{{field}}” can't be filtered by “{{op}}”.",
       "valueNeeded": "“{{field}}”: a value is needed.",
       "notSortable": "“{{field}}” holds files and can't be sorted."
+    },
+    "import": {
+      "tooLarge": "The file is larger than 10 MiB.",
+      "empty": "The file has no rows under its header.",
+      "quotes": "Row {{row}} of the file opens a quote that never closes.",
+      "tooManyRows": "An import takes at most {{max}} rows: split the file.",
+      "tooManyColumns": "The file has more than {{max}} columns.",
+      "columns": "Say for each of the file's {{count}} columns which field it fills, or none.",
+      "badField": "Each column fills a different field of the table, one a file can fill.",
+      "parentRequired": "Each row of this table needs its “{{field}}”, which an import can't set yet."
     }
   },
   "triggers": {

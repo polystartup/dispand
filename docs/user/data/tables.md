@@ -102,6 +102,20 @@ Both rights apply to the same tables: **All tables** or **Only these tables**, u
 
 Every table also has a **Memory** tab, which holds what agents learned about it (see [Memory](../agents/memory.md)).
 
+### Import a CSV file
+
+Press **Import CSV** above the grid to add rows from a CSV file, such as an export from Excel, Google Sheets or another tool.
+
+1. Choose the file. Commas, semicolons and tabs are recognized, and so are files saved by older versions of Excel.
+2. For each column of the file, choose the field it fills, or **Leave out**. Columns named like a field are matched already. A files field or a link to a row can't be filled from a file, and a single select takes only the labels of its existing choices.
+3. For a date field, say whether the file writes dates **Day first** (31/12/2026) or **Month first** (12/31/2026).
+4. Read what will happen: how many rows will be added, and per column how many cells can't be read. Those cells are left empty.
+5. Press **Import**. Every row is added at once, or none if something fails.
+
+If triggers start on new rows of this table, the dialog names them, and **Don't start Jobs for these rows** is ticked: imported rows then start no Job. Untick it to let each row start its Jobs, like a row added by hand.
+
+An import takes at most 5,000 rows, in a file of 10 MiB at most. A table whose rows must each have a parent can't be imported into yet. Each import leaves one row in the Audit, with the table and the counts.
+
 ### Download as CSV
 
 Press **Download CSV** above the grid to save the rows the current filter and sort show, with every field, as a CSV file that Excel, Numbers and Google Sheets open. Rows the grid hasn't loaded yet are included.
@@ -115,7 +129,7 @@ Press **Download CSV** above the grid to save the rows the current filter and so
 
 ## Not available
 
-- There is no import of tables, and no export but CSV. To load rows from a file, attach the file in a chat with an agent that has **Work on data**.
+- Import and export are CSV only: no `.xlsx`. An import adds rows; it doesn't update rows that exist.
 - There are no saved views.
 
 ## Limits
@@ -130,6 +144,7 @@ Press **Download CSV** above the grid to save the rows the current filter and so
 | Filters, sorts | 20, 3 |
 | Rows shown per page in the grid | 100 |
 | Rows in a CSV download | 100,500 |
+| Rows and size of a CSV import | 5,000, 10 MiB |
 | Tables an agent may be limited to | 100 |
 
 See [Limits and defaults](../reference/limits.md) for all limits.

@@ -112,6 +112,7 @@ See [Workflows](../automate/workflows.md).
 | Filters and sorts of a table view | 20 filters and 3 sorts | Fixed |
 | Rows shown in the grid | 100 at a time, then **Load more** | Fixed |
 | Rows in a CSV download | 100,500 | Fixed |
+| Rows and size of a CSV import | 5,000 rows, 10 MiB | Fixed |
 | Rows offered when you edit a **Link to a row** cell | The first 100 of the table | Fixed |
 | Rows an API read returns per page | 500 at most | Fixed |
 | Memory entries per scope | 100 | Fixed |
