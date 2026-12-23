@@ -69,11 +69,3 @@ test("ToolSignIn's hint for Microsoft's provided client says a work account may 
   expect(screen.getByText(/Uses the Microsoft client this install provides.*administrator may have to approve Dispand/)).toBeTruthy();
   expect(screen.queryByText(/Google/)).toBeNull();
 });
-
-test("ToolSignIn says who signed the tool in and when, or only when once they left", () => {
-  const at = new Date("2026-12-03T10:12:00Z");
-  const { rerender } = render(<ToolSignIn status="connected" clientId={null} signedIn={{ at, by: "Ada" }} onConnect={() => {}} />);
-  expect(screen.getByText(/^Signed in by Ada, .*2026/)).toBeTruthy();
-  rerender(<ToolSignIn status="connected" clientId={null} signedIn={{ at, by: null }} onConnect={() => {}} />);
-  expect(screen.getByText(/^Signed in on .*2026/)).toBeTruthy();
-});

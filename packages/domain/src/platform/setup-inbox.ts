@@ -37,20 +37,16 @@ export function setupsWaiting(
       cards.map((c) => c.runId),
     );
     const manages = role === "owner" || role === "manager";
-    const withSetup = cards.map((c) => ({ ...c, setup: setups.get(c.runId)! }));
-    const nextOf = new Map(withSetup.map((c) => [c.runId, nextStep(c.setup, manages)]));
-    // A sign-in that stopped working is the Stuck group's item for this reader (`lostAmong`): not listed twice.
-    const signIn = (n: ReturnType<typeof nextStep>) => (n && "detected" in n && n.detected.kind === "tool-sign-in" ? n.detected.toolId : null);
-    const lost = await lostAmong(
-      app.db,
-      ownerId,
-      { workspaceId, role },
-      [...nextOf.values()].flatMap((n) => signIn(n) ?? []),
-    );
-    const left = withSetup.filter((c) => {
-      const n = nextOf.get(c.runId);
-      return n && !lost.has(signIn(n) ?? "");
-    });
+    const signIns = [...setups.values()].flatMap((r) => r.steps.flatMap((st) => ("toolId" in st && st.kind === "tool-sign-in" ? [st.toolId] : [])));
+    // A sign-in that stopped working is the Stuck group's item for this reader (`lostAmong`): its step is left out here.
+    const lost = await lostAmong(app.db, ownerId, { workspaceId, role }, signIns);
+    const left = cards
+      .map((c) => {
+        const setup = setups.get(c.runId)!;
+        const steps = setup.steps.filter((st) => !("toolId" in st && st.kind === "tool-sign-in" && lost.has(st.toolId)));
+        return { ...c, setup: steps.length === setup.steps.length ? setup : { ...setup, steps } };
+      })
+      .filter((c) => nextStep(c.setup, manages));
     // Several statements: asked again after the last one, as `stillReadable` does for one run.
     const readable = await readableIds(
       { db: app.db, ownerId },
