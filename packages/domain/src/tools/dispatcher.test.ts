@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 const module = new URL("./dispatcher.ts", import.meta.url);
 const undici = pathToFileURL(createRequire(module).resolve("undici")).href;
@@ -23,11 +23,24 @@ test("fetch runs on the package's undici, the one that handles an idle HTTP/2 co
   expect(dispatcherAfterLoad(env)).toBe("agent");
 });
 
-test("this process's fetch runs on it too", async () => {
-  await import("./dispatcher.ts");
+test("this process's fetch runs on it too, through the proxy when Node's proxy support is on", async () => {
   const { Agent, EnvHttpProxyAgent, getGlobalDispatcher } = await import("undici");
-  // The proxy agent when the tests run with Node's proxy support on.
-  expect([Agent, EnvHttpProxyAgent].some((kind) => getGlobalDispatcher() instanceof kind)).toBe(true);
+  try {
+    for (const [proxy, kind] of [
+      ["", Agent],
+      ["1", EnvHttpProxyAgent],
+    ] as const) {
+      vi.stubEnv("NODE_USE_ENV_PROXY", proxy);
+      vi.stubEnv("NODE_OPTIONS", "");
+      vi.resetModules();
+      await import("./dispatcher.ts");
+      expect(getGlobalDispatcher().constructor).toBe(kind);
+    }
+  } finally {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+    await import("./dispatcher.ts");
+  }
 });
 
 test("Node's proxy support, when on, stays on", () => {
