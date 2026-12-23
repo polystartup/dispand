@@ -22,6 +22,8 @@ const CLIENTS = new Map([
 const AUTHORIZE = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize";
 const TOKEN = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
 const APP = "https://dispand.test";
+/** Bytes that aren't valid UTF-8, as a real file's are: they must reach the agent unchanged. */
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0xff]);
 const LOOKALIKE = "https://graph.microsoft.com.evil.example/v1.0/me";
 
 type Seen = { url: string; body: string; authorization: string | null };
@@ -38,7 +40,7 @@ function fakeMicrosoft() {
     { id: "m1", subject: "Older", receivedDateTime: "2026-12-01T10:00:00Z", from: { emailAddress: { address: "bob@example.com" } } },
   ];
   const attachments = [
-    { "@odata.type": "#microsoft.graph.fileAttachment", id: "a1", name: "note.txt", contentType: "text/plain", size: 5, isInline: false },
+    { "@odata.type": "#microsoft.graph.fileAttachment", id: "a1", name: "dot.png", contentType: "image/png", size: 5, isInline: false },
     { "@odata.type": "#microsoft.graph.itemAttachment", id: "a2", name: "Forwarded", contentType: null, size: 900, isInline: false },
     {
       "@odata.type": "#microsoft.graph.fileAttachment",
@@ -97,7 +99,7 @@ function fakeMicrosoft() {
       if (path === "/messages/m1/attachments") return Response.json({ value: attachments });
       const attachment = attachments.find((a) => path === `/messages/m1/attachments/${a.id}`);
       if (attachment) return Response.json(attachment);
-      if (path === "/messages/m1/attachments/a1/$value") return new Response("hello");
+      if (path === "/messages/m1/attachments/a1/$value") return new Response(PNG, { headers: { "content-type": "image/png" } });
       // An attachment whose bytes outgrow what its metadata said.
       if (path === "/messages/m1/attachments/a4") return Response.json({ ...attachments[0], id: "a4" });
       if (path === "/messages/m1/attachments/a4/$value") return new Response(new Uint8Array(MAX_ATTACHMENT_BYTES + 1));
@@ -217,12 +219,12 @@ test("connecting with the install's client: Microsoft's fixed endpoints, its sec
   // HTML bodies come as text: Graph is asked for it.
   expect(await callAction(s, "get_message", { id: "m1" })).toMatchObject({
     result: {
-      structured: { isRead: true, body: 'Hello (outlook.body-content-type="text")', attachments: [{ id: "a1", name: "note.txt" }, { id: "a2" }, { id: "a3" }] },
+      structured: { isRead: true, body: 'Hello (outlook.body-content-type="text")', attachments: [{ id: "a1", name: "dot.png" }, { id: "a2" }, { id: "a3" }] },
     },
   });
   const file = await callAction(s, "get_attachment", { messageId: "m1", attachmentId: "a1" });
   expect(file).toMatchObject({ ok: true, result: { isError: false } });
-  expect(file.result.files?.map((f) => [f.name, f.bytes.toString()])).toEqual([["note.txt", "hello"]]);
+  expect(file.result.files?.map((f) => [f.name, [...f.bytes]])).toEqual([["dot.png", [...PNG]]]);
 
   expect(carried(s.ms, OPERATOR.client_secret)).toEqual([TOKEN]);
   const bearers = s.ms.seen.filter((r) => r.authorization?.startsWith("Bearer"));

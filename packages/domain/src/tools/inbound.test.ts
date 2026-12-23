@@ -20,6 +20,12 @@ test("a JSON message with too many values is refused before anything parses it f
   expect(s.refusals).toHaveLength(1);
 });
 
+test("a body that isn't text, a file, comes out byte for byte", async () => {
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0xfe]);
+  const s = screen(async () => new Response(png, { headers: { "content-type": "image/png" } }));
+  expect(new Uint8Array(await (await s.fetch("http://x/file")).arrayBuffer())).toEqual(png);
+});
+
 test("an event stream is checked event by event, and passed on unchanged", async () => {
   const first = 'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"text":"ok"}}\n\n';
   const ok = screen(serving(first, "Text/Event-Stream; charset=utf-8"));
