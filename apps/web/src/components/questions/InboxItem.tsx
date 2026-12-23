@@ -12,16 +12,12 @@ import { type About, approvalWords, checkpointInput, checkpointKind, QuestionFor
 
 export type InboxEntry = Awaited<ReturnType<typeof api.questions.list>>[number];
 
-/** The most tools the "so far" line names; the rest are counted. */
-const SO_FAR_SHOWN = 5;
-
 /** Above an Approval: what started its Job, then, while it waits, what the Job did so far (its tool calls by name, most used first). */
 function Started({ item }: { item: InboxEntry }) {
   const { t } = useTranslation("questions");
   const format = useFormat();
-  const shown = item.status === "pending" ? item.soFar.slice(0, SO_FAR_SHOWN) : [];
-  const more = item.status === "pending" ? item.soFar.length - shown.length : 0;
-  const tools = [...shown.map((s) => t("soFar.tool", { name: s.name, count: s.count })), ...(more > 0 ? [t("soFar.more", { count: more })] : [])];
+  const { tools: shown, others } = item.status === "pending" ? item.soFar : { tools: [], others: 0 };
+  const tools = [...shown.map((s) => t("soFar.tool", { name: s.name, count: s.count })), ...(others > 0 ? [t("soFar.more", { count: others })] : [])];
   if (!item.cause && tools.length === 0) return null;
   return (
     <div className="mb-3 space-y-1">
