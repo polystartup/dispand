@@ -28,7 +28,11 @@ One conversation's worker never sees another's run folder or transcript.
 Besides Claude Code and Codex, a worker holds:
 
 - `git` and `ripgrep` (`rg`);
-- Python 3 with three document libraries: `pypdf` (PDF files), `openpyxl` (Excel `.xlsx` files) and `python-docx` (Word `.docx` files);
+- Python 3 with four document libraries:
+  - `reportlab` makes PDFs from scratch, such as a report or an invoice with tables;
+  - `pypdf` reads PDFs and merges, splits, stamps or fills them in;
+  - `openpyxl` reads and writes Excel `.xlsx` files;
+  - `python-docx` reads and writes Word `.docx` files;
 - `pdftotext` and `pdftoppm`, to pull the text out of a PDF or turn its pages into images;
 - `unzip` and `jq`.
 

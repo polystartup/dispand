@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The worker's document tools, on a host with Docker: in a worker started as a session's is (non-root,
-# read-only image, no capability, no network), Python writes a PDF, a spreadsheet and a Word file in
-# the workspace and reads each back, and poppler, unzip and jq read them too.
+# read-only image, no capability, no network), Python draws a one-page PDF with a table and accented
+# text, writes a spreadsheet and a Word file in the workspace and reads each back, and poppler, unzip
+# and jq read them too.
 # The flags are a session's (src/sandbox/worker.ts), with no network at all.
 # Usage: worker-tools-check.sh <worker image> [runc|runsc]
 set -euo pipefail
@@ -19,17 +20,23 @@ python3 - <<'PY'
 from docx import Document
 from openpyxl import Workbook, load_workbook
 from pypdf import PdfReader, PdfWriter
-from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+from reportlab.lib.pagesizes import A4
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Table
+from reportlab.lib.styles import getSampleStyleSheet
 
+title = "Facture 42 — Élodie Müller, café crème"
+SimpleDocTemplate("made.pdf", pagesize=A4).build(
+    [Paragraph(title, getSampleStyleSheet()["Title"]), Table([["Article", "Prix"], ["Thé à la menthe", "3,50 €"]])]
+)
+reader = PdfReader("made.pdf")
+assert len(reader.pages) == 1
+text = reader.pages[0].extract_text()
+assert title in text and "Thé à la menthe" in text and "3,50 €" in text, text
 w = PdfWriter()
-page = w.add_blank_page(612, 792)
-font = DictionaryObject({NameObject("/Type"): NameObject("/Font"), NameObject("/Subtype"): NameObject("/Type1"), NameObject("/BaseFont"): NameObject("/Helvetica")})
-page[NameObject("/Resources")] = DictionaryObject({NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})})
-text = DecodedStreamObject()
-text.set_data(b"BT /F1 24 Tf 72 700 Td (Invoice 42) Tj ET")
-page[NameObject("/Contents")] = w._add_object(text)
-w.write("made.pdf")
-assert "Invoice 42" in PdfReader("made.pdf").pages[0].extract_text()
+w.append("made.pdf")
+w.append("made.pdf")
+w.write("twice.pdf")
+assert len(PdfReader("twice.pdf").pages) == 2
 
 book = Workbook()
 book.active.append(["client", "amount"])
@@ -42,7 +49,7 @@ doc.add_paragraph("Invoice 42")
 doc.save("made.docx")
 assert Document("made.docx").paragraphs[0].text == "Invoice 42"
 PY
-pdftotext made.pdf - | grep -q "Invoice 42"
+pdftotext made.pdf - | grep -q "Élodie Müller"
 pdftoppm -png -r 20 -singlefile made.pdf page
 test -s page.png
 unzip -p made.docx word/document.xml | grep -q "Invoice 42"
