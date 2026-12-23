@@ -327,10 +327,10 @@ async function getAttachment(client: ImapFlow, args: Record<string, unknown>): P
   };
 }
 
-/** The folder drafts go to: the one the server marks `\Drafts`, else one named Drafts, made if missing as mail apps do. */
+/** The folder drafts go to: the one the server marks `\Drafts`, else a top-level Drafts, made if missing as mail apps do. */
 async function draftsFolder(client: ImapFlow): Promise<string> {
   const folders = await client.list();
-  const found = folders.find((f) => f.specialUse === "\\Drafts") ?? folders.find((f) => /^drafts$/i.test(f.name));
+  const found = folders.find((f) => f.specialUse === "\\Drafts") ?? folders.find((f) => /^drafts$/i.test(f.path));
   if (found) return found.path;
   await client.mailboxCreate("Drafts");
   return "Drafts";
@@ -394,7 +394,9 @@ export function imapServer(options: MailServerOptions): InProcessServer {
         const { name } = request.params;
         const action = Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : undefined;
         if (!action) return { content: [{ type: "text", text: `No action ${name}.` }], isError: true };
-        return withImap(address.imap, target, context, options, (client) => action(client, request.params.arguments ?? {}, target.headers.address ?? ""));
+        return withImap(address.imap, target, context, options, (client) =>
+          action(client, request.params.arguments ?? {}, target.headers.address ?? target.headers.user ?? ""),
+        );
       });
       return server;
     },

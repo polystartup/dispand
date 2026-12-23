@@ -109,7 +109,7 @@ test("the catalog searches its entries, shows a runner snippet without a key, an
   await expect(sheet.getByText("docs/services/gmail.md")).toBeVisible();
   await sheet.getByRole("button", { name: "All tools" }).click();
   await sheet.getByRole("button", { name: /^Mail\s*Gmail/ }).click();
-  await expect(sheet.getByText("Agents in this workspace can read the mailbox you connect.", { exact: false })).toBeVisible();
+  await expect(sheet.getByText("Agents in this workspace can read the mailbox you connect and save drafts in it.", { exact: false })).toBeVisible();
   await expect(sheet.getByRole("button", { name: /^Microsoft/ })).toBeVisible();
   await shots(page, "mail-chooser");
   await sheet.getByRole("button", { name: /^Google/ }).click();

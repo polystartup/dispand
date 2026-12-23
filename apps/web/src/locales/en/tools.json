@@ -171,7 +171,7 @@
     "microsoftDetail": "Outlook.com and Microsoft 365",
     "other": "Other provider",
     "otherDetail": "iCloud, Yahoo, Fastmail, your company's server",
-    "workspace": "Agents in this workspace can read the mailbox you connect.",
+    "workspace": "Agents in this workspace can read the mailbox you connect and save drafts in it.",
     "otherTitle": "Connect another mailbox",
     "otherLede": "Use an app password from your provider, not your usual password.",
     "back": "Back",

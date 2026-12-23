@@ -231,7 +231,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     id: "imap",
     name: "Mail (IMAP)",
     description:
-      "Search, read and draft mail in a mailbox by IMAP, signed in with an app password: iCloud, Yahoo, Fastmail, GMX, Orange, Free, your company's server and others. Dispand connects to it itself. Agents in this workspace can read the mailbox you connect.",
+      "Search, read and draft mail in a mailbox by IMAP, signed in with an app password: iCloud, Yahoo, Fastmail, GMX, Orange, Free, your company's server and others. Dispand connects to it itself. Agents in this workspace can read the mailbox you connect and save drafts in it.",
     // Each tool's own address is built from its settings (`mail/address.ts`); this is only its scheme.
     url: MAIL_SCHEME,
     transport: "streamable-http",

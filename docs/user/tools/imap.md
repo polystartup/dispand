@@ -10,7 +10,7 @@ For a mailbox at iCloud, Yahoo, Fastmail, GMX, WEB.DE, Orange, Free, La Poste, Z
 
 For Gmail, use [Gmail](gmail.md). Outlook.com, Hotmail and Live addresses don't accept passwords from other apps: Dispand says so as you type one, with a **Sign in with Microsoft** button that opens [Microsoft mail](microsoft-mail.md).
 
-**Agents in this workspace can read the mailbox you connect.** A tool serves the whole workspace: connect a mailbox only if every agent of the workspace may read it.
+**Agents in this workspace can read the mailbox you connect and save drafts in it.** A tool serves the whole workspace: connect a mailbox only if every agent of the workspace may read it.
 
 ## What agents can do
 

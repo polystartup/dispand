@@ -171,7 +171,7 @@
     "microsoftDetail": "Outlook.com et Microsoft 365",
     "other": "Autre fournisseur",
     "otherDetail": "iCloud, Yahoo, Fastmail, le serveur de votre entreprise",
-    "workspace": "Les agents de cet espace de travail peuvent lire la boîte mail que vous connectez.",
+    "workspace": "Les agents de cet espace de travail peuvent lire la boîte mail que vous connectez et y enregistrer des brouillons.",
     "otherTitle": "Connecter une autre boîte mail",
     "otherLede": "Utilisez un mot de passe d’application de votre fournisseur, pas votre mot de passe habituel.",
     "back": "Retour",
