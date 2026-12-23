@@ -181,9 +181,12 @@ test("a manager approves the revision a Job's update left behind; a member or th
     await call(router.plugins.approveNative, { id: fx.pluginId, sha, reviewed: again.reviewed }, { context: fx.ctx });
     expect((await approved()).at(-1)).toEqual({ resourceId: fx.pluginId, details: { items: (await fx.native()).length } });
 
-    // The source moved past the plugin's commit: approving is a conflict, the plugin is updated instead.
+    // The source moved past the plugin's commit: the installed commit is still what is shown and approved.
     fx.plugin.commit({ "README.md": "Upstream again.\n" });
-    await expect(call(router.plugins.approveNative, { id: fx.pluginId, sha, reviewed }, { context: fx.ctx })).rejects.toMatchObject({ code: "CONFLICT" });
+    const installed = await call(router.plugins.nativePreview, { id: fx.pluginId }, { context: fx.ctx });
+    expect(installed.sha).toBe(sha);
+    await call(router.plugins.approveNative, { id: fx.pluginId, sha, reviewed: installed.reviewed }, { context: fx.ctx });
+    expect((await fx.row()).nativeSha).toBe(sha);
   } finally {
     fx.remove();
   }

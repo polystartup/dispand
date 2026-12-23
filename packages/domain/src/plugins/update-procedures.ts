@@ -60,21 +60,36 @@ const installedOf = (row: PluginRow) => ({ sha: row.sha, at: row.updatedAt });
  * is never listed). A failed sync keeps the entries.
  */
 async function latest(context: UpdateContext, row: PluginRow, sha?: string) {
-  if (row.source === "generated" || !row.marketplaceId || !row.entryName) {
-    throw new ORPCError("BAD_REQUEST", message("plugins.update.generated", { plugin: row.name }));
-  }
-  const allowFile = !!context.gitFileUrls;
-  const market = await syncMarketplace(context.db, await findMarketplace(context.db, context.access.workspaceId, row.marketplaceId), allowFile);
-  const entry = market.entries.find((e) => e.name === row.entryName);
-  if (!entry) throw new ORPCError("BAD_REQUEST", message("plugins.update.unlisted", { marketplace: market.name, plugin: row.name }));
+  const { market, entry } = await listing(context, row);
   const at = await atCommit(context, market, entry, sha, installedOf(row));
-  const read = await readEntry(market, entry, allowFile, at);
+  const read = await readEntry(market, entry, !!context.gitFileUrls, at);
   return {
     market,
     entry,
     read,
     where: { marketplaceUrl: market.url, entryName: entry.name, sha: read.sha, listed: !at && entry.source.type !== "well-known" },
   };
+}
+
+/** The plugin's marketplace, synced, and its entry there. A failed sync keeps the entries. */
+async function listing(context: UpdateContext, row: PluginRow) {
+  if (row.source === "generated" || !row.marketplaceId || !row.entryName) {
+    throw new ORPCError("BAD_REQUEST", message("plugins.update.generated", { plugin: row.name }));
+  }
+  const market = await syncMarketplace(context.db, await findMarketplace(context.db, context.access.workspaceId, row.marketplaceId), !!context.gitFileUrls);
+  const entry = market.entries.find((e) => e.name === row.entryName);
+  if (!entry) throw new ORPCError("BAD_REQUEST", message("plugins.update.unlisted", { marketplace: market.name, plugin: row.name }));
+  return { market, entry };
+}
+
+/**
+ * The plugin at its installed commit, under today's listing: what its native revision is approved from, whether the
+ * listing moved past it or not. Not listed for its scan: the installed commit may be one the listing no longer names.
+ */
+async function installedRead(context: UpdateContext, row: PluginRow) {
+  const { market, entry } = await listing(context, row);
+  const read = await readEntry(market, entry, !!context.gitFileUrls, row.sha ?? undefined);
+  return { read, where: { marketplaceUrl: market.url, entryName: entry.name, sha: read.sha, listed: false } };
 }
 
 type Shown = { key: string; kind: UpdatableKind | "skill"; id: string; name: string; field: string };
@@ -827,12 +842,12 @@ const recordNativeVersion = (tx: Tx, context: PluginContext, pluginId: string, f
 const approvalToken = (sha: string, digest: string | null) => canonicalHash({ sha, native: digest });
 
 /**
- * What approving the plugin's current commit for native execution would run, against its pinned
+ * What approving the plugin's installed commit for native execution would run, against its pinned
  * revision: shown before `approveNative`, whose `reviewed` must match it.
  */
 export const nativePreview = memberProcedure.input(Id).handler(async ({ input, context }) => {
   const row = await findPlugin(context.db, context.access.workspaceId, input.id);
-  const { read, where } = await latest(context, row);
+  const { read, where } = await installedRead(context, row);
   const runsNatively = nativeReview(await pinnedFiles(context.db, row.id), read.nativeFiles);
   return {
     ...(await shownScan(context, read, { ...where, ...(row.contentDigest ? { installed: row.contentDigest } : {}) })),
@@ -855,11 +870,11 @@ export const approveNative = managerProcedure
     acted("approveNative", input.id, async () => {
       if (!movesNativePin(context)) throw new ORPCError("FORBIDDEN", message("plugins.ownerSession"));
       const row = await findPlugin(context.db, context.access.workspaceId, input.id);
-      // The installed source, as read now: the same repository, plugin root and commit, or nothing is pinned.
+      // The installed source, read again at its commit: the same repository, plugin root and commit, or nothing is pinned.
       const same = (r: { url: string | null; nativeRoot?: string | null; sha: string | null }) =>
         r.sha === input.sha && r.url === row.url && (r.nativeRoot ?? null) === row.nativeRoot;
       if (!same(row)) throw new ORPCError("CONFLICT", message("plugins.native.moved", { plugin: row.name }));
-      const { read, where } = await latest(context, row);
+      const { read, where } = await installedRead(context, row);
       if (!same(read)) throw new ORPCError("CONFLICT", message("plugins.native.moved", { plugin: row.name }));
       const files = read.nativeFiles;
       if (!files?.length) throw new ORPCError("BAD_REQUEST", message("plugins.native.none", { plugin: row.name }));
