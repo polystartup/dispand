@@ -37,6 +37,8 @@ import { pages, user, widgets, workspaces } from "../db/schema.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, PollConfig, RateCap, startsByItself, TriggerConfig, TriggerFields } from "./model.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
+import { queryProblem } from "../data/query.ts";
+import { fieldSchemas } from "../data/rows.ts";
 import { signingSecretAad } from "./signatures.ts";
 import { ownershipAfter, ownershipChanges, personOfCall, personalOnly } from "../runners/grants.ts";
 import { runnerTakesSteering } from "../engine/steering.ts";
@@ -96,6 +98,10 @@ export async function checkConfig(db: Db | Tx, agent: Awaited<ReturnType<typeof 
       .from(fields)
       .where(and(eq(fields.tableId, config.tableId), inArray(fields.id, config.fields)));
     if (found.length !== new Set(config.fields).size) throw new ORPCError("BAD_REQUEST", message("triggers.fieldNotInTable"));
+  }
+  if (config.conditions) {
+    const problem = queryProblem({ filters: config.conditions, sort: [] }, await fieldSchemas(db, config.tableId));
+    if (problem) throw new ORPCError("BAD_REQUEST", message(problem.key, problem.values));
   }
   if (!agent.bundles.includes("data") || (agent.dataTables !== "all" && !agent.dataTables.includes(config.tableId))) {
     throw new ORPCError("BAD_REQUEST", message("triggers.cantReadTable"));
@@ -284,6 +290,14 @@ async function view(context: Caller, row: Row) {
     })),
     // Why it can't be tried now (`trialProblem`): a schedule or a poll, the kinds a person may try.
     ...(kind === "schedule" || kind === "poll" ? { tryRefused: await trialProblem(db, agentId).then((key) => key && stored(key)) } : {}),
+    // Why its conditions no longer fit its table (a field deleted or retyped since): it starts nothing until fixed.
+    ...(config.kind === "primitive" && config.conditions
+      ? {
+          conditionProblem: await fieldSchemas(db, config.tableId)
+            .then((f) => queryProblem({ filters: config.conditions!, sort: [] }, f))
+            .then((m) => m && JSON.stringify(m)),
+        }
+      : {}),
     // A poll trigger's latest polls: what each found, and what each new item did.
     lastPolls: row.kind === "poll" ? await pollView(context, row.id) : [],
     // A webhook trigger's URL: when it was made (never the URL: it is shown once), and its latest deliveries.

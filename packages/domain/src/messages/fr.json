@@ -456,6 +456,7 @@
       "operations": "Ces changements ne sont pas de ceux de ce que le déclencheur surveille.",
       "interaction": "Les Questions et les Approbations ne lancent plus de Jobs.",
       "noFields": "Un Job n’a pas de champs.",
+      "noConditions": "Un Job n’a pas de valeurs sur lesquelles poser des conditions.",
       "argumentsTooLarge": "Les arguments dépassent 16 Kio.",
       "pollSource": "Une interrogation nomme un serveur ou une entrée du catalogue, pas les deux."
     },

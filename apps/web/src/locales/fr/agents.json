@@ -397,6 +397,19 @@
     "anyField": "N’importe quel champ",
     "cap": "Au plus, Jobs par heure",
     "capHint": "Au-delà, les changements attendent leur tour : aucun n’est perdu.",
+    "onlyWhen": "Seulement si",
+    "onlyWhenHint": "Toutes doivent être vraies, sur la ligne telle qu’elle est quand la modification est prise en compte (les dernières valeurs d’une ligne supprimée). Une modification qui ne correspond pas ne lance rien.",
+    "noCondition": "Aucune condition : chaque modification ci-dessus lance un Job.",
+    "addCondition": "Ajouter une condition",
+    "conditionBroken": "Une condition ne correspond plus à la table : ce déclencheur ne lance rien tant que vous ne la corrigez pas. {{reason}}",
+    "sentence": {
+      "starts": "Un Job démarre quand {{what}}{{touched}}{{only}}.",
+      "created": "une ligne est créée",
+      "updated": "une ligne est modifiée",
+      "deleted": "une ligne est supprimée",
+      "fields": " (modification de {{fields}})",
+      "conditions": ", et seulement si {{conditions}}"
+    },
     "recent": "Récents"
   },
   "escalations": {

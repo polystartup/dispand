@@ -397,6 +397,19 @@
     "anyField": "Any field",
     "cap": "At most, Jobs an hour",
     "capHint": "Past it, changes wait their turn: none is lost.",
+    "onlyWhen": "Only when",
+    "onlyWhenHint": "All must hold, on the row as it is when the change is matched (a deleted row's last values). A change that doesn't match starts nothing.",
+    "noCondition": "No condition: every change above starts a Job.",
+    "addCondition": "Add condition",
+    "conditionBroken": "A condition no longer fits the table: this trigger starts nothing until you fix it. {{reason}}",
+    "sentence": {
+      "starts": "A Job starts when {{what}}{{touched}}{{only}}.",
+      "created": "a row is created",
+      "updated": "a row is changed",
+      "deleted": "a row is deleted",
+      "fields": " (a change to {{fields}})",
+      "conditions": ", and only if {{conditions}}"
+    },
     "recent": "Recent"
   },
   "escalations": {

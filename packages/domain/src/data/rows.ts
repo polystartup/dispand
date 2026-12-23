@@ -102,6 +102,22 @@ export function whereOf(fields: FieldSchema[], filters: Filter[]): SQL {
   return conditions.length > 0 ? sql.join(conditions, sql` and `) : sql`true`;
 }
 
+/** A table's fields, as a query reads them. */
+export async function fieldSchemas(db: Db | Tx, tableId: string): Promise<FieldSchema[]> {
+  return (await db.select().from(fieldsTable).where(eq(fieldsTable.tableId, tableId))).map(schemaOf);
+}
+
+/**
+ * Whether `values`, a row's cells by field id, meet every filter, read by the same SQL as a view's (`whereOf`), on the values
+ * given as the one row of `rows`. The filters must have passed `queryProblem` on `fields`.
+ */
+export async function valuesMeet(db: Db | Tx, fields: FieldSchema[], filters: Filter[], values: Record<string, Cell>): Promise<boolean> {
+  const result = await db.execute(
+    sql`select 1 as "hit" from (select ${JSON.stringify(values)}::jsonb as "values") as ${rowsTable} where ${whereOf(fields, filters)}`,
+  );
+  return (result as unknown as { rows: unknown[] }).rows.length > 0;
+}
+
 /** The sort's keys, empty cells last, then creation order. The query must have passed `queryProblem`. */
 export function orderOf(fields: FieldSchema[], sort: Sort[]): SQL[] {
   const byId = new Map(fields.map((f) => [f.id, f]));
