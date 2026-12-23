@@ -10,7 +10,12 @@ const HTTPS = readFileSync(join(import.meta.dirname, "../../../deploy/compose.ht
 /** Docker answers as `docker` says (by the command's first words); the port is free unless `portTaken`. */
 function fake(
   docker: Record<string, { code: number; out?: string; err?: string }> = {},
-  { portTaken = false as boolean | number[], answers = undefined as string[] | undefined, resolves = ["203.0.113.7"], secure = true } = {},
+  {
+    portTaken = false,
+    answers,
+    resolves = ["203.0.113.7"],
+    secure = true,
+  }: { portTaken?: boolean | number[]; answers?: string[]; resolves?: string[]; secure?: boolean } = {},
 ) {
   const runs: { cmd: string; cwd?: string }[] = [];
   const said: string[] = [];
