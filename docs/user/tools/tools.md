@@ -80,7 +80,7 @@ The **Sign-in** section on the tool shows one of three states:
 | Connected | "Connected." | **Re-authorize** |
 | Broken | "The sign-in stopped working: its calls fail until you sign in again." | **Re-authorize** |
 
-In the list, these read "Not connected yet" and "Re-authorize: its sign-in stopped working". Once signed in, the page also says who signed it in and when, for example "Signed in by Ada, Dec 3, 2026, 10:12 AM.", or only when once that person left the workspace.
+In the list, these read "Not connected yet" and "Re-authorize: its sign-in stopped working".
 
 To connect:
 

@@ -9,9 +9,8 @@ import { type Holder } from "../agents/usage.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { posix } from "node:path";
 import { OPEN_WORLD_PROTOCOL, PluginServer } from "@dispand/runner-protocol";
-import { pluginFiles, plugins, runners, tools as toolsTable, user } from "../db/schema.ts";
+import { pluginFiles, plugins, runners, tools as toolsTable } from "../db/schema.ts";
 import { holdPlugin, recordCreated } from "../plugins/created.ts";
-import { hasRole } from "../workspace/authorize.ts";
 import type { PluginComponents } from "../plugins/read-plugin.ts";
 import { runnerTarget } from "../plugins/runner-servers.ts";
 import { isLoopback } from "../harnesses/model.ts";
@@ -122,7 +121,7 @@ export function unchangedSince(row: Row, reviewed: string | undefined) {
  * The owner's view: header names only, never their values (sealed or not). A secret URL shows
  * as its template, with `urlSet`.
  */
-function toView(row: Row, providedClient: boolean, plugin: PluginRef | null, pluginServer: PluginServerView | null = null, signer: string | null = null) {
+function toView(row: Row, providedClient: boolean, plugin: PluginRef | null, pluginServer: PluginServerView | null = null) {
   return {
     id: row.id,
     name: row.name,
@@ -143,8 +142,6 @@ function toView(row: Row, providedClient: boolean, plugin: PluginRef | null, plu
     // Whether it waits for its owner to sign in, and where in the app they do it.
     signIn: signInOf(row),
     signInPath: `/settings/tools?tool=${encodeURIComponent(row.id)}`,
-    // When it was last signed in, and by whom while they may still open the workspace.
-    signedIn: row.signedInAt ? { at: row.signedInAt, by: signer } : null,
     actions: row.actions,
     disabled: row.disabled,
     actionsError: row.actionsError,
@@ -170,22 +167,6 @@ export async function views({ db, tools }: { db: Db; tools: Pick<ToolConnector, 
         .from(plugins)
         .where(inArray(plugins.id, ids))
     : [];
-  const signerIds = [...new Set(rows.flatMap((r) => (r.signedInBy ? [r.signedInBy] : [])))];
-  const signers = new Map(
-    (signerIds.length
-      ? await db
-          .select({ id: user.id, name: user.name })
-          .from(toolsTable)
-          .innerJoin(user, and(eq(user.id, toolsTable.signedInBy), hasRole(db, toolsTable.signedInBy, toolsTable.workspaceId)))
-          .where(
-            inArray(
-              toolsTable.id,
-              rows.map((r) => r.id),
-            ),
-          )
-      : []
-    ).map((u) => [u.id, u.name]),
-  );
   return Promise.all(
     rows.map(async (r) => {
       const plugin = found.find((p) => p.id === r.pluginId);
@@ -204,13 +185,7 @@ export async function views({ db, tools }: { db: Db; tools: Pick<ToolConnector, 
         plugin && PluginServer.safeParse({ tool: r.id, plugin: plugin.name, digest: plugin.digest, entry }).success
           ? { plugin: plugin.name, entry: entry!, digest: plugin.digest!, commandIsFile: file.length > 0 }
           : null;
-      return toView(
-        r,
-        r.auth === "oauth" && (tools.providesClient?.(r) ?? false),
-        plugin ? { id: plugin.id, name: plugin.name } : null,
-        server,
-        r.signedInBy ? (signers.get(r.signedInBy) ?? null) : null,
-      );
+      return toView(r, r.auth === "oauth" && (tools.providesClient?.(r) ?? false), plugin ? { id: plugin.id, name: plugin.name } : null, server);
     }),
   );
 }

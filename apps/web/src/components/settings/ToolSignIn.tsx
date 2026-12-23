@@ -1,6 +1,5 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useFormat } from "../../lib/format.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormField } from "./parts.tsx";
@@ -22,8 +21,6 @@ type Props = {
   onConnect: (client?: { clientId: string; clientSecret?: string } | null) => void;
   /** The tool's name, for a sign-in shown outside its page (a setup card): its heading and action name it, and the client fields open only when the server asks. */
   name?: string;
-  /** When it was last signed in, and by whom while they are still in the workspace. */
-  signedIn?: { at: Date; by: string | null } | null;
 };
 
 // Each status's text and action: `tools:signIn.<status>.text` and `.action`.
@@ -34,9 +31,8 @@ const tones: Record<OAuthStatus, string> = { authorize: "text-muted", connected:
  * an authorization server gave the owner, for one that supports neither metadata documents nor
  * registration.
  */
-export function ToolSignIn({ status, clientId, busy, providedClient, catalogId, askClient, onConnect, name, signedIn }: Props) {
+export function ToolSignIn({ status, clientId, busy, providedClient, catalogId, askClient, onConnect, name }: Props) {
   const { t } = useTranslation("tools");
-  const format = useFormat();
   // Several sign-ins may share a page (a setup card's rows): each its own ids.
   const id_ = useId();
   const [unfolded, setOpen] = useState(clientId !== null);
@@ -62,11 +58,6 @@ export function ToolSignIn({ status, clientId, busy, providedClient, catalogId, 
       {(name === undefined || status === "reauthorize") && (
         <p role="status" className={`text-[13px] ${tone}`}>
           {t(`signIn.${status}.text`)}
-        </p>
-      )}
-      {signedIn && name === undefined && (
-        <p className="text-[13px] text-muted">
-          {t(signedIn.by ? "signIn.signedInBy" : "signIn.signedInAt", { name: signedIn.by, when: format.dateTime(signedIn.at) })}
         </p>
       )}
       {providedClient && name === undefined && !open && (
