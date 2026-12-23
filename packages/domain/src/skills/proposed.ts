@@ -1,9 +1,10 @@
+import { ORPCError } from "@orpc/server";
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { recordAgentUpdated } from "../agents/audit.ts";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, agentSkills, skillFiles, skillPackages } from "../db/schema.ts";
+import { agents, agentSkills, runs, skillFiles, skillPackages } from "../db/schema.ts";
 import { isSteered } from "../engine/steering.ts";
 import { newId } from "../ids.ts";
 import { errorKind } from "../log.ts";
@@ -57,7 +58,9 @@ export const WriteInput = z.object({
   forMe: z
     .boolean()
     .default(true)
-    .describe("A new skill goes to your own agent. false: to no agent yet (only an agent that configures the workspace; then give it with agents_update)"),
+    .describe(
+      "A new skill goes to your own agent. false: to no agent yet (only an agent that configures the workspace; once applied, propose the agents_update that gives it)",
+    ),
 });
 type WriteInput = z.infer<typeof WriteInput>;
 
@@ -72,8 +75,9 @@ const configures = (rights: Rights) => rights.bundles.includes("configure");
 
 /** What the person reads of a proposed skill beyond its input (`PlatformTool.shown`). */
 export type SkillShown = {
-  /** The agents that follow it once saved, by name. */
+  /** The agents that follow it once saved, by name, and by id (what the write checks again). */
   holders: string[];
+  holderIds: string[];
   /** The proposing Job had read text from outside the workspace when it proposed. */
   steered: boolean;
   /** SKILL.md as it will be saved, from the description and instructions. */
@@ -103,24 +107,27 @@ async function ownSkill(db: Db | Tx, job: JobIdentity, rights: Rights, name: str
   if (pkg.builtIn || pkg.pluginId !== null || pkg.community)
     return `${name} is a built-in, plugin or community skill: only the workspace's own skills are changed this way. Propose a new skill instead`;
   if (!configures(rights)) {
+    // Held by the agent now and by the Job's snapshot, as its session's skills are (`engine/tooling.ts`): a skill given since isn't this Job's.
     const [held] = await db
-      .select({ id: agentSkills.packageId })
+      .select({ snapshot: runs.snapshot })
       .from(agentSkills)
+      .innerJoin(runs, eq(runs.id, job.runId))
       .where(and(eq(agentSkills.agentId, job.agentId), eq(agentSkills.packageId, pkg.id)));
-    if (!held) return `Your agent doesn't hold ${name}: you may change only the skills it holds`;
+    if (!held || (held.snapshot && !held.snapshot.skills.some((k) => k.packageId === pkg.id)))
+      return `Your agent doesn't hold ${name}: you may change only the skills it holds`;
   }
   const files = await db.select({ path: skillFiles.path, content: skillFiles.content }).from(skillFiles).where(eq(skillFiles.packageId, pkg.id));
   return { pkg, files };
 }
 
-async function holdersOf(db: Db | Tx, packageId: string): Promise<string[]> {
+async function holdersOf(db: Db | Tx, packageId: string): Promise<{ holders: string[]; holderIds: string[] }> {
   const rows = await db
-    .select({ name: agents.name })
+    .select({ id: agents.id, name: agents.name })
     .from(agentSkills)
     .innerJoin(agents, eq(agents.id, agentSkills.agentId))
     .where(eq(agentSkills.packageId, packageId))
-    .orderBy(asc(agents.name));
-  return rows.map((r) => r.name);
+    .orderBy(asc(agents.name), asc(agents.id));
+  return { holders: rows.map((r) => r.name), holderIds: rows.map((r) => r.id) };
 }
 
 /** The package's files as the input writes them: SKILL.md, then its other files (kept when a change gives none). */
@@ -165,14 +172,14 @@ export async function writeShown(app: PlatformApp, job: JobIdentity, input: unkn
     const problem = (await createProblem(app.db, job, rights, given)) ?? packageProblem(filesOf(given, null));
     if (problem) return problem;
     const [me] = await app.db.select({ name: agents.name }).from(agents).where(eq(agents.id, job.agentId));
-    return { holders: given.forMe ? [me!.name] : [], steered, skillMd: mdOf(given) };
+    return { holders: given.forMe ? [me!.name] : [], holderIds: given.forMe ? [job.agentId] : [], steered, skillMd: mdOf(given) };
   }
   const found = await ownSkill(app.db, job, rights, given.name);
   if (typeof found === "string") return found;
   const problem = packageProblem(filesOf(given, found.files));
   if (problem) return problem;
   return {
-    holders: await holdersOf(app.db, found.pkg.id),
+    ...(await holdersOf(app.db, found.pkg.id)),
     steered,
     skillMd: mdOf(given),
     before: {
@@ -184,6 +191,10 @@ export async function writeShown(app: PlatformApp, job: JobIdentity, input: unkn
 
 const CHANGED_SINCE =
   "The skill changed since you proposed this, and saving it would undo that change: nothing was saved. Read it again with skills_read, make your change in it and propose again";
+
+const HELD_SINCE =
+  "The agents that hold the skill changed since you proposed this, so the person didn't see who would follow it: nothing was saved. Propose it again";
+const MAX_AGENT_SKILLS = 50;
 
 /** `skills_write`, run as an approved item: saves what the person approved, or refuses with nothing saved. */
 export function writeSkill(
@@ -203,6 +214,8 @@ export function writeSkill(
         const found = await ownSkill(tx, job, rights, given.name, true);
         if (typeof found === "string") return { ok: false, error: found };
         if (!shown?.before || fingerprintOf(found.files) !== shown.before.fingerprint) return { ok: false, error: CHANGED_SINCE };
+        // Every agent that follows it is one the card named: one given the skill since was never shown to the person.
+        if ((await holdersOf(tx, found.pkg.id)).holderIds.join() !== shown.holderIds.join()) return { ok: false, error: HELD_SINCE };
         const files = filesOf(given, found.files);
         const { skills } = validatePackage(files);
         await tx.update(skillPackages).set({ description: given.description, updatedAt: new Date() }).where(eq(skillPackages.id, found.pkg.id));
@@ -244,6 +257,9 @@ export function writeSkill(
 async function giveToAgent(tx: Tx, job: JobIdentity, by: Parameters<typeof recordAgentUpdated>[1], packageId: string) {
   const [agent] = await tx.select().from(agents).where(eq(agents.id, job.agentId)).for("update");
   const held = await tx.select({ id: agentSkills.packageId }).from(agentSkills).where(eq(agentSkills.agentId, job.agentId));
+  // The most an agent's form takes: past it, its person could no longer save the agent.
+  if (held.length >= MAX_AGENT_SKILLS)
+    throw new ORPCError("BAD_REQUEST", { message: `Your agent holds ${MAX_AGENT_SKILLS} skills already: nothing was saved` });
   await tx.insert(agentSkills).values({ agentId: job.agentId, packageId });
   await tx
     .update(agents)
@@ -270,7 +286,7 @@ export function readSkillTool(app: PlatformApp, job: JobIdentity, input: unknown
           .filter((f) => f !== md)
           .sort((a, b) => (a.path < b.path ? -1 : 1))
           .map((f) => ({ path: f.path.slice(pkg.name.length + 1), text: asText(f.content) })),
-        holders: await holdersOf(app.db, pkg.id),
+        holders: (await holdersOf(app.db, pkg.id)).holders,
       },
     };
   });

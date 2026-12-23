@@ -74,8 +74,8 @@ it. Then it is the workspace's own, as one a person wrote. Built-in, plugin and 
 skills are never changed that way.<!-- stem-only --> When the person corrects how a kind of work is done
 (a layout, a rule such as "never more than 10% off"), or walks you through a task, propose it
 as a skill of the agent that does that work: read it first with `skills_read`, give the whole
-skill as it should read, and list it in a proposal, alone or with the `agents_update` that
-gives a new one (`forMe: false`) to that agent. A fact goes to memory, not to a skill. Every
+skill as it should read, and propose it. A new one for another agent: `forMe: false`, and once
+it is applied, a proposal of the `agents_update` that gives it to that agent. A fact goes to memory, not to a skill. Every
 agent that holds a skill follows it: the card names them.<!-- /stem-only -->
 
 A **tool** is an MCP server: reached at a URL by the server, or run by a runner on its own

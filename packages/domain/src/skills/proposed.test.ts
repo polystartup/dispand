@@ -182,3 +182,28 @@ test("skills write › a runner session's call through the Job server saves noth
   expect(JSON.stringify(result.content)).toContain("request_approval");
   expect(await s.skill("layout")).toBeNull();
 });
+
+test("skills write › nothing is saved when another agent was given the skill after the card named its holders", async () => {
+  const s = await setup();
+  const change = { kind: "change", name: "quoting", description: "How to write a quote", instructions: "Never more than 10% off." };
+  const proposalId = proposalOf(((await s.tool("skills_write", change)) as { error: string }).error)!;
+  await call(
+    router.agents.create,
+    { name: "Sales", harnessId: s.harness.id, systemPrompt: "", skillPackageIds: [s.quoting.packageId] },
+    { context: s.context },
+  );
+  await approveAs(s.context.db, proposalId, s.context.ownerId);
+  expect(await s.tool("skills_write", change)).toMatchObject({ ok: false, error: expect.stringContaining("agents that hold the skill changed") });
+  expect((await s.skill("quoting"))!.instructions).toBe("Round up.\n");
+});
+
+test("skills write › a skill given to the agent after its Job started isn't that Job's to read or change", async () => {
+  const s = await setup();
+  await call(
+    router.agents.update,
+    { id: s.agent.id, name: "Quotes", harnessId: s.harness.id, systemPrompt: "", skillPackageIds: [s.quoting.packageId, s.other.packageId] },
+    { context: s.context },
+  );
+  expect(await s.tool("skills_read", { name: "other" })).toMatchObject({ ok: false, error: expect.stringContaining("doesn't hold") });
+  expect(await s.tool("skills_read", { name: "other" }, await s.start())).toMatchObject({ ok: true });
+});

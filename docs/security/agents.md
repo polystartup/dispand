@@ -88,8 +88,9 @@
   that transaction. Text files only. The approval is the consent, so the card is the safety: the server stores with the
   item (`shown`) the skill's files as they were (every file whole; the proposal's 64 KiB cap refuses one too large to show),
   the agents that hold it, which all follow it, and whether the Job was steered then, which the card says plainly. The
-  write locks the package and saves nothing when its files no longer have the fingerprint read then: a change made
-  meanwhile is never overwritten. Saved, it is the workspace's own (owned by the approver, never `community`): a skill
+  write locks the package and saves nothing when its files no longer have the fingerprint read then, or other agents
+  hold it than the card named: a change made meanwhile is never overwritten, and nobody follows it unshown. A Job
+  without `configure` reaches a skill only while both its agent and its snapshot hold it, as its session does. Saved, it is the workspace's own (owned by the approver, never `community`): a skill
   written after reading outside text is as trusted as the person who approved it made it, which is why the card shows
   the steered mark and every line. Its Audit row holds the package's id, name and file count, never its text.
 - **A session gets its agent's skills and tools, and no more.** For a Job, what its snapshot
