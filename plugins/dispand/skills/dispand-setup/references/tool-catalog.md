@@ -670,22 +670,40 @@ gives its key, in Dispand once the setup is in: a draft holds no credentials.
   - `add_internal_note`: Add internal note
   - `update_conversation`: Update conversation
   - `submit_mcp_feedback`: Submit mcp feedback
-- `catalog:zapier`, Zapier: Run the actions you enable in your Zapier account, across the apps Zapier connects, through Zapier's hosted server. Signs in to your Zapier account, with no client to enter. Each call asks, and may use Zapier tasks.
-  - `inspect_zapier_actions`: Inspect zapier actions
-  - `discover_zapier_actions`: Discover zapier actions
+- `catalog:zapier`, Zapier: Run the actions you enable in your Zapier account, across the apps Zapier connects, through Zapier's hosted server. Signs in to your Zapier account, with no client to enter. Its reads of your Zapier setup run without asking; running an action asks, and may use Zapier tasks.
+  - `discover_zapier_actions` (reads): Discover zapier actions
+  - `inspect_zapier_actions` (reads): Inspect zapier actions
+  - `list_zapier_connections` (reads): List zapier connections
+  - `list_zapier_skills` (reads): List zapier skills
+  - `get_zapier_skill` (reads): Get zapier skill
+  - `list_workflows` (reads): List workflows
+  - `get_workflow` (reads): Get workflow
+  - `list_workflow_runs` (reads): List workflow runs
+  - `check_workflow_run` (reads): Check workflow run
+  - `get_run_output` (reads): Get run output
+  - `list_workflow_versions` (reads): List workflow versions
+  - `get_workflow_version` (reads): Get workflow version
+  - `list_workflow_drafts` (reads): List workflow drafts
+  - `get_workflow_draft` (reads): Get workflow draft
+  - `get_trigger_run` (reads): Get trigger run
+  - `search_triggers` (reads): Search triggers
+  - `get_trigger_fields` (reads): Get trigger fields
+  - `get_trigger_field_choices` (reads): Get trigger field choices
+  - `list_vfs_directory` (reads): List vfs directory
+  - `read_vfs_file` (reads): Read vfs file
+  - `list_live_dashboards` (reads): List live dashboards
+  - `get_live_dashboard` (reads): Get live dashboard
+  - `get_configuration_url` (reads): Get configuration url
+  - `execute_zapier_read_action` (reads): Execute zapier read action
   - `enable_zapier_action`: Enable zapier action
   - `disable_zapier_action`: Disable zapier action
-  - `auto_provision_mcp`: Auto provision mcp
-  - `execute_zapier_read_action`: Execute zapier read action
   - `execute_zapier_write_action`: Execute zapier write action
-  - `list_zapier_connections`: List zapier connections
   - `manage_zapier_connections`: Manage zapier connections
-  - `get_configuration_url`: Get configuration url
-  - `list_zapier_skills`: List zapier skills
-  - `get_zapier_skill`: Get zapier skill
+  - `auto_provision_mcp`: Auto provision mcp
   - `create_zapier_skill`: Create zapier skill
   - `update_zapier_skill`: Update zapier skill
   - `delete_zapier_skill`: Delete zapier skill
+  - `write_code_action`: Write code action
   - `send_feedback`: Send feedback
 - `catalog:gmail`, Gmail: Search and read mail, and draft replies, through Google's hosted Gmail server, for Google Workspace accounts; if it doesn't take yours, use Gmail (on a runner). Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client; its compose scope also allows sending, which asks by default.
   - `search_threads` (reads) (a poll trigger may read it): Search threads

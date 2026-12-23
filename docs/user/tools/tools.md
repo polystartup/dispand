@@ -172,7 +172,7 @@ For **Asana**, create an app of type **MCP app** in Asana's [developer console](
 
 **Intercom** has one entry per region: pick **Intercom (EU)** for a workspace hosted in the EU. Intercom accepts a sign-in only from addresses it allows: Dispand on `localhost` works as is, and any other Dispand install needs Intercom's support to add its callback address first. Every Intercom action asks but the two Fin Operator reads.
 
-**Zapier** offers the actions you enable in your Zapier account, so its tools depend on your Zapier setup. Every call asks, and a call may use Zapier tasks.
+**Zapier** offers the actions you enable in your Zapier account, so its tools depend on your Zapier setup. What only reads your Zapier setup (its actions, connections, workflows and runs) runs without asking. Running one of your actions asks, a read action against one of your apps included, and may use Zapier tasks.
 
 GitHub acts as the token's account, with the token's permissions, for every agent you give the tool to. Give the token access only to the repositories and with the permissions those agents need: read access for what they read, write access for what they change, such as labels or comments on issues. See GitHub's [documentation on personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens).
 

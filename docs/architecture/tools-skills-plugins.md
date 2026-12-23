@@ -152,7 +152,7 @@
   sends none, in its registration or its authorization request. `stripe`, `intercom`,
   `intercom-eu` (Intercom's EU region: its own address and authorization server) and `zapier`
   register Dispand; Stripe declares the five tools its docs describe as reading only, Intercom the
-  two Fin Operator reads its annotation table marks, Zapier none. An entry Dispand serves itself is marked `inProcess`: its address may use a scheme of its own, and its reads need no `evidence`. An entry may name `unasked` (the actions that run unasked when
+  two Fin Operator reads its annotation table marks, Zapier the reads its signed-in listing marks but `execute_zapier_read_action`, which asks. An entry Dispand serves itself is marked `inProcess`: its address may use a scheme of its own, and its reads need no `evidence`. An entry may name `unasked` (the actions that run unasked when
   a person gives the tool to an agent, `defaultUnasked`; every other action asks, whatever the server says),
   `pollable` (written to `tools.pollable` at install) and `poll`, a poll trigger's preset that the
   trigger sheet fills in when the tool is picked. A runner tool created from the catalog's "Pick
