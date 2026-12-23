@@ -65,6 +65,7 @@ import { ConversationPerson, useConversationPerson } from "./reader.ts";
 import { StemGreeting } from "../assistant/StemGreeting.tsx";
 import { StemMark } from "../assistant/StemMark.tsx";
 import { ReadAloud } from "./ReadAloud.tsx";
+import { stemStarters } from "../../lib/stem-starters.ts";
 
 type Question = RunSnapshot["questions"][number];
 
@@ -604,12 +605,7 @@ function LocalChatThread(props: Props) {
     chatStepId,
     canSend,
     onSend,
-    suggestions: stem
-      ? [
-          { title: t("starterAgent"), prompt: t("starterAgentPrompt") },
-          { title: t("starterReview"), prompt: t("starterReviewPrompt") },
-        ]
-      : [],
+    suggestions: stem ? stemStarters(t) : [],
     ...(attachments ? { attachments } : {}),
   });
   return <ChatThreadView {...props} runtime={runtime} />;

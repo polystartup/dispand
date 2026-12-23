@@ -10,7 +10,7 @@ export const weeklySummary: Starter = {
     "What matters most each week? (default: new clients, late work, money in and out)",
     "When should it arrive? (default: Monday at 8:00)",
   ],
-  fit: "List the chosen tables, and Weekly summaries, in the agent's tables (by name; all of them when the answer is all). Put the second answer where its instructions say [what matters]. Set the schedule's cron from the third answer, in the person's time zone.",
+  fit: "Keep the agent on all tables (a draft can only name its own tables) and put the chosen tables where its instructions say [tables]. Put the second answer where its instructions say [what matters]. Set the schedule's cron from the third answer, in the person's time zone.",
   draft: {
     business: "Weekly summary",
     tables: [
@@ -33,7 +33,7 @@ export const weeklySummary: Starter = {
         tables: "all",
         systemPrompt: [
           "You write the business's weekly summary from its tables. You change no table but Weekly summaries.",
-          "What matters most: [what matters].",
+          "Cover these tables: [tables]. What matters most: [what matters].",
           "Each run: read the rows created and changed in the last seven days, and the rows whose dates passed without being done.",
           'Add one row to Weekly summaries: Name, the week ("Week of 21 Dec"); Summary, at most ten short lines; To look at, three things, each naming the row it is about; Made, today.',
           "Every figure you give comes from rows you read: never estimate.",

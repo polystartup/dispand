@@ -95,6 +95,29 @@ test("nothing said yet invites to start; a conversation that failed before a wor
   expect(screen.queryByText("Say hello to start.")).toBeNull();
 });
 
+test("a ready-made setup Stem offers fills the message box with its words, unsent", async () => {
+  const onSend = vi.fn(async () => {});
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ChatThread
+        run={run([])}
+        chatStepId="s_chat"
+        canSend
+        onSend={onSend}
+        stem
+        composer={
+          <ComposerPrimitive.Root>
+            <ChatInput aria-label="Message" />
+          </ComposerPrimitive.Root>
+        }
+      />
+    </QueryClientProvider>,
+  );
+  await userEvent.setup().click(screen.getByRole("button", { name: "Triage my inbox" }));
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Message").value).toBe("Set up the ready-made setup “Triage my inbox” (inbox-triage).");
+  expect(onSend).not.toHaveBeenCalled();
+});
+
 test("Stem's first send: its greeting stays, faded and out of reach, as the message shows, then leaves; the field keeps the focus", async () => {
   const view = (snap: RunSnapshot | null) => (
     <QueryClientProvider client={new QueryClient()}>

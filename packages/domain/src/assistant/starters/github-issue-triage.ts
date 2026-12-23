@@ -10,7 +10,7 @@ export const githubIssueTriage: Starter = {
     "Which labels do you use? (read from the repository once GitHub is connected; confirm them)",
     "Should it answer the person who opened the issue, or only label it? (default: label and draft an answer)",
   ],
-  fit: "Put the repository in the poll's arguments (owner and repo) and where the agent's instructions say [repository]; the labels where they say [labels]. If the answer is only label, remove the instructions' last two lines.",
+  fit: "Put the repository in the poll's arguments (owner and repo) and where the agent's instructions say [repository]; the labels where they say [labels]. If the answer is only label, remove the line that writes the answer, and make the last line: set Status to Handled.",
   draft: {
     business: "Issue triage",
     tables: [
