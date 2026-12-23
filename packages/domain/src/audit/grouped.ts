@@ -12,6 +12,8 @@ import { jobView, ownMemory, readableRows } from "./list.ts";
  * kind and its answer, a memory's scope). Ids, names, kinds and counts only, as the rows hold.
  */
 export type AuditGroup = {
+  /** The Job the rows are of, if any. */
+  jobId: string | null;
   action: AuditAction;
   result: AuditResult;
   /** A platform call's tool (`rows_create`). */
@@ -27,6 +29,8 @@ export type AuditGroup = {
   /** Whether the call ran from an approved item, or asked for one (its row names the proposal). */
   proposed: boolean;
   n: number;
+  /** The sum of their `items` (how many rows a delete removed), a row without it counting as one. */
+  items: number;
 };
 
 const detail = (key: string) => sql<string | null>`${audit.details}->>${key}`;
@@ -48,6 +52,7 @@ export async function groupedAudit(
   return (
     db
       .select({
+        jobId: audit.jobId,
         action: audit.action,
         result: audit.result,
         tool: detail("tool"),
@@ -60,6 +65,7 @@ export async function groupedAudit(
         scope: detail("scope"),
         proposed: sql<boolean>`${audit.details} ? 'proposalId'`,
         n: sql<number>`count(*)::int`,
+        items: sql<number>`sum(coalesce((${audit.details}->>'items')::int, 1))::int`,
       })
       .from(audit)
       .where(
@@ -72,6 +78,6 @@ export async function groupedAudit(
         ),
       )
       // By position: the details' expressions hold a parameter each, which the database wouldn't match twice.
-      .groupBy(sql`1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11`)
+      .groupBy(sql`1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12`)
   );
 }

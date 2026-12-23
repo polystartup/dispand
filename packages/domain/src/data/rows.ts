@@ -651,7 +651,7 @@ const remove = memberProcedure.input(z.object({ ids: z.array(z.string()).min(1).
       deleted.map((r) => r.id),
       { actor, tables: await tablesOfCaller(tx, context), outside },
     );
-    await context.auditCall?.(tx);
+    await context.auditCall?.(tx, undefined, { items: deleted.length });
     return { deleted, cleared };
   });
   if (deleted.length > 0) context.dataEvents.publish({ type: "rows", tableId: tableId!, rowIds: deleted.map((r) => r.id) });

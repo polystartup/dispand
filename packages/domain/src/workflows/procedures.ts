@@ -1,3 +1,4 @@
+import { unchangedJobs } from "../jobs/did.ts";
 import { ChatSelection } from "../harnesses/model.ts";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
@@ -961,7 +962,7 @@ const listRuns = memberProcedure
     // waits for a slot of its harness (`engine/slots.ts`), and its owner's first message, cut in the database (a message
     // can be long), in one statement.
     // With its marks under one snapshot: a person who stops sharing meanwhile leaves nothing said since in it, and no page cut short.
-    const { found, marks, spent } = await inSnapshot(context.db, async (tx) => {
+    const { found, marks, spent, unchanged } = await inSnapshot(context.db, async (tx) => {
       const reader = { ...asReader(context), db: tx };
       const found = await tx
         .select({
@@ -1000,6 +1001,8 @@ const listRuns = memberProcedure
           tx,
           rows.map((r) => r.id),
         ),
+        // The Jobs that finished having changed nothing, as their pages say (`jobs/did.ts`).
+        unchanged: await unchangedJobs(tx, { id: context.actorId, job: context.job }, context.access.workspaceId, rows),
       };
     });
     const last = found.length > RUNS_PAGE ? found[RUNS_PAGE - 1]! : null;
@@ -1014,6 +1017,7 @@ const listRuns = memberProcedure
       ...spent.get(r.id)!,
       title: title?.replace(/\s+/g, " ").trim() || null,
       ...marks.get(r.id)!,
+      unchanged: unchanged.has(r.id),
       ...(next && r.id === last!.run.id ? { next } : {}),
     }));
   });
