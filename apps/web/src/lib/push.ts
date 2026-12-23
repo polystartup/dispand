@@ -19,7 +19,8 @@ export function pushSupported(): boolean {
  */
 export function iosOutsideHomeScreen(): boolean {
   try {
-    return (navigator as Navigator & { standalone?: boolean }).standalone === false;
+    // Over plain http the app gets none either: the page says it needs HTTPS instead.
+    return window.isSecureContext && (navigator as Navigator & { standalone?: boolean }).standalone === false;
   } catch {
     return false;
   }

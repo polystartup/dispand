@@ -481,7 +481,7 @@ test("an agent's inbox shows none of the reader's setups", async () => {
 });
 
 /** This browser allowed notifications and holds a subscription (or none); the server lists two devices. */
-function pushBrowser(subscribed: boolean) {
+function pushBrowser(subscribed: boolean, permission: NotificationPermission = "granted") {
   const subscription = {
     endpoint: "https://push.example.com/laptop",
     toJSON: () => ({ endpoint: "https://push.example.com/laptop", keys: { p256dh: "p", auth: "a" } }),
@@ -489,10 +489,12 @@ function pushBrowser(subscribed: boolean) {
   };
   vi.stubGlobal("isSecureContext", true);
   vi.stubGlobal("PushManager", class {});
-  vi.stubGlobal("Notification", { permission: "granted" });
+  vi.stubGlobal("Notification", { permission, requestPermission: vi.fn(async () => "granted") });
+  // Turn on subscribes: from then on, this browser has a subscription.
+  const pushManager = { getSubscription: async () => (subscribed ? subscription : null), subscribe: async () => ((subscribed = true), subscription) };
   Object.defineProperty(navigator, "serviceWorker", {
     configurable: true,
-    value: { getRegistration: async () => ({ pushManager: { getSubscription: async () => (subscribed ? subscription : null) } }) },
+    value: { getRegistration: async () => ({ pushManager }), register: async () => ({ pushManager }), ready: Promise.resolve() },
   });
   onTestFinished(() => {
     vi.unstubAllGlobals();
@@ -553,17 +555,45 @@ test("a Turn off the server didn't take leaves this browser on and says so", asy
   expect(within(card).getByRole("button", { name: "Turn off" })).toBeTruthy();
 });
 
-test("Safari on an iPhone outside the Home Screen app says how to get notifications there, not that it needs HTTPS", async () => {
-  Object.defineProperty(navigator, "standalone", { configurable: true, value: false });
-  onTestFinished(() => void delete (navigator as { standalone?: unknown }).standalone);
-  fake.questions.list.mockResolvedValue([]);
-  fake.push.list.mockResolvedValue({ publicKey: "AAAA", devices: [] });
-  const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
-  render(
-    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <Page />
-    </QueryClientProvider>,
-  );
-  expect(await screen.findByText(/^On iPhone or iPad: tap Share, then Add to Home Screen/)).toBeTruthy();
-  expect(screen.queryByText(/need HTTPS/)).toBeNull();
+test("Turn on in a browser turned off before: once the server takes it, it is on, offers Turn off, and the open tab stays quiet", async () => {
+  localStorage.setItem("dispand-push-off", "1");
+  fake.push.subscribe.mockResolvedValue({ id: "push_laptop" });
+  pushBrowser(false, "default");
+  const card = await screen.findByRole("region", { name: "Browser notifications" });
+  await userEvent.click(await within(card).findByRole("button", { name: "Turn on" }));
+  expect(await within(card).findByRole("button", { name: "Turn off" })).toBeTruthy();
+  expect(fake.push.subscribe).toHaveBeenCalledWith(expect.objectContaining({ endpoint: "https://push.example.com/laptop" }));
+  expect(localStorage.getItem("dispand-push-off")).toBeNull();
+  expect(within(card).queryByRole("alert")).toBeNull();
 });
+
+test("a Turn on the server gives to another person's browser stays off and says so", async () => {
+  localStorage.setItem("dispand-push-off", "1");
+  fake.push.subscribe.mockResolvedValue({ id: null });
+  pushBrowser(false, "default");
+  const card = await screen.findByRole("region", { name: "Browser notifications" });
+  await userEvent.click(await within(card).findByRole("button", { name: "Turn on" }));
+  expect((await within(card).findByRole("alert")).textContent).toBe("Notifications could not be turned on in this browser. Try again.");
+  expect(within(card).queryByRole("button", { name: "Turn off" })).toBeNull();
+  expect(localStorage.getItem("dispand-push-off")).toBe("1");
+});
+
+test.each([true, false])(
+  "Safari on an iPhone outside the Home Screen app says how to get notifications there, unless it needs HTTPS first (secure: %s)",
+  async (secure) => {
+    Object.defineProperty(navigator, "standalone", { configurable: true, value: false });
+    onTestFinished(() => void delete (navigator as { standalone?: unknown }).standalone);
+    vi.stubGlobal("isSecureContext", secure);
+    onTestFinished(() => void vi.unstubAllGlobals());
+    fake.questions.list.mockResolvedValue([]);
+    fake.push.list.mockResolvedValue({ publicKey: "AAAA", devices: [] });
+    const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
+    render(
+      <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Page />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText(secure ? /^On iPhone or iPad: tap Share, then Add to Home Screen/ : /need HTTPS/)).toBeTruthy();
+    expect(screen.queryByText(secure ? /need HTTPS/ : /^On iPhone or iPad: tap Share/)).toBeNull();
+  },
+);
