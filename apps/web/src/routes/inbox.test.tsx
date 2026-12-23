@@ -52,6 +52,7 @@ const approval = (status: Question["status"], items: NonNullable<Question["updat
   workflow: null,
   agent: { id: "agent_stem", name: "Stem" },
   trigger: null,
+  cause: null,
   run: { id: "run_1" },
   step: { name: "Stem" },
   kind: "approval",

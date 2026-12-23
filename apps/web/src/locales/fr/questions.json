@@ -5,6 +5,16 @@
   "approvalFrom": "Approbation de {{from}}",
   "questionFrom": "Question de {{from}}",
   "askedInChat": "Posée dans un chat",
+  "cause": {
+    "schedule": "Lancé par sa planification, prévue le {{at}}.",
+    "poll": "Lancé par un nouvel élément trouvé par son interrogation, le {{at}}.",
+    "webhook": "Lancé par une livraison à son webhook, le {{at}}.",
+    "created": "Lancé par une ligne ajoutée à {{table}}, le {{at}}.",
+    "updated": "Lancé par une ligne modifiée dans {{table}}, le {{at}}.",
+    "deleted": "Lancé par une ligne supprimée de {{table}}, le {{at}}.",
+    "event": "Lancé par un changement dans {{table}}, le {{at}}.",
+    "deletedTable": "une table supprimée"
+  },
   "openRun": "Ouvrir l’exécution",
   "openJob": "Ouvrir son Job",
   "openAnsweringJob": "Ouvrir le Job qui y répond",

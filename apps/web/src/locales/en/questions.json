@@ -5,6 +5,16 @@
   "approvalFrom": "Approval from {{from}}",
   "questionFrom": "Question from {{from}}",
   "askedInChat": "Asked in a chat",
+  "cause": {
+    "schedule": "Started by its schedule, due {{at}}.",
+    "poll": "Started by a new item its poll found, {{at}}.",
+    "webhook": "Started by a delivery to its webhook, {{at}}.",
+    "created": "Started by a row added to {{table}}, {{at}}.",
+    "updated": "Started by a row changed in {{table}}, {{at}}.",
+    "deleted": "Started by a row deleted from {{table}}, {{at}}.",
+    "event": "Started by a change in {{table}}, {{at}}.",
+    "deletedTable": "a deleted table"
+  },
   "openRun": "Open the run",
   "openJob": "Open its Job",
   "openAnsweringJob": "Open the Job answering it",

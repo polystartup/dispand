@@ -185,6 +185,7 @@ export const questionRow = (given: Partial<Outputs["questions"]["list"][number]>
   workflow: null,
   agent: null,
   trigger: null,
+  cause: null,
   run: { id: "run_1" },
   step: { name: "Draft" },
   proposal: null,

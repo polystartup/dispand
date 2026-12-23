@@ -3,7 +3,20 @@ import { Answer } from "@dispand/runner-protocol";
 import { and, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, questions as questionsTable, runs, stepRuns, triggers, user, workflows, workflowVersions } from "../db/schema.ts";
+import {
+  agents,
+  events,
+  type JobCause,
+  pollItems,
+  questions as questionsTable,
+  runs,
+  stepRuns,
+  tables,
+  triggers,
+  user,
+  workflows,
+  workflowVersions,
+} from "../db/schema.ts";
 import { recordAudit } from "../audit/record.ts";
 import { attentionKey, failureItemsOf } from "../jobs/failures.ts";
 import { awaitsConsentOf, isRunBound, questionView } from "../engine/views.ts";
@@ -106,6 +119,17 @@ async function pendingCount(context: Parameters<typeof checkListed>[0] & Pick<Ru
 /** The most done items the Inbox lists (every open one is listed). */
 export const MAX_DONE = 100;
 
+/**
+ * What started an unattended Job, for an Approval's card: when, and for a table change which table and how. Never the
+ * item, the delivery or the row itself (those are behind the run's link). Null for a start by a person, a chat or a consult.
+ */
+function causeView(cause: JobCause | null, facts: { runAt: Date; itemAt: Date | null; eventAt: Date | null; table: string | null; operation: string | null }) {
+  if (cause?.kind === "schedule") return { kind: "schedule" as const, at: new Date(cause.scheduledFor) };
+  if (cause?.kind === "poll" || cause?.kind === "webhook") return { kind: cause.kind, at: facts.itemAt ?? facts.runAt };
+  if (cause?.kind === "event") return { kind: "event" as const, at: facts.eventAt ?? facts.runAt, table: facts.table, operation: facts.operation };
+  return null;
+}
+
 /** An agent's inbox: the consults addressed to it, which a Job of it answers. */
 const agentInbox = (db: Db, workspaceId: string, agentId: string) =>
   and(eq(questionsTable.kind, "consult"), eq(questionsTable.addresseeAgentId, agentId), ofWorkspace(db, workspaceId));
@@ -143,6 +167,11 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
         triggerId: triggers.id,
         triggerName: triggers.name,
         cause: runs.cause,
+        runAt: runs.createdAt,
+        itemAt: pollItems.firstSeen,
+        eventAt: events.createdAt,
+        eventTable: tables.name,
+        eventOperation: events.operation,
         version: runs.version,
         def: runs.def,
         nodeId: stepRuns.nodeId,
@@ -159,6 +188,10 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
       .leftJoin(workflows, eq(workflows.id, runs.workflowId))
       .leftJoin(agents, eq(agents.id, runs.agentId))
       .leftJoin(triggers, eq(triggers.id, runs.triggerId))
+      // What started it (`causeView`): a poll's or a webhook's item, or a table change, each gone once retention removed it.
+      .leftJoin(pollItems, and(eq(pollItems.triggerId, runs.triggerId), eq(pollItems.itemId, runs.causeItemId)))
+      .leftJoin(events, eq(events.id, sql`${runs.cause}->>'eventId'`))
+      .leftJoin(tables, eq(tables.id, events.tableId))
       // A checkpoint's Approval may have no step.
       .leftJoin(stepRuns, eq(stepRuns.id, questionsTable.stepRunId));
   // The caller's own: answers awaiting their consent wait with what is pending, as the bell counts them.
@@ -235,6 +268,10 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
       // A Job's agent; `id` null once it was deleted, and its name then says so (`jobs/agent-name.ts`), or in a run the caller can't open (another person's conversation).
       agent: r.agentName !== null ? { id: openable(r.q.runId) && r.agentId, name: r.agentName } : null,
       trigger: r.triggerId && openable(r.q.runId) ? { id: r.triggerId, name: r.triggerName! } : null,
+      // What started the Job, for whoever may open its run only.
+      cause: openable(r.q.runId)
+        ? causeView(r.cause, { runAt: r.runAt, itemAt: r.itemAt, eventAt: r.eventAt, table: r.eventTable, operation: r.eventOperation })
+        : null,
       kind: r.q.kind,
       answeredAt: r.q.answeredAt,
       answeredBy: r.q.answeredBy?.type === "agent" ? { ...r.q.answeredBy, runId: openable(r.q.answeredBy.runId) } : r.q.answeredBy,
