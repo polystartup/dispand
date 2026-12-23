@@ -594,9 +594,16 @@ export class Engine {
     triggerId: string,
     ownerId: string,
     input: KeptInput,
-    { trial, byOther = false, inTx }: { trial: boolean; byOther?: boolean; inTx?: (tx: Tx, runId: string) => Promise<void> },
+    {
+      trial,
+      byOther = false,
+      before,
+      inTx,
+    }: { trial: boolean; byOther?: boolean; before?: (tx: Tx) => Promise<void>; inTx?: (tx: Tx, runId: string) => Promise<void> },
   ): Promise<string> {
     const runId = await this.db.transaction(async (tx) => {
+      // What its caller checks first, in its transaction (`jobs/rerun.ts`).
+      await before?.(tx);
       const [trigger] = await tx
         .select({ id: triggers.id, agentId: triggers.agentId, config: triggers.config })
         .from(triggers)

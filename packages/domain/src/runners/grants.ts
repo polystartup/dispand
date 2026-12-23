@@ -62,8 +62,10 @@ type RunFacts = {
   workflowId: string | null;
 };
 
+/** A failed Job someone other than its person ran again: never their own work, nor any consult it asks. */
+const byOther = (run: RunFacts) => "byOther" in run.trigger && run.trigger.byOther === true;
 /** A Job its person started by hand (a chat's included): never a schedule, a trigger, an event, a poll, a consult or a page's code. */
-const byHand = (run: RunFacts) => run.source === "agent" && run.cause?.kind === "user" && run.trigger.type === "manual";
+const byHand = (run: RunFacts) => run.source === "agent" && run.cause?.kind === "user" && run.trigger.type === "manual" && !byOther(run);
 
 /**
  * The person whose own work this run's action on CLI `kind` (one of `OPEN`) is, read now; null for anyone else's and
@@ -78,8 +80,7 @@ export async function ownActor(db: Db | Tx, run: RunFacts, kind: string): Promis
   if (!personalSwitch.on || !OPEN.has(kind) || !person) return null;
   // A trial runs steered, which a personal worker can't: always on the workspace's credential.
   if ("trial" in run.trigger && run.trigger.trial) return null;
-  // A failed Job someone else ran again is never its person's own work.
-  if ("byOther" in run.trigger && run.trigger.byOther) return null;
+  if (byOther(run)) return null;
   if (byHand(run)) return person;
   if (run.trigger.type === "schedule") return (await onSubscription(db, run)) ? person : null;
   if (run.source === "workflow") return run.trigger.type === "manual" && run.trigger.own ? person : null;

@@ -1,6 +1,9 @@
 import { and, eq, isNull } from "drizzle-orm";
-import type { Db } from "../db/client.ts";
-import { runs, triggers } from "../db/schema.ts";
+import type { Db, Tx } from "../db/client.ts";
+import { agents, runs, triggers } from "../db/schema.ts";
+import { tableScope } from "../platform/rights.ts";
+import { pollProblemText } from "../tools/pollable.ts";
+import { JOB } from "../triggers/model.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 import type { Engine } from "../engine/engine.ts";
 import { hourRoom, type KeptInput, startOf } from "../engine/kept-input.ts";
@@ -46,7 +49,7 @@ function keptOf(run: Run): KeptInput | null {
  * workspace (`mayAcknowledge`; anyone else gets null, as for a Job not there). The new Job is the failed one's person's,
  * a new root of its own, started from the input the failed one was given (`startOf`), and runs on their subscription only
  * when they pressed (`byOther`, `ownActor`). Refused (`RerunRefused`) when its trigger, agent or person is gone, the trigger
- * is off or now takes another input, retention removed the input, it was run again already, or the trigger can't start a
+ * is off or now takes another input, its agent may no longer read that input, retention removed it, it was run again already, or the trigger can't start a
  * Job now (a budget's hold, its Jobs per hour, one at a time). Its Jobs per hour count it; a poll item's tries don't. In
  * the new Job's transaction: the failure is acknowledged, and one Audit row names both Jobs.
  */
@@ -61,31 +64,51 @@ export async function rerunJob(
   if (run.source !== "agent" || !(await failureOf(db, run.id))) throw new RerunRefused("jobs.rerunNotFailed");
   const kept = keptOf(run);
   if (!kept) throw new RerunRefused("jobs.rerunKinds");
-  if (run.contentRemovedAt) throw new RerunRefused("jobs.rerunRemoved");
-  const [trigger] =
-    run.triggerId && run.agentId
-      ? await db
-          .select()
-          .from(triggers)
-          .where(and(eq(triggers.id, run.triggerId), eq(triggers.agentId, run.agentId)))
-      : [];
   const ownerId = run.ownerId;
-  if (!trigger || !ownerId) throw new RerunRefused("jobs.rerunGone");
-  if (!trigger.enabled) throw new RerunRefused("jobs.rerunOff");
-  // A poll's item is read by its tool's action: once either changed, the item isn't what the trigger would find.
-  const samePoll =
-    run.trigger.type !== "poll" ||
-    (trigger.config.kind === "poll" && trigger.config.toolId === run.trigger.toolId && trigger.config.action === run.trigger.action);
-  if (!samePoll || !startOf(trigger, kept, false)) throw new RerunRefused("jobs.rerunChanged");
-  const [done] = await db.select({ id: runs.id }).from(runs).where(eq(runs.rerunOf, run.id));
-  if (done) throw new RerunRefused("jobs.rerunDone");
-  if (await triggerHold(db, trigger, now)) throw new RerunRefused("jobs.rerunHeld");
-  // The kinds with Jobs per hour and one at a time (`Scheduler.room`).
-  if (["poll", "webhook", "primitive"].includes(trigger.config.kind) && (await hourRoom(db, trigger, now)) === 0) throw new RerunRefused("jobs.rerunNoRoom");
+  if (!run.triggerId || !run.agentId || !ownerId) throw new RerunRefused("jobs.rerunGone");
+  const triggerId = run.triggerId;
+  const agentId = run.agentId;
+  // Checked under the trigger's lock, as the scheduler takes it before it counts and starts (`Scheduler.room`), in the
+  // transaction that makes the Job: no other start of the trigger, and no retention sweep of the failed Job, slips between.
+  const admit = async (tx: Tx) => {
+    const [trigger] = await tx
+      .select()
+      .from(triggers)
+      .where(and(eq(triggers.id, triggerId), eq(triggers.agentId, agentId)))
+      .for("no key update");
+    if (!trigger) throw new RerunRefused("jobs.rerunGone");
+    if (!trigger.enabled) throw new RerunRefused("jobs.rerunOff");
+    const [failed] = await tx.select({ removedAt: runs.contentRemovedAt }).from(runs).where(eq(runs.id, run.id)).for("update");
+    if (!failed || failed.removedAt) throw new RerunRefused("jobs.rerunRemoved");
+    // A poll's item is read by its tool's action, a change by the trigger's table: once either changed, the input isn't what the trigger would take.
+    const { config } = trigger;
+    const t = run.trigger;
+    const same =
+      t.type === "poll"
+        ? config.kind === "poll" && config.toolId === t.toolId && config.action === t.action
+        : t.type !== "event" || (config.kind === "primitive" && config.tableId === t.outputs.table_id);
+    if (!same || !startOf(trigger, kept, false)) throw new RerunRefused("jobs.rerunChanged");
+    // What the agent may still read, as the scheduler asks before it hands an item or a change on (`Scheduler.fireEvent`).
+    if (t.type === "poll" && (await pollProblemText(tx, agentId, t.toolId, t.action))) throw new RerunRefused("jobs.rerunAccess");
+    if (t.type === "event" && config.kind === "primitive" && config.tableId !== JOB) {
+      const [agent] = await tx.select({ bundles: agents.bundles, dataTables: tableScope }).from(agents).where(eq(agents.id, agentId));
+      if (!agent?.bundles.includes("data") || (agent.dataTables !== "all" && !agent.dataTables.includes(config.tableId)))
+        throw new RerunRefused("jobs.rerunAccess");
+    }
+    const [done] = await tx.select({ id: runs.id }).from(runs).where(eq(runs.rerunOf, run.id));
+    if (done) throw new RerunRefused("jobs.rerunDone");
+    if (await triggerHold(tx, trigger, now)) throw new RerunRefused("jobs.rerunHeld");
+    // The kinds with Jobs per hour and one at a time (`Scheduler.room`).
+    if (["poll", "webhook", "primitive"].includes(config.kind) && (await hourRoom(tx, trigger, now)) === 0) throw new RerunRefused("jobs.rerunNoRoom");
+    // A schedule has no Jobs per hour, and runs one at a time when it says so (`Scheduler.fireTrigger`).
+    if (config.kind === "schedule" && (await hourRoom(tx, { ...trigger, rateCap: Number.MAX_SAFE_INTEGER }, now)) === 0)
+      throw new RerunRefused("jobs.rerunNoRoom");
+  };
   let acknowledged = false;
   const runId = await engine
-    .startFromInput(trigger.id, ownerId, kept, {
+    .startFromInput(triggerId, ownerId, kept, {
       trial: false,
+      before: admit,
       byOther: actorId !== ownerId,
       inTx: async (tx, id) => {
         await tx.update(runs).set({ rerunOf: run.id }).where(eq(runs.id, id));
@@ -102,7 +125,7 @@ export async function rerunJob(
           jobId: id,
           action: "job.rerun",
           resource: { type: "job", id },
-          details: { triggerId: trigger.id, rerunOfJobId: run.id },
+          details: { triggerId, rerunOfJobId: run.id },
         });
       },
     })
