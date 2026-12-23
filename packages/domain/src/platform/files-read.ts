@@ -62,7 +62,14 @@ export function readFileTool(app: PlatformApp, job: JobIdentity, input: z.infer<
       span.setAttribute("dispand.attachment.id", file.id);
       return {
         ok: true,
-        output: { attachmentId: file.id, name: file.name, mime: file.mime, size: file.size, content: "The file's content comes with this result." },
+        output: {
+          attachmentId: file.id,
+          tableId: file.tableId,
+          name: file.name,
+          mime: file.mime,
+          size: file.size,
+          content: "The file's content comes with this result.",
+        },
       };
     } finally {
       span.setAttribute("dispand.result", result);
@@ -72,10 +79,13 @@ export function readFileTool(app: PlatformApp, job: JobIdentity, input: z.infer<
   });
 }
 
-/** Its Audit row's details: the file's id and size, never its name or content. */
+/**
+ * Its Audit row's details: the file's id and size, never its name or content, and a table's file's table, which
+ * scopes the row for the Jobs that read the Audit. A refused read names nothing, as `tables` resolves none.
+ */
 export const readFileDetails = (_input: unknown, output: unknown) => {
-  const read = output as { attachmentId: string; size: number } | undefined;
-  return read ? { attachmentId: read.attachmentId, bytes: read.size } : {};
+  const read = output as { attachmentId: string; tableId: string | null; size: number } | undefined;
+  return read ? { attachmentId: read.attachmentId, bytes: read.size, ...(read.tableId ? { tableId: read.tableId } : {}) } : {};
 };
 
 /**

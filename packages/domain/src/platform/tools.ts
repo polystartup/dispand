@@ -124,7 +124,10 @@ export type PlatformTool = {
    */
   spending?: true;
   /** What its Audit row tells of a call that went through, beyond the tool's name: kinds and counts read from the parsed input and its output. */
-  details?(input: unknown, output: unknown): { format?: string; bytes?: number; queries?: number; found?: number; items?: number; attachmentId?: string };
+  details?(
+    input: unknown,
+    output: unknown,
+  ): { format?: string; bytes?: number; queries?: number; found?: number; items?: number; attachmentId?: string; tableId?: string };
   /**
    * Its result is text from outside the workspace (a directory's, a marketplace's): reading it
    * steers the Job (`engine/steering.ts`), and a Job whose session can't run steered is refused it.

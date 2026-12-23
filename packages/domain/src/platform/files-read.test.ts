@@ -88,7 +88,7 @@ test("a file in a table the agent works on reaches the next model call, and its 
     .from(audit)
     .where(and(eq(audit.jobId, runId), eq(audit.action, "platform.call")));
   expect(row!.result).toBe("ok");
-  expect(row!.details).toEqual({ tool: "files_read", attachmentId: s.ids.file, bytes: PNG.length });
+  expect(row!.details).toEqual({ tool: "files_read", tableId: s.table.id, attachmentId: s.ids.file, bytes: PNG.length });
 });
 
 test("a Job reads a file of its own", async () => {
