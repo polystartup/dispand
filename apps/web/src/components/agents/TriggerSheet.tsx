@@ -17,6 +17,7 @@ import { FormField } from "../settings/parts.tsx";
 import { ScheduleTriggerPanel } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import { type PollForm, PollTriggerPanel } from "./PollTriggerPanel.tsx";
 import { type ChangeConfig, PrimitiveTriggerPanel } from "./PrimitiveTriggerPanel.tsx";
+import { TryTrigger } from "./TryTrigger.tsx";
 import { WebhookTriggerPanel } from "./WebhookTriggerPanel.tsx";
 import { firstChoice, type Ownership, ownershipAsk, RunsOn, type RunsOnChoice, useEnrolled } from "./RunsOn.tsx";
 import type { Trigger } from "./TriggerList.tsx";
@@ -254,7 +255,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
             <>
               <PollTriggerPanel
                 agentId={agentId}
-                triggerId={trigger?.id}
+                trigger={trigger}
                 config={poll}
                 rateCap={rateCap}
                 polls={trigger?.lastPolls ?? []}
@@ -285,6 +286,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
                 onChange={({ cron, timezone }) => setSchedule({ cron, timezone })}
                 onPause={setEnabled}
               />
+              {trigger && <TryTrigger trigger={trigger} label={t("try.now")} />}
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeSchedule" />
               <RunsOn id="trigger-runs-on" current={current} choice={runsOn} onChoice={pick} />
             </>

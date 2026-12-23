@@ -504,7 +504,11 @@
       "pollSource": "Une interrogation nomme un serveur ou une entrée du catalogue, pas les deux."
     },
     "notWebhook": "Seul un déclencheur Webhook a une URL.",
-    "checkThrottled": "Trop de vérifications : réessayez dans quelques minutes."
+    "checkThrottled": "Trop de vérifications : réessayez dans quelques minutes.",
+    "try": {
+      "personalOnly": "Cet agent ne fonctionne que sur un abonnement personnel, et un essai utilise l’identifiant de l’espace de travail : ajoutez une clé de l’espace de travail pour sa CLI sur le runner pour l’essayer.",
+      "oldRunner": "Le runner de cet agent est trop ancien pour un essai : mettez le runner à jour pour l’essayer."
+    }
   },
   "workflows": {
     "notFound": "Ce workflow n’existe pas.",
@@ -762,6 +766,8 @@
   },
   "jobs": {
     "manualOnly": "Seul un déclencheur manuel peut être lancé à la main.",
+    "tryKinds": "Seul un déclencheur Planification ou Interrogation peut être essayé.",
+    "tryNoItem": "L’interrogation n’a trouvé aucun élément sur lequel l’essayer : appuyez sur Vérifier pour voir ce qu’elle trouve.",
     "disabled": "Ce déclencheur est désactivé."
   },
   "skills": {

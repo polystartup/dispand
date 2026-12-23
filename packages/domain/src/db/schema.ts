@@ -646,11 +646,12 @@ export type RunStatus = (typeof RUN_STATUSES)[number];
  */
 export type RunTrigger =
   | { type: "manual"; timezone?: string; own?: true }
-  | { type: "schedule"; scheduledFor: string }
+  /** `trial`: a person tried the trigger (`Engine.startFromInput`); it runs steered, on the workspace's credential. */
+  | { type: "schedule"; scheduledFor: string; trial?: true }
   /** A primitive trigger's event, with what the trigger node gives the Job: the change. */
   | { type: "event"; eventId: string; outputs: Record<string, string> }
   /** A poll trigger's new item, with the action that found it and what the trigger node gives the Job: the item. */
-  | { type: "poll"; triggerId: string; itemId: string; toolId: string; action: string; outputs: Record<string, string> }
+  | { type: "poll"; triggerId: string; itemId: string; toolId: string; action: string; outputs: Record<string, string>; trial?: true }
   /** A webhook trigger's delivery (`triggers/webhooks.ts`), with what the trigger node gives the Job: what was sent. */
   | { type: "webhook"; triggerId: string; itemId: string; outputs: Record<string, string> }
   /** Another Job's consult (`engine/consults.ts`): its question row, and what the trigger node gives the Job (the question, who asks). */

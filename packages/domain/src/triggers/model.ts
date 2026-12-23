@@ -76,6 +76,7 @@ export const PollConfig = z.object({
   interval: z.number().int().min(60).max(86_400).default(300),
   continuation: PollContinuation.optional(),
 });
+export type PollConfig = z.infer<typeof PollConfig>;
 
 export const TriggerConfig = z.discriminatedUnion("kind", [
   /** Started by the owner: a conversation with the agent, or a button. */
