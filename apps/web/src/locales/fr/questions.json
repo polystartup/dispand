@@ -805,7 +805,8 @@
         "removed": "Supprimé",
         "changed": "Modifié",
         "same": "Inchangé",
-        "notText": "Pas du texte : gardé tel quel"
+        "notText": "Pas du texte : gardé tel quel",
+        "replaced": "Remplace un fichier qui n’est pas du texte"
       }
     }
   },

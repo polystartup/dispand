@@ -805,7 +805,8 @@
         "removed": "Removed",
         "changed": "Changed",
         "same": "Unchanged",
-        "notText": "Not text: kept as it is"
+        "notText": "Not text: kept as it is",
+        "replaced": "Replaces a file that isn't text"
       }
     }
   },

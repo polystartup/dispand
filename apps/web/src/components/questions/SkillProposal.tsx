@@ -5,7 +5,8 @@ import { LineDiff } from "./LineDiff.tsx";
 /** A `skills_write` item as the server stored it: the agent's input, and what the person must read beside it (`shown`). */
 type Input = { kind: "create" | "change"; name: string; files?: { path: string; text: string }[] };
 type Shown = { holders: string[]; steered: boolean; skillMd: string; before?: { files: { path: string; text: string | null }[] } };
-type File = { path: string; before?: string | null; after?: string };
+/** `kept`: a file that isn't text, which a change giving no other file leaves as it is. */
+type File = { path: string; before?: string | null; after?: string; kept?: true };
 
 /** The files before and after, by path inside the skill's folder: SKILL.md first, then the others as the agent gave them or kept. */
 function filesOf(input: Input, shown: Shown): File[] {
@@ -14,9 +15,15 @@ function filesOf(input: Input, shown: Shown): File[] {
   const after = new Map<string, string>([["SKILL.md", shown.skillMd]]);
   if (input.files) for (const f of input.files) after.set(f.path, f.text);
   // A change that gives no other file keeps them as they are.
-  else for (const [path, text] of before) if (path !== "SKILL.md" && text !== null) after.set(path, text);
+  const kept = new Set(input.files ? [] : [...before.keys()].filter((path) => path !== "SKILL.md"));
+  for (const path of kept) if (before.get(path) !== null) after.set(path, before.get(path)!);
   const paths = [...new Set([...after.keys(), ...before.keys()])];
-  return paths.map((path) => ({ path, ...(before.has(path) ? { before: before.get(path) } : {}), ...(after.has(path) ? { after: after.get(path) } : {}) }));
+  return paths.map((path) => ({
+    path,
+    ...(before.has(path) ? { before: before.get(path) } : {}),
+    ...(after.has(path) ? { after: after.get(path) } : {}),
+    ...(kept.has(path) && before.get(path) === null ? { kept: true as const } : {}),
+  }));
 }
 
 /**
@@ -53,13 +60,15 @@ function SkillFileChange({ file, change }: Readonly<{ file: File; change: boolea
       ? change
         ? "added"
         : null
-      : file.before === null
+      : file.kept
         ? "notText"
         : file.after === undefined
           ? "removed"
-          : file.before === file.after
-            ? "same"
-            : "changed";
+          : file.before === null
+            ? "replaced"
+            : file.before === file.after
+              ? "same"
+              : "changed";
   // A new skill's files and a change's changed ones start open: nothing the person approves is a click away from being missed.
   const open = state !== "same" && state !== "notText";
   const diff = state === "changed" ? lineDiff(file.before!, file.after!) : null;
@@ -70,7 +79,9 @@ function SkillFileChange({ file, change }: Readonly<{ file: File; change: boolea
         {state && <span className="ml-2 text-muted">{t(`proposal.skill.state.${state}`)}</span>}
       </summary>
       {state === "notText" ? null : state === "removed" ? (
-        <pre className="rounded-lg bg-hover p-2 text-[12px] break-words whitespace-pre-wrap line-through">{file.before}</pre>
+        file.before === null ? null : (
+          <pre className="rounded-lg bg-hover p-2 text-[12px] break-words whitespace-pre-wrap line-through">{file.before}</pre>
+        )
       ) : diff ? (
         <LineDiff lines={diff} />
       ) : state === "changed" ? (
