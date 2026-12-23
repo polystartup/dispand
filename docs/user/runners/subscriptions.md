@@ -20,11 +20,12 @@ Your subscription runs your own work on that runner, with that CLI's harness:
 
 - the Jobs and chats you start by hand,
 - the workflow runs you start yourself. Runs started on an older version of Dispand, which did not record who started them, stay on the model key,
-- the consults your own Jobs make, and the consults those make in turn, when every Job of the chain is yours and the first one is a Job or chat you started by hand.
+- the consults your own Jobs make, and the consults those make in turn, when every Job of the chain is yours and the first one is a Job or chat you started by hand,
+- the Jobs and workflow runs of your own schedules: a schedule you saved last, or a workflow you created. If someone else changes the schedule's agent, or the workflow's steps, the schedule moves to the model key until you save it again. A workflow run that started on someone else's version of the steps stays on the model key.
 
 It is never used for:
 
-- Jobs started by a schedule, a table change or a poll, and the consults they make,
+- Jobs started by a table change or a poll, other people's schedules, and the consults any schedule's Jobs make,
 - Jobs and workflow runs started by a page, and workflow runs started by a Job,
 - other people's work.
 

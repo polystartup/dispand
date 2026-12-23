@@ -85,7 +85,8 @@
   storage; that a model request goes out without a live grant checked at use; that someone else's
   work, or work its subscriber didn't start themselves, spends a subscription (their own work: a Job or chat they
   start by hand, a workflow run they start themselves, not a page's code or a Job, recorded on the run as it is
-  made, and a consult whose every Job up its chain is theirs, the first one started by hand, read
+  made, a consult whose every Job up its chain is theirs, the first one started by hand, and the Jobs and runs of a
+  schedule they own while no one else changed its agent or workflow since they last saved it, read
   again at each use); or that an action switches implicitly to another credential. What
   keeps it so: the person signs the CLI in on the supervisor, over SSH or the console, into a
   store only the supervisor reads (`dispand-runner sign-in`: Codex's own login, or a Claude
@@ -96,7 +97,11 @@
   random id: a setup token can't read its account, so a new sign-in is a new identity); a changed
   identity ends it. Only the enrolled
   person's own work on that runner (as above) is placed on their subscription, chosen once and
-  never switched; schedules, triggers, events, polls, pages, other people's work, and the consults
+  never switched; other people's schedules, a schedule someone else changed (`schedule_edits`, `schedules.others_edited`, set in the
+  transaction of any change of its agent, `recordAgentUpdated`, or of its workflow by someone else, and cleared only
+  by its owner's save; a workflow run also needs its own version saved by the owner; schedules that existed before
+  this check start unmarked, as we chose that existing schedules move to their owner's subscription), triggers,
+  events, polls, pages, other people's work, and the consults
   and workflow runs that aren't the person's own use the workspace's credential, and an action that can't use its subscription any more pauses, mid-turn too (its
   grant ended: it goes on only on a fresh grant, every check passing again), never moving to
   another credential. Each call its action makes is recorded with that subscriber and enrollment, and the plan

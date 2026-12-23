@@ -3,6 +3,7 @@ import type { AuditDetails } from "../audit/model.ts";
 import { type AuditEntry, recordAudit } from "../audit/record.ts";
 import type { Tx } from "../db/client.ts";
 import { agentConsults, agentNativePlugins, agents, agentSkills, agentTables, agentTools, skillPackageTools } from "../db/schema.ts";
+import { markScheduledEdits } from "../runners/grants.ts";
 
 /** Which kinds of settings a save of an agent changed; none when it changed none of them (its name, its model). */
 export type AgentChanges = Pick<AuditDetails, "instructions" | "access" | "permissions" | "toolId" | "harnessKind" | "reason">;
@@ -11,10 +12,12 @@ type By = Pick<AuditEntry, "ownerId" | "actor"> & { workspaceId: string; jobId?:
 
 /**
  * Records that an agent was changed, in the change's transaction: who, which agent and which kinds of
- * settings, never their content.
+ * settings, never their content. Every change of an agent passes here, so here it also marks the schedules
+ * someone else owns that run it: they stop using their owner's subscription until the owner saves them again.
  */
 export async function recordAgentUpdated(tx: Tx, by: By, agentId: string, details: AgentChanges = {}): Promise<void> {
   await recordAudit(tx, { ...by, action: "agent.updated", resource: { type: "agent", id: agentId }, details });
+  await markScheduledEdits(tx, agentId, by.ownerId);
 }
 
 /**

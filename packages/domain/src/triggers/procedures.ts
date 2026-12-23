@@ -2,7 +2,19 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, eventFires, fields, plugins, pollItems, polls, tables, triggerFires, triggers as triggersTable, WEBHOOK_SIGNATURES } from "../db/schema.ts";
+import {
+  agents,
+  eventFires,
+  fields,
+  plugins,
+  pollItems,
+  polls,
+  scheduleEdits,
+  tables,
+  triggerFires,
+  triggers as triggersTable,
+  WEBHOOK_SIGNATURES,
+} from "../db/schema.ts";
 import { triggerHold } from "../spending/holds.ts";
 import { deleteTriggers } from "../spending/kept.ts";
 import { lockFires } from "../engine/step-rows.ts";
@@ -409,6 +421,8 @@ const update = memberProcedure
         })
         .where(eq(triggersTable.id, input.id))
         .returning();
+      // Saved by its owner now: what others changed since is theirs to run (`runners/grants.ts`).
+      await tx.delete(scheduleEdits).where(eq(scheduleEdits.triggerId, input.id));
       // How many settings the call gave, never their values.
       await recordTrigger(tx, context, "trigger.updated", updated!, {
         instructions: config.kind === "manual" && updated!.instructions !== previous.instructions,

@@ -225,11 +225,14 @@ async function save(
     // Deleted meanwhile (an autosave racing the delete): nothing more is saved.
     if (current!.archivedAt) throw new ORPCError("NOT_FOUND", message("workflows.notFound"));
     const [stored] = await tx
-      .select({ def: workflowVersions.def })
+      .select({ def: workflowVersions.def, ownerId: workflowVersions.ownerId })
       .from(workflowVersions)
       .where(and(eq(workflowVersions.workflowId, workflow.id), eq(workflowVersions.version, current!.currentVersion)));
     let version = current!.currentVersion;
-    if (canonical(stored!.def) !== canonical(input.def)) {
+    // The schedule's owner saving steps someone else saved makes them theirs: a version of their own (`runners/grants.ts`).
+    const [schedule] = await tx.select({ ownerId: schedules.ownerId }).from(schedules).where(eq(schedules.workflowId, workflow.id));
+    const adopted = schedule?.ownerId === context.actorId && stored!.ownerId !== context.actorId;
+    if (adopted || canonical(stored!.def) !== canonical(input.def)) {
       version += 1;
       await tx.insert(workflowVersions).values({ workflowId: workflow.id, version, ownerId: context.actorId, def: input.def });
     }
@@ -240,6 +243,11 @@ async function save(
       .returning();
     // The schedule starts its runs as the workflow's creator.
     await syncSchedule(tx, workflow.ownerId, workflow.id, input.def, now);
+    // Its owner's save clears the mark; another person's change of what it runs sets it (`runners/grants.ts`).
+    await tx
+      .update(schedules)
+      .set({ othersEdited: sql`${schedules.ownerId} is distinct from ${context.actorId}` })
+      .where(and(eq(schedules.workflowId, workflow.id), version !== current!.currentVersion ? undefined : eq(schedules.ownerId, context.actorId)));
     return row!;
   });
   // As `get` gives it: the editor keeps the saved workflow as its cached `get`.

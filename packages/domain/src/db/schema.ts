@@ -1154,6 +1154,18 @@ export const triggerFires = pgTable(
   ],
 );
 
+/**
+ * A schedule trigger someone other than its owner changed what it runs since the owner last saved it: its Jobs no
+ * longer use the owner's subscription until the owner saves it again (`runners/grants.ts`). Set with that change (an
+ * agent's, under whatever locks its path holds), cleared by the owner's save. Kept off the trigger's row, and with no
+ * foreign key to it, so that setting it locks no trigger out of their order (`lockAgents` in `engine/step-rows.ts`).
+ * Its rows are locked after all of those: marks in trigger id order, and an owner's save clears its own last.
+ */
+// shortcut: a deleted trigger's mark stays (its id is never reused), sweep them if the table ever grows.
+export const scheduleEdits = pgTable("schedule_edits", {
+  triggerId: text("trigger_id").primaryKey(),
+});
+
 /** A schedule-triggered workflow's next fire; the scheduler claims due rows. */
 export const schedules = pgTable(
   "schedules",
@@ -1163,6 +1175,9 @@ export const schedules = pgTable(
       .references(() => workflows.id, { onDelete: "cascade" }),
     ownerId: text("owner_id").references(() => user.id, { onDelete: "set null" }),
     cron: text("cron").notNull(),
+    // Someone other than its owner changed what it runs since the owner last saved it: its Jobs or runs no longer use the
+    // owner's subscription until the owner saves it again (`runners/grants.ts`). Set with that change, cleared by the owner's save.
+    othersEdited: boolean("others_edited").notNull().default(false),
     timezone: text("timezone").notNull(),
     enabled: boolean("enabled").notNull().default(true),
     nextFireAt: timestamp("next_fire_at", { withTimezone: true }).notNull(),

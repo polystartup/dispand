@@ -1,8 +1,22 @@
 import { MAX_GRANT_TTL_MS, type Grant } from "@dispand/runner-protocol";
-import { and, eq, inArray, type SQL } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import type { Paused } from "../db/jsonb.ts";
-import { type JobCause, personalGrants, runs, type RunTrigger, stepRuns, subscriptionEnrollments, workspaces, type Placement } from "../db/schema.ts";
+import {
+  type JobCause,
+  personalGrants,
+  runs,
+  type RunTrigger,
+  scheduleEdits,
+  schedules,
+  stepRuns,
+  subscriptionEnrollments,
+  triggers,
+  workflows,
+  workflowVersions,
+  workspaces,
+  type Placement,
+} from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import { liveEnrollments } from "./enrollments.ts";
@@ -38,7 +52,16 @@ export type GrantEnd = "superseded" | "paused" | "ended" | "turn-end" | "revoked
 
 const counts = meter("runners");
 
-type RunFacts = { source: string; cause: JobCause | null; trigger: RunTrigger; ownerId: string | null; workspaceId: string };
+type RunFacts = {
+  source: string;
+  cause: JobCause | null;
+  trigger: RunTrigger;
+  ownerId: string | null;
+  workspaceId: string;
+  triggerId: string | null;
+  workflowId: string | null;
+  version: number;
+};
 
 /** A Job its person started by hand (a chat's included): never a schedule, a trigger, an event, a poll, a consult or a page's code. */
 const byHand = (run: RunFacts) => run.source === "agent" && run.cause?.kind === "user" && run.trigger.type === "manual";
@@ -46,25 +69,89 @@ const byHand = (run: RunFacts) => run.source === "agent" && run.cause?.kind === 
 /**
  * The person whose own work this run's action on CLI `kind` (one of `OPEN`) is, read now; null for anyone else's and
  * for no one's: a Job they started by hand, a workflow run they started themselves (not a page's code or a Job,
- * recorded as the run was made), and a consult whose every Job up its chain is theirs and whose first one they
- * started by hand. Never a schedule's, a trigger's, an event's, a poll's or a page's work.
+ * recorded as the run was made), a consult whose every Job up its chain is theirs and whose first one they
+ * started by hand, and the Jobs and runs of a schedule they own, while no one else changed what it runs since they
+ * last saved it (`othersEdited`). Never a trigger's, an event's, a poll's or a page's work, nor a consult under a schedule.
  */
 export async function ownActor(db: Db | Tx, run: RunFacts, kind: string): Promise<string | null> {
   const person = run.ownerId;
   if (!personalSwitch.on || !OPEN.has(kind) || !person) return null;
   if (byHand(run)) return person;
+  if (run.trigger.type === "schedule") return (await scheduleOwner(db, run)) === person ? person : null;
   if (run.source === "workflow") return run.trigger.type === "manual" && run.trigger.own ? person : null;
   let at = run;
   // Each consult's asker was made before it: the walk ends.
   while (at.cause?.kind === "consult") {
     const [asker] = await db
-      .select({ source: runs.source, cause: runs.cause, trigger: runs.trigger, ownerId: runs.ownerId, workspaceId: runs.workspaceId })
+      .select({
+        source: runs.source,
+        cause: runs.cause,
+        trigger: runs.trigger,
+        ownerId: runs.ownerId,
+        workspaceId: runs.workspaceId,
+        triggerId: runs.triggerId,
+        workflowId: runs.workflowId,
+        version: runs.version,
+      })
       .from(runs)
       .where(eq(runs.id, at.cause.jobId));
     if (asker?.ownerId !== person) return null;
     at = asker;
   }
   return at !== run && byHand(at) ? person : null;
+}
+
+/**
+ * Who owns the schedule that made this run, read now: null once it is gone, while it is marked as changed by someone
+ * else, or for a workflow run whose own version (a run keeps the one it started on) someone else saved.
+ */
+async function scheduleOwner(db: Db | Tx, run: RunFacts): Promise<string | null> {
+  const [s] =
+    run.source === "workflow"
+      ? await db
+          .select({
+            ownerId: schedules.ownerId,
+            othersEdited: sql<boolean>`${schedules.othersEdited} or ${workflowVersions.ownerId} is distinct from ${schedules.ownerId}`,
+          })
+          .from(schedules)
+          .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, schedules.workflowId), eq(workflowVersions.version, run.version)))
+          .where(eq(schedules.workflowId, run.workflowId ?? ""))
+      : await db
+          .select({ ownerId: triggers.ownerId, othersEdited: sql<boolean>`${scheduleEdits.triggerId} is not null` })
+          .from(triggers)
+          .leftJoin(scheduleEdits, eq(scheduleEdits.triggerId, triggers.id))
+          .where(and(eq(triggers.id, run.triggerId ?? ""), eq(triggers.kind, "schedule")));
+  return s && !s.othersEdited ? s.ownerId : null;
+}
+
+/**
+ * Marks the schedules that run agent `agentId` and that someone other than `editorId` (null: no person) owns, in the
+ * transaction that changes the agent: an agent trigger's schedule, and the schedule of every workflow whose current
+ * version has a step of that agent. Only the owner's save of the schedule clears the mark.
+ */
+export async function markScheduledEdits(tx: Tx, agentId: string, editorId: string | null) {
+  const others = (owner: typeof triggers.ownerId | typeof schedules.ownerId) => (editorId ? sql`${owner} is distinct from ${editorId}` : sql`true`);
+  // A plain read of its triggers, no lock: the caller may hold its runs already (`scheduleEdits`).
+  await tx
+    .insert(scheduleEdits)
+    .select(
+      tx
+        .select({ triggerId: triggers.id })
+        .from(triggers)
+        .where(and(eq(triggers.agentId, agentId), eq(triggers.kind, "schedule"), others(triggers.ownerId)))
+        .orderBy(triggers.id),
+    )
+    // Rewritten, not skipped, when it is there: the write holds the mark, so an owner's save clearing it waits for this change.
+    .onConflictDoUpdate({ target: scheduleEdits.triggerId, set: { triggerId: sql`excluded.trigger_id` } });
+  const running = tx
+    .select({ id: workflows.id })
+    .from(workflows)
+    .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion)))
+    .where(sql`${workflowVersions.def}->'steps' @> ${JSON.stringify([{ agentId }])}::jsonb`);
+  await tx
+    .update(schedules)
+    .set({ othersEdited: true })
+    .where(and(inArray(schedules.workflowId, running), others(schedules.ownerId)));
 }
 
 async function placeOf(db: Db | Tx, workspaceId: string) {
@@ -121,7 +208,16 @@ export async function checkPlacement(db: Db | Tx, stepRunId: string): Promise<Ch
       status: stepRuns.status,
       runnerId: stepRuns.runnerId,
       harness: stepRuns.harness,
-      run: { source: runs.source, cause: runs.cause, trigger: runs.trigger, ownerId: runs.ownerId, workspaceId: runs.workspaceId },
+      run: {
+        source: runs.source,
+        cause: runs.cause,
+        trigger: runs.trigger,
+        ownerId: runs.ownerId,
+        workspaceId: runs.workspaceId,
+        triggerId: runs.triggerId,
+        workflowId: runs.workflowId,
+        version: runs.version,
+      },
     })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
