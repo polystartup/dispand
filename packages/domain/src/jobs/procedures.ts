@@ -18,6 +18,8 @@ import { engineError, runQuestion } from "../workflows/procedures.ts";
 import { jobAgentNameSql } from "./agent-name.ts";
 import { consultsOfJob } from "./consults.ts";
 import { jobDid } from "./did.ts";
+import { RerunRefused, rerunJob } from "./rerun.ts";
+import { authorize } from "../workspace/authorize.ts";
 import { rightsOf } from "../platform/rights.ts";
 import { inReadableRun, readableIds, readableRun, runNotFound, type RunReader, stillReadable } from "../workspace/access.ts";
 import { recordingReads } from "../workspace/private-reads.ts";
@@ -138,6 +140,28 @@ const tryChanges = memberProcedure
   .handler(async ({ input, context }) => {
     const { trigger, workspaceId } = await triggerOf(context, input.triggerId);
     return recordedChanges(context.db, workspaceId, trigger);
+  });
+
+/**
+ * Runs a failed Job again (`rerunJob`): its person, or a person who manages its workspace, never a Job; anyone else
+ * gets NOT_FOUND, as for a Job not there. Its person's streams then hear that what needs them changed.
+ */
+const rerun = signedInProcedure
+  .use(notJob)
+  .input(z.object({ runId: z.string() }))
+  .handler(async ({ input, context }) => {
+    const done = await inReadableRun(context, input.runId, async (run, place) => {
+      const role = await authorize(context.db, context.ownerId, place.organizationId, place.workspaceId);
+      const now = (context.now ?? (() => new Date()))();
+      const started = await rerunJob(context, run, context.ownerId, role, now).catch((err: unknown) => {
+        if (err instanceof RerunRefused) throw new ORPCError("BAD_REQUEST", message(err.key));
+        return engineError(err);
+      });
+      if (started?.acknowledged && run.ownerId) context.engine.attentionChanged(run.workspaceId, run.ownerId);
+      return started;
+    });
+    if (!done) throw runNotFound();
+    return { runId: done.runId };
   });
 
 /** A Job's definition, as it was created: what its run page and its conversation name the steps from. */
@@ -315,4 +339,4 @@ const did = signedInProcedure.input(z.object({ runId: z.string() })).handler(({ 
   }),
 );
 
-export const jobs = { start, try: tryTrigger, tryChanges, def, consults, list, get, did };
+export const jobs = { start, try: tryTrigger, tryChanges, rerun, def, consults, list, get, did };

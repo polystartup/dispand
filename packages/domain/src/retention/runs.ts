@@ -51,6 +51,8 @@ export const RUN_ROWS = [
       "failureAcknowledgedAt",
       "failureAcknowledgedBy",
       "contentRemovedAt",
+      // The failed Job it runs again: an id.
+      "rerunOf",
       // When it became steered: a time, no content.
       "steeredAt",
       // Whose conversation it is, and since when it is shared: who reads the record.

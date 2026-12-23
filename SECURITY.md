@@ -446,7 +446,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **A worker's only route is its supervisor.**
   [`egress.test.ts`](apps/runner/test/sandbox/egress.test.ts): "reaches no metadata, host, supervisor or other worker address, by any form or name; a public host, and the model forwarder".
 - **A personal subscription is spent only on its subscriber's own work, and never enters a worker.** Their own work: a Job
-  or chat they start by hand, a workflow run they start themselves (not a page's code or a Job), a consult whose
+  or chat they start by hand (or run again themselves when it failed), a workflow run they start themselves (not a page's code or a Job), a consult whose
   every Job up its chain is theirs, the first one started by hand, and the Jobs and runs of a schedule they own unless it
   is kept on the workspace's model key. Others may edit the schedule, its agent or its workflow without telling them, and
   it stays theirs; only the person themselves takes a schedule over or takes it off the workspace key (an agent only
@@ -458,6 +458,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "anyone who edits it may keep her schedule on the workspace key; only she takes it off, or someone takes it over";
   "a Job sets whose a schedule is, or its key, only as the person themselves approved it; a revoked enrollment still ends it";
   [`proposals.test.ts`](packages/domain/src/platform/proposals.test.ts): "Runs on in a proposal: its owner approves their own subscription; someone else's approval can't set it, nor an agent alone";
+  [`rerun.test.ts`](packages/domain/src/jobs/rerun.test.ts): "a manager runs a member's failed Job again as theirs, on the workspace's credential; another member may not";
   [`supervisor.test.ts`](apps/runner/src/subscriptions/supervisor.test.ts): "the subscription logins are never among a worker's mounts".
 - **An agent's model tags only filter the workspace's own harnesses, and a step's choice is made once.** A "Match tags"
   rule picks among the workspace's harnesses that pass what a Fixed choice passes; a subscription is used only for its

@@ -76,6 +76,7 @@ const LISTED: Record<string, [Kind, string]> = {
   "personal_grants.runner_id → runners": ["written", "issueGrant: the step's runner, its enrollment's"],
   "personal_grants.step_run_id → step_runs": ["written", "issueGrant: the step, its run's workspace"],
   "runs.agent_id → agents": ["written", "Engine.createJob: the agent's workspace"],
+  "runs.rerun_of → runs": ["written", "jobs/rerun.ts: the failed Job, of the trigger the new Job is made from"],
   "runs.conversation_id → runs": ["written", "Engine.createJob, Engine.createRun: itself, or a consult's asking run, in the same workspace"],
   "runs.root_id → roots": ["checked", "Engine.createJob"],
   "runs.trigger_id → triggers": ["written", "Engine.createJob: the trigger of its agent"],

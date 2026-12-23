@@ -78,6 +78,8 @@ export async function ownActor(db: Db | Tx, run: RunFacts, kind: string): Promis
   if (!personalSwitch.on || !OPEN.has(kind) || !person) return null;
   // A trial runs steered, which a personal worker can't: always on the workspace's credential.
   if ("trial" in run.trigger && run.trigger.trial) return null;
+  // A failed Job someone else ran again is never its person's own work.
+  if ("byOther" in run.trigger && run.trigger.byOther) return null;
   if (byHand(run)) return person;
   if (run.trigger.type === "schedule") return (await onSubscription(db, run)) ? person : null;
   if (run.source === "workflow") return run.trigger.type === "manual" && run.trigger.own ? person : null;

@@ -731,7 +731,16 @@
     "tryKinds": "Seul un déclencheur Planification, Interrogation ou Changement de table sur l’une de vos tables peut être essayé.",
     "tryNoItem": "L’interrogation n’a trouvé aucun élément sur lequel l’essayer : appuyez sur Vérifier pour voir ce qu’elle trouve.",
     "tryNoChange": "Ce changement n’est pas de ceux pour lesquels le déclencheur lance un Job maintenant : choisissez-en un autre dans la liste.",
-    "disabled": "Ce déclencheur est désactivé."
+    "disabled": "Ce déclencheur est désactivé.",
+    "rerunNotFailed": "Seul un Job en échec peut être relancé.",
+    "rerunKinds": "Seul un Job d’une planification, d’un bouton, d’une interrogation, d’un webhook ou d’un changement de table peut être relancé.",
+    "rerunGone": "Son déclencheur, son agent ou sa personne a été supprimé depuis : ce Job ne peut pas être relancé.",
+    "rerunOff": "Son déclencheur est désactivé : activez-le pour relancer ce Job.",
+    "rerunChanged": "Son déclencheur a changé depuis : ce Job ne peut pas être relancé sur la même entrée.",
+    "rerunRemoved": "Ce qui a lancé ce Job a été supprimé après la durée de conservation : il ne peut pas être relancé.",
+    "rerunDone": "Ce Job a déjà été relancé.",
+    "rerunHeld": "Un budget retient les nouveaux Jobs de ce déclencheur : ce Job ne peut pas être relancé maintenant.",
+    "rerunNoRoom": "Ce déclencheur ne peut pas lancer un autre Job maintenant : il a atteint ses Jobs par heure, ou il lance un Job à la fois et un Job est en cours. Réessayez plus tard."
   },
   "skills": {
     "toolsUnavailable": "Cette compétence exige des outils indisponibles sur ce harnais.",

@@ -644,16 +644,18 @@ export type RunStatus = (typeof RUN_STATUSES)[number];
  * What started a run: the owner (from a browser, in its `timezone`), or a schedule's fire for `scheduledFor` (ISO 8601, UTC).
  * A workflow run its person started themselves, not a page's code or a Job, has `own` (`runners/grants.ts`).
  */
+/** `byOther`: a failed Job someone other than its person ran again (`jobs/rerun.ts`): on the workspace's credential, never their subscription. */
+type OthersRerun = { byOther?: true };
 export type RunTrigger = (
-  | { type: "manual"; timezone?: string; own?: true }
+  | ({ type: "manual"; timezone?: string; own?: true } & OthersRerun)
   /** `trial`: a person tried the trigger (`Engine.startFromInput`); it runs steered, on the workspace's credential. */
-  | { type: "schedule"; scheduledFor: string; trial?: true }
+  | ({ type: "schedule"; scheduledFor: string; trial?: true } & OthersRerun)
   /** A primitive trigger's event, with what the trigger node gives the Job: the change. */
-  | { type: "event"; eventId: string; outputs: Record<string, string>; trial?: true }
+  | ({ type: "event"; eventId: string; outputs: Record<string, string>; trial?: true } & OthersRerun)
   /** A poll trigger's new item, with the action that found it and what the trigger node gives the Job: the item. */
-  | { type: "poll"; triggerId: string; itemId: string; toolId: string; action: string; outputs: Record<string, string>; trial?: true }
+  | ({ type: "poll"; triggerId: string; itemId: string; toolId: string; action: string; outputs: Record<string, string>; trial?: true } & OthersRerun)
   /** A webhook trigger's delivery (`triggers/webhooks.ts`), with what the trigger node gives the Job: what was sent. */
-  | { type: "webhook"; triggerId: string; itemId: string; outputs: Record<string, string> }
+  | ({ type: "webhook"; triggerId: string; itemId: string; outputs: Record<string, string> } & OthersRerun)
   /** Another Job's consult (`engine/consults.ts`): its question row, and what the trigger node gives the Job (the question, who asks). */
   | { type: "consult"; questionId: string; outputs: Record<string, string> }
   /** An update's conflicts the owner handed to Stem (`plugins/resolve.ts`), as the trigger node gives them to the Job. */
@@ -1020,8 +1022,15 @@ export const runs = pgTable(
     setupWakeAt: timestamp("setup_wake_at", { withTimezone: true }),
     // When its person took its setup out of their Inbox ("Not now"); gone once its agent asks for something new (`platform/setup-inbox.ts`).
     setupPostponedAt: timestamp("setup_postponed_at", { withTimezone: true }),
+    // The failed Job this one runs again (`jobs/rerun.ts`): one Job at most per failed Job, kept when that one goes.
+    rerunOf: text("rerun_of").references((): AnyPgColumn => runs.id, { onDelete: "set null" }),
   },
   (t) => [
+    uniqueIndex("runs_rerun_of_idx").on(t.rerunOf),
+    // The few Jobs run again, by trigger: what a trigger's Jobs per hour count (`rerunsSince`).
+    index("runs_reruns_idx")
+      .on(t.triggerId, t.createdAt)
+      .where(sql`${t.rerunOf} is not null`),
     // The few conversations whose agent owes that turn: what the scheduler looks through.
     index("runs_setup_wake_idx")
       .on(t.setupWakeAt)

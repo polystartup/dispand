@@ -39,7 +39,8 @@
       "finished": "Job terminé",
       "failed": "Job en échec",
       "skipped": "Aucun Job démarré",
-      "failureAcknowledged": "Échec pris en compte"
+      "failureAcknowledged": "Échec pris en compte",
+      "rerun": "Job en échec relancé"
     },
     "checkpoint": {
       "reached": "Point de contrôle atteint",
@@ -212,6 +213,7 @@
     "rootId": "Cause racine",
     "questionId": "Question",
     "consultedJobId": "Job consulté",
+    "rerunOfJobId": "Job relancé",
     "proposalId": "Proposition",
     "toolId": "Id de l’outil",
     "tableId": "Id de la table",

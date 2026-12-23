@@ -130,6 +130,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "connectedApps.disconnect",
     "connectedApps.list",
     "files.hold",
+    "jobs.rerun",
     "jobs.try",
     "jobs.tryChanges",
     "memories.mine",

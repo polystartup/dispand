@@ -124,6 +124,12 @@ Status: Prototype
   - A run or a Job still going can be **stopped** from its page: its open steps fail with
     "Stopped", its questions expire and its sessions end at once, whatever they were doing. A
     stopped run is never resumed.
+  - A Job of a schedule, a button, a poll, a webhook or a table change that **failed** can be **run again**, once, by
+    its person or a person who manages the workspace: a new Job of its trigger starts from the input the failed one was
+    given (the same time, item, delivery or change), with the trigger and the agent as they are now, and the failure is
+    seen to. It stays the failed Job's person's, on their subscription only when they pressed. It counts toward the
+    trigger's Jobs per hour and waits on nothing a budget holds. A stopped Job, a chat, a trial, one whose trigger is off,
+    deleted or now reads another input, or one whose input retention removed, is not run again.
   - An agent's Jobs touch the workspace's data only if the agent was given a bundle: **Work on
     data** (rows of all tables, or of chosen ones) and **Change tables and fields**. Within a
     bundle a Job asks nothing; outside it, it is refused. Taking a bundle or a table back

@@ -1,5 +1,5 @@
-import { notTrial } from "./kept-input.ts";
-import { and, asc, type Column, count, desc, eq, gt, inArray, isNull, max, notInArray, sql } from "drizzle-orm";
+import { hourRoom, notTrial } from "./kept-input.ts";
+import { and, asc, type Column, desc, eq, inArray, isNull, max, notInArray, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { meetsConditions, watches } from "./watch.ts";
 import { detached, eachScope, inRunScope, inScope, refuses, type Scope, SYSTEM } from "../db/scope.ts";
@@ -201,7 +201,6 @@ const BATCH = 20;
 const UNREADABLE_RETRY_MS = 5 * 60_000;
 /** The most events, and deferred fires, one tick takes; the rest wait for the next. */
 const EVENT_BATCH = 100;
-const HOUR_MS = 3_600_000;
 
 /** What a poll of a tool waiting for its owner's sign-in says on its trigger. */
 export const NEEDS_SIGN_IN_POLL = stored("tools.fail.pollNeedsSignIn");
@@ -1147,24 +1146,7 @@ export class Scheduler {
     const hold = await triggerHold(tx, trigger, now);
     await markWaiting(tx, trigger, hold?.by[0]);
     if (hold) return 0;
-    const hourAgo = new Date(now.getTime() - HOUR_MS);
-    const [recent] = takesItems(trigger.kind)
-      ? await tx
-          .select({ jobs: count() })
-          .from(pollItems)
-          .where(and(eq(pollItems.triggerId, trigger.id), gt(pollItems.startedAt, hourAgo)))
-      : await tx
-          .select({ jobs: count() })
-          .from(eventFires)
-          .where(and(eq(eventFires.triggerId, trigger.id), gt(eventFires.startedAt, hourAgo)));
-    const left = Math.max(0, trigger.rateCap - recent!.jobs);
-    if (left === 0 || trigger.concurrency !== "one-at-a-time") return left;
-    const [active] = await tx
-      .select({ id: runs.id })
-      .from(runs)
-      .where(and(eq(runs.triggerId, trigger.id), inArray(runs.status, ["running", "waiting"]), notTrial))
-      .limit(1);
-    return active ? 0 : 1;
+    return hourRoom(tx, trigger, now);
   }
 
   /** One event's fire for one trigger, in its own span and savepoint; a failure leaves it deferred, for the next tick. */
