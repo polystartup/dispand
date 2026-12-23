@@ -10,7 +10,11 @@ vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiMo
 const { fake } = await import("../test/fake-api.ts");
 // The graph and its side panel aren't what's under test.
 vi.mock("../components/workflow/Canvas.tsx", () => ({ Canvas: () => null }));
-vi.mock("../components/workflow/StepPanel.tsx", () => ({ StepPanel: () => null }));
+// Its schedule's "Make it mine" stands in for the panel's ownership controls.
+vi.mock("../components/workflow/StepPanel.tsx", () => ({
+  StepPanel: ({ ownership }: { ownership?: { apply: (ask: { takeOver: true }) => void } }) =>
+    ownership ? <button onClick={() => ownership.apply({ takeOver: true })}>Make it mine</button> : null,
+}));
 const { Route } = await import("./_app.settings.workflows.$id.tsx");
 
 beforeEach(() => {
@@ -89,4 +93,31 @@ test("Back after deleting a workflow doesn't reopen it from the cache", async ()
   await act(async () => refuse(new Error("Not found")));
   expect((await screen.findByRole("alert")).textContent).toBe("Could not load the workflow.");
   expect(screen.queryByRole("textbox", { name: "Workflow name" })).toBeNull();
+});
+
+test("taking a workflow's schedule over goes through the autosave queue, and an edit made meanwhile keeps asking it", async () => {
+  const user = userEvent.setup();
+  const trigger = {
+    type: "schedule" as const,
+    field: { id: "start", key: "start", type: "schedule" as const, label: "Every day", cron: "0 9 * * *", timezone: "UTC" },
+  };
+  const workflow = { id: "wf_1", name: "Invoices", version: 1, def: { trigger, steps: [], edges: [] }, updatedAt: new Date(), archived: false, fires: [] };
+  const schedule = { enabled: true, nextFireAt: null, workspaceKey: false, owner: { name: "Ada", you: false } };
+  fake.workflows.get.mockResolvedValue({ ...workflow, schedule } as never);
+  let release = () => {};
+  fake.workflows.update.mockImplementationOnce(
+    async ({ name }) => new Promise((done) => (release = () => done({ ...workflow, name, version: 2, schedule } as never))),
+  );
+  fake.workflows.update.mockImplementation(async ({ name }) => ({ ...workflow, name, version: 3, schedule }) as never);
+  show();
+  const name = await screen.findByRole("textbox", { name: "Workflow name" });
+  // A save in flight; the take-over waits behind it, and an edit typed meanwhile carries it on.
+  await user.type(name, " 2");
+  await vi.waitFor(() => expect(fake.workflows.update).toHaveBeenCalledTimes(1), { timeout: 5000 });
+  await user.click(screen.getByRole("button", { name: "Make it mine" }));
+  await user.type(name, "b");
+  act(() => release());
+  await vi.waitFor(() => expect(fake.workflows.update).toHaveBeenCalledTimes(2), { timeout: 5000 });
+  expect(fake.workflows.update.mock.calls[0]![0]).not.toHaveProperty("takeOver");
+  expect(fake.workflows.update.mock.calls[1]![0]).toMatchObject({ name: "Invoices 2b", takeOver: true });
 });
