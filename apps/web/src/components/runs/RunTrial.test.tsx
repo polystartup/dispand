@@ -9,7 +9,7 @@ vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts"))
 const navigate = vi.fn();
 vi.mock("@tanstack/react-router", async (original) => ({ ...(await original<typeof import("@tanstack/react-router")>()), useNavigate: () => navigate }));
 const { fake } = await import("../../test/fake-api.ts");
-const { TrialActions } = await import("./RunTrial.tsx");
+const { isTrial, TrialActions } = await import("./RunTrial.tsx");
 
 afterEach(() => {
   cleanup();
@@ -67,4 +67,27 @@ test("a trial of a trigger saved since it started asks to try it once more befor
   expect(await screen.findByText("It was changed since this trial: try it once more before you turn it on.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Turn it on" })).toBeNull();
   expect(screen.getByRole("button", { name: "Try once more" })).toBeTruthy();
+});
+
+test("an off schedule says it runs at its next time, and shows why it couldn't be turned on; an off change says which changes start a Job", async () => {
+  const schedule = { kind: "schedule", cron: "0 9 * * *", timezone: "UTC" };
+  fake.triggers.get.mockResolvedValue(triggerRow({ kind: "schedule", enabled: false, tryRefused: null, config: schedule } as never));
+  fake.triggers.update.mockRejectedValue(new Error("Its agent is paused."));
+  const user = mount({ type: "schedule", trial: true });
+  const turnOn = await screen.findByRole("button", { name: "Turn it on" });
+  expect(document.getElementById(turnOn.getAttribute("aria-describedby")!)!.textContent).toBe("It runs at its next scheduled time.");
+  await user.click(turnOn);
+  expect((await screen.findByRole("alert")).textContent).toBe("Its agent is paused.");
+  cleanup();
+
+  const change = { kind: "primitive", tableId: "tbl_1", operations: ["updated"] };
+  fake.triggers.get.mockResolvedValue(triggerRow({ kind: "primitive", enabled: false, tryRefused: null, config: change } as never));
+  mount({ type: "event", trial: true, eventId: "evt_1" });
+  expect(await screen.findByText(/^Changes made while it was off start no Job/)).toBeTruthy();
+});
+
+test("only a Job started by Try it is a trial", () => {
+  expect(isTrial({ type: "schedule", trial: true })).toBe(true);
+  expect(isTrial({ type: "schedule" })).toBe(false);
+  expect(isTrial({ type: "manual", trial: false })).toBe(false);
 });
