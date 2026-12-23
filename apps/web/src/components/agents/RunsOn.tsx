@@ -34,9 +34,10 @@ export function firstChoice(current: Ownership | null, enrolled: boolean): RunsO
  */
 export function ownershipAsk(current: Ownership | null, choice: RunsOnChoice, takeOver: boolean, enrolled: boolean) {
   if (!current) return choice === "key" && enrolled ? { workspaceKey: true } : {};
-  const ask: { takeOver?: true; workspaceKey?: boolean } = takeOver || (choice === "mine" && !current.owner?.you) ? { takeOver: true } : {};
-  // Without an owner or a subscription of yours it already runs on the key: nothing to pin.
-  if (choice === "key" && !current.workspaceKey && (current.owner || enrolled)) ask.workspaceKey = true;
+  // Ownerless, a save makes it the saver's already (`ownershipAfter`): no take-over to send.
+  const ask: { takeOver?: true; workspaceKey?: boolean } = takeOver || (choice === "mine" && current.owner && !current.owner.you) ? { takeOver: true } : {};
+  // Becoming yours, or ownerless, without a subscription of yours, it runs on the key already: nothing to pin.
+  if (choice === "key" && !current.workspaceKey && (enrolled || (current.owner && !ask.takeOver))) ask.workspaceKey = true;
   if (choice === "mine" && current.workspaceKey) ask.workspaceKey = false;
   return ask;
 }
