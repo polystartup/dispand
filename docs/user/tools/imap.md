@@ -1,6 +1,6 @@
 ---
 title: Other mail providers (IMAP)
-description: Connect a mailbox by IMAP with an app password, so agents can search and read mail, and start a Job for each new message.
+description: Connect a mailbox by IMAP with an app password, so agents can search, read and draft mail, and start a Job for each new message.
 sidebar:
   order: 3
   label: Mail by IMAP
@@ -19,6 +19,7 @@ For Gmail, use [Gmail](gmail.md). Outlook.com, Hotmail and Live addresses don't 
 | Search messages (`search_messages`) | Finds messages in a folder (the inbox by default) by words and by date, newest first, 50 a page | No |
 | Read a message (`get_message`) | Gives its headers, its text, and the list of its attachments | No |
 | Read an attachment (`get_attachment`) | Gives one attachment as a file, up to 10 MiB | No |
+| Create a draft (`create_draft`) | Saves a new message, or a reply in its thread, in your Drafts folder: you review and send it from your mail app | No |
 
 Each action is one connection to your mail server, closed right after it, for at most 30 seconds and 16 MiB. Dispand keeps no copy of your mail: what an agent reads stays in its Job, like any tool result. See [Tool permissions](../inbox/permissions.md).
 

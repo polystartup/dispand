@@ -172,7 +172,7 @@ function entryTarget(entry: HttpEntry, settings: Record<string, string>): { url:
     const mail = mailTool(settings);
     if ("key" in mail) bad(mail.key, "values" in mail ? mail.values : undefined);
     if (!mail.password.trim()) bad("tools.settingMissing", { label: entry.settings.find((s) => s.key === "password")!.label });
-    return { url: mail.url, headers: { user: mail.user, password: mail.password }, name: mail.name };
+    return { url: mail.url, headers: { address: mail.name, user: mail.user, password: mail.password }, name: mail.name };
   }
   try {
     return { url: entry.url, headers: fillHeaders(entry, settings) };
