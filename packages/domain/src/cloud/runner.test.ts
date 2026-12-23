@@ -1468,15 +1468,54 @@ test("the agent's model overrides the harness's for cloud sessions", async () =>
   expect(model.harnesses[0]!.model).toBe("bigger");
 });
 
-test("too many model calls in one turn fail the step", async () => {
-  const loop: Script[] = Array.from({ length: 60 }, (_, i) => use("ask_user", { questions: [] }, `c${i}`));
-  const model = fakeModel(...loop);
+test("at 50 model calls in one turn the Job asks its person, and Go on starts the count again", async () => {
+  const loop: Script[] = Array.from({ length: 50 }, (_, i) => use("ask_user", { questions: [] }, `c${i}`));
+  const model = fakeModel(...loop, say("Done."));
   const { engine, workflow, harness } = await setup(buttonStep, { client: model.client });
   await priceM(engine.db, harness.id);
   const runId = await engine.startRun(workflow.id);
-  const run = await until(engine, runId, "failed");
-  expect(run.error).toBe(stored("cloud.fail.tooManyCalls"));
+  const q = await pendingQuestion(engine, runId);
+  expect(q.kind).toBe("approval");
+  expect(q.payload).toMatchObject({
+    kind: "permission",
+    toolName: "turn_limit",
+    input: { calls: 50, spentMicros: expect.any(Number), chat: false },
+    canAlwaysAllow: false,
+  });
   expect(model.inputs).toHaveLength(50);
+  await engine.answer(q.id, { kind: "permission", decision: "allow" });
+  await until(engine, runId, "succeeded");
+  expect(model.inputs).toHaveLength(51);
+  expect(model.inputs[50]!.items.at(-1)).toEqual({ role: "user", text: TEXTS.wentOn });
+});
+
+test("Stop at the bound of model calls ends the Job as stopped by hand", async () => {
+  const loop: Script[] = Array.from({ length: 50 }, (_, i) => use("ask_user", { questions: [] }, `c${i}`));
+  const model = fakeModel(...loop, say("never"));
+  const { engine, workflow, harness } = await setup(buttonStep, { client: model.client });
+  await priceM(engine.db, harness.id);
+  const runId = await engine.startRun(workflow.id);
+  const q = await pendingQuestion(engine, runId);
+  await engine.answer(q.id, { kind: "permission", decision: "deny" });
+  const run = await until(engine, runId, "failed");
+  expect(run.error).toBe(STOPPED);
+  expect(model.inputs).toHaveLength(50);
+});
+
+test("in a chat, the bound of model calls asks in the chat, and Stop ends the turn, not the chat", async () => {
+  const loop: Script[] = Array.from({ length: 50 }, (_, i) => use("ask_user", { questions: [] }, `c${i}`));
+  const model = fakeModel(...loop, say("Here."));
+  const { engine, workflow, harness } = await setup(chat, { client: model.client });
+  await priceM(engine.db, harness.id);
+  const runId = await engine.startRun(workflow.id);
+  const q = await pendingQuestion(engine, runId);
+  expect(q).toMatchObject({ placement: "chat", payload: { toolName: "turn_limit", input: { chat: true } } });
+  await engine.answer(q.id, { kind: "permission", decision: "deny" });
+  await stepWhen(engine, runId, "n_chat", (s) => !s.working && s.turnStatus === "idle");
+  expect(await runStatus(engine, runId)).toMatchObject({ status: "running" });
+  await engine.sendChat(runId, "Just the first ten, then.");
+  await whenRun(engine, runId, async () => model.inputs[50]);
+  expect(model.inputs[50]!.items.at(-1)).toEqual({ role: "user", text: "Just the first ten, then." });
 });
 
 /** An answer stopped at the output limit inside a call to `GitHub_list_repos`, with what it was given so far. */

@@ -2,7 +2,7 @@ import { consultAnswer } from "@dispand/runner-protocol";
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { agentConsults, audit, runs } from "../db/schema.ts";
+import { agentConsults, audit, modelPrices, runs } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import { router } from "../rpc/router.ts";
 import { launchedStep, ownerContext, runEnded, stopsBeforeEmptied, untagged } from "../runners/test-support.ts";
@@ -163,4 +163,24 @@ test("a workflow's agent step has no ask tool", async () => {
   expect(s.seen.asker[0]!.tools.map((t) => t.name)).not.toContain("ask");
   const step = await launchedStep(s.context.db, runId);
   expect(step.start!.askTargets).toBeUndefined();
+});
+
+test("a consulted Job at the bound of model calls asks nobody: it ends, and its asker goes on knowing why", async () => {
+  const ids = { expert: "" };
+  const s = await setup({
+    asker: [
+      () => ({ toolCalls: [{ id: "c1", name: "ask", args: { to: ids.expert, questions: [{ question: "Which plan?" }] } }] }),
+      () => ({ text: "Without it." }),
+    ],
+    expert: Array.from({ length: 50 }, (_, i): Turn => () => ({ toolCalls: [{ id: `e${i}`, name: "nope", args: {} }] })),
+  });
+  ids.expert = s.expert.id;
+  // Priced: unpriced, its calls count at the dearest rates and its limit per Job holds it first.
+  await s.context.db
+    .insert(modelPrices)
+    .values({ harnessId: s.expert.harnessId!, model: "m", inputMicros: 1, outputMicros: 1, cacheReadMicros: 1, cacheWriteMicros: 1 });
+  const { runId } = await call(router.jobs.start, { triggerId: s.trigger.id }, { context: s.context });
+  await s.until(runId, "succeeded");
+  expect(s.seen.expert).toHaveLength(50);
+  expect(lastTool(s.seen.asker[1]!.items).result).toContain("The consulted Job failed");
 });

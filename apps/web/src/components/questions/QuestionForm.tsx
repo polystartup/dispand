@@ -56,7 +56,8 @@ export function QuestionForm({ question, onAnswer, busy, error, inChat }: Questi
       )}
       {question.payload.kind === "choice" && <Choice payload={question.payload} onAnswer={onAnswer} busy={busy} />}
       {payload.kind === "permission" && question.rootId && <Checkpoint payload={payload} onAnswer={onAnswer} busy={busy} />}
-      {payload.kind === "permission" && !question.rootId && (
+      {payload.kind === "permission" && turnLimitInput(payload) && <TurnLimit limit={turnLimitInput(payload)!} onAnswer={onAnswer} busy={busy} />}
+      {payload.kind === "permission" && !question.rootId && !turnLimitInput(payload) && (
         <Permission
           payload={payload}
           offer={shown.remember}
@@ -126,6 +127,49 @@ function Checkpoint({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, {
           </Button>
           <Button variant="secondary" disabled={busy} onClick={() => send("deny")}>
             {t("checkpoint.stop")}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** What the Approval a cloud Job asks at its bound of model calls in one turn says (`cloud/runner.ts`); null for any other question. */
+export type TurnLimitInput = { calls: number; spentMicros: number; chat: boolean };
+
+export function turnLimitInput(payload: QuestionPayload): TurnLimitInput | null {
+  if (payload.kind !== "permission" || payload.toolName !== "turn_limit") return null;
+  const input = payload.input as Partial<TurnLimitInput> | null;
+  return {
+    calls: typeof input?.calls === "number" ? input.calls : 0,
+    spentMicros: typeof input?.spentMicros === "number" ? input.spentMicros : 0,
+    chat: input?.chat === true,
+  };
+}
+
+/** The agent made this many model calls since the last message: go on (the count starts again), or stop. */
+function TurnLimit({ limit, onAnswer, busy }: { limit: TurnLimitInput; onAnswer: ((answer: Answer) => void) | undefined; busy?: boolean }) {
+  const { t } = useTranslation("questions");
+  const format = useFormat();
+  const send = (decision: "allow" | "deny") => onAnswer?.({ kind: "permission", decision });
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-[15px]">
+        <Trans
+          t={t}
+          i18nKey={limit.spentMicros > 0 ? "turnLimit.textSpent" : "turnLimit.text"}
+          count={limit.calls}
+          values={{ amount: format.money.spend(limit.spentMicros) }}
+          components={[<span className="font-medium" />]}
+        />
+      </p>
+      {onAnswer && (
+        <div className="flex flex-wrap gap-2">
+          <Button disabled={busy} onClick={() => send("allow")}>
+            {t("turnLimit.goOn")}
+          </Button>
+          <Button variant="secondary" disabled={busy} onClick={() => send("deny")}>
+            {t(limit.chat ? "turnLimit.stopTurn" : "turnLimit.stopJob")}
           </Button>
         </div>
       )}

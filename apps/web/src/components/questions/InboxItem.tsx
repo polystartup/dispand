@@ -9,7 +9,7 @@ import { useFormat } from "../../lib/format.ts";
 import { ConsentPrompt } from "./ConsentPrompt.tsx";
 import { PluginUpdateItem } from "./PluginUpdateItem.tsx";
 import { RecordedProposalScope } from "./RecordedProposalScope.tsx";
-import { type About, approvalWords, checkpointInput, checkpointKind, QuestionForm } from "./QuestionForm.tsx";
+import { type About, approvalWords, checkpointInput, checkpointKind, QuestionForm, turnLimitInput } from "./QuestionForm.tsx";
 
 export type InboxEntry = Awaited<ReturnType<typeof api.questions.list>>[number];
 
@@ -62,6 +62,8 @@ function useInboxText() {
       const c = checkpointInput(payload);
       return t(`asked.checkpoint.${checkpointKind(c)}` as "asked.checkpoint.other", { count: c.jobs });
     }
+    const limit = turnLimitInput(payload);
+    if (limit) return t("asked.turnLimit", { count: limit.calls });
     if (payload.kind === "choice") return payload.questions.map((q) => q.question).join(" · ");
     if (payload.kind === "consult") return payload.question;
     const words = approvalWords(payload);
@@ -78,6 +80,8 @@ function useInboxText() {
   const answerLine = (answer: Answer, payload?: QuestionPayload, rootId?: string | null, replied?: boolean): string => {
     if (replied) return t("answer.replied");
     if (rootId && answer.kind === "permission") return t(`answer.checkpoint.${answer.decision}`);
+    if (payload && turnLimitInput(payload) && answer.kind === "permission")
+      return t(answer.decision === "deny" ? "answer.turnLimit.deny" : "answer.turnLimit.allow");
     // An approval asked in words is approved or denied; a tool call is allowed or denied.
     if (payload && askedInWords(payload) && answer.kind === "permission" && answer.decision !== "deny") return t("answer.approved");
     if (answer.kind === "choice") {

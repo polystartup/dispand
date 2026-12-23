@@ -1556,7 +1556,8 @@ export const cloudSessions = pgTable(
     queued: jsonb("queued").$type<(string | { text: string; files?: MessageFile[]; id?: string })[]>().notNull().default([]),
     // The question the session waits on, for the tool call `callId` of the last assistant item.
     // `key`: the tool a permission question is about, so its answer stays with that tool.
-    pending: jsonb("pending").$type<{ questionId: string; callId: string; payload: QuestionPayload; key?: string } | null>(),
+    // No `callId`: asked at the bound of model calls in one turn (`TURN_LIMIT`), for no tool call.
+    pending: jsonb("pending").$type<{ questionId: string; callId?: string; payload: QuestionPayload; key?: string } | null>(),
     // The tool call the owner allowed once, run next.
     approvedCall: text("approved_call"),
     // The tool that call was approved for: a name that now maps to another tool isn't run.

@@ -104,4 +104,4 @@ Frequent reasons are the ones a runner reports, such as a CLI that is too old or
 
 ## Limits
 
-A Job's spend is capped by its limit per Job ($5 by default; none for a chat) and by budgets, and a chain of Jobs pauses at a checkpoint. Every limit that applies to a Job, with where to change it, is in [Checkpoints and limits](checkpoints.md#every-limit-that-applies-to-a-job).
+A Job's spend is capped by its limit per Job ($5 by default; none for a chat) and by budgets, a chain of Jobs pauses at a checkpoint, and an agent on a model API asks before it goes past 50 model calls in one turn. Every limit that applies to a Job, with where to change it, is in [Checkpoints and limits](checkpoints.md#every-limit-that-applies-to-a-job).
