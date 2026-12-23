@@ -128,7 +128,8 @@
   to the cell as stored, holding the row, never a list read earlier (`apps/web/src/components/data/row-writes.ts`). An edited row
   stays where it is, even when the edit changes its place under the sort or takes it out of the
   filter, until the list is loaded again (a reload, a change of sort or filter): rows never
-  move under the owner's cursor, so a keyboard edit can't land on another row. No edit re-asks
+  move under the owner's cursor. The selected cell is kept by its row's and field's ids, so an edit
+  can't land on another row even when the list is read again. No edit re-asks
   the list: every one (the grid's, the detail's, deletes) patches its own rows in the cached
   pages (`setListCell`, `patchListRows`). A new row is the exception: "New row" opens a form
   (`NewRowDialog.tsx`) with the table's fields (a required parent among them, files left to the
