@@ -1,4 +1,4 @@
-import { hourRoom, notTrial } from "./kept-input.ts";
+import { hourRoom, notTrial, pollSource } from "./kept-input.ts";
 import { and, asc, type Column, desc, eq, inArray, isNull, max, notInArray, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { meetsConditions, watches } from "./watch.ts";
@@ -993,7 +993,15 @@ export class Scheduler {
               }
             : {
                 cause: { kind: "poll", triggerId: trigger.id, itemId, depth: 0 },
-                firing: { type: "poll", triggerId: trigger.id, itemId, toolId: config.toolId, action: config.action, outputs: pollOutputs(item) },
+                firing: {
+                  type: "poll",
+                  triggerId: trigger.id,
+                  itemId,
+                  toolId: config.toolId,
+                  action: config.action,
+                  source: pollSource(config),
+                  outputs: pollOutputs(item),
+                },
               }),
         }),
       );

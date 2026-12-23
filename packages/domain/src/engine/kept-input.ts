@@ -1,7 +1,8 @@
+import { createHash } from "node:crypto";
 import { and, count, eq, gt, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { eventFires, type JobCause, pollItems, type RunTrigger, runs, type triggers } from "../db/schema.ts";
-import { takesItems } from "../triggers/model.ts";
+import { canonicalJson, type TriggerConfig, takesItems } from "../triggers/model.ts";
 import { pollOutputs } from "./job-def.ts";
 
 // What a Job is started from when no firing makes it now: an input of its trigger that was kept, or a schedule's "now".
@@ -57,6 +58,12 @@ export type KeptInput =
   | { kind: "event"; eventId: string; outputs: Record<string, string> }
   | { kind: "webhook"; itemId: string; outputs: Record<string, string> };
 
+/** The call a poll trigger reads its items with (tool, action, arguments, paths), as one hash: what a Job's item came from. */
+export const pollSource = (c: Extract<TriggerConfig, { kind: "poll" }>) =>
+  createHash("sha256")
+    .update(canonicalJson([c.toolId, c.action, c.arguments, c.itemsPath, c.idPath]))
+    .digest("hex");
+
 /**
  * The cause and firing of a Job of `trigger` started from `input`, as the scheduler's would be for it (`fireTrigger`,
  * `fireItem`, `fireEvent`), or `jobs.start`'s for a button, always the root of its chain; `trial` marks it a trial and
@@ -78,7 +85,16 @@ export function startOf(
     const { toolId, action } = config;
     return {
       cause: { kind: "poll", triggerId: trigger.id, itemId, depth: 0 },
-      firing: { type: "poll", triggerId: trigger.id, itemId, toolId, action, outputs: pollOutputs({ itemId, content: input.content }), ...mark },
+      firing: {
+        type: "poll",
+        triggerId: trigger.id,
+        itemId,
+        toolId,
+        action,
+        source: pollSource(config),
+        outputs: pollOutputs({ itemId, content: input.content }),
+        ...mark,
+      },
     };
   }
   if (input.kind === "event" && config.kind === "primitive")

@@ -1,16 +1,16 @@
 import { and, eq, isNull } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, runs, triggers } from "../db/schema.ts";
+import { agents, pollItems, roots, runs, triggers } from "../db/schema.ts";
 import { tableScope } from "../platform/rights.ts";
 import { pollProblemText } from "../tools/pollable.ts";
 import { JOB } from "../triggers/model.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 import type { Engine } from "../engine/engine.ts";
-import { hourRoom, type KeptInput, startOf } from "../engine/kept-input.ts";
+import { hourRoom, type KeptInput, pollSource, startOf } from "../engine/kept-input.ts";
 import { lockAgents, lockRuns } from "../engine/step-rows.ts";
 import { recordAudit } from "../audit/record.ts";
 import type { MessageKey } from "../messages/index.ts";
-import { triggerHold } from "../spending/holds.ts";
+import { triggerHold } from "../spending/trigger-hold.ts";
 import type { Access } from "../workspace/authorize.ts";
 import { failureOf, mayAcknowledge } from "./failures.ts";
 
@@ -26,7 +26,7 @@ export class RerunRefused extends Error {
 }
 
 /** The input the Job was started from, kept on it (`RunTrigger`); null for a Job no trigger's firing gave one (a chat, a consult, a trial). */
-function keptOf(run: Run): KeptInput | null {
+export function keptOf(run: Run): KeptInput | null {
   const t = run.trigger;
   if (("trial" in t && t.trial) || run.def?.trigger.field.type === "chat") return null;
   switch (t.type) {
@@ -50,7 +50,8 @@ function keptOf(run: Run): KeptInput | null {
  * workspace (`mayAcknowledge`; anyone else gets null, as for a Job not there). The new Job is the failed one's person's,
  * a new root of its own, started from the input the failed one was given (`startOf`), and runs on their subscription only
  * when they pressed (`byOther`, `ownActor`). Refused (`RerunRefused`) when its trigger, agent or person is gone, the trigger
- * is off or now takes another input, its agent may no longer read that input, retention removed it, it was run again already, or the trigger can't start a
+ * is off or now takes another input, its agent may no longer read that input, retention removed it, it was run again already, its chain waits at a
+ * checkpoint or was declined there, or the trigger can't start a
  * Job now (a budget's hold, its Jobs per hour, one at a time). Its Jobs per hour count it; a poll item's tries don't. In
  * the new Job's transaction: the failure is acknowledged, and one Audit row names both Jobs.
  */
@@ -83,12 +84,12 @@ export async function rerunJob(
       .for("no key update");
     if (!trigger) throw new RerunRefused("jobs.rerunGone");
     if (!trigger.enabled) throw new RerunRefused("jobs.rerunOff");
-    // A poll's item is read by its tool's action, a change by the trigger's table: once either changed, the input isn't what the trigger would take.
+    // A poll's item is read by its tool's call, a change by the trigger's table: once either changed, the input isn't what the trigger would take.
     const { config } = trigger;
     const t = run.trigger;
     const same =
       t.type === "poll"
-        ? config.kind === "poll" && config.toolId === t.toolId && config.action === t.action
+        ? config.kind === "poll" && config.toolId === t.toolId && config.action === t.action && (t.source === undefined || t.source === pollSource(config))
         : t.type !== "event" || (config.kind === "primitive" && config.tableId === t.outputs.table_id);
     if (!same || !startOf(trigger, kept, false)) throw new RerunRefused("jobs.rerunChanged");
     // What the agent may still read, as the scheduler asks before it hands an item or a change on (`Scheduler.fireEvent`).
@@ -100,6 +101,15 @@ export async function rerunJob(
     }
     const [done] = await tx.select({ id: runs.id }).from(runs).where(eq(runs.rerunOf, run.id));
     if (done) throw new RerunRefused("jobs.rerunDone");
+    // A poll's item handed back for another try (`retryPollItem`), under this lock too: never handled twice.
+    if (run.cause?.kind === "poll") {
+      const [item] = await tx
+        .select({ status: pollItems.status, runId: pollItems.runId })
+        .from(pollItems)
+        .where(and(eq(pollItems.triggerId, triggerId), eq(pollItems.itemId, run.cause.itemId)));
+      if (item?.status === "deferred") throw new RerunRefused("jobs.rerunRetrying");
+      if (item && item.runId !== run.id) throw new RerunRefused("jobs.rerunTaken");
+    }
     if (await triggerHold(tx, trigger, now)) throw new RerunRefused("jobs.rerunHeld");
     // The kinds with Jobs per hour and one at a time (`Scheduler.room`).
     if (["poll", "webhook", "primitive"].includes(config.kind) && (await hourRoom(tx, trigger, now)) === 0) throw new RerunRefused("jobs.rerunNoRoom");
@@ -118,6 +128,9 @@ export async function rerunJob(
         await lockRuns(tx, [run.id]);
         const [failed] = await tx.select({ removedAt: runs.contentRemovedAt }).from(runs).where(eq(runs.id, run.id));
         if (!failed || failed.removedAt) throw new RerunRefused("jobs.rerunRemoved");
+        // Its chain held at a checkpoint, or declined there: a new root of its own would go on without that Approval.
+        const [root] = await tx.select({ state: roots.state }).from(runs).innerJoin(roots, eq(roots.id, runs.rootId)).where(eq(runs.id, run.id));
+        if (root && root.state !== "going") throw new RerunRefused("jobs.rerunCheckpoint");
         await tx.update(runs).set({ rerunOf: run.id }).where(eq(runs.id, id));
         const seen = await tx
           .update(runs)

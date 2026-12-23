@@ -652,8 +652,20 @@ export type RunTrigger = (
   | ({ type: "schedule"; scheduledFor: string; trial?: true } & OthersRerun)
   /** A primitive trigger's event, with what the trigger node gives the Job: the change. */
   | ({ type: "event"; eventId: string; outputs: Record<string, string>; trial?: true } & OthersRerun)
-  /** A poll trigger's new item, with the action that found it and what the trigger node gives the Job: the item. */
-  | ({ type: "poll"; triggerId: string; itemId: string; toolId: string; action: string; outputs: Record<string, string>; trial?: true } & OthersRerun)
+  /**
+   * A poll trigger's new item, with the action that found it and what the trigger node gives the Job: the item. `source`:
+   * the call that read it, as one hash (`pollSource`); absent on Jobs made before it was kept.
+   */
+  | ({
+      type: "poll";
+      triggerId: string;
+      itemId: string;
+      toolId: string;
+      action: string;
+      source?: string;
+      outputs: Record<string, string>;
+      trial?: true;
+    } & OthersRerun)
   /** A webhook trigger's delivery (`triggers/webhooks.ts`), with what the trigger node gives the Job: what was sent. */
   | ({ type: "webhook"; triggerId: string; itemId: string; outputs: Record<string, string> } & OthersRerun)
   /** Another Job's consult (`engine/consults.ts`): its question row, and what the trigger node gives the Job (the question, who asks). */

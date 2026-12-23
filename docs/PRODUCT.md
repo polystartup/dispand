@@ -128,8 +128,9 @@ Status: Prototype
     its person or a person who manages the workspace: a new Job of its trigger starts from the input the failed one was
     given (the same time, item, delivery or change), with the trigger and the agent as they are now, and the failure is
     seen to. It stays the failed Job's person's, on their subscription only when they pressed. It counts toward the
-    trigger's Jobs per hour and waits on nothing a budget holds. A stopped Job, a chat, a trial, one whose trigger is off,
-    deleted or now reads another input, or one whose input retention removed, is not run again.
+    trigger's Jobs per hour. A stopped Job, a chat, a trial, one whose trigger is off, deleted or now reads another input,
+    one whose input retention removed, one whose trigger a budget holds, or one whose poll item is tried again by itself or
+    was handled by another Job since, is not run again.
   - An agent's Jobs touch the workspace's data only if the agent was given a bundle: **Work on
     data** (rows of all tables, or of chosen ones) and **Change tables and fields**. Within a
     bundle a Job asks nothing; outside it, it is refused. Taking a bundle or a table back
