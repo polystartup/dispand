@@ -1,4 +1,5 @@
 import { call, ORPCError } from "@orpc/server";
+import { notesWait } from "./readings.ts";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { calledBy, recordAudit } from "../audit/record.ts";
@@ -30,9 +31,10 @@ import { update, updatePreview } from "./update-procedures.ts";
 /**
  * Why a newer version waits for a manager; `scan`: its read has no finished scan yet, so the next try may move; `code`:
  * without plugin scans, what runs on runners changes; `history`: without plugin scans, the listed commit isn't built on
- * the installed one (rewritten or another line).
+ * the installed one (rewritten or another line); `reading`: Stem is set to read its release notes and hasn't finished;
+ * `impact`: Stem drafted fixes for it, asked of their people once a manager installs it (`notesWait`).
  */
-export type AutoWait = "rights" | "instructions" | "edited" | "warning" | "scan" | "code" | "history";
+export type AutoWait = "rights" | "instructions" | "edited" | "warning" | "scan" | "code" | "history" | "reading" | "impact";
 /** The installed commit and the newer one, of a version that moved or waits: where what follows an update hooks in. */
 export type AutoStep = { from: string | null; to: string };
 /**
@@ -135,6 +137,8 @@ async function attempt(app: App, place: Place, pluginId: string, sha: string | u
   if (shown.additions.length || shown.removals.length || shown.tables.length || shown.changes.some((c) => c.class === "widening")) return waits("rights");
   if (shown.changes.some((c) => c.class === "wording" && c.kind !== "skill")) return waits("instructions");
   if (shown.conflicts.length) return waits("edited");
+  const notes = await inScope(place, () => notesWait(app.db, place.workspaceId, pluginId, shown.sha));
+  if (notes) return waits(notes);
   let scan: { scanId: string } | undefined;
   if (installed) {
     const next = shown.scan;

@@ -11,6 +11,7 @@ import { router } from "../rpc/router.ts";
 import { approveAs, ownerContext, personContext } from "../runners/test-support.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { followPlugins } from "./follow.ts";
+import { notesWait } from "./readings.ts";
 import { applyNotesFix, readNotes } from "./release-notes-job.ts";
 import { lawFirm, lawFirmMarket } from "./test-support.ts";
 
@@ -538,4 +539,124 @@ test("a fix holds to the workflow it was drafted against: a step moved to anothe
     .where(and(eq(schema.workflowVersions.workflowId, s.workflow.id), eq(schema.workflowVersions.version, w!.currentVersion)));
   expect(latest!.def.steps[0]).toMatchObject({ agentId: s.intake.id, prompt: "Ask Drafting for the reply." });
   expect((await draftsOf(s.ctx.db, done.runId!))[0]!.items[0]).toMatchObject({ failed: true });
+});
+
+/** Stem's draft of a fix of Ana's step, the reading's one call. */
+const anasFix = (holder: { s?: Awaited<ReturnType<typeof setUp>> }): Script[] => [
+  () => ({
+    toolCalls: [
+      {
+        id: "d",
+        name: "notes_propose",
+        args: {
+          outcome: "Keep replies in plain words",
+          difference: "Drafting now writes plainly; the step still asks for formal letters.",
+          edits: [
+            {
+              use: `workflow:${holder.s!.workflow.id}`,
+              field: "step:draft",
+              value: "Ask Drafting for the reply, in plain words.",
+              answers: `agent:${holder.s!.drafting.id}`,
+            },
+          ],
+        },
+      },
+    ],
+  }),
+  say("Drafted a fix for Ana."),
+];
+
+/** A manager installs the newer version by hand. */
+const installNewer = async (s: Awaited<ReturnType<typeof setUp>>) => {
+  const { reviewed } = await call(router.plugins.updatePreview, { id: s.pluginId }, { context: s.ctx });
+  await call(router.plugins.update, { id: s.pluginId, reviewed }, { context: s.ctx });
+};
+
+const stepPrompt = async (s: Awaited<ReturnType<typeof setUp>>) => {
+  const [w] = await s.ctx.db
+    .select({ def: schema.workflowVersions.def })
+    .from(schema.workflows)
+    .innerJoin(
+      schema.workflowVersions,
+      and(eq(schema.workflowVersions.workflowId, schema.workflows.id), eq(schema.workflowVersions.version, schema.workflows.currentVersion)),
+    )
+    .where(eq(schema.workflows.id, s.workflow.id));
+  return (w!.def.steps.find((st) => st.id === "draft") as { prompt: string }).prompt;
+};
+
+test("a fix waits as a draft until its version installs, then is asked of its person and made as they approve it", async () => {
+  const holder: { s?: Awaited<ReturnType<typeof setUp>> } = {};
+  const s = await setUp(...anasFix(holder));
+  holder.s = s;
+  await s.follow();
+  const done = await s.ended();
+  // Not installed: nobody is asked, and an update by itself would wait on it.
+  expect(await s.ctx.db.select().from(schema.questions).where(eq(schema.questions.runId, done.runId!))).toEqual([]);
+  expect(await notesWait(s.ctx.db, s.ctx.workspaceId, s.pluginId, s.sha)).toBe("impact");
+  await installNewer(s);
+  const [draft] = await draftsOf(s.ctx.db, done.runId!);
+  expect(draft).toMatchObject({ status: "asked", questionId: expect.any(String) });
+  const [approval] = await s.ctx.db.select().from(schema.questions).where(eq(schema.questions.id, draft!.questionId!));
+  expect(approval).toMatchObject({ addresseeId: "ana", kind: "approval", status: "pending", proposalId: draft!.id, placement: "notifications" });
+  const [updated] = await s.ctx.db.select().from(schema.audit).where(eq(schema.audit.action, "plugin.updated"));
+  expect(updated!.details).toMatchObject({ asked: 1 });
+  expect(await notesWait(s.ctx.db, s.ctx.workspaceId, s.pluginId, s.sha)).toBeNull();
+  // Ana approves in her Inbox: the step's prompt is changed, as her own edit.
+  await call(
+    router.questions.answer,
+    { questionId: approval!.id, answer: { kind: "permission", decision: "allow" } },
+    { context: { ...s.ana, engine: s.ctx.engine } },
+  );
+  await vi.waitFor(async () => expect(await stepPrompt(s)).toBe("Ask Drafting for the reply, in plain words."));
+});
+
+test("a draft of a version that isn't the one installed, or of a text edited since, is dropped unasked", async () => {
+  const holder: { s?: Awaited<ReturnType<typeof setUp>> } = {};
+  const s = await setUp(...anasFix(holder));
+  holder.s = s;
+  await s.follow();
+  const done = await s.ended();
+  // Ana edits her step herself: the draft no longer stands.
+  const def = s.workflow.def ?? (await s.ctx.db.select().from(schema.workflowVersions).where(eq(schema.workflowVersions.workflowId, s.workflow.id)))[0]!.def;
+  const edited = structuredClone(def) as WorkflowDef;
+  (edited.steps[0] as { prompt: string }).prompt = "Ask Drafting for a short reply.";
+  await call(router.workflows.save, { id: s.workflow.id, name: "Replies", def: edited }, { context: { ...s.ana, engine: s.ctx.engine } });
+  await installNewer(s);
+  expect(await draftsOf(s.ctx.db, done.runId!)).toEqual([]);
+  expect(await s.ctx.db.select().from(schema.questions).where(eq(schema.questions.runId, done.runId!))).toEqual([]);
+
+  const t = await setUp(...anasFix(holder));
+  holder.s = t;
+  await t.follow();
+  const read = await t.ended();
+  // A later version is published and installed before anyone reads it: the draft of the skipped one goes.
+  const files = lawFirm();
+  t.fx.plugin.commit({ "plugin.json": files["plugin.json"]!.replace('"1.0.0"', '"1.2.0"') });
+  await call(router.plugins.setReleaseNotes, { on: false }, { context: t.ctx });
+  await installNewer(t);
+  expect(await draftsOf(t.ctx.db, read.runId!)).toEqual([]);
+  expect(await stepPrompt(t)).toBe("Ask Drafting for the reply.");
+});
+
+test("an update by itself waits while Stem reads its version; a version installed while Stem reads is asked as the reading ends", async () => {
+  const holder: { s?: Awaited<ReturnType<typeof setUp>> } = {};
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const [draft, end] = anasFix(holder);
+  const s = await setUp(async (input) => {
+    await held;
+    return draft!(input);
+  }, end!);
+  holder.s = s;
+  await s.follow();
+  // Reading: a move waits.
+  expect(await notesWait(s.ctx.db, s.ctx.workspaceId, s.pluginId, s.sha)).toBe("reading");
+  // A manager installs by hand meanwhile; Stem's draft, once made, is asked at once.
+  await installNewer(s);
+  release();
+  const done = await s.ended();
+  const [made] = await draftsOf(s.ctx.db, done.runId!);
+  expect(made).toMatchObject({ status: "asked" });
+  const [row] = await s.ctx.db.select().from(schema.audit).where(eq(schema.audit.action, "plugin.notesRead"));
+  expect(row!.details).toMatchObject({ outcome: "drafted", asked: 1 });
 });

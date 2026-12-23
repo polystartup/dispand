@@ -2690,7 +2690,8 @@ export class Engine {
       // A Stem Job's conflicts it didn't decide are the owner's again, however it ended; its merged values wait in one Inbox Approval.
       const approval = row.trigger.type === "stem" ? await closeStemJob(tx, row.id) : null;
       // A reading of release notes says what it found, however it ended.
-      if (row.trigger.type === "notes") await closeNotesJob(tx, row.id, row.trigger.readingId, status, stop);
+      if (row.trigger.type === "notes")
+        for (const q of await closeNotesJob(tx, row.id, row.trigger.readingId, status, stop)) out.push({ type: "question", question: questionView(q) });
       if (approval) out.push({ type: "question", question: questionView(approval) });
     }
   }

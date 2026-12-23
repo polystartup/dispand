@@ -231,7 +231,9 @@
   element that use refers to. Only an agent's or a trigger's instructions and a workflow agent step's prompt: text that
   steers a use, never a right, so no edit can add a tool, table, bundle, consult, step or memory, and none is a
   manager-only write. Dispand builds the items from each use as it is now, never from the Job's words; one owner per
-  draft, one draft per owner and version. A draft is asked of its person by Dispand (never by the Job), and once
+  draft, one draft per owner and version. A draft is asked of its person by Dispand (never by the Job), only once its
+  version is installed (`askNotesFixes`, in the transaction that installs it): a draft of another version, or of a text
+  edited since Stem read it, is dropped unasked, and an update by itself waits while Stem reads or a draft waits. Once
   approved each edit is made as the approver (`approvedFix`, refused by `notJob`), through the procedure their own edit
   goes through, while the field still holds the text Stem read and, for an agent or a workflow written whole, while nothing else of it changed (`expectState`, checked under its row lock). The worst
   a hostile note can do: a wrong edit within those fields, which its person reads whole before approving (the card says

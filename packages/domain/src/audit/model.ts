@@ -304,6 +304,8 @@ export const AuditDetails = z
     dropped: n,
     /** What Stem's reading of a plugin's version had to judge (`plugin.notesRead`): the uses of what changed. */
     uses: n,
+    /** The fixes Stem drafted that were asked of their people as their version installed (`plugin.updated`, `plugin.notesRead`). */
+    asked: n,
     item: n,
     items: n,
     jobs: n,

@@ -6,20 +6,7 @@ import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { findAssistant } from "../agents/builtin.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
-import {
-  agents,
-  harnesses,
-  pluginReadings,
-  proposals,
-  questions,
-  runs,
-  triggers,
-  user,
-  workflows,
-  workflowVersions,
-  workspaces,
-  workspaceSettings,
-} from "../db/schema.ts";
+import { agents, harnesses, pluginReadings, proposals, questions, runs, triggers, user, workspaces, workspaceSettings } from "../db/schema.ts";
 import type { ProposalItem, ReadingFacts } from "../db/schema.ts";
 import { inScope } from "../db/scope.ts";
 import { EngineError } from "../engine/errors.ts";
@@ -38,7 +25,7 @@ import { inSpan, tracer } from "../telemetry/index.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { manages, ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
 import { counts, findPlugin } from "./common.ts";
-import { recordNotesRead } from "./readings.ts";
+import { recordNotesRead, workflowOf } from "./readings.ts";
 import { changelogSince } from "./release-notes.ts";
 import { agentValues } from "./update.ts";
 import { updatePlan } from "./update-procedures.ts";
@@ -271,14 +258,6 @@ async function usesShown(db: App["db"], uses: ReadingFacts["uses"]) {
 const digestOf = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /** A workflow's current definition and name. */
-async function workflowOf(db: App["db"], id: string) {
-  const [w] = await db
-    .select({ name: workflows.name, def: workflowVersions.def })
-    .from(workflows)
-    .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion)))
-    .where(eq(workflows.id, id));
-  return w ?? null;
-}
 const workflowDef = async (db: App["db"], id: string) => (await workflowOf(db, id))?.def ?? null;
 
 /**
