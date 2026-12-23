@@ -2,10 +2,10 @@ import { type Answer, ASK, cutToolArgs, ID, offersAsk, type QuestionPayload, SHO
 import type { CloudEvent } from "../messages/record-result.ts";
 import { isRecordTool, recordResultOf } from "./record-result.ts";
 import { setTimeout as sleep } from "node:timers/promises";
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client.ts";
-import { cloudSessions, runs, stepRuns, type MessageFile } from "../db/schema.ts";
+import { cloudSessions, questions, runs, stepRuns, type MessageFile } from "../db/schema.ts";
 import type { FileStore } from "../data/file-store.ts";
 import { attachmentBytes } from "../data/files.ts";
 import { answerText } from "../engine/answers.ts";
@@ -1010,6 +1010,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       logError("cloud tool call failed", err, { ref: id });
       outcome = { text: "The tool call failed.", isError: true };
     }
+    if (approved) await this.recordOutcome(id, !outcome.isError);
     // A stopped session keeps its state as the stop left it.
     await this.active(id, execution, async () => {
       const record = !outcome.isError && recordCall ? recordResultOf(outcome) : undefined;
@@ -1021,6 +1022,24 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         );
       await done(outcome.text, outcome.isError, { inFlight: null });
     });
+  }
+
+  /**
+   * What came of a call the owner allowed, on the Approval it answered (`questions.outcome`): the session waits on one
+   * question at a time, so its latest answered Approval with no outcome yet is this call's.
+   */
+  private async recordOutcome(sessionId: string, ok: boolean) {
+    const [asked] = await this.db
+      .select({ id: questions.id })
+      .from(questions)
+      .where(and(eq(questions.sessionId, sessionId), eq(questions.kind, "approval"), eq(questions.status, "answered"), isNull(questions.outcome)))
+      .orderBy(desc(questions.answeredAt))
+      .limit(1);
+    if (asked)
+      await this.db
+        .update(questions)
+        .set({ outcome: ok ? "done" : "failed" })
+        .where(eq(questions.id, asked.id));
   }
 
   /** The owner (or, `by`, an agent) answered the question the session waits on, for `call`. Call it locked. */

@@ -1604,6 +1604,13 @@
       "when": 1798055548606,
       "tag": "0228_rule_candidates",
       "breakpoints": true
+    },
+    {
+      "idx": 229,
+      "version": "7",
+      "when": 1798057665556,
+      "tag": "0229_approval_outcome",
+      "breakpoints": true
     }
   ]
 }

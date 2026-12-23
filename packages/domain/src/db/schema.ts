@@ -1547,6 +1547,8 @@ export const cloudSessions = pgTable(
 );
 
 export const QUESTION_STATUSES = ["pending", "answered", "expired"] as const;
+/** What came of an allowed call that Dispand makes itself (`questions.outcome`). */
+export const QUESTION_OUTCOMES = ["done", "failed"] as const;
 export type QuestionStatus = (typeof QUESTION_STATUSES)[number];
 
 /**
@@ -1726,6 +1728,8 @@ export const questions = pgTable(
     // When the answer reached the session (a runner's receipt, protocol 43; the cloud runner's write).
     // Null while answered: resent when the runner is back.
     deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    // An allowed call that Dispand makes itself (an installed tool, a cloud agent's tool): done, or the tool answered with an error.
+    outcome: text("outcome", { enum: QUESTION_OUTCOMES }),
     // As a message's (`messages.input`, `carried_in`), in its session.
     input: integer("input"),
     carriedIn: integer("carried_in"),
@@ -1774,6 +1778,7 @@ export const questions = pgTable(
     oneOf(t.placement, QUESTION_PLACEMENTS),
     oneOf(t.kind, QUESTION_KINDS),
     oneOf(t.status, QUESTION_STATUSES),
+    oneOf(t.outcome, QUESTION_OUTCOMES),
   ],
 );
 

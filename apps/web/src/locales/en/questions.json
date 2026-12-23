@@ -20,6 +20,14 @@
     },
     "deletedTable": "a deleted table"
   },
+  "outcome": {
+    "done": "Done.",
+    "failed": "The tool answered with an error.",
+    "notYet": "Allowed, not made yet.",
+    "notDone": "Not done: the Job ended before it could.",
+    "reached": "The answer reached the agent.",
+    "ended": "The Job ended before the answer reached it."
+  },
   "openRun": "Open the run",
   "openJob": "Open its Job",
   "openAnsweringJob": "Open the Job answering it",
@@ -182,6 +190,8 @@
   "proposal": {
     "changeCount_one": "{{count}} proposed change",
     "changeCount_other": "{{count}} proposed changes",
+    "madeCount_one": "{{made}} of {{count}} change made.",
+    "madeCount_other": "{{made}} of {{count}} changes made.",
     "refusedCount_one": "{{count}} change was refused.",
     "refusedCount_other": "{{count}} changes were refused.",
     "contentRemoved": "Retention removed this change’s content.",

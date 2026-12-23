@@ -7,7 +7,7 @@ import { logError } from "../log.ts";
 import { inJobTrace } from "../telemetry/index.ts";
 import { InstalledTools } from "../tools/executor.ts";
 import { toolMark } from "../tools/store.ts";
-import { takeApproval } from "./approvals.ts";
+import { recordOutcome, takeApproval } from "./approvals.ts";
 import { askedName, exposedTools } from "./exposed.ts";
 import type { PlatformApp } from "./call.ts";
 import { inScope } from "../db/scope.ts";
@@ -69,8 +69,9 @@ function toolsHandler(app: PlatformApp) {
           }
           // Cut when the request is: a session that ended doesn't leave its call running. An approval used up
           // here answers a plain confirmation its server asks for during the call.
-          const called = await installed.call(tool, item.action, args, ctx.requestInfo?.signal ?? new AbortController().signal, approved);
+          const called = await installed.call(tool, item.action, args, ctx.requestInfo?.signal ?? new AbortController().signal, !!approved);
           await recordToolCall(app.db, job, tool, item.action, called);
+          if (approved) await recordOutcome(app.db, approved, called.ok && !called.result.isError);
           if (!called.ok) return text(storedSentence(called.error), true);
           // Files in the result are kept for the Job: the session gets their attachment ids, not their bytes.
           const result = await keepJobFiles(app.db, app.files, job, called.result).catch((err: unknown) => {

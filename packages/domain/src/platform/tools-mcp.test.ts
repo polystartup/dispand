@@ -59,7 +59,8 @@ async function setup(withTool = true, extraTools: (context: Awaited<ReturnType<t
             return inputRequired({ inputRequests: { approval_choice: { method: "elicitation/create", params } as never }, requestState: "s" });
           }
           if (confirms && answer?.content?.approval_choice !== "ALLOW_ONCE") return { ...text("Action canceled."), isError: true };
-          return (calls.push(["create_issue", args]), text("created #1"));
+          // "Fail": the tool answers with an error.
+          return (calls.push(["create_issue", args]), args.title === "Fail" ? { ...text("no such repository"), isError: true } : text("created #1"));
         },
       },
       {
@@ -263,6 +264,20 @@ test("a call's result reaches the session unchanged when its Audit row can't be 
   expect(result.isError).toBeFalsy();
   expect(textOf(result)).toBe("created #1");
   expect(s.calls).toEqual([["create_issue", { title: "Bug" }]]);
+});
+
+test("an approval says what came of its call: done, or failed when the tool answered with an error", async () => {
+  const s = await setup();
+  const list = await named(s.client, "github_list_issues");
+  const create = await named(s.client, "github_create_issue");
+  const listed = await s.approve(`mcp__job_tools__${list}`, {});
+  const failed = await s.approve(`mcp__job_tools__${create}`, { title: "Fail" });
+  const outcomes = async () => Object.fromEntries((await call(router.questions.list, { status: "all" }, { context: s.context })).map((q) => [q.id, q.outcome]));
+  // Allowed, the call not made yet.
+  expect(await outcomes()).toMatchObject({ [listed]: "notYet", [failed]: "notYet" });
+  await s.client.callTool({ name: list, arguments: {} });
+  expect((await s.client.callTool({ name: create, arguments: { title: "Fail" } })).isError).toBe(true);
+  expect(await outcomes()).toMatchObject({ [listed]: "done", [failed]: "failed" });
 });
 
 test("an approval runs one call", async () => {
