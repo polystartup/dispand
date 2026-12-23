@@ -25,8 +25,9 @@ test("fetch runs on the package's undici, the one that handles an idle HTTP/2 co
 
 test("this process's fetch runs on it too", async () => {
   await import("./dispatcher.ts");
-  const { Agent, getGlobalDispatcher } = await import("undici");
-  expect(getGlobalDispatcher()).toBeInstanceOf(Agent);
+  const { Agent, EnvHttpProxyAgent, getGlobalDispatcher } = await import("undici");
+  // The proxy agent when the tests run with Node's proxy support on.
+  expect([Agent, EnvHttpProxyAgent].some((kind) => getGlobalDispatcher() instanceof kind)).toBe(true);
 });
 
 test("Node's proxy support, when on, stays on", () => {
