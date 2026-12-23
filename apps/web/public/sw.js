@@ -6,9 +6,17 @@
 self.addEventListener("push", (event) => {
   const { text, itemId, waiting } = event.data ? event.data.json() : {};
   if (!text) return;
-  // The badge, where the browser has one (a Home Screen or installed app); a failure still shows the push.
+  // The badge, where the browser has one (a Home Screen or installed app), unless the app is on screen: its live Inbox count
+  // (`NotificationsBell.tsx`) counts failures and setups too, and is newer. A failure still shows the push.
   if (typeof waiting === "number" && "setAppBadge" in self.navigator) {
-    event.waitUntil((waiting > 0 ? self.navigator.setAppBadge(waiting) : self.navigator.clearAppBadge()).catch(() => {}));
+    event.waitUntil(
+      self.clients
+        .matchAll({ type: "window" })
+        .then(
+          (open) => open.some((c) => c.visibilityState === "visible") || (waiting > 0 ? self.navigator.setAppBadge(waiting) : self.navigator.clearAppBadge()),
+        )
+        .catch(() => {}),
+    );
   }
   // Every push shows, a focused window or not: Safari revokes a subscription whose push showed
   // nothing. An open tab stays quiet while its browser gets pushes (`NotificationsBell.tsx`).
