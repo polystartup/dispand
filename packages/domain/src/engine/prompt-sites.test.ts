@@ -75,6 +75,7 @@ const CLASSIFIED: Record<string, [Kind, number, string]> = {
     3,
     "the queued messages and answers the engine sent, and the platform's reminder of the outputs to give",
   ],
+  "cloud/runner.ts#CloudRunner.resolveTurnLimit": ["own", 1, "the platform's line that the person chose Go on at the bound of model calls"],
 };
 
 type Site = { file: string; at: ts.Node; what: string };
