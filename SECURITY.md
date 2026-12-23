@@ -415,6 +415,11 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "updates check the scan of the read they store, a silent one included; a native approval needs a finished scan",
   "a Job's write never carries unscanned, and passes only with a finished scan that isn't malware",
   "without plugin scans, previews show no scan and every write goes on as before".
+- **A plugin is read only at the commit its listing says, or at the latest scanned version offered now; an update never goes back.**
+  [`scanned-version.test.ts`](packages/domain/src/plugins/scanned-version.test.ts): "without plugin scans, no version is offered and no commit can be asked for",
+  "install at a scanned commit stores that commit and checks its digest",
+  "a commit that reads as another digest under today's listing is unscanned",
+  "an update offers only a later descendant of the installed commit, and checks it again when it applies".
 - **Skill files never name a path outside their skill.**
   [`package.test.ts`](packages/domain/src/skills/package.test.ts): "refuses unsafe paths";
   [`skills.test.ts`](apps/runner/src/skills.test.ts): "an unsafe path is refused before anything is written".

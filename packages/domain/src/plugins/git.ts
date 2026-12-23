@@ -19,10 +19,15 @@ export type FetchGitOptions = {
   maxBytes?: number;
   /** Lets `file://` URLs through: tests and development fixtures only. */
   allowFile?: boolean;
+  /** With `sha`: a commit it may descend from; its last `HISTORY_DEPTH` commits are fetched, and `descends` says whether it does. */
+  descends?: string;
 };
 
 /** A checkout; `links` are the repository's symbolic links (paths from its root), left out of `dir`. */
-export type Checkout = { dir: string; sha: string; links: string[]; cleanup(): Promise<void> };
+export type Checkout = { dir: string; sha: string; links: string[]; descends?: boolean; cleanup(): Promise<void> };
+
+/** How far back `descends` looks: an older ancestor is not established. */
+export const HISTORY_DEPTH = 500;
 
 const SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 const REF = /^(?!-)[A-Za-z0-9._/-]{1,200}$/;
@@ -137,6 +142,7 @@ export async function fetchGit(url: string, opts: FetchGitOptions = {}): Promise
   const parsed = checkGitUrl(url, opts.allowFile);
   if (opts.sha !== undefined && !SHA.test(opts.sha)) throw new GitError("git.sha");
   if (opts.ref !== undefined && !REF.test(opts.ref)) throw new GitError("git.ref");
+  if (opts.descends !== undefined && (!opts.sha || !SHA.test(opts.descends))) throw new GitError("git.sha");
   const timeoutMs = opts.timeoutMs ?? 60_000;
   const maxBytes = opts.maxBytes ?? 200 * 1024 * 1024;
   const href = parsed.href;
@@ -237,7 +243,7 @@ export async function fetchGit(url: string, opts: FetchGitOptions = {}): Promise
     const remote = parsed.href;
     if (opts.sha) {
       await git(["init", "-q", "--template=", dir]);
-      await git(["fetch", "-q", "--depth", "1", "--no-tags", "--", remote, opts.sha], dir);
+      await git(["fetch", "-q", "--depth", String(opts.descends ? HISTORY_DEPTH : 1), "--no-tags", "--", remote, opts.sha], dir);
       await git(["checkout", "-q", "--detach", "FETCH_HEAD"], dir);
     } else {
       await git(["clone", "-q", "--template=", "--depth", "1", "--no-tags", ...(opts.ref ? ["--branch", opts.ref] : []), "--", remote, dir]);
@@ -265,9 +271,30 @@ export async function fetchGit(url: string, opts: FetchGitOptions = {}): Promise
     // Links came out as plain files holding their target: remove them (the checkout holds no
     // link, so nothing is followed) and list them.
     for (const path of links) await unlink(join(dir, path));
-    return { dir, sha, links, cleanup };
+    // Not an ancestor, or not within the fetched history (a missing object fails too): not established.
+    const descends = opts.descends
+      ? await git(["merge-base", "--is-ancestor", opts.descends, "HEAD"], dir).then(
+          () => true,
+          () => false,
+        )
+      : undefined;
+    return { dir, sha, links, ...(descends === undefined ? {} : { descends }), cleanup };
   } catch (error) {
     await cleanup();
     throw error instanceof GitError ? error : new GitError("git.fetch.failed", { url: href });
+  }
+}
+
+/**
+ * Whether `descendant` is `ancestor` or a later commit of its line at `url`, within `HISTORY_DEPTH`
+ * commits. Anything not established (unrelated, too far back, a failed fetch) is false.
+ */
+export async function isDescendant(url: string, ancestor: string, descendant: string, allowFile = false): Promise<boolean> {
+  try {
+    const checkout = await fetchGit(url, { sha: descendant, descends: ancestor, allowFile });
+    await checkout.cleanup();
+    return checkout.descends === true;
+  } catch {
+    return false;
   }
 }

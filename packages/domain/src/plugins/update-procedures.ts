@@ -47,13 +47,19 @@ import { readEntry, findMarketplace, syncMarketplace } from "./marketplace-proce
 import { lockElements, removeElements, Choices } from "./uninstall-procedures.ts";
 import { fromDirectory } from "./community.ts";
 import { agentsWithTables } from "../platform/rights.ts";
-import { checkScan, ScanChoice, shownScan } from "./scan-check.ts";
+import { atCommit, checkScan, Commit, ScanChoice, type ScanContext, scannedVersion, shownScan } from "./scan-check.ts";
+
+type UpdateContext = ScanContext & { db: Db; access: { workspaceId: string } };
+
+/** What an update may move on from: the installed commit, and when it was installed or last updated. */
+const installedOf = (row: PluginRow) => ({ sha: row.sha, at: row.updatedAt });
 
 /**
- * The plugin as its marketplace lists it now: the entry's current commit, read, and where it was read from for its scan
- * (a skill site's read is never listed: it has no commit). A failed sync keeps the entries.
+ * The plugin as its marketplace lists it now: the entry's current commit (or `sha`, once checked as the latest scanned
+ * version offered now, `atCommit`), read, and where it was read from for its scan (a skill site's read, or one at `sha`,
+ * is never listed). A failed sync keeps the entries.
  */
-async function latest(context: { db: Db; access: { workspaceId: string }; gitFileUrls?: boolean }, row: PluginRow) {
+async function latest(context: UpdateContext, row: PluginRow, sha?: string) {
   if (row.source === "generated" || !row.marketplaceId || !row.entryName) {
     throw new ORPCError("BAD_REQUEST", message("plugins.update.generated", { plugin: row.name }));
   }
@@ -61,8 +67,14 @@ async function latest(context: { db: Db; access: { workspaceId: string }; gitFil
   const market = await syncMarketplace(context.db, await findMarketplace(context.db, context.access.workspaceId, row.marketplaceId), allowFile);
   const entry = market.entries.find((e) => e.name === row.entryName);
   if (!entry) throw new ORPCError("BAD_REQUEST", message("plugins.update.unlisted", { marketplace: market.name, plugin: row.name }));
-  const read = await readEntry(market, entry, allowFile);
-  return { read, where: { marketplaceUrl: market.url, entryName: entry.name, sha: read.sha, listed: entry.source.type !== "well-known" } };
+  const at = await atCommit(context, market, entry, sha, installedOf(row));
+  const read = await readEntry(market, entry, allowFile, at);
+  return {
+    market,
+    entry,
+    read,
+    where: { marketplaceUrl: market.url, entryName: entry.name, sha: read.sha, listed: !at && entry.source.type !== "well-known" },
+  };
 }
 
 type Shown = { key: string; kind: UpdatableKind | "skill"; id: string; name: string; field: string };
@@ -250,9 +262,9 @@ async function tablePlans(db: Db | Tx, workspaceId: string, row: PluginRow, cont
   return plans;
 }
 
-/** What an update to the plugin's current commit would do, for the owner to see: `reviewed` binds the update to it. */
-async function updatePlan(context: { db: Db; access: { workspaceId: string }; gitFileUrls?: boolean }, row: PluginRow) {
-  const { read, where } = await latest(context, row);
+/** What an update to the plugin's current commit (or the offered `sha`) would do, for the owner to see: `reviewed` binds the update to it. */
+async function updatePlan(context: UpdateContext, row: PluginRow, sha?: string) {
+  const { market, entry, read, where } = await latest(context, row, sha);
   const additions = additionsOf(row, read.contents);
   const elements = await elementPlans(
     context.db,
@@ -324,6 +336,8 @@ async function updatePlan(context: { db: Db; access: { workspaceId: string }; gi
   return {
     ...read,
     read,
+    market,
+    entry,
     where: { ...where, ...(row.contentDigest ? { installed: row.contentDigest } : {}) },
     conflicts,
     changes,
@@ -425,25 +439,29 @@ export const applyTableChange = managerProcedure
 
 const tableOf = (kind: UpdatableKind) => (kind === "agent" ? agentsTable : kind === "tool" ? toolsTable : triggersTable);
 
-export const updatePreview = memberProcedure.input(Id.extend({ scanAgain: z.boolean().default(false) })).handler(async ({ input, context }) => {
-  const row = await findPlugin(context.db, context.access.workspaceId, input.id);
-  const plan = await updatePlan(context, row);
-  const { sha, conflicts, changes, additions, later, removals, shownTables, reviewed, releaseNotes, runsNatively } = plan;
-  return {
-    ...(await shownScan(context, plan.read, { ...plan.where, ...(input.scanAgain ? { again: true } : {}) })),
-    sha,
-    conflicts,
-    changes,
-    additions,
-    later,
-    removals,
-    tables: shownTables,
-    reviewed,
-    releaseNotes,
-    runsNatively: { before: runsNatively.before, after: runsNatively.after, changed: runsNatively.changed },
-    names: await namesIn(context.db, context.access.workspaceId, [conflicts, changes]),
-  };
-});
+export const updatePreview = memberProcedure
+  .input(Id.extend({ scanAgain: z.boolean().default(false), /** The latest scanned version's commit, as a preview offered it. */ sha: Commit.optional() }))
+  .handler(async ({ input, context }) => {
+    const row = await findPlugin(context.db, context.access.workspaceId, input.id);
+    const plan = await updatePlan(context, row, input.sha);
+    const { sha, conflicts, changes, additions, later, removals, shownTables, reviewed, releaseNotes, runsNatively } = plan;
+    const shown = await shownScan(context, plan.read, { ...plan.where, ...(input.scanAgain ? { again: true } : {}) });
+    return {
+      ...shown,
+      ...(input.sha ? {} : await scannedVersion(context, plan.market, plan.entry, plan.read, shown.scan, installedOf(row))),
+      sha,
+      conflicts,
+      changes,
+      additions,
+      later,
+      removals,
+      tables: shownTables,
+      reviewed,
+      releaseNotes,
+      runsNatively: { before: runsNatively.before, after: runsNatively.after, changed: runsNatively.changed },
+      names: await namesIn(context.db, context.access.workspaceId, [conflicts, changes]),
+    };
+  });
 
 /** A name for each id of the owner's agents, tools, tables, fields and skill packages found in `values`, so the screen reads names. */
 async function namesIn(db: Db, workspaceId: string, values: unknown): Promise<Record<string, string>> {
@@ -519,6 +537,8 @@ export const update = managerProcedure
       reviewed: z.string().length(64).optional(),
       /** With plugin scans: the scan `updatePreview` showed, or the manager's choice to update without one; asked even of an update with no token. */
       scan: ScanChoice.optional(),
+      /** The commit `updatePreview` was read at, when it offered the latest scanned version: checked again as the one offered now. */
+      sha: Commit.optional(),
       take: z.array(z.string().max(700)).max(1000).default([]),
       /** What becomes of each element the new version drops that was asked about. */ choices: Choices.default({}),
       /** The changes ticked of each table, by their keys. */ tables: z.record(z.string().max(64), z.array(z.string().max(200)).max(200)).default({}),
@@ -531,7 +551,7 @@ export const update = managerProcedure
   .handler(({ input, context }) =>
     acted("update", input.id, async () => {
       const row = await findPlugin(context.db, context.access.workspaceId, input.id);
-      const shown = await updatePlan(context, row);
+      const shown = await updatePlan(context, row, input.sha);
       const { contents, files, nativeFiles, url, sha, nativeRoot } = shown;
       if (
         (shown.runsNatively.changed ||

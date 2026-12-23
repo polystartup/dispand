@@ -358,7 +358,9 @@
       "changed": "{{plugin}}'s scan changed since you saw it: look at it again.",
       "blocked": "{{plugin}} was found to be malware: it can't be installed.",
       "wait": "{{plugin}} has no finished scan yet: a manager can install it themselves meanwhile.",
-      "jobUnscanned": "Only a manager can install or update {{plugin}} without a scan."
+      "jobUnscanned": "Only a manager can install or update {{plugin}} without a scan.",
+      "notOffered": "That version of {{plugin}} isn't the one offered now: look at it again.",
+      "noVersions": "{{plugin}} comes from a skill site, which has no earlier versions to take."
     },
     "native": {
       "moved": "{{plugin}} changed since: update it to run its latest revision natively.",

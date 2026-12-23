@@ -23,7 +23,7 @@ import { marketplaceUrl } from "./names.ts";
 
 export { marketplaceUrl };
 
-type MarketplaceRow = typeof marketplacesTable.$inferSelect;
+export type MarketplaceRow = typeof marketplacesTable.$inferSelect;
 
 /** Gives a new owner the built-in marketplaces, unsynced. */
 export async function seedMarketplaces(tx: Tx, ownerId: string, workspaceId: string): Promise<void> {
@@ -99,11 +99,18 @@ async function nativeRead(root: string): Promise<PluginFile[] | null> {
   }
 }
 
-/** Fetches an entry's plugin (from its own repository, or its marketplace's for a relative path) and reads it. */
+/** Where an entry's plugin is fetched from: its own repository, or its marketplace's for a relative path (a skill site has none). */
+export const sourceUrl = (market: MarketplaceRow, entry: MarketplaceEntry) => (entry.source.type === "git" ? entry.source.url : market.url);
+
+/**
+ * Fetches an entry's plugin (from its own repository, or its marketplace's for a relative path) and reads it, as the
+ * listing says or at `sha`, a commit the server chose (`plugins/scan-check.ts`'s `atCommit`), under today's listing.
+ */
 export async function readEntry(
   market: MarketplaceRow,
   entry: MarketplaceEntry,
   allowFile: boolean,
+  sha?: string,
 ): Promise<{
   contents: PluginContents;
   files?: PluginFile[];
@@ -119,8 +126,8 @@ export async function readEntry(
     throw new ORPCError("BAD_REQUEST", message(source.reason.key, source.reason.values));
   }
   if (source.type === "well-known") return { ...(await readWellKnownSkills(source.url)), url: source.url };
-  const url = source.type === "git" ? source.url : market.url;
-  const checkout = await fetchGit(url, source.type === "git" ? { ref: source.ref, sha: source.sha, allowFile } : { allowFile });
+  const url = sourceUrl(market, entry);
+  const checkout = await fetchGit(url, sha ? { sha, allowFile } : source.type === "git" ? { ref: source.ref, sha: source.sha, allowFile } : { allowFile });
   try {
     const root = await resolvePluginRoot(checkout.dir, source.path);
     // The repository's links under the plugin, as paths from its root.

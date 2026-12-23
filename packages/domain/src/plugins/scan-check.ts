@@ -1,12 +1,20 @@
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
 import { message } from "../messages/index.ts";
+import { isDescendant } from "./git.ts";
+import type { MarketplaceEntry } from "./marketplace.ts";
+import { type MarketplaceRow, sourceUrl } from "./marketplace-procedures.ts";
 import { type EntryRead, forJob, type PluginScans, readDigest, type ScanAccepted, type ScanAsk } from "./scans.ts";
 
 /** What a write's input says was accepted on the screen (`ScanAccepted`). */
 export const ScanChoice = z.union([z.object({ scanId: z.string().max(64) }), z.literal("unscanned")]);
 
-type ScanContext = { pluginScans?: PluginScans; job?: unknown; access: { organizationId: string } };
+/** A commit a client names: only ever one the server offered (`atCommit`). */
+export const Commit = z.string().regex(/^[0-9a-f]{40}$/);
+
+export type ScanContext = { pluginScans?: PluginScans; job?: unknown; gitFileUrls?: boolean; access: { organizationId: string } };
+/** An installed plugin's commit (null: none kept) and when it was installed or last updated: what an update may move on from. */
+export type Installed = { sha: string | null; at: Date };
 type Where = Omit<ScanAsk, "organizationId">;
 
 /** What a preview adds of the scan of its read: nothing without the option; for a Job, no quoted line (`forJob`). */
@@ -41,4 +49,51 @@ export async function checkScan(context: ScanContext, read: EntryRead, where: Wh
   throw context.job
     ? new ORPCError("FORBIDDEN", message("plugins.scan.wait", { plugin }))
     : new ORPCError("CONFLICT", message("plugins.scan.changed", { plugin }));
+}
+
+/**
+ * The commit of this entry that plugin scans offer now: its latest scanned one. For an update (`installed`), only one
+ * first seen after the installed commit that descends from it, so it never goes back or onto another line. A skill site
+ * has no commits; without the option, nothing is offered.
+ */
+async function offered(context: ScanContext, market: MarketplaceRow, entry: MarketplaceEntry, installed?: Installed) {
+  if (!context.pluginScans || entry.source.type === "well-known" || installed?.sha === null) return null;
+  const after = installed ? { sha: installed.sha, at: installed.at } : undefined;
+  const latest = await context.pluginScans.latestScanned(market.url, entry.name, after);
+  if (!latest || latest.sha === after?.sha) return null;
+  if (after && !(await isDescendant(sourceUrl(market, entry), after.sha, latest.sha, !!context.gitFileUrls))) return null;
+  return latest;
+}
+
+/**
+ * The commit a client asks to read an entry at: only the one offered now, checked again at every read (a client never
+ * chooses a commit), else `CONFLICT`; a skill site has none. Undefined: the commit the listing says.
+ */
+export async function atCommit(context: ScanContext, market: MarketplaceRow, entry: MarketplaceEntry, sha: string | undefined, installed?: Installed) {
+  if (sha === undefined) return undefined;
+  if (entry.source.type === "well-known") throw new ORPCError("BAD_REQUEST", message("plugins.scan.noVersions", { plugin: entry.name }));
+  if ((await offered(context, market, entry, installed))?.sha !== sha)
+    throw new ORPCError("CONFLICT", message("plugins.scan.notOffered", { plugin: entry.name }));
+  return sha;
+}
+
+/**
+ * Beside a read whose own scan isn't finished: the latest scanned version, its commit and scan, to take instead. Never
+ * when the read's scan is malicious (the newest being malware often means the author's account was taken), nor for a
+ * read at an offered commit. Its digest's scan is asked of no one: the read at that commit is scanned on its own.
+ */
+export async function scannedVersion(
+  context: ScanContext,
+  market: MarketplaceRow,
+  entry: MarketplaceEntry,
+  read: { sha: string },
+  scan: { status: string } | undefined,
+  installed?: Installed,
+) {
+  if (!context.pluginScans || !scan || scan.status === "scanned") return {};
+  const latest = await offered(context, market, entry, installed);
+  if (!latest || latest.sha === read.sha) return {};
+  const state = await context.pluginScans.scanOf(latest.digest);
+  if (state?.status !== "scanned" || state.verdict === "malicious") return {};
+  return { scannedVersion: { sha: latest.sha, scan: context.job ? forJob(state) : state } };
 }

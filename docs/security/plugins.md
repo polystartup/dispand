@@ -319,6 +319,16 @@
   and needs a finished scan; a scan found malicious is refused to everyone. What a Job reads of a
   scan is its verdict and its findings' kinds, severities and places, never a quoted line
   (`forJob`). Approvals, the runner's sandbox and community steering apply whatever a scan says.
+- **A client never chooses the commit a plugin is read at.** With plugin scans, a preview whose
+  read has no finished scan may offer the entry's latest scanned version (never when the newest
+  is malicious, never for a skill site), and `preview`, `install`, `updatePreview` and `update` take
+  its `sha`. Each read checks it again against `latestScanned` (`atCommit` in
+  `plugins/scan-check.ts`), else `CONFLICT`; without the option a `sha` is always refused. For an
+  update, the offered commit must also have been first seen after the installed one and descend from
+  it (`isDescendant`, within 500 commits): nothing goes back or onto another line. The read at that
+  commit is under today's listing and checked on its own digest like any other: content that reads
+  differently from what was scanned is unscanned. Its scan is asked as not listed, so a commit a
+  client named never becomes a marketplace's listed version.
 
 Native installation identity records the resolved Git root, and a subdirectory plugin's folder, at
 import and update. An import made before that must be updated before a native install. An explicit native-install intent requires the
