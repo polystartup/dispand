@@ -314,6 +314,33 @@ describe("sending", () => {
     for (const subject of ["Plain", "Recorded", "Other", "Own"]) expect(await rawOf("INBOX", subject)).toBeUndefined();
   });
 
+  test("a call that ends while the SMTP server talks closes the connection: nothing goes out after it", async () => {
+    // A server that greets, then never answers: the exchange is in flight when the call ends.
+    let closed = false;
+    let connected = false;
+    const server = createServer((socket: Socket) => {
+      connected = true;
+      // Read what comes, or its end is never seen.
+      socket.resume();
+      socket.write("220 the server's own banner\r\n");
+      socket.on("close", () => void (closed = true));
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    onTestFinished(() => void server.close());
+    const port = (server.address() as { port: number }).port;
+    const call = new AbortController();
+    const sending = connector({ ports: { 993: mail.ports.imaps, 587: port } }).tools.callAction(
+      target({ url: "mail+imap://mail.test:993?smtp=mail.test:587" }),
+      "send_message",
+      { to: mail.user, subject: "Stalled", body: "x" },
+      call.signal,
+    );
+    setTimeout(() => call.abort(), 1_000);
+    await expect(sending).rejects.toThrow();
+    expect(connected).toBe(true);
+    await expect.poll(() => closed).toBe(true);
+  });
+
   test("an SMTP failure is one of Dispand's reasons", () => {
     const reasons: [unknown, string][] = [
       [{ code: "EAUTH" }, "tools.fail.mailSignIn"],
@@ -321,9 +348,12 @@ describe("sending", () => {
       [{ code: "ESOCKET", originalCode: "ERR_TLS_CERT_ALTNAME_INVALID" }, "tools.fail.mailCertificate"],
       [{ code: "ETIMEDOUT" }, "tools.fail.timeout"],
       [{ code: "ECONNECTION" }, "tools.fail.unreachable"],
+      [{ code: "EENVELOPE", command: "RCPT TO" }, "tools.fail.mailNoRecipient"],
+      [{ code: "EENVELOPE", command: "MAIL FROM" }, "tools.fail.unreachable"],
       [undefined, "tools.fail.unreachable"],
     ];
-    for (const [error, key] of reasons) expect(smtpReason(error, "smtp.test").say).toEqual({ key, values: { host: "smtp.test" } });
+    for (const [error, key] of reasons)
+      expect(smtpReason(error, "smtp.test").say).toEqual(key === "tools.fail.mailNoRecipient" ? { key } : { key, values: { host: "smtp.test" } });
     // A reason of Dispand's own (an own address, a timeout) stays as it is.
     expect(smtpReason(new ToolError("tools.fail.ownAddress", { host: "smtp.test" }), "other.test").say.key).toBe("tools.fail.ownAddress");
   });

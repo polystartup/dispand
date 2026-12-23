@@ -17,8 +17,10 @@ export async function compose(message: Parameters<ReturnType<typeof createTransp
 /** A failure as Dispand says it, from nodemailer's codes: never the server's own words. */
 export function smtpReason(error: unknown, host: string): ToolError {
   if (error instanceof ToolError) return error;
-  const e = (error ?? {}) as { code?: string; originalCode?: string };
+  const e = (error ?? {}) as { code?: string; originalCode?: string; command?: string };
   if (e.code === "EAUTH") return new ToolError("tools.fail.mailSignIn", { host });
+  // Every recipient refused (a refused sender is not that).
+  if (e.code === "EENVELOPE" && e.command === "RCPT TO") return new ToolError("tools.fail.mailNoRecipient");
   // A certificate refused keeps its TLS code as `originalCode`; a STARTTLS refused is ETLS.
   const reason = mailReason({ code: e.originalCode }, host);
   if (reason.say.key !== "tools.fail.unreachable") return reason;
@@ -54,15 +56,13 @@ export async function sendSmtp(
     socketTimeout: MAIL_DEADLINE_MS,
     logger: false,
   });
-  const stop = () => transport.close();
-  signal.addEventListener("abort", stop, { once: true });
   try {
-    const info = await transport.sendMail({ envelope: built.envelope, raw: built.raw });
+    // The signal closes the connection in flight, however far the exchange has gone.
+    const info = await transport.sendMail({ envelope: built.envelope, raw: built.raw, signal });
     return info.rejected.map(String);
   } catch (error) {
     throw signal.aborted ? new ToolError("tools.fail.timeout", { host: server.host }) : smtpReason(error, server.host);
   } finally {
-    signal.removeEventListener("abort", stop);
     transport.close();
   }
 }
