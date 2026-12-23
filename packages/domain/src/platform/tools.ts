@@ -1277,8 +1277,9 @@ export const NOT_TOOLS: string[] = [
   "triggers.setSignature",
   // A poll check: it shows what a tool read to a person, never to a Job.
   "triggers.checkPoll",
-  // Trying a trigger: a person's act, never an agent's.
+  // Trying a trigger, and the recorded changes it may be tried on: a person's act, never an agent's.
   "jobs.try",
+  "jobs.tryChanges",
   // A person's own profile: written by them, never by an agent.
   "profile.get",
   "profile.update",

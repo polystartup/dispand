@@ -257,7 +257,6 @@ async function agentNameOf(tx: Tx, agentId: unknown): Promise<string> {
   return agent?.name ?? "";
 }
 
-
 /**
  * Fires schedules (a workflow's, and an agent's schedule triggers, whose fires are Jobs recorded
  * in `trigger_fires`), once per due time across restarts and processes. A tick claims due rows

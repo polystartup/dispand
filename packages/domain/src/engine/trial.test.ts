@@ -153,4 +153,16 @@ test("a Table change is tried on a recorded change it watches and whose row meet
   // The trigger stays off and fired on nothing.
   expect(await context.db.select().from(eventFires)).toEqual([]);
   expect((await call(router.triggers.get, { id: trigger.id }, { context })).enabled).toBe(false);
+
+  // A creation meets them on the values it was made with: only the row created approved.
+  const created = await call(
+    router.triggers.create,
+    { agentId: keeper.id, name: "Approved at creation", instructions: "Chase it.", config: { ...config, operations: ["created" as const] }, enabled: false },
+    { context },
+  );
+  const [made] = await context.db
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.rowId, draft.id), eq(events.operation, "created")));
+  expect((await call(router.jobs.tryChanges, { triggerId: created.id }, { context })).map((c) => c.eventId)).toEqual([made!.id]);
 });
