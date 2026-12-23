@@ -49,6 +49,7 @@ const NO_RUN_CONTENT: Record<string, string[]> = {
     "tools_get",
     "tools_catalog",
     "plugins_list",
+    "skills_read",
   ],
   "ids, names, amounts and counts": ["audit_list", "jobs_did", "spending_month", "spending_agent", "spending_trigger", "spending_job", "workspace_checkpoint"],
   "a Job's id alone: each reader of the card reads that Job with their own rights": ["jobs_show"],
@@ -93,6 +94,7 @@ const NO_RUN_CONTENT: Record<string, string[]> = {
     "memory_update",
     "memory_remove",
     "pages_build",
+    "skills_write",
   ],
 };
 

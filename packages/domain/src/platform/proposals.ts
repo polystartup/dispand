@@ -1437,6 +1437,8 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => (Cons
     const running = powers.startAgents || powers.startWorkflows;
     return ["information", ...(running ? (["running"] as const) : []), ...(declared(powers).some(destroys) ? (["loss"] as const) : [])];
   },
+  // What the agents that hold the skill do: the card names them. Never third-party text (`instructions`): once approved it is the workspace's own.
+  skills_write: () => ["access"],
   spending_set_budget: () => ["costs"],
   spending_set_job_limit: () => ["costs"],
   spending_set_price: () => ["costs"],

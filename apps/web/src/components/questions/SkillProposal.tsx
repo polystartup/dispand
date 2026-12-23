@@ -1,0 +1,89 @@
+import { useTranslation } from "react-i18next";
+import { lineDiff } from "../../lib/line-diff.ts";
+import { LineDiff } from "./LineDiff.tsx";
+
+/** A `skills_write` item as the server stored it: the agent's input, and what the person must read beside it (`shown`). */
+type Input = { kind: "create" | "change"; name: string; files?: { path: string; text: string }[] };
+type Shown = { holders: string[]; steered: boolean; skillMd: string; before?: { files: { path: string; text: string | null }[] } };
+type File = { path: string; before?: string | null; after?: string };
+
+/** The files before and after, by path inside the skill's folder: SKILL.md first, then the others as the agent gave them or kept. */
+function filesOf(input: Input, shown: Shown): File[] {
+  const prefix = `${input.name}/`;
+  const before = new Map((shown.before?.files ?? []).map((f) => [f.path.startsWith(prefix) ? f.path.slice(prefix.length) : f.path, f.text]));
+  const after = new Map<string, string>([["SKILL.md", shown.skillMd]]);
+  if (input.files) for (const f of input.files) after.set(f.path, f.text);
+  // A change that gives no other file keeps them as they are.
+  else for (const [path, text] of before) if (path !== "SKILL.md" && text !== null) after.set(path, text);
+  const paths = [...new Set([...after.keys(), ...before.keys()])];
+  return paths.map((path) => ({ path, ...(before.has(path) ? { before: before.get(path) } : {}), ...(after.has(path) ? { after: after.get(path) } : {}) }));
+}
+
+/**
+ * The card of a skill an agent wrote: what the person approves is standing instructions, so it shows every file whole,
+ * a change as each file before and after, the agents that follow it, and a plain warning when the Job had read outside text.
+ */
+export function SkillProposal({ input, shown }: Readonly<{ input: Input; shown?: Shown }>) {
+  const { t } = useTranslation("questions");
+  // Decided or made long ago: the input alone, which is still what was saved.
+  if (!shown) return null;
+  const change = input.kind === "change";
+  return (
+    <div className="mt-2 flex flex-col gap-2 text-sm">
+      {shown.steered && <p className="font-medium text-danger">{t("proposal.skill.steered")}</p>}
+      <p>
+        <span className="text-muted">{t("proposal.skill.holders")} </span>
+        {shown.holders.length ? shown.holders.join(", ") : t("proposal.skill.noHolder")}
+      </p>
+      <ul aria-label={t("proposal.skill.files", { skill: input.name })} className="flex flex-col gap-1">
+        {filesOf(input, shown).map((file) => (
+          <li key={file.path}>
+            <SkillFileChange file={file} change={change} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function SkillFileChange({ file, change }: Readonly<{ file: File; change: boolean }>) {
+  const { t } = useTranslation("questions");
+  const state =
+    !change || file.before === undefined
+      ? change
+        ? "added"
+        : null
+      : file.before === null
+        ? "notText"
+        : file.after === undefined
+          ? "removed"
+          : file.before === file.after
+            ? "same"
+            : "changed";
+  // A new skill's files and a change's changed ones start open: nothing the person approves is a click away from being missed.
+  const open = state !== "same" && state !== "notText";
+  const diff = state === "changed" ? lineDiff(file.before!, file.after!) : null;
+  return (
+    <details open={open} className="rounded-lg">
+      <summary className="cursor-pointer px-1 py-0.5 [overflow-wrap:anywhere]">
+        <span className="font-mono">{file.path}</span>
+        {state && <span className="ml-2 text-muted">{t(`proposal.skill.state.${state}`)}</span>}
+      </summary>
+      {state === "notText" ? null : state === "removed" ? (
+        <pre className="rounded-lg bg-hover p-2 text-[12px] break-words whitespace-pre-wrap line-through">{file.before}</pre>
+      ) : diff ? (
+        <LineDiff lines={diff} />
+      ) : state === "changed" ? (
+        // Too long to compare line by line: both whole.
+        <div className="flex flex-col gap-1">
+          <p className="text-muted">{t("proposal.skill.before")}</p>
+          <pre className="rounded-lg bg-hover p-2 text-[12px] break-words whitespace-pre-wrap">{file.before}</pre>
+          <p className="text-muted">{t("proposal.skill.after")}</p>
+          <pre className="rounded-lg bg-hover p-2 text-[12px] break-words whitespace-pre-wrap">{file.after}</pre>
+        </div>
+      ) : (
+        <pre className="rounded-lg bg-hover p-2 text-[12px] break-words whitespace-pre-wrap">{file.after}</pre>
+      )}
+    </details>
+  );
+}

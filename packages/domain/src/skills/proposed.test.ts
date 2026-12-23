@@ -1,0 +1,184 @@
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { call } from "@orpc/server";
+import { and, eq } from "drizzle-orm";
+import { expect, onTestFinished, test } from "vitest";
+import { agentSkills, audit, proposals, runs, skillPackages } from "../db/schema.ts";
+import { markSteered } from "../engine/steering.ts";
+import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
+import { handleJobMcp } from "../platform/mcp.ts";
+import { proposalView } from "../platform/proposals.ts";
+import { jobTokenOf } from "../platform/token.ts";
+import { router } from "../rpc/router.ts";
+import { approveAs, asCli, ownerContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
+
+// `skills_write`: an agent's skill is saved only once a person approved it, exactly as the card showed it, on every path
+// a Job calls Dispand through; never over a change made since; never a built-in, plugin or community skill.
+
+const b64 = (text: string) => Buffer.from(text).toString("base64");
+
+async function setup() {
+  const context = await ownerContext();
+  const { runnerId } = await runnerWithClis(context);
+  const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
+  const quoting = await call(
+    router.skills.create,
+    {
+      name: "quoting",
+      description: "How to write a quote",
+      instructions: "Round up.",
+      files: [{ path: "terms.md", base64: b64("Net 30") }],
+      requiredToolIds: [],
+    },
+    { context },
+  );
+  const other = await call(router.skills.create, { name: "other", description: "Another", instructions: "Other.", requiredToolIds: [] }, { context });
+  // An agent that can't configure the workspace, holding `quoting`.
+  const agent = await call(
+    router.agents.create,
+    { name: "Quotes", harnessId: harness.id, systemPrompt: "", skillPackageIds: [quoting.packageId] },
+    { context },
+  );
+  const trigger = await call(
+    router.triggers.create,
+    { name: "Go", agentId: agent.id, instructions: "Work.", config: { kind: "manual", placement: "button" } },
+    { context },
+  );
+  const start = async (): Promise<JobIdentity> => ({
+    runId: (await call(router.jobs.start, { triggerId: trigger.id }, { context })).runId,
+    ownerId: context.ownerId,
+    workspaceId: context.workspaceId,
+    agentId: agent.id,
+  });
+  const job = await start();
+  const tool = (name: string, input: unknown, by = job) => callPlatformTool(context, by, name, input);
+  const skill = async (name: string) => {
+    const [row] = await context.db
+      .select()
+      .from(skillPackages)
+      .where(and(eq(skillPackages.workspaceId, context.workspaceId), eq(skillPackages.name, name)));
+    return row ? call(router.skills.get, { packageId: row.id }, { context }) : null;
+  };
+  return { context, harness, runnerId, agent, job, start, tool, skill, quoting, other };
+}
+
+const NEW = {
+  kind: "create",
+  name: "layout",
+  description: "The quote layout",
+  instructions: "Logo top left.",
+  files: [{ path: "template.md", text: "# Quote" }],
+};
+const proposalOf = (error: string) => /proposal: "(prop_[^"]+)"/.exec(error)?.[1];
+
+test("skills write › without configure, the call is stored for its person and saves nothing until approved, then once, as the workspace's own", async () => {
+  const s = await setup();
+  const asked = await s.tool("skills_write", NEW);
+  expect(asked).toMatchObject({ ok: false, error: expect.stringContaining("request_approval") });
+  const proposalId = proposalOf((asked as { error: string }).error)!;
+  expect(await s.skill("layout")).toBeNull();
+  // The card: who follows it, and that the Job read nothing from outside.
+  const view = await proposalView(s.context.db, s.context.ownerId, proposalId);
+  expect(view!.items[0]).toMatchObject({ tool: "skills_write", input: NEW, shown: { holders: ["Quotes"], steered: false } });
+
+  await approveAs(s.context.db, proposalId, s.context.ownerId);
+  expect(await s.tool("skills_write", NEW)).toMatchObject({ ok: true, output: { name: "layout" } });
+  const saved = await s.skill("layout");
+  expect(saved).toMatchObject({ builtIn: false, plugin: null, instructions: "Logo top left.\n" });
+  expect(saved!.files.map((f) => f.path)).toEqual(["layout/SKILL.md", "layout/template.md"]);
+  const [row] = await s.context.db.select().from(skillPackages).where(eq(skillPackages.id, saved!.packageId));
+  expect(row).toMatchObject({ ownerId: s.context.ownerId, community: false });
+  expect(await s.context.db.select().from(agentSkills).where(eq(agentSkills.packageId, saved!.packageId))).toEqual([
+    { agentId: s.agent.id, packageId: saved!.packageId },
+  ]);
+  const [created] = await s.context.db
+    .select({ actor: audit.actor, details: audit.details })
+    .from(audit)
+    .where(and(eq(audit.action, "skill.created"), eq(audit.resourceId, saved!.packageId)));
+  expect(created).toEqual({ actor: { type: "job", runId: s.job.runId }, details: { skillName: "layout", files: 2 } });
+  // Once: the same call asks again.
+  expect(await s.tool("skills_write", { ...NEW, name: "layout-2" })).toMatchObject({ ok: false });
+  expect(await s.skill("layout-2")).toBeNull();
+});
+
+test("skills write › a change shows the skill as it was and who holds it, and never overwrites a change made since", async () => {
+  const s = await setup();
+  const read = await s.tool("skills_read", { name: "quoting" });
+  expect(read).toMatchObject({ ok: true, output: { name: "quoting", files: [{ path: "terms.md", text: "Net 30" }], holders: ["Quotes"] } });
+  const change = { kind: "change", name: "quoting", description: "How to write a quote", instructions: "Never more than 10% off." };
+  const ask = async () => proposalOf(((await s.tool("skills_write", change)) as { error: string }).error)!;
+
+  const first = await ask();
+  const shown = (await proposalView(s.context.db, s.context.ownerId, first))!.items[0]!.shown as { before: { files: { path: string; text: string }[] } };
+  expect(shown.before.files).toEqual([
+    { path: "quoting/SKILL.md", text: expect.stringContaining("Round up.") },
+    { path: "quoting/terms.md", text: "Net 30" },
+  ]);
+  // A person edits it before the approval: approving saves nothing.
+  await call(
+    router.skills.update,
+    { packageId: s.quoting.packageId, name: "quoting", description: "How to write a quote", instructions: "Round down.", requiredToolIds: [] },
+    { context: s.context },
+  );
+  await approveAs(s.context.db, first, s.context.ownerId);
+  expect(await s.tool("skills_write", change)).toMatchObject({ ok: false, error: expect.stringContaining("changed since") });
+  expect((await s.skill("quoting"))!.instructions).toBe("Round down.\n");
+
+  const job = await s.start();
+  const asked = await s.tool("skills_write", change, job);
+  const second = proposalOf((asked as { error: string }).error)!;
+  await approveAs(s.context.db, second, s.context.ownerId);
+  expect(await s.tool("skills_write", change, job)).toMatchObject({ ok: true });
+  const now = await s.skill("quoting");
+  // Its other files stay.
+  expect(now).toMatchObject({ instructions: "Never more than 10% off.\n" });
+  expect(now!.files.map((f) => f.path)).toEqual(["quoting/SKILL.md", "quoting/terms.md"]);
+});
+
+test("skills write › refused before a person is asked: a skill the agent doesn't hold, a taken name, built-in, plugin and community skills", async () => {
+  const s = await setup();
+  const change = (name: string) => ({ kind: "change", name, description: "D", instructions: "I." });
+  expect(await s.tool("skills_write", change("other"))).toMatchObject({ ok: false, error: expect.stringContaining("doesn't hold") });
+  expect(await s.tool("skills_read", { name: "other" })).toMatchObject({ ok: false, error: expect.stringContaining("doesn't hold") });
+  expect(await s.tool("skills_write", { ...NEW, name: "other" })).toMatchObject({ ok: false, error: expect.stringContaining("already") });
+  expect(await s.tool("skills_write", { ...NEW, forMe: false })).toMatchObject({ ok: false, error: expect.stringContaining("own agent") });
+  await s.context.db.update(skillPackages).set({ community: true }).where(eq(skillPackages.id, s.quoting.packageId));
+  expect(await s.tool("skills_write", change("quoting"))).toMatchObject({ ok: false, error: expect.stringContaining("community") });
+  // Stem configures the workspace: still never its built-in platform skill.
+  const stem = await stemOf(s.context, s.harness.id);
+  const stemJob = {
+    runId: (await call(router.jobs.start, { triggerId: stem.triggerId }, { context: s.context })).runId,
+    ownerId: s.context.ownerId,
+    workspaceId: s.context.workspaceId,
+    agentId: stem.agentId,
+  };
+  const propose = (input: object) =>
+    s.tool("propose", { outcome: "A skill", difference: "Agents follow it.", items: [{ tool: "skills_write", input }] }, stemJob);
+  expect(await propose(change("dispand-platform"))).toMatchObject({ ok: false, error: expect.stringContaining("built-in") });
+  expect(await propose(change("other"))).toMatchObject({ ok: true });
+  expect(await s.context.db.select().from(proposals).where(eq(proposals.runId, s.job.runId))).toEqual([]);
+});
+
+test("skills write › the card says plainly when the proposing Job had read text from outside", async () => {
+  const s = await setup();
+  await s.context.db.transaction((tx) => markSteered(tx, s.job.runId, "skill-search"));
+  const asked = await s.tool("skills_write", NEW);
+  const proposalId = proposalOf((asked as { error: string }).error)!;
+  expect((await proposalView(s.context.db, s.context.ownerId, proposalId))!.items[0]).toMatchObject({ shown: { steered: true } });
+});
+
+test("skills write › a runner session's call through the Job server saves nothing without an approval", async () => {
+  const s = await setup();
+  const [run] = await s.context.db.select().from(runs).where(eq(runs.id, s.job.runId));
+  const client = new Client({ name: "test", version: "1.0.0" });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL("https://dispand.test/mcp/job"), {
+      requestInit: { headers: { authorization: `Bearer ${jobTokenOf(s.context.secrets, run!)!}` } },
+      fetch: (input, init) => handleJobMcp(new Request(input, init), s.context),
+    }),
+  );
+  onTestFinished(() => client.close());
+  const result = await client.callTool({ name: "skills_write", arguments: NEW });
+  expect(result.isError).toBe(true);
+  expect(JSON.stringify(result.content)).toContain("request_approval");
+  expect(await s.skill("layout")).toBeNull();
+});
