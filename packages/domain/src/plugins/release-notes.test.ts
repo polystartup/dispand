@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { changelogSection } from "./release-notes.ts";
+import { changelogSection, changelogSince } from "./release-notes.ts";
 
 const CHANGELOG = `# Changelog
 
@@ -35,4 +35,45 @@ test("a heading inside a code example is part of the section, not the start of t
   expect(changelogSection(notes, "2.1.0")).toBe("## 2.1.0\n\nRename it like this:\n\n```md\n## New title\n```\n\n- Migrate before updating.");
   // Nor can one name the version.
   expect(changelogSection("```\n## 3.0.0\n```\n", "3.0.0")).toBeNull();
+});
+
+const HISTORY = `# Changelog
+
+## 3.0.0
+- Matters split.
+
+## [2.1.0] - 2026-11-10
+- A billing agent.
+
+## 2.0.0
+- Tables renamed.
+
+## 1.0.0
+- First.
+`;
+
+test("changelogSince across three versions: every section after the installed one, up to the new one, newest first", () => {
+  expect(changelogSince(HISTORY, "1.0.0", "3.0.0")).toBe(
+    "## 3.0.0\n- Matters split.\n\n## [2.1.0] - 2026-11-10\n- A billing agent.\n\n## 2.0.0\n- Tables renamed.",
+  );
+  // A changelog listing them oldest first reads the same.
+  const oldestFirst = "## 1.0.0\n- First.\n\n## 2.0.0\n- Tables renamed.\n\n## 2.1.0\n- A billing agent.\n";
+  expect(changelogSince(oldestFirst, "1.0.0", "2.1.0")).toBe("## 2.1.0\n- A billing agent.\n\n## 2.0.0\n- Tables renamed.");
+  // Nothing new, or no notes for the new version.
+  expect(changelogSince(HISTORY, "3.0.0", "3.0.0")).toBeNull();
+  expect(changelogSince(HISTORY, "2.0.0", "4.0.0")).toBeNull();
+});
+
+test("changelogSince with the installed version missing gives the new version's section alone", () => {
+  expect(changelogSince(HISTORY, "0.9.0", "2.1.0")).toBe("## [2.1.0] - 2026-11-10\n- A billing agent.");
+  expect(changelogSince(HISTORY, null, "2.1.0")).toBe("## [2.1.0] - 2026-11-10\n- A billing agent.");
+});
+
+test("changelogSince leaves out the oldest sections past 20,000 characters, and cuts the newest alone at its end", () => {
+  const notes = `## 3.0.0\n${"c".repeat(9_000)}\n\n## 2.0.0\n${"b".repeat(9_000)}\n\n## 1.0.0\n${"a".repeat(9_000)}\n\n## 0.1.0\n- Old.\n`;
+  const since = changelogSince(notes, "0.1.0", "3.0.0")!;
+  expect(since.startsWith("## 3.0.0")).toBe(true);
+  expect(since).toContain("## 2.0.0");
+  expect(since).not.toContain("## 1.0.0");
+  expect(changelogSince(`## 2.0.0\n${"x".repeat(30_000)}\n## 1.0.0\n`, "1.0.0", "2.0.0")!.length).toBe(20_000);
 });
