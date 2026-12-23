@@ -581,7 +581,9 @@
     "question_one": "{{agent}} a une question pour vous.",
     "question_other": "{{agent}} a une question pour vous, et {{count}} éléments attendent en tout.",
     "approval_one": "{{agent}} attend votre décision.",
-    "approval_other": "{{agent}} attend votre décision, et {{count}} éléments attendent en tout."
+    "approval_other": "{{agent}} attend votre décision, et {{count}} éléments attendent en tout.",
+    "trialApproval_one": "L’essai de {{agent}} attend votre décision. Rien ne se passe sans votre approbation, et ce que vous approuvez se fait pour de vrai.",
+    "trialApproval_other": "L’essai de {{agent}} attend votre décision, et {{count}} éléments attendent en tout. Ce que vous approuvez se fait pour de vrai."
   },
   "engine": {
     "selectionSteered": "Cette conversation a reçu le texte d’un agent qui ne peut pas modifier l’espace de travail : elle ne continue que sur un harnais cloud, ou sur un runner mis à jour depuis.",

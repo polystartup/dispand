@@ -50,6 +50,7 @@ import { ProposalSummary } from "../questions/ProposalSummary.tsx";
 import { pageOf, PageReady } from "../questions/PageProposal.tsx";
 import { ConsentPrompt } from "../questions/ConsentPrompt.tsx";
 import { approvalWords, QuestionForm } from "../questions/QuestionForm.tsx";
+import { isTrial } from "../runs/RunTrial.tsx";
 import { Button } from "../ui/button.tsx";
 import { AgentText } from "./AgentText.tsx";
 import { ChatLine, ChatMoved, pickedIn } from "./ChatMoved.tsx";
@@ -68,7 +69,7 @@ import { StemMark } from "../assistant/StemMark.tsx";
 import { ReadAloud } from "./ReadAloud.tsx";
 import { readyMade } from "../../lib/ready-made.ts";
 
-type Question = RunSnapshot["questions"][number];
+type Question = RunSnapshot["questions"][number] & { trial?: boolean };
 
 /** Stop can withdraw a proposal in the same conversation. */
 export const turnActionKey = (runId: string | null | undefined, action: "stop" | "proposal") => ["chat-turn", runId, action];
@@ -660,7 +661,9 @@ function ChatThreadView({
   const step = run?.steps.find((s) => s.id === chatStepId);
   const empty = !!removed || (messages.length === 0 && step?.status !== "failed");
   const stemTurn = useStemTurn(stem && run?.run.status === "running" ? step : undefined, stoppedTurn);
-  const questions = new Map((run?.questions ?? []).map((q) => [q.id, q]));
+  // A trial's Approvals say that what is approved happens for real.
+  const trial = !!run && isTrial(run.run.trigger);
+  const questions = new Map((run?.questions ?? []).map((q) => [q.id, { ...q, trial }]));
   const stacks = proposalStacks(messages, (id) => !!questions.get(id)?.proposalId);
   const root = useRef<HTMLDivElement>(null);
   // Stem's first send: once the message shows, its greeting fades where it was as the message fades in (the

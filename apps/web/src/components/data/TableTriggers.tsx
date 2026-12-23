@@ -25,11 +25,14 @@ export const tableTriggers = (tableId: string) => orpc.triggers.list.queryOption
  */
 export function TableTriggers({
   tableId,
+  tableName,
   fields,
   primitive,
   onEvents,
 }: {
   tableId: string;
+  /** Named in each line's sentence. */
+  tableName: string;
   fields: FieldSchema[];
   /** Whether its row changes are events: none starts a trigger otherwise. */
   primitive: boolean;
@@ -105,7 +108,7 @@ export function TableTriggers({
                     {agentName(tr.agentId) && " · "}
                     <span className={tr.enabled ? "text-fg" : "font-medium"}>{t(tr.enabled ? "triggers.on" : "triggers.off")}</span>
                   </span>
-                  {tr.config.kind === "primitive" && <StartsWhen config={tr.config} fields={fields} />}
+                  {tr.config.kind === "primitive" && <StartsWhen config={tr.config} table={tableName} fields={fields} />}
                   {why && <span className="text-[13px] text-danger">{why}</span>}
                   {job ? (
                     <span className="inline-flex flex-wrap items-center gap-x-2 text-[13px] text-muted">

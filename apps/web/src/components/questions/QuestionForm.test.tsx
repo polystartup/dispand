@@ -61,6 +61,23 @@ test("permission shows the tool and offers Always allow only when it can", async
   expect(screen.queryByRole("button", { name: "Always allow" })).toBeNull();
 });
 
+test("a trial's approval is tagged Trial, says a yes happens for real, and answers with Do it for real or Skip", async () => {
+  const onAnswer = vi.fn<(a: Answer) => void>();
+  const payload: QuestionPayload = { kind: "permission", toolName: "request_approval", input: { message: "Add the lead." }, canAlwaysAllow: false };
+  render(<QuestionForm question={{ payload, trial: true }} onAnswer={onAnswer} />);
+  expect(screen.getByText("Trial")).toBeTruthy();
+  const doIt = screen.getByRole("button", { name: "Do it for real" });
+  expect(document.getElementById(doIt.getAttribute("aria-describedby")!)!.textContent).toContain(
+    "Nothing happens unless you choose Do it for real, and then it really happens. If you skip it, the agent goes on without it.",
+  );
+  expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Skip" }));
+  expect(onAnswer).toHaveBeenCalledWith({ kind: "permission", decision: "deny" });
+  await user.click(doIt);
+  expect(onAnswer).toHaveBeenLastCalledWith({ kind: "permission", decision: "allow" });
+});
+
 test("an approval with no words of its own says who asks and never a tool's name, and Approve answers it", async () => {
   const payload: QuestionPayload = { kind: "permission", toolName: "request_approval", input: { proposal: "prop_1" }, canAlwaysAllow: false };
   const proposal: ProposalView = { id: "prop_1", status: "asked", from: "Lea", setup: "Mail desk", items: [], names: {} };

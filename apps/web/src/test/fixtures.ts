@@ -190,6 +190,7 @@ export const questionRow = (given: Partial<Outputs["questions"]["list"][number]>
   agent: null,
   trigger: null,
   cause: null,
+  trial: false,
   outcome: null,
   soFar: { tools: [], others: 0 },
   run: { id: "run_1" },

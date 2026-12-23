@@ -145,7 +145,13 @@ function TablePage() {
           {row && <RowDetail key={row} tableId={tableId} rowId={row} fields={table.data.fields} onClose={() => openRow(undefined)} />}
         </TabsPrimitive.Content>
         <TabsPrimitive.Content value="triggers">
-          <TableTriggers tableId={tableId} fields={table.data.fields} primitive={table.data.primitive} onEvents={() => setSettingEvents(true)} />
+          <TableTriggers
+            tableId={tableId}
+            tableName={table.data.name}
+            fields={table.data.fields}
+            primitive={table.data.primitive}
+            onEvents={() => setSettingEvents(true)}
+          />
         </TabsPrimitive.Content>
         <TabsPrimitive.Content value="memory">
           <MemoryPanel

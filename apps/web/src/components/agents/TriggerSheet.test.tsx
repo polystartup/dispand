@@ -249,7 +249,7 @@ test("TriggerSheet adds conditions to a table-change trigger, says in one senten
   expect(fake.triggers.create).not.toHaveBeenCalled();
   await user.selectOptions(screen.getByLabelText("Filter field"), "fld_status");
   await user.selectOptions(screen.getByLabelText("Filter value"), "Approved");
-  expect(screen.getByText("A Job starts when a row is changed (a change to Status), and only if Status is Approved.")).toBeTruthy();
+  expect(screen.getByText("Starts a Job when a row of Clients is changed (a change to Status), but only if Status is Approved.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Create trigger" }));
   expect(fake.triggers.create.mock.calls[0]![0]).toMatchObject({
     config: {

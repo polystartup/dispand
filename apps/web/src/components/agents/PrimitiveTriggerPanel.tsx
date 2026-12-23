@@ -65,8 +65,13 @@ export function PrimitiveTriggerPanel({
   const primitives = (tables.data ?? []).filter((tb) => tb.primitive || tb.id === config.tableId);
   const toggle = <T,>(list: T[], item: T, on: boolean) => (on ? [...list, item] : list.filter((x) => x !== item));
 
+  const picked = primitives.find((tb) => tb.id === config.tableId);
   return (
     <>
+      {/* What the settings below add up to, readable before any of them is opened. */}
+      {!builtIn && config.operations.length > 0 && table.data && picked && (
+        <StartsWhen config={config} table={qualifiedName(picked.plugin?.name ?? null, picked.name)} fields={table.data.fields} />
+      )}
       <FormField
         label={t("change.table")}
         htmlFor="trigger-table"
@@ -140,7 +145,6 @@ export function PrimitiveTriggerPanel({
         </fieldset>
       )}
       {!builtIn && table.data && <Conditions config={config} fields={table.data.fields} problem={conditionProblem} onChange={onChange} />}
-      {!builtIn && config.operations.length > 0 && table.data && <StartsWhen config={config} fields={table.data.fields} />}
       <FormField label={t("change.cap")} htmlFor="trigger-rate-cap" hint={t("change.capHint")}>
         <Input id="trigger-rate-cap" type="number" min={1} max={1000} value={rateCap} onChange={(e) => onRateCap(Number(e.target.value))} />
       </FormField>
@@ -174,7 +178,7 @@ export function PrimitiveTriggerPanel({
 }
 
 /** When a Table change trigger starts, in one sentence: its changes, the fields a change must touch, and its conditions. */
-export function StartsWhen({ config, fields }: { config: ChangeConfig; fields: FieldSchema[] }) {
+export function StartsWhen({ config, table, fields }: { config: ChangeConfig; table: string; fields: FieldSchema[] }) {
   const { t, i18n } = useTranslation("agents");
   const { t: td } = useTranslation("data");
   const list = (items: string[], type: "conjunction" | "disjunction") => new Intl.ListFormat(i18n.language, { type }).format(items);
@@ -195,7 +199,7 @@ export function StartsWhen({ config, fields }: { config: ChangeConfig; fields: F
         ),
       })
     : "";
-  return <p className="text-[13px] text-muted">{t("change.sentence.starts", { what, touched, only })}</p>;
+  return <p className="rounded-lg bg-hover px-3 py-2 text-[14px]">{t("change.sentence.starts", { table, what, touched, only })}</p>;
 }
 
 /** A Table change trigger's conditions on the row's values: a view's filters, all of which must hold. */

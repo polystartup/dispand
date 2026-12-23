@@ -68,7 +68,7 @@ When your [retention](../workspace/retention.md) settings remove a Job's content
 | succeeded | It finished. |
 | failed | It ended with an error, was stopped, or finished without what its trigger's **Done when** asks for ("Finished, but its result isn't there"). The page shows the reason. |
 
-A Job started by **Try it** on a trigger is tagged **Trial** in every list and on its page. See [Triggers](triggers.md).
+A Job started by **Try it** on a trigger is tagged **Trial** in every list, and its page opens with a banner saying it is a trial and that what you approve happens for real. See [Triggers](triggers.md).
 
 In the sidebar's **Conversations**, chats show finer states, such as **Needs approval** or **Stopped**. See [Getting around](../get-started/navigation.md).
 

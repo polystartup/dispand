@@ -1085,5 +1085,11 @@
       },
       "toppedUp": "{{name}} let it spend {{amount}} more."
     }
+  },
+  "trial": {
+    "tag": "Trial",
+    "note": "Nothing happens unless you choose Do it for real, and then it really happens. If you skip it, the agent goes on without it.",
+    "doIt": "Do it for real",
+    "skip": "Skip"
   }
 }

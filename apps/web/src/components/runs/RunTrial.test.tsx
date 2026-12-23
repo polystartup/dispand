@@ -9,7 +9,7 @@ vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts"))
 const navigate = vi.fn();
 vi.mock("@tanstack/react-router", async (original) => ({ ...(await original<typeof import("@tanstack/react-router")>()), useNavigate: () => navigate }));
 const { fake } = await import("../../test/fake-api.ts");
-const { isTrial, TrialActions } = await import("./RunTrial.tsx");
+const { isTrial, TrialActions, TrialBanner } = await import("./RunTrial.tsx");
 
 afterEach(() => {
   cleanup();
@@ -90,4 +90,23 @@ test("only a Job started by Try it is a trial", () => {
   expect(isTrial({ type: "schedule", trial: true })).toBe(true);
   expect(isTrial({ type: "schedule" })).toBe(false);
   expect(isTrial({ type: "manual", trial: false })).toBe(false);
+});
+
+test("a trial's page opens with a banner: a trial, its changes wait and approved ones are real, its trigger still off; its actions only for a manager", async () => {
+  fake.triggers.get.mockResolvedValue(triggerRow({ kind: "poll", enabled: false, tryRefused: null, config: poll } as never));
+  const banner = (canManage: boolean) => (
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TrialBanner canManage={canManage} triggerId="trigger_1" trigger={{ type: "poll", trial: true, itemId: "m2" }} startedAt={STARTED} />
+    </QueryClientProvider>
+  );
+  render(banner(true));
+  const region = screen.getByRole("region", { name: /This Job is a trial/ });
+  expect(region.textContent).toContain("What you approve happens for real; what you skip doesn't happen.");
+  expect(await screen.findByText("Its trigger is still off: nothing starts it on its own until you turn it on.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Turn it on" })).toBeTruthy();
+  cleanup();
+
+  render(banner(false));
+  expect(screen.getByRole("region", { name: /This Job is a trial/ })).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
 });
