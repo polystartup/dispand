@@ -299,6 +299,9 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  // A failed Job run again is its person's, and seeing to its failure tells their streams: the new Job copies its person.
+  ["jobs/rerun.ts", "rerunJob", "const ownerId = run.ownerId;", 1, "copy"],
+  ["jobs/procedures.ts", "rerun", "if (started?.acknowledged && run.ownerId) context.engine.attentionChanged(run.workspaceId, run.ownerId);", 1, "identity"],
   // An Inbox item is one person's failures from one source, in the run's own workspace: whose item it is, as Needs you is each person's.
   [
     "jobs/failures.ts",

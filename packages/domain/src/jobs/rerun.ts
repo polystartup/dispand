@@ -7,6 +7,7 @@ import { JOB } from "../triggers/model.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 import type { Engine } from "../engine/engine.ts";
 import { hourRoom, type KeptInput, startOf } from "../engine/kept-input.ts";
+import { lockAgents } from "../engine/step-rows.ts";
 import { recordAudit } from "../audit/record.ts";
 import type { MessageKey } from "../messages/index.ts";
 import { triggerHold } from "../spending/holds.ts";
@@ -69,8 +70,10 @@ export async function rerunJob(
   const triggerId = run.triggerId;
   const agentId = run.agentId;
   // Checked under the trigger's lock, as the scheduler takes it before it counts and starts (`Scheduler.room`), in the
-  // transaction that makes the Job: no other start of the trigger, and no retention sweep of the failed Job, slips between.
+  // transaction that makes the Job: no other start of the trigger slips between.
+  // In the one order (`lockAgents`): the agent, shared as a claim shares it, then the trigger; the new Job's root next (`createJob`).
   const admit = async (tx: Tx) => {
+    await lockAgents(tx, eq(agents.id, agentId), "share");
     const [trigger] = await tx
       .select()
       .from(triggers)
@@ -78,7 +81,7 @@ export async function rerunJob(
       .for("no key update");
     if (!trigger) throw new RerunRefused("jobs.rerunGone");
     if (!trigger.enabled) throw new RerunRefused("jobs.rerunOff");
-    const [failed] = await tx.select({ removedAt: runs.contentRemovedAt }).from(runs).where(eq(runs.id, run.id)).for("update");
+    const [failed] = await tx.select({ removedAt: runs.contentRemovedAt }).from(runs).where(eq(runs.id, run.id));
     if (!failed || failed.removedAt) throw new RerunRefused("jobs.rerunRemoved");
     // A poll's item is read by its tool's action, a change by the trigger's table: once either changed, the input isn't what the trigger would take.
     const { config } = trigger;
