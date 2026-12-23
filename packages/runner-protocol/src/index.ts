@@ -58,6 +58,7 @@ export {
   OPEN_WORLD_PROTOCOL,
   PROTOCOL_VERSION,
   STEERED_START_PROTOCOL,
+  FILES_FETCH_PROTOCOL,
   ProtocolError,
   RunnerToServer,
   ServerToRunner,
