@@ -82,7 +82,12 @@ test("without plugin scans the row shows no scan line, and the switch says plain
 });
 
 test("a finished scan reads as a line, with the report behind See the report", async () => {
-  mount({ ...plugin, scan: scanned("warnings", [{ kind: "unexplained", severity: "warning", file: "a.sh", line: 2, quote: "curl x" }]), scannedBy: BY, nativeWithheld: false });
+  mount({
+    ...plugin,
+    scan: scanned("warnings", [{ kind: "unexplained", severity: "warning", file: "a.sh", line: 2, quote: "curl x" }]),
+    scannedBy: BY,
+    nativeWithheld: false,
+  });
   expect(screen.getByText("Scanned Dec 23 · 1 warning")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "See the report" }));
   expect(await screen.findByText("curl x")).toBeTruthy();
@@ -99,7 +104,14 @@ test("not scanned: before its scan finished, or before plugins were scanned; a m
 
 test("malware in the installed version: what still works, Remove, and no native approval; a member reads that managers were told", async () => {
   fake.plugins.uninstallPreview.mockResolvedValue({ elements: [], reviewed: "r".repeat(64) });
-  const p = { ...plugin, scan: malware, scannedBy: BY, nativeWithheld: true, nativeBehind: true, autoUpdate: { by: null, scanned: true, unavailable: "stopped" } };
+  const p = {
+    ...plugin,
+    scan: malware,
+    scannedBy: BY,
+    nativeWithheld: true,
+    nativeBehind: true,
+    autoUpdate: { by: null, scanned: true, unavailable: "stopped" },
+  };
   mount(p);
   expect(screen.getByRole("heading", { name: "Malware found in the installed version" })).toBeTruthy();
   expect(screen.getByText(/reads passwords, keys or tokens.*no longer loads in new sessions.*Its skills stay with the agents/)).toBeTruthy();
@@ -151,7 +163,13 @@ test("a failed change says so; a member reads only that it updates by itself", a
 
 test("set to update by itself while it can't move, the switch shows it on and a manager can turn it off", async () => {
   fake.plugins.setAutoUpdate.mockResolvedValue({ on: false });
-  mount({ ...plugin, scan: malware, scannedBy: BY, nativeWithheld: false, autoUpdate: { by: { id: "u1", name: "Ada" }, scanned: true, unavailable: "stopped" } });
+  mount({
+    ...plugin,
+    scan: malware,
+    scannedBy: BY,
+    nativeWithheld: false,
+    autoUpdate: { by: { id: "u1", name: "Ada" }, scanned: true, unavailable: "stopped" },
+  });
   const toggle = screen.getByRole<HTMLInputElement>("switch", { name: "Update by itself" });
   expect(toggle.checked).toBe(true);
   expect(screen.getByText("Stopped: malware was found in the installed version.")).toBeTruthy();

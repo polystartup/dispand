@@ -466,9 +466,7 @@ export const list = memberProcedure.handler(async ({ context }) => {
   // With plugin scans, for a person: the installed version's scan, asking nothing (null: installed before scans), and who
   // scans. A Job gets none: a finding's file name is the plugin author's text, which only a steering read may hand it.
   const scans = context.job ? undefined : context.pluginScans;
-  const scanned = new Map(
-    scans ? await Promise.all(rows.map(async (r) => [r.id, r.contentDigest ? await scans.scanOf(r.contentDigest) : null] as const)) : [],
-  );
+  const scanned = new Map(scans ? await Promise.all(rows.map(async (r) => [r.id, r.contentDigest ? await scans.scanOf(r.contentDigest) : null] as const)) : []);
   const installedScan = (r: PluginRow): { scan?: ScanState | null; scannedBy?: PluginScans["by"] } =>
     scans ? { scan: scanned.get(r.id) ?? null, scannedBy: scans.by } : {};
   return rows.map((r) => {

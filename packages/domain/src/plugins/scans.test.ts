@@ -334,7 +334,9 @@ test("the installed row carries its version's scan for a person, asking nothing;
     const row = await rowOf(m.ctx);
     expect(row).toMatchObject({ scan: { status: "scanned", scanId: "scan-1" }, scannedBy: { name: "Scanner" }, availableSha: null });
     expect(JSON.stringify(row)).toContain("secret-quote");
-    expect(await rowOf({ ...m.ctx, job: await jobIdentity(m.ctx) })).not.toHaveProperty("scan");
+    const forJob = await rowOf({ ...m.ctx, job: await jobIdentity(m.ctx) });
+    expect(forJob).not.toHaveProperty("scan");
+    expect(JSON.stringify(forJob)).not.toContain("secret-quote");
     expect(asked.length).toBe(before);
     // Installed before scans: no digest kept, none read.
     await m.ctx.db.update(pluginsTable).set({ contentDigest: null }).where(eq(pluginsTable.id, pluginId));
