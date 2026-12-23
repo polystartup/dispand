@@ -142,6 +142,8 @@ const MAX_DESCRIPTION = 4000;
 const MAX_PAGES = 64;
 /** Confirmation requests of one call answered at most (each one after the first declined); any later one is dropped, or fails the call. */
 const MAX_CONFIRMATIONS = 2;
+/** A call's 2026-07-28 probe (`server/discover`) waits this long; a server that hasn't answered gets the 2025 handshake. */
+const PROBE_TIMEOUT_MS = 10_000;
 
 const Action = McpAction.extend({ outputSchema: McpAction.shape.inputSchema.optional(), readOnly: z.literal(true).optional() });
 
@@ -300,7 +302,16 @@ async function withClient<T>(
    * `auth`: an OAuth tool's provider, and how it gives back its refresh turn once the connection ends.
    * `confirming`: a call's, the client offers form elicitation, answered as `Confirming` says.
    */
-  { auth, confirming }: { auth?: { provider: OAuthClientProvider; release(): void } | undefined; confirming?: Confirming } = {},
+  {
+    auth,
+    confirming,
+    legacy = false,
+  }: {
+    auth?: { provider: OAuthClientProvider; release(): void } | undefined;
+    confirming?: Confirming;
+    /** A call's second try, after its server failed the probe: the plain 2025 handshake. */
+    legacy?: boolean;
+  } = {},
 ): Promise<T> {
   const host = new URL(target.url).host;
   const deadline = AbortSignal.timeout(timeoutMs);
@@ -309,7 +320,13 @@ async function withClient<T>(
   // confirmation comes back as `input_required`, at most `MAX_CONFIRMATIONS` rounds.
   const client = new Client(
     { name: "dispand", version: "1.0.0" },
-    confirming ? { capabilities: { elicitation: { form: {} } }, versionNegotiation: { mode: "auto" }, inputRequired: { maxRounds: MAX_CONFIRMATIONS } } : {},
+    confirming
+      ? {
+          capabilities: { elicitation: { form: {} } },
+          versionNegotiation: legacy ? { mode: "legacy" } : { mode: "auto", probe: { timeoutMs: PROBE_TIMEOUT_MS } },
+          inputRequired: { maxRounds: MAX_CONFIRMATIONS },
+        }
+      : {},
   );
   if (confirming) answerConfirmations(client, confirming);
   const options = { signal: both, timeout: timeoutMs };
@@ -601,13 +618,23 @@ export function createMcpConnector(
 
   async function callAction(target: ToolTarget, action: string, args: Record<string, unknown>, signal: AbortSignal, approved = false): Promise<ToolResult> {
     const secrets = new Set<string>();
-    const auth = await using(target, secrets);
     const confirming: Confirming = { approved };
     const call = (client: Client, options: { signal: AbortSignal; timeout: number }) => client.callTool({ name: action, arguments: args }, options);
-    const result = await withClient(target, net, CALL_TIMEOUT_MS, signal, call, { auth, confirming }).catch((error: unknown) => {
-      // A server that fails the call once declined doesn't hide why, nor one that fails it once confirmed that it was.
-      throw kept(confirming.declined ? declined(target, confirming.declined) : error, confirming);
-    });
+    const attempt = async (legacy: boolean) =>
+      withClient(target, net, CALL_TIMEOUT_MS, signal, call, { auth: await using(target, secrets), confirming, legacy });
+    const started = performance.now();
+    const result = await attempt(false)
+      .catch((error: unknown) => {
+        // A 2025 server may answer the 2026-07-28 probe with a 500, a closed connection or anything but JSON, or never:
+        // when the connection failed before the call was sent, and soon (not at the call's own deadline), once more the 2025 way.
+        const probeFailed = !confirming.calling && !signal.aborted && performance.now() - started < PROBE_TIMEOUT_MS + LIST_TIMEOUT_MS;
+        if (probeFailed) return attempt(true);
+        throw error;
+      })
+      .catch((error: unknown) => {
+        // A server that fails the call once declined doesn't hide why, nor one that fails it once confirmed that it was.
+        throw kept(confirming.declined ? declined(target, confirming.declined) : error, confirming);
+      });
     if (confirming.declined) throw kept(declined(target, confirming.declined), confirming);
     // The server got the headers and may send them back: redacted before the text is cut.
     const clean = <T>(value: T) => storable(redact(value, target.headers, [...(target.urlSecrets ?? []), ...secrets]));
