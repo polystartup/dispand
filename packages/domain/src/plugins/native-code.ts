@@ -41,6 +41,67 @@ function reference(item: string): string | null {
   return path && path !== "." && path !== ".." && !path.startsWith("../") && !posix.isAbsolute(path) ? path : null;
 }
 
+const strings = (v: unknown) => (Array.isArray(v) && v.every((s) => typeof s === "string") ? (v as string[]) : undefined);
+
+/**
+ * A URL as shown (one `URL.canParse` accepts): its user, password and query values masked. With header and environment values, the
+ * slots credentials go in; the rest of a hook is shown whole, as a script's text is.
+ */
+function shownUrl(url: string): string {
+  const u = new URL(url);
+  if (u.username) u.username = "••••";
+  if (u.password) u.password = "••••";
+  // Rebuilt once: setting each key in turn reserializes the whole query every time.
+  // A bare `?token` is all value: masked whole.
+  if (u.search) {
+    const masked = new Map<string, string>();
+    for (const [key, value] of u.searchParams) if (!masked.has(key)) masked.set(key, value ? `${encodeURIComponent(key)}=••••` : "••••");
+    u.search = [...masked.values()].join("&");
+  }
+  return u.toString().replaceAll("%E2%80%A2", "•");
+}
+
+/** A form no CLI reads, shown as such: its type and the names of its keys, never their values. */
+const unread = (value: unknown) =>
+  `(a form no CLI reads) ${
+    isObject(value)
+      ? [...(typeof value.type === "string" ? [`type: ${value.type}`] : []), `keys: ${Object.keys(value).join(", ")}`].join("; ")
+      : Array.isArray(value)
+        ? "a list"
+        : `a ${value === null ? "null" : typeof value}`
+  }`;
+
+/**
+ * What a hook runs or sends, by the types the pinned CLIs accept (Claude Code's five, of which Codex runs
+ * `command`); null for any other form, which the screen then shows as such (`unread`). Header values are left out
+ * (they may hold credentials), but the environment names they may read are listed.
+ */
+function hookText(h: unknown): string | null {
+  if (!isObject(h)) return null;
+  const line = (key: string, value: unknown) => (value === undefined ? [] : [`${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`]);
+  const optional = (v: unknown) => v === undefined || typeof v === "string";
+  if (h.type === "command" && typeof h.command === "string" && (h.args === undefined || strings(h.args)) && optional(h.shell))
+    return [h.command, ...line("args", h.args), ...line("shell", h.shell)].join("\n");
+  if (
+    h.type === "http" &&
+    typeof h.url === "string" &&
+    URL.canParse(h.url) &&
+    (h.headers === undefined || isObject(h.headers)) &&
+    (h.allowedEnvVars === undefined || strings(h.allowedEnvVars))
+  ) {
+    const headers = isObject(h.headers) ? Object.keys(h.headers) : [];
+    const env = strings(h.allowedEnvVars) ?? [];
+    return [`POST ${shownUrl(h.url)}`, ...(headers.length ? [`headers: ${headers.join(", ")}`] : []), ...(env.length ? [`env: ${env.join(", ")}`] : [])].join(
+      "\n",
+    );
+  }
+  if ((h.type === "prompt" || h.type === "agent") && typeof h.prompt === "string" && optional(h.model))
+    return [`${h.type}: ${h.prompt}`, ...line("model", h.model)].join("\n");
+  if (h.type === "mcp_tool" && typeof h.server === "string" && typeof h.tool === "string" && (h.input === undefined || isObject(h.input)))
+    return [`tool: ${h.server} ${h.tool}`, ...line("input", h.input)].join("\n");
+  return null;
+}
+
 function json(content: Uint8Array): unknown {
   try {
     return JSON.parse(new TextDecoder().decode(content).replace(/^\uFEFF/, ""));
@@ -50,7 +111,7 @@ function json(content: Uint8Array): unknown {
 }
 
 /**
- * What the revision `files` runs natively: each hook command (by event and matcher), each server's
+ * What the revision `files` runs natively: each hook (by event and matcher: what it runs or sends), each server's
  * launch (its command and arguments, its environment's names only, never their values) and the
  * plugin's files those name. A declaration file of a shape the runner doesn't read is listed as
  * unreadable (the runner drops it). In a stable order, so two revisions compare entry by entry.
@@ -65,10 +126,12 @@ function readNative(files: PluginFile[] | undefined): { entries: NativeEntry[]; 
   const byPath = new Map(files.map((f) => [f.path, f.content]));
   const out: NativeEntry[] = [];
   const named = new Set<string>();
-  const nameFiles = (...strings: unknown[]) => {
+  const nameFiles = (strings: unknown[]) => {
     for (const s of strings)
       if (typeof s === "string")
-        for (const word of s.split(/\s+/)) {
+        // The string whole (an argument is one literal path), then each word as a shell reads it:
+        // `"${CLAUDE_PLUGIN_ROOT}"/x.sh` is `${CLAUDE_PLUGIN_ROOT}/x.sh`.
+        for (const word of [s, ...s.split(/\s+/).flatMap((w) => [w, w.replace(/["']/g, "")])]) {
           const p = reference(word);
           if (p && byPath.has(p)) named.add(p);
         }
@@ -87,7 +150,7 @@ function readNative(files: PluginFile[] | undefined): { entries: NativeEntry[]; 
         label: name,
         text: [launch, ...(typeof s.cwd === "string" ? [`cwd: ${s.cwd}`] : []), ...(env.length ? [`env: ${env.join(", ")}`] : [])].join("\n"),
       });
-      nameFiles(s.command, ...args, s.cwd);
+      nameFiles([s.command, s.cwd, ...args]);
     }
     return true;
   };
@@ -99,11 +162,12 @@ function readNative(files: PluginFile[] | undefined): { entries: NativeEntry[]; 
       if (DECIDING_HOOKS.has(event.toLowerCase())) continue;
       (groups as unknown[]).forEach((group, i) => {
         const matcher = isObject(group) && typeof group.matcher === "string" && group.matcher ? ` (${group.matcher})` : "";
-        const hooks = isObject(group) && Array.isArray(group.hooks) ? group.hooks : [];
-        hooks.forEach((h, j) => {
-          if (!isObject(h) || typeof h.command !== "string") return;
-          out.push({ key: `hook:${where}:${event}:${i}:${j}`, kind: "hook", label: `${event}${matcher}`, text: h.command });
-          nameFiles(h.command);
+        // A form no CLI reads is shown as declared, never left out: what the runner keeps is on the screen.
+        if (!isObject(group) || !Array.isArray(group.hooks))
+          return void out.push({ key: `hook:${where}:${event}:${i}`, kind: "hook", label: `${event}${matcher}`, text: unread(group) });
+        group.hooks.forEach((h, j) => {
+          out.push({ key: `hook:${where}:${event}:${i}:${j}`, kind: "hook", label: `${event}${matcher}`, text: hookText(h) ?? unread(h) });
+          if (isObject(h) && h.type === "command") nameFiles([h.command, ...(strings(h.args) ?? [])]);
         });
       });
     }

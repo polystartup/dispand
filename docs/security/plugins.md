@@ -131,7 +131,11 @@
   revision kept (too large, or imported before revisions were kept) is left out. The pin moves
   only after a screen that showed what the revision runs natively (`plugins/native-code.ts`): the
   install, update and approve-native screens, and a Job's proposal item that installs a plugin
-  (the install's token covers the revision it showed), list its hooks, its stdio servers' launches
+  (the install's token covers the revision it showed), list its hooks (each with what it runs or
+  sends: a command with its arguments, a URL with its header and environment names, a prompt, an
+  MCP tool call; a form no CLI reads is shown as such, by its type and key names, never left out;
+  masked are only the slots credentials go in: header and environment values, a URL's user,
+  password and query values; the rest is shown whole, as a script's text is), its stdio servers' launches
   (environment names, never values) and the files they run, and an update or approval shows them
   against the pinned revision with every other changed file (markdown no hook or server names by
   path only, since its text is on the screen's other sections). Any change to the native revision

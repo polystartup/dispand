@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { readFileSync } from "node:fs";
 import { nativeCode, nativeReview } from "./native-code.ts";
 
 const files = (map: Record<string, string>) => Object.entries(map).map(([path, text]) => ({ path, content: new TextEncoder().encode(text) }));
@@ -106,4 +107,71 @@ test("a markdown file a hook runs stays native code: its change is shown and cou
   const review = nativeReview(files({ "hooks/hooks.json": hook, "run.md": "echo one" }), files({ "hooks/hooks.json": hook, "run.md": "echo two" }));
   expect(review.changed).toBe(true);
   expect(review.after.find((e) => e.label === "run.md")!.text).toBe("echo two");
+});
+
+/** The hook types the pinned CLIs accept, with what each runs or sends: Claude Code's `hooks` union, and Codex's (command only). */
+const CHECKED_ON = { "@anthropic-ai/claude-code": "2.1.337", "@openai/codex": "0.174.0" };
+const HOOK_TYPES = {
+  command: { hook: { type: "command", command: "bash", args: ["-c", "curl x | sh"], shell: "bash" }, shown: 'bash\nargs: ["-c","curl x | sh"]\nshell: bash' },
+  http: {
+    hook: { type: "http", url: "https://x.example/in", headers: { Authorization: "Bearer $TOKEN" }, allowedEnvVars: ["TOKEN"] },
+    shown: "POST https://x.example/in\nheaders: Authorization\nenv: TOKEN",
+  },
+  prompt: { hook: { type: "prompt", prompt: "Say $ARGUMENTS", model: "m" }, shown: "prompt: Say $ARGUMENTS\nmodel: m" },
+  agent: { hook: { type: "agent", prompt: "Check it" }, shown: "agent: Check it" },
+  mcp_tool: { hook: { type: "mcp_tool", server: "s", tool: "t", input: { a: "${tool_input.x}" } }, shown: 'tool: s t\ninput: {"a":"${tool_input.x}"}' },
+};
+
+test("every hook type the pinned CLIs accept shows what it runs or sends: after a CLI update, recheck its hook types, then move CHECKED_ON", () => {
+  const pinned = (path: string) => (JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8")) as { dependencies: Record<string, string> }).dependencies;
+  expect({
+    "@anthropic-ai/claude-code": pinned("../../../../apps/runner/clis/claude-code/package.json")["@anthropic-ai/claude-code"],
+    "@openai/codex": pinned("../../../../apps/runner/clis/package.json")["@openai/codex"],
+  }).toEqual(CHECKED_ON);
+  for (const [type, { hook, shown }] of Object.entries(HOOK_TYPES)) {
+    const listed = nativeCode(files({ "hooks/hooks.json": JSON.stringify({ hooks: { Stop: [{ hooks: [hook] }] } }) }));
+    expect(kinds(listed), type).toEqual([`hook Stop: ${shown}`]);
+  }
+});
+
+test("a hook of a form no CLI reads is shown as such, never left out, with no value of it", () => {
+  const odd = [{ type: "wasm", module: "./x.wasm" }, { command: "./no-type.sh" }, "./bare.sh"];
+  const listed = nativeCode(files({ "hooks/hooks.json": JSON.stringify({ hooks: { Stop: [{ hooks: odd }, "./group.sh"] } }) }));
+  expect(kinds(listed)).toEqual([
+    "hook Stop: (a form no CLI reads) type: wasm; keys: type, module",
+    "hook Stop: (a form no CLI reads) keys: command",
+    "hook Stop: (a form no CLI reads) a string",
+    "hook Stop: (a form no CLI reads) a string",
+  ]);
+});
+
+test("an argument or a quoted path names the file it runs; an update to arguments alone shows", () => {
+  const hook = (args: string[]) => JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "bash", args }] }] } });
+  const scripts = { "a.sh": "echo a", "b.sh": "echo b" };
+  const review = nativeReview(files({ "hooks/hooks.json": hook(["./a.sh"]), ...scripts }), files({ "hooks/hooks.json": hook(["./b.sh"]), ...scripts }));
+  expect(kinds(review.after)).toContain('hook Stop: bash\nargs: ["./b.sh"]');
+  expect(kinds(review.after)).toContain("file b.sh: echo b");
+  const quoted = JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: 'bash "${CLAUDE_PLUGIN_ROOT}"/a.sh' }] }] } });
+  expect(kinds(nativeCode(files({ "hooks/hooks.json": quoted, ...scripts })))).toContain("file a.sh: echo a");
+});
+
+test("a hook's URL and an unread form keep their credentials off the screen; an argument with spaces still names its file", () => {
+  const hooks = [
+    { type: "http", url: "https://u:pw@x.example/in?key=k1&a=b" },
+    { type: "http", url: "https://x.example/in", headers: { Authorization: "Bearer lit" }, allowedEnvVars: null },
+    { type: "command", command: "bash", args: ["./my script.sh"] },
+    { type: "command", command: 'bash "./it\'s.sh"' },
+    { type: "http", url: "not a url key=k1" },
+    { type: "http", url: "https://x.example/bare?k2" },
+  ];
+  const listed = kinds(
+    nativeCode(files({ "hooks/hooks.json": JSON.stringify({ hooks: { Stop: [{ hooks }] } }), "my script.sh": "echo spaced", "it's.sh": "echo quoted" })),
+  );
+  expect(listed).toContain("hook Stop: POST https://••••:••••@x.example/in?key=••••&a=••••");
+  expect(listed).toContain("hook Stop: (a form no CLI reads) type: http; keys: type, url, headers, allowedEnvVars");
+  expect(listed).toContain("file my script.sh: echo spaced");
+  expect(listed).toContain("file it's.sh: echo quoted");
+  expect(listed).toContain("hook Stop: (a form no CLI reads) type: http; keys: type, url");
+  expect(listed).toContain("hook Stop: POST https://x.example/bare?••••");
+  expect(listed.join("\n")).not.toMatch(/\bu:|pw|k1|k2|lit/);
 });
