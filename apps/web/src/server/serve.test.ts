@@ -49,7 +49,9 @@ test("serve keeps an idle connection longer than a reverse proxy does, so none i
 
 test("a body is capped by its path: a file a runner hands back and an upload get 11 MiB, a runner tool's result more, the rest 1 MiB", async () => {
   const server = await served({} as App);
+  // the test's own server on the loopback (a Semgrep SSRF false positive)
   const status = async (path: string, mib: number) =>
+    // nosemgrep
     (await fetch(new URL(path, server.url), { method: "POST", body: Buffer.alloc(mib * 1024 * 1024) })).status;
   expect(await status("/api/rpc/tables/list", 2)).toBe(413);
   expect(await status("/runner/files/req_1", 2)).not.toBe(413);

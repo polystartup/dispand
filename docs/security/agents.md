@@ -477,7 +477,7 @@
   stays its person's until it is shared), where a tool's file no message hands over stays its Job owner's. The download
   is always an attachment, never shown in the app's origin. Stem doesn't hold the tool. Its Audit row holds the file's id
   and size. On Claude Code or Codex it may instead name a path in its session's run folder: Dispand asks the Job's
-  runner (protocol 55) for it (`files.send`, a `RunFilePath`: plain parts, no `..`, never the runner's `.dispand`), and
+  runner (protocol 59) for it (`files.send`, a `RunFilePath`: plain parts, no `..`, never the runner's `.dispand` nor a CLI's `.claude`, `.codex` or `.mcp.json`, in any case), and
   the runner reads it anchored (`readRunFile`: each folder entered and checked, the file opened `O_NOFOLLOW`, a regular
   file with one link, at most 10 MiB, read from that open file, so nothing is swapped between the check and the read)
   and uploads it to `POST /runner/files/<requestId>`. The server takes the upload only for a request it sent that runner
