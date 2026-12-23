@@ -57,31 +57,39 @@ export type ProposedInstall = {
 function ProposalScanNote({ gate }: { gate: ReturnType<typeof useProposalScans> }) {
   const { t } = useTranslation(["questions", "plugins"]);
   const [myself, setMyself] = useState<ProposedInstall | null>(null);
-  if (gate.blocked) {
-    return (
-      <p className="flex items-center gap-1.5 text-[13px] font-medium text-danger">
-        <Octagon aria-hidden className="size-3.5 shrink-0" />
-        {t("plugins:blocked.title")}. {t("plugins:blocked.nobody")}
-      </p>
-    );
-  }
-  if (!gate.waiting || !gate.install) return null;
-  const install = gate.install;
+  // The sheet stays open when the scan finishes meanwhile: it shows the new result itself.
+  const sheet = myself && (
+    <PluginInstallSheet
+      marketplaceId={myself.marketplaceId}
+      entryName={myself.entryName}
+      picked={{ skills: myself.skills ?? [], setup: myself.setup ?? {} }}
+      onClose={() => setMyself(null)}
+    />
+  );
+  return (
+    <>
+      {gate.blocked ? (
+        <p className="flex items-center gap-1.5 text-[13px] font-medium text-danger">
+          <Octagon aria-hidden className="size-3.5 shrink-0" />
+          {t("plugins:blocked.title")}. {t("plugins:blocked.nobody")}
+        </p>
+      ) : (
+        gate.waiting && gate.install && <WaitNote onMyself={() => setMyself(gate.install)} />
+      )}
+      {sheet}
+    </>
+  );
+}
+
+function WaitNote({ onMyself }: { onMyself: () => void }) {
+  const { t } = useTranslation(["questions", "plugins"]);
   return (
     <div className="space-y-2 text-[13px]">
       <p>{t("plugins:scan.choice.waitNative")}</p>
       <p className="text-muted">{t("proposal.yourself")}</p>
-      <Button type="button" variant="outline" size="sm" onClick={() => setMyself(install)}>
+      <Button type="button" variant="outline" size="sm" onClick={onMyself}>
         {t("proposal.installMyself")}
       </Button>
-      {myself && (
-        <PluginInstallSheet
-          marketplaceId={myself.marketplaceId}
-          entryName={myself.entryName}
-          picked={{ skills: myself.skills ?? [], setup: myself.setup ?? {} }}
-          onClose={() => setMyself(null)}
-        />
-      )}
     </div>
   );
 }

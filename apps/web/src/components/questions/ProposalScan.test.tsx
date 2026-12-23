@@ -55,10 +55,12 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+let client = createQueryClient();
 function mount(shown: object) {
   const onAnswer = vi.fn();
+  client = createQueryClient();
   render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <QuestionForm question={{ payload, proposalId: "prop_1", proposal: proposal(shown) }} onAnswer={onAnswer} />
     </QueryClientProvider>,
   );
@@ -101,6 +103,12 @@ test("Approve waits for the install's scan, and Install it myself opens the shee
   expect(within(sheet).getByRole<HTMLInputElement>("checkbox", { name: /deploy/ }).checked).toBe(true);
   expect(within(sheet).getByRole<HTMLInputElement>("checkbox", { name: /audit/ }).checked).toBe(false);
   expect(within(sheet).getByRole("button", { name: "Install without a scan…" })).toBeTruthy();
+  // The scan finishing meanwhile leaves the sheet open, and Approve on.
+  fake.plugins.scanOf.mockResolvedValue({ scan: scanned("clean"), by: BY });
+  await client.invalidateQueries();
+  // The open dialog hides the page behind it from role queries.
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Approve", hidden: true }).disabled).toBe(false));
+  expect(screen.getByRole("dialog")).toBe(sheet);
 });
 
 test("a finished clean scan lets Approve through", async () => {
