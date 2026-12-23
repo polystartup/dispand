@@ -63,6 +63,7 @@ import type { HeldSession } from "../runners/hub.ts";
 import { admitted, type PlaceGate, type PlaceWork } from "./places.ts";
 import { runDataStep } from "./data-step.ts";
 import { sessionTooling, type Tooling } from "./tooling.ts";
+import { traceName } from "../platform/exposed.ts";
 import { annotate, currentTraceId, emitLog, inJobTrace, markSpan, meter, recordError, spanEvent, tracer, withJob } from "../telemetry/index.ts";
 import { REQUEST_APPROVAL } from "../cloud/builtins.ts";
 import { attachProposal } from "../platform/proposals.ts";
@@ -2017,7 +2018,16 @@ export class Engine {
         const args = event.args?.length ? cutToolArgs(event.args) : null;
         const [row] = await tx
           .insert(messages)
-          .values({ id: newId("msg"), ownerId: await personOf(tx, step.runId), runId: step.runId, stepRunId: step.id, role: "tool", text: event.name, args })
+          .values({
+            id: newId("msg"),
+            ownerId: await personOf(tx, step.runId),
+            runId: step.runId,
+            stepRunId: step.id,
+            role: "tool",
+            // A CLI's name for one of its agent's tools reads as in the cloud: the tool and its action.
+            text: step.sessionId ? await traceName(tx, step.sessionId, step.harness?.kind, event.name) : event.name,
+            args,
+          })
           .returning();
         out.push({ type: "message", message: messageView(row!) });
         return null;

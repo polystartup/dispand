@@ -9,7 +9,7 @@ import type { Db } from "../db/client.ts";
 import { plugins } from "../db/schema.ts";
 import { logError } from "../log.ts";
 import { sessionTooling } from "../engine/tooling.ts";
-import { qualifiedName } from "../plugins/names.ts";
+import { actionLabel } from "../plugins/names.ts";
 import type { SecretBox } from "../secrets.ts";
 import type { InstalledTools } from "./executor.ts";
 import { toolMark } from "./store.ts";
@@ -48,7 +48,7 @@ export function installedToolCaller(db: Db, secrets: SecretBox, installed: Insta
         const mark = toolMark(secrets, tool);
         return tool.actions.map((action) => ({
           key: toolKey(tool.id, mark, action.name),
-          label: `${qualifiedName((tool.pluginId && pluginNames.get(tool.pluginId)) || null, tool.name)} ${action.name}`,
+          label: actionLabel((tool.pluginId && pluginNames.get(tool.pluginId)) || null, tool.name, action.name),
           spec: { name: "", description: action.description, inputSchema: action.inputSchema },
           ...(tool.unasked.includes(action.name) ? { ask: false as const } : {}),
           ...(tool.chosen ? { always: true as const } : {}),

@@ -1,9 +1,10 @@
-import { JOB_TOOLS_SERVER } from "@dispand/runner-protocol";
+import { JOB_TOOLS_SERVER, mcpActionName } from "@dispand/runner-protocol";
 import { createHash } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
-import type { Db } from "../db/client.ts";
-import { runs } from "../db/schema.ts";
-import { runnerServers, toolingOf, type Tooling } from "../engine/tooling.ts";
+import type { Db, Tx } from "../db/client.ts";
+import { plugins, runs, tools } from "../db/schema.ts";
+import { runnerServerName, runnerServers, sessionTooling, toolingOf, type Tooling } from "../engine/tooling.ts";
+import { actionLabel } from "../plugins/names.ts";
 
 // How an agent's HTTP tools are named for a Job's CLI session (the tools endpoint), and what a
 // name stands for, a runner tool's included. Apart from the endpoint so the engine can say, on a
@@ -86,4 +87,27 @@ export async function runnerGrantCurrent(db: Db, runId: string, toolName: string
     tool.unasked.includes(about.action) &&
     runnerServers(tooling, tool.runnerId).some((t) => t.id === tool.id && toolName === `mcp__${t.server}__${about.action}`)
   );
+}
+
+/**
+ * A CLI session's trace line for a call (`mcp__<server>__<action>`), as a cloud session's reads
+ * (`actionLabel`), when it names exactly one action of its agent's tools; any other name stays as the CLI gave it.
+ */
+export async function traceName(db: Db | Tx, sessionId: string, harness: string | undefined, name: string): Promise<string> {
+  // Only the servers of an agent's tools: the Job's own servers and a harness's built-ins are left as they are, unread.
+  if (!name.startsWith(PREFIX) && !name.startsWith("mcp__tool_")) return name;
+  const { httpTools, runnerTools } = await sessionTooling(db, sessionId);
+  const found = [
+    ...httpTools.flatMap((tool) => tool.actions.filter((a) => name === askedName(exposedName(tool, a.name))).map((a) => ({ id: tool.id, action: a.name }))),
+    ...runnerTools.flatMap((tool) =>
+      tool.actions.filter((a) => name === `mcp__${runnerServerName(tool)}__${mcpActionName(a.name, harness)}`).map((a) => ({ id: tool.id, action: a.name })),
+    ),
+  ];
+  if (found.length !== 1) return name;
+  const [row] = await db
+    .select({ name: tools.name, plugin: plugins.name })
+    .from(tools)
+    .leftJoin(plugins, eq(plugins.id, tools.pluginId))
+    .where(eq(tools.id, found[0]!.id));
+  return row ? actionLabel(row.plugin, row.name, found[0]!.action) : name;
 }
