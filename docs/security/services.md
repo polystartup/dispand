@@ -136,7 +136,7 @@
   document (`/oauth/metadata`) is public on purpose: it holds the app's name and callback only.
 - **A Web Push carries the item's kind (an Approval of a trial says so), the name of its agent or workflow when there is one, a count, the newest item's id and the number of items waiting, nothing else.** What
   agents wait on, and a Job that failed by itself, reach the browsers the item's addressee or the Job's person (`runs.owner_id`) allowed (`push_subscriptions`, from Your profile), as their Notifications settings let them (`notification_settings`), through
-  the browser vendor's push service: the payload is exactly `{ text, count, itemId, waiting }`, `waiting` how many Inbox items wait for the addressee in that
+  the browser vendor's push service: the payload is exactly `{ text, count, itemId, waiting }`, and a failure's `tag` (`dispand-failed`), `waiting` how many Inbox items wait for the addressee in that
   workspace (a number, which the service worker shows as the app icon's badge; we decided this number may pass through that
   service), `text` a
   sentence saying the kind and, when there is one, the agent or workflow ("Drafting needs your decision.", "Drafting's trial needs your decision. …": we decided a trial's Approval says that what is approved happens for real,

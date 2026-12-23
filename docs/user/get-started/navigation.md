@@ -28,7 +28,7 @@ Search covers the whole workspace. Results are grouped as Pages, Agents, Workflo
 
 ### Inbox
 
-The **Inbox** row shows a count of what waits for you: Questions, Approvals, proposals, failed runs and setup steps. If the count can't be loaded, the row shows a red dot instead. The Inbox page is also where you turn on browser notifications. See [Notifications](../inbox/notifications.md).
+The **Inbox** row shows a count of what waits for you: Questions, Approvals, proposals, failed runs and setup steps. If the count can't be loaded, the row shows a red dot instead. You turn on browser notifications in **Your profile**. See [Notifications](../inbox/notifications.md).
 
 ### Pinned pages
 

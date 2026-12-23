@@ -76,7 +76,7 @@ In the account menu, the theme button beside the globe (its tooltip starts with 
 
 ## Notifications
 
-Browser notifications are switched on from the Inbox. See [Notifications](../inbox/notifications.md).
+Browser notifications are switched on in **Your profile**. See [Notifications](../inbox/notifications.md).
 
 ## What an account can't do
 

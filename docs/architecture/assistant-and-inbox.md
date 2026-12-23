@@ -499,7 +499,7 @@
   have their rows); a 404 or 410 deletes the
   subscription. Pushes go through `pushVia(fetch)`: `web-push` encrypts and signs, the tools'
   address-guarded fetch posts (production), within 15 seconds. The service worker shows every push
-  under the tag `dispand-inbox` (Safari revokes a subscription whose push shows nothing, so a
+  under the tag `dispand-inbox`, a failure under `dispand-failed` so it never replaces an Approval's alert (Safari revokes a subscription whose push shows nothing, so a
   focused window gets it too), and a click opens `/inbox?item=<id>`, which scrolls to that item. An
   open tab's own notification says the same sentence, only while its browser has no push
   subscription, so an item alerts once. Telemetry:

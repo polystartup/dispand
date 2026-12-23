@@ -110,15 +110,20 @@ test("a Turn on the server gives to another person's browser stays off and says 
   expect(localStorage.getItem("dispand-push-off")).toBe("1");
 });
 
-test("Safari on an iPhone outside the Home Screen app says how to get notifications there, not that it needs HTTPS", async () => {
-  Object.defineProperty(navigator, "standalone", { configurable: true, value: false });
-  onTestFinished(() => void delete (navigator as { standalone?: unknown }).standalone);
-  fake.push.list.mockResolvedValue({ publicKey: "AAAA", devices: [] });
-  render(
-    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <DeviceNotices />
-    </QueryClientProvider>,
-  );
-  expect(await screen.findByText(/^On iPhone or iPad: tap Share, then Add to Home Screen/)).toBeTruthy();
-  expect(screen.queryByText(/need HTTPS/)).toBeNull();
-});
+test.each([true, false])(
+  "Safari on an iPhone outside the Home Screen app says how to get notifications there, unless it needs HTTPS first (secure: %s)",
+  async (secure) => {
+    Object.defineProperty(navigator, "standalone", { configurable: true, value: false });
+    onTestFinished(() => void delete (navigator as { standalone?: unknown }).standalone);
+    vi.stubGlobal("isSecureContext", secure);
+    onTestFinished(() => void vi.unstubAllGlobals());
+    fake.push.list.mockResolvedValue({ publicKey: "AAAA", devices: [] });
+    render(
+      <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <DeviceNotices />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText(secure ? /^On iPhone or iPad: tap Share, then Add to Home Screen/ : /need HTTPS/)).toBeTruthy();
+    expect(screen.queryByText(secure ? /need HTTPS/ : /^On iPhone or iPad: tap Share/)).toBeNull();
+  },
+);

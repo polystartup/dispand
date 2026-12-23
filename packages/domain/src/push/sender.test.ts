@@ -448,7 +448,9 @@ test("a Job of theirs that failed sends one push naming its agent, never its err
   const id = await failed();
   const s = sender();
   await s.flush();
-  expect(sent).toEqual([{ endpoint: endpoint("phone"), payload: { text: "A Job of Drafting failed.", count: 1, itemId: id, waiting: 1 } }]);
+  expect(sent).toEqual([
+    { endpoint: endpoint("phone"), payload: { text: "A Job of Drafting failed.", count: 1, itemId: id, waiting: 1, tag: "dispand-failed" } },
+  ]);
   expect(JSON.stringify(sent)).not.toContain("Ship");
   await s.flush();
   expect(sent).toHaveLength(1);

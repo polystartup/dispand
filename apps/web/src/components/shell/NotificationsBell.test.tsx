@@ -184,7 +184,7 @@ test("the open tab's notification names the newest item's agent and kind, under 
   push(2);
   await waitFor(() => expect(fake.notifications.get).toHaveBeenCalledTimes(2));
   await new Promise((resolve) => setTimeout(resolve, 20));
-  expect(shown).toHaveLength(1);
+  expect(shown).toHaveLength(2);
 });
 
 test("a browser that gets pushes shows no second notification from the open tab", async () => {
