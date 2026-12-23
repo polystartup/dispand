@@ -762,6 +762,12 @@
       "removeLabel": "Retirer {{device}}"
     }
   },
+  "prompt": {
+    "label": "Notifications sur cet appareil",
+    "text": "Soyez prévenu sur cet appareil quand un agent a besoin de vous, même Dispand fermé.",
+    "later": "Plus tard",
+    "on": "Activées : cet appareil vous prévient quand un agent pose une question."
+  },
   "update": {
     "intro": "{{assistant}} a fusionné ces valeurs pour la mise à jour de {{plugin}}. Répondez à chacune : tant que vous ne l’acceptez pas, la vôtre reste.",
     "introUnnamed": "{{assistant}} a fusionné ces valeurs pour la mise à jour d’un plugin. Répondez à chacune : tant que vous ne l’acceptez pas, la vôtre reste.",

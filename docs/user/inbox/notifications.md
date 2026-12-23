@@ -23,6 +23,8 @@ With browser notifications on, your browser alerts you when an agent asks, even 
 
 The section then reads "On: this browser tells you when an agent asks, even with no Dispand tab open." Turn them on in each browser you use. They are per person and per browser.
 
+Dispand also asks once, where it matters, in a browser where notifications are not on yet: "Get told on this device when an agent needs you, even with Dispand closed." It asks on the setup card of a conversation whose setup has a trigger that starts Jobs by itself (a schedule, a poll, a table change or a webhook), and at the top of the Inbox the first time something waits for you and none of your devices gets notifications. Select **Turn on**, then allow notifications when your browser asks, or **Not now**. Either answer is kept for that browser, and it doesn't ask again. Your browser asks only after you select **Turn on**, never when the page opens.
+
 ### On a phone
 
 On Android, open Dispand in Chrome and turn notifications on as above.

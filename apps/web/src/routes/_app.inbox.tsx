@@ -11,10 +11,11 @@ import { NoticeItem } from "../components/questions/NoticeItem.tsx";
 import { Empty } from "../components/settings/parts.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { notificationPermission } from "../components/shell/NotificationsBell.tsx";
+import { NotifyPrompt } from "../components/shell/NotifyPrompt.tsx";
 import { api, orpc } from "../lib/api.ts";
 import { useFormat } from "../lib/format.ts";
 import { loadPart } from "../lib/chunk-reload.ts";
-import { currentSubscription, iosOutsideHomeScreen, pushSupported, refreshDevice, subscribeDevice, turnOffDevice } from "../lib/push.ts";
+import { currentSubscription, iosOutsideHomeScreen, pushSupported, refreshDevice, turnOffDevice, turnOnDevice } from "../lib/push.ts";
 import { useWaitingSetups } from "../lib/waiting-setups.ts";
 
 // Its rows are the setup card's, which bring the chat stack: loaded once an entry needs them.
@@ -136,6 +137,7 @@ function Inbox() {
           </select>
         </label>
       </div>
+      {!actor && waitingNow.length > 0 && <FirstWaitPrompt />}
       {items.error && !items.data && <NotLoaded>{t("inbox.failed")}</NotLoaded>}
       {items.data &&
         waitingNow.length === 0 &&
@@ -258,6 +260,12 @@ function FailedGroup({ list }: { list: UseQueryResult<FailureEntry[]> }) {
   );
 }
 
+/** The first time something waits for you and no device of yours gets notifications: asked once, at the top. */
+function FirstWaitPrompt() {
+  const devices = useQuery(orpc.push.list.queryOptions());
+  return devices.data?.devices.length === 0 ? <NotifyPrompt className="mb-6 text-[14px]" /> : null;
+}
+
 /** Where this browser is: not able, an iPhone outside its Home Screen app, blocked, not on yet (`default`, `off`: allowed but not subscribed), or on. */
 type OptIn = ReturnType<typeof notificationPermission> | "off" | "ios";
 
@@ -293,13 +301,8 @@ function BrowserOptIn() {
   const turnOn = async () => {
     setFailed(null);
     try {
-      const permission = await Notification.requestPermission();
-      if (permission === "granted" && pushSupported()) {
-        const id = await subscribeDevice();
-        // The server took it for another person's browser (a shared browser): not on for this one.
-        if (!id) throw new Error("not registered");
-        setMine(id);
-      }
+      const { permission, id } = await turnOnDevice();
+      if (id) setMine(id);
       setState(permission);
       void devices.refetch();
     } catch {

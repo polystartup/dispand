@@ -39,7 +39,17 @@ const asked = (id: string, title: string, more = {}) => ({
   ...more,
 });
 type Setup = Awaited<ReturnType<typeof fake.tools.setupReadiness>>;
-const setup = (more: Partial<Setup>): Setup => ({ made: true, title: null, steps: [], done: [], asked: [], waiting: 0, ready: false, ...more });
+const setup = (more: Partial<Setup>): Setup => ({
+  made: true,
+  title: null,
+  steps: [],
+  done: [],
+  asked: [],
+  waiting: 0,
+  ready: false,
+  startsAlone: false,
+  ...more,
+});
 
 function mount({ role = "owner", person, card = true }: { role?: "owner" | "member"; person?: string; card?: boolean } = {}) {
   fake.tools.get.mockImplementation(async ({ id }) => [gmail, github].find((t) => t.id === id)!);
@@ -145,7 +155,7 @@ test("SetupBar › marks the agent's steps done one by one, never two at once, a
   // Only an optional step is left: nothing to remind them of.
   fake.tools.tickSetupStep.mockImplementation(async () => {
     fake.tools.setupReadiness.mockResolvedValue(
-      setup({ made: false, ready: true, asked: [{ ...first, state: "done" }, { ...last, state: "done" }, optional] }),
+      setup({ made: false, ready: true, startsAlone: false, asked: [{ ...first, state: "done" }, { ...last, state: "done" }, optional] }),
     );
     return {} as never;
   });

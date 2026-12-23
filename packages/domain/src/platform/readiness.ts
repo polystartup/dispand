@@ -134,6 +134,8 @@ export type Readiness = {
   /** The conversation's Questions and Approvals still waiting: each is a step too. */
   waiting: number;
   ready: boolean;
+  /** Whether a trigger it made or changed starts Jobs by itself (anything but a button) and is on: its person is offered notifications on the card. */
+  startsAlone: boolean;
 };
 
 const id = (value: unknown): string | null => (typeof value === "string" ? value : null);
@@ -406,7 +408,8 @@ export async function readinessOf({ db, hub }: ReadinessApp, workspaceId: string
       const asked = askedRows.filter((a) => a.runId === runId).map(({ runId: _run, ...a }) => a);
       const waiting = open.filter((q) => q.runId === runId).length;
       const ready = (made || asked.length > 0) && steps.length === 0 && !asked.some(holdsBack) && waiting === 0;
-      return [runId, { made, title, steps, done, asked, waiting, ready }];
+      const startsAlone = createdTriggers.some((t) => s.triggerIds.has(t.id) && (t.config as { kind?: unknown } | null)?.kind !== "manual");
+      return [runId, { made, title, steps, done, asked, waiting, ready, startsAlone }];
     }),
   );
 }
