@@ -357,6 +357,16 @@ test("a poll that fails leaves a failed Audit row", async () => {
   expect(rows).toMatchObject([{ result: "failed", details: { triggerId: trigger.id, status: "failed", found: 0 } }]);
 });
 
+test("a poll whose server asked for a confirmation fails with Dispand's reason, its Audit row saying it was declined", async () => {
+  const s = await setup();
+  const trigger = await s.watch();
+  const declined = stored("tools.fail.confirmUnasked", { host: "mail.example.com" });
+  await s.scheduler({ call: async () => ({ ok: false, error: declined, confirmation: "declined" }) }).tick();
+  expect(await s.pollsOf(trigger.id)).toMatchObject([{ status: "failed", message: declined }]);
+  const rows = await s.context.db.select().from(audit).where(eq(audit.action, "poll.run"));
+  expect(rows).toMatchObject([{ result: "failed", details: { triggerId: trigger.id, status: "failed", confirmation: "declined" } }]);
+});
+
 test("a trigger is made only on a pollable action of a tool its agent has", async () => {
   const s = await setup();
   await expect(s.watch({ action: "send" })).rejects.toThrow("A poll may not read this action");

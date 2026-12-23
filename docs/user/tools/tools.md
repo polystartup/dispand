@@ -163,7 +163,17 @@ Give a tool to an agent on the agent's page under **Tools**, with **Add a tool**
 - A catalog tool: only the actions its entry lists run without asking. Gmail, for example, runs search, read and draft without asking, and asks before sending. GitHub runs its reads (issues, pull requests, repositories, code search) without asking, and asks before every write, such as creating or updating an issue, or adding a label or a comment.
 - An action that appears later asks.
 
-An agent that works on a schedule stops at an Approval for each action that asks, such as each write of a GitHub triage agent. On the first Approval of each action you accept, choose **Remember this for this and all future runs**, or turn **Ask before use** off for those actions on the agent's **Settings** tab, under **Tools**.
+An agent that works on a schedule stops at an Approval for each action that asks, such as each write of a GitHub triage agent. On the first Approval of each action you accept, choose **Remember this for this and all future runs**, or turn **Ask before use** off for those actions on the agent's **Settings** tab, under **Tools**. Keep it on for an action whose server asks for its own confirmation, such as sending mail with Gmail (below).
+
+### When the server asks for a confirmation
+
+Some servers ask for a confirmation during a call before they act. Google's Gmail, Calendar and Drive servers do it for actions that reach other people, such as sending a message to someone else, changing an event with guests, sharing a file or moving something to the trash. Dispand never shows you the server's request, and answers it on its own only this way:
+
+- **You approved this call** (the same tool, action and arguments, on its Approval): Dispand confirms it once for you. Your Approval is the confirmation, and the Audit's tool call row says "accepted".
+- **The call ran without asking** (the action runs without asking, you remembered your answer, or a poll or a workflow's Tool step called it): Dispand declines. The call fails with "`<host>` asked for a confirmation during this call. Dispand gives one only for a call a person approved, so it declined: set this action to ask before use on the agent's page, then run it again." The row says "declined".
+- **The server asks for more than a yes** (information to fill in, a link to open, or a second confirmation in the same call): Dispand declines, even for a call you approved, with "`<host>` asked for more than a yes during this call…". Do that action at the service itself.
+
+So for such an action, leave **Ask before use** on, and answer each Approval with **Allow** rather than remembering it. A workflow's Tool step can't use it.
 
 [Tool permissions](../inbox/permissions.md) explains the choices, how long they last and how to remember an answer. [The Inbox](../inbox/inbox.md) shows how to answer an Approval.
 
@@ -194,6 +204,8 @@ Remove the tool from those first. A tool that came with a [plugin](plugins.md) h
 | "The sign-in to this tool stopped working: re-authorize it on its page in Settings → Tools." | Open the tool from the account menu, then **Plugins**, then the **Tools** tab, and click **Re-authorize**. |
 | "`<host>` refused the request (`<status>`): check the headers." | Check the header name and value. |
 | "The server offers more than 200 actions." | Use a server that offers fewer; Dispand lists at most 200. |
+| "`<host>` asked for a confirmation during this call. Dispand gives one only for a call a person approved…" | Turn **Ask before use** on for this action on the agent's page, then run it again and allow it on its Approval. See [When the server asks for a confirmation](#when-the-server-asks-for-a-confirmation). |
+| "`<host>` asked for more than a yes during this call…" or "`<host>` needs something for this call that Dispand doesn't offer…" | The server wants a person to fill in a form or open a link: do the action at that service directly. |
 | "Could not save the tool. Check the details and try again.", "Could not install the tool." or "Could not delete the tool." | Check the fields. If you are a member and not a manager, ask a manager or the organization owner to do it. |
 
 The Audit records tool changes and sign-ins ("Tool changed", "Tool signed in to an account"), but not changes to what polls may read. See [Audit](../workspace/audit.md).

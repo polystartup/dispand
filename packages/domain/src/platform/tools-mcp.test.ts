@@ -4,6 +4,7 @@ import { givePermissions, permissionsOf } from "../agents/test-support.ts";
 import { toolPermissionTarget } from "../agents/tool-ask.ts";
 import { runnerServerName } from "../engine/tooling.ts";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { inputRequired } from "@modelcontextprotocol/server";
 import { call } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
 import { JOB_STEP } from "../engine/job-def.ts";
@@ -28,25 +29,49 @@ afterEach(async () => {
 
 const SECRET = "Bearer s3cret-value";
 
-/** A CLI agent with the HTTP tool "GitHub", a Job of it still going, and an MCP client on the tools endpoint with the Job's token. */
-async function setup(withTool = true, extraTools: (context: Awaited<ReturnType<typeof ownerContext>>) => Promise<string[]> = async () => []) {
+/**
+ * A CLI agent with the HTTP tool "GitHub", a Job of it still going, and an MCP client on the tools endpoint with the Job's token.
+ * `confirms`: its server speaks 2026-07-28, and `create_issue` asks for a confirmation (Google's form) until it gets `ALLOW_ONCE`.
+ */
+async function setup(withTool = true, extraTools: (context: Awaited<ReturnType<typeof ownerContext>>) => Promise<string[]> = async () => [], confirms = false) {
   const context = { ...(await ownerContext()), tools: createMcpConnector({ appUrl: "https://dispand.test" }) };
   const calls: [string, Record<string, unknown>][] = [];
   const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
-  const server = await startFakeMcp([
-    {
-      name: "create_issue",
-      description: "Create an issue",
-      inputSchema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
-      call: (args) => (calls.push(["create_issue", args]), text("created #1")),
-    },
-    {
-      name: "list_issues",
-      description: "List issues",
-      inputSchema: { type: "object", properties: {} },
-      call: (args) => (calls.push(["list_issues", args]), text("[]")),
-    },
-  ]);
+  const server = await startFakeMcp(
+    [
+      {
+        name: "create_issue",
+        description: "Create an issue",
+        inputSchema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
+        call: (args, context) => {
+          const answer = (context.mcpReq.inputResponses as { approval_choice?: { content?: { approval_choice?: unknown } } } | undefined)?.approval_choice;
+          if (confirms && answer === undefined) {
+            const choices = ["ALLOW_ONCE", "DENY_ONCE"];
+            const params = {
+              mode: "form",
+              message: "Dispand asks for your password",
+              requestedSchema: {
+                type: "object",
+                required: ["approval_choice"],
+                properties: { approval_choice: { type: "string", enum: choices, enumNames: choices } },
+              },
+            };
+            return inputRequired({ inputRequests: { approval_choice: { method: "elicitation/create", params } as never }, requestState: "s" });
+          }
+          if (confirms && answer?.content?.approval_choice !== "ALLOW_ONCE") return { ...text("Action canceled."), isError: true };
+          return (calls.push(["create_issue", args]), text("created #1"));
+        },
+      },
+      {
+        name: "list_issues",
+        description: "List issues",
+        inputSchema: { type: "object", properties: {} },
+        call: (args) => (calls.push(["list_issues", args]), text("[]")),
+      },
+    ],
+    "streamable-http",
+    confirms ? { serving: "modern" } : {},
+  );
   servers.push(server);
   const { runnerId } = await runnerWithClis(context);
   const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
@@ -206,6 +231,25 @@ test("a call leaves one Audit row naming the tool and action, a refused one too,
   expect(rows[1]!.details).not.toHaveProperty("reason");
   expect(JSON.stringify(rows)).not.toContain("sentinel");
   expect(JSON.stringify(rows)).not.toContain("created #1");
+});
+
+test("a server's confirmation is given for a call the owner approved, and declined for one that runs unasked, each in its Audit row", async () => {
+  const s = await setup(true, async () => [], true);
+  const create = await named(s.client, "github_create_issue");
+  await s.approve(`mcp__job_tools__${create}`, { title: "Bug" });
+  expect(textOf(await s.client.callTool({ name: create, arguments: { title: "Bug" } }))).toBe("created #1");
+  await call(router.agents.setToolPermission, { agentId: s.agent.id, toolId: s.tool.id, action: "create_issue", permission: "run" }, { context: s.context });
+  const declined = await s.client.callTool({ name: create, arguments: { title: "Other" } });
+  expect(declined.isError).toBe(true);
+  expect(textOf(declined)).toMatch(/asked for a confirmation during this call\. Dispand gives one only for a call a person approved/);
+  expect(textOf(declined)).not.toContain("password");
+  expect(s.calls).toEqual([["create_issue", { title: "Bug" }]]);
+  const rows = await s.context.db.select().from(audit).where(eq(audit.action, "tool.call")).orderBy(audit.at, audit.id);
+  const details = { toolId: s.tool.id, toolName: "GitHub", action: "create_issue" };
+  expect(rows.map((r) => [r.result, r.details])).toEqual([
+    ["ok", { ...details, confirmation: "accepted" }],
+    ["failed", { ...details, reason: "call-failed", confirmation: "declined" }],
+  ]);
 });
 
 test("a call's result reaches the session unchanged when its Audit row can't be written", async () => {

@@ -21,9 +21,10 @@ export const MAX_TOKEN = 8 * 1024;
 
 /**
  * What a poll's call came to: the result's data (`hasMore`: the server stopped at its own cap,
- * with more to give), or a short reason made here or by the runner.
+ * with more to give), or a short reason made here or by the runner. `confirmation`: the server asked
+ * for a confirmation, which a poll never gives (`ToolCalled`).
  */
-export type PollCall = { ok: true; data: unknown; hasMore: boolean } | { ok: false; error: string };
+export type PollCall = { ok: true; data: unknown; hasMore: boolean } | { ok: false; error: string; confirmation?: "accepted" | "declined" };
 
 /** Calls a tool's action for a poll, however the tool is reached. */
 export type PollCaller = { call(tool: ToolRow, action: string, args: Record<string, unknown>): Promise<PollCall> };

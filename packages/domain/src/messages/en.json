@@ -149,7 +149,10 @@
       "runnerTimeout": "The runner didn't answer in time.",
       "runnerOffline": "The runner is offline.",
       "notOnRunner": "This tool isn't on a runner yet.",
-      "pollNeedsSignIn": "The tool needs sign-in: its owner enters its settings, or connects it, on its page in Plugins › Tools."
+      "pollNeedsSignIn": "The tool needs sign-in: its owner enters its settings, or connects it, on its page in Plugins › Tools.",
+      "confirmUnasked": "{{host}} asked for a confirmation during this call. Dispand gives one only for a call a person approved, so it declined: set this action to ask before use on the agent's page, then run it again. A workflow's Tool step can't use this action.",
+      "confirmRefused": "{{host}} asked for more than a yes during this call (information to fill in, a link to open, or a second confirmation). Only a person can give that, at {{host}} itself, so Dispand declined it.",
+      "needsCapability": "{{host}} needs something for this call that Dispand doesn't offer, such as a link for a person to open: do it at {{host}} directly."
     },
     "call": {
       "gone": "The tool no longer exists.",

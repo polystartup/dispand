@@ -30,9 +30,9 @@ function github(
   return {
     name: "create_repository",
     inputSchema: { type: "object", properties: { name: { type: "string" }, private: { type: "boolean" } }, required: ["name"] },
-    call: (args) => {
+    call: (args, context) => {
       calls.push(args);
-      return answer(args);
+      return answer(args, context);
     },
   };
 }

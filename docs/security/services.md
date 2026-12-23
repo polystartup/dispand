@@ -24,6 +24,23 @@
   the action and how it ended, and for a poll its status and how many new items it recorded;
   never the arguments, the result, an item or its id, and a failure to write the row never
   changes what the call returns.
+- **A tool server's confirmation request is answered yes only for the person who approved that exact call, and only with a plain yes.**
+  During a call (never a listing), Dispand's client declares MCP form elicitation alone, speaks the 2026-07-28 protocol where
+  the server does (a confirmation comes back as `input_required`) and takes a 2025 server's pushed `elicitation/create`,
+  both answered by one handler (`answerConfirmations`, `tools/mcp.ts`). It accepts only when the call is one a person
+  approved just before it, for this tool, action and arguments (an approval used up on `/mcp/job/tools`, or allowed on a
+  cloud session's question), once per call, and only a form that asks for no field, or Google's one choice offering
+  `ALLOW_ONCE` and `DENY_ONCE` (`plainConfirmation`), answered `ALLOW_ONCE`, never an "always" choice that would let later
+  calls through unasked. Every other request is declined: one in a call that ran unasked (a standing permission, a
+  remembered Allow, a poll, a workflow's Tool step), a field to fill, a choice that isn't Google's yes, a second request
+  after the first. URL mode isn't declared, so a link to open is refused by the SDK. A declined call fails with
+  Dispand's reason, even if the server answers after; the server's message is never shown, stored or put in a prompt, so
+  a server gains no way to reach a person beyond the Approval card Dispand already shows, and no text in Dispand's
+  words. A call answers at most two requests (rounds, or pushed requests; later pushed ones are dropped), within the
+  call's own deadline: nothing waits for a person, so no connection or Job is held. The `tool.call` and `poll.run`
+  rows say whether a confirmation was `accepted` or `declined`; a Tool step's call writes no row, and its step fails
+  with the reason. Not done yet: turning a confirmation in an unasked call into an Approval. A 2026-07-28 server's
+  `requestState` lets a later change ask the person and retry without holding the call.
 - **A page open since before someone else's save neither drops nor misdirects a tool's credentials.**
   A save that touches a tool's address or sign-in goes with the tool's `reviewed` token as the page opened
   on it, and is refused when that token changed since (`unchangedSince`, on the row locked by the

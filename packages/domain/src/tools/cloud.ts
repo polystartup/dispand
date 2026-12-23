@@ -55,7 +55,7 @@ export function installedToolCaller(db: Db, secrets: SecretBox, installed: Insta
         }));
       });
     },
-    async call(sessionId, key, args, signal) {
+    async call(sessionId, key, args, signal, approved) {
       if (!key.startsWith(PREFIX)) return GONE;
       const { toolId, mark, action: actionName } = ofToolKey(key);
       const { httpTools, jobId, jobOwnerId, filesOwnerId, agentId } = await sessionTooling(db, sessionId);
@@ -66,7 +66,7 @@ export function installedToolCaller(db: Db, secrets: SecretBox, installed: Insta
       if (typeof args !== "object" || args === null || Array.isArray(args)) return { text: "The arguments must be an object.", isError: true };
       const called =
         mark === toolMark(secrets, tool)
-          ? await installed.call(tool, actionName, args as Record<string, unknown>, signal)
+          ? await installed.call(tool, actionName, args as Record<string, unknown>, signal, approved)
           : { ok: false as const, error: stored("tools.changed") };
       // A Job's call leaves its Audit row; a workflow run's session writes none.
       if (jobId) await recordToolCall(db, { ownerId: jobOwnerId ?? null, runId: jobId, agentId }, tool, actionName, called);

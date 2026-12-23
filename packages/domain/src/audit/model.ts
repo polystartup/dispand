@@ -231,6 +231,8 @@ export const AuditDetails = z
     decision: kind,
     answeredBy: kind,
     outcome: kind,
+    /** How Dispand answered a tool server's confirmation request during a call (`tool.call`, and `poll.run`, which only declines): `accepted` or `declined`. */
+    confirmation: kind,
     /** `job.paused` at a budget: `budget`, or `jobLimit` at its limit per Job. */
     reason: kind.or(z.literal("jobLimit")),
     operation: kind,
