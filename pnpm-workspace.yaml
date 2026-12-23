@@ -20,6 +20,7 @@ minimumReleaseAgeExclude:
   - '@tailwindcss/oxide@4.3.4'
   - '@tailwindcss/vite@4.3.4'
   - tailwindcss@4.3.4
+  - postal-mime@4.3.0
 allowBuilds:
   esbuild: true
 overrides:
