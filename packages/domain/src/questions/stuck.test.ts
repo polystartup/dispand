@@ -1,9 +1,9 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agentTools, tools } from "../db/schema.ts";
+import { agentTools, runners, runs, tools } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, personContext } from "../runners/test-support.ts";
+import { liveSession, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 
 test("a tool whose sign-in stopped working is stuck for whoever signed it in and managers, until it is signed in again", async () => {
   const owner = await ownerContext();
@@ -38,4 +38,31 @@ test("a tool whose sign-in stopped working is stuck for whoever signed it in and
   // Signed in again: it leaves by itself.
   await owner.db.update(tools).set({ oauthStatus: "connected" }).where(eq(tools.id, "tool_gmail"));
   expect(await stuck(cy)).toEqual([]);
+});
+
+test("a runner that holds open Jobs back for 15 minutes is stuck for managers, refused for its version or offline, until it is back", async () => {
+  const base = await ownerContext();
+  const link = { online: false };
+  const owner = { ...base, hub: Object.assign(Object.create(base.hub) as typeof base.hub, { isOnline: () => link.online }) };
+  const member = { ...(await personContext(owner, "bo", "member")), hub: owner.hub };
+  const { runnerId } = await runnerWithClis(owner, "Office-mac");
+  const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context: owner });
+  const place = { workspaceId: owner.workspaceId, ownerId: owner.ownerId };
+  await liveSession(owner.db, place, runnerId, agent.id, "run_a");
+  await liveSession(owner.db, place, runnerId, agent.id, "run_b");
+  const held = async (context: typeof owner) => (await call(router.questions.stuck, undefined, { context })).runners;
+  // Just gone: a restart or a short loss isn't stuck yet.
+  expect(await held(owner)).toEqual([]);
+  const since = new Date(Date.now() - 20 * 60_000);
+  await owner.db.update(runners).set({ lastSeenAt: since }).where(eq(runners.id, runnerId));
+  expect(await held(owner)).toEqual([{ id: runnerId, name: "Office-mac", since, jobs: 2, refused: false }]);
+  expect(await held(member)).toEqual([]);
+  await owner.db.update(runners).set({ protocolVersion: 1 }).where(eq(runners.id, runnerId));
+  expect(await held(owner)).toMatchObject([{ refused: true }]);
+  // A Job that ended holds nothing back.
+  await owner.db.update(runs).set({ status: "succeeded" }).where(eq(runs.id, "run_a"));
+  expect(await held(owner)).toMatchObject([{ jobs: 1 }]);
+  link.online = true;
+  expect(await held(owner)).toEqual([]);
 });

@@ -25,7 +25,7 @@ const { Route } = await import("./_app.inbox.tsx");
 
 beforeEach(() => {
   fake.questions.setups.mockResolvedValue([]);
-  fake.questions.stuck.mockResolvedValue({ signIns: [] });
+  fake.questions.stuck.mockResolvedValue({ signIns: [], runners: [] });
 });
 afterEach(() => {
   cleanup();
@@ -414,7 +414,10 @@ test("Not now takes a setup out of the Inbox, or says it couldn't", async () => 
 
 test("a tool whose sign-in stopped working is stuck, with what uses it, who signed it in and Sign in again", async () => {
   const signedInAt = new Date("2026-12-03T10:12:00Z");
-  fake.questions.stuck.mockResolvedValue({ signIns: [{ id: "tool_gmail", name: "Gmail", signedInAt, signedInBy: "Ada", agents: 2, triggers: 1 }] });
+  fake.questions.stuck.mockResolvedValue({
+    signIns: [{ id: "tool_gmail", name: "Gmail", signedInAt, signedInBy: "Ada", agents: 2, triggers: 1 }],
+    runners: [],
+  });
   const user = inboxWith([]);
   const section = within(await screen.findByRole("region", { name: "Stuck" }));
   const item = within(await section.findByRole("article", { name: "Gmail's sign-in stopped working." }));
@@ -425,6 +428,25 @@ test("a tool whose sign-in stopped working is stuck, with what uses it, who sign
   await user.click(item.getByRole("button", { name: "Sign in again" }));
   expect(fake.tools.authorize).toHaveBeenLastCalledWith({ id: "tool_gmail" }, expect.anything());
   expect(await item.findByRole("alert")).toBeTruthy();
+});
+
+test("a runner that holds Jobs back is stuck, offline or refused for its version, with Open the runner", async () => {
+  const since = new Date("2026-12-03T02:10:00Z");
+  fake.questions.stuck.mockResolvedValue({
+    signIns: [],
+    runners: [
+      { id: "rnr_1", name: "Office-mac", since, jobs: 3, refused: false },
+      { id: "rnr_2", name: "Lab box", since, jobs: 1, refused: true },
+    ],
+  });
+  inboxWith([]);
+  const section = within(await screen.findByRole("region", { name: "Stuck" }));
+  const office = within(await section.findByRole("article", { name: "3 Jobs wait for the runner Office-mac." }));
+  expect(office.getByText(/^It has been offline since /)).toBeTruthy();
+  expect(office.getByRole("link", { name: "Open the runner" })).toBeTruthy();
+  const lab = within(await section.findByRole("article", { name: "1 Job waits for the runner Lab box." }));
+  expect(lab.getByText(/, it can't connect until it is updated\.$/)).toBeTruthy();
+  expect(screen.queryByText("Nothing waits for you")).toBeNull();
 });
 
 test("an agent's inbox shows none of the reader's setups", async () => {

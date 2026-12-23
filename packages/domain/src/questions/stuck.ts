@@ -1,6 +1,9 @@
-import { and, count, eq, inArray, sql } from "drizzle-orm";
+import { servedProtocol } from "@dispand/runner-protocol";
+import { and, count, countDistinct, eq, inArray, isNull, lt, notInArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { agentTools, tools, triggers, user } from "../db/schema.ts";
+import { agentTools, harnesses, runners, runs, stepRuns, tools, triggers, user } from "../db/schema.ts";
+import { ACTIVE_STEP } from "../engine/step-status.ts";
+import type { RunnerHub } from "../runners/hub.ts";
 import { errorKind } from "../log.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import { type Access, hasRole } from "../workspace/authorize.ts";
@@ -65,4 +68,43 @@ export async function lostAmong(db: Db, readerId: string, access: Pick<Access, "
       ),
     );
   return new Set(rows.map((r) => r.id));
+}
+
+/** How long a runner holds work back before it is stuck: a restart or a short network loss stays out of the Inbox. */
+export const HELD_FOR_MS = 15 * 60_000;
+
+/**
+ * For the workspace's managers, the runners that hold work back: not connected (offline, or refused for its protocol
+ * version) for `HELD_FOR_MS` or more while open Jobs have a step on them, each with how many, and since when (its last
+ * disconnection, or its pairing if it never connected). None for anyone else.
+ */
+export function heldRunners(db: Db, hub: Pick<RunnerHub, "isOnline">, { workspaceId, role }: Pick<Access, "workspaceId" | "role">) {
+  return inSpan(traces, "questions.held_runners", {}, errorKind, async (span) => {
+    if (role !== "owner" && role !== "manager") return [];
+    const since = sql<Date>`coalesce(${runners.lastSeenAt}, ${runners.createdAt})`.mapWith(runners.createdAt);
+    // A step's runner is its session's, or its harness's while it waits to start.
+    const rows = await db
+      .select({ id: runners.id, name: runners.name, since, protocolVersion: runners.protocolVersion, jobs: countDistinct(runs.id) })
+      .from(stepRuns)
+      .innerJoin(runs, eq(runs.id, stepRuns.runId))
+      .leftJoin(harnesses, eq(harnesses.id, stepRuns.harnessId))
+      .innerJoin(runners, eq(runners.id, sql`coalesce(${stepRuns.runnerId}, ${harnesses.runnerId})`))
+      .where(
+        and(
+          eq(runs.workspaceId, workspaceId),
+          eq(runners.workspaceId, workspaceId),
+          notInArray(runs.status, ["succeeded", "failed"]),
+          inArray(stepRuns.status, ACTIVE_STEP),
+          isNull(runners.revokedAt),
+          lt(since, new Date(Date.now() - HELD_FOR_MS)),
+        ),
+      )
+      .groupBy(runners.id)
+      .orderBy(runners.name, runners.id);
+    const held = rows
+      .filter((r) => !hub.isOnline(r.id))
+      .map(({ protocolVersion, ...r }) => ({ ...r, refused: protocolVersion !== null && !servedProtocol(protocolVersion) }));
+    span.setAttribute("dispand.stuck.runners", held.length);
+    return held;
+  });
 }

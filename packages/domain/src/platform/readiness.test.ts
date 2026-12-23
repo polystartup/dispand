@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import type { Db } from "../db/client.ts";
-import { agents, agentTools, audit, messages, plugins, proposals, runs, stepRuns, tools, workspaceMembers } from "../db/schema.ts";
+import { agents, agentTools, audit, messages, plugins, proposals, runners, runs, stepRuns, tools, workspaceMembers } from "../db/schema.ts";
 import type { SetupEvent } from "../messages/record-result.ts";
 import { stored } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
@@ -255,10 +255,10 @@ test("a sign-in that stopped working is the Stuck group's item, not the setup's 
   const w = await world();
   const gmail = await call(router.tools.addFromCatalog, { catalogId: "gmail" }, { context: w.context });
   await w.apply([{ tool: "agents_create", input: { name: "Clerk", harnessId: w.harness.id, systemPrompt: "Read mail.", toolIds: [gmail.id] } }]);
-  const listed = async () => (await call(router.questions.setups, undefined, { context: w.context })).map((e) => e.runId);
-  expect(await listed()).toEqual([w.job.runId]);
+  const setupRuns = async () => (await call(router.questions.setups, undefined, { context: w.context })).map((e) => e.runId);
+  expect(await setupRuns()).toEqual([w.job.runId]);
   await w.context.db.update(tools).set({ oauthStatus: "reauthorize", signedInAt: new Date(), signedInBy: w.context.ownerId }).where(eq(tools.id, gmail.id));
-  expect(await listed()).toEqual([]);
+  expect(await setupRuns()).toEqual([]);
   expect((await call(router.questions.stuck, undefined, { context: w.context })).signIns).toMatchObject([{ id: gmail.id }]);
   // The card still shows it: only the Inbox lists it once.
   expect((await call(router.tools.setupReadiness, { runId: w.job.runId }, { context: w.context })).steps).toMatchObject([{ toolId: gmail.id }]);
@@ -427,6 +427,15 @@ test("an agent that needs a runner is drafted, not dropped: it waits on the card
       ready: false,
     },
   });
+  const setupRuns = async () => (await call(router.questions.setups, undefined, { context: w.context })).map((e) => e.runId);
+  expect(await setupRuns()).toEqual([w.job.runId]);
+  // Gone 15 minutes with this Job open on it: the runner is the Stuck group's item, and the setup asks nothing else.
+  await w.context.db
+    .update(runners)
+    .set({ lastSeenAt: new Date(Date.now() - 20 * 60_000) })
+    .where(eq(runners.id, w.harness.runnerId!));
+  expect((await call(router.questions.stuck, undefined, { context: w.context })).runners).toMatchObject([{ id: w.harness.runnerId, jobs: 1 }]);
+  expect(await setupRuns()).toEqual([]);
 });
 
 test("a manager sets a code draft up on a CLI only, the agent stays theirs when the plugin goes, and it is a draft again once deleted", async () => {

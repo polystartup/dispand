@@ -48,7 +48,7 @@ const counts = meter("platform");
 export type SetupStep =
   | { kind: "tool-sign-in" | "tool-settings"; toolId: string; name: string; refused?: true }
   | { kind: "item-refused" | "item-not-made"; tool: string; name: string | null }
-  | { kind: "harness" | "runner"; name: string; draft: boolean; pluginId?: string }
+  | { kind: "harness" | "runner"; name: string; draft: boolean; pluginId?: string; runnerId?: string }
   | { kind: "set-up"; name: string; pluginId: string };
 
 /** A step Dispand sees done: a tool signed in or set, or a draft set up, and when (null when it isn't recorded). */
@@ -375,7 +375,9 @@ export async function readinessOf({ db, hub }: ReadinessApp, workspaceId: string
         // An agent made on a harness that can't run now: its CLI's runner isn't connected.
         ...madeAgents.flatMap((a): SetupStep[] => {
           const harness = s.agentIds.has(a.id) && models.find((h) => h.id === a.harnessId);
-          return harness && !runsNow(harness) ? [{ kind: "runner", name: a.name, draft: false }] : [];
+          return harness && !runsNow(harness)
+            ? [{ kind: "runner", name: a.name, draft: false, ...(harness.runnerId ? { runnerId: harness.runnerId } : {}) }]
+            : [];
         }),
         ...waitingDrafts
           .get(runId)!
