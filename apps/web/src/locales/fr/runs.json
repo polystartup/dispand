@@ -227,7 +227,7 @@
     "changed": "Il a été modifié depuis cet essai : essayez-le encore avant de l’activer.",
     "banner": {
       "title": "Ce Job est un essai",
-      "body": "Chaque modification qu’il veut faire attend votre approbation. Ce que vous approuvez se fait pour de vrai ; ce que vous passez ne se fait pas.",
+      "body": "Chaque modification qu’il veut faire attend votre approbation dans la Boîte de réception. Ce que vous approuvez se fait pour de vrai ; ce que vous passez ne se fait pas.",
       "off": "Son déclencheur est toujours désactivé : rien ne le lance tout seul tant que vous ne l’activez pas."
     }
   }

@@ -397,15 +397,8 @@ function Permission({
           {!inChat && (
             <Textarea aria-label={t("messageLabel")} placeholder={t("messagePlaceholder")} value={message} onChange={(e) => setMessage(e.target.value)} />
           )}
-          {/* A trial is no rehearsal for what it asks: a yes makes the change. */}
-          {trial && (
-            <p id={trialNote} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-lg bg-hover px-3 py-2 text-[14px]">
-              <span className="rounded-full bg-surface px-2 py-0.5 text-[12px] font-medium">{t("trial.tag")}</span>
-              <span>{t("trial.note")}</span>
-            </p>
-          )}
+          {trial && <TrialNote id={trialNote} />}
           {proposal && scannedInstalls(proposal) ? <ProposalScanGate proposal={proposal}>{actions}</ProposalScanGate> : actions()}
-
         </>
       )}
     </div>
@@ -447,5 +440,16 @@ function Confirm({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, { ki
         </>
       )}
     </div>
+  );
+}
+
+/** A trial is no rehearsal for what it asks: a yes makes the change. */
+function TrialNote({ id }: { id: string }) {
+  const { t } = useTranslation("questions");
+  return (
+    <p id={id} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-lg bg-hover px-3 py-2 text-[14px]">
+      <span className="rounded-full bg-surface px-2 py-0.5 text-[12px] font-medium">{t("trial.tag")}</span>
+      <span>{t("trial.note")}</span>
+    </p>
   );
 }

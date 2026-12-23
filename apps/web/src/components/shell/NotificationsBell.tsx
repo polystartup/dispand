@@ -27,7 +27,7 @@ export function notificationPermission(): NotificationPermission | "unsupported"
   }
 }
 
-type Fresh = { kind: string; agent: { name: string } | null; workflow: { name: string } | null };
+type Fresh = { kind: string; trial?: boolean; agent: { name: string } | null; workflow: { name: string } | null };
 
 /**
  * The sentence a push says too (`messages:push.*`, `packages/domain/src/push/sender.ts`): the newest
@@ -39,7 +39,10 @@ async function notify(i18n: I18n, fresh: Fresh[]) {
     if (notificationPermission() !== "granted" || turnedOff() || (await currentSubscription().catch(() => null))) return;
     const newest = fresh[0]!;
     const agent = (newest.workflow ?? newest.agent)?.name ?? "";
-    const body = i18n.t(newest.kind === "approval" ? "messages:push.approval" : "messages:push.question", { agent, count: fresh.length });
+    const body = i18n.t(newest.kind === "approval" ? (newest.trial ? "messages:push.trialApproval" : "messages:push.approval") : "messages:push.question", {
+      agent,
+      count: fresh.length,
+    });
     new Notification("Dispand", { body, tag: "dispand-inbox" });
   } catch {
     // A browser that refuses (some mobile ones need a service worker): the badge still tells.

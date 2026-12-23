@@ -333,7 +333,7 @@
     "now": "Try it now",
     "item": "Try it on this item",
     "running": "Starting…",
-    "hint": "Starts one trial Job now. Nothing changes unless you approve it, and what you approve happens for real. The trigger stays as it is.",
+    "hint": "Starts one trial Job now, from the trigger as saved. Nothing changes unless you approve it, and what you approve happens for real. The trigger stays as it is.",
     "change": {
       "legend": "Try it on a recorded change",
       "label": "Change",
@@ -428,7 +428,7 @@
     "conditionBroken": "A condition no longer fits the table: this trigger starts nothing until you fix it. {{reason}}",
     "sentence": {
       "starts": "Starts a Job when a row of {{table}} is {{what}}{{touched}}{{only}}.",
-      "created": "added",
+      "created": "created",
       "updated": "changed",
       "deleted": "deleted",
       "fields": " (a change to {{fields}})",
