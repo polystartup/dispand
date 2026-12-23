@@ -6,7 +6,10 @@ import { agentConsults, agentNativePlugins, agents, agentSkills, agentTables, ag
 import { markScheduledEdits } from "../runners/grants.ts";
 
 /** Which kinds of settings a save of an agent changed; none when it changed none of them (its name, its model). */
-export type AgentChanges = Pick<AuditDetails, "instructions" | "access" | "permissions" | "toolId" | "harnessKind" | "reason">;
+export type AgentChanges = Pick<
+  AuditDetails,
+  "instructions" | "access" | "permissions" | "toolId" | "harnessKind" | "reason" | "modelMode" | "classTags" | "providerTags" | "billingTags" | "harnessTags"
+>;
 
 type By = Pick<AuditEntry, "ownerId" | "actor"> & { workspaceId: string; jobId?: string | null };
 

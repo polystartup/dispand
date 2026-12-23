@@ -15,6 +15,8 @@ export const METRICS = {
   // An enrollment's login reported as needing a new sign-in on its runner (needed), or renewing again (ok).
   "dispand.runner.subscription_sign_ins": ["dispand.result"],
   // Personal actions (`runners/grants.ts`): a grant issued or the action paused at its start, a relay's check (ok or denied), grants ended by why, and pauses by why.
+  // A "Match tags" step's choice (`models/resolve.ts`): chosen, waiting (every candidate busy, offline or signing in), held by a budget, or no match; who pays and the model's class.
+  "dispand.model_rule.resolved": ["dispand.result", "dispand.billing.kind", "dispand.model.class"],
   "dispand.personal.grants": ["dispand.result"],
   "dispand.personal.grant_checks": ["dispand.result"],
   "dispand.personal.grants_ended": ["dispand.grant.end"],

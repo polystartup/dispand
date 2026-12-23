@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { EFFORTS } from "../harnesses/model.ts";
+import { ModelRule } from "../models/match.ts";
 import { MEMORY_TARGETS } from "../memory/model.ts";
 import { BUNDLES, type TableScope } from "../platform/bundles.ts";
 
@@ -54,6 +55,9 @@ export const AgentSnapshot = z.object({
   systemPrompt: z.string(),
   model: z.string().optional(),
   effort: z.enum(EFFORTS).optional(),
+  /** Its "Match tags" rule, and the catalog it was read with; absent: Fixed on `harnessId`, `model` and `effort`. */
+  modelRule: ModelRule.optional(),
+  catalog: z.string().optional(),
   skills: z.array(z.object({ packageId: z.string(), name: z.string() })),
   tools: z.array(z.object({ toolId: z.string(), name: z.string() })),
   /**

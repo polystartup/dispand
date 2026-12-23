@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { MAX_CLI_RULE_LENGTH, McpAction } from "@dispand/runner-protocol";
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
+import { ModelRule } from "../models/match.ts";
 import type { Db } from "../db/client.ts";
 import {
   agentNativePlugins,
@@ -74,6 +75,8 @@ export const AgentFields = z.object({
   model: ModelName.optional(),
   /** Null inherits the harness effort. Omission preserves this on edits to the same harness. */
   effort: z.enum(EFFORTS).nullish(),
+  /** "Match tags": each Job's connection is matched at its start (`models/resolve.ts`); null: Fixed. Left out of an update, it stays. */
+  modelRule: ModelRule.nullish(),
   /** The agent's skill packages; each brings the tools it requires, locked. */
   skillPackageIds: Ids,
   /** Tools chosen for the agent itself, besides the ones its packages require. */
@@ -151,6 +154,7 @@ function toAgent(row: AgentRow) {
     systemPrompt,
     model,
     effort,
+    modelRule,
     bundles,
     dataTables,
     selfLearning,
@@ -169,6 +173,7 @@ function toAgent(row: AgentRow) {
     systemPrompt,
     ...(model === null ? {} : { model }),
     ...(effort === null ? {} : { effort }),
+    modelRule,
     bundles,
     dataTables,
     selfLearning,
@@ -230,7 +235,8 @@ async function attach(
     agentId: string;
     packageIds: string[];
     toolIds: string[];
-    harnessRunnerId: string | null;
+    /** Undefined: its Jobs' connection is matched, and a runner's tools only narrow what matches. */
+    harnessRunnerId: string | null | undefined;
     permissions?: { toolId: string; unasked: string[] }[];
     targets?: { toolId: string; target: string; strictTarget?: string }[];
   },
@@ -275,7 +281,10 @@ async function attach(
         .where(and(inArray(toolsTable.id, effective), eq(toolsTable.workspaceId, workspaceId), eq(toolsTable.kind, "runner")))
         .orderBy(asc(toolsTable.name))
     : [];
-  for (const tool of runnerTools) {
+  // Matched, its Jobs can still run its runner's tools only on one runner: they must share it.
+  const elsewhere = harnessRunnerId === undefined && runnerTools.find((t) => t.runnerId !== runnerTools[0]!.runnerId);
+  if (elsewhere) throw new ORPCError("BAD_REQUEST", message("agent.runnerElsewhere", { tool: elsewhere.name }));
+  for (const tool of harnessRunnerId === undefined ? [] : runnerTools) {
     if (harnessRunnerId === null) throw new ORPCError("BAD_REQUEST", message("agent.runnerNeedsCli", { tool: tool.name }));
     if (tool.runnerId !== harnessRunnerId) throw new ORPCError("BAD_REQUEST", message("agent.runnerElsewhere", { tool: tool.name }));
   }
@@ -409,12 +418,14 @@ const create = memberProcedure.input(AgentFields).handler(async ({ input, contex
       agentId: row!.id,
       packageIds: skillPackageIds,
       toolIds,
-      harnessRunnerId: harness.runnerId,
+      harnessRunnerId: row!.modelRule ? undefined : harness.runnerId,
       permissions: toolPermissions,
       targets: context.approvedToolTargets,
     });
     await consults(tx, row!.workspaceId, row!.id, entries);
     await escalations(tx, row!.workspaceId, row!.id, people);
+    // A rule it is made with says who chose it, as a later change of it does.
+    if (row!.modelRule) await recordAgentUpdated(tx, calledBy(context), row!.id, ruleChange(row!.modelRule));
     // As saved: its row and its tables, read together.
     const [saved] = await agentsWithTables(tx).where(eq(agentsTable.id, row!.id));
     return saved!;
@@ -462,6 +473,18 @@ async function changesOf(tx: Tx, before: Settings, after: Settings): Promise<Age
   return [{ ...(instructions ? { instructions: "changed" as const } : {}), ...(access ? { access: "changed" as const } : {}), ...first }, ...others];
 }
 
+/** A model choice as its Audit row tells it: its mode, and how many tags each group holds. */
+const ruleChange = (rule: ModelRule | null): AgentChanges =>
+  rule
+    ? {
+        modelMode: "tags",
+        classTags: rule.class.length,
+        providerTags: rule.provider.length,
+        billingTags: rule.billing.length,
+        harnessTags: rule.harness.length,
+      }
+    : { modelMode: "fixed" };
+
 const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).handler(async ({ input, context }) => {
   const { id, skillPackageIds, toolIds, toolPermissions, bundles, selfLearning, consults: entries, escalations: people, ...fields } = input;
   const current = await find(context, id);
@@ -508,7 +531,7 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
       agentId: id,
       packageIds: skillPackageIds,
       toolIds,
-      harnessRunnerId: harness.runnerId,
+      harnessRunnerId: row.modelRule ? undefined : harness.runnerId,
       permissions: toolPermissions,
       targets: context.approvedToolTargets,
     });
@@ -517,7 +540,9 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
     await escalations(tx, row.workspaceId, id, people);
     // A right taken back (an entry removed, a mode narrowed, a bundle change across `configure`) ends the consults in flight on it, at once.
     const ended = await context.engine.endConsults(tx, row.workspaceId, [id]);
-    for (const changes of await changesOf(tx, before, (await settingsOf(tx, id))!)) await recordAgentUpdated(tx, calledBy(context), id, changes);
+    const [first, ...others] = await changesOf(tx, before, (await settingsOf(tx, id))!);
+    const rule = JSON.stringify(held!.modelRule) === JSON.stringify(row.modelRule) ? {} : ruleChange(row.modelRule);
+    for (const changes of [{ ...first, ...rule }, ...others]) await recordAgentUpdated(tx, calledBy(context), id, changes);
     // As saved: its row and its tables, read together.
     const [saved] = await agentsWithTables(tx).where(eq(agentsTable.id, id));
     return { row: saved!, ended };

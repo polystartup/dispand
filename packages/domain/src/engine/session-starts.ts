@@ -142,9 +142,9 @@ export class SessionStarts {
   private async openSession(run: RunRow, def: WorkflowDef, steps: StepRow[], node: WorkflowNode, step: StepRow) {
     // Queued: it starts when it is handed a slot (`slots.ts`), not before.
     if (step.queuedAt) return;
-    const resolved = await sessionHarness(this.db, run, node, step);
+    const resolved = await sessionHarness(this.db, run, node, step, (runnerId) => this.adapter.runnerOnline?.(runnerId) ?? true);
     if ("problem" in resolved) return this.host.failNow(step, resolved.problem);
-    const { systemPrompt, h, harness, runnerRow, placement } = resolved;
+    const { systemPrompt, h, harness, runnerRow, placement, matched } = resolved;
     const values = valuesFor(def, steps, node.id, step.iteration);
     const prompt = renderPrompt(node.prompt ?? "", values, othersValues(def, run.source === "agent", node.id));
     // A chat started again without its transcript (gone, or its harness changed) is told the
@@ -204,13 +204,18 @@ export class SessionStarts {
     const [started, queued] = await this.db.transaction(async (tx) => {
       // The step's row first, then its harness's (`slots.ts`): a step no longer pending takes nothing.
       const [open] = await tx
-        .select({ id: stepRuns.id, placement: stepRuns.placement })
+        .select({ id: stepRuns.id, placement: stepRuns.placement, matched: stepRuns.matched })
         .from(stepRuns)
         .where(and(eq(stepRuns.id, step.id), eq(stepRuns.status, "pending")))
         .for("update");
       if (!open) return [];
       // Its credential is chosen once, when it is authorized, queued or not (`runners/grants.ts`).
-      if (!open.placement) await tx.update(stepRuns).set({ placement }).where(eq(stepRuns.id, step.id));
+      // Its rule's choice too, once, with the credential it says (a placement left by another read goes with it): a start
+      // that read no pin and finds one now goes no further (`models/resolve.ts`).
+      if (matched) {
+        if (open.matched) return [];
+        await tx.update(stepRuns).set({ matched, placement }).where(eq(stepRuns.id, step.id));
+      } else if (!open.placement) await tx.update(stepRuns).set({ placement }).where(eq(stepRuns.id, step.id));
       // Its root paused at a checkpoint: it starts once the root goes on (`goOn`).
       if (!(await rootGoing(tx, run.id, this.refused, step.id))) {
         await this.host.hold(tx, step.id, { kind: "start" }, held);
