@@ -115,9 +115,20 @@ export async function* readMarketplace(
       yield { entryName: entry.name, sha: read.sha, read };
     } catch (err) {
       if (!(err instanceof Error)) throw err;
-      yield { entryName: entry.name, failed: reasonOf(err as Error & { data?: unknown }) };
+      yield { entryName: entry.name, failed: reasonOf(err) };
     }
   }
+}
+
+/**
+ * One entry of a Git marketplace read at `sha`, under its listing at the tip, as `readEntry` reads it, with no database
+ * and no workspace; null when the listing no longer names it. The commit is the caller's: a server reading again what it
+ * read before.
+ */
+export async function readAt(url: string, entryName: string, sha: string, allowFile = false): Promise<Awaited<ReturnType<typeof readEntry>> | null> {
+  const { kind, entries } = await readSource("git", url, allowFile);
+  const entry = entries.find((e) => e.name === entryName);
+  return entry ? readEntry({ url, kind }, entry, allowFile, sha) : null;
 }
 
 /** Where an entry's plugin is fetched from: its own repository, or its marketplace's for a relative path (a skill site has none). */

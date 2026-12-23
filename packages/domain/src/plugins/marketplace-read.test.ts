@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { readMarketplace } from "./marketplace-procedures.ts";
+import { readAt, readMarketplace } from "./marketplace-procedures.ts";
 import { readDigest } from "./scans.ts";
 import { fixtureRepo, lawFirm } from "./test-support.ts";
 
@@ -24,6 +24,13 @@ test("a marketplace's entries read outside a workspace, each at its commit; one 
     expect(lawFirmRead.sha).toBe(plugin.sha);
     expect(lawFirmRead.read.contents.layout).toBe("standard");
     expect(readDigest(lawFirmRead.read)).toMatch(/^[0-9a-f]{64}$/);
+    // At an earlier commit, outside a workspace too; an entry the listing no longer names reads nothing.
+    const next = plugin.commit({ "run.sh": "echo new\n" });
+    expect(next).not.toBe(plugin.sha);
+    const again = await readAt(repo.url, "law-firm", plugin.sha, true);
+    expect(again?.sha).toBe(plugin.sha);
+    expect(readDigest(again!)).toBe(readDigest(lawFirmRead.read));
+    expect(await readAt(repo.url, "gone", plugin.sha, true)).toBeNull();
     // `file://` stays refused without the development switch, as for a sync.
     await expect(readMarketplace(repo.url).next()).rejects.toThrow();
   } finally {

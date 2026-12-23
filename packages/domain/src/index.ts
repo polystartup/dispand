@@ -61,7 +61,7 @@ export { imapServer } from "./tools/mail/imap.ts";
 export type { SkillsDirectory } from "./plugins/skills-directory.ts";
 export { readDigest, forJob, SCAN_KINDS } from "./plugins/scans.ts";
 export { BUILT_IN_MARKETPLACES } from "./plugins/marketplace.ts";
-export { readMarketplace } from "./plugins/marketplace-procedures.ts";
+export { readAt, readMarketplace } from "./plugins/marketplace-procedures.ts";
 export { quietUpdate, type AutoOutcome, type AutoWait } from "./plugins/auto-update.ts";
 export type {
   EntryRead,
