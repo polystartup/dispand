@@ -45,10 +45,10 @@
   usage from the provider's own counts in the response (`forwardedCall`, `apps/runner/src/usage.ts`), or as an
   estimate when it is cut before they come (from the request's size, and the content it streamed), so a process
   in the worker other than the CLI can't spend the key unseen; the CLI's own reports are then dropped, as they
-  count the same calls. It reads each request whole before sending it: once the server holds the session at a
+  count the same calls. It reads each request whole (at most 32 MiB, 413 past it) before sending it: once the server holds the session at a
   limit, it refuses every call (403) until the session ends, and it refuses an OpenAI response asked to run in
   the background, which would go on where it can neither count nor stop it. Not counted: a provider's fees
-  per use of its own server tools (such as web search), which the CLIs' reports never held either. When the
+  per use of its own server tools (such as web search or image generation), which the CLIs' reports never held either. When the
   worker ends, its listener, every connection through it and its network go.
   Every process the runner starts is classified in `apps/runner/src/sandbox/launch-sites.test.ts`:
   in the image, a session's CLI, command and model discovery each run in a worker, and a

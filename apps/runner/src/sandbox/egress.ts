@@ -33,6 +33,9 @@ export const PROVIDERS = {
 export type Provider = keyof typeof PROVIDERS;
 export type ModelKeys = Partial<Record<Provider, string>>;
 
+/** The largest model request the supervisor reads to forward: the providers' own request limit (32 MB). */
+export const MAX_MODEL_REQUEST = 32 * 1024 * 1024;
+
 /** Never forwarded from the worker: its own credentials, and what belongs to one hop. */
 const DROPPED = new Set([
   "host",
@@ -289,6 +292,8 @@ export type Egress = {
  * Each request's abort is in `aborts` while it runs, so the route's end cuts it.
  */
 export function modelForwarder(keys: ModelKeys, aborts: Set<AbortController>, origins?: Partial<Record<Provider, string>>, meter?: Meter) {
+  /** Request bytes read and not yet done with, across the worker's requests. */
+  let buffered = 0;
   return async (req: IncomingMessage, res: ServerResponse) => {
     let url: URL;
     try {
@@ -300,8 +305,8 @@ export function modelForwarder(keys: ModelKeys, aborts: Set<AbortController>, or
     const provider = Object.hasOwn(PROVIDERS, name) ? PROVIDERS[name as Provider] : undefined;
     const key = provider ? keys[name as Provider] : undefined;
     const path = `/${rest.join("/")}`;
-    // Only a configured provider's model operations: nothing else is sent with its key.
-    if (!provider || !key || req.method !== "POST" || !(provider.operations as readonly string[]).includes(path)) {
+    // Only a configured provider's model operations: nothing else is sent with its key; none while held.
+    if (!provider || !key || req.method !== "POST" || !(provider.operations as readonly string[]).includes(path) || meter?.held()) {
       return void res.writeHead(403).end();
     }
     const headers: Record<string, string> = {};
@@ -309,6 +314,9 @@ export function modelForwarder(keys: ModelKeys, aborts: Set<AbortController>, or
     const abort = new AbortController();
     aborts.add(abort);
     res.once("close", () => abort.abort());
+    let size = 0;
+    // Its bytes are held until the request is done with.
+    res.once("close", () => void (buffered -= size));
     // Counting tokens costs nothing: every other operation is a call its provider charges.
     const counted = meter && !path.endsWith("/count_tokens") ? forwardedCall(name as Provider) : undefined;
     /** Refused by its provider, or never sent: nothing to report. */
@@ -319,8 +327,15 @@ export function modelForwarder(keys: ModelKeys, aborts: Set<AbortController>, or
       const origin = origins?.[name as Provider] ?? provider.origin;
       // Read whole before anything is sent: a hold that came meanwhile still stops it, and its options are checked.
       const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(chunk as Buffer);
-      const body = Buffer.concat(chunks);
+      for await (const chunk of req) {
+        size += (chunk as Buffer).length;
+        buffered += (chunk as Buffer).length;
+        if (size > MAX_MODEL_REQUEST) return void res.writeHead(413).end();
+        // The worker's requests together: what one worker makes the supervisor hold stays bounded.
+        if (buffered > 4 * MAX_MODEL_REQUEST) return void res.writeHead(503).end();
+        chunks.push(chunk as Buffer);
+      }
+      const body = Buffer.concat(chunks, size);
       if (meter?.held() || (meter && name === "openai" && background(body))) return void res.writeHead(403).end();
       counted?.sent(body.length);
       uncharged = false;

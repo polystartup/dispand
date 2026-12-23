@@ -374,7 +374,10 @@ export function forwardedCall(provider: "anthropic" | "openai") {
   let text = "";
   const take = (f: ProviderFrame) => {
     // A stream's generated content: what a cut call's output is sized from, never its framing.
-    if (f.delta !== undefined) delta += Buffer.byteLength(typeof f.delta === "string" ? f.delta : JSON.stringify(f.delta));
+    const d = f.delta;
+    const content =
+      typeof d === "string" ? [d] : d && typeof d === "object" ? Object.entries(d).flatMap(([k, v]) => (k !== "type" && typeof v === "string" ? [v] : [])) : [];
+    for (const piece of content) delta += Buffer.byteLength(piece);
     const inner = f.message ?? f.response ?? f;
     if (typeof inner.model === "string") model = provider === "anthropic" ? keyOf(inner.model) : inner.model.slice(0, MAX_USAGE_MODEL);
     const u = inner.usage ?? (f.type === "message_delta" ? f.usage : undefined);

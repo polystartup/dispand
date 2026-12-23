@@ -366,7 +366,9 @@ test("a forwarded call: OpenAI's JSON usage takes its cached input out of the in
   cut.events(true);
   cut.chunk(Buffer.from(`data: ${JSON.stringify({ type: "message_start", message: { model: "claude-sonnet-4-6", usage: { input_tokens: 50 } } })}\n\n`));
   // Its output is sized from the generated content alone, never the stream's framing.
-  cut.chunk(Buffer.from(`event: ping\ndata: {"type":"ping"}\n\ndata: {"type":"content_block_delta","delta":"abcdef"}\n\n`));
+  cut.chunk(
+    Buffer.from(`event: ping\ndata: {"type":"ping"}\n\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"abcdef"}}\n\n`),
+  );
   const report = cut.end()!;
   expect(report.estimated).toBe(true);
   expect(report.models[0]).toMatchObject({ model: "claude-sonnet-4-6", input: 50, output: 2 });

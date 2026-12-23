@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { blockList, checkDestination, modelForwarder, openEgress, refused } from "./egress.ts";
+import { blockList, checkDestination, MAX_MODEL_REQUEST, modelForwarder, openEgress, refused } from "./egress.ts";
 
 /** Names for IPv6 metadata services, and a public one: what a name resolves to is checked, not the name. */
 const NAMES: Record<string, string> = {
@@ -171,7 +171,7 @@ test("each charged call through the forwarder is reported by its provider's coun
   }
 });
 
-test("the forwarder refuses an OpenAI response asked to run in the background, which it couldn't count or stop", async () => {
+test("the forwarder refuses an OpenAI response asked to run in the background, which it couldn't count or stop, and a request past 32 MiB", async () => {
   const { createServer } = await import("node:http");
   const provider = createServer((_req, res) => res.end("{}"));
   await new Promise<void>((r) => provider.listen(0, "127.0.0.1", r));
@@ -182,6 +182,8 @@ test("the forwarder refuses an OpenAI response asked to run in the background, w
   try {
     expect((await fetch(base, { method: "POST", body: JSON.stringify({ model: "m", background: true }) })).status).toBe(403);
     expect((await fetch(base, { method: "POST", body: JSON.stringify({ model: "m" }) })).status).toBe(200);
+    // Past the providers' own request limit, it isn't read further.
+    expect((await fetch(base, { method: "POST", body: Buffer.alloc(MAX_MODEL_REQUEST + 1) })).status).toBe(413);
   } finally {
     forwarder.close();
     provider.close();
