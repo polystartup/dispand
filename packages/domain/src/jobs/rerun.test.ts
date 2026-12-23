@@ -201,3 +201,20 @@ test("each Job's page links to the other for whoever may open it, and offers Run
   expect((await access(failed, s.ana)).rerun).toEqual({ of: null, by: runId, can: false });
   expect((await access(runId, s.bo)).rerun).toEqual({ of: failed, by: null, can: false });
 });
+
+test("the Inbox offers Run again on an item of one failure that can run again, and it leaves the Inbox once run", async () => {
+  const s = await setup();
+  const chat = await call(
+    router.triggers.create,
+    { agentId: s.clerk.id, name: "Ask", instructions: "Help.", config: { kind: "manual", placement: "chat" } },
+    { context: s.owner },
+  );
+  const { runId: talk } = await call(router.jobs.start, { triggerId: chat.id }, { context: s.ana });
+  await s.fail(talk);
+  const { runId: failed } = await call(router.jobs.start, { triggerId: s.button.id }, { context: s.ana });
+  await s.fail(failed);
+  const items = async () => Object.fromEntries((await call(router.runs.failures, {}, { context: s.ana })).map((f) => [f.id, f.canRerun]));
+  expect(await items()).toEqual({ [talk]: false, [failed]: true });
+  await s.rerun(failed, s.ana);
+  expect(await items()).toEqual({ [talk]: false });
+});

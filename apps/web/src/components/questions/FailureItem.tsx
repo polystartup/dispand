@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { type api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { useStored } from "../../lib/message.ts";
+import { RunAgain } from "../runs/RunAgain.tsx";
 
 export type FailureEntry = Awaited<ReturnType<typeof api.runs.failures>>[number];
 
@@ -12,7 +13,7 @@ export type FailureEntry = Awaited<ReturnType<typeof api.runs.failures>>[number]
  * The person's runs that failed by themselves, one item per source (a schedule or a trigger that
  * keeps failing): what failed, how many times, when and why the latest did, a link to it, and
  * Acknowledge, which takes every failure the item shows out of the Inbox and the bell and leaves
- * the runs failed.
+ * the runs failed; and Run again, for an item of one Job's failure that can run again (`RunAgain`).
  */
 export function FailureItem({ failure }: { failure: FailureEntry }) {
   const { t } = useTranslation("questions");
@@ -40,6 +41,8 @@ export function FailureItem({ failure }: { failure: FailureEntry }) {
         </Button>
         <span className="text-[13px] text-muted">{t("failure.hint", { count: failure.count })}</span>
       </div>
+      {/* One Job's failure can run again from here, as from its page; one of several opens the latest instead. */}
+      {failure.canRerun && <RunAgain runId={failure.id} rerun={{ of: null, by: null, can: true }} />}
       {acknowledge.isError && (
         <p role="alert" className="mt-2 text-[13px] text-danger">
           {t("failure.acknowledgeFailed")}

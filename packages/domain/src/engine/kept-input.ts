@@ -96,3 +96,23 @@ export function startOf(
   }
   return null;
 }
+
+/** The input the Job was started from, kept on it (`RunTrigger`); null for a Job no trigger's firing gave one (a chat, a consult, a trial). */
+export function keptOf(run: Pick<typeof runs.$inferSelect, "trigger" | "cause" | "def">): KeptInput | null {
+  const t = run.trigger;
+  if (("trial" in t && t.trial) || run.def?.trigger.field.type === "chat") return null;
+  switch (t.type) {
+    case "schedule":
+      return { kind: "schedule", scheduledFor: t.scheduledFor };
+    case "manual":
+      return run.cause?.kind === "user" ? { kind: "button", ...(t.timezone ? { timezone: t.timezone } : {}) } : null;
+    case "poll":
+      return { kind: "poll", itemId: t.itemId, content: t.outputs.item ?? "" };
+    case "event":
+      return { kind: "event", eventId: t.eventId, outputs: t.outputs };
+    case "webhook":
+      return { kind: "webhook", itemId: t.itemId, outputs: t.outputs };
+    default:
+      return null;
+  }
+}
