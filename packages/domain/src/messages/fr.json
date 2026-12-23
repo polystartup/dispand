@@ -1020,5 +1020,8 @@
     "noStem": "Cet espace de travail n’a pas de Stem avec qui parler. Demandez à un responsable de l’espace de le configurer dans Dispand.",
     "failed": "Dispand n’a pas pu le faire pour l’instant. Réessayez dans un moment.",
     "slowDown": "Dispand reçoit trop d’appels de cette connexion. Réessayez dans {{seconds}} secondes."
+  },
+  "assistant": {
+    "starterNotFound": "Aucune configuration prête à l’emploi ne porte ce nom : starters_get sans id les liste."
   }
 }

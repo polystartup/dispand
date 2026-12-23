@@ -14,6 +14,7 @@ import { artifacts } from "../artifacts/procedures.ts";
 import { audit } from "../audit/procedures.ts";
 import { files } from "../data/files.ts";
 import { rows } from "../data/rows.ts";
+import { starters } from "../assistant/starters/procedures.ts";
 import { fields, tables } from "../data/tables.ts";
 import { onboarding } from "../onboarding.ts";
 import { jobs } from "../jobs/procedures.ts";
@@ -197,6 +198,7 @@ const runs: RunsRouter = runProcedures;
 
 export const router = {
   assistantCommands,
+  starters,
   search: { resources: searchResources },
   auth: { setup, resetPassword, status, me },
   runners,

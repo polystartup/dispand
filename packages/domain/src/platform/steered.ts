@@ -33,6 +33,7 @@ const READS = [
   "tools_list",
   "tools_get",
   "tools_catalog",
+  "starters_get",
   "plugins_discover",
   "plugins_preview",
   // It sends words outside, to the directory the server names, without an approval, as we decided: keywords only,

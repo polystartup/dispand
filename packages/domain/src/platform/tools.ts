@@ -797,6 +797,12 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     { tables: none },
   ),
   tool(
+    "starters.get",
+    "configure",
+    "Lists the ready-made setups (id, title, what it does, what it needs) or, with an id, gives one whole: the questions to ask the person first, how their answers change its draft, and the draft. Ask those questions, change the draft as its fit says, then propose it with setup_propose; its triggers that start by themselves arrive off.",
+    { tables: none },
+  ),
+  tool(
     "tools.addFromCatalog",
     "configure",
     `Adds a tool from the catalog by its id, with no credentials: the owner enters them, or signs in, on the tool's page afterwards (its signInPath). It starts with the actions its entry declares, so their flags and poll triggers can be set at once. An entry that runs on a runner can't be added this way. ${NEEDS_PROPOSAL}`,

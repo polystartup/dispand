@@ -29,6 +29,7 @@ const RECORDS_MEMORY = ["memory_read"];
 
 /** The tools that tell nothing of what another run says, by why. */
 const NO_RUN_CONTENT: Record<string, string[]> = {
+  "the setups Dispand ships, the same for everyone": ["starters_get"],
   "the workspace's own rows and settings": [
     "tables_list",
     "tables_get",
