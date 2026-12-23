@@ -152,7 +152,15 @@
       "pollNeedsSignIn": "L’outil a besoin d’une connexion : son propriétaire saisit ses réglages, ou le connecte, sur sa page, dans Plugins › Outils.",
       "confirmUnasked": "{{host}} a demandé une confirmation pendant cet appel. Dispand n’en donne que pour un appel qu’une personne a approuvé : il l’a refusée. Faites demander cette action avant usage sur la page de l’agent, puis relancez-la. L’étape Outil d’un flux ne peut pas utiliser cette action.",
       "confirmRefused": "{{host}} a demandé plus qu’un oui pendant cet appel (des informations à remplir, un lien à ouvrir ou une deuxième confirmation). Seule une personne peut le donner, sur {{host}} directement : Dispand l’a refusé.",
-      "needsCapability": "{{host}} demande pour cet appel quelque chose que Dispand ne propose pas, comme un lien qu’une personne doit ouvrir : faites-le directement sur {{host}}."
+      "needsCapability": "{{host}} demande pour cet appel quelque chose que Dispand ne propose pas, comme un lien qu’une personne doit ouvrir : faites-le directement sur {{host}}.",
+      "mailSignIn": "{{host}} a refusé la connexion. Vérifiez le nom d’utilisateur et le mot de passe d’application, puis réessayez.",
+      "mailNoTls": "{{host}} ne propose pas de connexion chiffrée sur ce port : Dispand n’a pas envoyé le mot de passe.",
+      "mailCertificate": "Le certificat du serveur n’est pas valide pour {{host}}.",
+      "mailboxNotFound": "Ce dossier n’existe pas dans la boîte mail.",
+      "messageNotFound": "Ce message n’est plus dans le dossier.",
+      "attachmentNotFound": "Ce message n’a pas cette pièce jointe.",
+      "mailTooLarge": "Cela dépasse {{max}}, le maximum qu’un appel mail lit.",
+      "mailBadDate": "La date n’est pas une heure ISO 8601 valide."
     },
     "call": {
       "gone": "L’outil n’existe plus.",
@@ -174,6 +182,14 @@
       "notManager": "Envoyez-la à un responsable de l’espace de travail : {{managers}}.",
       "needsSetup": "Elle a besoin de ce que fait la proposition de la configuration : approuvez-la et appliquez-la d’abord, puis envoyez-la.",
       "over": "Cette conversation est terminée."
+    },
+    "mail": {
+      "address": "Saisissez une adresse e-mail valide.",
+      "useMicrosoft": "Les adresses Outlook.com, Hotmail et Live n’acceptent pas les mots de passe d’autres applications : connectez-vous avec Microsoft.",
+      "servers": "Dispand ne connaît pas les serveurs mail de {{domain}} : saisissez-les, tels que votre fournisseur ou votre service informatique les donne.",
+      "host": "Saisissez le nom du serveur, par exemple imap.example.com.",
+      "port": "Utilisez le port 993 ou 143 pour IMAP, et 465 ou 587 pour SMTP.",
+      "onlyPerson": "Une boîte mail est connectée par une personne, qui saisit son adresse et son mot de passe d’application : Plugins › Outils › Parcourir le catalogue › {{name}}."
     }
   },
   "plugins": {

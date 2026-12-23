@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { IMAP_ENTRY, parseMailUrl } from "./mail/address.ts";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { recordAgentUpdated } from "../agents/audit.ts";
@@ -40,13 +41,14 @@ export const urlAad = (toolId: string) => secretAad("tools", toolId, "url");
 
 export const MAX_HEADERS = 20;
 
-/** A URL's origin (scheme, host, port); empty for what isn't a URL. A template's `${VAR}` in the path or query doesn't change it. */
+/**
+ * A URL's origin (scheme, host, port); empty for what isn't a URL. A template's `${VAR}` in the path or query doesn't change it.
+ * An address without one (`mail+imap://…`, whose origin is "null") is the whole of it: its IMAP and SMTP servers both.
+ */
 export const originOf = (url: string) => {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return "";
-  }
+  const parsed = URL.parse(url);
+  if (!parsed) return "";
+  return parsed.origin === "null" ? parsed.href : parsed.origin;
 };
 
 export const Name = z.string().trim().min(1).max(100);
@@ -461,7 +463,9 @@ export async function insertTool(db: Db | Tx, secrets: SecretBox, ownerId: strin
   const input = typed.secretUrl ? typed : { ...typed, ...splitSecretUrl(typed.url) };
   // Every path in (form, catalog, plugin) is held to the form's rules.
   if (!Name.safeParse(input.name).success) bad("tools.name");
-  if (!Url.safeParse(input.secretUrl?.url ?? input.url).success || input.url.length > 2000) bad("tools.notUrl");
+  // An IMAP mailbox's reserved address, exactly as it is built, only for its catalog entry.
+  const mailbox = input.catalogId === IMAP_ENTRY && !input.secretUrl && parseMailUrl(input.url) !== null;
+  if ((!mailbox && !Url.safeParse(input.secretUrl?.url ?? input.url).success) || input.url.length > 2000) bad("tools.notUrl");
   if (!Headers.safeParse(input.headers).success) bad("tools.headersInvalid");
   const headers = normalize(input.headers);
   for (const [name, value] of Object.entries(headers)) if (!value) bad("tools.headerNoValue", { header: name });

@@ -18,6 +18,7 @@ import { postponeSetup } from "../platform/setup-inbox.ts";
 import { tickStep } from "../platform/setup-steps.ts";
 import { readableRun, runNotFound, stillReadable } from "../workspace/access.ts";
 import { CATALOG, catalogEntry, declaredActions, defaultDisabled, fillHeaders, MissingSetting, runnerSnippet, searchCatalog } from "./catalog.ts";
+import { IMAP_ENTRY, mailTool } from "./mail/address.ts";
 import { AUTHS, TRANSPORTS } from "./mcp.ts";
 import { newSignIn, noSignIn, oauthStep, oauthStore, sameTarget } from "./oauth-store.ts";
 import { pollableActions, pollableNames } from "./pollable.ts";
@@ -156,6 +157,26 @@ const fromEntry = (entry: HttpEntry, name: string | undefined) => ({
 });
 
 /**
+ * An HTTP entry's address and headers from what was entered: its own address and its header
+ * templates filled, or for an IMAP mailbox, the address built from its servers and its user and
+ * password as headers (`mail/address.ts`), with the mailbox's address as the tool's name.
+ */
+function entryTarget(entry: HttpEntry, settings: Record<string, string>): { url: string; headers: Record<string, string>; name?: string } {
+  if (entry.id === IMAP_ENTRY) {
+    const mail = mailTool(settings);
+    if ("key" in mail) bad(mail.key, "values" in mail ? mail.values : undefined);
+    if (!mail.password.trim()) bad("tools.settingMissing", { label: entry.settings.find((s) => s.key === "password")!.label });
+    return { url: mail.url, headers: { user: mail.user, password: mail.password }, name: mail.name };
+  }
+  try {
+    return { url: entry.url, headers: fillHeaders(entry, settings) };
+  } catch (error) {
+    if (error instanceof MissingSetting) bad("tools.settingMissing", { label: error.label });
+    throw error;
+  }
+}
+
+/**
  * Installs a catalog entry: an HTTP entry becomes a tool with its headers filled from `settings`
  * (and sealed); a runner entry only gives the snippet to add to the runner's config, with
  * placeholders, since its keys stay on the owner's machine.
@@ -174,14 +195,8 @@ const installFromCatalog = managerProcedure
     if (entry.kind === "runner") return { runnerSnippet: runnerSnippet(entry) };
     // An OAuth entry is connected afterwards, on the tool's page, with the owner's own client.
     if (entry.oauth) return { tool: await createTool(context, { ...fromEntry(entry, input.name), oauth: true }) };
-    let headers: Record<string, string>;
-    try {
-      headers = fillHeaders(entry, input.settings);
-    } catch (error) {
-      if (error instanceof MissingSetting) bad("tools.settingMissing", { label: error.label });
-      throw error;
-    }
-    const tool = await createTool(context, { ...fromEntry(entry, input.name), headers });
+    const { url, headers, name } = entryTarget(entry, input.settings);
+    const tool = await createTool(context, { ...fromEntry(entry, input.name ?? name), url, headers });
     return { tool };
   });
 
@@ -200,6 +215,8 @@ const addFromCatalog = managerProcedure
         .superRefine((id, ctx) => {
           const entry = catalogEntry(id);
           if (!entry) ctx.addIssue({ code: "custom", message: "tools.catalogNotListed" satisfies MessageKey });
+          else if (entry.id === IMAP_ENTRY)
+            ctx.addIssue({ code: "custom", message: "tools.mail.onlyPerson" satisfies MessageKey, params: { name: entry.name } });
           else if (entry.kind === "runner") {
             ctx.addIssue({
               code: "custom",
@@ -236,18 +253,12 @@ const fillSettings = managerProcedure
     const current = await find(context.db, context.access.workspaceId, input.id);
     const entry = catalogEntry(current.catalogId);
     if (current.kind !== "http" || entry?.kind !== "http" || entry.settings.length === 0 || current.auth === "oauth") bad("tools.noSettings");
-    // Still at its entry's address (a tool pointed elsewhere loses its entry), and only there.
-    if (current.url !== entry.url || current.transport !== entry.transport || current.urlSealed !== null) bad("tools.addressChanged");
-    let headers: Record<string, string>;
-    try {
-      headers = fillHeaders(entry, input.settings);
-    } catch (error) {
-      if (error instanceof MissingSetting) bad("tools.settingMissing", { label: error.label });
-      throw error;
-    }
-    checkTarget(entry.url, true);
+    const { url, headers } = entryTarget(entry, input.settings);
+    // Still at the address the settings give (a tool pointed elsewhere loses its entry), and only there.
+    if (current.url !== url || current.transport !== entry.transport || current.urlSealed !== null) bad("tools.addressChanged");
+    checkTarget(url, true);
     const headersSealed = Object.fromEntries(
-      Object.entries(headers).map(([name, value]) => [name, context.secrets.seal(value, headerAad(current.id, name, entry.url))]),
+      Object.entries(headers).map(([name, value]) => [name, context.secrets.seal(value, headerAad(current.id, name, url))]),
     );
     const row = await context.db.transaction(async (tx) => {
       unchangedSince(await find(tx, context.access.workspaceId, current.id, true), input.reviewed);
@@ -259,7 +270,7 @@ const fillSettings = managerProcedure
           and(
             eq(toolsTable.id, current.id),
             eq(toolsTable.workspaceId, context.access.workspaceId),
-            eq(toolsTable.url, entry.url),
+            eq(toolsTable.url, url),
             isNull(toolsTable.urlSealed),
             eq(toolsTable.transport, entry.transport),
             eq(toolsTable.catalogId, entry.id),

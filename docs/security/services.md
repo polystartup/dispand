@@ -76,6 +76,21 @@
   never reaches the agent. Its `send_message` asks by default, as the catalog never makes a send
   action run unasked; a person may let it run unasked per agent, through the usual permission. Message bodies and attachments are kept only in the Job's transcript and
   tool results, like any tool's. Mail is attacker-authored input ([attackers.md](attackers.md)).
+- **A mailbox's password goes only to the servers its address names, over verified TLS.** A tool of
+  the catalog's `imap` entry has a reserved address, `mail+imap://<imap host>:<port>?smtp=<smtp host>:<port>`,
+  built from the servers entered or known (`tools/mail/address.ts`) and accepted only exactly as built and
+  only for that entry; the connector serves it with Dispand's own IMAP server only for that entry at
+  such an address, so a custom tool naming it reaches nothing. The rule that a tool with headers is reached
+  over https gains this address, whose rules are these. Its user and app password are its sealed
+  headers, bound to the whole address (both hosts and ports), so another address never opens them. Each
+  call resolves the host once, checks every address it has against the list of `guardedFetch`
+  (`ownAddresses`), and connects to the checked IP with the host name as TLS `servername`. Ports are
+  993 (TLS) or 143 (STARTTLS required) for IMAP and 465 or 587 for SMTP, refused otherwise at save;
+  TLS 1.2 or later, the certificate always checked against the host name, with no option to skip, and
+  no password before TLS. One connection per call, within 30 seconds; a message is read whole only when the server states it is at most 16 MiB. A
+  server's own text (banner, `NO`, `BAD`) reaches no person, agent or Audit row: the reasons are
+  Dispand's. Mail it reads is content attackers write ([attackers.md](attackers.md)); Dispand keeps
+  none of it beyond the Job's transcript and tool results.
 - **An OAuth tool's tokens, client secret and code verifier never leave the server.** They are
   sealed per tool, keyed by authorization server, and go only where the MCP SDK's flow sends
   them: the access token to the tool's URL, the rest to its authorization server's token

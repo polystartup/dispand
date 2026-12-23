@@ -152,7 +152,15 @@
       "pollNeedsSignIn": "The tool needs sign-in: its owner enters its settings, or connects it, on its page in Plugins › Tools.",
       "confirmUnasked": "{{host}} asked for a confirmation during this call. Dispand gives one only for a call a person approved, so it declined: set this action to ask before use on the agent's page, then run it again. A workflow's Tool step can't use this action.",
       "confirmRefused": "{{host}} asked for more than a yes during this call (information to fill in, a link to open, or a second confirmation). Only a person can give that, at {{host}} itself, so Dispand declined it.",
-      "needsCapability": "{{host}} needs something for this call that Dispand doesn't offer, such as a link for a person to open: do it at {{host}} directly."
+      "needsCapability": "{{host}} needs something for this call that Dispand doesn't offer, such as a link for a person to open: do it at {{host}} directly.",
+      "mailSignIn": "{{host}} refused the sign-in. Check the user name and the app password, then try again.",
+      "mailNoTls": "{{host}} doesn't offer an encrypted connection on this port, so Dispand didn't send the password.",
+      "mailCertificate": "The server's certificate isn't valid for {{host}}.",
+      "mailboxNotFound": "This folder doesn't exist in the mailbox.",
+      "messageNotFound": "This message isn't in the folder any more.",
+      "attachmentNotFound": "This message has no such attachment.",
+      "mailTooLarge": "This is larger than {{max}}, the most a mail call reads.",
+      "mailBadDate": "The date isn't a valid ISO 8601 time."
     },
     "call": {
       "gone": "The tool no longer exists.",
@@ -174,6 +182,14 @@
       "notManager": "Send it to a person who manages the workspace: {{managers}}.",
       "needsSetup": "It needs what the setup's own proposal makes: approve and apply that first, then send it.",
       "over": "This conversation is over."
+    },
+    "mail": {
+      "address": "Enter a valid email address.",
+      "useMicrosoft": "Outlook.com, Hotmail and Live addresses don't accept passwords from other apps: sign in with Microsoft instead.",
+      "servers": "Dispand doesn't know the mail servers of {{domain}}: enter them, as your provider or IT team gives them.",
+      "host": "Enter the server's name, such as imap.example.com.",
+      "port": "Use port 993 or 143 for IMAP, and 465 or 587 for SMTP.",
+      "onlyPerson": "A mailbox is connected by a person, who enters its address and app password: Plugins › Tools › Browse catalog › {{name}}."
     }
   },
   "plugins": {
