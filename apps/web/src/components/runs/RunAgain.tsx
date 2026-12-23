@@ -68,23 +68,30 @@ export function RunAgain({ runId, rerun }: { runId: string; rerun: Access["rerun
         t,
       )
     : [];
-  const press = () => (twice.length ? setAsking(true) : again.mutate({ runId }));
+  // Not read, or its oldest rows gone: what it did may not all be listed, so the press asks too.
+  const unknown = !did.data || !did.data.kept;
+  const press = () => (twice.length || unknown ? setAsking(true) : again.mutate({ runId }));
 
   return (
     <div className="mt-3 flex flex-col gap-2">
       {links}
       {asking ? (
         <div className="rounded-xl bg-surface px-4 py-3 shadow-card">
-          <p className="text-[14px] font-medium" id="run-again-twice">
-            {t("again.twice")}
-          </p>
-          <ul aria-labelledby="run-again-twice" className="mt-1 flex list-disc flex-col gap-1 pl-5 text-[14px]">
-            {twice.map((line, i) => (
-              <li key={i} className="break-words">
-                {line}
-              </li>
-            ))}
-          </ul>
+          {twice.length > 0 && (
+            <>
+              <p className="text-[14px] font-medium" id="run-again-twice">
+                {t("again.twice")}
+              </p>
+              <ul aria-labelledby="run-again-twice" className="mt-1 flex list-disc flex-col gap-1 pl-5 text-[14px]">
+                {twice.map((line, i) => (
+                  <li key={i} className="break-words">
+                    {line}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {unknown && <p className={twice.length ? "mt-2 text-[14px]" : "text-[14px] font-medium"}>{t("again.unknown")}</p>}
           <div className="mt-3 flex flex-wrap gap-2">
             <Button ref={confirm} disabled={again.isPending} onClick={() => again.mutate({ runId })}>
               {t("again.confirm")}

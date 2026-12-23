@@ -93,7 +93,7 @@ A failed Job shows its reason on its page. A failure of your own Job also reache
 
 A failed Job of a schedule, a button, a poll, a webhook or a table change can run again once. Whoever can acknowledge it can run it again. Select **Run again** on its page:
 
-1. If the failed Job already changed something, the page lists it under "Running it again may do this twice:". Select **Run it again** to go on, or **Keep it as it is**.
+1. If the failed Job already changed something, the page lists it under "Running it again may do this twice:". When what it did can't all be shown (its oldest Audit rows are gone, or it can't be read now), the page says so instead. Select **Run it again** to go on, or **Keep it as it is**.
 2. A new Job of the same trigger starts from the same input: the same scheduled time, poll item, webhook delivery or table change. It uses the agent as it is now. Its page opens.
 
 The failure is acknowledged at the same time. The new Job is the failed Job's person's. It uses their own subscription only when they select **Run again** themselves. Each Job links to the other: **Run again: open the new Job** and **Runs again a failed Job: open it**.

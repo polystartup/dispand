@@ -114,6 +114,7 @@
     "twice": "Le relancer peut refaire ceci une deuxième fois :",
     "confirm": "Le relancer",
     "keep": "Ne rien faire",
+    "unknown": "Ce qu’il a fait n’est pas entièrement connu : le relancer peut en refaire une partie.",
     "of": "Relance un Job en échec : l’ouvrir",
     "by": "Relancé : ouvrir le nouveau Job"
   },

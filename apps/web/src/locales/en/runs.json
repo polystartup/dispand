@@ -114,6 +114,7 @@
     "twice": "Running it again may do this twice:",
     "confirm": "Run it again",
     "keep": "Keep it as it is",
+    "unknown": "What it did isn't all known: running it again may repeat some of it.",
     "of": "Runs again a failed Job: open it",
     "by": "Run again: open the new Job"
   },
