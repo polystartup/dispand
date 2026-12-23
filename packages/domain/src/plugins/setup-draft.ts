@@ -23,7 +23,7 @@ import { DraftInput as AgentDraftInput } from "./drafts.ts";
 import { marketplaces } from "./marketplace-procedures.ts";
 import { plugins } from "./procedures.ts";
 import { GITHUB_REPO } from "./skills-directory.ts";
-import { byFieldIds, fieldNames } from "./trigger-fields.ts";
+import { byFieldIds, checkByIds, fieldNames } from "./trigger-fields.ts";
 
 // A setup drafted outside a workspace (by the person's AI from the plugin's skill, pasted to Stem
 // or sent once they connect): the same definitions a plugin holds (`definitions.ts`), plus the
@@ -188,6 +188,23 @@ function toolProblem(draft: SetupDraft, tool: string): string | null {
 }
 
 /** Names that don't resolve inside the draft, and what a proposal of it would refuse. */
+/** Where the `j`th of a trigger's `fieldNames` sits in its definition. */
+function namedPath(config: { fields?: string[]; conditions?: unknown[] }, j: number): string {
+  const fields = config.fields?.length ?? 0;
+  const conditions = fields + (config.conditions?.length ?? 0);
+  return j < fields ? `config.fields.${j}` : j < conditions ? `config.conditions.${j - fields}.fieldId` : `doneWhen.rowMeets.${j - conditions}.fieldId`;
+}
+
+/** A check's table is one the draft makes; a check on the row needs a Table change of created or changed rows. */
+function checkProblems(t: SetupDraft["triggers"][number], isTable: (name: string) => boolean): [string, string][] {
+  const out: [string, string][] = [];
+  if (t.doneWhen?.wroteIn !== undefined && !isTable(t.doneWhen.wroteIn))
+    out.push(["doneWhen.wroteIn", `“${t.doneWhen.wroteIn}” isn't one of the draft's tables`]);
+  if (t.doneWhen?.rowMeets && (t.config.kind !== "primitive" || t.config.operations.includes("deleted")))
+    out.push(["doneWhen.rowMeets", "Only a Table change of created or changed rows checks the row that started the Job"]);
+  return out;
+}
+
 function draftProblems(draft: SetupDraft): DraftProblem[] {
   const problems: DraftProblem[] = [];
   const add = (path: string, problem: string) => problems.push({ path, problem });
@@ -273,12 +290,11 @@ function draftProblems(draft: SetupDraft): DraftProblem[] {
       else if (!watched) add(`${at}.config.table`, `“${config.table}” isn't one of the draft's tables`);
       else if (!watched.primitive) add(`${at}.config.table`, `“${watched.name}” isn't primitive: no trigger watches it`);
       else
-        fieldNames(config).forEach((name, j) => {
-          const fields = config.fields?.length ?? 0;
-          const path = j < fields ? `fields.${j}` : `conditions.${j - fields}.fieldId`;
-          if (!has(watched.fields, name)) add(`${at}.config.${path}`, `“${name}” isn't a field of “${watched.name}”`);
+        fieldNames(config, t.doneWhen).forEach((name, j) => {
+          if (!has(watched.fields, name)) add(`${at}.${namedPath(config, j)}`, `“${name}” isn't a field of “${watched.name}”`);
         });
     }
+    for (const [path, problem] of checkProblems(t, (name) => !!table(name))) add(`${at}.${path}`, problem);
     if (config.kind === "poll") {
       if (config.catalog !== undefined) {
         const problem = toolProblem(draft, `catalog:${config.catalog}`);
@@ -380,6 +396,29 @@ function draftedAgent(business: string, a: DraftAgent): ProposalItem {
 function namedAgents(w: SetupDraft["workflows"][number]): string[] {
   const field = w.def.trigger.field;
   return [...w.def.steps.flatMap((s) => (s.type === "agent" ? [s.agentId] : [])), ...(field.type === "chat" ? [field.agentId] : [])];
+}
+
+/** A drafted trigger as `triggers_create` takes it, its table, fields and tool by their items. */
+function triggerInput(
+  t: SetupDraft["triggers"][number],
+  agentId: Ref,
+  tableNamed: (name: string) => Ref,
+  fieldNamed: (table: string, field: string) => Ref,
+  toolNamed: (key: string) => Ref,
+) {
+  let config: Record<string, unknown> = t.config;
+  let fieldIds: Ref[] = [];
+  if (t.config.kind === "primitive") {
+    const { table } = t.config;
+    fieldIds = fieldNames(t.config, t.doneWhen).map((f) => fieldNamed(table, f));
+    config = byFieldIds(t.config, tableNamed(table), fieldIds);
+  } else if (t.config.kind === "poll") {
+    const { server: _, catalog, ...rest } = t.config;
+    config = { ...rest, toolId: toolNamed(`catalog:${catalog}`.toLowerCase()) };
+  }
+  const { name, instructions, concurrency, rateCap, enabled, doneWhen } = t;
+  const check = doneWhen && checkByIds(doneWhen, t.config.kind === "primitive" ? t.config : {}, doneWhen.wroteIn && tableNamed(doneWhen.wroteIn), fieldIds);
+  return { agentId, name, instructions, concurrency, rateCap, config, ...(enabled === undefined ? {} : { enabled }), ...(check ? { doneWhen: check } : {}) };
 }
 
 /**
@@ -496,25 +535,17 @@ function draftItems(
     items.push({ tool: "agents_create", input });
   }
 
-  for (const t of triggersMade) {
-    let config: Record<string, unknown> = t.config;
-    if (t.config.kind === "primitive") {
-      const { table } = t.config;
-      config = byFieldIds(
-        t.config,
-        tableNamed(table),
-        fieldNames(t.config).map((f) => fieldOf.get(fieldKey(table, f))!),
-      );
-    } else if (t.config.kind === "poll") {
-      const { server: _, catalog, ...rest } = t.config;
-      config = { ...rest, toolId: toolOf.get(`catalog:${catalog}`.toLowerCase())! };
-    }
-    const { name, instructions, concurrency, rateCap, enabled } = t;
+  for (const t of triggersMade)
     items.push({
       tool: "triggers_create",
-      input: { agentId: agentOf.get(t.agent.toLowerCase())!, name, instructions, concurrency, rateCap, config, ...(enabled === undefined ? {} : { enabled }) },
+      input: triggerInput(
+        t,
+        agentOf.get(t.agent.toLowerCase())!,
+        tableNamed,
+        (table, f) => fieldOf.get(fieldKey(table, f))!,
+        (key) => toolOf.get(key)!,
+      ),
     });
-  }
 
   // A table's Name field is made with the table: its item stands for it with `$field`.
   const fieldRef = (table: string, field: string) =>

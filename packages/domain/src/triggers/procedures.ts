@@ -457,7 +457,7 @@ const create = memberProcedure
             ? {
                 pluginId: context.pluginElement.pluginId,
                 pluginComponent: context.pluginElement.component,
-                upstream: { name, instructions, concurrency, rateCap, config },
+                upstream: { name, instructions, concurrency, rateCap, config, doneWhen: input.doneWhen ?? null },
               }
             : {}),
         })

@@ -242,6 +242,7 @@ test("names are matched as setupItems matches them: case aside, and a dot is no 
             name: "Changed",
             agent: "Clerk",
             config: { kind: "primitive", table: "A.B", operations: ["updated"], fields: ["C"], conditions: [{ fieldId: "c", op: "is", value: "x" }] },
+            doneWhen: { wroteIn: "a.b", rowMeets: [{ fieldId: "C", op: "not-empty" }] },
           },
         ],
       },
@@ -250,6 +251,7 @@ test("names are matched as setupItems matches them: case aside, and a dot is no 
   );
   expect(dotted.items.at(-1)!.input).toMatchObject({
     config: { tableId: { $item: 0 }, fields: [{ $item: 2 }], conditions: [{ fieldId: { $item: 2 }, op: "is", value: "x" }] },
+    doneWhen: { wroteIn: { $item: 0 }, rowMeets: [{ fieldId: { $item: 2 }, op: "not-empty" }] },
   });
 });
 
@@ -261,6 +263,19 @@ test("a trigger's condition on a field its table doesn't have is a problem", () 
     ];
   });
   expect(problemsOf(draft)).toEqual([{ path: "triggers.1.config.conditions.1.fieldId", problem: "“Phone” isn't a field of “Matters”" }]);
+});
+
+test("a trigger's check names one of the draft's tables, and on the row only a field of its table and only on a Table change", () => {
+  const draft = withDraft((d) => {
+    (d.triggers[1]!.config as { conditions?: unknown }).conditions = undefined;
+    (d.triggers[1] as { doneWhen?: unknown }).doneWhen = { wroteIn: "Invoices", rowMeets: [{ fieldId: "Fax", op: "not-empty" }] };
+    (d.triggers[2] as { doneWhen?: unknown }).doneWhen = { rowMeets: [{ fieldId: "Stage", op: "not-empty" }] };
+  });
+  expect(problemsOf(draft)).toEqual([
+    { path: "triggers.1.doneWhen.rowMeets.0.fieldId", problem: "“Fax” isn't a field of “Matters”" },
+    { path: "triggers.1.doneWhen.wroteIn", problem: "“Invoices” isn't one of the draft's tables" },
+    { path: "triggers.2.doneWhen.rowMeets", problem: "Only a Table change of created or changed rows checks the row that started the Job" },
+  ]);
 });
 
 test("a parent the setup can't make is a problem, never a throw", () => {

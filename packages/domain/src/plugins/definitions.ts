@@ -11,6 +11,7 @@ import { FOLDER, kindAt, list, Notes, PluginError, readRegular } from "./fs.ts";
 import { Filter } from "../data/query.ts";
 import { allStorable } from "./marketplace.ts";
 import { widensWhenAbsent } from "../platform/strict-input.ts";
+import { fieldNames } from "./trigger-fields.ts";
 
 /**
  * The `com.dispand` extension of an Agent Plugins plugin: definitions of primitives (tables),
@@ -96,9 +97,21 @@ const PollConfig = Poll.omit({ toolId: true })
   .strict()
   .refine((c) => (c.server === undefined) !== (c.catalog === undefined), { error: "triggers.invalid.pollSource" satisfies MessageKey, path: ["server"] });
 
-// A check (`doneWhen`) names tables and fields by id: a plugin carries none until it can name them.
+/** A trigger's check (`triggers/model.ts`, `DoneWhen`) with names in place of ids: set when the trigger is made, its owner's then. */
+const DoneWhenByName = z
+  .object({
+    wroteIn: Name.describe("The name of a table: each Job must add or change at least one row of it.").optional(),
+    rowMeets: z
+      .array(Filter.extend({ fieldId: Name.describe("The name of a field of the watched table.") }).strict())
+      .min(1)
+      .max(MAX_CONDITIONS)
+      .optional(),
+  })
+  .strict()
+  .refine((d) => d.wroteIn !== undefined || d.rowMeets !== undefined, { error: "triggers.invalid.doneWhenEmpty" satisfies MessageKey });
+
 export const TriggerDefinition = TriggerFields.omit({ config: true, doneWhen: true })
-  .extend({ agent: Name, config: z.union([Manual.strict(), Schedule.strict(), PrimitiveConfig, PollConfig]) })
+  .extend({ agent: Name, config: z.union([Manual.strict(), Schedule.strict(), PrimitiveConfig, PollConfig]), doneWhen: DoneWhenByName.optional() })
   .strict();
 
 export type FieldDefinition = z.infer<typeof FieldDefinition>;
@@ -293,10 +306,14 @@ function triggerProblem(
     if (skipped.some((name) => same(name, config.table))) return say("notImported.tableSkipped", { table: config.table });
     const table = primitives.find((p) => same(p.value.name, config.table))?.value;
     if (table && !table.primitive) return say("notImported.tableNotPrimitive", { table: table.name });
-    const field =
-      table && [...(config.fields ?? []), ...(config.conditions ?? []).map((c) => c.fieldId)].find((f) => !table.fields.some((tf) => same(tf.name, f)));
+    const field = table && fieldNames(config, t.doneWhen).find((f) => !table.fields.some((tf) => same(tf.name, f)));
     if (field) return say("notImported.notTableField", { field, table: table.name });
   }
+  // A check on the row needs a Table change of created or changed rows; its table, one the plugin doesn't skip.
+  if (t.doneWhen?.rowMeets && (config.kind !== "primitive" || config.operations.includes("deleted"))) return say("triggers.invalid.doneWhenRow");
+  if (config.kind === "manual" && config.placement === "chat" && t.doneWhen) return say("triggers.invalid.doneWhenChat");
+  const wroteIn = t.doneWhen?.wroteIn;
+  if (wroteIn !== undefined && skipped.some((name) => same(name, wroteIn))) return say("notImported.tableSkipped", { table: wroteIn });
   if (config.kind === "poll") return toolProblem(config.server ?? `catalog:${config.catalog}`, names);
   return null;
 }

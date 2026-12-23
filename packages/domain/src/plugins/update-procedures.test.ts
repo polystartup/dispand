@@ -194,9 +194,13 @@ test("a change an element's own checks refuse is reported and offered again by t
   const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
   try {
     // The trigger would watch a table its agent may not work on.
-    publish({ [CHANGED]: edited(edited(files[CHANGED]!, '"table": "Matters"', '"table": "Clients"'), '"Conclusions"', '"Email"') });
+    // Its check on the row moves with it.
+    publish({ [CHANGED]: edited(files[CHANGED]!, '"table": "Matters"', '"table": "Clients"').replaceAll('"Conclusions"', '"Email"') });
     const shown = await preview();
-    expect(shown.changes).toMatchObject([{ kind: "trigger", name: "Matter changed", field: "config", class: "widening" }]);
+    expect(shown.changes).toMatchObject([
+      { kind: "trigger", name: "Matter changed", field: "config", class: "widening" },
+      { kind: "trigger", name: "Matter changed", field: "doneWhen", class: "widening" },
+    ]);
     const result = await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed }, { context: ctx });
     expect(result.failed).toMatchObject([{ name: "Matter changed" }]);
     const [matters] = await ctx.db.select().from(schema.tables).where(eq(schema.tables.pluginComponent, "Matters"));
@@ -220,10 +224,14 @@ test("a change an element's own checks refuse is reported and offered again by t
       { context: ctx },
     );
     const again = await preview();
-    expect(again.changes).toMatchObject([{ kind: "trigger", field: "config" }]);
+    expect(again.changes).toMatchObject([
+      { kind: "trigger", field: "config" },
+      { kind: "trigger", field: "doneWhen" },
+    ]);
     expect((await call(router.plugins.update, { id: pluginId, reviewed: again.reviewed }, { context: ctx })).failed).toBeUndefined();
     expect((await ctx.db.select().from(schema.triggers).where(eq(schema.triggers.id, trigger!.id)))[0]).toMatchObject({
       config: { tableId: clients!.id },
+      doneWhen: { wroteIn: matters!.id, rowMeets: [{ op: "not-empty" }] },
       overridden: [],
     });
   } finally {
@@ -1222,11 +1230,15 @@ test("a table a new version adds is never the owner's own of that name: what nam
     const { id: own } = await call(router.tables.create, { name: "Invoices" }, { context: ctx });
     await call(router.tables.setPrimitive, { id: own, primitive: true }, { context: ctx });
     const matters = JSON.parse(files[MATTERS]!) as { fields: object[] };
-    const changed = JSON.parse(files[CHANGED]!) as { config: object };
+    const changed = JSON.parse(files[CHANGED]!) as { config: object; doneWhen: object };
     publish({
       "com.dispand/primitives/invoices.json": NEW_TABLE,
-      // Its condition is on a field of Matters, which Invoices lacks.
-      [CHANGED]: JSON.stringify({ ...changed, config: { ...changed.config, table: "Invoices", conditions: undefined } }),
+      // Its condition and its check were on a field of Matters, which Invoices lacks.
+      [CHANGED]: JSON.stringify({
+        ...changed,
+        config: { ...changed.config, table: "Invoices", conditions: undefined },
+        doneWhen: { ...changed.doneWhen, rowMeets: [{ fieldId: "Amount", op: "not-empty" }] },
+      }),
       [UPKEEP]: edited(files[UPKEEP]!, "tables: [Matters]", "tables: [Matters, Invoices]"),
       [MATTERS]: JSON.stringify({ ...matters, fields: [...matters.fields, { name: "Invoice", type: "reference", references: "Invoices" }] }),
     });
@@ -1243,6 +1255,7 @@ test("a table a new version adds is never the owner's own of that name: what nam
     expect((await preview()).changes.map((c) => [c.name, c.field, c.class])).toEqual([
       ["Matter upkeep", "dataTables", "widening"],
       ["Matter changed", "config", "widening"],
+      ["Matter changed", "doneWhen", "widening"],
     ]);
     expect((await updatePlugin(ctx, pluginId)).failed).toBeUndefined();
     const { dataTables } = await agent("Matter upkeep");
