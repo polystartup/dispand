@@ -3,6 +3,7 @@ import type { Auth } from "@dispand/domain";
 import { inferAdditionalFields } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import type { Language } from "./i18n.ts";
+import { unsubscribeDevice } from "./push.ts";
 import { announceSessionChange } from "./sign-out-channel.ts";
 import { forgetVoiceChoices } from "./voice-choice.ts";
 
@@ -45,8 +46,12 @@ export const signIn = async (email: string, password: string) => {
   return result;
 };
 
-/** Ends the session (saving `lastWorkspaceId` as the one they last worked in), then tells the other tabs of this browser (`useSessionChange`), whichever page signed out. */
+/**
+ * Ends the session (saving `lastWorkspaceId` as the one they last worked in), then tells the other tabs of this browser (`useSessionChange`),
+ * whichever page signed out: Sign out and Switch account alike. First, while still signed in, this browser's notifications are turned off.
+ */
 export const signOut = async (lastWorkspaceId?: string) => {
+  await unsubscribeDevice();
   // The server saves the workspace they leave from as it ends the session (`createAuth`'s hook): the next sign-in opens it.
   await authCall(() => authClient.signOut(lastWorkspaceId ? { fetchOptions: { headers: { "x-last-workspace": lastWorkspaceId } } } : undefined));
   // The next person on this browser is asked again before a speech service hears or reads for them.

@@ -14,7 +14,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { signOut } from "../../lib/auth-call.ts";
 import { forgetHandover } from "../../lib/handover-notice.ts";
-import { unsubscribeDevice } from "../../lib/push.ts";
 import type { Language } from "../../lib/i18n.ts";
 import type { ShellWorkspace } from "../../shell/contract.ts";
 import { LanguageChoice } from "./LanguageChoice.tsx";
@@ -183,8 +182,6 @@ export function UserMenu({
               event.preventDefault(); // stay open to show a failure, and to retry
               setError(false);
               try {
-                // While still signed in: the server forgets this browser's push subscription.
-                await unsubscribeDevice();
                 await signOut(workspace?.workspaceId);
               } catch {
                 setError(true);
