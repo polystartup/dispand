@@ -140,7 +140,7 @@ const userDocs = readFileSync(`${repo}docs/user/tools/tools.md`, "utf8");
 
 test.each(CATALOG.map((e) => [e.id, e] as const))("%s holds what every entry must", (_, e) => {
   // A row of the catalog's table in the user docs names it.
-  expect(userDocs).toMatch(new RegExp(`^\\| ${e.name.replace(/[()]/g, "\\$&")} \\|`, "m"));
+  expect(userDocs.split("\n").some((line) => line.startsWith(`| ${e.name} |`))).toBe(true);
   if (e.docs) expect(existsSync(`${repo}${e.docs}`)).toBe(true);
   if (e.kind === "runner") return;
   expect(new URL(e.url).protocol).toBe("https:");
