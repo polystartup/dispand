@@ -126,6 +126,43 @@ test("update-row writes to the row a create-row step made", async () => {
   expect(steps["n_update"]!.outputs).toEqual({ row_id: found[0]!.id });
 });
 
+test("update-row keeps a field whose value comes from a step that was skipped", async () => {
+  const { context, adapter, engine, emit, workflow, ids } = await setup((ids) => ({
+    trigger: chat(ids.agentId),
+    steps: [
+      { id: "n_if", key: "if", type: "condition", name: "If", value: { type: "output", nodeId: "n_chat", name: "rewrite" }, op: "equals", operand: "yes" },
+      { id: "n_write", key: "write", type: "agent", name: "Write", agentId: ids.agentId, prompt: "Rewrite the name." },
+      {
+        id: "n_update",
+        key: "update",
+        type: "data",
+        name: "Update",
+        action: "update-row",
+        tableId: ids.tableId,
+        rowId: { type: "output", nodeId: "n_chat", name: "row" },
+        inputs: [
+          { fieldId: ids.nameId, source: { type: "output", nodeId: "n_write", name: "name" } },
+          { fieldId: ids.priceId, source: { type: "value", value: "99" } },
+        ],
+      },
+    ],
+    edges: [
+      { from: "n_chat", to: "n_if" },
+      { from: "n_if", to: "n_write", branch: "then" },
+      { from: "n_if", to: "n_update", branch: "else" },
+      { from: "n_write", to: "n_update" },
+    ],
+  }));
+  const row = await call(router.rows.create, { tableId: ids.tableId, values: { [ids.nameId]: "Written by hand", [ids.priceId]: 1 } }, { context });
+  const runId = await engine.startRun(workflow.id);
+  await emit(adapter.starts[0]!.start.sessionId, { type: "outputs-accepted", values: { rewrite: "no", row: row.id } });
+  const { run, steps } = await runOf(engine, runId);
+  expect(run.status).toBe("succeeded");
+  expect(steps["n_write"]!.status).toBe("skipped");
+  const { rows: found } = await call(router.rows.list, { tableId: ids.tableId }, { context });
+  expect(found[0]!.values).toEqual({ [ids.nameId]: "Written by hand", [ids.priceId]: 99 });
+});
+
 test("update-row refuses a row of another table", async () => {
   const { context, adapter, engine, emit, workflow, ids } = await setup((ids) => ({
     trigger: chat(ids.agentId),

@@ -53,7 +53,7 @@ Pick the **Action** and the **Table**:
 - **Update row**: also pick the **Row** to update, by its id. It gives `row_id`.
 - **Find rows**: set filters under **Rows where** (up to 20) and **At most** (1 to 100 rows, default 20). Without a filter it takes every row, oldest first. It gives `count`, `row_id` (the first match) and `rows` (JSON).
 
-A value comes from an earlier step or is typed in. A workflow can't set a file field: "Files can't be set by a workflow yet". A step can set a field once: a workflow with a step setting one twice is not saved, and says "“{field}” is set twice". A data step runs inside Dispand and writes a row in one go, never part of one.
+A value comes from an earlier step or is typed in. When that step was skipped (it is on a branch the run didn't take), **Update row** leaves the field as it is and **Create row** leaves it empty. A workflow can't set a file field: "Files can't be set by a workflow yet". A step can set a field once: a workflow with a step setting one twice is not saved, and says "“{field}” is set twice". A data step runs inside Dispand and writes a row in one go, never part of one.
 
 ### Condition
 
