@@ -96,6 +96,16 @@ test("when what it did can't be read, or isn't all kept, the press asks first an
   fireEvent.click(screen.getByRole("button", { name: "Run again" }));
   expect(screen.getByRole("button", { name: "Run it again" })).toBeTruthy();
   expect(screen.queryByRole("list")).toBeNull();
+  // A CLI's own shell isn't seen, nor what a consulted agent did in its own Job: both ask too.
+  for (const unseen of [{ ranOn: "cli" as const }, { consults: 1 }]) {
+    cleanup();
+    fake.jobs.did.mockResolvedValue(did(unseen));
+    mount();
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Run again" }).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Run again" }));
+    expect(screen.getByText("What it did isn't all known: running it again may repeat some of it.")).toBeTruthy();
+  }
+  expect(fake.jobs.rerun).not.toHaveBeenCalled();
 });
 
 test("each Job links to the other, and one that can't run again shows no button", () => {

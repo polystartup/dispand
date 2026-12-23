@@ -68,8 +68,9 @@ export function RunAgain({ runId, rerun }: { runId: string; rerun: Access["rerun
         t,
       )
     : [];
-  // Not read, or its oldest rows gone: what it did may not all be listed, so the press asks too.
-  const unknown = !did.data || !did.data.kept;
+  // Not read, its oldest rows gone, a CLI's own shell, or what a consulted agent did in its own Job: what it did may not all
+  // be listed, so the press asks too.
+  const unknown = !did.data || !did.data.kept || did.data.ranOn !== "api" || did.data.consults > 0;
   const press = () => (twice.length || unknown ? setAsking(true) : again.mutate({ runId }));
 
   return (

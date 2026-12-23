@@ -93,12 +93,12 @@ A failed Job shows its reason on its page. A failure of your own Job also reache
 
 A failed Job of a schedule, a button, a poll, a webhook or a table change can run again once. Whoever can acknowledge it can run it again. Select **Run again** on its page:
 
-1. If the failed Job already changed something, the page lists it under "Running it again may do this twice:". When what it did can't all be shown (its oldest Audit rows are gone, or it can't be read now), the page says so instead. Select **Run it again** to go on, or **Keep it as it is**.
+1. If the failed Job already changed something, the page lists it under "Running it again may do this twice:". When what it did can't all be shown (its oldest Audit rows are gone, it can't be read now, it ran on a CLI, whose own shell isn't seen, or it consulted another agent, whose changes are that agent's Job's), the page says so instead. Select **Run it again** to go on, or **Keep it as it is**.
 2. A new Job of the same trigger starts from the same input: the same scheduled time, poll item, webhook delivery or table change. It uses the agent as it is now. Its page opens.
 
 The failure is acknowledged at the same time. The new Job is the failed Job's person's. It uses their own subscription only when they select **Run again** themselves. Each Job links to the other: **Run again: open the new Job** and **Runs again a failed Job: open it**.
 
-It counts toward the trigger's Jobs per hour and waits on its budget. It isn't one of a poll item's automatic tries. A Job can't run again when it was stopped, when it is a chat or a trial, when its trigger is off, deleted or now takes another input, when its agent can no longer read that input, or when retention removed it. The page says which.
+It counts toward the trigger's Jobs per hour. It isn't one of a poll item's automatic tries. A Job can't run again when it was stopped, when it is a chat or a trial, when its trigger is off, deleted or now takes another input, when its agent can no longer read that input, when retention removed it, while a budget holds its trigger, or when its poll item is tried again by itself or was handled by another Job since. The page says which.
 
 Frequent reasons are the ones a runner reports, such as a CLI that is too old or not signed in. They come with the command to run. See [Troubleshooting runners](../runners/troubleshooting.md).
 

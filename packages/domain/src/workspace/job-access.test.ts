@@ -67,6 +67,7 @@ test("a signed-in person's job reads follow current workspace access, including 
     startedBy: null,
     acknowledged: null,
     canAcknowledge: false,
+    rerun: { of: null, by: null, can: false },
     conversation: null,
   });
   await expect(call(router.jobs.def, { runId }, { context })).resolves.toEqual(def);
