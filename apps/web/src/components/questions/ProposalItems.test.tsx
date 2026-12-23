@@ -262,8 +262,8 @@ test("a table-change trigger's config is read in words, its table and fields by 
                 operations: ["created", "updated"],
                 fields: ["field_1", "field_gone"],
                 conditions: [
-                  { fieldId: "field_1", op: "is", value: "Paris" },
-                  { fieldId: "field_1", op: "not-empty" },
+                  { fieldId: "field_1", op: "is", value: "Paris " },
+                  { fieldId: "field_1", op: "not-empty", value: "ignored" },
                 ],
               },
             },
@@ -282,7 +282,7 @@ test("a table-change trigger's config is read in words, its table and fields by 
   expect(item.textContent).toContain("When a row is created or a row is changed");
   expect(item.textContent).not.toContain("Off until you turn it on.");
   expect(item.textContent).toContain("A changed row only when one of these changed:City (of the table Clients)");
-  expect(item.textContent).toContain("Only if every one of these holds:City (of the table Clients) is ParisCity (of the table Clients) is not empty");
+  expect(item.textContent).toContain("Only if every one of these holds:City (of the table Clients) is “Paris ”City (of the table Clients) is not empty");
   expect(within(item).getByRole("alert").textContent).toBe("field_gone: not one of yours");
 });
 
