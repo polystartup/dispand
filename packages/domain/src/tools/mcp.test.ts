@@ -194,7 +194,10 @@ test("a refusal says what the server's message said, redacted of the header it e
 test("a refusal's words are one line of at most 300 characters, and a page says nothing", async () => {
   const long = await refusing(500, "text/plain", () => `first\r\n\u202e${"x".repeat(400)}`);
   const error = await connector.listActions({ url: long, transport: "streamable-http", headers: {} }).catch((e: unknown) => e);
-  expect((error as ToolError).say).toEqual({ key: "tools.fail.answeredSaying", values: { host: new URL(long).host, status: 500, said: `first ${"x".repeat(294)}…` } });
+  expect((error as ToolError).say).toEqual({
+    key: "tools.fail.answeredSaying",
+    values: { host: new URL(long).host, status: 500, said: `first ${"x".repeat(294)}…` },
+  });
   for (const body of ["<html><body>Bad gateway</body></html>", JSON.stringify({ message: "<html><body>Bad gateway</body></html>" })]) {
     const page = await refusing(502, "text/html", () => body);
     await expect(connector.listActions({ url: page, transport: "streamable-http", headers: {} })).rejects.toThrow(`${new URL(page).host} answered 502.`);
@@ -202,8 +205,13 @@ test("a refusal's words are one line of at most 300 characters, and a page says 
 });
 
 test("a refusal that echoes an OAuth tool's access token doesn't carry it", async () => {
-  const url = await refusing(400, "application/json", (authorization) => JSON.stringify({ error: { code: -32600, message: `bad request with ${authorization}` } }));
-  const state: OAuthState = { issuers: { "https://auth.example": { tokens: { access_token: "acc-0123456789", token_type: "Bearer" } } }, current: "https://auth.example" };
+  const url = await refusing(400, "application/json", (authorization) =>
+    JSON.stringify({ error: { code: -32600, message: `bad request with ${authorization}` } }),
+  );
+  const state: OAuthState = {
+    issuers: { "https://auth.example": { tokens: { access_token: "acc-0123456789", token_type: "Bearer" } } },
+    current: "https://auth.example",
+  };
   const oauth: OAuthStore = { key: "tool-echo", read: async () => structuredClone(state), change: async () => true, reauthorize: async () => {} };
   const withApp = createMcpConnector({ appUrl: "https://dispand.test" });
   const error = await withApp.listActions({ url, transport: "streamable-http", headers: {}, oauth }).catch((e: unknown) => e);

@@ -186,7 +186,9 @@ function saidIn(body: unknown, clean: <T>(value: T) => T): string | undefined {
     // plain words
   }
   if (typeof said !== "string" || /^\s*</.test(said)) return undefined;
-  const plain = clean(said).replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim();
+  const plain = clean(said)
+    .replace(/[\p{Cc}\p{Cf}\s]+/gu, " ")
+    .trim();
   return plain ? storable(plain.length > MAX_SAID ? `${plain.slice(0, MAX_SAID)}…` : plain) : undefined;
 }
 
