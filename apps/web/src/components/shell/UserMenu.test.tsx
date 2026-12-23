@@ -11,7 +11,6 @@ vi.mock("@tanstack/react-router", async (original) => ({
 }));
 vi.mock("../../lib/auth-call.ts", () => ({ signOut: vi.fn(async () => null), saveLanguage: vi.fn(), saveLastWorkspace: vi.fn(async () => null) }));
 vi.mock("../../lib/push.ts", () => ({ unsubscribeDevice: vi.fn(async () => undefined) }));
-vi.mock("./ProfileDialog.tsx", () => ({ ProfileDialog: () => null }));
 const { UserMenu } = await import("./UserMenu.tsx");
 
 afterEach(cleanup);

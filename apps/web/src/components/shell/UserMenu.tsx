@@ -17,7 +17,6 @@ import { forgetHandover } from "../../lib/handover-notice.ts";
 import type { Language } from "../../lib/i18n.ts";
 import type { ShellWorkspace } from "../../shell/contract.ts";
 import { LanguageChoice } from "./LanguageChoice.tsx";
-import { ProfileDialog } from "./ProfileDialog.tsx";
 import { ShellPlace, useShellText } from "./ShellPlace.tsx";
 import { ThemeToggle } from "./ThemeToggle.tsx";
 import { hasWorkspacePicker, WorkspacePickerDialog } from "./WorkspaceSwitcher.tsx";
@@ -101,7 +100,6 @@ export function UserMenu({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [error, setError] = useState(false);
-  const [profile, setProfile] = useState(false);
 
   const [menu, setMenu] = useState(false);
   const [picker, setPicker] = useState(false);
@@ -151,9 +149,14 @@ export function UserMenu({
             <div className="truncate text-[13px] font-medium">{user.name}</div>
             <div className="truncate text-xs text-muted-foreground">{user.email}</div>
           </DropdownMenuLabel>
-          <DropdownMenuItem onSelect={() => setProfile(true)}>
-            <UserRound aria-hidden /> {t("account.profile")}
-          </DropdownMenuItem>
+          {workspace && onNavigate && (
+            <DropdownMenuItem asChild onSelect={onNavigate}>
+              <Link to="/profile">
+                <UserRound aria-hidden />
+                {t("account.profile")}
+              </Link>
+            </DropdownMenuItem>
+          )}
           {workspace && onNavigate && (
             <DropdownMenuItem asChild onSelect={onNavigate}>
               <Link to="/usage">
@@ -202,7 +205,6 @@ export function UserMenu({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      <ProfileDialog open={profile} onOpenChange={setProfile} returnFocus={returnFocus} />
       {workspace && onNavigate && <WorkspacePickerDialog open={picker} onOpenChange={setPicker} onNavigate={onNavigate} returnFocus={returnFocus} />}
     </>
   );

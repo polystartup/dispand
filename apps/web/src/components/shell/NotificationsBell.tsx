@@ -37,6 +37,9 @@ type Fresh = { kind: string; trial?: boolean; agent: { name: string } | null; wo
 async function notify(i18n: I18n, fresh: Fresh[]) {
   try {
     if (notificationPermission() !== "granted" || turnedOff() || (await currentSubscription().catch(() => null))) return;
+    // Your profile's switches hold here too.
+    const settings = await api.notifications.get();
+    if (!settings.waiting || !settings.push) return;
     const newest = fresh[0]!;
     const agent = (newest.workflow ?? newest.agent)?.name ?? "";
     const body = i18n.t(newest.kind === "approval" ? (newest.trial ? "messages:push.trialApproval" : "messages:push.approval") : "messages:push.question", {

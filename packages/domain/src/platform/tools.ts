@@ -1349,6 +1349,9 @@ export const NOT_TOOLS: string[] = [
   // A person's own profile: written by them, never by an agent.
   "profile.get",
   "profile.update",
+  // What they hear about and how: theirs, as their profile.
+  "notifications.get",
+  "notifications.update",
   // The AI apps a person connected, and ending one: theirs or a manager's to see and end, never an agent's.
   "connectedApps.list",
   "connectedApps.disconnect",

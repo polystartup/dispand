@@ -326,6 +326,28 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  // A failed Job pushed to its person: their devices are found by the run's person, who is told of it, never their rows (`push/sender.ts`).
+  [
+    "push/sender.ts",
+    "failing",
+    'const failing = and( unacknowledgedFailure(), gt(runs.finishedAt, pushSubscriptions.createdAt), pushes(pushSubscriptions.ownerId, "jobFailed"), not( exists( new QueryBuilder() .select({ one: sql`1` }) .from(pushFailureDeliveries) .innerJoin(pushedRun, eq(pushedRun.id, pushFailureDeliveries.runId)) .where( and( eq(pushFailureDeliveries.subscriptionId, pushSubscriptions.id), or( and(eq(pushedRun.id, runs.id), gte(pushFailureDeliveries.sentAt, runs.finishedAt)), and( ne(pushedRun.id, runs.id), eq(pushedRun.ownerId, runs.ownerId), eq(pushedRun.workspaceId, runs.workspaceId), unacknowledgedFailure(pushedRun), eq(sourceOf(pushedRun), sourceOf()), ), ), ), ), ), ), );',
+    1,
+    "identity",
+  ],
+  [
+    "push/sender.ts",
+    "pushTargets",
+    'const failedFor = await db .selectDistinct({ organizationId: workspaces.organizationId, workspaceId: workspaces.id, userId: pushSubscriptions.ownerId }) .from(runs) .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId)) .innerJoin(pushSubscriptions, eq(pushSubscriptions.ownerId, runs.ownerId)) .leftJoin( pushFailureDeliveries, and( eq(pushFailureDeliveries.runId, runs.id), eq(pushFailureDeliveries.subscriptionId, pushSubscriptions.id), gte(pushFailureDeliveries.sentAt, runs.finishedAt), ), ) .where( and( eq(runs.status, "failed"), isNull(runs.failureAcknowledgedAt), gt(runs.finishedAt, pushSubscriptions.createdAt), isNull(pushFailureDeliveries.runId), pushes(pushSubscriptions.ownerId, "jobFailed"), ), );',
+    1,
+    "identity",
+  ],
+  [
+    "push/sender.ts",
+    "failedItems",
+    "return db .select({ organizationId: workspaces.organizationId, workspaceId: workspaces.id, itemId: runs.id, agentName: jobAgentNameSql, workflowName: workflows.name, subscriptionId: pushSubscriptions.id, ownerId: pushSubscriptions.ownerId, endpoint: pushSubscriptions.endpoint, keys: pushSubscriptions.keys, language: pushSubscriptions.language, chosen: user.language, }) .from(runs) .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId)) .innerJoin(pushSubscriptions, eq(pushSubscriptions.ownerId, runs.ownerId)) .innerJoin(user, eq(user.id, pushSubscriptions.ownerId)) .leftJoin(agents, eq(agents.id, runs.agentId)) .leftJoin(workflows, eq(workflows.id, runs.workflowId)) .where(failing) .orderBy(desc(runs.finishedAt), desc(runs.id));",
+    1,
+    "identity",
+  ],
   // `files_save`: the person written on the message that hands its file over.
   [
     "platform/files-save.ts",

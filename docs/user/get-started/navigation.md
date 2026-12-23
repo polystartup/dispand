@@ -58,7 +58,7 @@ The list has two sections: **Yours** and **Shared by others**. Each conversation
 Choose your name at the bottom of the sidebar. The menu shows, in order:
 
 1. Your name and e-mail address.
-2. **Your profile**: a free-text description (up to 1,000 characters) of what you know and can answer. Agents in every workspace you belong to read it to decide whether to ask you.
+2. **Your profile**: a page with a free-text description (up to 1,000 characters) of what you know and can answer, which agents in every workspace you belong to read to decide whether to ask you, then **Notifications**, what you hear about and how, and your password.
 3. Two icon buttons side by side, for the theme (**System**, **Light** or **Dark**) and the language (**Browser's language**, **English** or **Français**). Your language choice is saved with your account.
 4. The workspace entries in the table below.
 5. **Help**. This user guide, for the version your Dispand runs, shipped with it: no internet needed. It lists the pages by section, **Search the guide** finds the pages whose title, description or text holds your words, and a page opens in the app, its links to other pages too. **Ask Stem** beside it starts a conversation with Stem, about the page you are reading. The guide is in English, whatever the language of the app.

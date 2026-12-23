@@ -2,8 +2,9 @@ import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { WebPushError } from "web-push";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { organizationMembers, pushSubscriptions, questions, runs, user, workspaceMembers, workspaces } from "../db/schema.ts";
+import { organizationMembers, pushSubscriptions, questions, runs, triggers, user, workspaceMembers, workspaces } from "../db/schema.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
+import { STOPPED } from "../engine/errors.ts";
 import { rendered } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
 import { launchedStep, personContext, runnerWithClis, asCli, ownerContext, recordScopes } from "../runners/test-support.ts";
@@ -74,7 +75,38 @@ async function setup() {
     onTestFinished(() => s.stop());
     return s;
   };
-  return { context, runId, ask, sent, send, failing, subscribe, sender, endpoint: (device: string) => `https://push.example.com/${device}` };
+  let f = 0;
+  /** A Job of the agent that failed by itself now, the owner's unless `values` say otherwise. */
+  const failed = async (values: Partial<typeof runs.$inferInsert> = {}) => {
+    await tick();
+    const id = `run_failed_${++f}`;
+    await context.db.insert(runs).values({
+      id,
+      workspaceId: context.workspaceId,
+      ownerId: context.ownerId,
+      source: "agent",
+      agentId: agent.id,
+      version: 1,
+      status: "failed",
+      error: SECRET,
+      finishedAt: new Date(),
+      ...values,
+    });
+    return id;
+  };
+  /** A schedule trigger of the agent: the Jobs it fires are one source's. */
+  const schedule = async () => {
+    await context.db.insert(triggers).values({
+      id: "trigger_daily",
+      ownerId: context.ownerId,
+      agentId: agent.id,
+      kind: "schedule",
+      name: "Daily",
+      config: { kind: "schedule", cron: "0 8 * * *", timezone: "UTC" },
+    });
+    return { triggerId: "trigger_daily", trigger: { type: "schedule" as const, scheduledFor: "2026-11-29T08:00:00.000Z" } };
+  };
+  return { context, runId, ask, failed, schedule, sent, send, failing, subscribe, sender, endpoint: (device: string) => `https://push.example.com/${device}` };
 }
 
 test("a new approval sends one payload of exactly the sentence, the count, the item's id and the number waiting, no question text", async () => {
@@ -408,4 +440,86 @@ test("a push's badge counts every item waiting in that workspace, those pushed b
   await ask();
   await sender().flush();
   expect(sent[2]!.payload.waiting).toBe(2);
+});
+
+test("a Job of theirs that failed sends one push naming its agent, never its error, and the Inbox item's run", async () => {
+  const { failed, sent, subscribe, sender, endpoint } = await setup();
+  await subscribe("phone");
+  const id = await failed();
+  const s = sender();
+  await s.flush();
+  expect(sent).toEqual([{ endpoint: endpoint("phone"), payload: { text: "A Job of Drafting failed.", count: 1, itemId: id, waiting: 1 } }]);
+  expect(JSON.stringify(sent)).not.toContain("Ship");
+  await s.flush();
+  expect(sent).toHaveLength(1);
+});
+
+test("a schedule's failures push once until the person acknowledges them, then its next failure pushes again", async () => {
+  const { context, failed, schedule, sent, subscribe, sender } = await setup();
+  await subscribe("phone");
+  const source = await schedule();
+  const s = sender();
+  await failed(source);
+  await s.flush();
+  const second = await failed(source);
+  await s.flush();
+  expect(sent).toHaveLength(1);
+  await call(router.runs.acknowledge, { runId: second, earlier: true }, { context });
+  const third = await failed(source);
+  await s.flush();
+  expect(sent.map((x) => x.payload.itemId)).toEqual([expect.any(String), third]);
+});
+
+test("a failure goes only to its Job's person, never one stopped, nor one that ended before the device was allowed", async () => {
+  const s = await setup();
+  await s.failed();
+  await s.subscribe("phone");
+  const m = await member(s);
+  await s.failed({ ownerId: m.userId });
+  await s.failed({ error: STOPPED });
+  await s.sender().flush();
+  expect(s.sent.map((x) => x.endpoint)).toEqual([m.endpoint]);
+});
+
+test("Your profile's switches: off for failures or for what waits stops that push; off for devices stops both", async () => {
+  const { context, ask, failed, sent, subscribe, sender } = await setup();
+  expect(await call(router.notifications.get, undefined, { context })).toEqual({ waiting: true, jobFailed: true, push: true });
+  await subscribe("phone");
+  await call(router.notifications.update, { jobFailed: false }, { context });
+  await failed();
+  await ask();
+  await sender().flush();
+  expect(sent.map((x) => x.payload.text)).toEqual(["Drafting has a question for you."]);
+  await call(router.notifications.update, { jobFailed: true, waiting: false }, { context });
+  await ask();
+  await sender().flush();
+  expect(sent.map((x) => x.payload.text)).toEqual(["Drafting has a question for you.", "A Job of Drafting failed."]);
+  expect(await call(router.notifications.update, { waiting: true, push: false }, { context })).toEqual({ waiting: true, jobFailed: true, push: false });
+  await failed();
+  await ask();
+  await sender().flush();
+  expect(sent).toHaveLength(2);
+});
+
+test("a failure wakes the sender, as its person's streams are told, with no question changing", async () => {
+  const { context, failed, sent, subscribe, sender } = await setup();
+  await subscribe("phone");
+  sender(10).start();
+  await tick();
+  const id = await failed();
+  context.engine.attentionChanged(context.workspaceId, context.ownerId);
+  await vi.waitFor(() => expect(sent.map((x) => x.payload.itemId)).toEqual([id]));
+});
+
+test("a conversation reopened after its failure was pushed, that fails again, pushes again", async () => {
+  const { context, failed, sent, subscribe, sender } = await setup();
+  await subscribe("phone");
+  const id = await failed();
+  const s = sender();
+  await s.flush();
+  // Reopened, then failed again later: the same run, a later end.
+  await tick();
+  await context.db.update(runs).set({ finishedAt: new Date() }).where(eq(runs.id, id));
+  await s.flush();
+  expect(sent.map((x) => x.payload.itemId)).toEqual([id, id]);
 });

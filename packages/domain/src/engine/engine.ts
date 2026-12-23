@@ -244,7 +244,7 @@ export class Engine {
    * Pings whenever a question is asked, answered or moves on, published only by `questionChanged`:
    * under its workspace's id for that workspace's `questions.stream`, and under `ANY_WORKSPACE` for
    * the push sender, whose flush spans every workspace. `attentionChanged` pings one person's
-   * streams alone, under `attentionKey`, when a failure of theirs comes or is acknowledged.
+   * streams alone, under `attentionKey`, when a failure of theirs comes or is acknowledged, and the push sender.
    */
   readonly questionChanges = new EventPublisher<Record<string | typeof ANY_WORKSPACE, true>>({ maxBufferedEvents: 1 });
   /** Starts and deliveries running without being awaited, until they settle: `stop()` waits for them. */
@@ -1236,10 +1236,11 @@ export class Engine {
   /**
    * Tells `userId`'s streams of `workspaceId`, and theirs only, that what needs them changed with no
    * question changing (a run of theirs failed, or its failure was acknowledged, or a setup of theirs changed): another member
-   * learns nothing of it, and no push goes (`jobs/failures.ts`).
+   * learns nothing of it (`jobs/failures.ts`). The push sender, which only ever hears that something changed, flushes: a failure is pushed.
    */
   attentionChanged(workspaceId: string, userId: string): void {
     this.questionChanges.publish(attentionKey(workspaceId, userId), true);
+    this.questionChanges.publish(ANY_WORKSPACE, true);
   }
 
   /**

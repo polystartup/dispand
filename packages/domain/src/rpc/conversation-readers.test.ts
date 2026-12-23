@@ -56,6 +56,7 @@ const OTHERS: Record<string, string[]> = {
       "auth.status",
       "auth.me",
       "profile.get",
+      "notifications.get",
       "connectedApps.list",
       "agents.people",
       "agents.previewRule",

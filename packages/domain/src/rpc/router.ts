@@ -26,6 +26,7 @@ import { profile } from "../workspace/profile.ts";
 import { system } from "../workspace/system.ts";
 import { pages, widgets } from "../pages/procedures.ts";
 import { push } from "../push/procedures.ts";
+import { notifications } from "../notifications/settings.ts";
 import { connectedApps } from "../connector/apps.ts";
 import { questions } from "../questions/procedures.ts";
 import { help } from "../help/procedures.ts";
@@ -211,6 +212,7 @@ export const router: {
   runs: typeof runs;
   questions: typeof questions;
   push: typeof push;
+  notifications: typeof notifications;
   connectedApps: typeof connectedApps;
   pages: typeof pages;
   widgets: typeof widgets;
@@ -247,6 +249,7 @@ export const router: {
   runs,
   questions,
   push,
+  notifications,
   connectedApps,
   pages,
   widgets,

@@ -1,10 +1,13 @@
-import { and, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, exists, gt, gte, inArray, isNull, ne, not, or, sql } from "drizzle-orm";
+import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { generateRequestDetails, type PushSubscription, type RequestOptions, WebPushError } from "web-push";
 import type { Db } from "../db/client.ts";
-import { agents, pushDeliveries, pushSubscriptions, questions, runs, spending, user, workflows, workspaces } from "../db/schema.ts";
+import { agents, pushDeliveries, pushFailureDeliveries, pushSubscriptions, questions, runs, spending, user, workflows, workspaces } from "../db/schema.ts";
 import { detached, eachScope, inScope, type Scope, SYSTEM } from "../db/scope.ts";
 import { ANY_WORKSPACE, type Engine } from "../engine/engine.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
+import { failureItemsOf, failureNeedsYou, sourceOf, unacknowledgedFailure } from "../jobs/failures.ts";
+import { pushes } from "../notifications/settings.ts";
 import { errorKind, logError } from "../log.ts";
 import { type Language, rendered } from "../messages/index.ts";
 import type { SecretBox } from "../secrets.ts";
@@ -86,13 +89,53 @@ const ofItem = eq(workspaces.id, sql`coalesce(${runs.workspaceId}, ${spending.wo
  * `shortcut: each notice waiting is compared with every device; join the workspace's members first once there are thousands of both.`
  */
 const reaching = (db: Db, theirs = isFor) =>
-  and(theirs(db, pushSubscriptions.ownerId, spending.workspaceId), gt(questions.createdAt, pushSubscriptions.createdAt));
+  and(
+    theirs(db, pushSubscriptions.ownerId, spending.workspaceId),
+    gt(questions.createdAt, pushSubscriptions.createdAt),
+    pushes(pushSubscriptions.ownerId, "waiting"),
+  );
 const reached = and(eq(pushDeliveries.questionId, questions.id), eq(pushDeliveries.subscriptionId, pushSubscriptions.id));
 
-/** Each workspace's recipients with an item waiting (`waitingItems`), as scopes, read under SYSTEM. */
+/**
+ * A failed Job's devices: its person's (`runs.owner_id`, the schedule's or trigger's owner) that were made before it
+ * ended, haven't got it, and have got no other failure of the same source still unacknowledged: one push per source until it is.
+ * Read across workspaces under SYSTEM too, so by ids and kinds only; who may still read it is checked at use (`failureNeedsYou`).
+ * A conversation reopened and failed again ends later than its push: it is pushed again.
+ */
+const pushedRun = alias(runs, "pushed_run");
+const failing = and(
+  unacknowledgedFailure(),
+  gt(runs.finishedAt, pushSubscriptions.createdAt),
+  pushes(pushSubscriptions.ownerId, "jobFailed"),
+  not(
+    exists(
+      new QueryBuilder()
+        .select({ one: sql`1` })
+        .from(pushFailureDeliveries)
+        .innerJoin(pushedRun, eq(pushedRun.id, pushFailureDeliveries.runId))
+        .where(
+          and(
+            eq(pushFailureDeliveries.subscriptionId, pushSubscriptions.id),
+            or(
+              and(eq(pushedRun.id, runs.id), gte(pushFailureDeliveries.sentAt, runs.finishedAt)),
+              and(
+                ne(pushedRun.id, runs.id),
+                eq(pushedRun.ownerId, runs.ownerId),
+                eq(pushedRun.workspaceId, runs.workspaceId),
+                unacknowledgedFailure(pushedRun),
+                eq(sourceOf(pushedRun), sourceOf()),
+              ),
+            ),
+          ),
+        ),
+    ),
+  ),
+);
+
+/** Each workspace's recipients with an item waiting (`waitingItems`) or a failure to hear of (`failedItems`), as scopes, read under SYSTEM. */
 export function pushTargets(db: Db): Promise<Scope[]> {
-  return inScope(SYSTEM, () =>
-    db
+  return inScope(SYSTEM, async () => {
+    const waitingFor = await db
       .selectDistinct({ organizationId: workspaces.organizationId, workspaceId: workspaces.id, userId: pushSubscriptions.ownerId })
       .from(questions)
       .leftJoin(runs, eq(runs.id, questions.runId))
@@ -100,8 +143,34 @@ export function pushTargets(db: Db): Promise<Scope[]> {
       .innerJoin(workspaces, ofItem)
       .innerJoin(pushSubscriptions, reaching(db, mayBeFor))
       .leftJoin(pushDeliveries, reached)
-      .where(unsent),
-  );
+      .where(unsent);
+    // Every failed run not acknowledged yet, by status and times only: which failed by itself, and of which source, is read in its recipient's scope (`failing`).
+    // shortcut: a run stopped by hand stays a candidate here until acknowledged; mark stops in a column of their own if that grows.
+    const failedFor = await db
+      .selectDistinct({ organizationId: workspaces.organizationId, workspaceId: workspaces.id, userId: pushSubscriptions.ownerId })
+      .from(runs)
+      .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
+      .innerJoin(pushSubscriptions, eq(pushSubscriptions.ownerId, runs.ownerId))
+      .leftJoin(
+        pushFailureDeliveries,
+        and(
+          eq(pushFailureDeliveries.runId, runs.id),
+          eq(pushFailureDeliveries.subscriptionId, pushSubscriptions.id),
+          gte(pushFailureDeliveries.sentAt, runs.finishedAt),
+        ),
+      )
+      .where(
+        and(
+          eq(runs.status, "failed"),
+          isNull(runs.failureAcknowledgedAt),
+          gt(runs.finishedAt, pushSubscriptions.createdAt),
+          isNull(pushFailureDeliveries.runId),
+          pushes(pushSubscriptions.ownerId, "jobFailed"),
+        ),
+      );
+    const seen = new Set(waitingFor.map((t) => `${t.workspaceId}\u0000${t.userId}`));
+    return [...waitingFor, ...failedFor.filter((t) => !seen.has(`${t.workspaceId}\u0000${t.userId}`))];
+  });
 }
 
 /** Every pending Inbox item with every subscription it hasn't reached and that was made before it was asked, newest first. */
@@ -138,6 +207,52 @@ function waitingItems(db: Db) {
 }
 
 type Waiting = Awaited<ReturnType<typeof waitingItems>>[number];
+
+/** Every failure its person's devices haven't heard of (`failing`), with each of those devices, newest first. */
+function failedItems(db: Db) {
+  return db
+    .select({
+      organizationId: workspaces.organizationId,
+      workspaceId: workspaces.id,
+      itemId: runs.id,
+      agentName: jobAgentNameSql,
+      workflowName: workflows.name,
+      subscriptionId: pushSubscriptions.id,
+      ownerId: pushSubscriptions.ownerId,
+      endpoint: pushSubscriptions.endpoint,
+      keys: pushSubscriptions.keys,
+      language: pushSubscriptions.language,
+      chosen: user.language,
+    })
+    .from(runs)
+    .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
+    .innerJoin(pushSubscriptions, eq(pushSubscriptions.ownerId, runs.ownerId))
+    .innerJoin(user, eq(user.id, pushSubscriptions.ownerId))
+    .leftJoin(agents, eq(agents.id, runs.agentId))
+    .leftJoin(workflows, eq(workflows.id, runs.workflowId))
+    .where(failing)
+    .orderBy(desc(runs.finishedAt), desc(runs.id));
+}
+
+type Failed = Awaited<ReturnType<typeof failedItems>>[number];
+/** What one push needs of each item it stands for, whichever kind. */
+type Item = Pick<Failed, "organizationId" | "workspaceId" | "itemId" | "subscriptionId" | "ownerId" | "endpoint" | "keys" | "language" | "chosen">;
+/** One kind of push: which of a device's items are still the recipient's (checked at use), what it says, and its sent-once record. */
+type Kind<T extends Item> = {
+  theirs: (items: T[], to: T) => Promise<T[]>;
+  text: (newest: T, language: Language, count: number) => Promise<string>;
+  record: (items: T[]) => Promise<unknown>;
+};
+
+/** Groups rows by device and workspace: one push each. */
+function byDevice<T extends Item>(rows: T[]): T[][] {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const key = `${row.subscriptionId}\u0000${row.workspaceId}`;
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  return [...groups.values()];
+}
 
 /**
  * Sends every pending Inbox item (a Question or an Approval, never a consult) to every
@@ -217,16 +332,17 @@ export class PushSender {
       // Per workspace and recipient (`eachScope`); once, as is, on a single-tenant database.
       await eachScope(this.db, pushTargets, async () => {
         const waiting = await waitingItems(this.db);
-        items += waiting.length;
-        if (waiting.length === 0) return;
-        // One push per device and workspace: each workspace's items go only once its access is checked.
-        const byDevice = new Map<string, Waiting[]>();
-        for (const row of waiting) {
-          const key = `${row.subscriptionId}\u0000${row.workspaceId}`;
-          byDevice.set(key, [...(byDevice.get(key) ?? []), row]);
-        }
+        const failed = await failedItems(this.db);
+        items += waiting.length + failed.length;
+        if (waiting.length + failed.length === 0) return;
+        // One push per device and workspace for what waits, and one for failures: each workspace's items go only once its access is checked.
         const vapid = await vapidKeys(this.db, this.secrets);
-        outcomes.push(...(await Promise.all([...byDevice.values()].map((group) => this.sendOne(group, vapid)))));
+        outcomes.push(
+          ...(await Promise.all([
+            ...byDevice(waiting).map((group) => this.sendOne(group, vapid, this.waitingKind)),
+            ...byDevice(failed).map((group) => this.sendOne(group, vapid, this.failedKind)),
+          ])),
+        );
       });
       span.setAttribute("dispand.push.items", items);
       if (items === 0) {
@@ -238,6 +354,62 @@ export class PushSender {
       else this.failures = 0;
     });
   }
+
+  /** What waits in the Inbox: an escalation still theirs, and an item still for them. */
+  private readonly waitingKind: Kind<Waiting> = {
+    theirs: async (waiting, to) => {
+      // Check at use, on every flush, retries included: an escalation whose addressee may no longer
+      // be asked moves on (`checkEscalation`), and reaches its new addressee on the next flush instead.
+      const items: Waiting[] = [];
+      for (const item of waiting) if (!item.route || (await this.engine.checkEscalation(item.itemId, { type: "scheduler" })) === item.ownerId) items.push(item);
+      const theirs = await this.db
+        .select({ id: questions.id })
+        .from(questions)
+        .where(
+          and(
+            inArray(
+              questions.id,
+              items.map((i) => i.itemId),
+            ),
+            isFor(this.db, to.ownerId, to.workspaceId),
+          ),
+        );
+      const ids = new Set(theirs.map((q) => q.id));
+      return items.filter((i) => ids.has(i.itemId));
+    },
+    text: (newest, language, count) => this.textOf(newest, language, count),
+    record: (items) =>
+      this.db
+        .insert(pushDeliveries)
+        .values(items.map((i) => ({ questionId: i.itemId, subscriptionId: i.subscriptionId })))
+        .onConflictDoNothing(),
+  };
+
+  /** A Job of theirs failed: one they may still read and acknowledge, named by its agent or workflow, never its error. */
+  private readonly failedKind: Kind<Failed> = {
+    theirs: async (failed, to) => {
+      const theirs = await this.db
+        .select({ id: runs.id })
+        .from(runs)
+        .where(
+          and(
+            inArray(
+              runs.id,
+              failed.map((i) => i.itemId),
+            ),
+            failureNeedsYou({ db: this.db, job: undefined, ownerId: to.ownerId }, to.workspaceId),
+          ),
+        );
+      const ids = new Set(theirs.map((r) => r.id));
+      return failed.filter((i) => ids.has(i.itemId));
+    },
+    text: async ({ agentName, workflowName }, language, count) => rendered(language, "push.failed", { agent: agentName ?? workflowName ?? "", count }),
+    record: (items) =>
+      this.db
+        .insert(pushFailureDeliveries)
+        .values(items.map((i) => ({ runId: i.itemId, subscriptionId: i.subscriptionId })))
+        .onConflictDoUpdate({ target: [pushFailureDeliveries.runId, pushFailureDeliveries.subscriptionId], set: { sentAt: sql`now()` } }),
+  };
 
   /** What a push for `count` items says, by the newest: whose budget holds work or whose limit per Job is reached, never an amount nor whether a budget was spent, nor a Job hidden from its recipient. */
   private async textOf(waiting: Waiting, language: Language, count: number): Promise<string> {
@@ -264,29 +436,12 @@ export class PushSender {
   }
 
   /** One push to one subscription for its waiting items (newest first): sent, gone (404 or 410: deleted), or failed (tried again). */
-  private async sendOne(waiting: Waiting[], vapid: { publicKey: string; privateKey: string }): Promise<string> {
-    // Check at use, on every flush, retries included: an escalation whose addressee may no longer
-    // be asked moves on (`checkEscalation`), and reaches its new addressee on the next flush instead.
-    let items: Waiting[] = [];
-    for (const item of waiting) if (!item.route || (await this.engine.checkEscalation(item.itemId, { type: "scheduler" })) === item.ownerId) items.push(item);
-    const to = waiting[0]!;
+  private async sendOne<T extends Item>(group: T[], vapid: { publicKey: string; privateKey: string }, kind: Kind<T>): Promise<string> {
+    const to = group[0]!;
     // The recipient's role now, read on every flush, retries included: a person removed from the workspace gets nothing more,
     // nor one who manages it no more its notices.
     if (!(await authorize(this.db, to.ownerId, to.organizationId, to.workspaceId))) return "skipped";
-    const theirs = await this.db
-      .select({ id: questions.id })
-      .from(questions)
-      .where(
-        and(
-          inArray(
-            questions.id,
-            items.map((i) => i.itemId),
-          ),
-          isFor(this.db, to.ownerId, to.workspaceId),
-        ),
-      );
-    const ids = new Set(theirs.map((q) => q.id));
-    items = items.filter((i) => ids.has(i.itemId));
+    const items = await kind.theirs(group, to);
     const newest = items[0];
     if (!newest) return "skipped";
     return traces.startActiveSpan(
@@ -297,18 +452,16 @@ export class PushSender {
         try {
           // The language the user chose in Settings, else the one that browser shows.
           const language = (newest.chosen ?? newest.language) as Language;
-          const text = await this.textOf(newest, language, items.length);
-          const waiting = await waitingTotal(this.db, to.ownerId, to.workspaceId);
+          const text = await kind.text(newest, language, items.length);
+          const reader = { db: this.db, job: undefined, ownerId: to.ownerId };
+          const waiting = (await waitingTotal(this.db, to.ownerId, to.workspaceId)) + (await failureItemsOf(reader, to.workspaceId));
           const payload: PushPayload = { text, count: items.length, itemId: newest.itemId, waiting };
           const keys = JSON.parse(this.secrets.open(newest.keys, subscriptionKeysAad(newest.endpoint))) as PushSubscription["keys"];
           await (this.options.send ?? pushVia(globalThis.fetch))({ endpoint: newest.endpoint, keys }, JSON.stringify(payload), {
             vapidDetails: { subject: this.options.subject, ...vapid },
             urgency: "high",
           });
-          await this.db
-            .insert(pushDeliveries)
-            .values(items.map((i) => ({ questionId: i.itemId, subscriptionId: i.subscriptionId })))
-            .onConflictDoNothing();
+          await kind.record(items);
         } catch (err) {
           if (err instanceof WebPushError && (err.statusCode === 404 || err.statusCode === 410)) {
             outcome = "gone";
