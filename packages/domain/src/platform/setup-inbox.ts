@@ -10,7 +10,7 @@ import type { Access } from "../workspace/authorize.ts";
 import type { PlatformApp } from "./call.ts";
 import { type Readiness, readinessOf } from "./readiness.ts";
 import { nextStep } from "./setup-next.ts";
-import { lostAmong } from "../questions/stuck.ts";
+import { heldRunners, lostAmong } from "../questions/stuck.ts";
 
 // A person's setups in the Inbox: one entry per conversation of theirs that waits for them (`nextStep`), worked out from
 // the setup at each read, so it can't disagree with its card. Stored: only when they said "Not now".
@@ -38,12 +38,16 @@ export function setupsWaiting(
     );
     const manages = role === "owner" || role === "manager";
     const signIns = [...setups.values()].flatMap((r) => r.steps.flatMap((st) => ("toolId" in st && st.kind === "tool-sign-in" ? [st.toolId] : [])));
-    // A sign-in that stopped working is the Stuck group's item for this reader (`lostAmong`): its step is left out here.
+    // What the Stuck group lists for this reader (`questions/stuck.ts`), a sign-in that stopped working or a runner that holds
+    // work back, is its item there: its step is left out here.
     const lost = await lostAmong(app.db, ownerId, { workspaceId, role }, signIns);
+    const held = new Set((await heldRunners(app.db, app.hub, { workspaceId, role })).map((r) => r.id));
+    const stuck = (st: Readiness["steps"][number]) =>
+      ("toolId" in st && st.kind === "tool-sign-in" && lost.has(st.toolId)) || ("runnerId" in st && st.runnerId !== undefined && held.has(st.runnerId));
     const left = cards
       .map((c) => {
         const setup = setups.get(c.runId)!;
-        const steps = setup.steps.filter((st) => !("toolId" in st && st.kind === "tool-sign-in" && lost.has(st.toolId)));
+        const steps = setup.steps.filter((st) => !stuck(st));
         return { ...c, setup: steps.length === setup.steps.length ? setup : { ...setup, steps } };
       })
       .filter((c) => nextStep(c.setup, manages));

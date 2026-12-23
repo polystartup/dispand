@@ -1,4 +1,6 @@
 import { visibleDeep } from "@dispand/domain/visible-text";
+import { Link } from "@tanstack/react-router";
+
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "react-i18next";
 import type { api } from "../../lib/api.ts";
@@ -6,6 +8,7 @@ import { useFormat } from "../../lib/format.ts";
 import { useSignIn } from "../chat/SetupPart.tsx";
 
 export type LostSignIn = Awaited<ReturnType<typeof api.questions.stuck>>["signIns"][number];
+export type HeldRunner = Awaited<ReturnType<typeof api.questions.stuck>>["runners"][number];
 
 /**
  * A tool whose sign-in stopped working, in the Inbox's Stuck group: what uses it, who signed it in and when, and Sign in
@@ -47,6 +50,35 @@ export function StuckSignIn({ tool: lost }: { tool: LostSignIn }) {
           {error}
         </p>
       )}
+    </article>
+  );
+}
+
+/**
+ * A runner that holds Jobs back, in the Inbox's Stuck group, for managers: how many Jobs wait for it, since when it is
+ * offline or refused for its version, and Open the runner. It leaves by itself once the runner is back or the Jobs end.
+ */
+export function StuckRunner({ runner }: { runner: HeldRunner }) {
+  const { t } = useTranslation("questions");
+  const format = useFormat();
+  const line = t("stuck.runner.line", { count: runner.jobs, runner: runner.name });
+  return (
+    <article aria-label={line} className="rounded-3xl bg-paper p-4 sm:p-6 text-[14px] shadow-card">
+      <p className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">
+        <span className="rounded-full bg-hover px-2 py-0.5 text-[12px] font-medium text-danger">{t("stuck.tag")}</span>
+        <span>{runner.name}</span>
+      </p>
+      <h3 tabIndex={-1} className="break-words text-[15px] font-medium">
+        {line}
+      </h3>
+      <p className="mt-1">{t(runner.refused ? "stuck.runner.refused" : "stuck.runner.offline", { when: format.dateTime(runner.since) })}</p>
+      <div className="mt-4">
+        <Button asChild>
+          <Link to="/settings/harnesses/runners" search={{ runner: runner.id }}>
+            {t("stuck.runner.action")}
+          </Link>
+        </Button>
+      </div>
     </article>
   );
 }
