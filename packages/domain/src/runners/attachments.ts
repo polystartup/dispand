@@ -6,6 +6,7 @@ import { inSpan, tracer } from "../telemetry/index.ts";
 import { inScope } from "../db/scope.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
 import { findRunnerByToken } from "./pairing.ts";
+import { fileForRunner } from "../platform/files-read.ts";
 
 // `GET RUNNER_ATTACHMENTS_PATH/<id>`: a chat attachment the runner copies into a session's run
 // folder before the message that names it reaches the CLI. Only for a live runner's token, and
@@ -26,7 +27,14 @@ export async function handleRunnerAttachment(request: Request, app: { db: Db; fi
       const refused = organizationRefusal(app.db, runner.scope.organizationId, "request");
       if (refused) return Response.json({ error: refused.message }, { status: 403, headers: { "cache-control": "no-store" } });
       try {
-        const file = /^[A-Za-z0-9_-]{1,64}$/.test(id) ? await attachmentForRunner(app.db, app.files, runner.id, id) : null;
+        // `session`: a file its agent read (`files.fetch`), checked against that session's Job; else a chat message's.
+        const session = new URL(request.url).searchParams.get("session");
+        const valid = /^[A-Za-z0-9_-]{1,64}$/.test(id) && (session === null || /^[A-Za-z0-9_-]{1,64}$/.test(session));
+        const file = !valid
+          ? null
+          : session === null
+            ? await attachmentForRunner(app.db, app.files, runner.id, id)
+            : await fileForRunner(app.db, app.files, runner.id, session, id);
         if (!file) return Response.json({ error: "Not found" }, { status: 404 });
         return new Response(file.body, {
           headers: { "content-type": "application/octet-stream", "content-length": String(file.size), "cache-control": "no-store" },
