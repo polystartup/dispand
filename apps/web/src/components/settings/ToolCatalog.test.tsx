@@ -1,0 +1,140 @@
+// @vitest-environment jsdom
+import { ORPCError } from "@orpc/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { I18nextProvider } from "react-i18next";
+import { afterEach, expect, test, vi } from "vitest";
+
+vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
+const { fake } = await import("../../test/fake-api.ts");
+const { ToolCatalog } = await import("./ToolCatalog.tsx");
+const { createI18n } = await import("../../lib/i18n.ts");
+
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+});
+
+const http = (id: string, name: string, description: string) => ({
+  id,
+  name,
+  description,
+  kind: "http" as const,
+  url: "https://example.com/mcp",
+  transport: "streamable-http" as const,
+  headers: [],
+  settings: [],
+  actions: [],
+  unasked: [],
+});
+const gmail = http("gmail", "Gmail", "Mail through Google's hosted server");
+const imap = http("imap", "Mail (IMAP)", "Search and read a mailbox by IMAP");
+const firecrawl = http("firecrawl", "Firecrawl", "Scrape the web");
+const microsoft = http("microsoft-mail", "Microsoft mail", "Outlook.com and Microsoft 365");
+
+function mount(entries: ReturnType<typeof http>[] = [gmail, imap, firecrawl]) {
+  fake.tools.catalog.mockImplementation(async ({ query } = {}) =>
+    entries.filter((e) => !query || `${e.name} ${e.description}`.toLowerCase().includes(query.toLowerCase())),
+  );
+  const onInstalled = vi.fn();
+  render(
+    <I18nextProvider i18n={createI18n("en")}>
+      <QueryClientProvider client={new QueryClient()}>
+        <ToolCatalog onClose={() => {}} onInstalled={onInstalled} onPickRunner={() => {}} />
+      </QueryClientProvider>
+    </I18nextProvider>,
+  );
+  return { onInstalled, user: userEvent.setup() };
+}
+
+test("the mail entries are under one Mail card, which a search for them or for mail keeps", async () => {
+  const { user } = mount();
+  expect(await screen.findByRole("button", { name: /^Firecrawl/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /^Mail\s*Gmail/ })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Gmail/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Mail \(IMAP\)/ })).toBeNull();
+
+  const search = screen.getByRole("textbox", { name: "Search the catalog" });
+  await user.type(search, "hosted");
+  // The search's own results, not the moment it loads: the Mail card is there for its Gmail match.
+  expect(await screen.findByRole("button", { name: /^Mail\s*Gmail/ })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Firecrawl/ })).toBeNull();
+  await user.clear(search);
+  await user.type(search, "scrape");
+  expect(await screen.findByRole("button", { name: /^Firecrawl/ })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Mail\s*Gmail/ })).toBeNull();
+});
+
+test("the chooser offers Google and another provider, and Microsoft only once its entry exists", async () => {
+  const { user } = mount();
+  await user.click(await screen.findByRole("button", { name: /^Mail\s*Gmail/ }));
+  expect(screen.getByText("Connect your mail")).toBeTruthy();
+  expect(screen.getByText(/Agents in this workspace can read the mailbox you connect/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Microsoft/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: /^Google/ }));
+  expect(screen.getByRole("heading", { name: "Gmail" })).toBeTruthy();
+  cleanup();
+
+  const again = mount([gmail, imap, microsoft]);
+  await again.user.click(await screen.findByRole("button", { name: /^Mail\s*Gmail/ }));
+  expect(await screen.findByRole("button", { name: /^Microsoft/ })).toBeTruthy();
+  await again.user.click(screen.getByRole("button", { name: /^Other provider/ }));
+  await again.user.type(screen.getByLabelText("Email address"), "sam@outlook.com");
+  await again.user.click(screen.getByRole("button", { name: "Sign in with Microsoft" }));
+  expect(screen.getByRole("heading", { name: "Microsoft mail" })).toBeTruthy();
+});
+
+test("another provider: known servers, an Outlook address, a domain change that forgets what was entered, then a refused and a working connect", async () => {
+  const { user, onInstalled } = mount();
+  await user.click(await screen.findByRole("button", { name: /^Mail\s*Gmail/ }));
+  await user.click(screen.getByRole("button", { name: /^Other provider/ }));
+  const address = screen.getByLabelText("Email address");
+
+  await user.type(address, "sam@outlook.com");
+  expect(screen.getByText(/don't accept passwords from other apps: connect them with Microsoft 365 mail, in the catalog/)).toBeTruthy();
+  expect(screen.queryByLabelText("App password")).toBeNull();
+
+  await user.clear(address);
+  await user.type(address, "sam@icloud.com");
+  await user.type(screen.getByLabelText("App password"), "abcd-efgh");
+  expect(screen.getByText("Servers for icloud.com: imap.mail.me.com and smtp.mail.me.com.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Change" }));
+  expect(screen.getByLabelText<HTMLInputElement>("Incoming mail (IMAP) server").value).toBe("imap.mail.me.com");
+
+  await user.clear(address);
+  await user.type(address, "sam@example-firm.invalid");
+  expect(screen.getByLabelText<HTMLInputElement>("App password").value).toBe("");
+  expect(screen.getByLabelText<HTMLInputElement>("Incoming mail (IMAP) server").value).toBe("");
+  expect(screen.getByText(/We couldn't find the settings for example-firm.invalid/)).toBeTruthy();
+  await user.type(screen.getByLabelText("App password"), "secret-1");
+  await user.type(screen.getByLabelText("Incoming mail (IMAP) server"), "mail.example-firm.invalid");
+  await user.type(screen.getByLabelText("Outgoing mail (SMTP) server"), "smtp.example-firm.invalid");
+
+  fake.tools.installFromCatalog.mockRejectedValueOnce(new ORPCError("BAD_REQUEST", { message: "Couldn't reach mail.example-firm.invalid." }));
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Couldn't reach mail.example-firm.invalid.");
+  expect(fake.tools.installFromCatalog).toHaveBeenCalledWith(
+    {
+      catalogId: "imap",
+      settings: {
+        address: "sam@example-firm.invalid",
+        password: "secret-1",
+        imapHost: "mail.example-firm.invalid",
+        imapPort: "993",
+        smtpHost: "smtp.example-firm.invalid",
+        smtpPort: "587",
+        user: "sam@example-firm.invalid",
+      },
+    },
+    expect.anything(),
+  );
+
+  const tool = { id: "tool_1" };
+  fake.tools.installFromCatalog.mockResolvedValueOnce({ tool } as never);
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  await waitFor(() => expect(onInstalled).toHaveBeenCalledWith(tool));
+
+  await user.click(screen.getByRole("button", { name: "Back" }));
+  expect(screen.getByText("Connect your mail")).toBeTruthy();
+});
