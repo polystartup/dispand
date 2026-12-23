@@ -1,5 +1,6 @@
 {
   "consults": "Consultations",
+  "files": "Fichiers",
   "consultedBy": "Consulté par {{agent}}",
   "consulted": "Agent consulté : {{agent}}",
   "openJob": "Ouvrir son Job",

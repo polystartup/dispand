@@ -51,7 +51,7 @@ Stem doesn't have the tool, so neither has an AI app connected to the workspace.
 
 ## Files agents hand over
 
-An agent hands you a file it made with its `files_save` tool: a file with a name and text it wrote (CSV, Markdown, HTML, JSON, plain text), or a file its Job already holds, such as a mail's attachment a tool returned to it. The file shows as a card in the conversation, with its name, its size and **Download**. The browser always saves the file: Dispand never opens it, even an HTML file.
+An agent hands you a file it made with its `files_save` tool: a file with a name and text it wrote (CSV, Markdown, HTML, JSON, plain text), or a file its Job already holds, such as a mail's attachment a tool returned to it. The file shows as a card in the conversation, with its name, its size and **Download**, and in the **Files** list on the Job's page. The browser always saves the file: Dispand never opens it, even an HTML file.
 
 - Whoever can read the conversation can download the file. A file made in your private conversation stays yours until you share the conversation.
 - The file counts in the Job's limits (100 files and 200 MiB a Job, 10 MiB a file) and in the organization's.
