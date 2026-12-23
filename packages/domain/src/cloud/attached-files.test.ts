@@ -222,3 +222,40 @@ test("a cut never splits a surrogate pair", () => {
   expect(body.isWellFormed()).toBe(true);
   expect(input.kind === "text" && input.text.endsWith("[Cut here: the file goes on for 3 more characters, past what one model call takes.]")).toBe(true);
 });
+
+test.each(cases)("%o gets a file a tool read with that tool's result", async (harness, fixture) => {
+  const { fetch, sent } = fakeFetch(fixture);
+  const items: ChatItem[] = [
+    { role: "user", text: "Read it" },
+    { role: "assistant", text: "Reading.", toolCalls: [{ id: "c1", name: "files_read", args: {} }], raw: undefined as never },
+    { role: "tool", callId: "c1", name: "files_read", result: "{}", isError: false, files: [{ id: "att_1", name: "photo.png", bytes: PNG }] },
+  ];
+  await createModelClient(harness, { fetch }).turn({ system: "", items, tools: [], ...collect() });
+  const body = sent[0]!.body;
+  const image = { anthropic: { type: "image" }, openai: { type: "input_image" }, "openai-compatible": { type: "image_url" } }[harness.kind];
+  if (harness.kind === "anthropic") {
+    const result = (body.messages as { content: { type: string; content?: unknown }[] }[]).at(-1)!.content[0]!;
+    expect(result).toMatchObject({ type: "tool_result", tool_use_id: "c1", content: [{ type: "text", text: "{}" }, image] });
+  } else if (harness.kind === "openai") {
+    expect((body.input as { type?: string }[]).at(-1)).toMatchObject({
+      type: "function_call_output",
+      call_id: "c1",
+      output: [{ type: "input_text", text: "{}" }, image],
+    });
+  } else {
+    // A tool message takes text only: the file follows the tool messages, in a user message.
+    const [tool, user] = (body.messages as { role: string; content: unknown }[]).slice(-2);
+    expect(tool).toMatchObject({ role: "tool", tool_call_id: "c1", content: "{}" });
+    expect(user).toMatchObject({ role: "user", content: [{ type: "text" }, image] });
+  }
+});
+
+test("a file a tool read counts in a call's budget, like a chat's", async () => {
+  const big = Buffer.alloc(MAX_FILE_INPUT_BYTES, 0x61);
+  const items: ChatItem[] = [
+    { role: "tool", callId: "c1", name: "files_read", result: "{}", isError: false, files: [{ id: "a1", name: "old.txt", bytes: big }] },
+    { role: "user", text: "new", files: [{ id: "a2", name: "new.txt", bytes: Buffer.from("x") }] },
+  ];
+  const sent = await budgetFiles(items);
+  expect(sent[0]!.role === "tool" && sent[0]!.files![0]!.omitted).toBe(true);
+});

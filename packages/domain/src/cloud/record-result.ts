@@ -22,3 +22,16 @@ export function withRecordResult<T extends object>(outcome: T, record: RecordRes
 export function recordResultOf(outcome: object): RecordResult | undefined {
   return results.get(outcome);
 }
+
+// The files `files_read` gave a tool result (`platform/files-read.ts`), carried by its item for the model
+// calls that follow. Minted in process only, like a record: no tool's output can claim a file by its shape.
+const files = new WeakMap<object, { id: string; name: string }[]>();
+
+export function withToolFiles<T extends object>(outcome: T, read: { id: string; name: string }[]): T {
+  files.set(outcome, read);
+  return outcome;
+}
+
+export function toolFilesOf(outcome: object): { id: string; name: string }[] | undefined {
+  return files.get(outcome);
+}

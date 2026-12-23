@@ -180,6 +180,7 @@ test("a tool of a bundle the Job doesn't have is refused", async () => {
   // Memory is read by every Job, and written only within its self-learning targets (none here); every Job may show artifacts.
   expect((await toolsOf(context.db, job)).map((t) => t.name).sort()).toEqual([
     "artifact_show",
+    "files_read",
     "memory_read",
     "questions_answer",
     "questions_get",
@@ -216,7 +217,14 @@ test("a bundle or a table removed from the agent applies to its running Job", as
   expect(await tool("rows_get", { id: r1.id })).toEqual(notFound);
   await setAgent({ bundles: [], dataTables: "all" });
   expect(await tool("rows_get", { id: r1.id })).toEqual({ ok: false, error: "This agent may not use rows_get" });
-  expect((await toolsOf(context.db, job)).map((t) => t.name)).toEqual(["questions_list", "questions_get", "questions_answer", "memory_read", "artifact_show"]);
+  expect((await toolsOf(context.db, job)).map((t) => t.name)).toEqual([
+    "questions_list",
+    "questions_get",
+    "questions_answer",
+    "memory_read",
+    "artifact_show",
+    "files_read",
+  ]);
 });
 
 test("a bundle or a table added to the agent after the Job was created is not the Job's", async () => {

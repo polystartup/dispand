@@ -153,23 +153,37 @@ function filePart(file: ChatFile): OpenAI.Chat.ChatCompletionContentPart {
   return { type: "text", text: "text" in input ? input.text : "" };
 }
 
+// A tool message holds text only: the files tools read come after the run of tool messages, in a user message of their
+// own, since nothing may come between an assistant's tool calls and their results.
 function toMessages(items: ChatItem[]): Message[] {
-  return items.flatMap((item): Message[] => {
-    if (item.role === "user") {
-      if (!item.files?.length) return [{ role: "user", content: item.text }];
-      return [{ role: "user", content: [{ type: "text", text: item.text }, ...item.files.map(filePart)] }];
+  const out: Message[] = [];
+  let read: OpenAI.Chat.ChatCompletionContentPart[] = [];
+  for (const [i, item] of items.entries()) {
+    out.push(...toMessage(item));
+    if (item.role === "tool" && item.files?.length) read.push(...item.files.map(filePart));
+    if (read.length > 0 && items[i + 1]?.role !== "tool") {
+      out.push({ role: "user", content: [{ type: "text", text: "The files read by the tool calls above:" }, ...read] });
+      read = [];
     }
-    if (item.role === "assistant") {
-      const raw = item.raw === undefined ? { role: "assistant" as const, content: item.text } : (item.raw as Assistant);
-      const calls = raw.tool_calls?.map((c) =>
-        c.type === "function" ? { ...c, function: { ...c.function, arguments: replayedArgs(c.function.arguments) } } : c,
-      );
-      const message: Assistant = calls ? { ...raw, tool_calls: calls } : raw;
-      // An empty answer is left out: servers refuse an assistant message with neither content nor tool calls.
-      return (typeof message.content === "string" ? message.content.trim() : message.content?.length) || message.tool_calls?.length || message.refusal
-        ? [message]
-        : [];
-    }
-    return [{ role: "tool", tool_call_id: item.callId, content: item.result }];
-  });
+  }
+  return out;
+}
+
+function toMessage(item: ChatItem): Message[] {
+  if (item.role === "user") {
+    if (!item.files?.length) return [{ role: "user", content: item.text }];
+    return [{ role: "user", content: [{ type: "text", text: item.text }, ...item.files.map(filePart)] }];
+  }
+  if (item.role === "assistant") {
+    const raw = item.raw === undefined ? { role: "assistant" as const, content: item.text } : (item.raw as Assistant);
+    const calls = raw.tool_calls?.map((c) =>
+      c.type === "function" ? { ...c, function: { ...c.function, arguments: replayedArgs(c.function.arguments) } } : c,
+    );
+    const message: Assistant = calls ? { ...raw, tool_calls: calls } : raw;
+    // An empty answer is left out: servers refuse an assistant message with neither content nor tool calls.
+    return (typeof message.content === "string" ? message.content.trim() : message.content?.length) || message.tool_calls?.length || message.refusal
+      ? [message]
+      : [];
+  }
+  return [{ role: "tool", tool_call_id: item.callId, content: item.result }];
 }

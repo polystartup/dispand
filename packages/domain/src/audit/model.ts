@@ -210,6 +210,8 @@ export const AuditDetails = z
     rowId: id,
     eventId: id,
     memoryId: id,
+    /** A file a Job read (`files_read`). */
+    attachmentId: id,
     /** A personal action's grant and the enrollment it spends (`runners/grants.ts`); a connector conversation's grant (`connector/`). */
     grantId: id,
     enrollmentId: id,

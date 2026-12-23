@@ -157,7 +157,7 @@ function stopOf(reason: Anthropic.StopReason | null): ModelTurn["stop"] {
   }
 }
 
-function fileBlock(file: ChatFile): Anthropic.ContentBlockParam {
+function fileBlock(file: ChatFile): Anthropic.TextBlockParam | Anthropic.ImageBlockParam | Anthropic.DocumentBlockParam {
   const input = fileInput(file);
   if (input.kind === "image") return { type: "image", source: { type: "base64", media_type: input.mime, data: input.base64 } };
   if (input.kind === "pdf")
@@ -182,7 +182,14 @@ function toMessages(items: ChatItem[]): Anthropic.MessageParam[] {
       // An empty answer is refused on replay: left out, the user content around it shares one message.
       if (content.length > 0) messages.push({ role: "assistant", content });
     } else if (item.role === "user") userBlocks().push({ type: "text", text: item.text }, ...(item.files ?? []).map(fileBlock));
-    else userBlocks().push({ type: "tool_result", tool_use_id: item.callId, content: item.result, is_error: item.isError });
+    else
+      userBlocks().push({
+        type: "tool_result",
+        tool_use_id: item.callId,
+        // A file a tool read goes in its result, after the result's text.
+        content: item.files?.length ? [{ type: "text", text: item.result }, ...item.files.map(fileBlock)] : item.result,
+        is_error: item.isError,
+      });
   }
   return messages;
 }

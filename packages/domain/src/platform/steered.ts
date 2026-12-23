@@ -42,6 +42,7 @@ const READS = [
   "questions_list",
   "questions_get",
   "memory_read",
+  "files_read",
   "setup_readiness",
 ];
 
