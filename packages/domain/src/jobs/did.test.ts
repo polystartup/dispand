@@ -80,7 +80,7 @@ test("a write to a person's private memory shows to that person alone, never to 
   expect(await s.tool("memory_add", { scope: "agent", ...entry, path: "shared.md" })).toMatchObject({ ok: true });
 
   expect((await s.did(s.ana)).memoryWrites).toBe(2);
-  expect((await s.did(s.bo)).memoryWrites).toBe(1);
+  expect(await s.did(s.bo)).toMatchObject({ memoryWrites: 1, actions: [] });
   expect((await s.did(s.mia)).memoryWrites).toBe(1);
   expect((await s.did(s.owner)).memoryWrites).toBe(1);
 });

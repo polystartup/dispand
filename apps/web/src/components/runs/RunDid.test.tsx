@@ -70,14 +70,15 @@ test("a Job on a model API that changed nothing says so, and one on a CLI says w
   expect(screen.getByText(/What the CLI did in its own shell isn't seen/)).toBeTruthy();
 });
 
-test("a conversation, or a Job not finished, gets no mark, and an empty block shows nothing", async () => {
+test("a conversation, or a Job whose oldest rows are gone, gets no mark", async () => {
   fake.jobs.did.mockResolvedValue(did({ conversation: true }));
   mount();
   await vi.waitFor(() => expect(fake.jobs.did).toHaveBeenCalled());
   expect(screen.queryByRole("region")).toBeNull();
   cleanup();
+  // Its oldest rows gone, it can't say it changed nothing.
   fake.jobs.did.mockResolvedValue(did({ kept: false }));
-  mount(false);
+  mount();
   expect(await screen.findByText(/not all of what it did is kept/)).toBeTruthy();
   expect(screen.queryByText("Finished without changing anything.")).toBeNull();
 });

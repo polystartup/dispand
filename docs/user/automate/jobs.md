@@ -34,7 +34,7 @@ Select a Job to open its page. It shows:
 - the spend so far, its limit per Job and what holds it, if anything. See [Budgets and spending](budgets.md);
 - **Stop**, on a Job that is yours, while it runs or waits;
 - on a failure, the reason and **Acknowledge**;
-- **What it did**: rows created, changed and deleted in each table, each tool action with how often it ran and how it ended, the questions and approvals it asked and how they were answered, memory written, consults and refused calls. See [What it did](#what-it-did);
+- **What it did**: in each table, the rows created and changed and the deletes, each tool action with how often it ran and how it ended, the questions and approvals it asked and how they were answered, memory written, consults and refused calls. See [What it did](#what-it-did);
 - **Consults** and **Consulted by**, each with **Open its Job**;
 - the steps, each with **Outputs**, **System prompt**, a **Transcript** and **Questions**. A step that asked a person shows who it asked, and how many hops it went through.
 

@@ -192,6 +192,7 @@
     "nothingSeen": "No row changed and no tool action through Dispand.",
     "notKept": "Part of this Job is older than the Audit period, so not all of what it did is kept.",
     "outside": "What a tool did outside Dispand shows here as a call, not as its effect.",
-    "cli": "What the CLI did in its own shell isn't seen."
+    "cli": "What the CLI did in its own shell isn't seen.",
+    "line": "{{subject}}: {{counts}}"
   }
 }

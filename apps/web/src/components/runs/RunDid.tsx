@@ -25,23 +25,27 @@ export function RunDid({ runId, live, succeeded }: { runId: string; live: boolea
   if (!did.data) return null;
   const d = did.data;
   const lines = [
-    ...d.tables.map(
-      (tb) =>
-        `${tb.name ?? t("did.deletedTable")}: ${joined([
+    ...d.tables.map((tb) =>
+      t("did.line", {
+        subject: tb.name ?? t("did.deletedTable"),
+        counts: joined([
           [tb.created, t("did.rows.created", { count: tb.created })],
           [tb.changed, t("did.rows.changed", { count: tb.changed })],
           [tb.deleted, t("did.rows.deleted", { count: tb.deleted })],
           [tb.refused, t("did.rows.refused", { count: tb.refused })],
           [tb.failed, t("did.rows.failed", { count: tb.failed })],
-        ])}`,
+        ]),
+      }),
     ),
-    ...d.actions.map(
-      (a) =>
-        `${a.action ? `${a.name} · ${a.action}` : a.name}: ${joined([
+    ...d.actions.map((a) =>
+      t("did.line", {
+        subject: a.action ? `${a.name} · ${a.action}` : a.name,
+        counts: joined([
           [a.ok, t("did.calls.ok", { count: a.ok })],
           [a.failed, t("did.calls.failed", { count: a.failed })],
           [a.refused, t("did.calls.refused", { count: a.refused })],
-        ])}`,
+        ]),
+      }),
     ),
     ...(d.questions.asked ? [t("did.questions", { count: d.questions.asked, answered: d.questions.answered })] : []),
     ...(d.approvals.asked ? [t("did.approvals", { count: d.approvals.asked, allowed: d.approvals.allowed, denied: d.approvals.denied })] : []),
@@ -49,7 +53,8 @@ export function RunDid({ runId, live, succeeded }: { runId: string; live: boolea
     ...(d.consults ? [t("did.consults", { count: d.consults })] : []),
     ...(d.refused ? [t("did.refused", { count: d.refused })] : []),
   ];
-  const nothing = succeeded && !d.changed && !d.conversation;
+  // Not when its oldest rows are gone: what they recorded may have changed something.
+  const nothing = succeeded && d.kept && !d.changed && !d.conversation;
   if (!lines.length && !nothing && d.kept) return null;
 
   return (
