@@ -1137,6 +1137,9 @@ export class Scheduler {
         ).map(({ id }) => matching.find((t) => t.id === id)!);
         for (const trigger of locked) {
           const triggerId = trigger.id;
+          // Its conditions as saved now that it is locked: one saved since this batch read the triggers decides.
+          const [current] = await tx.select().from(triggers).where(eq(triggers.id, triggerId));
+          if (!current || !(await meetsConditions(tx, current, event, row))) continue;
           const [fire] = await tx
             .insert(eventFires)
             .values({ id: newId("fire"), ownerId: trigger.ownerId, triggerId, eventId: event.id, status: "deferred", createdAt: event.createdAt })
