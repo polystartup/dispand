@@ -49,6 +49,7 @@ test("a run says what started it, each kind in its own words", async () => {
     started("run_4", { type: "webhook" }),
     started("run_5", { type: "consult" }),
     started("run_6", { type: "stem" }),
+    started("run_7", { type: "schedule", scheduledFor: "2026-11-05T09:00:00Z" } as never),
   ] as never);
   fake.workflows.list.mockResolvedValue([]);
   fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", name: "Clerk" })]);
@@ -60,6 +61,7 @@ test("a run says what started it, each kind in its own words", async () => {
   await screen.findAllByText("Clerk");
   for (const words of ["Manual", "Table change", "Poll", "Webhook", "Consulted by another agent", "Plugin changes"])
     expect(screen.getAllByText(words)).toHaveLength(1);
+  expect(screen.getAllByText(/^Scheduled for /)).toHaveLength(1);
 });
 
 test("the runs list asks for everyone's runs, and Your work for the reader's own", async () => {
