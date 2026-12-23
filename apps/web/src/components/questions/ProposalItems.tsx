@@ -1,4 +1,5 @@
 import type { Text } from "@dispand/domain";
+import { type FilterOp, takesValue } from "@dispand/domain/data/query";
 import { Link } from "@tanstack/react-router";
 import { createContext, use } from "react";
 import type { TFunction } from "i18next";
@@ -306,7 +307,10 @@ export function ChangeConfig({
             <span key={i}>
               <Id value={c.fieldId} items={items} names={names} />{" "}
               {i18n.exists(`data:view.op.${String(c.op)}`) ? td(`view.op.${String(c.op) as "is"}`) : String(c.op)}
-              {typeof c.value === "string" && c.value !== "" ? ` ${c.value}` : ""}
+              {takesValue(c.op as FilterOp) && typeof c.value === "string" && (
+                // Quoted, its spaces kept: a trailing space changes what the condition matches.
+                <span className="whitespace-pre-wrap">{t("proposal.quoted", { value: c.value })}</span>
+              )}
             </span>
           ))}
         </span>

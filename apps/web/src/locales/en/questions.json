@@ -263,6 +263,7 @@
     "when": "When {{what}}",
     "whenNothing": "When nothing",
     "onlyIf": "Only if every one of these holds:",
+    "quoted": " “{{value}}”",
     "onlyWhen": "A changed row only when one of these changed:",
     "polls": "Polls <0/>",
     "parentRequired": "<0/>, which every row must name",
