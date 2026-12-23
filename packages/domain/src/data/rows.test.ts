@@ -4,7 +4,8 @@ import { say } from "../messages/index.ts";
 import { expect, test } from "vitest";
 import { audit, events, fields, organizations, rows, tables, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { asCli, ownerContext, recordingDb, runnerWithClis } from "../runners/test-support.ts";
+import { asCli, jobIdentity, ownerContext, recordingDb, runnerWithClis } from "../runners/test-support.ts";
+import { callPlatformTool } from "../platform/call.ts";
 import { type Cell, cellSchema, FIELD_TYPES, type FieldSchema } from "./fields.ts";
 import { cellProblem, writeRow } from "./rows.ts";
 
@@ -345,6 +346,36 @@ test("rows.import with startJobs records each row's event on a primitive table",
   const file = new File(["Name\nAlpha\nBeta\n"], "p.csv");
   await call(router.rows.import, { tableId: table.id, file, dryRun: false, startJobs: true }, { context });
   expect((await context.db.select().from(events)).map((e) => e.operation)).toEqual(["created", "created"]);
+});
+
+test("rows_import_file: an agent imports a CSV file of a table it works on, by its attachment id; any other file names nothing", async () => {
+  const context = await ownerContext();
+  const { table } = await projects(context);
+  const other = await call(router.tables.create, { name: "Payroll" }, { context });
+  const upload = async (tableId: string) =>
+    (await call(router.files.upload, { tableId, file: new File(["Name\nAlpha\nBeta\n"], "p.csv", { type: "text/csv" }) }, { context })).id;
+  const mine = await upload(table.id);
+  const theirs = await upload(other.id);
+  const { runnerId } = await runnerWithClis(context);
+  const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
+  const agent = await call(
+    router.agents.create,
+    { name: "Clerk", harnessId: harness.id, systemPrompt: "", bundles: ["data"], dataTables: [table.id] },
+    { context },
+  );
+  const job = await jobIdentity(context, agent.id);
+  expect(await callPlatformTool(context, job, "rows_import_file", { tableId: table.id, attachmentId: mine, dryRun: true })).toMatchObject({
+    ok: true,
+    output: { rows: 2 },
+  });
+  expect(await callPlatformTool(context, job, "rows_import_file", { tableId: table.id, attachmentId: mine, dryRun: false })).toMatchObject({
+    ok: true,
+    output: { added: 2 },
+  });
+  expect(await callPlatformTool(context, job, "rows_import_file", { tableId: table.id, attachmentId: theirs, dryRun: false })).toMatchObject({ ok: false });
+  expect((await call(router.rows.list, { tableId: table.id }, { context })).total).toBe(2);
+  // A person sends the file itself.
+  await expect(call(router.rows.importFile, { tableId: table.id, attachmentId: mine, dryRun: true }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
 test("rows.import refuses a table whose rows need a parent: a CSV file can't name one", async () => {

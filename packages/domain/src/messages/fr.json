@@ -428,6 +428,7 @@
       "notSortable": "« {{field}} » contient des fichiers et ne peut pas être trié."
     },
     "import": {
+      "noFile": "Aucun fichier à importer ne porte cet identifiant.",
       "tooLarge": "Le fichier dépasse 10 Mio.",
       "empty": "Le fichier n’a aucune ligne sous son en-tête.",
       "quotes": "La ligne {{row}} du fichier ouvre des guillemets qui ne se ferment jamais.",

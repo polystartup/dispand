@@ -116,6 +116,8 @@ If triggers start on new rows of this table, the dialog names them, and **Don't 
 
 An import takes at most 5,000 rows, in a file of 10 MiB at most. A file whose rows hold more cells than its header has columns is refused: check its separator and quotes. A table whose rows must each have a parent can't be imported into yet. Each import leaves one row in the Audit, with the table and the counts.
 
+An agent that works on a table's data imports a CSV file the same way, with its `rows_import_file` tool: a file in a Files cell of a table it works on, or one a tool gave its Job. Its Jobs start no other Job unless it asks to. A steered Job asks your approval first, as for any other change.
+
 ### Download as CSV
 
 Press **Download CSV** above the grid to save the rows the current filter and sort show, with every field, as a CSV file that Excel, Numbers and Google Sheets open. Rows the grid hasn't loaded yet are included.
