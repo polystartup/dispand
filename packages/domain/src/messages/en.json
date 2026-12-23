@@ -437,7 +437,7 @@
       "columns": "Say for each of the file's {{count}} columns which field it fills, or none.",
       "badField": "Each column fills a different field of the table, one a file can fill.",
       "parentRequired": "Each row of this table needs its “{{field}}”, which an import can't set yet.",
-      "unreadableNew": "“{{column}}” has {{count}} cells a text field can't hold (more than 10,000 characters), first on row {{row}}: nothing was imported.",
+      "unreadableNew": "“{{column}}” has {{count}} cells a text field can't hold (over 10,000 characters, or a character text can't store), first on row {{row}}: nothing was imported.",
       "wider": "Row {{row}} of the file has more cells than its {{count}} columns: check its separator and quotes."
     }
   },
