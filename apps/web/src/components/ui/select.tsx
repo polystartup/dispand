@@ -67,7 +67,15 @@ function InertPage() {
       }
     };
     walk(document.body);
-    return () => inerted.forEach((child) => child.removeAttribute("inert"));
+    const release = () => inerted.forEach((child) => child.removeAttribute("inert"));
+    // A choice closes the list at once, but it stays mounted for its exit animation: the page answers again from the
+    // choice, not from the end of the animation (a field filled just after it would stay empty).
+    const closing = new MutationObserver(() => content.getAttribute("data-state") === "closed" && release());
+    closing.observe(content, { attributes: true, attributeFilter: ["data-state"] });
+    return () => {
+      closing.disconnect();
+      release();
+    };
   }, []);
   return <span ref={marker} hidden />;
 }
@@ -86,6 +94,11 @@ function SelectContent({ className, children, position = "item-aligned", align =
         )}
         position={position}
         align={align}
+        // Radix gives the trigger the focus when the list unmounts, after its exit animation: not when the person has
+        // already moved on to another field meanwhile.
+        onCloseAutoFocus={(event) => {
+          if (document.activeElement && document.activeElement !== document.body) event.preventDefault();
+        }}
         {...props}
       >
         <InertPage />
