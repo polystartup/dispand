@@ -143,12 +143,27 @@ function withoutBlocks(html: string): string {
   return text + html.slice(at);
 }
 
+/** Text without its tags, a line break for each that ends a line; a `<` that opens no tag is dropped. */
+function withoutTags(html: string): string {
+  let text = "";
+  let at = 0;
+  for (let open = html.indexOf("<"); open !== -1; open = html.indexOf("<", at)) {
+    text += html.slice(at, open);
+    let end = open + 1;
+    while (end < html.length && html[end] !== "<" && html[end] !== ">") end++;
+    if (html[end] === ">") {
+      if (/^(br|\/p|\/div|\/li|\/tr|\/h\d)\b/i.test(html.slice(open + 1, end))) text += "\n";
+      at = end + 1;
+    } else at = open + 1;
+  }
+  return text + html.slice(at);
+}
+
 /** HTML as plain text, for an agent to read: tags dropped, blocks on lines of their own, the common entities decoded. */
 export function htmlText(html: string): string {
   const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
-  // Linear on any input: blocks found by one forward scan, a tag matched up to the next `<`, a stray `<` dropped.
-  return withoutBlocks(html)
-    .replace(/<(?:(br|\/p|\/div|\/li|\/tr|\/h\d)\b)?[^<>]*>|</gi, (_, block?: string) => (block ? "\n" : ""))
+  // Linear on any input: each step is one forward scan.
+  return withoutTags(withoutBlocks(html))
     .replace(/&(#\d+|#x[\da-f]+|[a-z]+);/gi, (all, name: string) => {
       if (!name.startsWith("#")) return entities[name.toLowerCase()] ?? all;
       const code = /^#x/i.test(name) ? Number.parseInt(name.slice(2), 16) : Number(name.slice(1));
