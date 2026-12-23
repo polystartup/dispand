@@ -22,7 +22,7 @@ export async function shownScan(context: ScanContext, read: EntryRead, where: Wh
   if (!context.pluginScans) return {};
   const digest = readDigest(read);
   const scan = await context.pluginScans.stateOf(digest, read, { ...where, organizationId: context.access.organizationId });
-  return { digest, scan: context.job ? forJob(scan) : scan };
+  return { digest, scan: context.job ? forJob(scan) : scan, by: context.pluginScans.by };
 }
 
 /**

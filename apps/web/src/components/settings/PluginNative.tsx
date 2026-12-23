@@ -7,6 +7,7 @@ import { api } from "../../lib/api.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { lineDiff } from "../../lib/line-diff.ts";
 import { LineDiff } from "../questions/LineDiff.tsx";
+import { acceptedScan, asScan, PluginScan, useLiveScan } from "./PluginScan.tsx";
 
 export type NativeEntry = {
   key: string;
@@ -96,14 +97,13 @@ export type NativePreview = Awaited<ReturnType<typeof api.plugins.nativePreview>
 
 /** Approving a plugin's current commit for native execution: what it runs, against the pinned revision, then Approve. Mount it only while open. */
 export function NativeApproveSheet({
-  id,
-  name,
+  plugin: { id, name, description },
   preview,
   onClose,
   onApproved,
 }: {
-  id: string;
-  name: string;
+  /** Its description is quoted on the scan's card as its own words. */
+  plugin: { id: string; name: string; description?: string | null };
   preview: NativePreview;
   onClose: () => void;
   onApproved: () => void;
@@ -111,11 +111,15 @@ export function NativeApproveSheet({
   const { t } = useTranslation("plugins");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const live = useLiveScan(preview.digest, asScan(preview.scan));
+  const scan = live.scan;
+  // Native code is approved only once scanned: no unscanned choice here.
+  const allowed = !scan || (scan.status === "scanned" && scan.verdict !== "malicious");
   async function approve() {
     setBusy(true);
     setError(null);
     try {
-      await api.plugins.approveNative({ id, sha: preview.sha, reviewed: preview.reviewed });
+      await api.plugins.approveNative({ id, sha: preview.sha, reviewed: preview.reviewed, ...acceptedScan(scan) });
       onApproved();
       onClose();
     } catch (e) {
@@ -132,6 +136,9 @@ export function NativeApproveSheet({
           <SheetDescription>{t("approveNative.description")}</SheetDescription>
         </SheetHeader>
         <div className="space-y-5 px-6 pb-6">
+          {scan && preview.digest && preview.by && (
+            <PluginScan scan={scan} by={preview.by} digest={preview.digest} says={description} action="native" manages runsCode unknown={live.unknown} />
+          )}
           <RunsNatively before={preview.runsNatively.before} after={preview.runsNatively.after} />
           {error && (
             <p role="alert" className="text-[13px] text-danger">
@@ -139,7 +146,7 @@ export function NativeApproveSheet({
             </p>
           )}
           <div className="flex gap-2">
-            <Button type="button" disabled={busy} onClick={() => void approve()}>
+            <Button type="button" disabled={busy || !allowed} onClick={() => void approve()}>
               {busy ? t("approveNative.approving") : t("approveNative.submit")}
             </Button>
             <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>

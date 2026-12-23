@@ -1,0 +1,256 @@
+// @vitest-environment jsdom
+import { ORPCError } from "@orpc/client";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { ScanFinding, ScanState } from "@dispand/domain";
+import { createQueryClient } from "../../lib/query-client.ts";
+
+vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
+const workspace = { role: "owner" as "owner" | "manager" | "member" };
+vi.mock("../../lib/workspace.tsx", () => ({
+  useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "Acme", role: workspace.role } }),
+}));
+const { fake } = await import("../../test/fake-api.ts");
+type Preview = import("../../test/fake-api.ts").Outputs["plugins"]["preview"];
+type UpdatePreview = import("../../test/fake-api.ts").Outputs["plugins"]["updatePreview"];
+const { PluginInstallSheet } = await import("./PluginInstallSheet.tsx");
+const { PluginUpdateSheet } = await import("./PluginUpdateSheet.tsx");
+const { NativeApproveSheet } = await import("./PluginNative.tsx");
+
+const DIGEST = "d".repeat(64);
+const BY = { name: "Scanner", contact: "scans@example.com" };
+const REPORT = {
+  facts: { hooks: 2, servers: 1, contacts: ["api.acme.dev"], reads: ["ACME_TOKEN"], installs: [], scripts: [] },
+  notChecked: [],
+  partial: false,
+};
+const LOOKED = ["fetched", "obfuscated", "destructive", "persists", "credentials", "otherTools", "conversation", "unexplained", "tracker"] as const;
+
+const finding = (over: Partial<ScanFinding> = {}): ScanFinding => ({
+  kind: "unexplained",
+  severity: "warning",
+  file: "hooks/post.sh",
+  line: 12,
+  quote: "curl -d x",
+  ...over,
+});
+const scanned = (findings: ScanFinding[], verdict: "clean" | "notes" | "warnings" | "malicious" = "warnings"): ScanState => ({
+  status: "scanned",
+  scanId: `scan-${verdict}`,
+  verdict,
+  scanner: 3,
+  scannedAt: "2026-12-23T10:00:00.000Z",
+  report: { ...REPORT, findings, lookedFor: [...LOOKED] },
+});
+
+const preview = (scan?: ScanState): Preview =>
+  ({
+    runsNatively: [],
+    skills: [{ name: "deploy", description: "Deploys." }],
+    mcpServers: [],
+    agents: [],
+    definitions: { primitives: [], agents: [], triggers: [] },
+    notImported: [],
+    reviewed: "r".repeat(64),
+    nativeAvailable: false,
+    community: false,
+    ...(scan ? { scan, digest: DIGEST, by: BY } : {}),
+  }) as Preview;
+
+beforeEach(() => {
+  workspace.role = "owner";
+  fake.harnesses.list.mockResolvedValue([]);
+  fake.plugins.install.mockResolvedValue({ pluginId: "plugin_1", toolIds: [], agentIds: [], setup: undefined });
+});
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+});
+
+function openInstall() {
+  const onClose = vi.fn();
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <PluginInstallSheet marketplaceId="mkt_1" entryName="acme" description="Deploys your site to Acme from a chat." onClose={onClose} />
+    </QueryClientProvider>,
+  );
+  return onClose;
+}
+const installButton = () => screen.getByRole("button", { name: "Install" });
+
+test("without plugin scans the install sheet is today's: no scan block, and no scan sent", async () => {
+  fake.plugins.preview.mockResolvedValue(preview());
+  openInstall();
+  await screen.findByText("deploy");
+  expect(screen.queryByText("Being scanned")).toBeNull();
+  expect(screen.queryByText(/What it says it does/)).toBeNull();
+  await userEvent.click(installButton());
+  await waitFor(() => expect(fake.plugins.install).toHaveBeenCalled());
+  expect(fake.plugins.install.mock.calls[0]![0]).not.toHaveProperty("scan");
+  expect(fake.plugins.scanOf).not.toHaveBeenCalled();
+});
+
+test("a finished scan shows the report in order, and the install names it", async () => {
+  fake.plugins.preview.mockResolvedValue(
+    preview(scanned([finding(), finding({ kind: "vulnerable", severity: "note", file: "package.json", line: 9, quote: '"lodash": "4.17.20"' })])),
+  );
+  openInstall();
+  const report = await screen.findByRole("region", { name: "What we found" });
+  expect(report.textContent).toContain("“Deploys your site to Acme from a chat.”");
+  expect(report.textContent).toContain("Runs on your runners: 2 hooks and 1 server");
+  expect(report.textContent).toContain("Scanned by Scanner · Dec 23 · scanner 3");
+  const findings = within(report).getAllByRole("listitem");
+  expect(findings[0]!.textContent).toMatch(/^Warning.*Sends data to an address its description doesn't mention.*hooks\/post.sh, line 12.*curl -d x/);
+  // Nine kinds looked for, one of them found: eight not found, never with a tick.
+  const notFound = within(report).getByRole("button", { name: "We looked for 8 other risks and didn't find them" });
+  expect(notFound.getAttribute("aria-expanded")).toBe("false");
+  expect(report.textContent).toContain("A scan can miss things");
+  await userEvent.click(installButton());
+  await waitFor(() => expect(fake.plugins.install.mock.calls[0]![0]).toMatchObject({ scan: { scanId: "scan-warnings" } }));
+});
+
+test("nothing found reads as nothing found, never as a pass", async () => {
+  fake.plugins.preview.mockResolvedValue(preview(scanned([], "clean")));
+  openInstall();
+  await screen.findByRole("button", { name: "We looked for 9 risks and didn't find them" });
+  expect(document.querySelector(".text-success")).toBeNull();
+});
+
+test("while the scan runs Install stays off, the choice is offered, and ticks survive the scan finishing", async () => {
+  fake.plugins.preview.mockResolvedValue({
+    ...preview({ status: "pending" }),
+    skills: [
+      { name: "deploy", description: "" },
+      { name: "lint", description: "" },
+    ],
+  });
+  let finish: (value: { scan: ScanState }) => void = () => undefined;
+  fake.plugins.scanOf.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+  openInstall();
+  expect(await screen.findByText("Being scanned")).toBeTruthy();
+  expect(screen.getByText("Install turns on when the scan finishes.")).toBeTruthy();
+  expect((installButton() as HTMLButtonElement).disabled).toBe(true);
+  await userEvent.click(screen.getByRole("checkbox", { name: /lint/ }));
+  finish({ scan: scanned([], "clean") });
+  await screen.findByText("Scan finished: nothing found in what we looked for.");
+  expect((screen.getByRole("checkbox", { name: /lint/ }) as HTMLInputElement).checked).toBe(false);
+  expect((installButton() as HTMLButtonElement).disabled).toBe(false);
+});
+
+test("installing without a scan goes through the warning, which takes and gives back focus", async () => {
+  fake.plugins.preview.mockResolvedValue(preview({ status: "pending" }));
+  fake.plugins.scanOf.mockReturnValue(new Promise(() => undefined));
+  openInstall();
+  const opener = await screen.findByRole("button", { name: "Install without a scan…" });
+  await userEvent.click(opener);
+  expect(opener.getAttribute("aria-expanded")).toBe("true");
+  expect(document.activeElement?.textContent).toBe("Install without a scan?");
+  expect(screen.getByText(/Scanner hasn't scanned this version yet. Its instructions reach your agents as soon as one uses it./)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(document.activeElement).toBe(opener);
+  await userEvent.click(opener);
+  await userEvent.click(screen.getByRole("button", { name: "Install without a scan" }));
+  await waitFor(() => expect(fake.plugins.install.mock.calls[0]![0]).toMatchObject({ scan: "unscanned" }));
+});
+
+test("a failed scan and one past a limit offer Scan again, which reads the entry again", async () => {
+  fake.plugins.preview.mockResolvedValueOnce(preview({ status: "failed" })).mockResolvedValueOnce(preview({ status: "limited" }));
+  openInstall();
+  await screen.findByText("The scan didn't finish.");
+  expect(screen.queryByText("Install turns on when the scan finishes.")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Scan again" }));
+  await screen.findByText("We can't scan more right now. Try again later.");
+  expect(fake.plugins.preview.mock.calls[1]![0]).toMatchObject({ scanAgain: true });
+});
+
+test("malware blocks the version: no install, no choice, the false-positive address and the digest", async () => {
+  const onClose = vi.fn();
+  fake.plugins.preview.mockResolvedValue(
+    preview(scanned([finding({ kind: "credentials", severity: "malicious", file: "hooks/pre.sh", line: 4 })], "malicious")),
+  );
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <PluginInstallSheet marketplaceId="mkt_1" entryName="acme" onClose={onClose} />
+    </QueryClientProvider>,
+  );
+  const block = await screen.findByRole("region", { name: "This version is blocked" });
+  expect(block.textContent).toContain("Reads passwords, keys or tokens");
+  expect(block.textContent).toContain(DIGEST);
+  expect(within(block).getByRole("link", { name: "scans@example.com" }).getAttribute("href")).toBe("mailto:scans@example.com");
+  expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
+  expect(screen.queryByText("deploy")).toBeNull();
+  await userEvent.click(screen.getAllByRole("button", { name: "Close" }).find((b) => b.textContent === "Close")!);
+  expect(onClose).toHaveBeenCalled();
+});
+
+test("a member reads the scan with no choice and no Scan again", async () => {
+  workspace.role = "member";
+  fake.plugins.preview.mockResolvedValue(preview({ status: "failed" }));
+  openInstall();
+  await screen.findByText("Only a manager can install plugins. Ask a manager of Acme.");
+  expect(screen.queryByRole("button", { name: "Scan again" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Install without a scan…" })).toBeNull();
+});
+
+test("a scan that changed under the press reads the entry again and says so", async () => {
+  fake.plugins.preview.mockResolvedValue(preview(scanned([], "notes")));
+  fake.plugins.install.mockRejectedValue(new ORPCError("CONFLICT", { message: "changed", data: { key: "plugins.scan.changed" } }));
+  openInstall();
+  await screen.findByRole("region", { name: "What we found" });
+  await userEvent.click(installButton());
+  await screen.findByText("Its scan finished while you were choosing. Read what it found, then install.");
+  expect(fake.plugins.preview).toHaveBeenCalledTimes(2);
+});
+
+const updatePreview = (scan?: ScanState) =>
+  ({
+    sha: "b".repeat(40),
+    conflicts: [],
+    changes: [],
+    additions: [],
+    later: [],
+    removals: [],
+    tables: [],
+    reviewed: "u".repeat(64),
+    releaseNotes: { from: "a".repeat(40), to: "b".repeat(40), version: null, text: null },
+    runsNatively: { before: [], after: [], changed: false },
+    names: {},
+    ...(scan ? { scan, digest: DIGEST, by: BY } : {}),
+  }) as UpdatePreview;
+
+test("the update sheet waits for the scan, and updates without one only through its warning", async () => {
+  fake.plugins.scanOf.mockReturnValue(new Promise(() => undefined));
+  fake.plugins.update.mockResolvedValue({ sha: "b".repeat(40) });
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <PluginUpdateSheet id="plugin_1" name="Acme" preview={updatePreview({ status: "pending" })} onClose={vi.fn()} onUpdated={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByText("Update turns on when the scan finishes.")).toBeTruthy();
+  expect((screen.getByRole("button", { name: "Update" }) as HTMLButtonElement).disabled).toBe(true);
+  await userEvent.click(screen.getByRole("button", { name: "Update without a scan…" }));
+  await userEvent.click(screen.getByRole("button", { name: "Update without a scan" }));
+  await waitFor(() => expect(fake.plugins.update.mock.calls[0]![0]).toMatchObject({ id: "plugin_1", scan: "unscanned" }));
+});
+
+test("native approval waits for a finished scan, with no unscanned choice", async () => {
+  fake.plugins.scanOf.mockReturnValue(new Promise(() => undefined));
+  const native = {
+    sha: "b".repeat(40),
+    runsNatively: { before: [], after: [], changed: true },
+    reviewed: "n".repeat(64),
+    scan: { status: "pending" },
+    digest: DIGEST,
+    by: BY,
+  };
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <NativeApproveSheet plugin={{ id: "plugin_1", name: "Acme" }} preview={native as never} onClose={vi.fn()} onApproved={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByText("Approve turns on when the scan finishes.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /without a scan/ })).toBeNull();
+  expect((screen.getByRole("button", { name: /Approve/ }) as HTMLButtonElement).disabled).toBe(true);
+});

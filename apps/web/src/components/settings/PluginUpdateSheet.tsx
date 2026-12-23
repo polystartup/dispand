@@ -8,6 +8,8 @@ import { refusal } from "../../lib/refusal.ts";
 import { type RemovalChoice, RemovalChoices, removalPlan } from "./PluginRemoval.tsx";
 import { RunsNatively } from "./PluginNative.tsx";
 import { ReleaseNotes, startingTicks, TableChanges, UpdatePlan } from "./PluginUpdate.tsx";
+import { acceptedScan, asScan, PluginScan, scanAllows, useLiveScan } from "./PluginScan.tsx";
+import { scanChanged } from "./PluginInstallSheet.tsx";
 
 export type UpdatePreview = Awaited<ReturnType<typeof api.plugins.updatePreview>>;
 
@@ -18,17 +20,25 @@ export type UpdatePreview = Awaited<ReturnType<typeof api.plugins.updatePreview>
 export function PluginUpdateSheet({
   id,
   name,
-  preview,
+  description,
+  preview: shownFirst,
   onClose,
   onUpdated,
 }: {
   id: string;
   name: string;
+  /** The plugin's description, quoted on the scan's card as its own words. */
+  description?: string | null;
   preview: UpdatePreview;
   onClose: () => void;
   onUpdated: (result: Awaited<ReturnType<typeof api.plugins.update>>) => void;
 }) {
   const { t } = useTranslation(["plugins", "messages"]);
+  // Read again by Scan again, or when its scan finished under a press: the same plan with its scan now.
+  const [preview, setPreview] = useState(shownFirst);
+  const live = useLiveScan(preview.digest, asScan(preview.scan));
+  const scan = live.scan;
+  const reread = async (scanAgain: boolean) => setPreview(await api.plugins.updatePreview({ id, scanAgain }));
   const [take, setTake] = useState<string[]>([]);
   const [stem, setStem] = useState<string[]>([]);
   // What the new version drops: what is in use is kept unless the owner says otherwise, as at an uninstall.
@@ -39,30 +49,34 @@ export function PluginUpdateSheet({
   const fieldsToStem = stem.filter((k) => !k.startsWith("table:")).length;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  async function confirm() {
+  const blocked = scan?.status === "scanned" && scan.verdict === "malicious";
+  async function run(action: () => Promise<unknown>) {
     setBusy(true);
     setError(null);
     try {
-      // A table handed to Stem sends no ticks: Stem picks its changes.
-      const tables = Object.fromEntries(Object.entries(ticked).filter(([tableId]) => !stem.includes(`table:${tableId}`)));
-      onUpdated(
-        await api.plugins.update({
-          id,
-          reviewed: preview.reviewed,
-          take,
-          choices: plan.choices,
-          tables,
-          stem,
-        }),
-      );
-      onClose();
+      await action();
     } catch (e) {
       setError(refusal(e, t("update.failed")));
     } finally {
       setBusy(false);
     }
   }
+
+  const confirm = (unscanned = false) =>
+    run(async () => {
+      // A table handed to Stem sends no ticks: Stem picks its changes.
+      const tables = Object.fromEntries(Object.entries(ticked).filter(([tableId]) => !stem.includes(`table:${tableId}`)));
+      const scanned = unscanned ? { scan: "unscanned" as const } : acceptedScan(scan);
+      try {
+        onUpdated(await api.plugins.update({ id, reviewed: preview.reviewed, ...scanned, take, choices: plan.choices, tables, stem }));
+        onClose();
+      } catch (e) {
+        if (!scanChanged(e)) throw e;
+        // Its scan finished meanwhile: read again, and say so.
+        await reread(false);
+        setError(t("scan.finishedMeanwhile"));
+      }
+    });
 
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
@@ -72,70 +86,120 @@ export function PluginUpdateSheet({
           <SheetDescription>{t("update.description")}</SheetDescription>
         </SheetHeader>
         <div className="space-y-5 px-6 pb-6">
-          <ReleaseNotes notes={preview.releaseNotes} />
-          <UpdatePlan
-            conflicts={preview.conflicts}
-            changes={preview.changes}
-            names={preview.names}
-            take={take}
+          <UpdateScan
+            preview={preview}
+            live={live}
+            description={description}
             busy={busy}
-            onTake={(key, taken) => setTake((prev) => (taken ? [...prev.filter((k) => k !== key), key] : prev.filter((k) => k !== key)))}
-            additions={preview.additions}
-            later={preview.later}
-            stem={stem}
-            onStem={(key, handed) => setStem((prev) => (handed ? [...prev.filter((k) => k !== key), key] : prev.filter((k) => k !== key)))}
+            onScanAgain={() => void run(() => reread(true))}
+            onUnscanned={() => void confirm(true)}
           />
-          {fieldsToStem > 0 && (
-            <p className="text-[13px] text-muted">{t("update.stem", { count: fieldsToStem, assistant: t("messages:agent.assistant.name") })}</p>
-          )}
-          {preview.tables.length > 0 && (
-            <section aria-labelledby="update-tables" className="space-y-2">
-              <h3 id="update-tables" className="text-[13px] font-medium text-muted">
-                {t("update.tables")}
-              </h3>
-              <TableChanges
-                tables={preview.tables}
-                ticked={ticked}
+          {blocked ? (
+            <Button type="button" variant="secondary" onClick={onClose}>
+              {t("blocked.close")}
+            </Button>
+          ) : (
+            <>
+              <ReleaseNotes notes={preview.releaseNotes} />
+              <UpdatePlan
+                conflicts={preview.conflicts}
+                changes={preview.changes}
+                names={preview.names}
+                take={take}
                 busy={busy}
-                onTick={(tableId, key) =>
-                  setTicked((prev) => ({
-                    ...prev,
-                    [tableId]: (prev[tableId] ?? []).includes(key) ? prev[tableId]!.filter((k) => k !== key) : [...(prev[tableId] ?? []), key],
-                  }))
-                }
+                onTake={(key, taken) => setTake((prev) => (taken ? [...prev.filter((k) => k !== key), key] : prev.filter((k) => k !== key)))}
+                additions={preview.additions}
+                later={preview.later}
                 stem={stem}
-                onStem={(tableId, handed) =>
-                  setStem((prev) =>
-                    handed ? [...prev.filter((k) => k !== `table:${tableId}`), `table:${tableId}`] : prev.filter((k) => k !== `table:${tableId}`),
-                  )
-                }
+                onStem={(key, handed) => setStem((prev) => (handed ? [...prev.filter((k) => k !== key), key] : prev.filter((k) => k !== key)))}
               />
-            </section>
+              {fieldsToStem > 0 && (
+                <p className="text-[13px] text-muted">{t("update.stem", { count: fieldsToStem, assistant: t("messages:agent.assistant.name") })}</p>
+              )}
+              {preview.tables.length > 0 && (
+                <section aria-labelledby="update-tables" className="space-y-2">
+                  <h3 id="update-tables" className="text-[13px] font-medium text-muted">
+                    {t("update.tables")}
+                  </h3>
+                  <TableChanges
+                    tables={preview.tables}
+                    ticked={ticked}
+                    busy={busy}
+                    onTick={(tableId, key) =>
+                      setTicked((prev) => ({
+                        ...prev,
+                        [tableId]: (prev[tableId] ?? []).includes(key) ? prev[tableId]!.filter((k) => k !== key) : [...(prev[tableId] ?? []), key],
+                      }))
+                    }
+                    stem={stem}
+                    onStem={(tableId, handed) =>
+                      setStem((prev) =>
+                        handed ? [...prev.filter((k) => k !== `table:${tableId}`), `table:${tableId}`] : prev.filter((k) => k !== `table:${tableId}`),
+                      )
+                    }
+                  />
+                </section>
+              )}
+              {preview.removals.length > 0 && (
+                <section aria-labelledby="update-removals" className="space-y-2">
+                  <h3 id="update-removals" className="text-[13px] font-medium text-muted">
+                    {t("update.removals")}
+                  </h3>
+                  <RemovalChoices plan={plan} busy={busy} onChange={(key, choice) => setRemoving((prev) => ({ ...prev, [key]: choice }))} />
+                </section>
+              )}
+              {preview.runsNatively.changed && <RunsNatively before={preview.runsNatively.before} after={preview.runsNatively.after} />}
+              {error && (
+                <p role="alert" className="text-[13px] text-danger">
+                  {error}
+                </p>
+              )}
+              <div className="flex gap-2">
+                <Button type="button" disabled={busy || !scanAllows(scan)} onClick={() => void confirm()}>
+                  {busy ? t("update.updating") : t("update.submit")}
+                </Button>
+                <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
+                  {t("update.cancel")}
+                </Button>
+              </div>
+            </>
           )}
-          {preview.removals.length > 0 && (
-            <section aria-labelledby="update-removals" className="space-y-2">
-              <h3 id="update-removals" className="text-[13px] font-medium text-muted">
-                {t("update.removals")}
-              </h3>
-              <RemovalChoices plan={plan} busy={busy} onChange={(key, choice) => setRemoving((prev) => ({ ...prev, [key]: choice }))} />
-            </section>
-          )}
-          {preview.runsNatively.changed && <RunsNatively before={preview.runsNatively.before} after={preview.runsNatively.after} />}
-          {error && (
-            <p role="alert" className="text-[13px] text-danger">
-              {error}
-            </p>
-          )}
-          <div className="flex gap-2">
-            <Button type="button" disabled={busy} onClick={() => void confirm()}>
-              {busy ? t("update.updating") : t("update.submit")}
-            </Button>
-            <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
-              {t("update.cancel")}
-            </Button>
-          </div>
         </div>
       </SheetContent>
     </Sheet>
+  );
+}
+
+/** The new version's scan, first on the sheet, with the update's choice while it runs. */
+function UpdateScan({
+  preview,
+  live,
+  description,
+  busy,
+  onScanAgain,
+  onUnscanned,
+}: {
+  preview: UpdatePreview;
+  live: ReturnType<typeof useLiveScan>;
+  description?: string | null;
+  busy: boolean;
+  onScanAgain: () => void;
+  onUnscanned: () => void;
+}) {
+  if (!live.scan || !preview.digest || !preview.by) return null;
+  return (
+    <PluginScan
+      scan={live.scan}
+      by={preview.by}
+      digest={preview.digest}
+      says={description}
+      action="update"
+      manages
+      runsCode={preview.runsNatively.after.length > 0}
+      unknown={live.unknown}
+      busy={busy}
+      onScanAgain={onScanAgain}
+      onUnscanned={onUnscanned}
+    />
   );
 }

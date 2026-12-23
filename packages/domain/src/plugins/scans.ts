@@ -81,6 +81,8 @@ export type ScanAsk = {
 };
 
 export interface PluginScans {
+  /** Who scans, as the card names them, and where a person reports a scan they think is wrong. */
+  readonly by: { name: string; contact: string };
   /** The scan of this read's content; asks for one when there is none (or with `again`). */
   stateOf(digest: string, read: EntryRead, ask: ScanAsk): Promise<ScanState>;
   /** The scan of a digest, asking nothing: what a write checks. Null when none was ever asked for. */

@@ -15,6 +15,23 @@ import { api, orpc } from "../../lib/api.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { needsReview, says } from "./PluginUpdate.tsx";
 import { PluginUpdateSheet, type UpdatePreview } from "./PluginUpdateSheet.tsx";
+import { acceptedScan, asScan } from "./PluginScan.tsx";
+
+/**
+ * Reads what updating would change: applied at once when nothing needs a look and its scan (if any) is finished with no
+ * warning, else handed to the update sheet.
+ */
+async function lookThenUpdate(
+  id: string,
+  review: (preview: UpdatePreview) => void,
+  apply: (input: { id: string; reviewed: string; scan?: { scanId: string } }) => Promise<void>,
+) {
+  const preview = await api.plugins.updatePreview({ id });
+  const scan = asScan(preview.scan);
+  const quiet = !scan || (scan.status === "scanned" && (scan.verdict === "clean" || scan.verdict === "notes"));
+  if (needsReview(preview) || !quiet) review(preview);
+  else await apply({ id, reviewed: preview.reviewed, ...acceptedScan(scan) });
+}
 
 type Plugin = Awaited<ReturnType<typeof api.plugins.list>>[number];
 
@@ -112,9 +129,7 @@ export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: 
                 void run(async () => {
                   setLooking(true);
                   try {
-                    const preview = await api.plugins.updatePreview({ id: p.id });
-                    if (needsReview(preview)) setReviewing(preview);
-                    else updated(await update.mutateAsync({ id: p.id, reviewed: preview.reviewed }));
+                    await lookThenUpdate(p.id, setReviewing, async (input) => updated(await update.mutateAsync(input)));
                   } finally {
                     setLooking(false);
                   }
@@ -290,11 +305,12 @@ export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: 
       )}
       {removing && <PluginRemoveSheet id={p.id} name={p.name} onClose={() => setRemoving(false)} />}
       {settingUp && <PluginSetupSheet plugin={p} onClose={() => setSettingUp(false)} />}
-      {approving && <NativeApproveSheet id={p.id} name={p.name} preview={approving} onClose={() => setApproving(null)} onApproved={() => void refresh()} />}
+      {approving && <NativeApproveSheet plugin={p} preview={approving} onClose={() => setApproving(null)} onApproved={() => void refresh()} />}
       {reviewing && (
         <PluginUpdateSheet
           id={p.id}
           name={p.name}
+          description={p.description}
           preview={reviewing}
           onClose={() => setReviewing(null)}
           onUpdated={(result) => {

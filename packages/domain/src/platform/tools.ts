@@ -1277,6 +1277,8 @@ export const NOT_TOOLS: string[] = [
   "skills.removeFile",
   "skills.readFile",
   "plugins.addServer",
+  // What an open card reads of a scan while it runs: a person's screen; a Job reads a scan through plugins_preview.
+  "plugins.scanOf",
   // Files and streams.
   "files.upload",
   "files.hold",

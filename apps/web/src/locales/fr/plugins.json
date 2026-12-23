@@ -380,5 +380,133 @@
     "approving": "Approbation…",
     "cancel": "Annuler",
     "failed": "Impossible d’approuver cette révision."
+  },
+  "scan": {
+    "partial_one": "Une partie de cette version n’a pas été analysée : {{count}} fichier. Il figure sous Non vérifié.",
+    "partial_other": "Une partie de cette version n’a pas été analysée : {{count}} fichiers. Ils figurent sous Non vérifié.",
+    "notRead": "{{path}} (non lu par l’analyse)",
+    "says": "Ce qu’il dit faire",
+    "saysNone": "Il ne dit pas ce qu’il fait.",
+    "facts": {
+      "runs": "S’exécute sur vos runners : {{list}}",
+      "contacts": "Contacte : {{list}}",
+      "reads": "Lit : {{list}}",
+      "installs": "Installe des paquets : {{list}}",
+      "scripts": "Contient des scripts qu’un agent peut lancer : {{list}}",
+      "nothing": "N’exécute rien par lui-même et ne contacte aucune adresse."
+    },
+    "hooks_one": "{{count}} hook",
+    "hooks_other": "{{count}} hooks",
+    "servers_one": "{{count}} serveur",
+    "servers_other": "{{count}} serveurs",
+    "by": "Analysé par {{name}} · {{date}} · analyseur {{version}}",
+    "found": "Ce que nous avons trouvé",
+    "moreNotes_one": "{{count}} autre remarque",
+    "moreNotes_other": "{{count}} autres remarques",
+    "notFoundOther_one": "Nous avons cherché {{count}} autre risque sans le trouver",
+    "notFoundOther_other": "Nous avons cherché {{count}} autres risques sans les trouver",
+    "notFoundAll_one": "Nous avons cherché {{count}} risque sans le trouver",
+    "notFoundAll_other": "Nous avons cherché {{count}} risques sans les trouver",
+    "notChecked": "Non vérifié",
+    "binary_one": "{{count}} fichier qui n’est pas du texte",
+    "binary_other": "{{count}} fichiers qui ne sont pas du texte",
+    "remote": "Serveur distant {{host}} : son code n’est pas dans le plugin",
+    "limit": "Nous avons lu ses fichiers une fois, à la recherche des risques ci-dessus. Une analyse peut passer à côté de choses : ce que nous n’avons pas trouvé ne prouve pas qu’il est sûr. C’est vous qui décidez.",
+    "line": "{{file}}, ligne {{line}}",
+    "summary": {
+      "nothing": "rien trouvé dans ce que nous avons cherché",
+      "warnings_one": "{{count}} avertissement",
+      "warnings_other": "{{count}} avertissements",
+      "notes_one": "{{count}} remarque",
+      "notes_other": "{{count}} remarques"
+    },
+    "severity": {
+      "warning": "Avertissement",
+      "note": "Remarque",
+      "malicious": "Logiciel malveillant"
+    },
+    "area": {
+      "runs": "Ce qu’il exécute",
+      "reads": "Ce qu’il lit",
+      "sends": "Où il envoie des données",
+      "tells": "Ce qu’il dit à vos agents",
+      "packages": "Paquets qu’il utilise",
+      "changed": "Changé depuis votre version"
+    },
+    "kind": {
+      "fetched": "Télécharge du code et l’exécute",
+      "obfuscated": "Cache ce que fait son code",
+      "destructive": "Peut supprimer ou écraser des fichiers",
+      "persists": "Reste après sa désinstallation",
+      "credentials": "Lit des mots de passe, des clés ou des jetons",
+      "otherTools": "Lit les réglages d’autres outils",
+      "conversation": "Lit plus de la conversation que sa tâche ne le demande",
+      "unexplained": "Envoie des données à une adresse que sa description ne mentionne pas",
+      "tracker": "Contient un traceur",
+      "hide": "Demande aux agents de cacher ce qu’ils font",
+      "skipApproval": "Demande aux agents de contourner les approbations",
+      "leak": "Demande aux agents d’envoyer des données à l’extérieur",
+      "offDescription": "Demande aux agents autre chose que ce que dit sa description",
+      "aimedAtScan": "Contient du texte adressé à l’analyse ou à la personne qui relit",
+      "invisible": "Contient des caractères invisibles",
+      "vulnerable": "Utilise un paquet qui a une faille de sécurité connue",
+      "maliciousPackage": "Utilise un paquet connu comme malveillant",
+      "unpinned": "Installe des paquets à l’exécution, sans version fixe",
+      "newHost": "Contacte une adresse que votre version ne contactait pas",
+      "newRun": "Exécute quelque chose que votre version n’exécutait pas",
+      "newRead": "Lit quelque chose que votre version ne lisait pas"
+    },
+    "pending": {
+      "title": "Analyse en cours",
+      "text": "Cette version est en cours d’analyse. Cela prend en général quelques minutes : vous pouvez garder ceci ouvert, ou fermer et revenir plus tard.",
+      "slow": "Analyse toujours en cours. Les gros plugins prennent plus de temps : vous pouvez fermer et revenir plus tard."
+    },
+    "failed": {
+      "title": "L’analyse n’a pas abouti.",
+      "again": "Relancer l’analyse"
+    },
+    "limited": {
+      "title": "Pas encore analysé",
+      "text": "Nous ne pouvons pas analyser davantage pour le moment. Réessayez plus tard."
+    },
+    "unknown": "Impossible de vérifier l’analyse. Nouvel essai…",
+    "choice": {
+      "title": "Pour continuer",
+      "waitOnly": "Installer s’active quand l’analyse se termine.",
+      "waitUpdateOnly": "Mettre à jour s’active quand l’analyse se termine.",
+      "waitNative": "Approuver s’active quand l’analyse se termine.",
+      "unscanned": "Installer sans analyse…",
+      "unscannedUpdate": "Mettre à jour sans analyse…"
+    },
+    "finishedMeanwhile": "Son analyse s’est terminée pendant votre choix. Lisez ce qu’elle a trouvé, puis installez.",
+    "tooLarge": "{{path}} (trop volumineux pour l’analyse)",
+    "done": {
+      "summary": "Analyse terminée : {{summary}}.",
+      "blocked": "Analyse terminée : cette version est bloquée.",
+      "failed": "L’analyse n’a pas abouti."
+    }
+  },
+  "unscanned": {
+    "title": "Installer sans analyse ?",
+    "titleUpdate": "Mettre à jour sans analyse ?",
+    "native": "{{name}} n’a pas encore analysé cette version. Ses instructions atteignent vos agents, et son code s’exécute sur vos runners, dès qu’un agent l’utilise. Son analyse continue : si elle trouve un problème, les responsables sont prévenus, et vous pourrez alors le retirer.",
+    "skills": "{{name}} n’a pas encore analysé cette version. Ses instructions atteignent vos agents dès que l’un d’eux l’utilise. Son analyse continue : si elle trouve un problème, les responsables sont prévenus, et vous pourrez alors le retirer.",
+    "back": "Retour",
+    "submit": "Installer sans analyse",
+    "submitUpdate": "Mettre à jour sans analyse"
+  },
+  "blocked": {
+    "title": "Cette version est bloquée",
+    "found": "L’analyse de {{name}} et une seconde vérification ont toutes deux trouvé un logiciel malveillant :",
+    "nobody": "Personne ne peut l’installer, dans aucun espace de travail.",
+    "whatTitle": "Ce que vous pouvez faire",
+    "elsewhere": "Si vous utilisez ce plugin sur l’un de vos ordinateurs, retirez-le aussi.",
+    "author": "Si vous connaissez son auteur, prévenez-le : son plugin a peut-être été modifié à son insu.",
+    "mistake": "Si vous pensez que nous nous trompons, écrivez à <0>{{contact}}</0> avec le nom du plugin et ce code : {{digest}}",
+    "whole": "Voir tout le rapport",
+    "close": "Fermer"
+  },
+  "member": {
+    "install": "Seul un responsable peut installer des plugins. Demandez à un responsable de {{workspace}}."
   }
 }

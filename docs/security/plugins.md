@@ -320,7 +320,10 @@
   digest has no finished scan or one of notes at most. A Job's write never carries `unscanned`
   and needs a finished scan; a scan found malicious is refused to everyone. What a Job reads of a
   scan is its verdict and its findings' kinds, severities and places, never a quoted line
-  (`forJob`). Approvals, the runner's sandbox and community steering apply whatever a scan says.
+  (`forJob`); an open card reads a digest's scan again with `plugins.scanOf`, which asks for
+  nothing and gives a Job the same view. The card shows finding kinds from a fixed list,
+  translated in the app, and the quoted line as code: no sentence a scanner wrote. Approvals, the
+  runner's sandbox and community steering apply whatever a scan says.
 - **A client never chooses the commit a plugin is read at.** With plugin scans, a preview whose
   read has no finished scan may offer the entry's latest scanned version (never when the newest
   is malicious, never for a skill site), and `preview`, `install`, `updatePreview` and `update` take
