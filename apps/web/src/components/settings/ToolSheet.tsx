@@ -339,6 +339,7 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
                 // A client is typed for the tool as it was then: read again with another address or sign-in, it starts over.
                 key={current.reviewed}
                 status={current.oauthStatus}
+                signedIn={current.signedIn}
                 clientId={current.enteredClientId}
                 providedClient={current.providedClient}
                 catalogId={current.catalogId}

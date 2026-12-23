@@ -1,6 +1,6 @@
 {
-  "id": "67facc7a-6b69-4fba-9214-34a56de3a913",
-  "prevId": "13b0666b-5ca0-474c-81b6-756423f704b7",
+  "id": "556d6ef6-3870-42cb-824b-b2c7fe3a2ed3",
+  "prevId": "22be19d7-0726-4aad-9019-f5c54270cc15",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6733,6 +6733,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "input": {
           "name": "input",
           "type": "integer",
@@ -7061,6 +7067,10 @@
         "questions_status_check": {
           "name": "questions_status_check",
           "value": "\"questions\".\"status\" in ('pending', 'answered', 'expired')"
+        },
+        "questions_outcome_check": {
+          "name": "questions_outcome_check",
+          "value": "\"questions\".\"outcome\" in ('done', 'failed')"
         }
       },
       "isRLSEnabled": false
@@ -10854,6 +10864,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "signed_in_by": {
+          "name": "signed_in_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -10957,6 +10973,19 @@
             "id"
           ],
           "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tools_signed_in_by_user_id_fk": {
+          "name": "tools_signed_in_by_user_id_fk",
+          "tableFrom": "tools",
+          "tableTo": "user",
+          "columnsFrom": [
+            "signed_in_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },

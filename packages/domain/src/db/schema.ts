@@ -2314,6 +2314,8 @@ export const tools = pgTable(
     oauthClientId: text("oauth_client_id"),
     // When someone last signed it in through OAuth: what its agents send goes to that account since.
     signedInAt: timestamp("signed_in_at", { withTimezone: true }),
+    // Who signed it in last: theirs and the managers' to sign in again once it stops working (the Inbox's Stuck group).
+    signedInBy: text("signed_in_by").references((): AnyPgColumn => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

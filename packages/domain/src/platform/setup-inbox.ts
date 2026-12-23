@@ -10,6 +10,7 @@ import type { Access } from "../workspace/authorize.ts";
 import type { PlatformApp } from "./call.ts";
 import { type Readiness, readinessOf } from "./readiness.ts";
 import { nextStep } from "./setup-next.ts";
+import { lostAmong } from "../questions/stuck.ts";
 
 // A person's setups in the Inbox: one entry per conversation of theirs that waits for them (`nextStep`), worked out from
 // the setup at each read, so it can't disagree with its card. Stored: only when they said "Not now".
@@ -36,7 +37,20 @@ export function setupsWaiting(
       cards.map((c) => c.runId),
     );
     const manages = role === "owner" || role === "manager";
-    const left = cards.map((c) => ({ ...c, setup: setups.get(c.runId)! })).filter((c) => nextStep(c.setup, manages));
+    const withSetup = cards.map((c) => ({ ...c, setup: setups.get(c.runId)! }));
+    const nextOf = new Map(withSetup.map((c) => [c.runId, nextStep(c.setup, manages)]));
+    // A sign-in that stopped working is the Stuck group's item for this reader (`lostAmong`): not listed twice.
+    const signIn = (n: ReturnType<typeof nextStep>) => (n && "detected" in n && n.detected.kind === "tool-sign-in" ? n.detected.toolId : null);
+    const lost = await lostAmong(
+      app.db,
+      ownerId,
+      { workspaceId, role },
+      [...nextOf.values()].flatMap((n) => signIn(n) ?? []),
+    );
+    const left = withSetup.filter((c) => {
+      const n = nextOf.get(c.runId);
+      return n && !lost.has(signIn(n) ?? "");
+    });
     // Several statements: asked again after the last one, as `stillReadable` does for one run.
     const readable = await readableIds(
       { db: app.db, ownerId },

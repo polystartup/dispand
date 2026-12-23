@@ -80,7 +80,7 @@ The **Sign-in** section on the tool shows one of three states:
 | Connected | "Connected." | **Re-authorize** |
 | Broken | "The sign-in stopped working: its calls fail until you sign in again." | **Re-authorize** |
 
-In the list, these read "Not connected yet" and "Re-authorize: its sign-in stopped working".
+In the list, these read "Not connected yet" and "Re-authorize: its sign-in stopped working". Once signed in, the page also says who signed it in and when, for example "Signed in by Ada, Dec 3, 2026, 10:12 AM.", or only when once that person left the workspace.
 
 To connect:
 
@@ -89,7 +89,7 @@ To connect:
 
 Only the person who started the sign-in can finish it, once, within 10 minutes. After that, the page says "This sign-in isn't valid any more: connect the tool again from its page." If it is refused or cancelled, you see "The sign-in was refused or cancelled: connect the tool again." Click **Connect** again.
 
-Dispand renews the sign-in on its own. When the server refuses a renewal, the tool becomes **Re-authorize** and its calls fail with "The sign-in to this tool stopped working: re-authorize it on its page in Settings → Tools." In that message, Settings → Tools means the account menu, then **Plugins**, then the **Tools** tab. A call never starts a sign-in by itself. Tokens and the client secret stay encrypted on the server: the page shows only the client id.
+Dispand renews the sign-in on its own. When the server refuses a renewal, the tool becomes **Re-authorize** and its calls fail with "The sign-in to this tool stopped working: re-authorize it on its page in Settings → Tools." The tool also shows in the **Stuck** group of the Inbox of the person who signed it in and of the managers ([Inbox](../inbox/inbox.md)). In that message, Settings → Tools means the account menu, then **Plugins**, then the **Tools** tab. A call never starts a sign-in by itself. Tokens and the client secret stay encrypted on the server: the page shows only the client id.
 
 ### A client id and secret
 

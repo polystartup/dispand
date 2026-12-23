@@ -1220,6 +1220,8 @@ export const NOT_TOOLS: string[] = [
   // Their setups in their Inbox, and "Not now" on one: a person's, never a Job's.
   "tools.postponeSetup",
   "questions.setups",
+  // The Inbox's Stuck group: a person's, never a Job's.
+  "questions.stuck",
   "tools.installFromCatalog",
   "tools.fillSettings",
   // What polls may read: the owner's choice, never an agent's.

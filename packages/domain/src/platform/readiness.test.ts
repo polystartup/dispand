@@ -251,6 +251,19 @@ test("a colleague who reads the conversation reads its whole setup, what Stem st
   expect(await w.tool("setup_readiness", {})).toMatchObject({ ok: true, output: { steps: [signIn], asked: [], waiting: 0, ready: false } });
 });
 
+test("a sign-in that stopped working is the Stuck group's item, not the setup's step too", async () => {
+  const w = await world();
+  const gmail = await call(router.tools.addFromCatalog, { catalogId: "gmail" }, { context: w.context });
+  await w.apply([{ tool: "agents_create", input: { name: "Clerk", harnessId: w.harness.id, systemPrompt: "Read mail.", toolIds: [gmail.id] } }]);
+  const listed = async () => (await call(router.questions.setups, undefined, { context: w.context })).map((e) => e.runId);
+  expect(await listed()).toEqual([w.job.runId]);
+  await w.context.db.update(tools).set({ oauthStatus: "reauthorize", signedInAt: new Date(), signedInBy: w.context.ownerId }).where(eq(tools.id, gmail.id));
+  expect(await listed()).toEqual([]);
+  expect((await call(router.questions.stuck, undefined, { context: w.context })).signIns).toMatchObject([{ id: gmail.id }]);
+  // The card still shows it: only the Inbox lists it once.
+  expect((await call(router.tools.setupReadiness, { runId: w.job.runId }, { context: w.context })).steps).toMatchObject([{ toolId: gmail.id }]);
+});
+
 test("a sign-in started from the setup card comes back to the conversation, and the card then shows the tool connected", async () => {
   const as = await startFakeAuthServer({ metadataDocuments: true });
   closers.push(as.close);
