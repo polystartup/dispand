@@ -12,7 +12,7 @@ import { FILE_NOT_FOUND, readableFiles } from "./files-read.ts";
 import { rightsOf } from "./rights.ts";
 
 // `files_save`: a Job hands a file over in its chat. A new file (a name and text) becomes an attachment of the Job,
-// within its limits (`storeJobFiles`); a file the Job may read (`readableFiles`) is handed as it is. The chat gets a tool
+// within its limits (`storeJobFiles`); a file of the Job's own it may still read (`readableFiles`) is handed as it is. The chat gets a tool
 // message carrying the file (`messages.files`): whoever may read the run may download it (`openAttachment`), the sweep
 // keeps it while the message lasts, and only this tool writes a tool message with files.
 
@@ -27,7 +27,7 @@ export const SaveFileInput = z.strictObject({
 type Save = z.infer<typeof SaveFileInput>;
 
 export const SAVE_FILE_DESCRIPTION =
-  "Hands a file over to the person in this chat, as a file they can download. Either give a name with its extension and the file's whole text (CSV, Markdown, HTML, JSON, plain text...), or the attachment id (att_…) of a file this Job already holds, such as one a tool returned. Its result gives the file's attachment id, which you can also put in a Files cell.";
+  "Hands a file over to the person in this chat, as a file they can download. Either give a name with its extension and the file's whole text (CSV, Markdown, HTML, JSON, plain text...), or the attachment id (att_…) of a file this Job already holds, such as one a tool returned to it. Its result gives the file's attachment id, which you can also put in a Files cell.";
 
 const ONE_OF = "Give either a name and text, or an attachment id.";
 
@@ -42,7 +42,8 @@ async function fileToHand(app: PlatformApp, job: JobIdentity, input: Save) {
   if (input.attachmentId !== undefined) {
     if (input.name !== undefined || input.text !== undefined) return { error: ONE_OF, result: "invalid" };
     const rights = await rightsOf(app.db, job);
-    const [file] = rights ? await readableFiles(app.db, job, rights, [input.attachmentId]) : [];
+    // Only the Job's own (a table may have taken it since): the sweep keeps a file a message of its own Job carries.
+    const [file] = rights ? (await readableFiles(app.db, job, rights, [input.attachmentId])).filter((f) => f.jobId === job.runId) : [];
     if (!file) return { error: FILE_NOT_FOUND, result: "not-found" };
     return { file: { id: file.id, name: file.name, size: file.size, image: file.mime.startsWith("image/"), tableId: file.tableId } };
   }

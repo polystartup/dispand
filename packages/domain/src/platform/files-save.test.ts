@@ -67,25 +67,27 @@ test("a name and text become a file of the Job, handed over in its chat, its Aud
   expect(await new Response(opened!.body).text()).toBe("a,b\n1,2\n");
 });
 
-test("a file the Job may read is handed as it is; another table's, another Job's or no file at all: the same words", async () => {
+test("a file of the Job's own is handed as it is, a table's taking it since; any other file, or none: the same words", async () => {
   const s = await setup();
   const job = await s.job();
-  const mine = await s.upload(s.table.id, "invoice.txt", "Total: 120");
-  expect(await s.save(job, { attachmentId: mine })).toMatchObject({ ok: true, output: { attachmentId: mine, tableId: s.table.id } });
-  const outside = await s.upload(s.other.id, "salaries.txt", "secret");
   const earlier = await s.job();
-  const theirs = newId("att");
-  await s.context.db.insert(attachments).values({
-    id: theirs,
-    workspaceId: s.context.workspaceId,
-    ownerId: s.context.ownerId,
-    jobId: earlier.runId,
-    name: "a.txt",
-    mime: "text/plain",
-    size: 1,
-    image: false,
-  });
-  for (const attachmentId of [outside, theirs, "att_nothing"]) expect(await s.save(job, { attachmentId })).toEqual({ ok: false, error: "Not found" });
+  const file = async (jobId: string, tableId: string | null = null) => {
+    const id = newId("att");
+    await s.context.db
+      .insert(attachments)
+      .values({ id, workspaceId: s.context.workspaceId, ownerId: s.context.ownerId, jobId, tableId, name: "a.txt", mime: "text/plain", size: 1, image: false });
+    return id;
+  };
+  const mine = await file(job.runId);
+  expect(await s.save(job, { attachmentId: mine })).toMatchObject({ ok: true, output: { attachmentId: mine, tableId: null } });
+  // Its own file a table of its own took: handed, its table named in the Audit; the sweep keeps it while the message lasts.
+  const taken = await file(job.runId, s.table.id);
+  expect(await s.save(job, { attachmentId: taken })).toMatchObject({ ok: true, output: { attachmentId: taken, tableId: s.table.id } });
+  // A table's file it may read but didn't make, another table's, another Job's.
+  const table = await s.upload(s.table.id, "invoice.txt", "Total: 120");
+  const outside = await s.upload(s.other.id, "salaries.txt", "secret");
+  const theirs = await file(earlier.runId);
+  for (const attachmentId of [table, outside, theirs, "att_nothing"]) expect(await s.save(job, { attachmentId })).toEqual({ ok: false, error: "Not found" });
   expect(await s.save(job, { name: "a.txt" })).toEqual({ ok: false, error: "Give either a name and text, or an attachment id." });
   expect(await s.save(job, { name: "a.txt", text: "x", attachmentId: mine })).toEqual({
     ok: false,
@@ -96,7 +98,7 @@ test("a file the Job may read is handed as it is; another table's, another Job's
       .select()
       .from(messages)
       .where(and(eq(messages.runId, job.runId), eq(messages.role, "tool"))),
-  ).toHaveLength(1);
+  ).toHaveLength(2);
 });
 
 test("a Job past its files keeps none, and is told why", async () => {
