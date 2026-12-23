@@ -14,6 +14,7 @@ import {
 import { outputCap } from "./models.ts";
 
 const BINDING_BETA = "thinking-binding-controls-2026-08-01";
+const EPHEMERAL = { type: "ephemeral" as const };
 
 // Messages API. No `temperature`: API version 2026-10-21 refuses sampling parameters; `effort`
 // takes its place. Thinking is adaptive and its blocks go back unchanged in `raw`.
@@ -35,15 +36,19 @@ export function createAnthropicClient(h: ClientHarness, deps: ClientDeps): Model
         {
           model: h.model,
           max_tokens: outputCap(h),
-          ...(system ? { system } : {}),
+          // Cached at each seam, from the most shared part to the least: the tools (the same in every conversation of
+          // the agent), the system prompt (which adds the person's memory), then the conversation (top-level
+          // `cache_control`). With only the last, a new conversation found no entry to read and wrote them all again.
+          ...(system ? { system: [{ type: "text" as const, text: system, cache_control: EPHEMERAL }] } : {}),
           messages: toMessages(items),
           ...(tools.length > 0
             ? {
-                tools: tools.map((t) => ({
+                tools: tools.map((t, i) => ({
                   name: t.name,
                   description: t.description,
                   input_schema: t.inputSchema as Anthropic.Tool.InputSchema,
                   ...(strictCompatible(t.inputSchema) ? { strict: true } : {}),
+                  ...(i === tools.length - 1 ? { cache_control: EPHEMERAL } : {}),
                 })),
                 tool_choice: { type: "auto" as const },
               }
@@ -54,7 +59,7 @@ export function createAnthropicClient(h: ClientHarness, deps: ClientDeps): Model
           // refuse the call. A block that still holds is kept. `block_binding` is in the SDK's beta types only.
           thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } } as Anthropic.ThinkingConfigAdaptive,
           ...(h.effort ? { output_config: { effort: h.effort } } : {}),
-          cache_control: { type: "ephemeral" },
+          cache_control: EPHEMERAL,
         },
         { signal, headers: { "anthropic-beta": BINDING_BETA } },
       );

@@ -98,7 +98,7 @@ describe("anthropic client", () => {
     // Reopened after going idle: the system prompt now carries the memory the first turn wrote.
     await client.turn({ system: "Memory: tables made.", items, tools, ...collect() });
     const resumed = sent[1]!;
-    expect(resumed.body.system).toBe("Memory: tables made.");
+    expect(resumed.body.system).toEqual([{ type: "text", text: "Memory: tables made.", cache_control: { type: "ephemeral" } }]);
     expect(resumed.headers.get("anthropic-beta")).toBe("thinking-binding-controls-2026-08-01");
     expect(resumed.body.thinking).toEqual({ type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } });
     // The former answer still goes back unchanged, thinking block and signature included: the API decides whether it holds.
@@ -141,7 +141,7 @@ describe("anthropic client", () => {
     expect(turn.toolCalls).toEqual([{ id: "toolu_02", name: "web_search", args: { __invalid: '{"query": "unfinish' } }]);
   });
 
-  it("sends no temperature, tool_choice auto, strict tools, effort and top-level caching", async () => {
+  it("sends no temperature, tool_choice auto, strict tools, effort, and caches the tools, the system prompt and the conversation", async () => {
     const { fetch, sent } = fakeFetch("anthropic-end.sse");
     await createModelClient({ ...harness, temperature: 0.2 }, { fetch }).turn({ system: "Be brief.", items: [user], tools, ...collect() });
     const body = sent[0]!.body;
@@ -151,11 +151,11 @@ describe("anthropic client", () => {
       model: "claude-opus-5-5",
       max_tokens: 64000,
       stream: true,
-      system: "Be brief.",
+      system: [{ type: "text", text: "Be brief.", cache_control: { type: "ephemeral" } }],
       tool_choice: { type: "auto" },
       output_config: { effort: "high" },
       cache_control: { type: "ephemeral" },
-      tools: [{ name: "web_search", description: "Search the web", input_schema: tools[0]!.inputSchema, strict: true }],
+      tools: [{ name: "web_search", description: "Search the web", input_schema: tools[0]!.inputSchema, strict: true, cache_control: { type: "ephemeral" } }],
       messages: [{ role: "user", content: [{ type: "text", text: "Find dispand" }] }],
     });
   });
@@ -192,6 +192,9 @@ describe("anthropic client", () => {
     const sentTools = sent[0]!.body.tools as Record<string, unknown>[];
     expect(sentTools[0]).toHaveProperty("strict", true);
     expect(sentTools[1]).not.toHaveProperty("strict");
+    // Only the last tool marks the end of the tools: a breakpoint each would pass the API's four.
+    expect(sentTools[0]).not.toHaveProperty("cache_control");
+    expect(sentTools[1]).toHaveProperty("cache_control", { type: "ephemeral" });
   });
 
   it("throws instead of returning tool calls when the turn is cancelled", async () => {
