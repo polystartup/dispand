@@ -446,7 +446,15 @@ describe("from the keyboard and to a screen reader", () => {
     });
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <Grid tableId="tbl_1" fields={[client]} onSchemaChanged={() => {}} query={{ sort: [], filters: [] }} onQueryChange={() => {}} onOpenRow={() => {}} />
+        <Grid
+          tableId="tbl_1"
+          name="Projects"
+          fields={[client]}
+          onSchemaChanged={() => {}}
+          query={{ sort: [], filters: [] }}
+          onQueryChange={() => {}}
+          onOpenRow={() => {}}
+        />
       </QueryClientProvider>,
     );
     expect(await screen.findByRole("button", { name: "Open row: Ada" })).toBeTruthy();
