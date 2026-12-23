@@ -14,6 +14,9 @@
   "table": {
     "tab": {
       "rows": "Lignes",
+      "triggers": "Déclencheurs",
+      "triggersCount_one": "Déclencheurs ({{count}})",
+      "triggersCount_other": "Déclencheurs ({{count}})",
       "memory": "Mémoire"
     },
     "failed": "Impossible de charger cette table.",
@@ -229,5 +232,19 @@
     "newTitle": "Importer un fichier CSV comme nouvelle table",
     "newDescription": "Chaque colonne de la première ligne du fichier devient un champ texte, et chaque autre ligne une ligne. Vous pourrez changer le type des champs ensuite.",
     "create": "Importer comme nouvelle table"
+  },
+  "triggers": {
+    "emptyTitle": "Aucun déclencheur sur cette table",
+    "emptyText": "Un déclencheur lance un Job d’agent quand une ligne d’ici est créée, modifiée ou supprimée.",
+    "notEvents": "Les modifications de cette table ne sont pas encore des événements : aucun déclencheur ne peut en partir.",
+    "on": "Activé",
+    "off": "Désactivé",
+    "lastJob": "Dernier Job : {{when}}",
+    "lastChange": "Dernière modification : {{when}}, {{status}}",
+    "pickTitle": "Nouveau déclencheur",
+    "pickText": "Quel agent fait le travail ? Seuls les agents qui peuvent lire cette table peuvent la surveiller.",
+    "agent": "Agent",
+    "noAgent": "Aucun agent ne peut encore lire cette table : dans les réglages d’un agent, activez Travailler sur les données pour elle.",
+    "continue": "Continuer"
   }
 }

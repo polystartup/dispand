@@ -34,13 +34,15 @@ type Props = {
   agentId: string;
   /** The trigger being edited; absent when creating. */
   trigger?: Trigger;
+  /** A new trigger's table: it starts on Table change, this table chosen (from the table's Triggers tab). */
+  tableId?: string;
   onClose: () => void;
 };
 
 const segment = "min-h-11 rounded-lg py-1.5 text-[13px] font-medium transition";
 
 /** Creates or edits one of an agent's triggers. A trigger keeps its kind: manual (chat or button), schedule or table change. Mount it only while open. */
-export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
+export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Props) {
   const { t } = useTranslation("agents");
   const done = () => onClose();
   // A webhook trigger just created stays open, on its URL: it is shown once.
@@ -65,14 +67,18 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
             : trigger.config.kind === "webhook"
               ? "webhook"
               : "change"
-      : "chat",
+      : tableId
+        ? "change"
+        : "chat",
   );
   const [poll, setPoll] = useState<PollForm>(
     trigger?.config.kind === "poll"
       ? { ...trigger.config, arguments: JSON.stringify(trigger.config.arguments, null, 2) }
       : { toolId: "", action: "", arguments: "{}", itemsPath: "", idPath: "id", interval: 300 },
   );
-  const [change, setChange] = useState<ChangeConfig>(trigger?.config.kind === "primitive" ? trigger.config : { tableId: "", operations: ["updated"] });
+  const [change, setChange] = useState<ChangeConfig>(
+    trigger?.config.kind === "primitive" ? trigger.config : { tableId: tableId ?? "", operations: ["updated"] },
+  );
   const [rateCap, setRateCap] = useState(trigger?.rateCap ?? 60);
   const zone = useScheduleTimezone();
   // A new one's zone is taken when Schedule is picked, and kept from then on.

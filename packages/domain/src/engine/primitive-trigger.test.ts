@@ -135,6 +135,38 @@ test("a Job's write never fires its own agent's trigger; another agent's is the 
   expect(seen!.cause).toMatchObject({ depth: 0 });
 });
 
+test("a table lists every agent's triggers that watch it, with the Job each last started; none other", async () => {
+  const s = await setup();
+  const own = await s.watch(s.clerk.id);
+  const auditor = await s.agent("Auditor");
+  const theirs = await s.watch(auditor.id, { operations: ["created"] });
+  // A button of the same agent, and a change of another table, start nothing when a client changes.
+  await call(
+    router.triggers.create,
+    { agentId: s.clerk.id, name: "Go", instructions: "Go.", config: { kind: "manual", placement: "button" } },
+    { context: s.context },
+  );
+  const other = await call(router.tables.create, { name: "Suppliers" }, { context: s.context });
+  await call(router.tables.setPrimitive, { id: other.id, primitive: true }, { context: s.context });
+  await call(
+    router.triggers.create,
+    { agentId: s.clerk.id, name: "Suppliers", instructions: "Look.", config: { kind: "primitive", tableId: other.id, operations: ["updated"] } },
+    { context: s.context },
+  );
+  const ada = await s.create({ [s.name.id]: "Ada" });
+  await s.update(ada.id, { [s.city.id]: "Paris" });
+  await s.scheduler.tick();
+  const listed = await call(router.triggers.list, { tableId: s.clients.id }, { context: s.context });
+  expect(listed.map((t) => t.id)).toEqual([own.id, theirs.id]);
+  const [job] = await s.jobsOf(own.id);
+  expect(listed[0]!.lastEvents[0]).toMatchObject({ status: "started", runId: job!.id, runStatus: job!.status });
+  // Another workspace's table, or both an agent and a table, are refused.
+  await expect(call(router.triggers.list, { tableId: "table_missing" }, { context: s.context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(call(router.triggers.list, { agentId: s.clerk.id, tableId: s.clients.id }, { context: s.context })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+  });
+});
+
 test("a trigger whose agent lost data on the table is skipped at dispatch, reported, and the event processed", async () => {
   const s = await setup();
   const trigger = await s.watch(s.clerk.id);
