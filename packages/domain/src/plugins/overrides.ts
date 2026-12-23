@@ -58,6 +58,7 @@ export const ELEMENT_FIELDS = {
       "permissionRevision",
       "actions",
       "actionsError",
+      "actionsLeftOut",
       "refreshedAt",
       "signedInAt",
       "catalogId",
