@@ -371,7 +371,7 @@ gives its key, in Dispand once the setup is in: a draft holds no credentials.
   - `update_table`: Update table
   - `list_workspaces`: List workspaces
   - `list_external_accounts`: List external accounts
-- `catalog:asana`, Asana: Search and read tasks, projects, portfolios and people, and create and update them, through Asana's hosted server. Signs in with the Asana client this install provides, or else an MCP app you create in Asana's developer console.
+- `catalog:asana`, Asana: Search and read tasks, projects, portfolios and people, and create and update them, through Asana's hosted server. Signs in with the Asana client this install provides, or else an MCP app you create in Asana's developer console. Asana gives an MCP app full access to what the person who signs in can see and do: only the actions you turn off or set to ask limit it.
   - `search_objects` (reads): Search objects
   - `get_task` (reads): Get task
   - `get_task_stories` (reads): Get task stories

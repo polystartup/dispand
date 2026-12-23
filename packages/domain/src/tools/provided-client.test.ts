@@ -172,10 +172,11 @@ test("every vendor's client is offered to that vendor's entries alone, and each 
     for (const e of entries) {
       const tool = { catalogId: e.id, url: e.kind === "http" ? e.url : null };
       expect(createMcpConnector({ providedClients: { [v]: clients[v] } }).providesClient!(tool), e.id).toBe(true);
-      // Every other vendor's client, and a moved tool, get none.
+      // Every other vendor's client, and a moved or look-alike address, get none.
       const others = Object.fromEntries(Object.entries(clients).filter(([k]) => k !== v));
       expect(createMcpConnector({ providedClients: others }).providesClient!(tool), e.id).toBe(false);
-      expect(createMcpConnector({ providedClients: clients }).providesClient!({ ...tool, url: `${tool.url}?x=1` }), e.id).toBe(false);
+      for (const url of [`${tool.url}?x=1`, tool.url!.replace("://", "://evil.example/"), tool.url!.replace(/^(https:\/\/[^/]+)/, "$1.evil.example")])
+        expect(createMcpConnector({ providedClients: clients }).providesClient!({ ...tool, url }), `${e.id} ${url}`).toBe(false);
     }
   }
 });
