@@ -41,6 +41,37 @@ function SelectTrigger({
   );
 }
 
+/**
+ * Radix hides the page from assistive technology while a list is open (`aria-hidden`, as for a modal), and has no mode
+ * that doesn't. It leaves the page focusable, which axe reports as `aria-hidden-focus` (#1123). Focus stays in the list,
+ * so the page is made inert as well: everything outside the list but the live regions (and what holds them), as Radix hides it.
+ * Not Radix's own `inertOthers`: it shares one counter with the `hideOthers` the Select already runs, and leaves one of the two attributes behind.
+ */
+function InertPage() {
+  const marker = React.useRef<HTMLSpanElement>(null);
+  React.useEffect(() => {
+    // Closed, Radix renders the items into a fragment to read their labels: no list yet.
+    const content = marker.current!.closest("[data-slot=select-content]");
+    if (!content) return;
+    const kept = new Set<Element>();
+    for (const element of [content, ...document.querySelectorAll("[aria-live]")])
+      for (let node: Element | null = element; node; node = node.parentElement) kept.add(node);
+    const inerted: Element[] = [];
+    const walk = (parent: Element) => {
+      for (const child of parent.children) {
+        if (child.matches("script, style, link, meta, template, noscript") || child.hasAttribute("inert")) continue;
+        if (!kept.has(child)) {
+          child.setAttribute("inert", "");
+          inerted.push(child);
+        } else if (child !== content && !child.matches("[aria-live]")) walk(child);
+      }
+    };
+    walk(document.body);
+    return () => inerted.forEach((child) => child.removeAttribute("inert"));
+  }, []);
+  return <span ref={marker} hidden />;
+}
+
 function SelectContent({ className, children, position = "item-aligned", align = "center", ...props }: React.ComponentProps<typeof SelectPrimitive.Content>) {
   return (
     <SelectPrimitive.Portal>
@@ -57,6 +88,7 @@ function SelectContent({ className, children, position = "item-aligned", align =
         align={align}
         {...props}
       >
+        <InertPage />
         <SelectScrollUpButton />
         <SelectPrimitive.Viewport
           className={cn("p-1", position === "popper" && "h-[var(--radix-select-trigger-height)] w-full min-w-[var(--radix-select-trigger-width)] scroll-my-1")}

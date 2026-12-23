@@ -14,9 +14,6 @@ import { hydrated } from "./hydrated.ts";
 // A page with a violation fails with the rule, the elements and what to do.
 // The dialogs, sheets and menus opened from them are scanned while open, in both too.
 
-// An open Select hides the page as a modal does (Radix's has no other mode), so axe reports what it hides as focusable: #1123.
-const SELECT_KNOWN = ["aria-hidden-focus"];
-
 async function violations(page: Page, known: string[]) {
   return (await axeViolations(page))
     .filter((v) => !known.includes(v.id))
@@ -620,7 +617,6 @@ for (const scheme of ["light", "dark"] as const) {
           await page.getByRole("combobox", { name: "Add a tool" }).click();
           return page.getByRole("listbox");
         },
-        known: SELECT_KNOWN,
       },
       {
         name: "the conversation settings",
