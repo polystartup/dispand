@@ -7,7 +7,7 @@ import { expect, test } from "vitest";
 import { tools } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, ownerContext } from "../runners/test-support.ts";
-import { CATALOG, catalogEntry, defaultDisabled, defaultUnasked, GOOGLE_LISTING, searchCatalog, SIGNED_IN_LISTING } from "./catalog.ts";
+import { CATALOG, catalogEntry, defaultDisabled, defaultUnasked, OPEN_LISTING, searchCatalog, SIGNED_IN_LISTING } from "./catalog.ts";
 import type { ToolConnector, ToolTarget } from "./mcp.ts";
 import { toolTarget } from "./store.ts";
 
@@ -149,7 +149,7 @@ test.each(CATALOG.map((e) => [e.id, e] as const))("%s holds what every entry mus
   expect(new Set(names).size).toBe(names.length);
   // A declared read runs without asking: its name and mark come from somewhere a reviewer can check (an in-process entry's, from Dispand's own code).
   if (!e.inProcess && e.actions.some((a) => a.readOnly))
-    expect(e.evidence === GOOGLE_LISTING || e.evidence === SIGNED_IN_LISTING || new URL(e.evidence!).protocol === "https:").toBe(true);
+    expect(e.evidence === OPEN_LISTING || e.evidence === SIGNED_IN_LISTING || new URL(e.evidence!).protocol === "https:").toBe(true);
   if (e.poll) expect(e.pollable ?? e.actions.filter((a) => a.readOnly).map((a) => a.name)).toContain(e.poll.action);
   // An OAuth entry takes no header settings, and each provided client goes only to its vendor's servers.
   if (e.oauth) expect(e.settings).toEqual([]);

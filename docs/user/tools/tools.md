@@ -143,6 +143,10 @@ An HTTP catalog tool added without its key (for example one an agent proposed) s
 | Intercom | HTTP, OAuth | Conversations, contacts and help articles, for US-hosted workspaces | An Intercom workspace: sign in with **Connect**. See below |
 | Intercom (EU) | HTTP, OAuth | The same, for EU-hosted workspaces | An Intercom workspace hosted in the EU. See below |
 | Zapier | HTTP, OAuth | The actions you enable in Zapier, across its apps | A Zapier account: sign in with **Connect** |
+| GitLab | HTTP, OAuth | Projects, issues, merge requests and pipelines on GitLab.com | A GitLab.com account, in a top-level group whose owner allowed the MCP server |
+| Sentry | HTTP, OAuth | Issues, events, traces, releases and monitors | A Sentry account: sign in with **Connect** |
+| Context7 | HTTP | Library documentation and code examples, at a free rate limit | Nothing |
+| Supabase | HTTP, OAuth | Tables, migrations, logs and edge functions, with read-only SQL | A Supabase account: sign in with **Connect** and pick the organization |
 | Gmail | HTTP, OAuth | Mail through Google's hosted server, for Google Workspace accounts. Under **Mail**, **Google** | Your own Google client. See [Gmail](gmail.md) |
 | Google Calendar | HTTP, OAuth | Events and calendars | The install's Google client, or your own. See [Google Calendar, Drive, Docs and Sheets](google-workspace.md) |
 | Google Drive | HTTP, OAuth | Files: search, read, create, share | The install's Google client, or your own. See [Google Calendar, Drive, Docs and Sheets](google-workspace.md) |
@@ -173,6 +177,8 @@ For **Asana**, create an app of type **MCP app** in Asana's [developer console](
 **Intercom** has one entry per region: pick **Intercom (EU)** for a workspace hosted in the EU. Intercom accepts a sign-in only from addresses it allows: Dispand on `localhost` works as is, and any other Dispand install needs Intercom's support to add its callback address first. Every Intercom action asks but the two Fin Operator reads.
 
 **Zapier** offers the actions you enable in your Zapier account, so its tools depend on your Zapier setup. What only reads your Zapier setup (its actions, connections, workflows and runs) runs without asking. Running one of your actions asks, a read action against one of your apps included, and may use Zapier tasks.
+
+**GitLab** answers only once an owner of your top-level group on GitLab.com has allowed its MCP server. Its tools publish no read-only marks, so every GitLab action asks. **Supabase** runs SQL as a read-only database user (Supabase's `read_only` mode): to let an agent change a database, add Supabase's address without `?read_only=true` as your own MCP server. Sentry's and Supabase's reads run without asking; their changes ask. **Context7** sends the agent's question to Context7 when it queries a library's docs, so that action asks.
 
 GitHub acts as the token's account, with the token's permissions, for every agent you give the tool to. Give the token access only to the repositories and with the permissions those agents need: read access for what they read, write access for what they change, such as labels or comments on issues. See GitHub's [documentation on personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens).
 
