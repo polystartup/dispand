@@ -8,7 +8,8 @@ const FORMULA = /^[=+\-@\t\r]/;
 function quote(text: string): string {
   // A leading apostrophe makes Excel and Google Sheets show the text instead of running it.
   const safe = FORMULA.test(text) ? `'${text}` : text;
-  return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+  // A semicolon and a tab too: Excel splits on them where they are the list separator.
+  return /[",;\t\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }
 
 /**
@@ -20,7 +21,8 @@ export function toCsv(fields: FieldSchema[], rows: Row[], names: { files: Record
   const line = (cells: string[]) => cells.join(",") + "\r\n";
   const cell = (field: FieldSchema, value: Cell) => {
     if (value === null) return "";
-    if (field.type === "number") return String(value);
+    // Only a real number: a field retyped to text during the download holds text.
+    if (typeof value === "number") return String(value);
     if (field.type === "reference") return quote(names.rows[String(value)] ?? String(value));
     return quote(cellText(field, value, names.files));
   };
