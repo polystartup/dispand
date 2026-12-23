@@ -1096,8 +1096,8 @@
   "email": {
     "subject_one": "Dispand : quelque chose vous attend",
     "subject_other": "Dispand : {{count}} éléments vous attendent",
-    "waiting_one": "1 élément vous attend dans Dispand :",
-    "waiting_other": "{{count}} éléments vous attendent dans Dispand :",
+    "waiting_one": "1 élément vous attend dans cet espace de travail de Dispand :",
+    "waiting_other": "{{count}} éléments vous attendent dans cet espace de travail de Dispand :",
     "off": "Vous recevez cet e-mail car les notifications par e-mail sont activées dans Votre profil. Désactivez-les là :",
     "noReply": "Les réponses à cette adresse ne sont pas lues."
   }

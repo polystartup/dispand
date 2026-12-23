@@ -271,6 +271,10 @@ export class PushSender {
   /** Flushes in a row that left a device failed (the backoff). */
   private failures = 0;
   private running: Promise<void> = Promise.resolve();
+  /** The e-mail pass under way (`mail`), whether another was asked for meanwhile, and its own streak of failures. */
+  private mailing: Promise<void> | undefined;
+  private mailAgain = false;
+  private mailFailures = 0;
   private readonly stopping = new AbortController();
 
   constructor(
@@ -314,7 +318,7 @@ export class PushSender {
     this.timer.unref();
   }
 
-  /** Sends what waits now, one flush at a time. */
+  /** Sends what waits now, one flush at a time; settled once its e-mails are too. */
   flush(): Promise<void> {
     this.running = this.running
       .then(() => this.sendWaiting())
@@ -322,33 +326,23 @@ export class PushSender {
         logError("push.flush failed", err);
         this.wake(retryDelay(++this.failures, this.options.retryMs));
       });
-    return this.running;
+    return this.running.then(() => this.mailing);
   }
 
   async stop(): Promise<void> {
     this.stopping.abort();
     clearTimeout(this.timer);
     await this.running;
+    await this.mailing;
   }
 
   private sendWaiting(): Promise<void> {
+    if (this.options.email) this.mail();
     return inSpan(traces, "push.flush", {}, errorKind, async (span) => {
       let items = 0;
       const outcomes: string[] = [];
-      let retryIn: number | undefined;
-      const { email } = this.options;
-      // A scope both lists is worked once.
-      const targets = async (db: Db) => {
-        const all = [...(await pushTargets(db)), ...(email ? await emailTargets(db) : [])];
-        return [...new Map(all.map((t) => [`${t.workspaceId}\u0000${t.userId}`, t])).values()];
-      };
       // Per workspace and recipient (`eachScope`); once, as is, on a single-tenant database.
-      await eachScope(this.db, targets, async () => {
-        if (email) {
-          const mailed = await sendEmails(this.db, email.send, email.appUrl, (item) => this.stillTheirs(item));
-          if (mailed.failed) outcomes.push("failed");
-          if (mailed.retryIn !== undefined) retryIn = Math.min(retryIn ?? mailed.retryIn, mailed.retryIn);
-        }
+      await eachScope(this.db, pushTargets, async () => {
         const waiting = await waitingItems(this.db);
         const failed = await failedItems(this.db);
         items += waiting.length + failed.length;
@@ -363,8 +357,6 @@ export class PushSender {
         );
       });
       span.setAttribute("dispand.push.items", items);
-      // A person held back by the hour gets their e-mail once it is up.
-      if (retryIn !== undefined) this.wake(retryIn);
       if (items === 0 && !outcomes.includes("failed")) {
         // Nothing waits: a streak of failures is over.
         this.failures = 0;
@@ -372,6 +364,47 @@ export class PushSender {
       }
       if (outcomes.includes("failed")) this.wake(retryDelay(++this.failures, this.options.retryMs));
       else this.failures = 0;
+    });
+  }
+
+  /**
+   * The e-mails, apart from the pushes: a mail service slow to answer never holds a push back. One pass at a time; one
+   * asked for meanwhile runs once it is over, as what came meanwhile may need it.
+   */
+  private mail(): void {
+    if (this.mailing) {
+      this.mailAgain = true;
+      return;
+    }
+    this.mailing = (async () => {
+      do {
+        this.mailAgain = false;
+        await this.sendMails();
+      } while (this.mailAgain && !this.stopping.signal.aborted);
+    })()
+      .catch((err: unknown) => {
+        logError("push.mail failed", err);
+        this.wake(retryDelay(++this.mailFailures, this.options.retryMs));
+      })
+      .finally(() => {
+        this.mailing = undefined;
+      });
+  }
+
+  private sendMails(): Promise<void> {
+    return inSpan(traces, "push.mail", {}, errorKind, async () => {
+      const email = this.options.email!;
+      let failed = false;
+      let retryIn: number | undefined;
+      await eachScope(this.db, emailTargets, async () => {
+        const mailed = await sendEmails(this.db, email.send, email.appUrl, (item) => this.stillTheirs(item));
+        failed ||= mailed.failed;
+        if (mailed.retryIn !== undefined) retryIn = Math.min(retryIn ?? mailed.retryIn, mailed.retryIn);
+      });
+      // A person held back by the hour gets their e-mail once it is up.
+      if (retryIn !== undefined) this.wake(retryIn);
+      if (failed) this.wake(retryDelay(++this.mailFailures, this.options.retryMs));
+      else this.mailFailures = 0;
     });
   }
 

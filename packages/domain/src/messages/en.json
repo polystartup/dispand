@@ -1096,8 +1096,8 @@
   "email": {
     "subject_one": "Dispand: something waits for you",
     "subject_other": "Dispand: {{count}} items wait for you",
-    "waiting_one": "1 item waits for you in Dispand:",
-    "waiting_other": "{{count}} items wait for you in Dispand:",
+    "waiting_one": "1 item waits for you in this workspace of Dispand:",
+    "waiting_other": "{{count}} items wait for you in this workspace of Dispand:",
     "off": "You get this e-mail because e-mail notifications are on in Your profile. Turn them off there:",
     "noReply": "Replies to this address aren't read."
   }

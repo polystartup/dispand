@@ -75,8 +75,8 @@ If your session ends without signing out and someone else signs in on that brows
 
 With **E-mail to** *your address* on in **Your profile**, Dispand e-mails you what you chose under **Tell me when**:
 
-- What came after you turned it on, each item once, and at most one e-mail an hour. What comes in the meantime goes in the next one. A failing schedule or trigger is mailed once until you acknowledge its failure in the Inbox.
-- The same sentence as the notification, for the newest item, such as "A Job of *agent* failed.", then how many items wait for you, with a link to the Inbox. It is in the language you chose under **Language**, else in English.
+- What came after you turned it on, each item once. Each workspace has its own e-mails, at most one an hour: what comes in the meantime goes in its next one. A failing schedule or trigger is mailed once until you acknowledge its failure in the Inbox.
+- The same sentence as the notification, for the newest item, such as "A Job of *agent* failed.", then how many items wait for you in that workspace, with a link to its Inbox. It is in the language you chose under **Language**, else in English.
 - Never a question's text, an answer, a proposal, an amount or why a Job failed.
 - A link to **Your profile** to turn it off. Replies to the address it comes from aren't read.
 

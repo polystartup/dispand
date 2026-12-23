@@ -22,21 +22,30 @@ type Item = {
   trial?: boolean;
 };
 
-/** What a push for `count` items says, by the newest: whose budget holds work or whose limit per Job is reached, never an amount nor whether a budget was spent, nor a Job hidden from its recipient. */
-export async function itemText(db: Db, { kind, payload, ownerId, agentName, workflowName, trial }: Item, language: Language, count: number): Promise<string> {
+/**
+ * What a push for `count` items says, by the newest: whose budget holds work or whose limit per Job is reached, never an amount nor whether a budget was spent, nor a Job hidden from its recipient.
+ * `label`: how a name a member wrote is put in it (an e-mail's `mailLabel`).
+ */
+export async function itemText(
+  db: Db,
+  { kind, payload, ownerId, agentName, workflowName, trial }: Item,
+  language: Language,
+  count: number,
+  label = (name: string) => name,
+): Promise<string> {
   if (payload.kind === "notice" && payload.notice === "reached")
     return rendered(language, `inbox.budget.push.${payload.scope}`, {
       // By its agent's name then.
-      agent: (payload.scope === "trigger" ? payload.agentName : payload.name) ?? "",
+      agent: label((payload.scope === "trigger" ? payload.agentName : payload.name) ?? ""),
       count,
     });
   if (payload.kind === "notice" && payload.notice === "jobLimit") {
     const hidden = await hiddenSource(db, payload, ownerId);
     if (hidden) return rendered(language, hidden === "gone" ? "inbox.jobLimit.pushGone" : "inbox.jobLimit.pushPrivate", { count });
-    return rendered(language, "inbox.jobLimit.push", { agent: payload.agentName ?? "", count });
+    return rendered(language, "inbox.jobLimit.push", { agent: label(payload.agentName ?? ""), count });
   }
   return rendered(language, `push.${kind === "approval" ? (trial ? "trialApproval" : "approval") : "question"}`, {
-    agent: agentName ?? workflowName ?? "",
+    agent: label(agentName ?? workflowName ?? ""),
     count,
   });
 }
