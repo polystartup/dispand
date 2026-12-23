@@ -1,0 +1,126 @@
+import { call } from "@orpc/server";
+import { and, eq } from "drizzle-orm";
+import { expect, test, vi } from "vitest";
+import { attachments, runners, stepRuns } from "../db/schema.ts";
+import { JOB_STEP } from "../engine/job-def.ts";
+import { newId } from "../ids.ts";
+import { router } from "../rpc/router.ts";
+import { handleRunnerAttachment } from "../runners/attachments.ts";
+import { RunnerRequestFailed } from "../runners/hub.ts";
+import { asCli, ownerContext, runnerWithClis } from "../runners/test-support.ts";
+import { callPlatformTool } from "./call.ts";
+
+// `files_read` on Claude Code or Codex: the Job's runner copies the file into the session's run folder, fetching it as
+// that session, and Dispand serves that fetch only for a file the session's Job may read now.
+
+/** A Claude Code agent with Work on data on "Invoices" (not "Payroll"), and a Job of it holding session `ses_cli` on the runner. */
+async function setup() {
+  const context = await ownerContext();
+  const { runnerId, token } = await runnerWithClis(context);
+  await context.db.update(runners).set({ protocolVersion: 57 }).where(eq(runners.id, runnerId));
+  const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
+  const table = await call(router.tables.create, { name: "Invoices" }, { context });
+  const other = await call(router.tables.create, { name: "Payroll" }, { context });
+  const upload = async (tableId: string, name: string, text: string) =>
+    (await call(router.files.upload, { tableId, file: new File([text], name) }, { context })).id;
+  const agent = await call(
+    router.agents.create,
+    { name: "Clerk", harnessId: harness.id, systemPrompt: "", bundles: ["data"], dataTables: [table.id] },
+    { context },
+  );
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Go", instructions: "Read.", config: { kind: "manual", placement: "button" } },
+    { context },
+  );
+  const job = async (sessionId: string) => {
+    const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context });
+    await context.db
+      .update(stepRuns)
+      .set({ sessionId, runnerId, startedAt: new Date() })
+      .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, JOB_STEP)));
+    return { runId, ownerId: context.ownerId, workspaceId: context.workspaceId, agentId: agent.id };
+  };
+  const fetched = vi.spyOn(context.hub, "fetchFiles").mockImplementation(async (_runner, msg) => ({ type: "files.fetched", requestId: msg.requestId }));
+  /** The runner's fetch of `id` as session `session`. */
+  const fetch = (id: string, session: string, bearer = token) =>
+    handleRunnerAttachment(
+      new Request(`https://dispand.test/runner/attachments/${id}?session=${session}`, { headers: { authorization: `Bearer ${bearer}` } }),
+      context,
+      id,
+    );
+  return { context, runnerId, table, other, upload, job, fetched, fetch };
+}
+
+test("on a CLI, the runner is asked to copy the file into the session's folder, and the agent gets its path", async () => {
+  const s = await setup();
+  const job = await s.job("ses_cli");
+  const id = await s.upload(s.table.id, "invoice.txt", "Total: 120");
+  const result = await callPlatformTool(s.context, job, "files_read", { attachmentId: id });
+  const path = `.dispand/attachments/${id}/file.txt`;
+  expect(result).toMatchObject({ ok: true, output: { attachmentId: id, path, content: `The file is at ${path} in your working folder, read-only.` } });
+  expect(s.fetched).toHaveBeenCalledWith(
+    s.runnerId,
+    expect.objectContaining({ type: "files.fetch", sessionId: "ses_cli", files: [{ attachmentId: id, path }] }),
+  );
+});
+
+test("a file outside the Job's reach is refused before any runner is asked", async () => {
+  const s = await setup();
+  const job = await s.job("ses_cli");
+  const id = await s.upload(s.other.id, "salaries.txt", "secret");
+  expect(await callPlatformTool(s.context, job, "files_read", { attachmentId: id })).toEqual({ ok: false, error: "Not found" });
+  expect(s.fetched).not.toHaveBeenCalled();
+});
+
+test("a runner too old for files.fetch, one that says why not, or one offline: the agent is told, nothing is said found", async () => {
+  const s = await setup();
+  const job = await s.job("ses_cli");
+  const id = await s.upload(s.table.id, "invoice.txt", "Total: 120");
+  s.fetched.mockResolvedValueOnce({ type: "files.fetched", requestId: "q", error: "This session isn't running on its runner any more." });
+  expect(await callPlatformTool(s.context, job, "files_read", { attachmentId: id })).toEqual({
+    ok: false,
+    error: "This session isn't running on its runner any more.",
+  });
+  s.fetched.mockRejectedValueOnce(new RunnerRequestFailed("runner offline"));
+  expect(await callPlatformTool(s.context, job, "files_read", { attachmentId: id })).toEqual({
+    ok: false,
+    error: "The runner couldn't be reached: try again in a moment.",
+  });
+  await s.context.db.update(runners).set({ protocolVersion: 53 }).where(eq(runners.id, s.runnerId));
+  expect(await callPlatformTool(s.context, job, "files_read", { attachmentId: id })).toEqual({
+    ok: false,
+    error: "This agent's runner is too old to receive files: ask its owner to update it.",
+  });
+  expect(s.fetched).toHaveBeenCalledTimes(2);
+});
+
+test("the runner's fetch as a session serves only a file that session's Job may read now", async () => {
+  const s = await setup();
+  await s.job("ses_cli");
+  const mine = await s.upload(s.table.id, "invoice.txt", "Total: 120");
+  const outside = await s.upload(s.other.id, "salaries.txt", "secret");
+  // Another Job's file, of the same agent: a session of this Job doesn't get it.
+  const earlier = await s.job("ses_earlier");
+  const theirs = newId("att");
+  await s.context.db.insert(attachments).values({
+    id: theirs,
+    workspaceId: s.context.workspaceId,
+    ownerId: s.context.ownerId,
+    jobId: earlier.runId,
+    name: "note.txt",
+    mime: "text/plain",
+    size: 4,
+    image: false,
+  });
+  await s.context.files.put(s.context.ownerId, theirs, Buffer.from("mine"));
+  const ok = await s.fetch(mine, "ses_cli");
+  expect(ok.status).toBe(200);
+  expect(await ok.text()).toBe("Total: 120");
+  expect((await s.fetch(outside, "ses_cli")).status).toBe(404);
+  expect((await s.fetch(theirs, "ses_cli")).status).toBe(404);
+  expect((await s.fetch(mine, "ses_nothing")).status).toBe(404);
+  // Another runner's token, for this runner's session: nothing.
+  const otherRunner = await runnerWithClis(s.context, "Laptop");
+  expect((await s.fetch(mine, "ses_cli", otherRunner.token)).status).toBe(404);
+});

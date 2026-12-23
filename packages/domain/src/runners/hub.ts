@@ -98,6 +98,8 @@ type Discover = Extract<ServerToRunner, { type: "tool.discover" }>;
 type Discovered = Extract<RunnerToServer, { type: "tool.discovered" }>;
 type Call = Extract<ServerToRunner, { type: "tool.call" }>;
 type Called = Extract<RunnerToServer, { type: "tool.called" }>;
+type FilesFetch = Extract<ServerToRunner, { type: "files.fetch" }>;
+type FilesFetched = Extract<RunnerToServer, { type: "files.fetched" }>;
 /** A `request` waiting for its reply, from that runner only. */
 type Waiting = { runnerId: string; type: Reply["type"]; resolve: (reply: Reply) => void; reject: (err: Error) => void };
 
@@ -372,6 +374,32 @@ export class RunnerHub {
           .record(performance.now() - started, { "dispand.result": result });
       }
     });
+  }
+
+  /**
+   * Has the runner copy a file a session's agent read into that session's run folder (`files.fetch`, protocol 57): as
+   * `request`. Traced and counted by outcome (`ok`, `refused` when the runner says why not, `failed` offline or timed out).
+   */
+  fetchFiles(runnerId: string, msg: FilesFetch, timeoutMs = 75_000): Promise<FilesFetched> {
+    return traces.startActiveSpan(
+      "runner.files_fetch",
+      { attributes: { "dispand.runner.id": runnerId, "dispand.session.id": msg.sessionId } },
+      async (span) => {
+        let result = "failed";
+        try {
+          const reply = (await this.ask(runnerId, msg, timeoutMs)) as FilesFetched;
+          result = reply.error === undefined ? "ok" : "refused";
+          return reply;
+        } catch (err) {
+          recordError(span, errorKind(err));
+          throw err;
+        } finally {
+          span.setAttribute("dispand.result", result);
+          span.end();
+          counts.counter("dispand.runner.file_fetches").add(1, { "dispand.result": result });
+        }
+      },
+    );
   }
 
   refreshClis(runnerId: string, requestId: string): Promise<CliReply> {
