@@ -481,6 +481,7 @@
       "columns": "Indiquez pour chacune des {{count}} colonnes du fichier le champ qu’elle remplit, ou aucun.",
       "badField": "Chaque colonne remplit un champ différent de la table, que l’on peut remplir depuis un fichier.",
       "parentRequired": "Chaque ligne de cette table a besoin de son « {{field}} », qu’une importation ne sait pas encore remplir.",
+      "unreadableNew": "« {{column}} » a {{count}} cellules qu’un champ texte ne peut pas contenir (plus de 10 000 caractères), la première ligne {{row}} : rien n’a été importé.",
       "wider": "La ligne {{row}} du fichier a plus de cellules que ses {{count}} colonnes : vérifiez son séparateur et ses guillemets."
     }
   },

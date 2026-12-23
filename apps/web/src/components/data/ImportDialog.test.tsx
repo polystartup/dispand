@@ -107,7 +107,7 @@ test("a file the server refuses says why, and nothing can be imported", async ()
 });
 
 test("a CSV file as a new table: named after the file, sent with its name, the table opened", async () => {
-  fake.rows.importNew.mockResolvedValue({ tableId: "tbl_new", added: 2, unreadable: [] });
+  fake.rows.importNew.mockResolvedValue({ tableId: "tbl_new", added: 2 });
   render(
     <QueryClientProvider client={new QueryClient()}>
       <ImportTableButton />
