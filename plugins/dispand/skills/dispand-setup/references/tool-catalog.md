@@ -297,32 +297,51 @@ gives its key, in Dispand once the setup is in: a draft holds no credentials.
   - `PrepareFileUpload`: Prepare file upload
   - `CreateFile`: Create file
   - `SubmitToolFeedback`: Submit tool feedback
-- `catalog:hubspot`, HubSpot: Search, read and update CRM records, marketing and sales content, through HubSpot's hosted server, as the person who signs in. Signs in with the HubSpot client this install provides, or else an MCP connector you create in your HubSpot account. Until HubSpot verifies that client, connecting asks you to type “I accept the risk”. HubSpot built it for a signed-in person, not for unattended runs: no poll preset.
-  - `get_user_details`: Get user details
-  - `get_organization_details`: Get organization details
-  - `discover_hubspot_schema`: Discover hubspot schema
-  - `search_crm_objects`: Search crm objects
-  - `get_crm_objects`: Get crm objects
-  - `query_crm_data`: Query crm data
-  - `search_owners`: Search owners
-  - `search_properties`: Search properties
-  - `get_properties`: Get properties
-  - `query_segments`: Query segments
-  - `get_campaign_attribution_reports`: Get campaign attribution reports
-  - `read_campaign_data`: Read campaign data
-  - `get_marketing_email_analytics`: Get marketing email analytics
-  - `get_aeo_metrics`: Get aeo metrics
-  - `search_intent_signals`: Search intent signals
-  - `get_social_channels`: Get social channels
-  - `read_social_posts`: Read social posts
-  - `get_social_post_analytics`: Get social post analytics
-  - `get_content_analytics_report`: Get content analytics report
-  - `search_conversations`: Search conversations
-  - `get_conversation_channel_metadata`: Get conversation channel metadata
-  - `search_communications`: Search communications
-  - `get_sequences`: Get sequences
-  - `get_sequence_enrollments`: Get sequence enrollments
-  - `get_sales_templates`: Get sales templates
+- `catalog:hubspot`, HubSpot: Search, read and update CRM records, customer conversations, marketing and sales content, through HubSpot's hosted server, as the person who signs in. Signs in with the HubSpot client this install provides, or else an MCP connector you create in your HubSpot account. Until HubSpot verifies that client, connecting asks you to type “I accept the risk”. HubSpot built it for a signed-in person, not for unattended runs: no poll preset.
+  - `crm_property_history` (reads): Crm property history
+  - `discover_hubspot_schema` (reads): Discover hubspot schema
+  - `get_aeo_metrics` (reads): Get aeo metrics
+  - `get_campaign_attribution_reports` (reads): Get campaign attribution reports
+  - `get_connected_accounts` (reads): Get connected accounts
+  - `get_content_analytics_report` (reads): Get content analytics report
+  - `get_conversation_channel_metadata` (reads): Get conversation channel metadata
+  - `get_crm_objects` (reads): Get crm objects
+  - `get_file_import_status` (reads): Get file import status
+  - `get_marketing_email_analytics` (reads): Get marketing email analytics
+  - `get_organization_details` (reads): Get organization details
+  - `get_properties` (reads): Get properties
+  - `get_social_channels` (reads): Get social channels
+  - `get_social_post_analytics` (reads): Get social post analytics
+  - `get_user_details` (reads): Get user details
+  - `query_crm_data` (reads): Query crm data
+  - `query_segments` (reads): Query segments
+  - `read_campaign_data` (reads): Read campaign data
+  - `read_social_posts` (reads): Read social posts
+  - `search_communications` (reads): Search communications
+  - `search_conversations` (reads): Search conversations
+  - `search_crm_objects` (reads): Search crm objects
+  - `search_files_and_folders` (reads): Search files and folders
+  - `search_intent_signals` (reads): Search intent signals
+  - `search_owners` (reads): Search owners
+  - `search_properties` (reads): Search properties
+  - `tool_guidance` (reads): Tool guidance
+  - `import_contacts`: Import contacts
+  - `import_file_from_url`: Import file from url
+  - `manage_aeo_prompts`: Manage aeo prompts
+  - `manage_aeo_recommendations`: Manage aeo recommendations
+  - `manage_campaign_objects`: Manage campaign objects
+  - `manage_crm_objects`: Manage crm objects
+  - `manage_custom_properties`: Manage custom properties
+  - `manage_landing_page`: Manage landing page
+  - `manage_marketing_email`: Manage marketing email
+  - `manage_object_type_activations`: Manage object type activations
+  - `manage_object_type_renames`: Manage object type renames
+  - `manage_onboarding`: Manage onboarding
+  - `manage_pipelines`: Manage pipelines
+  - `manage_segment`: Manage segment
+  - `manage_social_posts`: Manage social posts
+  - `submit_feedback`: Submit feedback
+  - `upload_file`: Upload file
 - `catalog:airtable`, Airtable: List, search, read and change bases, tables, records and automations, through Airtable's hosted server. Signs in to your Airtable account, with no client to enter.
   - `create_automation`: Create automation
   - `delete_automation`: Delete automation
