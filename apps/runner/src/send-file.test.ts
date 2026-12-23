@@ -118,7 +118,7 @@ test("a live session's file is uploaded for its request; a refusal, an upload Di
   });
   await vi.waitFor(() => expect(cwd).not.toBe(""), { timeout: 20_000 });
   await writeFile(join(cwd, "quote.csv"), "item,price\n");
-  const send = (requestId: string, path: string, sessionId = "ses_1") => sessions.sendFile({ type: "files.send", requestId, sessionId, path });
+  const send = (requestId: string, path: string, sessionId = "ses_1") => sessions.handBackFile({ type: "files.send", requestId, sessionId, path });
   expect(await send("q_1", "quote.csv")).toEqual({ type: "files.sent", requestId: "q_1" });
   expect(uploads).toEqual([{ url: "/runner/files/q_1", auth: "Bearer rt_1", body: "item,price\n" }]);
   expect(await send("q_2", "quote.csv")).toEqual({
