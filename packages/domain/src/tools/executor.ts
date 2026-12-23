@@ -95,8 +95,11 @@ export class InstalledTools {
       const result = await this.connector.callAction(connectionTarget(this.db, this.secrets, current), action, args, signal, approved);
       return { ok: true, result, ...(result.confirmed ? { confirmation: "accepted" as const } : {}) };
     } catch (error) {
-      if (error instanceof ConfirmationDeclined) return { ok: false, error: error.stored, confirmation: "declined" };
-      if (error instanceof ToolError) return { ok: false, error: error.stored };
+      // A confirmation Dispand gave is kept even when the call then failed, a second one declined included.
+      if (error instanceof ToolError) {
+        const confirmation = error.confirmed ? "accepted" : error instanceof ConfirmationDeclined ? "declined" : undefined;
+        return { ok: false, error: error.stored, ...(confirmation ? { confirmation } : {}) };
+      }
       if (error instanceof SecretError) return { ok: false, error: stored("tools.call.headers", { name: tool.name }) };
       logError("tool call failed", error, { ref: tool.id });
       return { ok: false, error: stored("tools.call.failed", { name: tool.name }) };

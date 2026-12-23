@@ -123,10 +123,14 @@ describe("a 2026-07-28 server's input_required (Google's form)", () => {
     expect(seen.sent).toBe(0);
   });
 
-  test("a second confirmation after the first is declined: one approval answers one", async () => {
+  test("a second confirmation after the first is declined: one approval answers one, and the first stays recorded", async () => {
     const seen = fresh();
     const target = await serve(modern(seen, () => googleForm(), 2));
-    await expect(connector.callAction(target, "send_message", {}, signal(), true)).rejects.toMatchObject({ say: { key: "tools.fail.confirmRefused" } });
+    // The first one given is kept on the error, for the call's Audit row.
+    await expect(connector.callAction(target, "send_message", {}, signal(), true)).rejects.toMatchObject({
+      say: { key: "tools.fail.confirmRefused" },
+      confirmed: true,
+    });
     expect(seen.answers).toEqual([{ action: "accept", content: { approval_choice: "ALLOW_ONCE" } }, { action: "decline" }]);
     expect(seen.sent).toBe(0);
   });

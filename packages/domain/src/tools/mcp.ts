@@ -237,7 +237,7 @@ function transportFor(
  * a field to fill, a link to open, a second one) is declined, and the call ends with Dispand's reason
  * (`declined`). The server's words are never shown or kept.
  */
-type Confirming = { approved: boolean; confirmed?: true; declined?: "unasked" | "refused" };
+type Confirming = { approved: boolean; calling?: true; confirmed?: true; declined?: "unasked" | "refused" };
 
 /**
  * The answer that says yes and nothing more to a confirmation form, or null when the form asks for
@@ -263,7 +263,8 @@ export function plainConfirmation(params: { mode?: string; requestedSchema?: { p
 function answerConfirmations(client: Client, confirming: Confirming) {
   client.setRequestHandler("elicitation/create", (request) => {
     const yes = plainConfirmation(request.params as Parameters<typeof plainConfirmation>[0]);
-    if (confirming.approved && yes && !confirming.confirmed && !confirming.declined) {
+    // Only while the approved `tools/call` is under way: never one pushed during the handshake.
+    if (confirming.approved && confirming.calling && yes && !confirming.confirmed && !confirming.declined) {
       confirming.confirmed = true;
       return { action: "accept", content: yes };
     }
@@ -597,15 +598,15 @@ export function createMcpConnector(
     const secrets = new Set<string>();
     const auth = await using(target, secrets);
     const confirming: Confirming = { approved };
-    const result = await withClient(target, net, CALL_TIMEOUT_MS, signal, (client, options) => client.callTool({ name: action, arguments: args }, options), {
-      auth,
-      confirming,
-    }).catch((error: unknown) => {
-      // A server that fails the call once declined doesn't hide why.
-      if (confirming.declined) throw declined(target, confirming.declined);
-      throw error;
+    const call = (client: Client, options: { signal: AbortSignal; timeout: number }) => {
+      confirming.calling = true;
+      return client.callTool({ name: action, arguments: args }, options);
+    };
+    const result = await withClient(target, net, CALL_TIMEOUT_MS, signal, call, { auth, confirming }).catch((error: unknown) => {
+      // A server that fails the call once declined doesn't hide why, nor one that fails it once confirmed that it was.
+      throw kept(confirming.declined ? declined(target, confirming.declined) : error, confirming);
     });
-    if (confirming.declined) throw declined(target, confirming.declined);
+    if (confirming.declined) throw kept(declined(target, confirming.declined), confirming);
     // The server got the headers and may send them back: redacted before the text is cut.
     const clean = <T>(value: T) => storable(redact(value, target.headers, [...(target.urlSecrets ?? []), ...secrets]));
     return { ...resultOf(result, clean), ...(confirming.confirmed ? { confirmed: true as const } : {}) };
@@ -623,6 +624,12 @@ function resultOf(result: CallToolResult, clean: <T>(value: T) => T): ToolResult
     ...(files.length > 0 ? { files } : {}),
     ...(result._meta?.result_has_more === true ? { hasMore: true } : {}),
   };
+}
+
+/** `error`, marked when Dispand gave the call's server a confirmation before it failed. */
+function kept(error: unknown, confirming: Confirming): unknown {
+  if (confirming.confirmed && error instanceof ToolError) error.confirmed = true;
+  return error;
 }
 
 const declined = (target: ToolTarget, why: NonNullable<Confirming["declined"]>) =>

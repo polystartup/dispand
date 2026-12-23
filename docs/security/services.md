@@ -36,9 +36,10 @@
   after the first. URL mode isn't declared, so a link to open is refused by the SDK. A declined call fails with
   Dispand's reason, even if the server answers after; the server's message is never shown, stored or put in a prompt, so
   a server gains no way to reach a person beyond the Approval card Dispand already shows, and no text in Dispand's
-  words. A call answers at most two requests (rounds, or pushed requests; later pushed ones are dropped), within the
+  words. A request pushed before the `tools/call` is sent (during the handshake) is never accepted. A call answers at most two requests (rounds, or pushed requests; later pushed ones are dropped), within the
   call's own deadline: nothing waits for a person, so no connection or Job is held. The `tool.call` and `poll.run`
-  rows say whether a confirmation was `accepted` or `declined`; a Tool step's call writes no row, and its step fails
+  rows say whether a confirmation was `accepted` (whenever Dispand gave one, even if the call then failed or a second
+  request was declined) or `declined`; a Tool step's call writes no row, and its step fails
   with the reason. Not done yet: turning a confirmation in an unasked call into an Approval. A 2026-07-28 server's
   `requestState` lets a later change ask the person and retry without holding the call.
 - **A page open since before someone else's save neither drops nor misdirects a tool's credentials.**
