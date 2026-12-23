@@ -332,6 +332,7 @@
       "rows_create": "Ajouter une ligne à une table",
       "rows_update": "Modifier des valeurs d’une ligne",
       "rows_delete": "Supprimer des lignes",
+      "rows_import_file": "Importer un fichier CSV dans une table",
       "memory_remove": "Retirer une entrée d’une mémoire : les Jobs suivants n’en partent plus",
       "pages_build": "Créer une page",
       "workflows_save": "Enregistrer un workflow : ses étapes s’exécutent sans rien demander"
@@ -448,6 +449,7 @@
       "rows_create": { "tableId": "Table", "values": "Valeurs" },
       "rows_update": { "id": "Ligne", "values": "Nouvelles valeurs" },
       "rows_delete": { "ids": "Lignes" },
+      "rows_import_file": { "tableId": "Table", "attachmentId": "Fichier", "map": "Colonnes", "dryRun": "Essai à blanc", "startJobs": "Lancer des Jobs" },
       "memory_remove": { "scope": "Mémoire", "tableId": "Table", "path": "Chemin" },
       "workflows_save": { "id": "Workflow", "name": "Nom", "def": "Définition" }
     },
@@ -518,6 +520,7 @@
       "rows_create": "Ajouter une ligne à <0/>.",
       "rows_update": "Modifier des valeurs de la ligne <0/>.",
       "rows_delete": "Supprimer ces lignes.",
+      "rows_import_file": "Importer un fichier CSV dans <0/>.",
       "memory_remove": "Retirer l’entrée de mémoire {{path}}.",
       "memory_remove_table": "Retirer l’entrée de mémoire {{path}} de <0/>.",
       "memory_remove_workspace": "Retirer l’entrée de mémoire {{path}} de la mémoire de l’espace de travail, que lisent tous les agents.",

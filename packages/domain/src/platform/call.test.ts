@@ -189,6 +189,7 @@ test("a tool of a bundle the Job doesn't have is refused", async () => {
     "rows_create",
     "rows_delete",
     "rows_get",
+    "rows_import_file",
     "rows_list",
     "rows_update",
     "tables_get",
@@ -489,6 +490,7 @@ test("a Job's change of a table, a field or a row whose Audit row can't be writt
   const phone = await call(router.fields.create, { tableId: t1.id, name: "Phone", type: "text" }, { context });
   // Deleted apart from Phone: an approved item that names a field whose change was refused is never made.
   const fax = await call(router.fields.create, { tableId: t1.id, name: "Fax", type: "text" }, { context });
+  const csv = (await call(router.files.upload, { tableId: t1.id, file: new File(["Name\nGrace\n"], "people.csv") }, { context })).id;
   const calls: Record<string, Record<string, unknown>> = {
     tables_create: { name: "Invoices" },
     tables_rename: { id: t1.id, name: "People" },
@@ -502,6 +504,7 @@ test("a Job's change of a table, a field or a row whose Audit row can't be writt
     rows_create: { tableId: t1.id, values: { [name.id]: "Grace" } },
     rows_update: { id: r1.id, values: { [name.id]: "Ada L." } },
     rows_delete: { ids: [r1.id] },
+    rows_import_file: { tableId: t1.id, attachmentId: csv, dryRun: false },
   };
   // Every tool of a Job's that changes a table, a field or a row.
   const changing = PLATFORM_TOOLS.filter((t) => /^(tables|fields|rows)\./.test(t.path) && (t.write || t.grant)).map((t) => t.name);

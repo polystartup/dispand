@@ -78,6 +78,7 @@ test("the endpoint lists the Job's tools and runs one", async () => {
     "rows_create",
     "rows_delete",
     "rows_get",
+    "rows_import_file",
     "rows_list",
     "rows_update",
     "tables_get",
