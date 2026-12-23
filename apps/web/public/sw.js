@@ -11,7 +11,7 @@ self.addEventListener("push", (event) => {
   if (typeof waiting === "number" && "setAppBadge" in self.navigator) {
     event.waitUntil(
       self.clients
-        .matchAll({ type: "window" })
+        .matchAll({ type: "window", includeUncontrolled: true })
         .then(
           (open) => open.some((c) => c.visibilityState === "visible") || (waiting > 0 ? self.navigator.setAppBadge(waiting) : self.navigator.clearAppBadge()),
         )
