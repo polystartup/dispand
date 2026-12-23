@@ -19,6 +19,7 @@ import { CloudConnect } from "../settings/CloudConnect.tsx";
 import { HarnessSheet } from "../settings/HarnessSheet.tsx";
 import { PluginSetupSheet } from "../settings/PluginSetupSheet.tsx";
 import { ToolSignIn } from "../settings/ToolSignIn.tsx";
+import { NotifyPrompt } from "../shell/NotifyPrompt.tsx";
 import { errorMessage } from "../settings/ToolSheet.tsx";
 import { AgentMarkdown } from "./AgentText.tsx";
 import { useConversationPerson } from "./reader.ts";
@@ -122,6 +123,8 @@ function Steps({ data, runId, mine, onDone }: { data: Setup; runId: string; mine
         </div>
       </Collapsible.Content>
       {mine && data.waiting > 0 && <p className="mt-3 text-muted">{t("setup.waiting", { count: data.waiting })}</p>}
+      {/* Work that starts by itself needs its person while they are away: asked once whether this device should tell them. */}
+      {mine && data.startsAlone && <NotifyPrompt className="mt-3" />}
     </Collapsible.Root>
   );
 }

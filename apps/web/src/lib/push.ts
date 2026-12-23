@@ -115,6 +115,38 @@ export async function turnOffDevice(): Promise<void> {
   await subscription.unsubscribe().catch(() => {});
 }
 
+/**
+ * Turn on, from a press: the browser asks for its permission, then this browser is subscribed. Gives the permission and
+ * the device id (null when it isn't on: refused, or a browser that can't get pushes).
+ */
+export async function turnOnDevice(): Promise<{ permission: NotificationPermission; id: string | null }> {
+  const permission = await Notification.requestPermission();
+  if (permission !== "granted" || !pushSupported()) return { permission, id: null };
+  const id = await subscribeDevice();
+  // The server took it for another person's browser (a shared browser): not on for this one.
+  if (!id) throw new Error("not registered");
+  return { permission, id };
+}
+
+// Asked once whether this device should tell its person, on the setup card or at the top of the Inbox: answered either way, not again.
+const ASKED = "dispand-push-asked";
+
+export function promptAnswered(): boolean {
+  try {
+    return localStorage.getItem(ASKED) === "1";
+  } catch {
+    return true;
+  }
+}
+
+export function answerPrompt() {
+  try {
+    localStorage.setItem(ASKED, "1");
+  } catch {
+    // Storage refused: the prompt may show again, nothing else.
+  }
+}
+
 /** Signing out: the server forgets this browser, then the browser drops its subscription. Never blocks signing out. */
 export async function unsubscribeDevice(): Promise<void> {
   try {

@@ -739,6 +739,12 @@
       "removeLabel": "Remove {{device}}"
     }
   },
+  "prompt": {
+    "label": "Notifications on this device",
+    "text": "Get told on this device when an agent needs you, even with Dispand closed.",
+    "later": "Not now",
+    "on": "On: this device tells you when an agent asks."
+  },
   "update": {
     "intro": "{{assistant}} merged these values for the update of {{plugin}}. Answer each one: until you accept it, yours stays.",
     "introUnnamed": "{{assistant}} merged these values for a plugin’s update. Answer each one: until you accept it, yours stays.",
