@@ -25,7 +25,7 @@ const { Route } = await import("./_app.inbox.tsx");
 
 beforeEach(() => {
   fake.questions.setups.mockResolvedValue([]);
-  fake.questions.stuck.mockResolvedValue({ signIns: [], runners: [] });
+  fake.questions.stuck.mockResolvedValue({ signIns: [], runners: [], polls: [] });
 });
 afterEach(() => {
   cleanup();
@@ -417,6 +417,7 @@ test("a tool whose sign-in stopped working is stuck, with what uses it, who sign
   fake.questions.stuck.mockResolvedValue({
     signIns: [{ id: "tool_gmail", name: "Gmail", signedInAt, signedInBy: "Ada", agents: 2, triggers: 1 }],
     runners: [],
+    polls: [],
   });
   const user = inboxWith([]);
   const section = within(await screen.findByRole("region", { name: "Stuck" }));
@@ -439,6 +440,7 @@ test("a runner that holds Jobs back is stuck, offline or refused for its version
       { id: "rnr_2", name: "Lab box", since, jobs: 1, refused: true },
       { id: "rnr_3", name: "Ana's laptop", since, jobs: 0, refused: false },
     ],
+    polls: [],
   });
   inboxWith([]);
   const section = within(await screen.findByRole("region", { name: "Stuck" }));
@@ -450,6 +452,24 @@ test("a runner that holds Jobs back is stuck, offline or refused for its version
   // Only others' private conversations wait there: how many isn't said.
   expect(await section.findByRole("article", { name: "Work waits for the runner Ana's laptop." })).toBeTruthy();
   expect(screen.queryByText("Nothing waits for you")).toBeNull();
+});
+
+test("a poll that keeps failing is stuck, with when it last tried and Open the trigger", async () => {
+  const at = new Date("2026-12-23T09:30:00Z");
+  fake.questions.stuck.mockResolvedValue({
+    signIns: [],
+    runners: [],
+    polls: [
+      { id: "trg_1", name: "New orders", agentId: "agent_1", failed: true, at },
+      { id: "trg_2", name: "Returns", agentId: "agent_1", failed: false, at },
+    ],
+  });
+  inboxWith([]);
+  const section = within(await screen.findByRole("region", { name: "Stuck" }));
+  const orders = within(await section.findByRole("article", { name: "The last 3 polls of New orders failed." }));
+  expect(orders.getByText(/^Last tried on /)).toBeTruthy();
+  expect(orders.getByRole("link", { name: "Open the trigger" })).toBeTruthy();
+  expect(await section.findByRole("article", { name: "The last 3 polls of Returns didn't go through." })).toBeTruthy();
 });
 
 test("an agent's inbox shows none of the reader's setups", async () => {

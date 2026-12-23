@@ -5,7 +5,7 @@ import { z } from "zod";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { type FailureEntry, FailureItem } from "../components/questions/FailureItem.tsx";
-import type { HeldRunner, LostSignIn } from "../components/questions/StuckItem.tsx";
+import type { FailingPoll, HeldRunner, LostSignIn } from "../components/questions/StuckItem.tsx";
 import { InboxItem } from "../components/questions/InboxItem.tsx";
 import { NoticeItem } from "../components/questions/NoticeItem.tsx";
 import { Empty } from "../components/settings/parts.tsx";
@@ -18,6 +18,7 @@ import { useWaitingSetups } from "../lib/waiting-setups.ts";
 
 // Its rows are the setup card's, which bring the chat stack: loaded once an entry needs them.
 const StuckSignIn = lazy(() => loadPart(() => import("../components/questions/StuckItem.tsx").then((m) => ({ default: m.StuckSignIn }))));
+const StuckPoll = lazy(() => loadPart(() => import("../components/questions/StuckItem.tsx").then((m) => ({ default: m.StuckPoll }))));
 const StuckRunner = lazy(() => loadPart(() => import("../components/questions/StuckItem.tsx").then((m) => ({ default: m.StuckRunner }))));
 const SetupItem = lazy(() => loadPart(() => import("../components/questions/SetupItem.tsx").then((m) => ({ default: m.SetupItem }))));
 
@@ -52,7 +53,7 @@ function Inbox() {
   const failed = actor ? [] : (failures.data ?? []);
   // Read again each minute too: a runner becomes stuck by time alone, which no Inbox change says.
   const stuckList = useQuery({ ...orpc.questions.stuck.queryOptions(), enabled: !actor, refetchInterval: 60_000 });
-  const stuckCount = actor ? 0 : (stuckList.data?.signIns.length ?? 0) + (stuckList.data?.runners.length ?? 0);
+  const stuckCount = actor ? 0 : (stuckList.data?.signIns.length ?? 0) + (stuckList.data?.runners.length ?? 0) + (stuckList.data?.polls.length ?? 0);
   const toldList = useQuery({ ...orpc.questions.notices.queryOptions({ input: { status: "all" } }), enabled: !actor });
   const told = actor ? [] : (toldList.data ?? []);
   const setupList = useWaitingSetups(!actor);
@@ -187,7 +188,7 @@ function Inbox() {
 }
 
 /** The Stuck group (`questions.stuck`): what can't go on by itself, each item with its one way out. */
-function StuckGroup({ list }: { list: UseQueryResult<{ signIns: LostSignIn[]; runners: HeldRunner[] }> }) {
+function StuckGroup({ list }: { list: UseQueryResult<{ signIns: LostSignIn[]; runners: HeldRunner[]; polls: FailingPoll[] }> }) {
   const { t } = useTranslation("questions");
   const queryClient = useQueryClient();
   // A runner becomes stuck by time alone, which no Inbox change says: the bell is counted again when the list changes.
@@ -196,8 +197,9 @@ function StuckGroup({ list }: { list: UseQueryResult<{ signIns: LostSignIn[]; ru
   }, [list.data, queryClient]);
   const lost = list.data?.signIns ?? [];
   const held = list.data?.runners ?? [];
+  const failing = list.data?.polls ?? [];
   if (list.error && !list.data) return <NotLoaded>{t("stuck.loadFailed")}</NotLoaded>;
-  if (lost.length + held.length === 0) return null;
+  if (lost.length + held.length + failing.length === 0) return null;
   return (
     <section aria-labelledby="inbox-stuck" className="mt-10">
       <h2 id="inbox-stuck" className="mb-3 text-[13px] font-medium uppercase tracking-wide text-muted">
@@ -208,6 +210,13 @@ function StuckGroup({ list }: { list: UseQueryResult<{ signIns: LostSignIn[]; ru
           <li key={runner.id} id={`item-${runner.id}`}>
             <Suspense fallback={null}>
               <StuckRunner runner={runner} />
+            </Suspense>
+          </li>
+        ))}
+        {failing.map((poll) => (
+          <li key={poll.id} id={`item-${poll.id}`}>
+            <Suspense fallback={null}>
+              <StuckPoll poll={poll} />
             </Suspense>
           </li>
         ))}

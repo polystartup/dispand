@@ -800,6 +800,12 @@
       "offline": "It has been offline since {{when}}.",
       "refused": "Since {{when}}, it can't connect until it is updated.",
       "action": "Open the runner"
+    },
+    "poll": {
+      "failed": "The last {{count}} polls of {{trigger}} failed.",
+      "missed": "The last {{count}} polls of {{trigger}} didn't go through.",
+      "at": "Last tried on {{when}}.",
+      "action": "Open the trigger"
     }
   },
   "failure": {

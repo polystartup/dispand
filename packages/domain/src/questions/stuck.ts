@@ -1,7 +1,7 @@
 import { servedProtocol } from "@dispand/runner-protocol";
 import { and, count, eq, inArray, isNull, lt, not, notInArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { agentTools, harnesses, runners, runs, stepRuns, tools, triggers, user } from "../db/schema.ts";
+import { agents, agentTools, harnesses, polls, runners, runs, stepRuns, tools, triggers, user } from "../db/schema.ts";
 import { idleChat } from "../engine/discovery.ts";
 import { ACTIVE_STEP } from "../engine/step-status.ts";
 import { type RunReader, readableRun } from "../workspace/access.ts";
@@ -117,5 +117,45 @@ export function heldRunners(reader: RunReader, hub: Pick<RunnerHub, "isOnline">,
       .map(({ protocolVersion, ...r }) => ({ ...r, refused: protocolVersion !== null && !servedProtocol(protocolVersion) }));
     span.setAttribute("dispand.stuck.runners", held.length);
     return held;
+  });
+}
+
+/** How many polls in a row failed or were skipped before a poll is stuck: one or two is a server's bad minute. */
+export const POLLS_MISSED = 3;
+
+/**
+ * The enabled polls of the workspace whose last `POLLS_MISSED` polls failed or were skipped, for the trigger's person (who
+ * last saved it) and the workspace's managers, by name: whether all of them failed (rather than some skipped), and when the
+ * last one was.
+ */
+export function failingPolls(db: Db, readerId: string, { workspaceId, role }: Pick<Access, "workspaceId" | "role">) {
+  return inSpan(traces, "questions.failing_polls", {}, errorKind, async (span) => {
+    const manages = role === "owner" || role === "manager";
+    // Its latest polls that came to something (`calling` is one under way).
+    const last = sql`(select ${polls.status} as status, ${polls.at} as at from ${polls} where ${polls.triggerId} = ${triggers.id}
+      and ${polls.status} <> 'calling' order by ${polls.at} desc limit ${POLLS_MISSED})`;
+    const missed = sql<number>`(select count(*) from ${last} l where l.status in ('failed', 'skipped'))`.mapWith(Number);
+    const rows = await db
+      .select({
+        id: triggers.id,
+        name: triggers.name,
+        agentId: triggers.agentId,
+        failed: sql<boolean>`(select count(*) from ${last} l where l.status = 'failed') = ${POLLS_MISSED}`,
+        at: sql<Date>`(select max(l.at) from ${last} l)`.mapWith(polls.at),
+      })
+      .from(triggers)
+      .innerJoin(agents, eq(agents.id, triggers.agentId))
+      .where(
+        and(
+          eq(agents.workspaceId, workspaceId),
+          eq(triggers.kind, "poll"),
+          eq(triggers.enabled, true),
+          manages ? undefined : eq(triggers.ownerId, readerId),
+          sql`${missed} = ${POLLS_MISSED}`,
+        ),
+      )
+      .orderBy(triggers.name, triggers.id);
+    span.setAttribute("dispand.stuck.polls", rows.length);
+    return rows;
   });
 }
