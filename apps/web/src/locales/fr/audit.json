@@ -42,6 +42,10 @@
       "failureAcknowledged": "Échec pris en compte",
       "rerun": "Job en échec relancé"
     },
+    "case": {
+      "kept": "Entrée d’un Job gardée comme cas",
+      "deleted": "Cas supprimé"
+    },
     "checkpoint": {
       "reached": "Point de contrôle atteint",
       "answered": "Point de contrôle répondu"
@@ -181,6 +185,7 @@
   },
   "resource": {
     "job": "Job",
+    "case": "Cas",
     "root": "Cause racine",
     "question": "Question",
     "consult": "Consultation",
@@ -278,6 +283,7 @@
     "item": "Élément",
     "items": "Éléments",
     "jobs": "Jobs",
+    "cases": "Cas",
     "fields": "Champs",
     "events": "Événements",
     "found": "Trouvés",
@@ -335,6 +341,7 @@
   },
   "family": {
     "job": "Jobs",
+    "case": "Cas",
     "checkpoint": "Points de contrôle",
     "question": "Questions et approbations",
     "consult": "Consultations",

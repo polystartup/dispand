@@ -45,6 +45,7 @@ const OUTSIDE: Record<string, string> = {
   poll_items: "a polled item: its own content is retention's too, swept as an item",
   conversation_reads: "ids: which conversations of its person a conversation read, and the runners it left",
   attachments: "files: a Job's go with the messages that carried them (`sweepAttachments`)",
+  cases: "a kept copy of its Job's input, with a title and a note: content, deleted at its own time (`retention/cases.ts`)",
   personal_grants: "ids and times of a personal action's grant",
   plugin_conflicts: "a plugin update's conflicts still to decide: what the owner compares, kept until the plugin or its element goes",
   push_deliveries: "ids and times of a push",

@@ -34,6 +34,8 @@ const LISTED: Record<string, [Kind, string]> = {
   "artifacts.step_run_id → step_runs": ["written", "artifacts/show.ts: the Job's own step"],
   "attachments.job_id → runs": ["written", "keepJobFiles: the run's workspace"],
   "attachments.table_id → tables": ["checked", "lockAttachments"],
+  "cases.agent_id → agents": ["written", "jobs/cases.ts: the Job's agent, locked in the caller's workspace"],
+  "cases.source_run_id → runs": ["written", "jobs/cases.ts: a Job of the caller's workspace"],
   "chat_queue.run_id → runs": ["child", "the run's queue"],
   "chat_queue.step_run_id → step_runs": ["written", "Engine.sendChat: the run's chat step"],
   "cloud_sessions.step_run_id → step_runs": ["child", "the step's session"],

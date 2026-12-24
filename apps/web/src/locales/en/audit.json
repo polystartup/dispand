@@ -42,6 +42,10 @@
       "failureAcknowledged": "Failure acknowledged",
       "rerun": "Failed Job run again"
     },
+    "case": {
+      "kept": "Job's input kept as a case",
+      "deleted": "Case deleted"
+    },
     "checkpoint": {
       "reached": "Checkpoint reached",
       "answered": "Checkpoint answered"
@@ -181,6 +185,7 @@
   },
   "resource": {
     "job": "Job",
+    "case": "Case",
     "root": "Root cause",
     "question": "Question",
     "consult": "Consult",
@@ -278,6 +283,7 @@
     "item": "Item",
     "items": "Items",
     "jobs": "Jobs",
+    "cases": "Cases",
     "fields": "Fields",
     "events": "Events",
     "found": "Found",
@@ -335,6 +341,7 @@
   },
   "family": {
     "job": "Jobs",
+    "case": "Cases",
     "checkpoint": "Checkpoints",
     "question": "Questions and Approvals",
     "consult": "Consults",

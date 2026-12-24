@@ -25,6 +25,8 @@ export const AUDIT_ACTIONS = [
   "job.skipped",
   "job.failureAcknowledged",
   "job.rerun",
+  "case.kept",
+  "case.deleted",
   "checkpoint.reached",
   "checkpoint.answered",
   "question.asked",
@@ -126,6 +128,7 @@ export const AUDIT_FAMILIES = [...new Set(AUDIT_ACTIONS.map((a) => a.slice(0, a.
 /** What a row is about. */
 export const AUDIT_RESOURCES = [
   "job",
+  "case",
   "root",
   "question",
   "consult",
@@ -294,6 +297,8 @@ export const AuditDetails = z
     item: n,
     items: n,
     jobs: n,
+    /** Cases past their time that retention deleted (`workspace.contentRemoved`). */
+    cases: n,
     fields: n,
     events: n,
     found: n,

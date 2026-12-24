@@ -28,6 +28,7 @@ import { type Cell, type Choice, FIELD_TYPES } from "../data/fields.ts";
 import type { MemoryTarget } from "../memory/model.ts";
 import type { Bundle } from "../platform/bundles.ts";
 import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
+import type { KeptInput } from "../engine/kept-input.ts";
 import type { WidgetConfig } from "../pages/config.ts";
 import type { WidgetLayout } from "../pages/layout.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
@@ -1064,6 +1065,41 @@ export const runs = pgTable(
     index("runs_workspace_idx").on(t.workspaceId, t.createdAt, t.id),
     oneOf(t.source, RUN_SOURCES),
     oneOf(t.status, RUN_STATUSES),
+  ],
+);
+
+/** What a case holds: a poll item, a webhook delivery or a table change, as its Job was given it. */
+export type CaseInput = Extract<KeptInput, { kind: "poll" | "webhook" | "event" }>;
+
+/**
+ * A Job's input a person kept, to check a change of its agent against (`jobs/cases.ts`): a copy, so it outlives the Job's
+ * content, but never past `content_until`, when that content would go (`retention/cases.ts`).
+ */
+export const cases = pgTable(
+  "cases",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    input: jsonb("input").$type<CaseInput>().notNull(),
+    // Computed when kept, never typed. Content, as the note is.
+    title: text("title").notNull(),
+    note: text("note"),
+    sourceRunId: text("source_run_id").references(() => runs.id, { onDelete: "set null" }),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    contentUntil: timestamp("content_until", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    index("cases_workspace_idx").on(t.workspaceId),
+    index("cases_agent_idx").on(t.agentId, t.createdAt),
+    // One case at most per Job.
+    uniqueIndex("cases_source_run_idx").on(t.sourceRunId),
+    index("cases_content_until_idx").on(t.contentUntil),
   ],
 );
 
