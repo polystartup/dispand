@@ -170,7 +170,11 @@
   resource (the grant's id), filed under the grant's person in its workspace; `connector.revoked` is written only by the one end path
   (`endGrant`), in the transaction that ends the grant, with the client's label (`clientLabel`, never its URL) and why
   (`reason`: `person`, `manager`, `reuse`, `expired`, `client`, `never-exchanged`, `access-lost`); a person or the
-  scheduler (an end found at use: refresh tokens gone, access lost) is the actor.
+  scheduler (an end found at use: refresh tokens gone, access lost) is the actor. **Access tokens** (`tokens/`):
+  `token.created`, `token.revoked` (`by`: `self` or `manager`) and `token.ended` (`reason`: `accessLost`), on the `token`
+  resource (the token's id), filed under its person in its workspace, with its name (`tokenName`) and read groups (`groups`),
+  never the token or its digest; both ends are written only by `endTokens`, in the transaction that deletes the token. One
+  past its end date writes none.
   What a person does to their own account through Better Auth is written through one callback (`AuthOptions.audit`, built by the
   app on the domain database with `auditPerson`), one row per workspace they can open, on the `user` resource: `profile.signedIn`
   for a completed sign-in only (an email and password that made a session, or the two-factor sign-in code or backup code that did;
