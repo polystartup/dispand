@@ -468,7 +468,7 @@ test("an agent whose instructions or harness change without new rights has its o
         consequences: [{ item: 1, kind: "access" }],
         items: [
           { tool: "tables_create", input: { name: "Requests" }, refs: [], used: false, creates: "table" },
-          { tool: "agents_update", input: { id: "agent_2", instructions: "Answer briefly.", harness: "codex" }, refs: ["id"], used: false },
+          { tool: "agents_update", input: { id: "agent_2", systemPrompt: "Answer briefly.", harnessId: "harness_2" }, refs: ["id"], used: false },
         ],
         names: { ...factory.names, agent_2: { kind: "agent", name: "Bookkeeper" } },
       }}

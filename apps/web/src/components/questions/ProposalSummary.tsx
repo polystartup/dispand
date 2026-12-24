@@ -239,8 +239,10 @@ function Overview({ proposal, grants }: { proposal: ProposalView; grants: NonNul
           {
             kind: "access" as const,
             node: (() => {
-              const subjects = retuned.map((c) => subjectOf(proposal.items[c.item]!, proposal));
-              const what = t("proposal.overview.agentChanged", { count: retuned.length });
+              // One line per agent, however many of its items change it.
+              const agents = [...new Map(retuned.map((c) => [(proposal.items[c.item]!.input as { id?: string }).id ?? c.item, c])).values()];
+              const subjects = agents.map((c) => subjectOf(proposal.items[c.item]!, proposal));
+              const what = t("proposal.overview.agentChanged", { count: agents.length });
               return subjects.every((s) => s !== undefined) ? (
                 <Trans t={t} i18nKey="proposal.overview.named" values={{ what }} components={[<span>{named(subjects)}</span>]} />
               ) : (

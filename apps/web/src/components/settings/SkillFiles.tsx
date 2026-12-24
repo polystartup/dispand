@@ -61,7 +61,7 @@ export function SkillFiles({
             variant="ghost"
             size="sm"
             disabled={busy}
-            aria-label={t("files.removeLabel", { path: f.path })}
+            aria-label={t("files.removeLabel", { path: visibleText(f.path) })}
             onClick={() => onRemove(f.path)}
           >
             {t("files.remove")}
@@ -73,7 +73,7 @@ export function SkillFiles({
         <li key={path} className="flex items-center gap-2 py-2">
           <span className="min-w-0 flex-1">
             <span data-path className="block truncate font-mono text-faint line-through">
-              {path}
+              {visibleText(path)}
             </span>
             <span className="block text-muted">{t("files.removed")}</span>
           </span>

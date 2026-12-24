@@ -68,5 +68,5 @@
     "title": "Mémoire de l’espace de travail",
     "description": "Tout l’espace de travail la lit, et des agents s’en servent."
   },
-  "hiddenText": "Cette entrée contient des caractères invisibles ; chacun est écrit ⟨U+…⟩. L'accepter la garde telle quelle."
+  "hiddenText": "Cette entrée contient des caractères invisibles ; chacun est écrit ⟨U+…⟩."
 }

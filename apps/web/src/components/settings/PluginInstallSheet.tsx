@@ -201,7 +201,7 @@ function InstallForm({
                     checked={servers.has(s.name)}
                     onChange={() => setServers((prev) => toggled(prev, s.name))}
                     label={visibleText(s.name)}
-                    detail={s.url ? visibleText(s.url) : t("install.httpServer")}
+                    detail={s.url == null ? t("install.httpServer") : visibleText(s.url)}
                   />
                   {servers.has(s.name) &&
                     s.settings.map((name) => (

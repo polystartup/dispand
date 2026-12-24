@@ -19,7 +19,9 @@ test("against the pinned revision, each file says whether it is new, changed or 
   expect(items.find((t) => t.includes("new⟨U+2066⟩.sh"))).toContain("(new)");
   expect(items.find((t) => t.includes("old.sh"))).toContain("rm x");
   // Changed by a hidden character only: still changed, and the character written out.
-  expect(items.find((t) => t.startsWith("File run.sh"))).toContain("echo a⟨U+200B⟩");
+  const run = items.find((t) => t.startsWith("File run.sh"));
+  expect(run).toContain("(changed)");
+  expect(run).toContain("echo a⟨U+200B⟩");
   // Too large to diff: both versions, the pinned one struck.
   const big = screen.getAllByRole("listitem").find((li) => li.textContent.includes("big.sh"))!;
   const pres = [...big.querySelectorAll("pre")];
