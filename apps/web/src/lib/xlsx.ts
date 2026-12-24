@@ -2,8 +2,11 @@ import { type Cell, cellText, type FieldSchema } from "@dispand/domain/data/fiel
 
 type Row = { values: Record<string, Cell> };
 
-/** Excel refuses these in a sheet name, and a name past 31 characters. */
-export const sheetName = (name: string) => name.replace(/[[\]:*?/\\]/g, "-").slice(0, 31) || "Sheet1";
+/** Excel refuses these in a sheet name, a name past 31 characters, and an apostrophe at either end. */
+export const sheetName = (name: string) => {
+  const trim = (s: string) => s.replace(/^'+|'+$/g, "");
+  return trim(trim(name.replace(/[[\]:*?/\\]/g, "-")).slice(0, 31)) || "Sheet1";
+};
 
 /**
  * A table as an Excel file, loaded only when asked for. Every value is a typed cell, never a
@@ -27,5 +30,6 @@ export async function toXlsx(
   };
   const header = fields.map((f) => ({ value: f.name, fontWeight: "bold" as const }));
   const data = [header, ...rows.map((r) => fields.map((f) => cell(f, r.values[f.id] ?? null)))];
-  return writeExcelFile(data, { sheet: sheetName(table), stickyRowsCount: 1 }).toBlob();
+  // No worker: the page policy has no blob: worker-src, and the library would wait for one forever.
+  return writeExcelFile(data, { sheet: sheetName(table), stickyRowsCount: 1 }, { worker: false }).toBlob();
 }
