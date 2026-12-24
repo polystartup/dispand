@@ -62,11 +62,14 @@ export function ProfileDialog({
   // Leaving loses the backup codes on the page, so it asks first; staying gives the focus back to where it was.
   const [leaving, setLeaving] = useState(false);
   const before = useRef<Element>(null);
-  const change = (next: boolean) => {
-    if (next || !codesShown) return onOpenChange(next);
+  const go = useRef<() => void>(null);
+  const leave = (next: () => void) => {
+    if (!codesShown) return next();
     before.current = document.activeElement;
+    go.current = next;
     setLeaving(true);
   };
+  const change = (next: boolean) => (next ? onOpenChange(true) : leave(() => onOpenChange(false)));
   return (
     <Dialog open={open} onOpenChange={change}>
       <DialogContent
@@ -78,14 +81,14 @@ export function ProfileDialog({
         <DialogTitle>{t("profile.title")}</DialogTitle>
         <DialogDescription>{t("profile.hint")}</DialogDescription>
         <ProfileForm />
-        <SignInMethods returned={returned} />
+        <SignInMethods returned={returned} onLeave={leave} />
         <TwoFactorForm onCodes={setCodesShown} />
         <LeaveCodes
           open={leaving}
           onStay={() => setLeaving(false)}
           onLeave={() => {
             setLeaving(false);
-            onOpenChange(false);
+            go.current?.();
           }}
           onCloseAutoFocus={() => (before.current as HTMLElement | null)?.focus()}
         />

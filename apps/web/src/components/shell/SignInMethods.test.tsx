@@ -31,7 +31,7 @@ function show(
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <SignInMethods returned={returned} />
+      <SignInMethods returned={returned} onLeave={(go) => go()} />
     </QueryClientProvider>,
   );
   return client;

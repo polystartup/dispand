@@ -92,7 +92,7 @@ With two-factor sign-in on, your password alone no longer signs you in: signing 
 2. Enter your **Current password** and choose **Continue**.
 3. Scan the QR code with an authenticator app, such as your phone's password manager. On a phone, choose **Open in your authenticator app** instead. If neither works, choose **Copy key** and paste the key into the app.
 4. Enter the 6 digits the app shows in **Code from your app**, then choose **Turn on**. Until then, two-factor sign-in stays off.
-5. Under "Save your backup codes", keep the ten codes somewhere safe, with **Copy** or **Download as text**, then choose **I saved them**. They aren't shown again: closing **Your profile** or the browser tab before that asks you first, but signing out doesn't.
+5. Under "Save your backup codes", keep the ten codes somewhere safe, with **Copy** or **Download as text**, then choose **I saved them**. They aren't shown again: closing **Your profile** or the browser tab, or leaving to link a provider, before that asks you first, but signing out from the account menu doesn't.
 
 If the connection drops as you turn it on, you may see one of these:
 
