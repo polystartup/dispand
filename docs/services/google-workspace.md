@@ -30,6 +30,9 @@ asked with `access_type=offline` and `prompt=consent`, so Google gives a refresh
   (`createdTime > '{{lastPoll}}'`); a file shared with you later, created before, is not an item.
   A file a Job of that trigger makes with `create_file` or `copy_file` is recorded, from the id the
   call returns, as the trigger's own item (`own`), so it starts no Job: the preset's `creates`.
+  Only while the trigger keeps the preset's item key (`id`): keyed by a name, a person's file of
+  the same name would be skipped. A poll that runs between Google making the file and its
+  recording finds it first and starts one Job for it.
   A file made any other way (another trigger's Job, a conversation, a consult, another app) is an
   ordinary item.
   Calendar has no preset: its listing reads events by their time, never by when they were made.

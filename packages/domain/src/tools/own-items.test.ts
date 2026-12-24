@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { asc, eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { pollItems, runs, tools } from "../db/schema.ts";
+import { pollItems, runs, tools, triggers } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
@@ -116,4 +116,35 @@ test("only a Job that this trigger's item started records its file, and only for
     ["copy-1", "own"],
     ["human-1", "started"],
   ]);
+  // A Job's many files never push the poll's own items out of its history.
+  for (let n = 0; n < 20; n++)
+    await recordOwnItems(s.context.db, runId!, s.tool, "create_file", { ok: true, result: { text: JSON.stringify({ id: `made-${n}` }), isError: false } });
+  // Recorded after the poll, as a running Job's are (the fixed clock is ahead of the database's).
+  await s.context.db
+    .update(pollItems)
+    .set({ firstSeen: s.time.add(MINUTE) })
+    .where(eq(pollItems.status, "own"));
+  const view = await call(router.triggers.get, { id: s.trigger.id }, { context: s.context });
+  expect(view.lastPolls[0]!.items).toMatchObject([{ itemId: "human-1", status: "started" }]);
+});
+
+test("a poll keyed by anything but the preset's file id records no file of its Jobs", async () => {
+  const s = await setup();
+  const [row] = await s.context.db.select().from(triggers).where(eq(triggers.id, s.trigger.id));
+  const config = row!.config;
+  if (config.kind !== "poll") throw new Error("a poll trigger");
+  // Keyed by name, a person's file of the same name would be skipped.
+  await s.context.db
+    .update(triggers)
+    .set({ config: { ...config, idPath: "name" } })
+    .where(eq(triggers.id, s.trigger.id));
+  await s.scheduler.tick();
+  s.time.add(5 * MINUTE);
+  s.add("human-1");
+  const [runId] = await s.scheduler.tick();
+  await recordOwnItems(s.context.db, runId!, s.tool, "create_file", {
+    ok: true,
+    result: { text: JSON.stringify({ id: "f", name: "Report" }), isError: false },
+  });
+  expect(await s.items()).toEqual([["human-1", "started"]]);
 });

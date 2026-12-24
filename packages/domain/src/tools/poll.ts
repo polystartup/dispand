@@ -7,7 +7,7 @@ import { plainText, stored } from "../messages/index.ts";
 import { runnerTarget } from "../plugins/runner-servers.ts";
 import { type RunnerHub, RunnerRequestFailed } from "../runners/hub.ts";
 import type { PollContinuation } from "../triggers/model.ts";
-import { recordAuditAfter } from "../audit/record.ts";
+import { recordAudit } from "../audit/record.ts";
 import { catalogEntry } from "./catalog.ts";
 import type { InstalledTools } from "./executor.ts";
 import type { ToolResult } from "./mcp.ts";
@@ -188,7 +188,8 @@ export async function recordOwnItems(
   action: string,
   called: { ok: true; result: ToolResult } | { ok: false },
 ): Promise<void> {
-  if (!called.ok || called.result.isError || !catalogEntry(tool.catalogId)?.poll?.creates?.includes(action)) return;
+  const preset = catalogEntry(tool.catalogId)?.poll;
+  if (!called.ok || called.result.isError || !preset?.creates?.includes(action)) return;
   const read = called.result.structured ? { ok: true as const, data: called.result.structured } : parse(called.result.text, false);
   if (!read.ok) return;
   const started = await db
@@ -197,7 +198,8 @@ export async function recordOwnItems(
     .innerJoin(triggers, eq(triggers.id, pollItems.triggerId))
     .where(eq(pollItems.runId, runId));
   for (const t of started) {
-    if (t.config.kind !== "poll" || t.config.toolId !== tool.id) continue;
+    // Only by the preset's stable id: under another key (a name), a person's file could match what a Job made.
+    if (t.config.kind !== "poll" || t.config.toolId !== tool.id || t.config.idPath !== preset.idPath) continue;
     const found = itemsOf({ items: [read.data] }, "items", t.config.idPath);
     const id = "items" in found ? found.items[0]?.id : undefined;
     if (!id) continue;
@@ -211,18 +213,20 @@ export async function recordOwnItems(
       firstSeen: new Date(),
       status: "own" as const,
     };
-    const [kept] = await db.insert(pollItems).values(row).onConflictDoNothing().returning({ id: pollItems.id });
-    // As the scheduler's other skips: no Job for it, by its trigger, never its id (what the tool read).
-    if (kept)
-      await recordAuditAfter(db, {
-        workspaceId: tool.workspaceId,
-        ownerId: t.ownerId,
-        actor: { type: "agent", agentId: t.agentId },
-        jobId: runId,
-        action: "job.skipped",
-        resource: { type: "trigger", id: t.id },
-        result: "ok",
-        details: { triggerId: t.id, triggerName: t.name, agentId: t.agentId, firing: "poll", reason: "own", items: 1 },
-      });
+    await db.transaction(async (tx) => {
+      const [kept] = await tx.insert(pollItems).values(row).onConflictDoNothing().returning({ id: pollItems.id });
+      // As the scheduler's other skips: no Job for it, by its trigger, never its id (what the tool read).
+      if (kept)
+        await recordAudit(tx, {
+          workspaceId: tool.workspaceId,
+          ownerId: t.ownerId,
+          actor: { type: "agent", agentId: t.agentId },
+          jobId: runId,
+          action: "job.skipped",
+          resource: { type: "trigger", id: t.id },
+          result: "ok",
+          details: { triggerId: t.id, triggerName: t.name, agentId: t.agentId, firing: "poll", reason: "own", items: 1 },
+        });
+    });
   }
 }
