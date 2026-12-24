@@ -68,14 +68,14 @@ const main = [
 /**
  * The own app of consent-escalation.spec.ts, inbox-pass.spec.ts and invitation-workspaces.spec.ts, started with the
  * "custom-setup" project: there the person who started a run has a second before its question
- * escalates, which would move any other spec's questions, a manager may take over an item after 4 seconds, not a day, and an organization may have several
+ * escalates, which would move any other spec's questions, a manager may take over an item after 20 seconds, not a day, and an organization may have several
  * workspaces, where the other apps keep one as a self-hosted install does, and plugins are scanned by a stand-in
  * scanner, which plugin-scan.spec.ts reads (all development only).
  */
 const CONSENT_APP = {
   project: "custom-setup",
   port: 3107,
-  env: { DISPAND_STARTER_HOP_MS: "1000", DISPAND_UNLIMITED_WORKSPACES: "1", DISPAND_DEV_PLUGIN_SCANS: "1", DISPAND_TAKE_OVER_MS: "4000" },
+  env: { DISPAND_STARTER_HOP_MS: "1000", DISPAND_UNLIMITED_WORKSPACES: "1", DISPAND_DEV_PLUGIN_SCANS: "1", DISPAND_TAKE_OVER_MS: "20000" },
 };
 
 const projects = [
