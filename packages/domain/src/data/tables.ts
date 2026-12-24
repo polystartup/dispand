@@ -557,6 +557,13 @@ export async function retypeIn(tx: Tx, field: FieldRow, type: (typeof FIELD_TYPE
   return { ...counts, field: updated!, rowIds: changes.map((c) => c.id) };
 }
 
+/** How many files changing the field's type deletes, as a dry run counts them. */
+export const filesLostBy = (db: Db, workspaceId: string, id: string, type: (typeof FIELD_TYPES)[number]) =>
+  db.transaction(async (tx) => {
+    const field = await lockField(tx, workspaceId, id);
+    return field.type === "attachment" ? (await retypeIn(tx, field, type, true)).files : 0;
+  });
+
 /** Deletes a field and its cells in every row. A table keeps at least one field. */
 /** A table's parent field can't go or change type while it is the parent. */
 async function refuseIfParent(tx: Tx, field: FieldRow) {

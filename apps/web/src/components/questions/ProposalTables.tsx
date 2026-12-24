@@ -5,7 +5,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
 import { cn } from "../../lib/utils.ts";
 import { FIELD_TYPE_UI, useFieldTypeLabel } from "../data/field-types.ts";
-import { IRREVERSIBLE, namesAt, namesForeign, PlainRefs, type ProposalView, Sentence } from "./ProposalItems.tsx";
+import { IRREVERSIBLE, Losses, namesAt, namesForeign, PlainRefs, type ProposalView, Sentence } from "./ProposalItems.tsx";
 import { TableName } from "./ProposalPermissions.tsx";
 
 type Choice = { id?: string; label: string };
@@ -188,6 +188,7 @@ export function TableStructure({ table, proposal }: { table: TablePreview; propo
         {irreversible.map((i) => (
           <div key={i} className="mt-2 px-3">
             <Sentence item={proposal.items[i]!} items={proposal.items} names={namesAt(proposal.names, proposal.items[i]!)} />
+            <Losses item={proposal.items[i]!} />
             <p className="text-[13px] font-medium text-danger">{t("proposal.undone")}</p>
           </div>
         ))}

@@ -20,7 +20,8 @@ import {
 } from "../db/schema.ts";
 import { addresseeOf } from "../engine/addressee.ts";
 import { authorize } from "../workspace/authorize.ts";
-import { loadTableSchemas } from "../data/tables.ts";
+import type { FieldType } from "../data/fields.ts";
+import { filesLostBy, loadTableSchemas } from "../data/tables.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { definitionProblem } from "../workflows/procedures.ts";
@@ -684,10 +685,12 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
       grant: true,
       // A dry run only reads.
       direct: async (_db, _job, input) => (input as { dryRun: boolean }).dryRun,
-      shown: async (_app, _job, input) =>
-        (input as { dryRun: boolean }).dryRun
-          ? "A dry run changes nothing and needs no approval: call fields_retype with dryRun: true directly, and propose dryRun: false"
-          : undefined,
+      shown: async (app, job, input) => {
+        const { id, type, dryRun } = input as { id: string; type: FieldType; dryRun: boolean };
+        if (dryRun) return "A dry run changes nothing and needs no approval: call fields_retype with dryRun: true directly, and propose dryRun: false";
+        const files = await filesLostBy(app.db, job.workspaceId, id, type);
+        return files > 0 ? { files } : undefined;
+      },
     },
   ),
   tool("triggers.list", "configure", "Lists an agent's triggers: what starts its Jobs (a button, a chat, a schedule), with their instructions.", {

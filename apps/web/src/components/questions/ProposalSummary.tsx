@@ -15,10 +15,10 @@ import {
   ChangeConfig,
   ConsultMode,
   Consults,
-  DeletionHolds,
   forManagers,
   Id,
   IRREVERSIBLE,
+  Losses,
   nameOf,
   namesAt,
   namesForeign,
@@ -278,7 +278,7 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
       )}
       {kind === "loss" && !brief && (
         <>
-          <DeletionHolds item={item} />
+          <Losses item={item} />
           {IRREVERSIBLE.has(item.tool) && <p className="mt-1 font-medium text-danger">{t("proposal.undone")}</p>}
         </>
       )}

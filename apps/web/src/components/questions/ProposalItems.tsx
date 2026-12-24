@@ -674,15 +674,16 @@ export function SpendingLine({ item }: { item: Items[number] }) {
   );
 }
 
-/** What deleting a trigger or an agent does to the work a budget holds, as the server read it when it was proposed. */
-export function DeletionHolds({ item }: { item: Items[number] }) {
-  const { t } = useTranslation("questions");
+/** What a deletion or a type change takes with it (work a budget holds, forms, files), as the server read it when it was proposed. */
+export function Losses({ item }: { item: Items[number] }) {
+  const { t } = useTranslation(["questions", "data"]);
   const say = (key: string, values?: Record<string, unknown>) => t(`proposal.spending.${key}` as never, values as never) as unknown as string;
   const format = useFormat();
   const shown = (item.shown ?? {}) as {
     budget?: { period: "day" | "month"; cents: number; reached: boolean; resetsAt: string; jobs?: number; items?: number };
     pausedJobs?: number;
     forms?: number;
+    files?: number;
   };
   const lines: string[] = [];
   if (item.tool === "triggers_delete" && shown.forms) lines.push(say("deletedForms", { count: shown.forms }));
@@ -696,6 +697,7 @@ export function DeletionHolds({ item }: { item: Items[number] }) {
     }
   }
   if (item.tool === "agents_delete" && shown.pausedJobs) lines.push(say("agentPaused", { count: shown.pausedJobs }));
+  if (item.tool === "fields_retype" && shown.files) lines.push(t("data:retype.files", { count: shown.files }));
   return lines.map((line, i) => (
     <p key={i} className="mt-1 text-[13px] font-medium text-danger">
       {line}
@@ -735,7 +737,7 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
                 )}
               </p>
               {SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} items={proposal.items} names={names} />}
-              {(item.tool === "triggers_delete" || item.tool === "agents_delete") && <DeletionHolds item={item} />}
+              <Losses item={item} />
               {IRREVERSIBLE.has(item.tool) && <p className="mt-1 text-[13px] font-medium text-danger">{t("proposal.undone")}</p>}
               {SPENDING.has(item.tool) ? null : item.tool === "plugins_install" ? (
                 <PluginInstallItem input={item.input as never} shown={item.shown as never} />

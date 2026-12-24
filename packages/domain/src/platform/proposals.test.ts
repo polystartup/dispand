@@ -1181,6 +1181,24 @@ test("a field's type changes through an approved proposal; its dry run only coun
   expect(((await s.tool("fields_retype", real)) as { error: string }).error).toMatch(NEEDS);
 });
 
+test("a proposed type change of a files field carries how many files it deletes, and none when it deletes none", async () => {
+  const s = await setup();
+  const as = { context: s.context };
+  const table = await call(router.tables.create, { name: "Matters" }, as);
+  const contract = await call(router.fields.create, { tableId: table.id, name: "Contract", type: "attachment" }, as);
+  const empty = await call(router.fields.create, { tableId: table.id, name: "Scan", type: "attachment" }, as);
+  const file = { ownerId: s.context.ownerId, workspaceId: s.context.workspaceId, tableId: table.id, mime: "text/plain", size: 1, image: false };
+  await s.context.db.insert(attachments).values(["att_a", "att_b"].map((id) => ({ ...file, id, name: `${id}.txt` })));
+  await call(router.rows.create, { tableId: table.id, values: { [contract.id]: ["att_a", "att_b"] } }, as);
+  const id = s.idOf(
+    await s.propose([
+      { tool: "fields_retype", input: { id: contract.id, type: "text", dryRun: false } },
+      { tool: "fields_retype", input: { id: empty.id, type: "text", dryRun: false } },
+    ]),
+  );
+  expect((await proposalView(s.context.db, s.context.ownerId, id))!.items.map((i) => i.shown)).toEqual([{ files: 2 }, undefined]);
+});
+
 test("an agent is deleted through an approved proposal, as the owner's delete does it; never its own", async () => {
   const s = await setup();
   const clerk = await call(router.agents.create, { ...s.base, name: "Clerk" }, { context: s.context });
