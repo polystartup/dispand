@@ -162,3 +162,9 @@ test("the radio group: Each person for mail and calendar, One account for the re
   await userEvent.click(within(group).getByRole("radio", { name: /One account for the whole workspace/ }));
   expect(onChange).toHaveBeenCalledWith("shared");
 });
+
+test("why the caller's own sign-in failed shows under the status, with Sign in again", () => {
+  account(each({ mine: { status: "authorize", forTriggers: false, error: JSON.stringify({ key: "tools.fail.signInRefused" }) } }));
+  expect(screen.getByRole("status").textContent).toContain("The sign-in was refused or cancelled: connect the tool again.");
+  expect(screen.getByRole("button", { name: "Sign in again" })).toBeTruthy();
+});

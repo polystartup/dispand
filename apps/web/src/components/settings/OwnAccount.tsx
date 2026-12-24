@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { orpc } from "../../lib/api.ts";
+import { useStored } from "@/lib/message";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import type { SignInMode } from "./WhoSignsIn.tsx";
 import type { Tool } from "./ToolSheet.tsx";
@@ -28,6 +29,7 @@ export function OwnAccount({
 }) {
   const { t } = useTranslation("tools");
   const id = useId();
+  const stored = useStored();
   const mine = tool.mine ?? null;
   const status = connecting ? "connecting" : mine?.status === "connected" || mine?.status === "reauthorize" ? mine.status : "none";
   const disconnect = useMutation(orpc.tools.disconnectMine.mutationOptions({ onSuccess: onChanged }));
@@ -37,15 +39,19 @@ export function OwnAccount({
       <h2 id={`${id}-title`} className="text-[15px] font-medium">
         {t("own.title")}
       </h2>
-      <p role="status" aria-live="polite" className={`flex items-center gap-1.5 text-[13px] ${status === "reauthorize" ? "text-danger" : "text-muted"}`}>
-        {status === "reauthorize" && <AlertTriangle aria-hidden className="size-4 shrink-0" />}
-        {status === "connected" && <Check aria-hidden className="size-4 shrink-0" />}
-        {t(`own.status.${status}`)}
-      </p>
+      <div role="status" aria-live="polite" className="space-y-1">
+        <p className={`flex items-center gap-1.5 text-[13px] ${status === "reauthorize" ? "text-danger" : "text-muted"}`}>
+          {status === "reauthorize" && <AlertTriangle aria-hidden className="size-4 shrink-0" />}
+          {status === "connected" && <Check aria-hidden className="size-4 shrink-0" />}
+          {t(`own.status.${status}`)}
+        </p>
+        {/* Why the caller's own sign-in failed: it only comes in their own `mine`. */}
+        {mine?.error && <p className="text-[13px] text-danger">{stored(mine.error)}</p>}
+      </div>
       <p className="text-[13px] text-muted">{t("own.help")}</p>
       <div className="flex flex-wrap gap-2">
         <Button type="button" disabled={busy || connecting} onClick={onConnect}>
-          {t(status === "reauthorize" ? "own.again" : "own.connect")}
+          {t(status === "reauthorize" || mine?.error ? "own.again" : "own.connect")}
         </Button>
         {(status === "connected" || status === "reauthorize") && (
           <Button type="button" variant="outline" disabled={disconnect.isPending} onClick={() => disconnect.mutate({ id: tool.id })}>
