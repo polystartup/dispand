@@ -36,6 +36,9 @@ export type MarketplaceEntry = {
 /** Marketplaces are read from a checkout capped in size; this caps the one file read whole. */
 const MAX_MARKETPLACE_BYTES = 5 * 1024 * 1024;
 const MAX_ENTRIES = 2000;
+/** The skill folders an entry lists, and the characters of each. */
+export const MAX_SKILL_FOLDERS = 200;
+export const MAX_SKILL_FOLDER = 500;
 
 export class MarketplaceError extends SayError {
   override name = "MarketplaceError";
@@ -48,7 +51,7 @@ const Entry = z.object({
   name: Text(200).min(1),
   description: Optional(Text(2000)),
   version: Optional(Text(100)),
-  skills: Optional(z.array(Text(500)).max(200)),
+  skills: Optional(z.array(Text(MAX_SKILL_FOLDER)).max(MAX_SKILL_FOLDERS)),
   source: z.unknown(),
   hooks: z.unknown().optional(),
   commands: z.unknown().optional(),

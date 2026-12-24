@@ -1,9 +1,13 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Readable } from "node:stream";
 import { isDeepStrictEqual } from "node:util";
 import { expect, test } from "vitest";
 import { z } from "zod";
 import { MAX_CONSULTS } from "../agents/consults.ts";
-import { MAX_REQUIRED_TOOLS } from "../skills/procedures.ts";
+import { readPlugin } from "../plugins/read-plugin.ts";
+import { MAX_REQUIRED_TOOLS, rebaseFiles } from "../skills/procedures.ts";
 import { CELL_LIMITS } from "../data/fields.ts";
 import { TRIGGER_KINDS } from "../db/schema.ts";
 import { type Message, SayError } from "../messages/index.ts";
@@ -57,6 +61,11 @@ const DATA: Omit<ArchiveModel, "rows" | "files"> = {
 };
 const ROWS = [{ id: "r1", tableId: "t1", createdAt: "2026-01-02T03:04:05.123456Z", updatedAt: "2026-02-03T04:05:06.789Z", cells: { f1: "Acme" } }];
 const BYTES = new TextEncoder().encode("---\nname: greet\ndescription: Greets\n---\n");
+const NOTES = new TextEncoder().encode("The plugin's notes, which its owner removed.");
+const FILES = [
+  { id: "a1", name: "SKILL.md", mediaType: "application/octet-stream" as const, size: BYTES.length, bytes: each([BYTES]) },
+  { id: "a2", name: "notes.md", mediaType: "application/octet-stream" as const, size: NOTES.length, bytes: each([NOTES]) },
+];
 
 const configured = {
   name: "Greeter",
@@ -170,6 +179,7 @@ const setup = (): Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"
       entryName: "greeter",
       source: "git",
       root: "plugins/greeter",
+      entry: { skills: ["./skills/greet"], manifest: { mcpServers: { crm: { type: "http", url: "https://crm.example.com/mcp" } } } },
       native: { sha: SHA, digest: `sha256:${HASH}` },
       created: {
         tables: [{ tableId: "t1", from: "primitive:Companies" }],
@@ -238,6 +248,10 @@ const setup = (): Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"
       community: true,
       requiredToolIds: ["tl1"],
       files: [{ path: "greet/SKILL.md", fileId: "a1" }],
+      upstream: [
+        { path: "greet/SKILL.md", fileId: "a1" },
+        { path: "greet/notes.md", fileId: "a2" },
+      ],
     },
     {
       id: "sk2",
@@ -249,6 +263,7 @@ const setup = (): Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"
       community: false,
       requiredToolIds: [],
       files: [],
+      upstream: [],
     },
   ],
   agents: [agent, { ...agent, id: "ag2", builtIn: "assistant", name: "Stem", ownerId: null, dataTables: "all", consults: [], modelRule: null, plugin: null }],
@@ -478,10 +493,9 @@ type Setup = ReturnType<typeof setup>;
 
 async function written(over: Partial<Setup> = {}, fields: ArchiveModel["fields"] = [], archive = memoryArchive()): Promise<MemoryArchive> {
   const { items, changes, ...held } = { ...setup(), ...over };
-  const files = [{ id: "a1", name: "SKILL.md", mediaType: "application/octet-stream" as const, size: BYTES.length, bytes: each([BYTES]) }];
   await writeArchive(
     archive,
-    { ...DATA, fields: [...DATA.fields, ...fields], rows: each(ROWS), files, ...held, items: each(items), changes: each(changes) },
+    { ...DATA, fields: [...DATA.fields, ...fields], rows: each(ROWS), files: FILES, ...held, items: each(items), changes: each(changes) },
     "dispand 0.1.0",
   );
   return archive;
@@ -691,6 +705,31 @@ test("a change's cells and a page's code name what is there", async () => {
     ]);
 });
 
+test("a plugin an entry of another repository defines is read again as it was, and its next update still merges what its owner changed", async () => {
+  const read = await readArchive(await written());
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  const git = read.model.plugins[0] as Extract<SetupRecord<"plugins">, { source: "git" }>;
+  const root = await mkdtemp(join(tmpdir(), "dispand-archive-entry-"));
+  try {
+    // The repository at the commit: nothing in it says which folder is a skill, or that there is a server.
+    await mkdir(join(root, "greeting"));
+    await writeFile(join(root, "greeting/SKILL.md"), "---\nname: greeting\ndescription: Greets\n---\nHi");
+    const { skills, manifest } = { ...git.entry!, skills: ["./greeting"] };
+    const contents = await readPlugin(root, { name: git.entryName, source: { type: "path", path: "." }, skills, manifest: manifest! });
+    expect(contents.skills.map((s) => s.name)).toEqual(["greeting"]);
+    expect(contents.mcpServers.map((s) => s.name)).toEqual(["crm"]);
+  } finally {
+    await rm(root, { recursive: true });
+  }
+  const bytes = new Map(await Promise.all(read.model.files.map(async (f) => [f.id, Buffer.concat(await all(f.bytes))] as const)));
+  const { files, upstream } = read.model.skills[0]!;
+  const of = (list: typeof files) => list.map(({ path, fileId }) => ({ path, content: bytes.get(fileId)! }));
+  const v2 = [{ path: "greet/SKILL.md", content: Buffer.from("v2") }, of(upstream)[1]!];
+  // The file its owner left alone follows the plugin, the one they removed stays gone. Without the plugin's own copy, v1 would stay.
+  expect(rebaseFiles(of(files), of(upstream), v2)).toEqual([v2[0]]);
+  expect(rebaseFiles(of(files), [], v2)[0]).toEqual(of(files)[0]);
+});
+
 test("a secret names a record that has it, and the address it was kept for", async () => {
   const noSuch = (record: string, id: string, field: string) => [{ key: "archive.secretField", values: { record, id, field } }];
   // A CLI has no key, a runner's tool no header, a tool without a sign-in no tokens, a schedule no URL.
@@ -789,7 +828,7 @@ test("secrets are in their own entry and nowhere else", async () => {
 /** `value` with properties no record has on every object of it, but in what someone else defines. */
 function withExtras(value: unknown, key = ""): unknown {
   if (Array.isArray(value)) return value.map((v) => withExtras(v));
-  if (typeof value !== "object" || value === null || ["arguments", "inputSchema", "before", "after", "client", "tokens", "discovery"].includes(key))
+  if (typeof value !== "object" || value === null || ["arguments", "inputSchema", "manifest", "before", "after", "client", "tokens", "discovery"].includes(key))
     return value;
   return { ...Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withExtras(v, k)])), workspaceId: "ws_extra", tokenHash: "extra" };
 }
@@ -834,6 +873,7 @@ const OWN_IDS = new Set([
 const OPAQUE = [
   "changes after",
   "changes before",
+  "plugins entry.manifest",
   "rows cells",
   "secrets value.discovery",
   "secrets value.issuers[].client",
@@ -927,7 +967,7 @@ test("a change's file is of its table's rows only, to the reader and to the writ
   const say = { key: "archive.fileOfOther", values: { record: "ch1", field: "Logo", id: "a1" } };
   const model = (rows: ArchiveModel["rows"], { items, changes, ...held }: Setup) => ({
     ...{ ...DATA, fields: [...DATA.fields, logo], rows, ...held, items: each(items), changes: each(changes) },
-    files: [{ id: "a1", name: "SKILL.md", mediaType: "application/octet-stream" as const, size: BYTES.length, bytes: each([BYTES]) }],
+    files: FILES,
   });
   const rows = each([{ ...ROWS[0]!, cells: { f1: "Acme", f3: ["a1"] } }]);
   const archive = memoryArchive();
@@ -944,21 +984,19 @@ test("a stream that can be read once only is refused, never written empty", asyn
     yield* items;
   }
   const { items, changes, ...held } = setup();
-  const files = [{ id: "a1", name: "SKILL.md", mediaType: "application/octet-stream" as const, size: BYTES.length, bytes: each([BYTES]) }];
-  const model = { ...DATA, rows: each(ROWS), files, ...held, items: each(items), changes: each(changes) };
+  const model = { ...DATA, rows: each(ROWS), files: FILES, ...held, items: each(items), changes: each(changes) };
   for (const over of [{ rows: once(ROWS) }, { items: once(items) }, { changes: once(changes) }]) {
     const archive = memoryArchive();
     await expect(writeArchive(archive, { ...model, ...over }, "dispand 0.1.0")).rejects.toThrow(TypeError);
     expect(archive.bytes.size).toBe(0);
   }
   // Rows nothing of the setup names are read once.
-  await writeArchive(memoryArchive(), { ...DATA, rows: once(ROWS), files }, "dispand 0.1.0");
+  await writeArchive(memoryArchive(), { ...DATA, rows: once(ROWS), files: FILES }, "dispand 0.1.0");
 });
 
 test("a stream whose passes give different records stops the writer: spent, changed, one added or one gone", async () => {
   const { items, changes, ...held } = setup();
-  const files = [{ id: "a1", name: "SKILL.md", mediaType: "application/octet-stream" as const, size: BYTES.length, bytes: each([BYTES]) }];
-  const model = { ...DATA, rows: each(ROWS), files, ...held, items: each(items), changes: each(changes) };
+  const model = { ...DATA, rows: each(ROWS), files: FILES, ...held, items: each(items), changes: each(changes) };
   /** Gives each pass its own records, the last ones from then on. */
   const passes = <T>(...given: T[][]): AsyncIterable<T> => {
     let pass = 0;
@@ -1038,7 +1076,7 @@ test("JSON nested past what can be measured is a problem, not a crash", async ()
 /** The most bytes a string or someone else's JSON takes in a record, each character escaped in six; null where the schema's own form keeps it short. */
 function mostBytes(at: string, schema: z.core.$ZodType): number | null {
   // In bytes, by the procedures and `setup.ts`; a cell is a long text at most.
-  if (OPAQUE.includes(at)) return Math.max(6 * CELL_LIMITS["long-text"] + 2, 3 * 256 * 1024);
+  if (OPAQUE.includes(at)) return Math.max(6 * CELL_LIMITS["long-text"] + 2, 1000 * 1024);
   const checks = (schema._zod.def.checks ?? []).map((c) => c._zod.def as { maximum?: number });
   const max = checks.find((c) => c.maximum !== undefined)?.maximum;
   return schema._zod.def.type === "string" && max !== undefined ? 6 * max + 2 : null;
