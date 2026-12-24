@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { strFromU8, unzipSync } from "fflate";
 import { expect, test, type Page } from "@playwright/test";
 import { cellText, xlsx } from "../../../packages/domain/src/cloud/test-office.ts";
 import { axeViolations } from "./axe.ts";
@@ -233,10 +234,25 @@ test("sort, filter, row detail and files", async ({ page }) => {
   await shots(page, "sorted-filtered-grid");
 
   // Download CSV: the rows in the sort shown, files by their name, a byte order mark for Excel.
-  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download CSV" }).click()]);
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    (async () => {
+      await page.getByRole("button", { name: "Download" }).click();
+      await shots(page, "download-menu");
+      await page.getByRole("menuitem", { name: "CSV (.csv)" }).click();
+    })(),
+  ]);
   expect(download.suggestedFilename()).toBe("Launches.csv");
   const csv = readFileSync(await download.path(), "utf8");
   expect(csv).toBe("\uFEFFName,Score,Mission statement,Logo\r\n" + "Other,9,,\r\n" + 'Dispand,5,Let agents do the busywork.,"logo.png, evil.svg"\r\n');
+
+  // Download Excel: a zip workbook, named after the table, with the same rows as typed cells.
+  await page.getByRole("button", { name: "Download" }).click();
+  const [book] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: "Excel (.xlsx)" }).click()]);
+  expect(book.suggestedFilename()).toBe("Launches.xlsx");
+  const sheet = strFromU8(unzipSync(new Uint8Array(readFileSync(await book.path())))["xl/worksheets/sheet1.xml"]!);
+  expect(sheet).not.toContain("<f>");
+  expect(sheet).toContain('state="frozen"');
 });
 
 test("import a CSV file as a new table: one text field per column, every row", async ({ page }) => {
