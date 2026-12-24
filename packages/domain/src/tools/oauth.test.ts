@@ -233,6 +233,42 @@ test("a refresh refused marks the tool re-authorize, fails its calls with that r
   expect((await row(ctx, tool.id)).oauthStatus).toBe("connected");
 });
 
+/** A server that wants more scope than the sign-in has, for the requests that hold `text`. */
+const wantsScope =
+  (text: string): typeof fetch =>
+  async (input, init) =>
+    typeof init?.body === "string" && init.body.includes(text)
+      ? new Response(null, { status: 403, headers: { "www-authenticate": 'Bearer error="insufficient_scope", scope="admin"' } })
+      : fetch(input, init);
+
+test.each([
+  ["without a refresh token", true],
+  ["with one", false],
+])("a call or listing that needs more scope is refused alone, and the tool stays connected (%s)", async (_, withoutRefreshToken) => {
+  const { as, mcp } = await servers({ metadataDocuments: true, withoutRefreshToken }, [echo, { ...echo, name: "admin" }]);
+  const ctx = await context();
+  const tool = await oauthTool(ctx, mcp.url);
+  await connect(ctx, tool.id);
+  const exchanges = as.tokenRequests.length;
+  const refused = keyed("tools.fail.refusedHeaders", { host: new URL(mcp.url).host, status: 403 });
+  const installed = new InstalledTools(ctx.db, ctx.secrets, createMcpConnector({ appUrl: APP, fetch: wantsScope('"admin"') }));
+  const signal = new AbortController().signal;
+  expect(await installed.call(await row(ctx, tool.id), "admin", {}, signal)).toEqual({ ok: false, error: refused });
+  expect(await installed.call(await row(ctx, tool.id), "echo", { text: "after" }, signal)).toMatchObject({ ok: true, result: { text: "after" } });
+  const listing = { ...ctx, tools: createMcpConnector({ appUrl: APP, fetch: wantsScope("tools/list") }) };
+  expect(await call(router.tools.refresh, { id: tool.id }, { context: listing })).toMatchObject({ oauthStatus: "connected", actionsError: refused });
+  expect(as.tokenRequests).toHaveLength(exchanges);
+});
+
+test("a tool without a sign-in whose server wants more scope says it was refused", async () => {
+  const mcp = await startFakeMcp([echo]);
+  closers.push(mcp.close);
+  const target = { url: mcp.url, transport: "streamable-http" as const, headers: {} };
+  await expect(createMcpConnector({ fetch: wantsScope("tools/list") }).listActions(target)).rejects.toMatchObject({
+    say: { key: "tools.fail.refusedHeaders", values: { status: 403 } },
+  });
+});
+
 test("a connected tool whose listing was refused keeps that refusal when signing in again is refused, so its setup step stays", async () => {
   const { mcp } = await servers({ metadataDocuments: true });
   const ctx = await context();

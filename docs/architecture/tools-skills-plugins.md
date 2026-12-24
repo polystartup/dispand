@@ -59,7 +59,8 @@
   marks the tool `connected` in the write that saves the tokens and lists its actions on a fresh connection; a failure is stored
   as `actionsError`, and leaves the tokens the tool had. A listing or call (`connectionTarget`) of a tool not `connected` fails
   before any request; one whose refresh is refused (its tokens discarded, or none to refresh
-  with) marks the tool `reauthorize` and fails with that reason, and never starts a flow; tokens
+  with) marks the tool `reauthorize` and fails with that reason, and never starts a flow; one the
+  server refuses for more scope (`403 insufficient_scope`) fails alone, the tool still `connected`; tokens
   another connection rotated meanwhile are kept. Tokens are redacted from what the server sends
   back, with the client secrets. Only over https (or loopback), like headers. The entered
   client is bound to the issuer it is first used with (another issuer refuses the flow). The
