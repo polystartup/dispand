@@ -50,6 +50,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  // Whether the run's person manages the workspace now, for a table only managers open.
+  [
+    "data/table-access.ts",
+    "openToRun",
+    'const open = await opened(db, { type: "user", userId: run.ownerId ?? "", workspaceId: run.workspaceId }, asMarked(marked));',
+    1,
+    "identity",
+  ],
   // Which run ids a Job is given: those it may read.
   [
     "memory/tools.ts",

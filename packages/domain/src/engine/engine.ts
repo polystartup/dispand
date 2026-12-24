@@ -107,7 +107,7 @@ import { message, plainText, stored } from "../messages/index.ts";
 import { messageView, type Out, questionView, runBound, type RowEvent, type RunEvent, type RunRow, runView, type StepRow, stepView } from "./views.ts";
 import { EngineError, RUN_ENDED, RUNNER_REVOKED, STATE_UNREADABLE, STOPPED, stoppedByHand } from "./errors.ts";
 import { attentionKey } from "../jobs/failures.ts";
-import { runIssues } from "./problems.ts";
+import { runRefusal } from "./problems.ts";
 import { retryPollItem } from "./poll-retry.ts";
 import {
   agentHarnesses,
@@ -533,8 +533,8 @@ export class Engine {
       .where(and(eq(workflowVersions.workflowId, workflowId), eq(workflowVersions.version, workflow.currentVersion)));
     const def = version!.def;
     if (chatSelection) await checkChatSelection(tx, workflow.workspaceId, def, chatSelection);
-    const [issue] = await runIssues(tx, workflow.workspaceId, def);
-    if (issue) throw new EngineError("INVALID", message(issue.message.key, issue.message.values));
+    const refusal = await runRefusal(tx, workflow.workspaceId, def);
+    if (refusal) throw new EngineError("INVALID", message(refusal.key, refusal.values));
     const runId = newId("run");
     // Its schedule's run is the schedule's owner's, whoever edited it since (`runners/grants.ts`, `ownershipAfter`).
     const [schedule] =

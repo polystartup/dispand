@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { expect, test } from "vitest";
-import { owner, parse, unwrap } from "../test-support-source.ts";
+import { callOf, declares, named, owner, parse, tokens, unwrap } from "../test-support-source.ts";
 
 // A table only managers open is as if it weren't there to anyone else, whatever reads it. Every file that reads tables,
 // rows, fields or a table's files itself is listed here, with what keeps such a table from whoever may not open it, and
@@ -50,6 +50,7 @@ const CHECKED = [
   "data/rows.ts",
   "data/tables.ts",
   "engine/data-step.ts",
+  "engine/engine.ts",
   "engine/job-reads.ts",
   "engine/scheduler.ts",
   "memory/read.ts",
@@ -57,6 +58,7 @@ const CHECKED = [
   "pages/procedures.ts",
   "pages/versions.ts",
   "platform/call.ts",
+  "platform/files-read.ts",
   "platform/manager-items.ts",
   "platform/proposals.ts",
   "platform/tools.ts",
@@ -71,14 +73,21 @@ const CHECKED = [
 ];
 
 const EXCUSED: Record<string, string> = {
+  "assistant/starters/weekly-summary.ts": "a starter's words, not a query",
   "data/table-access.ts": "the check itself",
   "data/managers-only.ts": "what names such a table, for the manager who marks it (`usesOf`)",
   "db/same-workspace.ts": "whether ids are of the workspace, never what they name",
   "engine/chats.ts": "a chat's files, of no table",
+  "engine/done-when.ts": "a Job's own check, read with its run: a Job that opened such a table is a managers' record",
+  "engine/watch.ts": "whether a trigger watches a change, for the scheduler, which checks the table first",
+  "jobs/did.ts": "what a Job wrote, read with its run: a Job that opened such a table is a managers' record",
   "engine/step-rows.ts": "locks tables by id, for callers that check",
   "memory/store.ts": "whether a scope exists: `memories.*` and a Job's tools check its table first",
   "platform/field-names.ts": "a call's own table, once `reachOf` let the call through",
   "platform/setup-propose.ts": "the names a new table can't take, as the database refuses them to anyone",
+  "plugins/created.ts": "what a plugin made, which `plugins.list` leaves out for whoever may not open it",
+  "plugins/uses.ts": "what an update changes, for the manager who updates",
+  "questions/procedures.ts": "the table whose change started a Job, to who answers its questions: a managers' record asks managers",
   "plugins/setup.ts": "what a manager sets up; its preview goes through `itemsView`",
   "plugins/table-apply.ts": "a plugin's table as its update changes it, for a manager; its previews leave out what the reader may not open",
   "workspace/deletion.ts": "deletes every file of the workspace",
@@ -127,10 +136,18 @@ test('table readers › a scope of tables is compared with "all" in inScope alon
   // Any other: ask `inScope`, or `namedTables` for the tables it names.
   expect(comparisons()).toEqual([
     "data/table-access.ts#inScope scope",
+    // A rerun's first look at the agent's tables: `checkEventInput` then asks the table's mark.
+    "jobs/rerun.ts#inputRefused agent.dataTables",
     // How much of a scope a memory's closing line leaves out.
     "memory/read.ts#leftOutItem n",
     // A table's id among the ids an item names.
+    "pages/powers.ts#reachesTable on",
     "platform/proposals.ts#pointsAt id",
+    // A plugin's own definitions, by name, before anything is made.
+    "plugins/check.ts#agentRefusal tables",
+    // The setup a manager exports.
+    "plugins/setup-export.ts#draftOf a.dataTables",
+    "plugins/setup-export.ts#staying agent.dataTables",
     // Which of a person's questions to list.
     "questions/procedures.ts#list input.status",
     "questions/procedures.ts#notices input.status",
@@ -138,6 +155,9 @@ test('table readers › a scope of tables is compared with "all" in inScope alon
     "tools/oauth-provider.ts#discard scope",
     "tools/oauth-provider.ts#discard scope",
     "tools/oauth-provider.ts#discard scope",
+    // Whether an agent holds the table a trigger watches, as Set up asks it: each fire asks `inScope`, a trial `checkEventInput`.
+    "triggers/procedures.ts#tableProblem tables",
+    "triggers/recorded-changes.ts#readsTable agent.dataTables",
   ]);
 });
 
@@ -156,4 +176,37 @@ test("table readers › nothing but table-access.ts reads the mark of the tables
     visit(parse(join(src, file)));
   }
   expect(found).toEqual([]);
+});
+
+/** What gives a table's name and fields, or an issue that says them or what a step writes there, to whoever calls it. */
+const TELLING = ["loadTableSchemas", "runIssues", "validateDataSteps"];
+
+/** Every function that uses one of them, with the part of the check it calls itself; or, in `VOUCHED`, why it needs none. */
+const TOLD: Record<string, string> = {
+  "engine/data-step.ts#runDataStep loadTableSchemas": "mayOpenTable",
+  "engine/problems.ts#runRefusal runIssues": "markedTables",
+  "engine/session-starts.ts#SessionStarts.openSession loadTableSchemas": "openToRun",
+  "workflows/procedures.ts#save loadTableSchemas": "refuseWorkflow",
+  "workflows/procedures.ts#start runIssues": "refuseNaming",
+};
+const VOUCHED: Record<string, string> = {
+  "engine/problems.ts#runIssues loadTableSchemas": "its callers are listed here",
+  "engine/problems.ts#runIssues validateDataSteps": "its callers are listed here",
+  "platform/tools.ts#definitionChecked loadTableSchemas": "a call's own tables, once `reachOf` let the call or the proposal's item through",
+};
+
+test("table readers › whatever is told a table's schema, or why a step on it can't run, asks whether it may be", () => {
+  const found = new Map<string, Set<string>>();
+  for (const file of sources) {
+    for (const token of tokens(parse(join(src, file)))) {
+      if (!named(...TELLING)(token) || declares(token)) continue;
+      // An import under its own name is no use; under another, it hides its uses, and fails here.
+      if (ts.isImportSpecifier(token.parent) && !token.parent.propertyName) continue;
+      const at = owner(token);
+      const calls = at ? tokens(at.node).filter((t) => ts.isIdentifier(t) && callOf(t)) : [];
+      found.set(`${file}#${at?.path ?? "?"} ${token.getText()}`, new Set(calls.map((t) => t.getText())));
+    }
+  }
+  expect([...found.keys()].sort()).toEqual([...Object.keys(TOLD), ...Object.keys(VOUCHED)].sort());
+  expect(Object.entries(TOLD).filter(([use, check]) => !found.get(use)!.has(check))).toEqual([]);
 });
