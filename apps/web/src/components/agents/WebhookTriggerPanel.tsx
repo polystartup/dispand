@@ -27,7 +27,7 @@ export function privateHost(host: string): boolean {
 function TriggerId({ id }: Readonly<{ id: string }>) {
   const { t } = useTranslation("agents");
   const field = useRef<HTMLInputElement>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"idCopied" | "idManual" | null>(null);
   return (
     <>
       <p className="text-[13px] font-medium text-muted">{t("webhook.triggerId")}</p>
@@ -40,9 +40,10 @@ function TriggerId({ id }: Readonly<{ id: string }>) {
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(id);
-              setCopied(true);
+              setCopied("idCopied");
             } catch {
               field.current?.select();
+              setCopied("idManual");
             }
           }}
         >
@@ -50,7 +51,7 @@ function TriggerId({ id }: Readonly<{ id: string }>) {
         </Button>
       </div>
       <p role="status" className="text-[13px] text-muted">
-        {copied && t("webhook.idCopied")}
+        {copied && t(`webhook.${copied}`)}
       </p>
     </>
   );
