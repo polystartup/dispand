@@ -72,11 +72,22 @@ test("the page's URL parameters keep valid filters and drop bad ones, impossible
   const { Route } = await import("../../routes/_app.audit.tsx");
   const parse = (s: unknown) => (Route.options.validateSearch as { parse: (s: unknown) => unknown }).parse(s);
   expect(
-    parse({ action: "job", jobId: "run_1", agentId: "agent_1", from: "2026-11-12", to: "2026-11-13", result: "ok", actorType: "user", resourceType: "table" }),
+    parse({
+      action: "job",
+      jobId: "run_1",
+      agentId: "agent_1",
+      userId: "user_1",
+      from: "2026-11-12",
+      to: "2026-11-13",
+      result: "ok",
+      actorType: "user",
+      resourceType: "table",
+    }),
   ).toEqual({
     action: "job",
     jobId: "run_1",
     agentId: "agent_1",
+    userId: "user_1",
     from: "2026-11-12",
     to: "2026-11-13",
     result: "ok",

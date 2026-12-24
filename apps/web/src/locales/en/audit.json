@@ -349,10 +349,25 @@
     "answer": "Answer",
     "via": "Through"
   },
+  "download": {
+    "button": "Download",
+    "csv": "CSV (for spreadsheets)",
+    "jsonl": "JSON Lines (for other systems)",
+    "preparing": "Preparing the download…",
+    "done_one": "Downloaded {{n}} row.",
+    "done_other": "Downloaded {{n}} rows.",
+    "empty": "No rows match these filters. Nothing was downloaded.",
+    "failed": "We couldn’t prepare the download. Try again.",
+    "signedOut": "Your session ended. Sign in again, then download again.",
+    "capped": "Downloaded the newest 10,000 rows. Narrow the filters to get the rest.",
+    "dismiss": "Dismiss"
+  },
   "filters": {
     "label": "Filter Audit",
     "any": "Any",
     "actor": "Who",
+    "person": "Person",
+    "everyone": "Everyone",
     "agent": "Agent",
     "action": "What",
     "resource": "On what",

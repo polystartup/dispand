@@ -12,6 +12,7 @@ export const Route = createFileRoute("/_app/audit")({
   // The filters live in the URL, so a filtered page survives a reload and can be linked to (a Job's page does).
   validateSearch: z.object({
     actorType: z.enum(["user", "job", "agent", "scheduler"]).optional().catch(undefined),
+    userId: z.string().max(200).optional().catch(undefined),
     agentId: z.string().max(200).optional().catch(undefined),
     jobId: z.string().max(200).optional().catch(undefined),
     action: z.enum(AUDIT_FAMILIES).optional().catch(undefined),

@@ -26,8 +26,7 @@ function cell(value: string | null): string {
 }
 
 /** UTF-8 with a byte-order mark (the `Blob` encodes it), so a spreadsheet reads accents right. */
-export const csvOf = (rows: DownloadRow[]) =>
-  `\uFEFF${[COLUMNS.join(","), ...rows.map((r) => Object.values(record(r)).map(cell).join(","))].join("\r\n")}\r\n`;
+export const csvOf = (rows: DownloadRow[]) => `\uFEFF${[COLUMNS.join(","), ...rows.map((r) => Object.values(record(r)).map(cell).join(","))].join("\r\n")}\r\n`;
 
 export const jsonLinesOf = (rows: DownloadRow[]) => rows.map((r) => `${JSON.stringify(record(r))}\n`).join("");
 

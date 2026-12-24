@@ -349,10 +349,25 @@
     "answer": "Réponse",
     "via": "Par"
   },
+  "download": {
+    "button": "Télécharger",
+    "csv": "CSV (pour les tableurs)",
+    "jsonl": "JSON Lines (pour d’autres systèmes)",
+    "preparing": "Préparation du téléchargement…",
+    "done_one": "{{n}} ligne téléchargée.",
+    "done_other": "{{n}} lignes téléchargées.",
+    "empty": "Aucune ligne ne correspond à ces filtres. Rien n’a été téléchargé.",
+    "failed": "Nous n’avons pas pu préparer le téléchargement. Réessayez.",
+    "signedOut": "Votre session a expiré. Reconnectez-vous, puis relancez le téléchargement.",
+    "capped": "Les 10 000 lignes les plus récentes ont été téléchargées. Affinez les filtres pour obtenir le reste.",
+    "dismiss": "Fermer"
+  },
   "filters": {
     "label": "Filtrer l’audit",
     "any": "Tous",
     "actor": "Qui",
+    "person": "Personne",
+    "everyone": "Tout le monde",
     "agent": "Agent",
     "action": "Quoi",
     "resource": "Sur quoi",
