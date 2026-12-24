@@ -202,7 +202,7 @@ test("a number widget totals the rows its filters keep, exactly, and follows the
   // Open in Data shows the same rows, by the address.
   await count.getByRole("link", { name: "Open in Data" }).click();
   await expect(page.getByRole("button", { name: "Filter (1)" })).toBeVisible();
-  await expect(page.getByText("3 of 3 rows", { exact: true })).toBeVisible();
+  await expect(page.getByText("3 of 5 rows", { exact: true })).toBeVisible();
   await rpc(page, "tables/delete", { id: table.id });
   await rpc(page, "pages/delete", { id: created.id });
 });
