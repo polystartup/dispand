@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { getHeapStatistics } from "node:v8";
 import { call } from "@orpc/server";
 import { sql } from "drizzle-orm";
 import { expect, test } from "vitest";
@@ -18,6 +19,7 @@ import {
   MAX_ENTRIES,
   MAX_ENTRY_BYTES,
   MAX_LINE_BYTES,
+  MAX_LINE_LISTS,
   MAX_MANIFEST_BYTES,
   MAX_ROWS,
   MAX_TABLES,
@@ -752,6 +754,65 @@ test("a record as long as it may be, of keys the format doesn't have, is refused
   const manifest = await written();
   manifest.bytes.set("manifest.json", encode(`{"format":1,${manyKeys(MAX_MANIFEST_BYTES)}}`));
   expect(await soon(manifest)).toEqual([{ key: "archive.unknownKey", values: { record: "manifest.json", key: "k00000000000" } }]);
+});
+
+/** What reading an archive finds, and the megabytes it takes from the heap in all, what is collected on the way included. */
+async function heapTaken(archive: MemoryArchive): Promise<[Message[], number]> {
+  const taken = () => getHeapStatistics().total_allocated_bytes;
+  const before = taken();
+  const read = await readArchive(archive);
+  const megabytes = (taken() - before) / (1024 * 1024);
+  if (read.ok) throw new Error("the archive was accepted");
+  return [read.problems, megabytes];
+}
+
+test("a manifest of more lists and objects than its entries need is refused before it is parsed", { timeout: 120_000 }, async () => {
+  const nested = (n: number) => "[".repeat(n) + "]".repeat(n);
+  const room = MAX_MANIFEST_BYTES - 100;
+  for (const entries of [nested(room / 2), `[${"{},".repeat(room / 3 - 1)}{}]`, `${'{"a":'.repeat(room / 6)}0${"}".repeat(room / 6)}`]) {
+    const archive = await written();
+    archive.bytes.set("manifest.json", encode(`{"format":1,"entries":${entries}}`));
+    const [found, megabytes] = await heapTaken(archive);
+    expect(found).toEqual([{ key: "archive.tooManyEntries", values: { max: MAX_ENTRIES } }]);
+    // Parsed, each takes hundreds.
+    expect(megabytes).toBeLessThan(10);
+  }
+});
+
+test("a record of more lists and objects than its kind can hold is refused before it is parsed, in every kind", { timeout: 120_000 }, async () => {
+  const half = (MAX_LINE_BYTES - 100) / 2;
+  const line = `{"id":"x1","cells":${"[".repeat(half)}${"]".repeat(half)}}\n`;
+  for (const kind of ["tables", "fields", "rows", "files"]) {
+    const archive = await written({ tables: [], fields: [], rows: each([]), files: [] });
+    forge(archive, `workspace/${kind}.jsonl`, () => line.repeat(20));
+    const [found, megabytes] = await heapTaken(archive);
+    expect(found).toHaveLength(20);
+    expect(found[0]).toEqual({ key: "archive.tooManyLists", values: { record: `workspace/${kind}.jsonl:1`, max: MAX_LINE_LISTS } });
+    // Parsed, they take hundreds.
+    expect(megabytes).toBeLessThan(10);
+  }
+});
+
+test("a record of as many lists and objects as the product allows is read, whatever brackets its texts hold", async () => {
+  const text = `\\"[{`.repeat(CELL_LIMITS["long-text"] / 4);
+  const files = Array.from({ length: MAX_FIELDS - 1 }, (_, i) => ({ ...FILES[1]!, id: `a${i + 1}`, bytes: each([new Uint8Array()]) }));
+  const choices = Array.from({ length: MAX_CHOICES }, (_, i) => ({ id: `c${i}`, label: `[{${i}` }));
+  const cells = Object.fromEntries([["f1", text], ...files.map((f, i) => [`f${i + 2}`, [f.id]])]) as ArchiveRow["cells"];
+  const archive = await written({
+    workspace: "[{".repeat(20),
+    tables: [TABLES[0]!, { ...TABLES[0]!, id: "t2" }],
+    fields: [
+      field("f1", "t1", 0, { type: "long-text" }),
+      ...files.map((_, i) => field(`f${i + 2}`, "t1", i + 1, { type: "attachment" })),
+      field("f900", "t2", 0, { type: "single-select", choices }),
+    ],
+    rows: each([{ id: "r1", tableId: "t1", cells }]),
+    files,
+  });
+  const read = await readArchive(archive);
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  expect(await all(read.model.rows)).toEqual([{ id: "r1", tableId: "t1", cells }]);
+  expect(read.model.fields.at(-1)!.choices).toEqual(choices);
 });
 
 test("a record's keys are read no further than the first the format doesn't have", () => {

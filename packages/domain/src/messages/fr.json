@@ -1010,6 +1010,7 @@
     "tooManyFields": "Une archive contient au plus {{max}} champs, toutes tables confondues.",
     "tooManyRows": "Une archive contient au plus {{max}} lignes.",
     "lineTooLong": "{{record}} dépasse {{max}} octets, le maximum d’un enregistrement.",
+    "tooManyLists": "{{record}} contient plus de {{max}} listes et objets, le maximum d’un enregistrement.",
     "notJson": "{{record}} n’est pas un enregistrement JSON.",
     "record": "{{record}} : « {{at}} » n’est pas une valeur que ce format accepte.",
     "unknownKey": "{{record}} a une clé que ce format n’a pas : « {{key}} ».",
