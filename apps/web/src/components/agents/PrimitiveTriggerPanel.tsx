@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
+import { isNotFound } from "../../lib/refusal.ts";
 import { selectClass } from "../data/NewFieldPopover.tsx";
 import { FormField } from "../settings/parts.tsx";
 import { qualifiedName } from "@dispand/domain/plugins/names";
@@ -141,7 +142,7 @@ export function PrimitiveTriggerPanel({
           ))}
         </div>
       </fieldset>
-      {!builtIn && config.operations.includes("updated") && table.data && (
+      {!builtIn && config.operations.includes("updated") && table.data && !isNotFound(table.error) && (
         <fieldset>
           <legend className="mb-1.5 text-[13px] font-medium text-muted">{t("change.changeTo")}</legend>
           <div className="grid gap-1.5">

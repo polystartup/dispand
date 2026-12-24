@@ -1,4 +1,5 @@
 import type { OutputField } from "@dispand/runner-protocol";
+import { HIDDEN_TABLE } from "@dispand/domain/data/fields";
 import { FILTER_OPS, takesValue, type FilterOp } from "@dispand/domain/data/query";
 import { DATA_OUTPUTS, setDataFields, setSource, type DataTarget, type TableSchema } from "@dispand/domain/workflows/data-steps";
 import { slugify, type DataFilter, type DataStep, type Source, type WorkflowDef } from "@dispand/domain/workflows/model";
@@ -18,7 +19,8 @@ const ACTIONS: DataStep["action"][] = ["create-row", "update-row", "find-rows"];
 
 /** "Create row · Projects", for the step's card. */
 export function describeDataStep(t: TFunction<"workflows">, step: DataStep, tableNames: Map<string, string>): string {
-  return t("dataPanel.card", { action: t(`dataPanel.action.${step.action}`), table: tableNames.get(step.tableId) ?? t("dataPanel.chooseTable") });
+  const table = step.tableId === HIDDEN_TABLE ? t("dataPanel.hiddenTable") : (tableNames.get(step.tableId) ?? t("dataPanel.chooseTable"));
+  return t("dataPanel.card", { action: t(`dataPanel.action.${step.action}`), table });
 }
 
 /** The step reset for `action` on `tableId`: inputs and filters start over, its loop stays. */
@@ -86,6 +88,11 @@ export function DataPanel({
             <option value="" disabled>
               {t("dataPanel.chooseTable")}
             </option>
+            {step.tableId === HIDDEN_TABLE && (
+              <option value={HIDDEN_TABLE} disabled>
+                {t("dataPanel.hiddenTable")}
+              </option>
+            )}
             {tableList.map((tb) => (
               <option key={tb.id} value={tb.id}>
                 {tb.name}

@@ -1,3 +1,4 @@
+import { HIDDEN_TABLE } from "@dispand/domain/data/fields";
 import { tableIdsOf, validateDataSteps, type TableSchema } from "@dispand/domain/workflows/data-steps";
 import { deriveExpectedOutputs, validateAgents, validateWorkflow } from "@dispand/domain/workflows/derive";
 import { addStep, type AddAt, type StepType, type WorkflowDef } from "@dispand/domain/workflows/model";
@@ -11,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AddToPage } from "../components/dashboard/AddToPage.tsx";
-import { BannerSlot } from "../components/settings/parts.tsx";
+import { BannerSlot, focusOnMount } from "../components/settings/parts.tsx";
 import { Canvas } from "../components/workflow/Canvas.tsx";
 import { WorkflowTabs } from "../components/workflow/Runs.tsx";
 import { StepPanel } from "../components/workflow/StepPanel.tsx";
@@ -20,7 +21,7 @@ import { qualifiedName } from "@dispand/domain/plugins/names";
 import { api, orpc } from "../lib/api.ts";
 import { usePageTitle } from "../lib/page-title.ts";
 import { refused } from "../lib/run-watch.ts";
-import { refusal } from "../lib/refusal.ts";
+import { isNotFound, refusal } from "../lib/refusal.ts";
 import { noteChangeRefused } from "../lib/role-change.ts";
 
 export const Route = createFileRoute("/_app/settings/workflows/$id")({ component: WorkflowPage });
@@ -50,15 +51,15 @@ function Failed() {
 
 type Workflow = Awaited<ReturnType<typeof api.workflows.get>>;
 
-/** The tables loaded so far, and whether every one has answered (found or not). */
+/** The tables loaded so far, without one refused since, and whether every one has answered (found or not). */
 function combineTables(results: UseQueryResult<TableSchema>[]) {
-  return { tables: results.flatMap((r) => (r.data ? [r.data] : [])), settled: results.every((r) => !r.isPending) };
+  return { tables: results.flatMap((r) => (r.data && !isNotFound(r.error) ? [r.data] : [])), settled: results.every((r) => !r.isPending) };
 }
-/** What is wrong with the workflow. An agent or a table still loading (`null`) isn't reported as gone. */
+/** What is wrong with the workflow. An agent or a table still loading (`null`), or a table only managers open, isn't reported as gone. */
 const issuesOf = (def: WorkflowDef, agents: { id: string }[] | undefined, tables: TableSchema[] | null) => [
   ...validateWorkflow(def),
   ...(agents ? validateAgents(def, new Set(agents.map((a) => a.id))) : []),
-  ...(tables ? validateDataSteps(def, tables) : []),
+  ...(tables ? validateDataSteps({ ...def, steps: def.steps.filter((s) => s.type !== "data" || s.tableId !== HIDDEN_TABLE) }, tables) : []),
 ];
 type Ask = { takeOver?: true; workspaceKey?: boolean };
 type SaveInput = { id: string; name: string; def: WorkflowDef } & Ask;
@@ -195,7 +196,7 @@ function Editor({ workflow, gone }: { workflow: Workflow; gone: boolean }) {
 
   // The tables its data steps use, with their fields: what wiring, descriptions and checks need.
   const tableList = useQuery(orpc.tables.list.queryOptions());
-  const tableIds = useMemo(() => tableIdsOf(def), [def]);
+  const tableIds = useMemo(() => tableIdsOf(def).filter((id) => id !== HIDDEN_TABLE), [def]);
   const { tables, settled } = useQueries({
     queries: tableIds.map((tableId) => ({ ...orpc.tables.get.queryOptions({ input: { id: tableId } }), retry: 1 })),
     combine: combineTables,
@@ -226,6 +227,8 @@ function Editor({ workflow, gone }: { workflow: Workflow; gone: boolean }) {
 
   const status = t(`editor.status.${state}`);
   const failed = state === "error" || state === "conflict";
+  // One who may not save it is told why, and taken there; a save that only failed is tried again at the next edit, and leaves them typing.
+  const forbidden = state === "error" ? refusal(saver.error, "", ["FORBIDDEN"]) : "";
 
   if (gone && state === "saved") return <Failed />;
   return (
@@ -270,6 +273,11 @@ function Editor({ workflow, gone }: { workflow: Workflow; gone: boolean }) {
           </DropdownMenuContent>
         </DropdownMenu>
       </header>
+      {forbidden && (
+        <p ref={focusOnMount} tabIndex={-1} role="alert" className="mb-4 text-[14px] text-danger">
+          {forbidden}
+        </p>
+      )}
       <WorkflowTabs id={workflow.id} />
       {agents.error && !agents.data && (
         <p role="alert" className="mb-4 text-[14px] text-danger">
