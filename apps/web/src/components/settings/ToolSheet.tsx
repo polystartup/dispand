@@ -134,8 +134,8 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
     setError(null);
     try {
       setCurrent(await refresh.mutateAsync({ id: current.id }));
-    } catch {
-      setError(t("sheet.refreshFailed"));
+    } catch (e) {
+      setError(errorMessage(e, t("sheet.refreshFailed")));
     }
   }
 

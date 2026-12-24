@@ -395,8 +395,8 @@ async function storeListing(db: Db, row: Row, asked: Date, values: Partial<Row>,
 /**
  * Lists the tool's actions again and stores them, or the reason it failed (the last actions
  * stay). The reason is a `ToolError`'s short text: at most a bounded, redacted line of the server's answer.
- * Where each person signs in, it is `userId`'s listing, with their own sign-in: one they must make first is thrown to
- * them (`ReauthorizeError`), never stored for everyone.
+ * Where each person signs in, it is `userId`'s listing, with their own sign-in: why it failed is thrown to them (a
+ * `ToolError`), never stored for everyone.
  */
 export async function refreshActions(db: Db, secrets: SecretBox, connector: ToolConnector, row: Row, userId?: string): Promise<Row> {
   const asked = new Date();
@@ -406,8 +406,8 @@ export async function refreshActions(db: Db, secrets: SecretBox, connector: Tool
     const actionsLeftOut = listed.flatMap((a) => (a.leftOut ? [a.name] : []));
     values = { actions: listed.filter((a) => !a.leftOut), actionsLeftOut, actionsError: null, refreshedAt: asked };
   } catch (error) {
-    if (row.signInMode === "each" && error instanceof ReauthorizeError) throw error;
     if (!(error instanceof ToolError)) logError("tools.refresh failed", error, { ref: row.id });
+    if (row.signInMode === "each") throw error instanceof ToolError ? error : new ToolError("tools.fail.listFailed");
     values = { actionsError: error instanceof ToolError ? error.stored : stored("tools.fail.listFailed") };
   }
   return storeListing(db, row, asked, values, (now) => sameTool(secrets, now, row));

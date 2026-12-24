@@ -150,7 +150,7 @@ async function finishFlow(
   // Nothing was saved for a tool pointed elsewhere meanwhile, or whose sign-in was changed: it isn't connected by this one.
   const { connected } = done;
   if (!connected) return { ...back, ok: false };
-  // A fresh connection, with the tokens just saved.
+  // A fresh connection, with the tokens just saved. A person's own that fails is logged by its kind alone, never the server's words.
   const fresh = await refreshActions(app.db, app.secrets, app.tools, connected, ownerId).catch((error: unknown) => {
     logError("tools.refresh failed", error, { ref: row.id });
     return connected;

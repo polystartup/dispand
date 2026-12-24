@@ -650,7 +650,8 @@ const setSignInMode = managerProcedure.input(z.object({ id: z.string(), mode: z.
       if (input.mode === "shared") await endSignIns(tx, current.id);
       const [row] = await tx
         .update(toolsTable)
-        .set({ signInMode: input.mode, ...(input.mode === "each" ? noSignIn(context.secrets, current.id) : {}) })
+        // What the shared account's last listing failed on goes with it.
+        .set({ signInMode: input.mode, ...(input.mode === "each" ? { ...noSignIn(context.secrets, current.id), actionsError: null } : {}) })
         .where(eq(toolsTable.id, current.id))
         .returning();
       await recordToolUpdated(tx, context, current.id, { operation: "sign-in-mode", status: input.mode });
@@ -734,7 +735,7 @@ const postponeSetupOf = memberProcedure
   });
 
 const refresh = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  // Where each person signs in, the caller's own sign-in is theirs to make first: said to them, stored nowhere.
+  // Where each person signs in, why the caller's own listing failed is said to them.
   const row = await refreshAny(context, await find(context.db, context.access.workspaceId, input.id)).catch(refused);
   // A new listing ends the grants of what it no longer lists and, under strict permissions, a failed one ends them all: running sessions lose them too.
   await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);

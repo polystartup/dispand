@@ -14,7 +14,7 @@ import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { ORGANIZATION_HEADER } from "../workspace/authorize.ts";
 import { InstalledTools } from "./executor.ts";
-import { createMcpConnector } from "./mcp.ts";
+import { createMcpConnector, ToolError } from "./mcp.ts";
 import { finishToolAuthorization } from "./oauth.ts";
 import { emptyState, openState, personStore } from "./oauth-store.ts";
 import { pollCaller } from "./poll.ts";
@@ -330,6 +330,46 @@ test("a listing uses the account of who asks, and is refused without one, leavin
   ]);
   expect((await toolRow(owner, id)).actionsError).toBeNull();
   expect(await call(router.tools.refresh, { id }, { context: sam })).toMatchObject({ actionsError: null });
+});
+
+const SAID = "No mailbox for pat's account";
+/** `ctx` with a connector whose listings fail as `error`. */
+const failing = (ctx: Ctx, error: Error): Ctx => ({ ...ctx, tools: { ...ctx.tools, listActions: () => Promise.reject(error) } });
+const saying = () => new ToolError("tools.fail.answeredSaying", { host: "mail.example.com", status: 500, said: SAID });
+
+test("why a person's listing failed is said to them alone: not on the tool, in the log nor in the Audit", async () => {
+  const { mcp } = await server();
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url);
+  const t = await captureTelemetry();
+  // The listing the callback makes, then one asked for.
+  await connect(failing(pat, saying()), id);
+  await expect(call(router.tools.refresh, { id }, { context: failing(pat, saying()) })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+    data: { key: "tools.fail.answeredSaying", values: { said: SAID } },
+  });
+  await expect(call(router.tools.refresh, { id }, { context: failing(pat, new Error(SAID)) })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+    data: { key: "tools.fail.listFailed" },
+  });
+  expect(await toolRow(owner, id)).toMatchObject({ actionsError: null, actions: [], refreshedAt: null });
+  for (const other of [owner, sam]) expect(JSON.stringify(await get(other, id))).not.toContain(SAID);
+  expect(JSON.stringify(await audits(owner, id))).not.toContain(SAID);
+  const failed = t.logs().filter((l) => l.body === "tools.refresh failed");
+  expect(failed.map((l) => [l.attributes.ref, l.attributes["error.type"]])).toEqual([
+    [id, "ToolError"],
+    [id, "Error"],
+  ]);
+  expect(JSON.stringify([t.logs().map((l) => [l.body, l.attributes]), t.spans().map((s) => [s.attributes, s.events])])).not.toContain(SAID);
+});
+
+test("a shared tool keeps why its listing failed for everyone, until it is switched to each person's account", async () => {
+  const { mcp } = await server();
+  const { owner, pat } = await people();
+  const { id } = await make(owner, mcp.url, "shared");
+  await connect(pat, id);
+  expect(await call(router.tools.refresh, { id }, { context: failing(pat, saying()) })).toMatchObject({ actionsError: saying().stored });
+  expect(await call(router.tools.setSignInMode, { id, mode: "each" }, { context: owner })).toMatchObject({ actionsError: null });
 });
 
 test("a person lets their triggers use their own sign-in, and only once they have one", async () => {

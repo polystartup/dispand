@@ -114,7 +114,8 @@
   sign-in with the tool's, and so does leaving OAuth, which makes the tool `shared` again. A person's rows in a workspace go
   as they lose it (`endPersonSignIns`), and all of them with the person.
   The action list stays the tool's: a listing takes the sign-in of whoever asks (`tools.refresh`, or the
-  sign-in just made), and one they must make first is refused to them (`ReauthorizeError`), not stored.
+  sign-in just made), and why it failed, a sign-in to make first included, is refused to them (`tools.refresh`),
+  never stored in the tool's `actionsError`, which a switch to `each` clears; after the callback, the log has its kind alone.
   No call uses a person's sign-in yet: `connectionTarget` refuses every tool in this mode, and its polls are
   recorded `skipped` with that reason. `tools.get` and `list` give `signInMode`, `mine` (the caller's own
   status and `forTriggers`, or null) and, to a manager only, `people`: each member's name and whether they are
