@@ -722,6 +722,7 @@ const runInput = z.object({ runId: z.string() });
  * With who reads the conversation it is in (`sharingOf`), and `consultPlan`, what a consult under it waits for at its
  * person's plan limit, as that consult's own step says it (`consultPlanHold`): no change of the run itself tells it. Polled by the run page and the chat page, so what changed
  * elsewhere shows there. `workspaceId`: the run's own, which the page that opened it may not be in.
+ * `managersOnly`: it is a managers' record, which only they are answered.
  */
 const access = signedInProcedure.input(runInput).handler(async ({ input, context }) => {
   return inReadableRun(context, input.runId, async (run, place) => {
@@ -740,7 +741,6 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
     const consultPlan = await consultPlanHold(context.db, run);
     return {
       workspaceId: place.workspaceId,
-      // Only whoever may read the run is answered, and a managers' record is read by managers alone.
       managersOnly: run.managersOnly,
       canManage: run.ownerId === context.ownerId,
       canStop: await mayStopRun(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id),

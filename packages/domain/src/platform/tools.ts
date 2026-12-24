@@ -1580,6 +1580,7 @@ export const NOT_TOOLS: string[] = [
   "rows.editFiles",
   // Who opens a table: a manager's own act, never a Job's.
   "tables.setManagersOnly",
+  "tables.uses",
   "rows.stream",
   // The pages the person sees: their own, and the ones agents built for the workspace.
   "pages.list",
