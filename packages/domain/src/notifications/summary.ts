@@ -119,7 +119,10 @@ export async function reachable(db: Db, { userId }: DueSummary) {
   };
 }
 
-/** The summary's e-mail: the push's sentence, a link to its page, and how to turn e-mail off. It isn't one of the hourly ones. */
+/**
+ * The summary's e-mail: the push's sentence, a link to its page, and how to turn e-mail off. It isn't one of the hourly ones.
+ * Answers sent, refused (the mailer said so) or failed (it may have gone).
+ */
 export async function mailSummary(send: NoticeEmail, appUrl: string, workspaceId: string, { to, language }: { to: string; language: Language }) {
   const sentence = rendered(language, "push.summary");
   const text = [
@@ -131,14 +134,16 @@ export async function mailSummary(send: NoticeEmail, appUrl: string, workspaceId
     rendered(language, "email.noReply"),
   ].join("\n");
   let outcome = "sent";
+  let refused = false;
   try {
     await send({ to, subject: sentence, text });
   } catch (err) {
     outcome = "failed";
+    refused = (err as { refused?: unknown } | undefined)?.refused === true;
     logError("push.summary email failed", err);
   }
   counts.counter("dispand.push.emailed").add(1, { "dispand.result": outcome });
-  return outcome;
+  return refused ? "refused" : outcome;
 }
 
 /** The period of the person's last summary that reached them in the workspace, or null. */

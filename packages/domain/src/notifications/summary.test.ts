@@ -323,6 +323,63 @@ test("a summary that reached nobody keeps the last period that did, for its page
   expect((await rows())[0]).toMatchObject({ summarizedFrom: paris("08:00", "2026-03-09") });
 });
 
+/** Bob hears by e-mail only, from a mailer that fails with `error` after `accepts` or not. */
+async function byMail(error: Error, accepts: boolean) {
+  const all = await setup();
+  const { bob, db, choose, job, mails, mail } = all;
+  await db.update(user).set({ emailVerified: true }).where(eq(user.id, "user_bob"));
+  await choose(bob, { email: true, push: false });
+  await job("run_1", paris("03:00"));
+  mail.mockImplementation(async (m) => {
+    if (accepts) mails.push(m);
+    throw error;
+  });
+  return all;
+}
+
+test("an e-mail accepted, then reported as failed, isn't sent again that day, and the next summary covers its period", async () => {
+  const { mails, mail, sender, rows } = await byMail(new Error("socket hang up"), true);
+  const s = sender(true);
+  for (const time of ["08:00", "08:01", "08:02", "08:03", "08:04"]) await s.summarize(() => paris(time));
+  expect(mails).toHaveLength(1);
+  expect(await rows()).toMatchObject([{ summarizedOn: "2026-03-10", summarizedFrom: null }]);
+  mail.mockImplementation(async (m) => void mails.push(m));
+  await s.summarize(() => paris("08:05", "2026-03-11"));
+  expect(mails).toHaveLength(2);
+  expect((await rows())[0]).toMatchObject({ summarizedFrom: paris("08:00", "2026-03-09") });
+});
+
+test("two sweeps racing on a mailer that accepts, then fails, send one e-mail", async () => {
+  const { mails, sender } = await byMail(new Error("socket hang up"), true);
+  const both = Array.from({ length: 6 }, () => sender(true));
+  await Promise.all(both.map((s) => s.summarize(() => paris("08:00"))));
+  await Promise.all(both.map((s) => s.summarize(() => paris("08:01"))));
+  expect(mails).toHaveLength(1);
+});
+
+test("an e-mail the mailer says it refused is tried again on the next sweep", async () => {
+  const { mails, mail, sender, rows } = await byMail(Object.assign(new Error("no such mailbox"), { refused: true }), false);
+  const s = sender(true);
+  await s.summarize(() => paris("08:00"));
+  expect(await rows()).toEqual([]);
+  mail.mockImplementation(async (m) => void mails.push(m));
+  await s.summarize(() => paris("08:01"));
+  expect(mails).toHaveLength(1);
+});
+
+test("a push with no clear answer isn't sent again that day, even where another device refused it", async () => {
+  const { subscribe, job, send, sweep, rows } = await setup();
+  const laptop = await subscribe("laptop");
+  await job("run_1", paris("03:00"));
+  send.mockImplementation(async ({ endpoint }) => {
+    throw endpoint === laptop ? new WebPushError("refused", 500, {}, "", endpoint) : new DOMException("timed out", "TimeoutError");
+  });
+  await sweep(paris("08:00"));
+  await sweep(paris("08:01"));
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(await rows()).toMatchObject([{ summarizedOn: "2026-03-10", summarizedFrom: null }]);
+});
+
 test("the hour is the clock's on the day the clocks change", async () => {
   const { job, sent, sweep, rows } = await setup();
   // Paris goes to summer time on 29 March 2026: 8:00 is 06:00 UTC that day, 07:00 the day before.

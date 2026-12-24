@@ -14,6 +14,7 @@ export const DEFAULT_SETTINGS = { waiting: true, jobFailed: true, push: true, em
 /**
  * How an install sends a notice by e-mail (`buildApp`'s `noticeEmail`): an edition that sends mail gives one; a plain
  * install has none, and offers no e-mail. `text` is plain text; replies to it aren't read.
+ * It rejects with an error whose `refused` is true only when the mail surely didn't go: any other error may have sent it.
  */
 export type NoticeEmail = (mail: { to: string; subject: string; text: string }) => Promise<void>;
 

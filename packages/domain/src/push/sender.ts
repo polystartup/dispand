@@ -425,7 +425,7 @@ export class PushSender {
     });
   }
 
-  /** One person's summary in one workspace: claimed first, so it goes once a day; the claim is given back when a send failed and none went, and one that reached them nowhere leaves its period to the next. */
+  /** One person's summary in one workspace: claimed first, so it goes once a day; the claim is given back only when it surely didn't go, and one that reached them nowhere leaves its period to the next. */
   private async summarizeOne(read: DueSummary, clock: () => Date): Promise<void> {
     const { organizationId, workspaceId, userId } = read;
     if (!(await authorize(this.db, userId, organizationId, workspaceId))) return;
@@ -435,7 +435,8 @@ export class PushSender {
     if (!today || this.stopping.signal.aborted) return;
     const due = { ...read, today };
     if (!(await claimSummary(this.db, due))) return;
-    let outcomes: string[] = ["failed"];
+    // Until something is sent, an error is a sure refusal.
+    let outcomes: string[] = ["refused"];
     let recorded: Date | undefined;
     try {
       // Check at use, as the Inbox does: an escalation no longer theirs moves on first.
@@ -456,6 +457,7 @@ export class PushSender {
       const { devices, mailTo } = await reachable(this.db, due);
       const { email } = this.options;
       const vapid = devices.length > 0 ? await vapidKeys(this.db, this.secrets) : undefined;
+      outcomes = ["failed"];
       outcomes = await Promise.all([
         ...devices.map((device) =>
           this.deliver(device, 1, vapid!, async (): Promise<SummaryPayload> => {
@@ -470,7 +472,8 @@ export class PushSender {
     } finally {
       // Reached on one of their devices or by e-mail is enough: trying again would tell them twice.
       if (!outcomes.includes("sent")) {
-        if (outcomes.includes("failed")) await returnClaim(this.db, due);
+        // One that failed with no clear answer (a timeout) may have gone: the day stays taken.
+        if (outcomes.includes("refused") && !outcomes.includes("failed")) await returnClaim(this.db, due);
         // The period before it again; with none, this one's start, where the next one begins.
         else if (recorded) await recordPeriod(this.db, due, { from: due.summarizedFrom, at: due.summarizedAt ?? recorded });
       }
@@ -551,7 +554,7 @@ export class PushSender {
     const items = await kind.theirs(settled, to);
     const newest = items[0];
     if (!newest) return "skipped";
-    return this.deliver(
+    const outcome = await this.deliver(
       newest,
       items.length,
       vapid,
@@ -565,9 +568,14 @@ export class PushSender {
       },
       () => kind.record(items),
     );
+    // Its item still waits: tried again either way.
+    return outcome === "refused" ? "failed" : outcome;
   }
 
-  /** One payload to one device, then `record`: sent, gone (404 or 410: its subscription deleted) or failed. */
+  /**
+   * One payload to one device, then `record`: sent, gone (404 or 410: its subscription deleted), refused (another status) or
+   * failed (no clear answer: it may have gone). Telemetry counts both of the last as failed.
+   */
   private deliver(
     device: Pick<Item, "subscriptionId" | "endpoint" | "keys">,
     count: number,
@@ -580,6 +588,7 @@ export class PushSender {
       { attributes: { "dispand.push.subscription": device.subscriptionId, "dispand.push.count": count } },
       async (span) => {
         let outcome = "sent";
+        let refused = false;
         try {
           const body = JSON.stringify(await payload());
           const keys = JSON.parse(this.secrets.open(device.keys, subscriptionKeysAad(device.endpoint))) as PushSubscription["keys"];
@@ -594,6 +603,7 @@ export class PushSender {
             await this.db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, device.subscriptionId));
           } else {
             outcome = "failed";
+            refused = err instanceof WebPushError && typeof err.statusCode === "number";
             logError("push.send failed", err, { ref: device.subscriptionId });
           }
           recordError(span, outcome);
@@ -602,7 +612,7 @@ export class PushSender {
           counts.counter("dispand.push.sent").add(1, { "dispand.result": outcome });
           span.end();
         }
-        return outcome;
+        return refused ? "refused" : outcome;
       },
     );
   }
