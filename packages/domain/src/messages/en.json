@@ -160,7 +160,8 @@
       "messageNotFound": "This message isn't in the folder any more.",
       "attachmentNotFound": "This message has no such attachment.",
       "mailTooLarge": "This is larger than {{max}}, the most a mail call reads.",
-      "mailBadDate": "The date isn't a valid ISO 8601 time."
+      "mailBadDate": "The date isn't a valid ISO 8601 time.",
+      "mailNoRecipient": "The message has no recipient the server accepts."
     },
     "call": {
       "gone": "The tool no longer exists.",

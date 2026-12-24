@@ -12,11 +12,13 @@ import { FakeAdapter } from "../../engine/test-support.ts";
 import { router } from "../../rpc/router.ts";
 import { asCli, ownerContext, runnerWithClis } from "../../runners/test-support.ts";
 import { catalogEntry } from "../catalog.ts";
+import { ToolError } from "../errors.ts";
 import { InstalledTools } from "../executor.ts";
 import { createMcpConnector, type ToolTarget } from "../mcp.ts";
 import { ownAddresses } from "../network.ts";
 import { pollCaller } from "../poll.ts";
 import { htmlText, imapServer, mailReason, type MailServerOptions } from "./imap.ts";
+import { smtpReason } from "./smtp.ts";
 import { startTestMailServer, type TestMailServer } from "./test-mail-server.ts";
 
 // Against GreenMail, a throwaway IMAP server in a container: never a real person's mailbox.
@@ -48,7 +50,7 @@ function connector(options: Partial<MailServerOptions> = {}) {
           lookups.push(host);
           return ["127.0.0.1"];
         },
-        ports: { 993: mail.ports.imaps, 143: mail.ports.imap },
+        ports: { 993: mail.ports.imaps, 143: mail.ports.imap, 465: mail.ports.smtps, 587: mail.ports.smtp },
         ca: mail.ca,
         ...options,
       }),
@@ -106,6 +108,7 @@ describe("reading a mailbox", () => {
       ["get_message", true],
       ["get_attachment", true],
       ["create_draft", false],
+      ["send_message", false],
     ]);
     const found = await tools.callAction(target(), "search_messages", { folder: "Read" }, signal());
     const messages = found.structured!.messages as { id: string; subject: string; from: string }[];
@@ -173,21 +176,34 @@ test("HTML becomes text in linear time, whatever a sender crafts", () => {
   expect(performance.now() - started).toBeLessThan(2_000);
 });
 
-describe("drafting", () => {
-  /** A message's source and flags, read straight through the test server's plain port. */
-  async function rawOf(folder: string, subject: string) {
-    const client = new ImapFlow({ host: "127.0.0.1", port: mail.ports.imap, secure: false, auth: { user: mail.user, pass: mail.password }, logger: false });
-    await client.connect();
-    try {
-      await client.mailboxOpen(folder);
-      for await (const m of client.fetch("1:*", { source: true, flags: true, envelope: true }))
-        if (m.envelope?.subject === subject) return { source: m.source!.toString(), flags: [...(m.flags ?? [])] };
-      return undefined;
-    } finally {
-      await client.logout();
-    }
+/** A message's source and flags, read straight through the test server's plain port. */
+async function rawOf(folder: string, subject: string) {
+  const client = new ImapFlow({ host: "127.0.0.1", port: mail.ports.imap, secure: false, auth: { user: mail.user, pass: mail.password }, logger: false });
+  await client.connect();
+  try {
+    await client.mailboxOpen(folder);
+    for await (const m of client.fetch("1:*", { source: true, flags: true, envelope: true }))
+      if (m.envelope?.subject === subject) return { source: m.source!.toString(), flags: [...(m.flags ?? [])] };
+    return undefined;
+  } finally {
+    await client.logout();
   }
+}
 
+/** Deletes a folder's messages with this subject, straight through the test server's plain port. */
+async function removeFrom(folder: string, subject: string) {
+  const client = new ImapFlow({ host: "127.0.0.1", port: mail.ports.imap, secure: false, auth: { user: mail.user, pass: mail.password }, logger: false });
+  await client.connect();
+  try {
+    await client.mailboxOpen(folder);
+    const found = await client.search({ subject });
+    if (found && found.length > 0) await client.messageDelete(found);
+  } finally {
+    await client.logout();
+  }
+}
+
+describe("drafting", () => {
   test("saves a new message, and a reply in its thread, in Drafts, made when missing; nothing is sent", async () => {
     await deliver("Asks", [{ raw: message("Budget", "Can you send it?"), at: new Date() }]);
     const { tools } = connector();
@@ -225,6 +241,121 @@ describe("drafting", () => {
     await expect(tools.callAction(target(), "create_draft", { replyToMessageId: "1:999999", body: "x" }, signal())).rejects.toMatchObject({
       say: { key: "tools.fail.messageNotFound" },
     });
+  });
+});
+
+describe("sending", () => {
+  test("sends through SMTP and keeps a copy in Sent; it asks by default, and an install may turn it off", async () => {
+    const { tools } = connector();
+    expect((await tools.listActions(target())).map((a) => a.name)).toContain("send_message");
+    expect(catalogEntry("imap")?.unasked).not.toContain("send_message");
+    const sent = await tools.callAction(target(), "send_message", { to: mail.user, subject: "Sent now", body: "Hello" }, signal());
+    expect(sent.structured).toEqual({ sent: true, to: mail.user, subject: "Sent now" });
+    await expect.poll(async () => (await rawOf("INBOX", "Sent now"))?.source).toContain("Hello");
+    expect((await rawOf("Sent", "Sent now"))?.flags).toEqual(["\\Seen"]);
+    // A reply threads, yet takes nobody from the original: the question showed every recipient.
+    await deliver("Replies", [{ raw: message("Plan", "OK?"), at: new Date() }]);
+    const [plan] = (await tools.callAction(target(), "search_messages", { folder: "Replies" }, signal())).structured!.messages as { id: string }[];
+    const reply = { replyToMessageId: plan!.id, folder: "Replies", body: "Yes" };
+    await expect(tools.callAction(target(), "send_message", reply, signal())).rejects.toMatchObject({ say: { key: "tools.fail.mailNoRecipient" } });
+    await tools.callAction(target(), "send_message", { ...reply, to: mail.user, subject: "Re: Plan" }, signal());
+    expect((await rawOf("Sent", "Re: Plan"))?.source).toMatch(/^In-Reply-To: <Plan@mail\.test>\r$/m);
+    // The inbox is shared with the other tests: what arrived there goes.
+    await expect.poll(async () => (await rawOf("INBOX", "Re: Plan")) !== undefined).toBe(true);
+    for (const subject of ["Sent now", "Re: Plan"]) await removeFrom("INBOX", subject);
+    await expect(tools.callAction(target(), "send_message", { subject: "Nobody", body: "x" }, signal())).rejects.toMatchObject({
+      say: { key: "tools.fail.mailNoRecipient" },
+    });
+
+    // DISPAND_MAIL_SMTP=off: not listed, and refused like any unlisted action.
+    const off = connector({ smtp: false }).tools;
+    expect((await off.listActions(target())).map((a) => a.name)).not.toContain("send_message");
+    const refused = await off.callAction(target(), "send_message", { to: mail.user, subject: "Never", body: "x" }, signal());
+    expect(refused.isError).toBe(true);
+    expect(await rawOf("INBOX", "Never")).toBeUndefined();
+  });
+
+  test("SMTP is refused like IMAP: no STARTTLS on 587 (the password never sent), a certificate for another name, Dispand's own addresses", async () => {
+    // GreenMail's plain SMTP port offers no STARTTLS.
+    const plain = "mail+imap://mail.test:993?smtp=mail.test:587";
+    const send = (tools: ReturnType<typeof connector>["tools"], url: string, subject: string) =>
+      tools.callAction(target({ url }), "send_message", { to: mail.user, subject, body: "x" }, signal());
+    await expect(send(connector().tools, plain, "Plain")).rejects.toMatchObject({ say: { key: "tools.fail.mailNoTls", values: { host: "mail.test" } } });
+
+    // A server of our own that records every byte: the password never reaches it.
+    const received: Buffer[] = [];
+    const server = createServer((socket: Socket) => {
+      socket.write("220 the server's own banner\r\n");
+      socket.on("data", (data) => {
+        received.push(Buffer.from(data));
+        if (/^EHLO/i.test(data.toString())) socket.write("250-hello\r\n250 AUTH PLAIN LOGIN\r\n");
+        else socket.write("502 the server's own refusal\r\n");
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    onTestFinished(() => void server.close());
+    const port = (server.address() as { port: number }).port;
+    const recorded = send(connector({ ports: { 993: mail.ports.imaps, 587: port } }).tools, plain, "Recorded");
+    await expect(recorded).rejects.toMatchObject({ say: { key: "tools.fail.mailNoTls" } });
+    await expect(recorded).rejects.not.toThrow(/own banner|own refusal/);
+    expect(Buffer.concat(received).toString()).not.toContain(Buffer.from(`\0${mail.user}\0${mail.password}`).toString("base64"));
+    expect(Buffer.concat(received).toString()).not.toContain(mail.password);
+
+    // The SMTP server's certificate is for mail.test, not other.test.
+    await expect(send(connector().tools, "mail+imap://mail.test:993?smtp=other.test:465", "Other")).rejects.toMatchObject({
+      say: { key: "tools.fail.mailCertificate", values: { host: "other.test" } },
+    });
+    const blocked = new BlockList();
+    blocked.addSubnet("198.18.0.0", 15, "ipv4");
+    const own = connector({ blocked, lookup: async (host) => (host === "smtp.test" ? ["198.18.0.5"] : ["127.0.0.1"]) }).tools;
+    await expect(send(own, "mail+imap://mail.test:993?smtp=smtp.test:465", "Own")).rejects.toMatchObject({
+      say: { key: "tools.fail.ownAddress", values: { host: "smtp.test" } },
+    });
+    for (const subject of ["Plain", "Recorded", "Other", "Own"]) expect(await rawOf("INBOX", subject)).toBeUndefined();
+  });
+
+  test("a call that ends while the SMTP server talks closes the connection: nothing goes out after it", async () => {
+    // A server that greets, then never answers: the exchange is in flight when the call ends.
+    let closed = false;
+    let connected = false;
+    const server = createServer((socket: Socket) => {
+      connected = true;
+      // Read what comes, or its end is never seen.
+      socket.resume();
+      socket.write("220 the server's own banner\r\n");
+      socket.on("close", () => void (closed = true));
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    onTestFinished(() => void server.close());
+    const port = (server.address() as { port: number }).port;
+    const call = new AbortController();
+    const sending = connector({ ports: { 993: mail.ports.imaps, 587: port } }).tools.callAction(
+      target({ url: "mail+imap://mail.test:993?smtp=mail.test:587" }),
+      "send_message",
+      { to: mail.user, subject: "Stalled", body: "x" },
+      call.signal,
+    );
+    setTimeout(() => call.abort(), 1_000);
+    await expect(sending).rejects.toThrow();
+    expect(connected).toBe(true);
+    await expect.poll(() => closed).toBe(true);
+  });
+
+  test("an SMTP failure is one of Dispand's reasons", () => {
+    const reasons: [unknown, string][] = [
+      [{ code: "EAUTH" }, "tools.fail.mailSignIn"],
+      [{ code: "ETLS" }, "tools.fail.mailNoTls"],
+      [{ code: "ESOCKET", originalCode: "ERR_TLS_CERT_ALTNAME_INVALID" }, "tools.fail.mailCertificate"],
+      [{ code: "ETIMEDOUT" }, "tools.fail.timeout"],
+      [{ code: "ECONNECTION" }, "tools.fail.unreachable"],
+      [{ code: "EENVELOPE", command: "RCPT TO" }, "tools.fail.mailNoRecipient"],
+      [{ code: "EENVELOPE", command: "MAIL FROM" }, "tools.fail.unreachable"],
+      [undefined, "tools.fail.unreachable"],
+    ];
+    for (const [error, key] of reasons)
+      expect(smtpReason(error, "smtp.test").say).toEqual(key === "tools.fail.mailNoRecipient" ? { key } : { key, values: { host: "smtp.test" } });
+    // A reason of Dispand's own (an own address, a timeout) stays as it is.
+    expect(smtpReason(new ToolError("tools.fail.ownAddress", { host: "smtp.test" }), "other.test").say.key).toBe("tools.fail.ownAddress");
   });
 });
 
@@ -302,6 +433,9 @@ describe("refusals", () => {
 
   test("Dispand's own addresses are refused, when any address of the name is one; the name is resolved once and the socket goes to the checked IP", async () => {
     const own = connector({ blocked: ownAddresses() });
+    await expect(connector({ blocked: ownAddresses(), lookup: async () => ["::1"] }).tools.listActions(target())).rejects.toMatchObject({
+      say: { key: "tools.fail.ownAddress" },
+    });
     await expect(own.tools.listActions(target())).rejects.toMatchObject({ say: { key: "tools.fail.ownAddress", values: { host: "mail.test" } } });
     const blocked = new BlockList();
     blocked.addSubnet("198.18.0.0", 15, "ipv4");

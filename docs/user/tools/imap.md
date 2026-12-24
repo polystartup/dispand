@@ -1,6 +1,6 @@
 ---
 title: Other mail providers (IMAP)
-description: Connect a mailbox by IMAP with an app password, so agents can search, read and draft mail, and start a Job for each new message.
+description: Connect a mailbox by IMAP with an app password, so agents can search, read, draft and send mail, and start a Job for each new message.
 sidebar:
   order: 3
   label: Mail by IMAP
@@ -20,6 +20,13 @@ For Gmail, use [Gmail](gmail.md). Outlook.com, Hotmail and Live addresses don't 
 | Read a message (`get_message`) | Gives its headers, its text, and the list of its attachments | No |
 | Read an attachment (`get_attachment`) | Gives one attachment as a file, up to 10 MiB | No |
 | Create a draft (`create_draft`) | Saves a new message, or a reply in its thread, in your Drafts folder: you review and send it from your mail app | No |
+| Send a message (`send_message`) | Sends a new message, or a reply in its thread (its recipients and subject always given, so the question shows them), through your provider's outgoing mail server, and keeps a copy in your Sent folder (Gmail keeps its own) | Yes |
+
+The question before a message goes out shows the whole message: its recipients, subject and text, as the agent will send it.
+
+:::self-hosted
+An install whose network blocks the outgoing mail ports turns sending off (`DISPAND_MAIL_SMTP=off`, see [Configuration](../self-hosting/configuration.md)): mail tools then don't offer **Send a message**, and you send drafts from your mail app.
+:::
 
 Each action is one connection to your mail server, closed right after it, for at most 30 seconds and 16 MiB. Dispand keeps no copy of your mail: what an agent reads stays in its Job, like any tool result. See [Tool permissions](../inbox/permissions.md).
 

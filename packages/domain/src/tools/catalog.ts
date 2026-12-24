@@ -231,7 +231,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     id: "imap",
     name: "Mail (IMAP)",
     description:
-      "Search, read and draft mail in a mailbox by IMAP, signed in with an app password: iCloud, Yahoo, Fastmail, GMX, Orange, Free, your company's server and others. Dispand connects to it itself. Agents in this workspace can read the mailbox you connect and save drafts in it.",
+      "Search, read and draft mail in a mailbox by IMAP, and send it unless the install turns sending off, signed in with an app password: iCloud, Yahoo, Fastmail, GMX, Orange, Free, your company's server and others. Dispand connects to it itself. Agents in this workspace can read the mailbox you connect and save drafts in it.",
     // Each tool's own address is built from its settings (`mail/address.ts`); this is only its scheme.
     url: MAIL_SCHEME,
     transport: "streamable-http",
@@ -245,6 +245,7 @@ export const CATALOG: readonly CatalogEntry[] = [
       read("get_message", "Read a message"),
       read("get_attachment", "Read an attachment"),
       write("create_draft", "Create a draft", { ask: false }),
+      write("send_message", "Send a message"),
     ],
     // A new message is an item, by its `<UIDVALIDITY>:<UID>`; a poll reads the day of its last run and keeps what came since.
     poll: {

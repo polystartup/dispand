@@ -1,0 +1,68 @@
+import { createTransport } from "nodemailer";
+import { ToolError } from "../errors.ts";
+import type { ToolTarget } from "../mcp.ts";
+import type { Server as MailServerAddress } from "./address.ts";
+import { checkedAddress, MAIL_DEADLINE_MS, mailReason, type MailServerOptions } from "./net.ts";
+
+/** A built message and who it goes to, as nodemailer's stream transport gives them. */
+export type Built = { raw: Buffer; envelope: { from: string; to: string[] } };
+
+/** A message built as nodemailer would send it, without sending it. */
+export async function compose(message: Parameters<ReturnType<typeof createTransport>["sendMail"]>[0]): Promise<Built> {
+  const built = await createTransport({ streamTransport: true, buffer: true }).sendMail(message); // NOSONAR: builds the message in memory, connects to nothing
+  // Its sender is always set: every message here has a From.
+  return { raw: built.message as Buffer, envelope: built.envelope as Built["envelope"] };
+}
+
+/** A failure as Dispand says it, from nodemailer's codes: never the server's own words. */
+export function smtpReason(error: unknown, host: string): ToolError {
+  if (error instanceof ToolError) return error;
+  const e = (error ?? {}) as { code?: string; originalCode?: string; command?: string };
+  if (e.code === "EAUTH") return new ToolError("tools.fail.mailSignIn", { host });
+  // Every recipient refused (a refused sender is not that).
+  if (e.code === "EENVELOPE" && e.command === "RCPT TO") return new ToolError("tools.fail.mailNoRecipient");
+  // A certificate refused keeps its TLS code as `originalCode`; a STARTTLS refused is ETLS.
+  const reason = mailReason({ code: e.originalCode }, host);
+  if (reason.say.key !== "tools.fail.unreachable") return reason;
+  if (e.code === "ETLS") return new ToolError("tools.fail.mailNoTls", { host });
+  return mailReason({ code: e.code }, host);
+}
+
+/**
+ * Sends one built message through the mailbox's SMTP server: to the checked IP, the certificate
+ * checked against the host name, TLS from the start on 465 and STARTTLS required on 587, so the
+ * password never goes out in the clear.
+ */
+/** Returns the recipients the server refused while taking the message for the others. */
+export async function sendSmtp(
+  server: MailServerAddress,
+  target: ToolTarget,
+  options: MailServerOptions,
+  signal: AbortSignal,
+  built: Built,
+): Promise<string[]> {
+  const ip = await checkedAddress(server.host, options);
+  // A lookup that outlived the call's deadline sends nothing.
+  if (signal.aborted) throw new ToolError("tools.fail.timeout", { host: server.host });
+  const transport = createTransport({
+    host: ip,
+    port: options.ports?.[server.port] ?? server.port,
+    secure: server.port === 465,
+    requireTLS: server.port !== 465,
+    auth: { user: target.headers.user ?? "", pass: target.headers.password ?? "" },
+    tls: { servername: server.host, minVersion: "TLSv1.2", rejectUnauthorized: true, ...(options.ca ? { ca: options.ca } : {}) },
+    connectionTimeout: MAIL_DEADLINE_MS,
+    greetingTimeout: MAIL_DEADLINE_MS,
+    socketTimeout: MAIL_DEADLINE_MS,
+    logger: false,
+  });
+  try {
+    // The signal closes the connection in flight, however far the exchange has gone.
+    const info = await transport.sendMail({ envelope: built.envelope, raw: built.raw, signal });
+    return info.rejected.map(String);
+  } catch (error) {
+    throw signal.aborted ? new ToolError("tools.fail.timeout", { host: server.host }) : smtpReason(error, server.host);
+  } finally {
+    transport.close();
+  }
+}

@@ -126,7 +126,7 @@ An HTTP catalog tool added without its key (for example one an agent proposed) s
 | Gmail | HTTP, OAuth | Mail through Google's hosted server, for Google Workspace accounts. Under **Mail**, **Google** | Your own Google client. See [Gmail](gmail.md) |
 | Gmail (on a runner) | Runner | Mail for any Google account | Your own Google client. See [Gmail](gmail.md) |
 | Microsoft mail | HTTP, OAuth | Outlook.com and Microsoft 365 mail through Microsoft Graph, called by Dispand; sending asks first. Under **Mail**, **Microsoft** | The install's Microsoft client, or your own Entra app. See [Microsoft mail](microsoft-mail.md) |
-| Mail (IMAP) | HTTP, run by Dispand | Search, read and draft mail in any mailbox that offers IMAP: iCloud, Yahoo, Fastmail, company servers and others. Under **Mail**, **Other provider** | The address and an app password. See [Mail by IMAP](imap.md) |
+| Mail (IMAP) | HTTP, run by Dispand | Search, read, draft and send mail in any mailbox that offers IMAP: iCloud, Yahoo, Fastmail, company servers and others. Under **Mail**, **Other provider** | The address and an app password. See [Mail by IMAP](imap.md) |
 | Microsoft 365 mail | Runner | Outlook mail, reply drafts only | A sign-in on the runner's machine. See [Microsoft 365](microsoft-365.md) |
 | Fetch | Runner | Fetches a web page as Markdown | A runner |
 | Brave Search | Runner | Web, news, image and local search | A runner and a `BRAVE_API_KEY` |

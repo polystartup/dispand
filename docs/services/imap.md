@@ -37,6 +37,17 @@ polls and the same-tool check apply as they are.
   `In-Reply-To` and `References` from the message it answers, and its sender and subject unless given)
   and appends it with `\Draft` to the folder the server marks `\Drafts`, else `Drafts`, made if missing.
   It never sends: the person sends the draft from their mail app.
+- **Sending.** `send_message` builds the message the same way and sends it through the address's SMTP
+  server with nodemailer: the checked IP, the host name as TLS `servername`, TLS from the start on
+  465 and STARTTLS required on 587 (`requireTLS`), so the password never goes out in the clear.
+  The catalog makes it ask by default, and its recipients and subject are always arguments (a reply
+  takes only its threading headers from the original), so the question shows all of them.
+  Recipients the server refuses while taking the others come back as `rejected`; a lookup that
+  outlives the deadline sends nothing. A copy goes to the folder marked `\Sent` (else a top-level
+  `Sent`), except for Gmail, whose SMTP server keeps one; a copy that fails is said in the result
+  (`sentCopy: false`), never as a failure an agent would retry by sending again.
+  `DISPAND_MAIL_SMTP=off` (`imapServer({ smtp: false })`) leaves it out of the listing, and a call
+  to it is refused like any unlisted action.
 - **Polls.** The preset calls `search_messages` with `since: {{lastPoll}}`. An item is a message,
   its id `<UIDVALIDITY>:<UID>`. IMAP's `SINCE` is a day, so the server reads the day and keeps
   messages received at or after the time; the trigger's seen ids drop repeats.
@@ -45,7 +56,7 @@ polls and the same-tool check apply as they are.
 
 `packages/domain/src/tools/mail/imap.test.ts` runs against GreenMail, a throwaway IMAP server in a
 container started by the test, with a certificate authority made for it. It covers reading and
-paging, drafts, polls, and each refusal: a sign-in refused, a certificate not trusted or for another name,
+paging, drafts, sending (GreenMail's SMTP too), polls, and each refusal: a sign-in refused, a certificate not trusted or for another name,
 no STARTTLS (the password never sent), Dispand's own addresses (a name answering any of them,
 resolved once), forbidden ports and addresses only the entry may use. It needs Docker and
 `openssl`.

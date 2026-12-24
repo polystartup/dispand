@@ -160,7 +160,8 @@
       "messageNotFound": "Ce message n’est plus dans le dossier.",
       "attachmentNotFound": "Ce message n’a pas cette pièce jointe.",
       "mailTooLarge": "Cela dépasse {{max}}, le maximum qu’un appel mail lit.",
-      "mailBadDate": "La date n’est pas une heure ISO 8601 valide."
+      "mailBadDate": "La date n’est pas une heure ISO 8601 valide.",
+      "mailNoRecipient": "Le message n’a aucun destinataire que le serveur accepte."
     },
     "call": {
       "gone": "L’outil n’existe plus.",
