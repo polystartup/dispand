@@ -1192,6 +1192,8 @@ export const NOT_TOOLS: string[] = [
   "connectedApps.disconnect",
   // The members an agent may be set to ask: the agent page's picker, never a Job's read.
   "agents.people",
+  // What a model rule matches for the person editing it: their own subscriptions, the editor's preview.
+  "agents.previewRule",
   // Runners and their pairing, harnesses and their keys.
   "runners.setup",
   "runners.pairing",

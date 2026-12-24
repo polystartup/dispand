@@ -21,6 +21,8 @@ export type Matched = { harnessId: string; model: string | null; effort: Effort 
 export type Waiting = Matched & { runnerId: string | null; bypass: boolean };
 
 const resolved = meter("models").counter("dispand.model_rule.resolved");
+/** Whose work it is, as `placementFor` reads it. */
+type Asker = Parameters<typeof placementFor>[1];
 const WORKSPACE: Placement = { kind: "workspace" };
 
 /**
@@ -117,8 +119,8 @@ async function noMatchReason(db: Db | Tx, run: RunRow, rule: ModelRule): Promise
 /** The workspace's harnesses that pass what a Fixed choice passes, each as the match needs it, read now. */
 async function factsOf(
   db: Db | Tx,
-  run: RunRow,
-  step: Pick<StepRow, "id">,
+  run: Asker,
+  step: Pick<StepRow, "id"> | null,
   rule: ModelRule,
   { toolIds, online }: { toolIds: string[]; online?: (runnerId: string) => boolean },
 ): Promise<HarnessFacts[]> {
@@ -139,7 +141,7 @@ async function factsOf(
         .from(tools)
         .where(and(eq(tools.workspaceId, run.workspaceId), eq(tools.kind, "runner"), inArray(tools.id, toolIds)))
     : [];
-  const held = (await budgetHolds(db, step.id)) !== null;
+  const held = !!step && (await budgetHolds(db, step.id)) !== null;
   const facts: HarnessFacts[] = [];
   for (const { h, runner } of rows) {
     if (h.type !== "cloud" && (!runner || !h.permissionMode)) continue;
@@ -172,7 +174,7 @@ async function workingOn(db: Db | Tx, harnessId: string): Promise<number> {
 }
 
 /** The requester's live enrollment on this runner's CLI (`placementFor`, so only their own work's): usable, to sign in again, or none. */
-async function enrollmentOf(db: Db | Tx, run: RunRow, kind: string, runnerId: string): Promise<HarnessFacts["enrollment"]> {
+async function enrollmentOf(db: Db | Tx, run: Asker, kind: string, runnerId: string): Promise<HarnessFacts["enrollment"]> {
   const placement = await placementFor(db, run, { kind, runnerId });
   return placement.kind === "personal" ? signInState(db, placement.enrollmentId) : null;
 }
@@ -184,4 +186,59 @@ async function signInState(db: Db | Tx, enrollmentId: string): Promise<HarnessFa
     .where(eq(subscriptionEnrollments.id, enrollmentId));
   if (!enrolled) return null;
   return enrolled.signInNeeded ? "signIn" : "ok";
+}
+
+/** One connection the rule matches for the viewer, in the rule's order: available now, or why not. */
+export type PreviewRow = {
+  harnessId: string;
+  harnessName: string;
+  kind: HarnessFacts["kind"];
+  model: string | null;
+  billing: Candidate["billing"];
+  blocked: Candidate["blocked"] | null;
+};
+
+/**
+ * What `rule` matches for work the viewer starts by hand, read now (`agents.previewRule`): only the viewer's own
+ * enrollments count, so nobody else's subscription is ever listed. `connect`: the CLI harnesses where enrolling the
+ * viewer's subscription would add a match. A budget hold is a Job's: not read here.
+ */
+export async function previewRule(
+  db: Db | Tx,
+  viewer: { userId: string; workspaceId: string },
+  rule: ModelRule,
+  { toolIds, online }: { toolIds: string[]; online?: (runnerId: string) => boolean },
+): Promise<{ rows: PreviewRow[]; connect: { harnessId: string; harnessName: string; runnerId: string }[] }> {
+  const asker: Asker = {
+    source: "agent",
+    cause: { kind: "user", depth: 0 },
+    trigger: { type: "manual" },
+    ownerId: viewer.userId,
+    workspaceId: viewer.workspaceId,
+    triggerId: null,
+    workflowId: null,
+  };
+  const facts = await factsOf(db, asker, null, rule, { toolIds, online });
+  const byId = new Map(facts.map((f) => [f.id, f]));
+  const rows = matches(rule, facts).map((c) => ({
+    harnessId: c.harnessId,
+    harnessName: byId.get(c.harnessId)!.name,
+    kind: byId.get(c.harnessId)!.kind,
+    model: c.model,
+    billing: c.billing,
+    blocked: c.blocked ?? null,
+  }));
+  // As if enrolled wherever the viewer isn't: the subscriptions that would match once connected.
+  const unenrolled = facts.filter((f) => !f.enrollment && (f.kind === "claude-code" || f.kind === "codex"));
+  const would = matches(
+    rule,
+    unenrolled.map((f) => ({ ...f, enrollment: "ok" as const })),
+  ).filter((c) => c.billing === "user");
+  const ids = [...new Set(would.map((c) => c.harnessId))];
+  const runnerOf = new Map(
+    ids.length
+      ? (await db.select({ id: harnesses.id, runnerId: harnesses.runnerId }).from(harnesses).where(inArray(harnesses.id, ids))).map((h) => [h.id, h.runnerId!])
+      : [],
+  );
+  return { rows, connect: ids.map((id) => ({ harnessId: id, harnessName: byId.get(id)!.name, runnerId: runnerOf.get(id)! })) };
 }

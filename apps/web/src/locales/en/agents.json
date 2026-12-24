@@ -532,5 +532,65 @@
     "nobody": "Its owner left: once you edit it, its runs are yours.",
     "apply": "Apply",
     "failed": "Couldn't change it. Try again."
+  },
+  "rule": {
+    "modes": "Model selection",
+    "fixed": "Fixed",
+    "tags": "Match tags",
+    "hint": "Match at least one tag in each group you use. Leave a group empty to allow any option.",
+    "groups": {
+      "class": "Class",
+      "provider": "Provider",
+      "billing": "Billing",
+      "harness": "Harness"
+    },
+    "classes": {
+      "frontier": "Frontier",
+      "premium": "Premium",
+      "standard": "Standard",
+      "economy": "Economy",
+      "lightweight": "Lightweight"
+    },
+    "providers": {
+      "anthropic": "Anthropic",
+      "openai": "OpenAI"
+    },
+    "billings": {
+      "user": "User subscription",
+      "workspace": "Workspace API"
+    },
+    "budgetFallback": "A matching API can use the workspace budget if no subscription is available.",
+    "budgetOnly": "API calls count toward the workspace budget.",
+    "subscriptionsOnly": "Work you start uses your own subscriptions, and a schedule its owner's; a schedule set to run on the workspace model key matches nothing. If they're all busy, the run waits.",
+    "previewFailed": "Couldn't check what these tags match.",
+    "retry": "Try again",
+    "pickTag": "Select a tag to find matching models.",
+    "noMatch": "No matching models. Change a group or remove a tag.",
+    "connectTitle": "Connect your subscription on a runner",
+    "connectText": "Sign in on the runner and enroll once for all compatible agents.",
+    "connectOn": "Set up on {{harness}}",
+    "matches_one": "{{count}} match",
+    "matches_other": "{{count}} matches",
+    "available_one": "{{count}} available",
+    "available_other": "{{count}} available",
+    "via": "{{model}} via {{harness}}",
+    "waiting": "Waiting for a match",
+    "reasoning": "Reasoning",
+    "clear": "Clear tags",
+    "previewChat": "Preview chat",
+    "chatTitle": "Chat with {{agent}}",
+    "thisAgent": "this agent",
+    "chatStays": "A conversation started now would stay on {{model}} via {{harness}}.",
+    "chatWaits": "No matching connection can take it right now: busy, offline or signed out. A conversation started now would wait until one can.",
+    "yourSubscription": "Your subscription",
+    "workspaceBudget": "Workspace budget",
+    "ready": "Available",
+    "blocked": {
+      "busy": "Busy",
+      "offline": "Offline",
+      "signIn": "Sign in again",
+      "budget": "Budget reached"
+    },
+    "emptySave": "Select at least one tag before saving."
   }
 }
