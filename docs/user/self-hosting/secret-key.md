@@ -20,6 +20,11 @@ everyone out and loses nothing else.
    as long as the dump, apart from it.
 2. In `.env`, set `DISPAND_SECRET_KEY_PREVIOUS` to the current key, and `DISPAND_SECRET_KEY` to a new
    one (`openssl rand -base64 32`). Then run `docker compose up -d`.
+
+   If you run the [example telemetry stack](telemetry.md#example-stack) and started it with `-f`,
+   first add its `COMPOSE_FILE` line to `.env`: without it, this command leaves the stack out and
+   the app stops sending telemetry.
+
 3. As it starts, the app seals every stored secret again under the new key and logs
    `secrets.reseal done: every stored secret is under the current key`. Read it with
    `docker compose logs app`.

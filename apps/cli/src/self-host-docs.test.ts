@@ -47,6 +47,14 @@ test.each(["INT", "TERM", "HUP"])("a second SIG%s doesn't cut the nightly backup
   expect(read("started")).toBe("done\n");
 });
 
+test("each page that recreates the app in an upgrade or a key rotation says how to keep a telemetry stack started with -f", () => {
+  for (const page of ["upgrade.md", "secret-key.md"]) {
+    const text = readFileSync(join(GUIDE, page), "utf8");
+    expect(text, page).toContain("(telemetry.md#example-stack)");
+    expect(text, page).toContain("`COMPOSE_FILE`");
+  }
+});
+
 test("the example telemetry stack is in .env, so a plain docker compose keeps it", () => {
   const { read } = sh(block("telemetry.md", "DISPAND_GRAFANA_PASSWORD="));
   expect(read(".env")).toContain("\nCOMPOSE_FILE=compose.yaml:compose.override.yaml:otel/compose.yaml\n");
