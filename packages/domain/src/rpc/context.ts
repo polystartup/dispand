@@ -437,7 +437,8 @@ export const reader = gate(authorizeReading);
 
 /**
  * Every procedure on the `reader` gate, by its path (`rpc/scopes.test.ts` holds the two equal). Before one joins: what it
- * returns names no agent, tool address, conversation, Job or person's contact to a reader, and it changes nothing.
+ * returns names no agent, tool address, conversation, Job or person's contact to a reader, and it changes nothing
+ * but what is the reader's own.
  */
 export const READER_PROCEDURES: string[] = [
   "tables.list",
@@ -452,6 +453,9 @@ export const READER_PROCEDURES: string[] = [
   "pages.use",
   // Only built pages and tables.
   "search.resources",
+  // Only their own access tokens, to see and revoke.
+  "accessTokens.list",
+  "accessTokens.revoke",
 ];
 
 /**
