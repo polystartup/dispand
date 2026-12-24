@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import "../../test/jsdom-shims.ts";
 import { ChatSessionsProvider, useChatSessions } from "../../lib/chat-sessions.tsx";
+import { runAfterTarget } from "../../lib/chat-sessions-context.ts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -47,7 +48,7 @@ function Url({ initial, seen }: { initial?: string; seen: (run: string | undefin
       {...target}
       onTarget={(agent, trigger) => {
         setTarget({ agent, trigger });
-        setRun(undefined);
+        setRun(runAfterTarget);
       }}
       run={run}
       onOpen={(next) => {
@@ -195,6 +196,34 @@ test("choosing an agent switches the conversation, defaults and start trigger to
   await user.click(await screen.findByRole("button", { name: /Clerk settings/ }));
   await user.click(await screen.findByRole("button", { name: "Stem" }));
   await waitFor(() => expect(screen.getByLabelText<HTMLTextAreaElement>("Message").value).toBe("Stem draft"));
+});
+
+test("a new conversation stays new when its agent or chat trigger changes; the target's latest one stays closed", async () => {
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat" });
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_a", name: "Stem", harnessId: "h1" }), agentRow({ id: "clerk", name: "Clerk", harnessId: "h1" })]);
+  const clerks = [
+    triggerRow({ id: "cases", name: "Cases", config: { kind: "manual", placement: "chat" } }),
+    triggerRow({ id: "bills", name: "Bills", config: { kind: "manual", placement: "chat" } }),
+  ];
+  const stems = [triggerRow({ id: "trigger_chat", name: "Chat", config: { kind: "manual", placement: "chat" } })];
+  fake.triggers.list.mockImplementation(async ({ agentId }) => (agentId === "clerk" ? clerks : stems));
+  // The Clerk's latest conversation, on each of its triggers.
+  const clerkJob = (id: string, triggerId: string) => runRow({ id, agentId: "clerk", triggerId, status: "running", createdAt: new Date(3000), title: id });
+  fake.runs.list.mockResolvedValue([clerkJob("cases_run", "cases"), clerkJob("bills_run", "bills")]);
+  fake.jobs.def.mockImplementation(async () => chatDef("cases", "clerk"));
+  fake.runs.stream.mockImplementation(
+    streams({ cases_run: conversation("cases_run", "a", "Shared cases answer."), bills_run: conversation("bills_run", "b", "Shared bills answer.") }),
+  );
+  const { user, opened } = mount("new");
+  await user.click(await screen.findByRole("button", { name: /Stem settings/ }));
+  await user.click(await screen.findByRole("button", { name: "Clerk" }));
+  expect(await screen.findByRole("region", { name: "Clerk" })).toBeTruthy();
+  await user.selectOptions(await screen.findByLabelText("Chat trigger"), "bills");
+  expect(await screen.findByRole("region", { name: "Clerk" })).toBeTruthy();
+  expect(screen.queryByText("Shared cases answer.")).toBeNull();
+  expect(screen.queryByText("Shared bills answer.")).toBeNull();
+  expect(opened).not.toContain("cases_run");
+  expect(opened).not.toContain("bills_run");
 });
 
 test("an agent without a chat trigger is talked to straight away, in the chat the server opens for it", async () => {

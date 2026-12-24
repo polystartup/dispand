@@ -5,6 +5,9 @@ import type { ChatSessions } from "./chat-sessions.tsx";
 /** The assistant route uses this value for a fresh conversation. */
 export const NEW_CONVERSATION = "new";
 
+/** The conversation a change of agent or chat trigger opens: a new one stays new, any other gives way to the target's latest. */
+export const runAfterTarget = (run: string | undefined) => (run === NEW_CONVERSATION ? run : undefined);
+
 export const ChatSessionsContext = createContext<ChatSessions | null>(null);
 
 export function useChatSessions() {
