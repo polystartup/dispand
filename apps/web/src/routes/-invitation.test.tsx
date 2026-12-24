@@ -29,6 +29,7 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 beforeEach(() => {
+  auth.signIn.mockResolvedValue({ needsCode: false });
   rpc.acceptInvitation.mockResolvedValue(joined);
   rpc.registerInvitation.mockResolvedValue(joined);
 });
@@ -101,7 +102,7 @@ test("signing in from an invitation returns to the recipient's preview", async (
 
 test("registration that succeeds before sign-in fails allows signing in again without reclaiming the link", async () => {
   rpc.registrationPreview.mockResolvedValue(summary);
-  auth.signIn.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(undefined);
+  auth.signIn.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ needsCode: false });
   mount(null);
   fireEvent.click(screen.getByText("Create an account"));
   fireEvent.change(screen.getByLabelText("Email"), { target: { value: "new@example.test" } });
