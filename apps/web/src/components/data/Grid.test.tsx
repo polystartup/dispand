@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
-const { fake } = await import("../../test/fake-api.ts");
+const { fake, idleStream } = await import("../../test/fake-api.ts");
 type Outputs = import("../../test/fake-api.ts").Outputs;
 // The header's field menus have their own tests.
 vi.mock("./FieldMenu.tsx", () => ({ FieldMenu: () => null }));
@@ -39,7 +39,8 @@ function setup(
   rows: Outputs["rows"]["list"]["rows"] = [],
 ) {
   fake.rows.list.mockResolvedValue(page(rows));
-  fake.rows.stream.mockResolvedValue((async function* () {})());
+  // A stream that ended would count as dropped: the grid would re-read the list on each reconnect and undo cached changes.
+  fake.rows.stream.mockImplementation(idleStream as never);
   render(
     <QueryClientProvider client={client}>
       <Grid
@@ -342,8 +343,7 @@ describe("deleting more rows than one call takes", () => {
     expect(document.querySelectorAll("[role=gridcell]")).toHaveLength(100);
     // Opened again, it starts without the last reason.
     await user.click(dialog.getByText("Cancel"));
-    // The 100 rows left show once the grid has dropped the 500 deleted: slow with 600 rows to draw.
-    await user.click(await screen.findByText("Delete 100 rows", {}, { timeout: 5_000 }));
+    await user.click(await screen.findByText("Delete 100 rows"));
     expect(within(await screen.findByRole("dialog")).queryByRole("alert")).toBeNull();
   });
 });
