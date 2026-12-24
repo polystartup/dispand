@@ -391,9 +391,9 @@ function MessageActions() {
   );
 }
 
-/** Standard composer input; the runtime owns text, quotes, files and submission. */
+/** Standard composer input; the runtime owns text, quotes, files and submission. On a touch-only device Return adds a line. */
 export function ChatInput(props: Omit<ComponentProps<typeof ComposerPrimitive.Input>, "submitOnEnter" | "submitMode">) {
-  return <ComposerPrimitive.Input maxRows={6} submitMode="enter" cancelOnEscape={false} addAttachmentOnPaste {...props} />;
+  return <ComposerPrimitive.Input maxRows={6} submitMode="enter" unstable_insertNewlineOnTouchEnter cancelOnEscape={false} addAttachmentOnPaste {...props} />;
 }
 
 export function ComposerQuote() {

@@ -208,3 +208,68 @@ for (const width of [320, 390]) {
     });
   });
 }
+
+test.describe("a phone 390px wide and 664px high", () => {
+  test.use({ viewport: { width: 390, height: 664 } });
+
+  test("Return adds a line to a message and to a queued one being edited, and the buttons send and save", async ({ page }) => {
+    await openApp(page);
+    runner = await FakeRunner.pair(page, "Return runner");
+    const harness = await rpc<{ id: string }>(page, "harnesses/create", {
+      name: "Return Claude",
+      runnerId: runner.runnerId,
+      kind: "claude-code",
+      permissionMode: "default",
+    });
+    const agent = await rpc<{ id: string }>(page, "agents/create", { name: "Return agent", harnessId: harness.id, systemPrompt: "" });
+    const trigger = await rpc<{ id: string }>(page, "triggers/create", {
+      agentId: agent.id,
+      name: "Talk",
+      instructions: "",
+      config: { kind: "manual", placement: "chat" },
+    });
+    const own = await rpc<{ id: string }>(page, "pages/create", { title: "Return chat" });
+    await rpc(page, "widgets/create", { pageId: own.id, type: "trigger-form", triggerId: trigger.id, title: "Return chat" });
+    await page.goto(`/p/${own.id}`);
+    await hydrated(page);
+    const chat = page.getByRole("region", { name: "Return chat" });
+    const field = chat.getByRole("textbox", { name: "Message", exact: true });
+    const send = chat.getByRole("button", { name: "Send", exact: true });
+
+    await field.tap();
+    await page.keyboard.type("Delete the customers that");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("left last year.");
+    await expect(field).toHaveValue("Delete the customers that\nleft last year.");
+    await send.tap();
+    await expect(field).toHaveValue("");
+
+    // The same while the agent works, and in what waits for its turn to end.
+    const { start } = await runner.waitFor("session.start");
+    await runner.waitFor("session.send");
+    runner.emit(start.sessionId, { type: "turn-start", turnId: "turn_return", interruptible: true });
+    runner.emit(start.sessionId, { type: "text", delta: "Looking." });
+    await expect(chat.getByText("Looking.", { exact: true })).toBeVisible();
+    await field.tap();
+    await page.keyboard.type("Keep");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Acme.");
+    await expect(field).toHaveValue("Keep\nAcme.");
+    await send.tap();
+    const queue = chat.getByRole("list", { name: "Queued messages" });
+    await expect(queue.getByText("Keep Acme.")).toBeVisible();
+
+    await queue.getByRole("button", { name: "Edit queued message" }).tap();
+    const edited = queue.getByRole("textbox", { name: "Edit queued message" });
+    await edited.press("Control+End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("And Globex.");
+    await expect(edited).toHaveValue("Keep\nAcme.\nAnd Globex.");
+    await queue.getByRole("button", { name: "Save", exact: true }).tap();
+    await expect(queue.getByText("Keep Acme. And Globex.")).toBeVisible();
+
+    // A tablet has room for the line about Enter, which isn't true there.
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await expect(chat.getByText(/^Enter to send/)).toBeHidden();
+  });
+});
