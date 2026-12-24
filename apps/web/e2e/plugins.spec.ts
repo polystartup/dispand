@@ -104,7 +104,9 @@ test("add a marketplace, install a plugin's skills, see them in Skills and Insta
   await expect(sheet.getByRole("checkbox", { name: /plain-words/ })).toBeChecked();
   // A server is ticked only once its URL is seen.
   await expect(sheet.getByRole("checkbox", { name: /docs/ })).not.toBeChecked();
-  await expect(sheet.getByText("https://docs.example/mcp")).toBeVisible();
+  // Its URL is on its line, and again with what the plugin runs natively.
+  await expect(sheet.getByText("https://docs.example/mcp")).toHaveCount(2);
+  await expect(sheet.getByText("https://docs.example/mcp").first()).toBeVisible();
   await sheet.getByRole("checkbox", { name: /docs/ }).check();
   await expect(sheet.getByLabel("DOCS_KEY")).toHaveAttribute("type", "password");
   await expect(sheet.getByRole("checkbox", { name: /fetch/ })).toBeDisabled();

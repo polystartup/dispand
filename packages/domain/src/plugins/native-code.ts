@@ -130,7 +130,7 @@ const MAX_ENV_VALUE = 200;
 const envLines = (env: unknown) =>
   isObject(env)
     ? Object.keys(env)
-        .sort()
+        .sort((a, b) => a.localeCompare(b))
         .map((name) => {
           const raw = env[name];
           // Its line breaks and other control characters escaped: one value never reads as two entries.
@@ -147,7 +147,14 @@ function lspText(s: Record<string, unknown>): string | null {
   const optional = (v: unknown) => v === undefined || typeof v === "string";
   if (typeof s.command !== "string" || (s.args !== undefined && !strings(s.args)) || !optional(s.transport) || !optional(s.workspaceFolder)) return null;
   if ((s.env !== undefined && !isObject(s.env)) || (s.extensionToLanguage !== undefined && !isObject(s.extensionToLanguage))) return null;
-  const names = (key: string, v: unknown) => (isObject(v) && Object.keys(v).length ? [`${key}: ${Object.keys(v).sort().join(", ")}`] : []);
+  const names = (key: string, v: unknown) =>
+    isObject(v) && Object.keys(v).length
+      ? [
+          `${key}: ${Object.keys(v)
+            .sort((a, b) => a.localeCompare(b))
+            .join(", ")}`,
+        ]
+      : [];
   return [
     s.command,
     ...(s.args === undefined ? [] : [`args: ${JSON.stringify(s.args)}`]),
@@ -217,7 +224,7 @@ function readNative(files: PluginFile[] | undefined): { entries: NativeEntry[]; 
           envNames.every((v) => typeof v === "string") &&
           (s.bearer_token_env_var === undefined || typeof s.bearer_token_env_var === "string") &&
           (s.headersHelper === undefined || typeof s.headersHelper === "string");
-        const headers = [...new Set(maps.flatMap((m) => (isObject(m) ? Object.keys(m) : [])))].sort();
+        const headers = [...new Set(maps.flatMap((m) => (isObject(m) ? Object.keys(m) : [])))].sort((a, b) => a.localeCompare(b));
         const env = [...envNames, ...(typeof s.bearer_token_env_var === "string" ? [s.bearer_token_env_var] : [])];
         out.push({
           key: `server:${where}:${name}`,
