@@ -1,4 +1,4 @@
-import { and, asc, type Column, count, desc, eq, gt, inArray, isNull, max, notInArray, sql } from "drizzle-orm";
+import { and, asc, type Column, count, desc, eq, gt, inArray, isNull, max, notInArray, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { detached, eachScope, inRunScope, inScope, refuses, type Scope, SYSTEM } from "../db/scope.ts";
 import {
@@ -16,6 +16,7 @@ import {
   triggers,
   workflows,
   workflowVersions,
+  workspaces,
   type EventFireStatus,
   type JobCause,
   type PollCursor,
@@ -105,7 +106,16 @@ async function claimAgentOf(tx: Tx, triggerId: string): Promise<boolean> {
 }
 
 /** What a tick's claims committed, and how many failed (`Scheduler.unit`). */
-type Claims = { started: string[]; failed: number };
+type Claims = { started: string[]; failed: number; backlogs: Set<Backlog> };
+
+/**
+ * A workspace's events still to match in this tick: those after `after`, the last one taken (so one left
+ * due, its root held or its claim failed, isn't taken again), up to `until`, the latest as the pass started
+ * (so never those the tick's own Jobs write). Both times are text, to the microsecond.
+ */
+type Backlog = { scope: Scope & { workspaceId: string }; until: string; after?: { at: string; id: string } };
+
+const exactly = (at: SQL | Column) => sql<string>`to_char(${at} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 /** A trigger's firing that ends with no Job and won't be tried again, in `tx` with its fire's record. */
 async function skipped(
@@ -197,8 +207,10 @@ function fired(kind: "workflow" | "trigger" | "event" | "job" | "poll" | "webhoo
 const BATCH = 20;
 /** When a schedule whose times can't be read now (`dueTimes`) is tried again: not each tick, nor holding a claim slot. */
 const UNREADABLE_RETRY_MS = 5 * 60_000;
-/** The most events, and deferred fires, one tick takes; the rest wait for the next. */
+/** The most events of a workspace one batch takes, and the most triggers whose deferred fires or items one tick tries again. */
 const EVENT_BATCH = 100;
+/** How long a tick goes on taking batches of events past each workspace's first; the rest wait for the next tick. */
+const EVENT_BUDGET_MS = 10_000;
 const HOUR_MS = 3_600_000;
 
 /** What a poll of a tool waiting for its owner's sign-in says on its trigger. */
@@ -243,7 +255,7 @@ async function agentNameOf(tx: Tx, agentId: unknown): Promise<string> {
 }
 
 /** Whether a primitive trigger watches this event: its table, its operation and, for an update, one of its fields. */
-function watches(trigger: TriggerRow, event: EventRow): boolean {
+function watches(trigger: TriggerRow, event: Pick<EventRow, "tableId" | "operation" | "changedFieldIds">): boolean {
   const config = trigger.config;
   if (config.kind !== "primitive" || config.tableId !== event.tableId || !(config.operations as string[]).includes(event.operation)) return false;
   return event.operation !== "updated" || !config.fields || config.fields.some((f) => event.changedFieldIds.includes(f));
@@ -387,13 +399,14 @@ export class Scheduler {
     const started: string[] = [];
     const allowed = await this.allowedOrganizations(now);
     const claimScopes = async (db: Db) => unique([...(await scheduledScopes(db, now)), ...(await eventScopes(db)), ...(await pollScopes(db, now))]);
-    const claims: Claims = { started, failed: 0 };
+    const claims: Claims = { started, failed: 0, backlogs: new Set() };
     let walks: Promise<string[]>;
     try {
       await eachScope(this.db, claimScopes, async () => void (await this.claim(allowed, claims)));
       ({ walks } = await this.startWalks(allowed, now));
       await this.engine.announceCheckpoints();
       await this.continueRuns([...this.stalled, ...started]);
+      await this.drainEvents(now, allowed, claims);
     } catch (err) {
       // The runs its claims committed before it failed go on from the next tick.
       for (const runId of started) this.stalled.add(runId);
@@ -466,7 +479,7 @@ export class Scheduler {
    * never waits for a trigger while it holds another's, and one that fails leaves the others' Jobs.
    * Each one's runs go to `claims` once it commits, and so does each failure.
    */
-  async claim(given?: Allowed, claims: Claims = { started: [], failed: 0 }): Promise<string[]> {
+  async claim(given?: Allowed, claims: Claims = { started: [], failed: 0, backlogs: new Set() }): Promise<string[]> {
     const now = this.now();
     const allowed = given !== undefined ? given : await this.allowedOrganizations(now);
     await this.unit(claims, (tx) => this.claimSchedules(tx, now, allowed));
@@ -1000,10 +1013,9 @@ export class Scheduler {
 
   /**
    * Primitive triggers: each trigger with deferred fires gets as many of its oldest tried again
-   * as it has room for, then due events are claimed (`FOR UPDATE SKIP LOCKED`), each matched
-   * against its workspace's enabled primitive triggers: a fire recorded per match, once
-   * (`event_fires`' unique key), and the event marked processed, deferred fires included. Each
-   * trigger's retries, and each event with its fires, in a transaction of its own.
+   * as it has room for, then each workspace's oldest due events are claimed, one batch of each, so
+   * one's backlog never holds up another's (`drainEvents` takes the rest). Each trigger's retries in
+   * a transaction of its own.
    */
   private async claimEvents(now: Date, allowed: Allowed, claims: Claims): Promise<void> {
     const waiting = await this.db
@@ -1024,7 +1036,8 @@ export class Scheduler {
           .innerJoin(events, eq(events.id, eventFires.eventId))
           .leftJoin(roots, eq(roots.id, events.rootId))
           .where(and(eq(eventFires.triggerId, triggerId), eq(eventFires.status, "deferred"), notPaused))
-          .orderBy(asc(eventFires.createdAt), asc(eventFires.id))
+          // A fire's time is its event's to the millisecond: two changes in one go in the order they were made.
+          .orderBy(asc(eventFires.createdAt), asc(events.createdAt), asc(events.id))
           .limit(room)
           .for("update", { of: eventFires, skipLocked: true });
         const runIds: string[] = [];
@@ -1036,26 +1049,109 @@ export class Scheduler {
         }
         return runIds;
       });
-    // The batch, as for schedule triggers: the events due as the pass starts, never those its own Jobs write meanwhile.
     const due = await this.db
-      .select({ id: events.id })
+      .select({ organizationId: workspaces.organizationId, workspaceId: workspaces.id, until: exactly(max(events.createdAt)) })
       .from(events)
       .leftJoin(roots, eq(roots.id, events.rootId))
+      .innerJoin(workspaces, eq(workspaces.id, events.workspaceId))
       .where(and(dueEvent, eventWithin(allowed)))
-      .orderBy(asc(events.createdAt), asc(events.id))
-      .limit(EVENT_BATCH)
-      .for("update", { of: events, skipLocked: true });
-    // An event is its workspace's: the triggers of that workspace's agents watch it, whoever made them.
-    const watching = new Map<string, TriggerRow[]>();
-    for (const { id } of due) await this.unit(claims, (tx) => this.claimEvent(tx, id, now, allowed, watching));
+      .groupBy(workspaces.id);
+    for (const { until, ...scope } of due) await this.claimBatch({ scope, until }, now, allowed, claims);
   }
 
   /**
-   * An event, still due and held by no other scheduler: its matching triggers (`watching`, read once
-   * per workspace) locked together, in the order's one pass (`lockTriggers`), a fire recorded and
-   * decided for each, and the event marked processed.
+   * The rest of the events due as the tick's claims began, a batch of each workspace in turn, until none
+   * is left or `EVENT_BUDGET_MS` is spent. After the first batches' Jobs went on, and each round's go on
+   * before the next, so a Job never waits for a backlog.
    */
-  private async claimEvent(tx: Tx, id: string, now: Date, allowed: Allowed, watching: Map<string, TriggerRow[]>): Promise<string[]> {
+  private async drainEvents(now: Date, allowed: Allowed, claims: Claims): Promise<void> {
+    const stopAt = this.now().getTime() + EVENT_BUDGET_MS;
+    while (claims.backlogs.size > 0 && this.now().getTime() < stopAt) {
+      const before = claims.started.length;
+      for (const backlog of [...claims.backlogs])
+        await eachScope(
+          this.db,
+          async () => [backlog.scope],
+          () => this.claimBatch(backlog, now, allowed, claims),
+        );
+      await this.engine.announceCheckpoints();
+      await this.continueRuns(claims.started.slice(before));
+    }
+    // The workspaces whose changes wait for the next tick.
+    if (claims.backlogs.size > 0) annotate({ "dispand.scheduler.backlogs": claims.backlogs.size });
+  }
+
+  /**
+   * One batch of a workspace's due events, oldest first: those no trigger of its agents watches marked
+   * processed together, in one statement, then each other one claimed (`claimEvent`). It stays in
+   * `claims.backlogs` while it may have more; not once a claim failed, so the next tick tries that
+   * event again before the later ones of its row.
+   */
+  private async claimBatch(backlog: Backlog, now: Date, allowed: Allowed, claims: Claims): Promise<void> {
+    claims.backlogs.delete(backlog);
+    const { after, until } = backlog;
+    const { workspaceId } = backlog.scope;
+    const failed = claims.failed;
+    let more: Backlog | undefined;
+    let watched: string[] = [];
+    let watching: TriggerRow[] = [];
+    await this.unit(claims, async (tx) => {
+      const due = await tx
+        .select({
+          id: events.id,
+          at: exactly(events.createdAt),
+          tableId: events.tableId,
+          operation: events.operation,
+          changedFieldIds: events.changedFieldIds,
+        })
+        .from(events)
+        .leftJoin(roots, eq(roots.id, events.rootId))
+        .where(
+          and(
+            eq(events.workspaceId, workspaceId),
+            dueEvent,
+            eventWithin(allowed),
+            sql`${events.createdAt} <= ${until}::timestamptz`,
+            after && sql`(${events.createdAt}, ${events.id}) > (${after.at}::timestamptz, ${after.id})`,
+          ),
+        )
+        .orderBy(asc(events.createdAt), asc(events.id))
+        .limit(EVENT_BATCH)
+        .for("update", { of: events, skipLocked: true });
+      // Read after its events: a trigger made before one of them is seen. An event is its workspace's: the
+      // triggers of that workspace's agents watch it, whoever made them.
+      const rows = await tx
+        .select({ trigger: triggers })
+        .from(triggers)
+        .innerJoin(agents, eq(agents.id, triggers.agentId))
+        .where(and(eq(agents.workspaceId, workspaceId), eq(triggers.kind, "primitive"), eq(triggers.enabled, true)));
+      watching = rows.map((r) => r.trigger);
+      const none = due.filter((e) => !watching.some((t) => watches(t, e)));
+      if (none.length > 0)
+        await tx
+          .update(events)
+          .set({ processedAt: now })
+          .where(
+            inArray(
+              events.id,
+              none.map((e) => e.id),
+            ),
+          );
+      watched = due.filter((e) => !none.includes(e)).map((e) => e.id);
+      const last = due.at(-1);
+      if (last && due.length === EVENT_BATCH) more = { ...backlog, after: last };
+      return [];
+    });
+    for (const id of watched) await this.unit(claims, (tx) => this.claimEvent(tx, id, now, allowed, watching));
+    if (more && claims.failed === failed) claims.backlogs.add(more);
+  }
+
+  /**
+   * An event, still due and held by no other scheduler: its matching triggers (of `watching`, read
+   * once per batch) locked together, in the order's one pass (`lockTriggers`), a fire recorded and
+   * decided for each, once (`event_fires`' unique key), and the event marked processed, deferred fires included.
+   */
+  private async claimEvent(tx: Tx, id: string, now: Date, allowed: Allowed, watching: TriggerRow[]): Promise<string[]> {
     const [due] = await tx
       .select({ event: events })
       .from(events)
@@ -1064,18 +1160,7 @@ export class Scheduler {
       .for("update", { of: events, skipLocked: true });
     if (!due) return [];
     const { event } = due;
-    if (!watching.has(event.workspaceId)) {
-      const rows = await tx
-        .select({ trigger: triggers })
-        .from(triggers)
-        .innerJoin(agents, eq(agents.id, triggers.agentId))
-        .where(and(eq(agents.workspaceId, event.workspaceId), eq(triggers.kind, "primitive"), eq(triggers.enabled, true)));
-      watching.set(
-        event.workspaceId,
-        rows.map((r) => r.trigger),
-      );
-    }
-    const matching = watching.get(event.workspaceId)!.filter((t) => watches(t, event));
+    const matching = watching.filter((t) => watches(t, event));
     const started: string[] = [];
     if (matching.length > 0) {
       // Its root's state is read once, here: every Job its triggers call for is made, even past
@@ -1111,6 +1196,8 @@ export class Scheduler {
             .onConflictDoNothing()
             .returning({ id: eventFires.id });
           if (!fire) continue;
+          // A change of the same row it already waits for goes first: the next tick tries both, oldest first.
+          if (await this.rowWaits(tx, triggerId, event)) continue;
           const runId = await this.tryFire(tx, triggerId, event, fire.id, now, root);
           if (runId) started.push(runId);
         }
@@ -1118,6 +1205,25 @@ export class Scheduler {
     }
     await tx.update(events).set({ processedAt: now }).where(eq(events.id, event.id));
     return started;
+  }
+
+  /** Whether the trigger's fire for an earlier change of the event's row is still deferred. */
+  private async rowWaits(tx: Tx, triggerId: string, event: EventRow): Promise<boolean> {
+    const [earlier] = await tx
+      .select({ id: eventFires.id })
+      .from(eventFires)
+      .innerJoin(events, eq(events.id, eventFires.eventId))
+      .where(
+        and(
+          eq(eventFires.triggerId, triggerId),
+          deferredEventFire,
+          eq(events.tableId, event.tableId),
+          eq(events.rowId, event.rowId),
+          sql`(${events.createdAt}, ${events.id}) < (select created_at, id from ${events} where id = ${event.id})`,
+        ),
+      )
+      .limit(1);
+    return !!earlier;
   }
 
   /**

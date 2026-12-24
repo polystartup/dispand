@@ -139,8 +139,7 @@
   session's rows have no number: what a cloud resume carries is marked delivered in the turn that
   wrote its start, before any row's write that comes after it. On boot `recover()`
   continues active runs; on every runner `hello`, once caught up (a session that ended meanwhile
-  is closed by then), `reconcile` handles each open session on it. A runner's session (protocol
-  43) is decided from the input numbers its runner's `hello` lists and the receipts: listed → what
+  is closed by then), `reconcile` handles each open session on it. A runner's session (protocol 43) is decided from the input numbers its runner's `hello` lists and the receipts: listed → what
   it hasn't taken goes now, in number order; absent with its start received → resumed from its CLI
   session id, under a new number, with a prompt carrying again what the lost session's start
   carried and every input numbered after it (the CLI may have read some of them, so it may get
@@ -271,8 +270,13 @@ scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of t
   `skipped-overlap` when the trigger is one at a time and one of its Jobs is going, `refused`
   with the engine's message, otherwise `started` with the Job. A third claim takes the
   outbox: first, for each trigger with `deferred` fires in `event_fires`, as many of its
-  oldest as it has room for (so one trigger's backlog never holds up another's), then up to 100
-  unprocessed `events` (`FOR UPDATE SKIP LOCKED`), each matched against the owner's enabled
+  oldest as it has room for (so one trigger's backlog never holds up another's), then the
+  unprocessed `events` (`FOR UPDATE SKIP LOCKED`), up to 100 of each workspace, oldest first (so one
+  workspace's backlog never holds up another's), then, once the Jobs started so far went on, the rest
+  of those that waited as the claim began, 100 of each workspace in turn, until none is left or
+  10 s are spent (`drainEvents`; the workspaces left with some are the tick's
+  `dispand.scheduler.backlogs`). A batch marks the events no trigger watches processed in one
+  statement; each other one is matched against its workspace's enabled
   `primitive` triggers (`{ tableId, operations, fields? }`: an update fires only when one of
   `fields` changed). Each match is one `event_fires` row (unique on `(trigger_id, event_id)`)
   and the event is marked processed in the same transaction, so two schedulers never make an
@@ -288,7 +292,7 @@ scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of t
   watches the change, `skipped-same-agent` when the write was by a Job of the trigger's own
   agent, `out-of-scope` when the agent no longer has `data` on the event's table (a
   table that stopped being primitive, or was deleted, makes no more events), `deferred`
-  while the trigger has started `rate_cap` Jobs in the last hour (default 60, set on the
+  while the trigger's fire for an earlier change of the same row is, while the trigger has started `rate_cap` Jobs in the last hour (default 60, set on the
   trigger) or, one at a time, has a Job going, and otherwise `started`. The Job's cause is
   `event` with its depth (the writing Job's plus one, 0 for a person or a workflow) and the
   chain's first Job (`rootJobId`). The trigger node's outputs are the change (`operation`, `table_id`,
@@ -434,7 +438,7 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   when `jobs - counted_from` reaches the workspace's `checkpoint` (`workspace_settings` of the agent's workspace, default 100) pauses the root and asks one Approval: a `permission` question with no session, its
   `root_id` set and `toolName` `checkpoint` (its input: what the root is, the Jobs made, the
   agents involved and since when), on the Job that reached it, or, for a chat message, in the chat.
-  A Job's write keeps its run's root on its event (`events.root_id`, in `recordEvent`); a person's
+  A Job's write keeps its run's root on its event (`events.root_id`, in `recordEvents`); a person's
   or a workflow's write gets a root of its own when the scheduler first claims it. The scheduler
   reads each event's root once, at its claim, locked (`lockRoot`, `SKIP LOCKED`) until the
   event's claim commits (another scheduler holding it leaves the event for a later tick): a paused root's events

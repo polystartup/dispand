@@ -47,8 +47,8 @@
   `Name` text field. A `reference` field names a table (`fields.references_table_id`, set when it
   is created, never by a retype) and its cell holds the id of one of that table's rows.
   `writeRow` checks the row exists in that table, the owner's, and holds it `FOR SHARE`;
-  deleting rows clears the references to them through `writeRow` in the same transaction
-  (`clearReferences`); a table another table's reference field names can't be deleted.
+  deleting rows clears the references to them in the same transaction, a field's all in one
+  statement (`clearReferences`); a table another table's reference field names can't be deleted.
   `rows.list` and `rows.get` give `references`, each named row's first field as text. A
   table can be `primitive` (its row writes become events, node C) with a parent:
   `tables.setPrimitive` sets `tables.parent_field_id` (its reference field naming the parent
@@ -56,7 +56,7 @@
   refuses a new row without one and any write that empties it, deleting a parent row with
   children is a `CONFLICT` with their count, and the parent field can't be deleted or retyped.
   Each write of a primitive table's row appends one row to the `events` outbox in the write's
-  transaction (`recordEvent`, a rollback leaves none): `created` with the values set,
+  transaction (`recordEvents`, a rollback leaves none): `created` with the values set,
   `updated` with the fields that changed and their values before and after (a write that
   changes nothing makes none), `deleted` with every field's last value, and the `actor`: the
   signed-in user, the Job whose tool wrote it, or the Data step (`writeRow` requires it;
