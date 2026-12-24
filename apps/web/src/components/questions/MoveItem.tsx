@@ -54,7 +54,7 @@ export function MoveMenu({
           <button
             ref={trigger}
             type="button"
-            className="inline-flex min-h-11 items-center rounded-xl bg-secondary px-3 text-sm font-semibold text-secondary-foreground hover:bg-secondary/70"
+            className="inline-flex min-h-11 items-center self-start rounded-xl bg-secondary px-3 text-sm font-semibold text-secondary-foreground hover:bg-secondary/70"
           >
             {t("move.menu")}
           </button>
