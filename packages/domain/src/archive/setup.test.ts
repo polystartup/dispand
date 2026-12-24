@@ -6,6 +6,8 @@ import { MAX_REQUIRED_TOOLS } from "../skills/procedures.ts";
 import { CELL_LIMITS } from "../data/fields.ts";
 import { TRIGGER_KINDS } from "../db/schema.ts";
 import { type Message, SayError } from "../messages/index.ts";
+import { MAX_ITEM_BYTES } from "../tools/poll.ts";
+import { MAX_POLL_ARGUMENTS } from "../triggers/model.ts";
 import { MAX_WEBHOOK_BODY_BYTES } from "../triggers/webhooks.ts";
 import { type MemoryArchive, memoryArchive } from "./entries.ts";
 import {
@@ -1045,6 +1047,30 @@ test("each kind whose record may pass the ceiling of a line is written in parts,
   const read = await readBack(archive);
   // Not `toEqual`: a difference would print megabytes.
   for (const kind of SETUP_KINDS) expect(isDeepStrictEqual(read[kind], { ...setup(), ...over }[kind]), kind).toBe(true);
+});
+
+test("what the setup caps by its size is counted in bytes, with room for what the product counts in characters", async () => {
+  // Two bytes a character, so half as many characters as bytes.
+  const over = (max: number) => "é".repeat(max / 2 + 1);
+  const content = 6 * MAX_WEBHOOK_BODY_BYTES + 2000;
+  const long = setup().items.map((i) => (i.id === "it2" ? { ...i, content: over(content) } : i));
+  await expect(written({ items: long })).rejects.toMatchObject({ say: { key: "archive.limit", values: { record: "it2", at: "content", max: content } } });
+  expect(await forged("items", "it2", (r) => (r.key = over(16_384)))).toEqual([{ key: "archive.limit", values: { record: "it2", at: "key", max: 16_384 } }]);
+  expect(await forged("secrets", "s6", (r) => put(r, "value.discovery", { a: over(256 * 1024) }))).toEqual([
+    { key: "archive.record", values: { record: "s6", at: "value.discovery" } },
+  ]);
+  expect(await forged("triggers", "tr5", (r) => put(r, "config.arguments", { a: over(3 * MAX_POLL_ARGUMENTS) }))).toEqual([
+    { key: "archive.record", values: { record: "tr5", at: "config.arguments" } },
+  ]);
+  // The longest a poll keeps, and the most arguments it has: three bytes a character.
+  const { items, triggers } = setup();
+  const query = { query: "漢".repeat(MAX_POLL_ARGUMENTS - 20) };
+  const longest = {
+    items: items.map((i) => (i.id === "it2" ? { ...i, key: "漢".repeat(500), content: JSON.stringify("漢".repeat(MAX_ITEM_BYTES - 2)) } : i)),
+    triggers: triggers.map((t) => (t.config.kind === "poll" ? { ...t, config: { ...t.config, arguments: query } } : t)),
+  };
+  const read = await readBack(await written(longest));
+  expect(isDeepStrictEqual([read.items, read.triggers], [longest.items, longest.triggers])).toBe(true);
 });
 
 /** The problems once the line of a record is these parts. */
