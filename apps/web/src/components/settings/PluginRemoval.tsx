@@ -72,7 +72,7 @@ function Choice({
   onChange: (key: string, choice: RemovalChoice) => void;
 }) {
   // Shown with its hidden characters written out (`visibleText`).
-  const element = visibleDeep(askedElement);
+  const element = { ...visibleDeep(askedElement), key: askedElement.key };
   const { t } = useTranslation("plugins");
   const text = useText();
   return (

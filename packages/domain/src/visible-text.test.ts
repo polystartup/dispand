@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { hasHiddenText, visibleText } from "./visible-text.ts";
+import { hasHiddenText, visibleDeep, visibleText } from "./visible-text.ts";
 
 const tags = (s: string) => [...s].map((c) => String.fromCodePoint(0xe0000 + c.codePointAt(0)!)).join("");
 
@@ -14,7 +14,7 @@ test.each([
   ["unassigned and private-use code points", "a\u0378b\uE000c\u{10FFFD}", "a⟨U+0378⟩b⟨U+E000⟩c⟨U+10FFFD⟩"],
   ["a lone surrogate", "a\uD800b", "a⟨U+D800⟩b"],
   ["other default-ignorables", "a\u00ADb\u034Fc\u3164d\u115Fe", "a⟨U+00AD⟩b⟨U+034F⟩c⟨U+3164⟩d⟨U+115F⟩e"],
-  ["tags past a flag's length", `🏴${tags("abcdefgh")}\u{E007F}`, "🏴⟨U+E0061⟩⟨U+E0062⟩⟨U+E0063⟩⟨U+E0064⟩⟨U+E0065⟩⟨U+E0066⟩⟨U+E0067⟩⟨U+E0068⟩⟨U+E007F⟩"],
+  ["tags after the flag that name no subdivision flag", `🏴${tags("usca")}\u{E007F}`, "🏴⟨U+E0075⟩⟨U+E0073⟩⟨U+E0063⟩⟨U+E0061⟩⟨U+E007F⟩"],
   ["a joiner between two joiners", "👍\u200D\u200D👍", "👍⟨U+200D⟩⟨U+200D⟩👍"],
 ])("%s are written out", (_name, text, shown) => {
   expect(visibleText(text)).toBe(shown);
@@ -33,4 +33,13 @@ test.each([
 ])("%s stays as typed", (_name, text) => {
   expect(visibleText(text)).toBe(text);
   expect(hasHiddenText(text)).toBe(false);
+});
+
+test("a value shown deep keeps every field, even two whose names read the same once written out", () => {
+  expect(visibleDeep({ "a\u200Bb": 1, "a⟨U+200B⟩b": 2, key: "k\u200B", list: ["x\u2066"] })).toEqual({
+    "a⟨U+200B⟩b": 1,
+    "a⟨U+200B⟩b (2)": 2,
+    key: "k⟨U+200B⟩",
+    list: ["x⟨U+2066⟩"],
+  });
 });

@@ -1,4 +1,4 @@
-import { visibleDeep, visibleText } from "@dispand/domain/visible-text";
+import { visibleText } from "@dispand/domain/visible-text";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -34,10 +34,7 @@ export function CommunityNote({
  * servers' launches and the files they run. With `before` (the pinned revision), each entry shows
  * what changed. Approving the screen approves exactly this.
  */
-export function RunsNatively({ after: askedAfter, before: askedBefore }: { after: NativeEntry[]; before?: NativeEntry[] }) {
-  // Shown with its hidden characters written out (`visibleText`).
-  const after = visibleDeep(askedAfter);
-  const before = visibleDeep(askedBefore);
+export function RunsNatively({ after, before }: { after: NativeEntry[]; before?: NativeEntry[] }) {
   const { t } = useTranslation("plugins");
   const keys = [...new Set([...after.map((e) => e.key), ...(before ?? []).map((e) => e.key)])].sort();
   if (!keys.length) return null;
@@ -61,7 +58,7 @@ export function RunsNatively({ after: askedAfter, before: askedBefore }: { after
             <li key={key} className="space-y-1">
               <p className="text-[13px]">
                 <span className="text-muted">{t(`native.kind.${entry.kind}`)} </span>
-                <span className="font-mono">{entry.label}</span>
+                <span className="font-mono">{visibleText(entry.label)}</span>
                 {(removed || added || changed) && (
                   <span className="ml-1.5 text-muted">({t(removed ? "native.removed" : added ? "native.added" : "native.changed")})</span>
                 )}
@@ -76,7 +73,7 @@ export function RunsNatively({ after: askedAfter, before: askedBefore }: { after
                 <LineDiff lines={diff} />
               ) : (
                 <pre className={`overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-hover p-2 text-[12px] ${removed ? "line-through" : ""}`}>
-                  {(now ?? was)!.text ?? ""}
+                  {visibleText((now ?? was)!.text ?? "")}
                 </pre>
               )}
             </li>

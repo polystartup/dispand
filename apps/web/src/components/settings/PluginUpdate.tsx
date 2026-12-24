@@ -77,6 +77,9 @@ function Text({ title, value, names }: { title: string; value: unknown; names: N
 const CHOICES = ["mine", "plugin"] as const;
 const STEM = ["stem"] as const;
 
+/** `items` shown (`visibleDeep`), each keeping the key the screen sends back as it came. */
+const keyed = <T extends { key: string }>(items: T[]): T[] => visibleDeep(items).map((item, i) => ({ ...item, key: items[i]!.key }));
+
 /**
  * What an update of a plugin changes, for its owner to see before it is applied: the fields they
  * changed that the plugin changed too, each kept as theirs unless they take the plugin's; the
@@ -110,10 +113,10 @@ export function UpdatePlan({
   later?: Said[];
 }) {
   // Shown with its hidden characters written out (`visibleText`).
-  const conflicts = visibleDeep(askedConflicts);
-  const changes = visibleDeep(askedChanges);
+  const conflicts = keyed(askedConflicts);
+  const changes = keyed(askedChanges);
   const names = visibleDeep(askedNames);
-  const additions = visibleDeep(askedAdditions);
+  const additions = keyed(askedAdditions);
   const later = visibleDeep(askedLater);
   const { t } = useTranslation(["plugins", "messages"]);
   const { list } = useFormat();
@@ -302,7 +305,7 @@ export function TableChanges({
   onStem?: (tableId: string, handed: boolean) => void;
 }) {
   // Shown with its hidden characters written out (`visibleText`).
-  const tables = visibleDeep(askedTables);
+  const tables = askedTables.map((table) => ({ ...visibleDeep(table), tableId: table.tableId, changes: keyed(table.changes) }));
   const { t } = useTranslation(["plugins", "messages"]);
   const assistant = t("messages:agent.assistant.name");
   const { list } = useFormat();

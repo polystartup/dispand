@@ -14,6 +14,7 @@ const FED = new Map([
   ["components/questions/ProposalPermissions.tsx", "ProposalSummary passes it the proposal it made visible"],
   ["components/questions/ProposalTables.tsx", "ProposalSummary passes it the proposal it made visible"],
   ["components/questions/WorkflowEffects.tsx", "ProposalSummary passes it the proposal it made visible"],
+  ["components/questions/RecordedProposalScope.tsx", "shows counts only: ProposalItems makes the proposal visible"],
   ["components/memory/MoveEntry.tsx", "shows the entry by its id only"],
   ["components/settings/PluginRow.tsx", "a list row: deciding happens in the sheet it opens"],
   ["components/settings/SkillEditor.tsx", "an editor: the person's own text, shown as it will be saved"],

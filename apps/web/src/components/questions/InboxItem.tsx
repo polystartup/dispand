@@ -204,7 +204,7 @@ export function InboxItem({
           ) : (
             <p className="text-[13px] text-faint">{item.update ? t("update.expired") : item.orphaned ? t("expiredRestarted") : t("expiredEnded")}</p>
           )}
-          {item.proposal && <RecordedProposalScope proposal={item.proposal} />}
+          {askedItem.proposal && <RecordedProposalScope proposal={askedItem.proposal} />}
           <ConsentPrompt question={item} />
         </div>
       )}

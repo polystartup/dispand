@@ -18,7 +18,8 @@ const SHOWN = new RegExp(
     String.raw`(?<=${PICTO}[\p{Emoji_Modifier}\uFE0F]?)\u200D(?=${PICTO})`,
     String.raw`(?<=\p{Emoji})[\uFE0E\uFE0F]`,
     String.raw`(?<=\p{Script=Han})[\u{E0100}-\u{E01EF}]`,
-    String.raw`\u{1F3F4}[\u{E0020}-\u{E007E}]{1,7}\u{E007F}`,
+    // The only subdivision flags emoji has: England, Scotland, Wales.
+    String.raw`\u{1F3F4}\u{E0067}\u{E0062}(?:\u{E0065}\u{E006E}\u{E0067}|\u{E0073}\u{E0063}\u{E0074}|\u{E0077}\u{E006C}\u{E0073})\u{E007F}`,
     `(${HIDDEN})`,
   ].join("|"),
   "gu",
@@ -35,14 +36,20 @@ export const hasHiddenText = (text: string): boolean => visibleText(text) !== te
 
 /**
  * `value` with `visibleText` applied to every string in it, property names included: for showing it, never for
- * sending it back. A `key` property stays as it is: an identifier a screen sends back, never shown as words.
+ * sending it back. Two names that read the same once written out are both kept, the later one numbered.
  */
 export function visibleDeep<T>(value: T): T {
   if (typeof value === "string") return visibleText(value) as T;
   if (Array.isArray(value)) return value.map((v: unknown) => visibleDeep(v)) as T;
-  if (value !== null && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype)
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [visibleText(k), k === "key" ? v : visibleDeep(v)])) as T;
-  return value;
+  if (value === null || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) return value;
+  const names = new Set<string>();
+  const entries = Object.entries(value).map(([k, v]) => {
+    let name = visibleText(k);
+    for (let n = 2; names.has(name); n++) name = `${visibleText(k)} (${n})`;
+    names.add(name);
+    return [name, visibleDeep(v)];
+  });
+  return Object.fromEntries(entries) as T;
 }
 
 /** `visibleText` as a script for a page that can't import it (the connector's views). */
