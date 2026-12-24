@@ -15,6 +15,8 @@ import { FormField } from "./parts.tsx";
 import { PollableActions } from "./PollableActions.tsx";
 import { CatalogSettings } from "./CatalogSettings.tsx";
 import { ToolSignIn } from "./ToolSignIn.tsx";
+import { ChangeWho, OwnAccount } from "./OwnAccount.tsx";
+import { type SignInMode, WhoSignsIn } from "./WhoSignsIn.tsx";
 import { Overridden } from "./Overridden.tsx";
 import { StemMarks } from "./StemMarks.tsx";
 import { useStored } from "@/lib/message";
@@ -85,6 +87,7 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
   const [current, setCurrent] = useState(tool);
   const [opened, setOpened] = useState(tool);
   const [askClient, setAskClient] = useState(false);
+  const [mode, setMode] = useState<SignInMode>("shared"); // asked when adding an OAuth tool
 
   const create = useMutation(orpc.tools.create.mutationOptions());
   const update = useMutation(orpc.tools.update.mutationOptions());
@@ -122,7 +125,7 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
       else if (row.value.trim() || !row.stored) sent[n] = row.value.trim();
     }
     try {
-      const form = { name, url: url.trim(), transport, headers: sent, auth: signIn };
+      const form = { name, url: url.trim(), transport, headers: sent, auth: signIn, ...(oauth && !opened ? { signInMode: mode } : {}) };
       onSaved(opened ? await update.mutateAsync({ id: opened.id, ...changedFrom(opened, form) }) : await create.mutateAsync(form));
     } catch (e) {
       setError(errorMessage(e, t("sheet.saveFailed")));
@@ -248,6 +251,7 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
               </Select>
             </FormField>
 
+            {signIn === "oauth" && !current && <WhoSignsIn value={mode} onChange={setMode} />}
             {signIn === "headers" && (
               <fieldset className="space-y-2">
                 <legend className="mb-1.5 text-[13px] font-medium text-muted">{t("sheet.headers")}</legend>
@@ -326,27 +330,22 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
             </div>
           </form>
 
-          {current?.auth === "oauth" &&
-            current.oauthStatus &&
-            signIn === "oauth" &&
-            // A sign-in is for the saved server: an address or transport not saved yet would get it (and the client entered for it).
-            (unsavedTarget ? (
-              <p role="status" className="text-[13px] text-muted">
-                {t("sheet.saveAddress")}
-              </p>
-            ) : (
-              <ToolSignIn
-                // A client is typed for the tool as it was then: read again with another address or sign-in, it starts over.
-                key={current.reviewed}
-                status={current.oauthStatus}
-                clientId={current.enteredClientId}
-                providedClient={current.providedClient}
-                catalogId={current.catalogId}
-                busy={busy}
-                askClient={askClient}
-                onConnect={(client) => void connect(client)}
-              />
-            ))}
+          {current?.auth === "oauth" && signIn === "oauth" && (
+            <SignInSection
+              tool={current}
+              unsavedTarget={!!unsavedTarget}
+              busy={busy}
+              connecting={authorize.isPending}
+              askClient={askClient}
+              onConnect={(client) => void connect(client)}
+              onChanged={setCurrent}
+              onModeChanged={(saved) => {
+                // Its sign-in ended: what this page sends next goes with the tool as it is now.
+                setCurrent(saved);
+                setOpened(saved);
+              }}
+            />
+          )}
 
           {current?.catalogId && current.auth !== "oauth" && !unsavedTarget && (
             <CatalogSettings
@@ -370,6 +369,57 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
         </div>
       </SheetContent>
     </Sheet>
+  );
+}
+
+/** An OAuth tool's sign-in: the tool's one, or each person's own, and for a manager the button that changes which. */
+function SignInSection({
+  tool,
+  unsavedTarget,
+  busy,
+  connecting,
+  askClient,
+  onConnect,
+  onChanged,
+  onModeChanged,
+}: {
+  tool: Tool;
+  unsavedTarget: boolean;
+  busy: boolean;
+  connecting: boolean;
+  askClient: boolean;
+  onConnect: (client?: { clientId: string; clientSecret?: string } | null) => void;
+  onChanged: (tool: Tool) => void;
+  onModeChanged: (tool: Tool) => void;
+}) {
+  const { t } = useTranslation("tools");
+  if (!tool.oauthStatus) return null;
+  // A sign-in is for the saved server: an address or transport not saved yet would get it (and the client entered for it).
+  if (unsavedTarget)
+    return (
+      <p role="status" className="text-[13px] text-muted">
+        {t("sheet.saveAddress")}
+      </p>
+    );
+  return (
+    <>
+      {tool.signInMode === "each" ? (
+        <OwnAccount tool={tool} busy={busy} connecting={connecting} onConnect={() => onConnect()} onChanged={onChanged} />
+      ) : (
+        <ToolSignIn
+          // A client is typed for the tool as it was then: read again with another address or sign-in, it starts over.
+          key={tool.reviewed}
+          status={tool.oauthStatus}
+          clientId={tool.enteredClientId}
+          providedClient={tool.providedClient}
+          catalogId={tool.catalogId}
+          busy={busy}
+          askClient={askClient}
+          onConnect={onConnect}
+        />
+      )}
+      <ChangeWho tool={tool} onChanged={onModeChanged} />
+    </>
   );
 }
 

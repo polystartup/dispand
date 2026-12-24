@@ -1,5 +1,5 @@
 import { knownServers, mailTool } from "@dispand/domain/tools/mail/address";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, AtSign, ChevronRight, Mail } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -21,12 +21,25 @@ export function MailChooser({ entries, onPick, onOther }: { entries: Entry[]; on
   const { t } = useTranslation("tools");
   const google = entries.find((e) => e.id === "gmail");
   const microsoft = entries.find((e) => e.id === "microsoft-mail");
+  const tools = useQuery(orpc.tools.list.queryOptions());
+  const authorize = useMutation(orpc.tools.authorize.mutationOptions({ onSuccess: ({ url }) => window.location.assign(url) }));
   const choices = [
-    ...(google ? [{ key: "google", icon: <Mail aria-hidden />, name: t("mail.google"), detail: t("mail.googleDetail"), open: () => onPick(google) }] : []),
-    ...(microsoft
-      ? [{ key: "microsoft", icon: <Mail aria-hidden />, name: t("mail.microsoft"), detail: t("mail.microsoftDetail"), open: () => onPick(microsoft) }]
+    ...(google
+      ? [{ key: "google", catalogId: "gmail", icon: <Mail aria-hidden />, name: t("mail.google"), detail: t("mail.googleDetail"), open: () => onPick(google) }]
       : []),
-    { key: "other", icon: <AtSign aria-hidden />, name: t("mail.other"), detail: t("mail.otherDetail"), open: onOther },
+    ...(microsoft
+      ? [
+          {
+            key: "microsoft",
+            catalogId: "microsoft-mail",
+            icon: <Mail aria-hidden />,
+            name: t("mail.microsoft"),
+            detail: t("mail.microsoftDetail"),
+            open: () => onPick(microsoft),
+          },
+        ]
+      : []),
+    { key: "other", catalogId: "", icon: <AtSign aria-hidden />, name: t("mail.other"), detail: t("mail.otherDetail"), open: onOther },
   ];
   return (
     <div className="space-y-4">
@@ -45,6 +58,16 @@ export function MailChooser({ entries, onPick, onOther }: { entries: Entry[]; on
               </span>
               <ChevronRight aria-hidden className="text-faint" />
             </button>
+            {(tools.data ?? [])
+              .filter((tool) => tool.signInMode === "each" && tool.catalogId === c.catalogId)
+              .map((tool) => (
+                <div key={tool.id} className="space-y-1 px-4 pb-3 text-[13px] text-muted">
+                  <p>{t("own.mailEach", { tool: tool.name })}</p>
+                  <Button type="button" variant="outline" size="sm" disabled={authorize.isPending} onClick={() => authorize.mutate({ id: tool.id })}>
+                    {t("own.connect")}
+                  </Button>
+                </div>
+              ))}
           </li>
         ))}
       </ul>

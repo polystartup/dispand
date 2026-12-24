@@ -17,6 +17,7 @@ import { FormField } from "../settings/parts.tsx";
 import { ScheduleTriggerPanel } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import { type PollForm, PollTriggerPanel } from "./PollTriggerPanel.tsx";
 import { type ChangeConfig, PrimitiveTriggerPanel } from "./PrimitiveTriggerPanel.tsx";
+import { TriggerSignIn } from "./TriggerSignIn.tsx";
 import { WebhookTriggerPanel } from "./WebhookTriggerPanel.tsx";
 import { firstChoice, type Ownership, ownershipAsk, RunsOn, type RunsOnChoice, useEnrolled } from "./RunsOn.tsx";
 import type { Trigger } from "./TriggerList.tsx";
@@ -276,6 +277,13 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
             <p role="alert" className="text-[13px] text-danger">
               {error}
             </p>
+          )}
+          {starts !== "chat" && starts !== "button" && (
+            <TriggerSignIn
+              agentId={agentId}
+              {...(starts === "poll" && poll.toolId ? { pollToolId: poll.toolId } : {})}
+              {...(trigger ? { owner: "owner" in trigger ? trigger.owner : null } : {})}
+            />
           )}
           {starts !== "chat" && starts !== "button" && (
             <Recipient trigger={trigger} takeOver={takeOver || (runsOn === "mine" && theirs)} onTakeOver={takeItOver} />

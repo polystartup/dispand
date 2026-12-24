@@ -190,5 +190,57 @@
     "user": "Nom d’utilisateur",
     "ports": "Ports 993 ou 143 pour IMAP, 465 ou 587 pour SMTP. La connexion est toujours chiffrée.",
     "connect": "Connecter"
+  },
+  "own": {
+    "who": {
+      "legend": "Qui se connecte",
+      "each": "Chacun, avec son propre compte",
+      "eachText": "Les agents n'utilisent votre compte que pour votre propre travail. Vos collègues connectent le leur.",
+      "shared": "Un seul compte pour tout l'espace de travail",
+      "sharedText": "Tous les agents de l'espace de travail utilisent le compte que vous connectez."
+    },
+    "mailEach": "{{tool}} est configuré pour chacun. Connectez votre propre compte.",
+    "title": "Votre compte",
+    "status": {
+      "none": "Non connecté",
+      "connecting": "Connexion…",
+      "connected": "Connecté",
+      "reauthorize": "La connexion ne fonctionne plus"
+    },
+    "help": "Les agents ne l'utilisent que pour votre propre travail : vos conversations, et les déclencheurs dont vous êtes propriétaire si vous l'autorisez.",
+    "connect": "Connecter mon compte",
+    "again": "Me reconnecter",
+    "disconnect": "Déconnecter mon compte",
+    "tick": "L'utiliser pour les déclencheurs dont je suis propriétaire",
+    "tickText": "Les Jobs de vos planifications, sondages, webhooks et changements de table sont lus par tout l'espace de travail, et vos collègues peuvent modifier ces déclencheurs et leurs agents.",
+    "tickFailed": "Impossible d'enregistrer. Réessayez.",
+    "peopleTitle": "Qui s'est connecté",
+    "connectedNames": "Connectés :",
+    "notYetNames": "Pas encore connectés :",
+    "showAll": "Tout afficher",
+    "showLess": "Afficher moins",
+    "change": "Changer qui se connecte",
+    "mode": {
+      "each": {
+        "title": "Passer au compte de chacun ?",
+        "body": "La connexion actuelle de l'espace de travail prend fin. Chacun connecte ensuite son propre compte ; les appels des agents échouent pour qui ne l'a pas fait.",
+        "confirm": "Passer au compte de chacun"
+      },
+      "shared": {
+        "title": "Passer à un seul compte pour tout l'espace de travail ?",
+        "body": "Les connexions de chacun prennent fin. Une personne connecte ensuite le compte que tous les agents utilisent.",
+        "confirm": "Passer à un seul compte"
+      },
+      "keep": "Ne rien changer",
+      "failed": "Impossible de changer qui se connecte. Réessayez."
+    },
+    "refreshNeedsOwn": "Connectez votre compte pour actualiser ses actions.",
+    "trigger": {
+      "ready": "Utilise votre propre compte {{tool}}.",
+      "tickMissing": "Ce déclencheur ne peut pas utiliser votre compte {{tool}} : vous ne l'avez pas autorisé pour vos déclencheurs.",
+      "notConnected": "Ce déclencheur ne peut pas utiliser votre compte {{tool}} : il n'est pas connecté.",
+      "others": "Les appels {{tool}} de ce déclencheur utilisent le compte de {{person}}, une fois qu'il ou elle l'autorise.",
+      "noOwner": "Les appels {{tool}} de ce déclencheur utilisent le compte de son propriétaire ; il n'en a plus."
+    }
   }
 }

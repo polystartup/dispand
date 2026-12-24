@@ -190,5 +190,57 @@
     "user": "User name",
     "ports": "Ports 993 or 143 for IMAP, 465 or 587 for SMTP. The connection is always encrypted.",
     "connect": "Connect"
+  },
+  "own": {
+    "who": {
+      "legend": "Who signs in",
+      "each": "Each person, with their own account",
+      "eachText": "Agents use your account only for your own work. Colleagues connect their own.",
+      "shared": "One account for the whole workspace",
+      "sharedText": "Every agent of the workspace uses the account you connect."
+    },
+    "mailEach": "{{tool}} is set up for each person. Connect your own account.",
+    "title": "Your account",
+    "status": {
+      "none": "Not connected",
+      "connecting": "Connecting…",
+      "connected": "Connected",
+      "reauthorize": "Sign-in stopped working"
+    },
+    "help": "Agents use it only for your own work: your chats, and the triggers you own if you allow it.",
+    "connect": "Connect my account",
+    "again": "Sign in again",
+    "disconnect": "Disconnect my account",
+    "tick": "Use it for the triggers I own",
+    "tickText": "Jobs of your schedules, polls, webhooks and table changes are read by everyone in the workspace, and colleagues can edit those triggers and their agents.",
+    "tickFailed": "Could not save. Try again.",
+    "peopleTitle": "Who connected",
+    "connectedNames": "Connected:",
+    "notYetNames": "Not connected yet:",
+    "showAll": "Show all",
+    "showLess": "Show less",
+    "change": "Change who signs in",
+    "mode": {
+      "each": {
+        "title": "Switch to each person's own account?",
+        "body": "The workspace's current sign-in ends. Each person then connects their own account, and agents' calls fail for anyone who hasn't.",
+        "confirm": "Switch to each person"
+      },
+      "shared": {
+        "title": "Switch to one account for the whole workspace?",
+        "body": "Everyone's own sign-ins end. One person then connects the account every agent uses.",
+        "confirm": "Switch to one account"
+      },
+      "keep": "Keep it as it is",
+      "failed": "Could not change who signs in. Try again."
+    },
+    "refreshNeedsOwn": "Connect your account to refresh its actions.",
+    "trigger": {
+      "ready": "Uses your own {{tool}} account.",
+      "tickMissing": "This trigger can't use your {{tool}} account: you haven't allowed it for the triggers you own.",
+      "notConnected": "This trigger can't use your {{tool}} account: it isn't connected.",
+      "others": "{{tool}} calls of this trigger use {{person}}'s own account, once they allow it.",
+      "noOwner": "{{tool}} calls of this trigger use its owner's own account; it has no owner now."
+    }
   }
 }

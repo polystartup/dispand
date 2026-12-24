@@ -12,6 +12,7 @@ import { orpc } from "../../lib/api.ts";
 import { ImapForm, MAIL_ENTRIES, MailChooser } from "./MailConnect.tsx";
 import { FormField } from "./parts.tsx";
 import { errorMessage, type Tool } from "./ToolSheet.tsx";
+import { defaultSignInMode, WhoSignsIn } from "./WhoSignsIn.tsx";
 
 type Entry = Awaited<ReturnType<typeof api.tools.catalog>>[number];
 
@@ -124,13 +125,14 @@ function InstallHttp({ entry, onInstalled }: { entry: Extract<Entry, { kind: "ht
   const { list } = useFormat();
   const [name, setName] = useState(entry.name);
   const [settings, setSettings] = useState<Record<string, string>>({});
+  const [mode, setMode] = useState(defaultSignInMode(entry.id));
   const [error, setError] = useState<string | null>(null);
   const install = useMutation(orpc.tools.installFromCatalog.mutationOptions());
 
   async function submit() {
     setError(null);
     try {
-      const result = await install.mutateAsync({ catalogId: entry.id, name, settings });
+      const result = await install.mutateAsync({ catalogId: entry.id, name, settings, ...(entry.oauth ? { signInMode: mode } : {}) });
       if ("tool" in result) onInstalled(result.tool);
     } catch (e) {
       setError(errorMessage(e, t("catalog.installFailed")));
@@ -162,6 +164,7 @@ function InstallHttp({ entry, onInstalled }: { entry: Extract<Entry, { kind: "ht
         </FormField>
       ))}
       {entry.oauth && <p className="text-[14px]">{t("catalog.oauth", { scopes: list(entry.oauth.scopes.map((s) => s.split("/").at(-1)!)) })}</p>}
+      {entry.oauth && <WhoSignsIn value={mode} onChange={setMode} />}
       <p className="break-all text-[12px] text-faint">{t("catalog.calls", { url: entry.url })}</p>
       {error && (
         <p role="alert" className="text-[13px] text-danger">
