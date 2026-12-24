@@ -137,6 +137,9 @@ export type Ownership = { ownerId: string | null; workspaceKey: boolean };
 /** What a save asks of it: `takeOver` makes it the caller's; `workspaceKey` keeps it on the workspace's key, or takes it off. */
 export type OwnershipAsk = { takeOver?: boolean; workspaceKey?: boolean };
 
+/** Whether only a schedule's `owner` (null once they left) may approve this: taking it off the workspace's key, onto their own subscription. */
+export const ownerAlone = (ask: OwnershipAsk, owner: string | null): boolean => ask.workspaceKey === false && !ask.takeOver && !!owner;
+
 /**
  * Its owner and key after a save, in the save's transaction (`now`: as stored, null for a new one). We decided whoever
  * edits it leaves both alone: only these explicit acts change them, each refused here, from every door, when its person

@@ -4,6 +4,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { audit, proposals, runs, stepRuns, user, workspaces } from "../db/schema.ts";
 import type { QuestionRow, StoredQuestion } from "../engine/views.ts";
 import { type Message, say } from "../messages/index.ts";
+import { type OwnershipAsk, ownerAlone } from "../runners/grants.ts";
 import { readableRun } from "../workspace/access.ts";
 import { authorize, hasRole, manages } from "../workspace/authorize.ts";
 
@@ -40,10 +41,19 @@ export async function mayReceive(tx: Db | Tx, userId: string, q: Received): Prom
   return !(await managerOnly(tx, q)) || manages(tx, run.workspaceId, userId);
 }
 
+/** Whether only the person asked may approve it: a proposal putting their schedule on their own subscription (`ownerAlone`), as `runsOnShown` read it for the card. */
+async function ownersOnly(tx: Tx, proposalId: string | null): Promise<boolean> {
+  if (!proposalId) return false;
+  const [asked] = await tx.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, proposalId));
+  return !!asked?.items.some(({ input, shown }) =>
+    ownerAlone(input as OwnershipAsk, (shown as { runsOn?: { owner: string | null } } | undefined)?.runsOn?.owner ?? null),
+  );
+}
+
 /**
  * Why the item stays with whom it waits on, or null when it may move: a routed Question, or an Approval, of a run that is no
  * conversation, but a checkpoint's, and one a personal subscription's step asked, whose answer waits for its subscriber anyway,
- * and one at the bound of model calls, whose Stop stops the run: its person's alone.
+ * one only its addressee may approve (`ownersOnly`), and one at the bound of model calls, whose Stop stops the run: its person's alone.
  */
 export async function staysPut(
   tx: Tx,
@@ -55,7 +65,7 @@ export async function staysPut(
   const [run] = await tx.select({ conversationId: runs.conversationId }).from(runs).where(eq(runs.id, q.runId));
   if (run?.conversationId) return say("questions.move.conversation");
   const [step] = q.stepRunId ? await tx.select({ placement: stepRuns.placement }).from(stepRuns).where(eq(stepRuns.id, q.stepRunId)) : [];
-  return q.grantId || step?.placement?.kind === "personal" ? say("questions.move.personal") : null;
+  return q.grantId || step?.placement?.kind === "personal" || (await ownersOnly(tx, q.proposalId)) ? say("questions.move.personal") : null;
 }
 
 /** When the item reached the person it waits on now: its last move, as its Audit row dates it, else when it was asked. */
