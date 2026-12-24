@@ -148,6 +148,7 @@
       "ownNobody": "{{name}} uses each person's own account, and this work isn't a person's own.",
       "ownNotForTriggers": "{{person}}'s {{name}} account isn't allowed for the triggers they own.",
       "ownAsks": "{{name}} uses a person's own account: this agent asks them before its next call.",
+      "ownLacksAction": "The action “{{action}}” isn't available with the {{name}} account of the person this work is for.",
       "ownMissing": "{{name}} needs your own sign-in: open Tools › {{name}} and select Connect my account.",
       "ownMissingOf": "{{name}} needs {{person}}'s own sign-in: they open Tools › {{name}} and select Connect my account.",
       "connectYours": "Connect your account to refresh its actions.",

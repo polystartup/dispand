@@ -1,7 +1,7 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { call, type InferRouterInputs } from "@orpc/server";
 import { and, desc, eq, sql } from "drizzle-orm";
-import { afterEach, expect, onTestFinished, test } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { givePermissions } from "../agents/test-support.ts";
 import {
   type JobCause,
@@ -28,12 +28,12 @@ import { router } from "../rpc/router.ts";
 import { asCli, jobStepOf, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
-import { sentence, storedSentence } from "../messages/index.ts";
+import { rendered, sentence, stored, storedSentence } from "../messages/index.ts";
 import { installedToolCaller } from "./cloud.ts";
 import { connectorToolExecutor, InstalledTools } from "./executor.ts";
-import { createMcpConnector } from "./mcp.ts";
+import { createMcpConnector, ToolError } from "./mcp.ts";
 import { pollCaller } from "./poll.ts";
-import { startFakeMcp } from "./test-server.ts";
+import { type FakeAction, startFakeMcp } from "./test-server.ts";
 import { signInOwn } from "./test-support-own.ts";
 
 // Whose sign-in each call of a tool where each person signs in uses, at every site that calls one: the person's whose own work
@@ -58,7 +58,9 @@ async function setup({ unasked = true, known = true } = {}) {
   const pat = { ...(await personContext(context, "pat", "member")), tools: context.tools };
   const sam = { ...(await personContext(context, "sam", "member")), tools: context.tools };
   const action = { name: "echo", description: "", inputSchema: { type: "object" }, readOnly: true as const };
-  const mcp = await startFakeMcp([{ ...action, call: () => ({ content: [{ type: "text", text: "echoed" }], structuredContent: { items: [] } }) }]);
+  /** What its server has, whoever asks. */
+  const actions: FakeAction[] = [{ ...action, call: () => ({ content: [{ type: "text", text: "echoed" }], structuredContent: { items: [] } }) }];
+  const mcp = await startFakeMcp(actions);
   onTestFinished(mcp.close);
   const fields = { name: "Mail", url: mcp.url, transport: "streamable-http" as const, headers: {}, auth: "oauth" as const, signInMode: "each" as const };
   const { id: toolId } = await call(router.tools.create, fields, { context });
@@ -129,6 +131,7 @@ async function setup({ unasked = true, known = true } = {}) {
     pat,
     sam,
     mcp,
+    actions,
     toolId,
     agent,
     harness,
@@ -227,6 +230,39 @@ test.each(Object.entries(CASES))("%s uses its person's sign-in or none, at every
     else expect([site, text]).toEqual([site, expect.stringContaining("echoed")]);
     expect([site, s.accounts()]).toEqual([site, says ? [] : ["pat"]]);
   }
+});
+
+const LACKS = "The action “echo” isn't available with the Mail account of the person this work is for.";
+
+test("an action the person's own account doesn't have says so, at every site, with none of the server's words", async () => {
+  const s = await setup();
+  await s.signIn("pat");
+  // Its server answers that it knows no such action.
+  s.actions.length = 0;
+  for (const [site, callAt] of Object.entries(s.sites)) expect([site, await callAt()]).toEqual([site, LACKS]);
+  const [tool] = await s.context.db.select().from(tools).where(eq(tools.id, s.toolId));
+  const direct = () => s.installed.call(tool!, { runId: s.runId, agentId: s.agent.id }, "echo", {}, { signal: AbortSignal.timeout(5000) });
+  const said = await direct();
+  expect(said).toEqual({ ok: false, signIn: "own", error: stored("tools.fail.ownLacksAction", { name: "Mail", action: "echo" }) });
+  expect(rendered("fr", "tools.fail.ownLacksAction", { name: "Mail", action: "echo" })).toBe(
+    "L’action « echo » n’est pas disponible avec le compte Mail de la personne pour qui ce travail est fait.",
+  );
+  // Or it refuses the request itself.
+  const refusing = vi
+    .spyOn(s.context.tools, "callAction")
+    .mockRejectedValue(new ToolError("tools.fail.answeredSaying", { host: "h", status: 404, said: "No echo" }));
+  expect(await direct()).toEqual(said);
+  // An action the account has keeps its own failure, and so does one whose account can't be asked.
+  const lists = vi.spyOn(s.context.tools, "listActions").mockResolvedValue([{ name: "echo", description: "", inputSchema: {} }]);
+  expect(await direct()).toMatchObject({ error: expect.stringContaining("No echo") as string });
+  lists.mockRejectedValue(new Error("down"));
+  expect(await direct()).toMatchObject({ error: expect.stringContaining("No echo") as string });
+  // A tool with one account is never asked.
+  lists.mockClear();
+  await s.context.db.update(tools).set({ signInMode: "shared", oauthStatus: "connected" });
+  expect(await direct()).toMatchObject({ signIn: "shared", error: expect.stringContaining("No echo") as string });
+  expect(lists).not.toHaveBeenCalled();
+  refusing.mockRestore();
 });
 
 test("a sign-in that stopped working asks its person to sign in again, and sends nothing", async () => {

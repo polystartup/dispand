@@ -146,6 +146,8 @@
   that tool alone then asks as a steered Job's tools do (nothing unasked, no "always"), in what a session lists and at the call, and the
   question's `about.note` says why. It is the agent as it is now, in a Job made before the change too, and `toolMark` holds it: an approval given before a
   change allows nothing after it. A Tool step and a poll's own call ask no one.
+  The tool's list may name an action the person's own account lacks: when a call with their sign-in fails, their account's list is read, and
+  one that doesn't have it says so in place of the server's words (`tools.fail.ownLacksAction`).
   The catalog (`tools/catalog.ts`) is a code constant: `github`
   (`https://api.githubcopilot.com/mcp/`) and `firecrawl` (`https://mcp.firecrawl.dev/v2/mcp`) are
   HTTP entries whose header templates (`Authorization: Bearer {token}`) are filled from the
