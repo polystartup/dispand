@@ -83,7 +83,8 @@ they were removed gets nothing more, and an organization's refusal tells them no
 ## A Read-only person in a workspace
 
 **Reaches:** what a signed-in person outside it does and, in that workspace, every table with its
-fields, rows and the files in its cells, and the pages agents built, with their code.
+fields, rows and the files in its cells, and the pages agents built, with their code; and the access tokens they made there before they only
+read, to see (never the token itself) and revoke, though none answers while they only read.
 
 **What Dispand does:** every other request into the workspace is refused, and so is a change a page's code
 tries for them: as read-only access at the gate for members and managers, as not found everywhere else

@@ -65,7 +65,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **An access token gives what its person has in one workspace now, never more, and ends with their access**: made only
   by a member or a manager for themselves, shown once and stored as its digest, with an end date and the read groups they
   chose (`audit` and `usage` only by a manager, and given only while they manage). Each use reads its end and its person's role, and a reader has none. A
-  person sees and revokes their own, a manager those of their workspace, no Job any. Every early end goes through one
+  person sees and revokes their own, a Read-only one included, a manager those of their workspace, no Job any. Every early end goes through one
   path with its Audit row, and losing the workspace ends them in the same transaction. It is no session: `/api/rpc` ignores it.
   [`tokens/tokens.test.ts`](packages/domain/src/tokens/tokens.test.ts): "the token and its digest reach no span, log, metric or Audit row, and the token no table",
   "a token is refused past its end, for a reader and for someone archived, and gives the role its person has now",
@@ -73,6 +73,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "only a manager chooses the groups that need one, and a reader makes no token",
   "a manager's token reads no manager-only group while its person is a member, and all of its groups once they manage again",
   "a member lists and revokes only their own; a manager also those of their workspace, by person; a revoked token stops at once",
+  "a reader lists and revokes only their own tokens, made before they only read, and makes none",
   "a token of another workspace is neither listed nor revoked here, and never answers for this one",
   "no Job makes, lists or revokes a token, and no built page's code calls these",
   "a removal and the end of the person's tokens commit together, or not at all",
@@ -166,7 +167,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **Workspace access to a job is checked against the current membership.**
   [`job-access.test.ts`](packages/domain/src/workspace/job-access.test.ts): "a signed-in person's job reads follow current workspace access, including an open stream".
 - **A Read-only person has no role, but where the code asks for a reader by name**: they read tables, the files in their cells and
-  the pages agents built, and change, start and are asked nothing.
+  the pages agents built, list and revoke the access tokens they made before, and otherwise change, start and are asked nothing.
   [`scopes.test.ts`](packages/domain/src/rpc/scopes.test.ts): "the procedures a reader may call are those of READER_PROCEDURES, no more and no fewer" and
   "every use of a reader variant and every direct read of workspace_members is one of these", so a new one fails until it is classed,
   and "no role is told a manager's by not being a member's, which a reader's isn't either";

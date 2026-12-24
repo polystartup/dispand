@@ -22,7 +22,7 @@ Status: Prototype
 - **For whom:** a business that wants to hand recurring work to AI agents, whatever the
   business: a law firm, a software studio, a shop. An install has one organization with one
   owner, who invites the other people as managers, members or Read-only (an accountant, a client:
-  they open tables and built pages, change and start nothing, and are never asked anything); a self-hosted install is
+  they open tables and built pages, change and start nothing but may revoke access tokens they made before, and are never asked anything); a self-hosted install is
   limited to one workspace.
 - **Direction:** agents own their triggers (data events, polled services, schedules, manual
   requests), each firing a bounded Job, and coordinate through business data, events and
