@@ -30,7 +30,7 @@ export type ColumnMap = z.infer<typeof ColumnMap>;
 export type CsvFile = { header: string[]; rows: string[][]; separator: string | null } & Partial<Sheet>;
 /**
  * What a workbook's sheet says besides: the workbook's sheets that hold a value and the one read; per row, the columns whose cell is a
- * date, already `YYYY-MM-DD`; and per column, its formulas with no saved value.
+ * date, already `YYYY-MM-DD` (its time of day after it if it has one); and per column, its formulas with no saved value.
  */
 type Sheet = { sheets: string[]; sheet: string; dates: number[][]; emptyFormulas: { column: number; count: number }[] };
 

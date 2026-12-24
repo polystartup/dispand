@@ -28,7 +28,7 @@ export type OfficeText = { kind: OfficeKind; text: string };
 type SheetWant = { sheet?: string; maxRows?: number; maxColumns?: number };
 /**
  * One sheet's header (its first row with a value) and the rows after it, blank ones left out, with the name of every sheet that holds a
- * value. `dates`: per row, the columns whose cell is a date. `emptyFormulas`: per column, the formulas with no saved value, which read as empty.
+ * value. `dates`: per row, the columns whose cell is a date (`YYYY-MM-DD`, its time of day after it if it has one). `emptyFormulas`: per column, the formulas with no saved value, which read as empty.
  */
 type OfficeSheet = {
   kind: "excel";
@@ -93,7 +93,8 @@ function dateText(value, { format, formatId }, from1904) {
   }
   const [day, time] = at.toISOString().split("T");
   const clock = time.slice(0, /s/.test(units) ? 8 : 5);
-  if (/[hs]/.test(units) && !/[ydegb]|mmm/.test(units)) return clock;
+  // Before the 1900 calendar's first day there is only a time.
+  if ((/[hs]/.test(units) && !/[ydegb]|mmm/.test(units)) || (!from1904 && at < Date.UTC(1900, 0, 1))) return clock;
   return time.startsWith("00:00:00") ? day : day + " " + clock;
 }
 const cellOf = (from1904) => (c) => (c.value === null ? "" : c.value instanceof Date ? dateText(c.value, c, from1904) : oneLine(String(c.value)));
@@ -120,24 +121,24 @@ function markFormulas() {
   }
   return found ? Buffer.from(zipSync(parts, { level: 0 })) : bytes;
 }
-const filled = (v) => v !== null && v !== EMPTY_FORMULA;
-// A time alone is a date before a workbook's first day.
-const isDay = (v) => v instanceof Date && v.getUTCFullYear() >= 1900;
-const value = (v) => (!filled(v) || (v instanceof Date && isNaN(v)) ? "" : isDay(v) ? v.toISOString().slice(0, 10) : v instanceof Date ? v.toISOString().slice(11, 19) : String(v));
+const filled = (c) => c.value !== null && c.value !== EMPTY_FORMULA;
 
-function readSheet(sheets) {
-  const holding = sheets.filter((s) => s.data.some((r) => r.some(filled)));
+function readSheet(sheets, cell) {
+  // As the text mode reads it, but a text keeps its line breaks.
+  const textOf = (c) => (!filled(c) ? "" : typeof c.value === "string" ? c.value : cell(c));
+  const isDay = (c) => c.value instanceof Date && /^\\d{4}-\\d\\d-\\d\\d/.test(cell(c));
+  const holding = sheets.filter((s) => s.cells.some((r) => r.some(filled)));
   const one = sheet === undefined ? holding[0] : sheets.find((s) => s.sheet === sheet);
   if (sheet !== undefined && !one) return { reason: "no-sheet" };
-  const [header = [], ...rows] = (one?.data ?? []).filter((r) => r.some(filled));
+  const [header = [], ...rows] = (one?.cells ?? []).filter((r) => r.some(filled));
   if (rows.length > maxRows) return { reason: "too-many-rows" };
   if (header.length > maxColumns) return { reason: "too-many-columns" };
   return {
     sheets: holding.map((s) => s.sheet),
-    header: header.map((v) => oneLine(value(v))),
-    rows: rows.map((r) => r.map(value)),
-    dates: rows.map((r) => r.flatMap((v, column) => (isDay(v) ? [column] : []))),
-    emptyFormulas: header.map((_, column) => ({ column, count: rows.filter((r) => r[column] === EMPTY_FORMULA).length })).filter((e) => e.count > 0),
+    header: header.map((c) => oneLine(textOf(c))),
+    rows: rows.map((r) => r.map(textOf)),
+    dates: rows.map((r) => r.flatMap((c, column) => (isDay(c) ? [column] : []))),
+    emptyFormulas: header.map((_, column) => ({ column, count: rows.filter((r) => r[column].value === EMPTY_FORMULA).length })).filter((e) => e.count > 0),
   };
 }
 
@@ -150,9 +151,9 @@ async function read(kind) {
     return { text: found };
   }
   const { default: readXlsx } = await import(excel);
-  if (!text) return readSheet(await readXlsx(markFormulas()));
-  const sheets = await readXlsx(bytes, { detailed: true });
   const cell = cellOf(/<(\\w+:)?workbookPr\\s[^>]*date1904=["'](1|true)["']/.test(part("xl/workbook.xml")));
+  const sheets = await readXlsx(text ? bytes : markFormulas(), { detailed: true });
+  if (!text) return readSheet(sheets, cell);
   return { text: sheets.map((s) => "Sheet: " + s.sheet + "\\n" + s.cells.map((r) => r.map(cell).join("\\t") + "\\n").join("")).join("\\n") };
 }
 
