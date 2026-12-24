@@ -497,7 +497,10 @@ test("a table has 1 to 200 fields, each with its own name and position", async (
     ],
   ] as const) {
     expect(await problems(await forged(one.tables, [...wrong]))).toEqual(found);
-    await expect(written({ ...one, rows: each([]), fields: [...wrong] })).rejects.toMatchObject({ say: found[0] });
+    await expect(written({ ...one, rows: each([]), fields: [...wrong] })).rejects.toMatchObject({
+      // The writer gives the second a name of its own.
+      say: found.at(-1),
+    });
   }
 });
 
@@ -762,18 +765,22 @@ test("the files entry has room for the longest record of as many files as an arc
   expect((record + 7 + 14) * MAX_ENTRIES).toBeLessThanOrEqual(maxBytes("workspace/files.jsonl"));
 });
 
-test("two fields an install took for different, and no other would, stop the export and are named", async () => {
+test("names an install took for different, and no other would, are told apart as they are written", async () => {
   // As PGlite's `lower()` keeps them apart, and PostgreSQL's builtin locale doesn't.
   const db = await testDb();
   const same = (await db.execute(sql`select lower('\u24B6' collate "C") = lower('\u24D0' collate "C") as same`)) as { rows: unknown[] };
   expect(same.rows).toEqual([{ same: false }]);
-  const archive = memoryArchive();
-  const fields = [field("f1", "t1", 0, { name: "\u24B6" }), field("f2", "t1", 1, { name: "\u24D0" })];
-  const refused = await writeArchive(archive, model({ tables: [TABLES[0]!], fields, rows: each([]), files: [] }), "dispand 0.1.0").catch((err: unknown) => err);
-  if (!(refused instanceof SayError)) throw new Error("the archive was written");
-  expect(refused.say).toEqual({ key: "archive.nameTwice", values: { record: "f2", table: "Companies", name: "\u24D0" } });
-  expect(english(refused.say.key, refused.say.values)).toContain("“\u24D0”");
-  expect(archive.bytes.size).toBe(0);
+  const tables = ["\u24B6", "\u24D0", "\u24D0 (2)"].map((name, i) => ({ ...TABLES[0]!, id: `t${i + 1}`, name }));
+  const long = (c: string) => c.repeat(100);
+  const fields = [
+    ...[long("\u24B6"), long("\u24D0")].map((name, i) => field(`f${i + 1}`, "t1", i, { name })),
+    field("f3", "t2", 0, { name: "\u24B6" }),
+    field("f4", "t3", 0),
+  ];
+  const read = await readArchive(await written({ tables, fields, rows: each([]), files: [] }));
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  expect(read.model.tables.map((t) => t.name)).toEqual(["\u24B6", "\u24D0 (2)", "\u24D0 (2) (2)"]);
+  expect(read.model.fields.map((f) => f.name)).toEqual([long("\u24B6"), `${"\u24D0".repeat(96)} (2)`, "\u24B6", "Field f4"]);
 });
 
 test("the writer refuses more tables than the reader takes", async () => {

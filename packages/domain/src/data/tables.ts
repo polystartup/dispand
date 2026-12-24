@@ -27,7 +27,7 @@ import { inMessage, returnAttachments } from "./files.ts";
 import { holdPlugin, recordCreated } from "../plugins/created.ts";
 import { refuseOwnDelete } from "../plugins/overrides.ts";
 import { joinCreatedTable, tablesOfCaller } from "../platform/rights.ts";
-import { type Cell, type Choice, Choices, convertCells, FIELD_TYPES, type FieldSchema, type FieldType, MAX_FIELDS, Name } from "./fields.ts";
+import { type Cell, type Choice, Choices, convertCells, databaseLower, FIELD_TYPES, type FieldSchema, type FieldType, MAX_FIELDS, Name } from "./fields.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 
 // Tables and their fields. Every schema change locks the table's row `FOR UPDATE` first, so
@@ -306,8 +306,8 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
   publish(context.dataEvents, input.id);
 });
 
-/** `base`, or `base (2)`, `base (3)`… : the first a table's fields don't use, at most 100 characters. */
-function unusedName(base: string, taken: Set<string>): string {
+/** `base`, or `base (2)`, `base (3)`… : the first not in `taken`, names as `databaseLower` gives them, at most 100 characters. */
+export function unusedName(base: string, taken: Set<string>): string {
   for (let i = 1; ; i++) {
     const suffix = i === 1 ? "" : ` (${i})`;
     // Cut by code points, never through a surrogate pair.
@@ -317,7 +317,7 @@ function unusedName(base: string, taken: Set<string>): string {
       .slice(0, 100 - suffix.length)
       .replace(/[\uD800-\uDBFF]$/, "")
       .trimEnd()}${suffix}`;
-    if (!taken.has(name.toLowerCase())) return name;
+    if (!taken.has(databaseLower(name))) return name;
   }
 }
 
@@ -359,7 +359,7 @@ const setPrimitive = memberProcedure
         if (existing) parentFieldId = existing.id;
         else {
           if (fields.length >= MAX_FIELDS) throw new ORPCError("BAD_REQUEST", message("data.table.fieldLimit", { max: MAX_FIELDS }));
-          const name = unusedName(parentTable.name, new Set(fields.map((f) => f.name.toLowerCase())));
+          const name = unusedName(parentTable.name, new Set(fields.map((f) => databaseLower(f.name))));
           const [field] = await tx
             .insert(fieldsTable)
             .values({

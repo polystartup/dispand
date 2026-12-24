@@ -39,8 +39,10 @@ import {
   TableRecord,
   withHead,
 } from "./format.ts";
-import { checkChange, checkData, fitChange, type Held, once, setupChecker } from "./checks.ts";
+import { checkChange, checkData, checkTableNames, fitChange, type Held, once, pluginOfTables, setupChecker } from "./checks.ts";
 import { checkIds, dropRepeats, type Has, idsInCode, withoutMarks } from "./ids.ts";
+import { databaseLower } from "../data/fields.ts";
+import { unusedName } from "../data/tables.ts";
 import { keptNames, splitSecretUrl } from "../tools/store.ts";
 import { MAX_PERSON_NAME } from "../text.ts";
 import { bytesOf, partsOf, valuesOf } from "./parts.ts";
@@ -152,7 +154,12 @@ export async function writeArchive(out: EntryWriter, model: ArchiveModel & Parti
   const held = heldSetup(model, measure, fields);
   const found: Partial<Record<Kind, Map<string, unknown>>> = { tables, fields, files, ...held };
   const has: Has = (kind, id) => !!found[kind]?.has(id);
+  const pluginOf = pluginOfTables(held.plugins.values());
+  tellApart(tables.values(), (table) => pluginOf.get(table.id));
+  tellApart(fields.values(), (field) => field.tableId);
+  tellApart(held.tools.values(), (tool) => tool.plugin?.pluginId);
   checkData({ tables, fields, files }, has, (check) => check());
+  checkTableNames(tables, held.plugins, (check) => check());
   const tableOfFile = new Map<string, string>();
   const streams = streamsOf(model, fields);
   streams.changes = await checkSetup(model, streams, { tables, fields, files, held }, measure, tableOfFile);
@@ -252,6 +259,21 @@ const REPAIRS: { [K in SetupKind]?: (record: SetupRecord<K>, fields: Fields) => 
     },
   }),
 };
+
+/**
+ * Gives a name of its own to each of a group whose name another one before it has, as the database compares them: PGlite
+ * keeps apart some (`Ⓐ` and `ⓐ`) that PostgreSQL, and every reader, takes for the same.
+ */
+function tellApart<R extends { name: string }>(records: Iterable<R>, groupOf: (record: R) => string | undefined): void {
+  const groups = new Map<string | undefined, Set<string>>();
+  for (const record of records) {
+    const group = groupOf(record);
+    const taken = groups.get(group) ?? new Set();
+    groups.set(group, taken);
+    record.name = unusedName(record.name, taken);
+    taken.add(databaseLower(record.name));
+  }
+}
 
 /** The streams of a model, each record as its schema reads it. */
 type Streams = { rows: AsyncIterable<ArchiveRow> } & { [K in StreamedKind]: AsyncIterable<SetupRecord<K>> };

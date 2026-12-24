@@ -38,8 +38,9 @@ Ids are `t1`, `f3`, `r120` or `a7`: a table's, a field's, a row's or a file's. T
 uploaded it, `null` for one in a skill or a plugin.
 
 - **Table:** nested under another when `parentFieldId` names its reference field to that table; `parentRequired` says
-  whether every row must name a parent row. Only a `primitive` table is nested. Two tables may have the same name, since a
-  plugin's table may share one with a person's: an import settles it.
+  whether every row must name a parent row. Only a `primitive` table is nested. A table is of one plugin at most
+  (`plugins`, below), and has its name alone, as the database compares them (`databaseLower`), among the tables of that plugin,
+  or of none: a plugin's may share one with a person's.
 - **Field:** `choices` only for a single select, whose cells hold a choice's id; `referencesTableId` only for a reference.
   Fields of a table have different names, as the database compares them (`databaseLower`), and positions 0 to one
   less than their number; the one at 0 is the primary field.
@@ -181,13 +182,14 @@ What is repaired (`REPAIRS` and `fitChange`):
   to what no text may hold goes.
 - **An entry's manifest** whose numbers are longer as the database gives them than in its file, and pass 5 MiB, is left out: the
   marketplace is read again anyway.
+- **Names an install on PGlite tells apart** (`Ⓐ` and `ⓐ`) and every reader takes for the same: the second table, field or tool
+  of such a name gets a number, `ⓐ (2)`.
 - **What only looks like the archive's.** A mark in a page's code (`{{dispand:t9}}`) that names nothing is left as `dispand:t9`.
 
 Before any entry is added, it checks:
 
 - the number of files, whose entries must leave room for its own;
-- the tables and fields against each other: an install on PGlite tells apart names (`Ⓐ` and `ⓐ`) that every reader takes
-  for the same;
+- the tables and fields against each other, and the tables against the plugins;
 - the whole setup: each record, what it names (`IDS`, a change's cells, a page's code), what a workspace has only one of,
   which record has which secret, and the ceilings of its entries.
 

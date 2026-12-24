@@ -12,6 +12,7 @@ import { fixtureRepo, installReviewed, updatePlugin } from "../plugins/test-supp
 import { agentsWithTables } from "../platform/rights.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, runnerWithClis } from "../runners/test-support.ts";
+import { onPostgres } from "../runners/test-tags.ts";
 import { headerAad, originOf, splitSecretUrl, urlAad } from "../tools/store.ts";
 import { JOB, type TriggerConfig } from "../triggers/model.ts";
 import { memoryArchive } from "./entries.ts";
@@ -489,4 +490,24 @@ test("a plugin's addresses with a setting or a query, its entry's large manifest
   expect(secretOf("Many").secrets).toEqual(expect.arrayContaining(["v0", "v104", "a%00b"]));
   const git = plugins.find((p) => p.source === "git")!;
   expect(JSON.parse(git.entry!.manifest!)).toEqual(manifest);
+});
+
+test("a plugin's table and one of the workspace's own under the same name, and names told apart by the database alone", async () => {
+  const { context } = await workspace();
+  await call(router.tables.create, { name: "NOTES" }, { context });
+  // As the plugin's setup makes one.
+  const { ref } = await market(context, { "skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets\n---\n" });
+  const { pluginId } = await installReviewed(context, { ...ref, skills: ["greet"] });
+  const pluginElement = { pluginId, component: "Notes", definition: { name: "Notes", primitive: false, fields: [] } };
+  await call(router.tables.create, { name: "Notes" }, { context: { ...context, pluginElement } as never });
+  // PGlite lets both in, PostgreSQL only the first.
+  await call(router.tables.create, { name: "\u24B6" }, { context });
+  const second = await call(router.tables.create, { name: "\u24D0" }, { context }).then(
+    () => ["\u24D0 (2)"],
+    () => [],
+  );
+  expect(second).toHaveLength(onPostgres ? 0 : 1);
+  const { tables, plugins } = await exported(context);
+  expect(tables.map((t) => t.name)).toEqual(["NOTES", "Notes", "\u24B6", ...second]);
+  expect(plugins[0]!.tables.map((t) => t.tableId)).toEqual([tables[1]!.id]);
 });
