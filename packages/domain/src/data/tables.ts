@@ -320,8 +320,8 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
   publish(context.dataEvents, input.id);
 });
 
-/** `base`, or `base (2)`, `base (3)`… : the first a table's fields don't use, at most 100 characters. */
-function unusedName(base: string, taken: Set<string>): string {
+/** `base`, or `base (2)`, `base (3)`… : the first not in `taken` (lower case), at most 100 characters. */
+export function unusedName(base: string, taken: Set<string>): string {
   for (let i = 1; ; i++) {
     const suffix = i === 1 ? "" : ` (${i})`;
     // Cut by code points, never through a surrogate pair.
