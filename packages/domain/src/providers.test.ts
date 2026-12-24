@@ -235,6 +235,19 @@ test("the password can't be unlinked, a provider can, and linking and unlinking 
   ]);
 });
 
+test("an ID token sent by the browser signs nobody in: a sign-in goes through the provider", async () => {
+  const { owner, stub } = await install();
+  await link(owner);
+  await signIn(owner);
+  const sessions = await owner.db.$count(session);
+  const token = stub.sent.findLast((sent) => sent.split(".").length === 3)!;
+  const nonce = (JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString()) as { nonce: string }).nonce;
+  const answer = await post(owner, "/sign-in/social", { provider: "oidc", idToken: { token, nonce } });
+  expect(answer.status).toBe(400);
+  expect(answer.headers.getSetCookie()).toEqual([]);
+  expect(await owner.db.$count(session)).toBe(sessions);
+});
+
 test("an archived person gets no session through a provider", async () => {
   const { owner } = await install();
   await link(owner);
