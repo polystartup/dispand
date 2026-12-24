@@ -128,9 +128,9 @@ async function triggerFile(root: string, name: string): Promise<string> {
 
 /**
  * What installing the plugin at `folder` would offer and leave out, a trigger Set up would refuse
- * and skills too large together included, or null when it has no manifest. Throws `PluginError` when an install would refuse the plugin whole, `UnreadableFolder` when something in it can't be read.
+ * included, and why its skills can't be installed together (`skillsRefused`), or null when it has no manifest. Throws `PluginError` when an install would refuse the plugin whole, `UnreadableFolder` when something in it can't be read.
  */
-export async function checkFolder(folder: string): Promise<{ components: PluginComponents; notImported: Problem[] } | null> {
+export async function checkFolder(folder: string): Promise<{ components: PluginComponents; notImported: Problem[]; skillsRefused: Message | null } | null> {
   const root = await realpath(folder).catch(() => null);
   if (root === null) return null;
   // Before looking for a manifest: one in a folder that can't be read would look missing.
@@ -146,7 +146,7 @@ export async function checkFolder(folder: string): Promise<{ components: PluginC
     else triggers.push(t);
   }
   for (const note of [...contents.notImported, ...refused]) notImported.push({ ...note, ...(await placeOf(root, contents.layout, note)) });
-  const skills = skillsRefusal(contents.skills);
-  if (skills) notImported.push({ component: "skill", name: "skills", reason: skills, file: "skills" });
-  return { components: componentsOf({ ...contents, skills: skills ? [] : contents.skills, definitions: { ...contents.definitions, triggers } }), notImported };
+  const skillsRefused = skillsRefusal(contents.skills);
+  const skills = skillsRefused ? [] : contents.skills;
+  return { components: componentsOf({ ...contents, skills, definitions: { ...contents.definitions, triggers } }), notImported, skillsRefused };
 }

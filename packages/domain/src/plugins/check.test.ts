@@ -287,7 +287,8 @@ test.each([
 ])("skills within their limits but too large together are refused as the install refuses them all: %s", async (_, skills, refused) => {
   const files = { "plugin.json": lawFirm()["plugin.json"]!, ...skills };
   const checked = await checkFolder(folder(files));
-  expect(lines(checked)).toEqual([`skills: ${refused}`]);
+  expect(checked!.notImported).toEqual([]);
+  expect(sentence(checked!.skillsRefused!)).toBe(refused);
   expect(checked!.components.skills).toEqual([]);
   await expect(installed(files)).rejects.toThrow(refused);
 });

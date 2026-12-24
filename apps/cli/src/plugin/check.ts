@@ -16,7 +16,7 @@ export async function check(folder: string): Promise<{ ok: boolean; text: string
     return { ok: false, text: `${name} can't be installed: ${err.message}` };
   }
   if (!read) return { ok: false, text: `${folder} has no plugin.json or .claude-plugin/plugin.json: it isn't a plugin folder.` };
-  const { components, notImported } = read;
+  const { components, notImported, skillsRefused } = read;
   const names = (items: { name: string }[]) => items.map((i) => i.name);
   const kinds: [kind: string, names: string[]][] = [
     ["table", components.definitions?.primitives ?? []],
@@ -27,7 +27,7 @@ export async function check(folder: string): Promise<{ ok: boolean; text: string
   ];
   const made = kinds.filter(([, of]) => of.length > 0).map(([kind, of]) => `  ${of.length} ${kind}${of.length === 1 ? "" : "s"}: ${of.join(", ")}`);
   const lines = [`${name}: Set up would make${made.length ? "" : " nothing."}`, ...made];
-  if (notImported.length === 0) return { ok: true, text: [...lines, "Everything would be imported."].join("\n") };
+  if (notImported.length === 0 && !skillsRefused) return { ok: true, text: [...lines, "Everything would be imported."].join("\n") };
   // Past the reader's limit, a note (`…`) counts the rest: it is no file, and the files it stands for aren't known.
   const files = new Set(notImported.map((n) => n.file).filter((file) => file !== "…")).size;
   const atLeast = notImported.some((n) => n.file === "…") ? "At least " : "";
@@ -37,9 +37,13 @@ export async function check(folder: string): Promise<{ ok: boolean; text: string
       ...lines,
       "Not imported:",
       ...notImported.map((n) => `  ${n.file}: ${n.what === undefined ? "" : `${n.what}: `}${sentence(n.reason)}`),
-      files === 1
-        ? `${atLeast}1 file wouldn't be imported. Fix it and run the check again.`
-        : `${atLeast}${files} files wouldn't be imported. Fix them and run the check again.`,
+      ...(skillsRefused ? [`  skills: Too large all together. ${sentence(skillsRefused)}`] : []),
+      ...(files === 0
+        ? []
+        : files === 1
+          ? [`${atLeast}1 file wouldn't be imported. Fix it and run the check again.`]
+          : [`${atLeast}${files} files wouldn't be imported. Fix them and run the check again.`]),
+      ...(skillsRefused ? ["The skills can't be installed together. Make them smaller or remove some, and run the check again."] : []),
     ].join("\n"),
   };
 }

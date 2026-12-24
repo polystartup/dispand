@@ -1,6 +1,6 @@
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { afterEach, expect, onTestFinished, test } from "vitest";
@@ -11,13 +11,26 @@ import { run } from "./plugin.ts";
 
 const example = fileURLToPath(new URL("../../../examples/law-firm", import.meta.url));
 
+/** Skills within their own limits, over a package's together. */
+const large = Object.fromEntries(
+  ["one", "two"].flatMap((name) => [
+    [`skills/${name}/SKILL.md`, `---\nname: ${name}\ndescription: Does ${name}.\n---\n`],
+    ...[0, 1, 2].map((i) => [`skills/${name}/${i}.txt`, "x".repeat(1.5 * 1024 * 1024)]),
+  ]),
+) as Record<string, string>;
+const TOO_LARGE = "  skills: Too large all together. A skill package holds at most 8 MiB.";
+const SMALLER = "The skills can't be installed together. Make them smaller or remove some, and run the check again.";
+
 /** A copy of the example, as `<temporary folder>/law-firm`, with `files` written over it. */
 function copy(files: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), "plugin-check-"));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const dir = join(root, "law-firm");
   cpSync(example, dir, { recursive: true });
-  for (const [path, text] of Object.entries(files)) writeFileSync(join(dir, path), text);
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  }
   return dir;
 }
 
@@ -80,6 +93,27 @@ test("past the server's list, the files in it are the least there are", async ()
   const { ok, text } = await check(copy(files));
   expect(ok).toBe(false);
   expect(text.split("\n").slice(-2)).toEqual(["  …: and 50 more not imported", "At least 200 files wouldn't be imported. Fix them and run the check again."]);
+});
+
+test("skills too large together are no file, alone or with other problems", async () => {
+  const { ok, text } = await check(copy(large));
+  expect(ok).toBe(false);
+  expect(text).not.toContain("legal-research");
+  expect(text.split("\n").slice(-3)).toEqual(["Not imported:", TOO_LARGE, SMALLER]);
+  const more = await check(copy({ ...large, "com.dispand/triggers/a.txt": "x" }));
+  expect(more.text.split("\n").slice(-4)).toEqual([
+    "  com.dispand/triggers/a.txt: Not a .json file",
+    TOO_LARGE,
+    "1 file wouldn't be imported. Fix it and run the check again.",
+    SMALLER,
+  ]);
+});
+
+test("a file named skills, in place of the folder, is counted", async () => {
+  const dir = copy({});
+  rmSync(join(dir, "skills"), { recursive: true });
+  writeFileSync(join(dir, "skills"), "x");
+  expect((await check(dir)).text).toContain("\n5 files wouldn't be imported. Fix them and run the check again.");
 });
 
 test("a manifest the server refuses, and a folder that isn't a plugin", async () => {
