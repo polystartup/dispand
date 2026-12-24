@@ -13,7 +13,8 @@ export type CommitMove = "Tab" | "ShiftTab" | "Enter";
 type Props = {
   field: FieldSchema;
   value: Cell;
-  onCommit: (value: Cell, move?: CommitMove) => void;
+  /** May answer whether the value was saved: a text box takes back a text that was refused. */
+  onCommit: (value: Cell, move?: CommitMove) => void | Promise<boolean>;
   onCancel: () => void;
   /** In the grid, the editor sits over the cell; in the row detail it is a plain form control. */
   inline?: boolean;
@@ -56,6 +57,8 @@ function TextEditor({ field, value, onCommit, onCancel, inline, initialText }: P
   const long = field.type === "long-text";
   // Set once the editor committed or cancelled, so the blur that follows doesn't do it again.
   const done = useRef(false);
+  // Counts commits and changes: a refusal gives its text back only when nothing came after it.
+  const turn = useRef(0);
   // In the row detail, only a value the owner changed is saved: the editor never sends back
   // what it was given, so it can't overwrite a newer value with an older one.
   const [edited, setEdited] = useState(initialText !== undefined);
@@ -69,7 +72,7 @@ function TextEditor({ field, value, onCommit, onCancel, inline, initialText }: P
     }
   }
 
-  const commit = (move?: CommitMove) => {
+  const commit = async (move?: CommitMove) => {
     if (!inline && !edited) return;
     const parsed = parseCellText(field, text);
     if (!parsed.ok) {
@@ -78,7 +81,13 @@ function TextEditor({ field, value, onCommit, onCancel, inline, initialText }: P
     }
     done.current = true;
     setEdited(false);
-    onCommit(parsed.value, move);
+    const mine = ++turn.current;
+    const saved = await onCommit(parsed.value, move);
+    if (saved !== false || turn.current !== mine) return;
+    done.current = false;
+    setEdited(true);
+    // Newer text may have been read while the save ran.
+    setText(text);
   };
   const cancel = () => {
     done.current = true;
@@ -95,11 +104,11 @@ function TextEditor({ field, value, onCommit, onCancel, inline, initialText }: P
       cancel();
     } else if (e.key === "Enter" && (!long || e.metaKey || e.ctrlKey)) {
       e.preventDefault();
-      commit(long ? undefined : "Enter");
+      void commit(long ? undefined : "Enter");
     } else if (e.key === "Tab" && inline) {
       // In the grid, Tab moves to the next cell; in the row detail it moves focus as usual.
       e.preventDefault();
-      commit(e.shiftKey ? "ShiftTab" : "Tab");
+      void commit(e.shiftKey ? "ShiftTab" : "Tab");
     }
   };
 
@@ -119,12 +128,13 @@ function TextEditor({ field, value, onCommit, onCancel, inline, initialText }: P
     onBlur: () => {
       if (done.current) return;
       const parsed = parseCellText(field, text);
-      if (parsed.ok) commit();
+      if (parsed.ok) void commit();
       else if (inline) cancel();
       else setProblem(reasonText(parsed.reason));
     },
     onChange: (e: { target: { value: string } }) => {
       done.current = false;
+      turn.current++;
       setEdited(true);
       setText(e.target.value);
       setProblem(null);

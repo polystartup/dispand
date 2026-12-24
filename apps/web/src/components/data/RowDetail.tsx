@@ -73,17 +73,19 @@ export function RowDetail({ tableId, rowId, fields, onClose }: { tableId: string
       setListCell(queryClient, tableId, rowId, input.fieldId, saved.values[input.fieldId] ?? null, (current) => !sameCell(current, input.value)),
   });
   // Every commit is a change the owner made (the editors send only those), so each one is queued.
+  // Answers whether it was saved, without waiting for the row to be read again: a refused text goes back in its box first.
   const save = async (field: FieldSchema, value: Cell) => {
     saving.current++;
     try {
       await update.mutateAsync({ fieldId: field.id, value });
       setError(null);
+      return true;
     } catch (err) {
       setError(t("row.saveFailed", { name: field.name, message: err instanceof Error ? err.message : t("row.tryAgain") }));
-      throw err;
+      return false;
     } finally {
       saving.current--;
-      await refresh();
+      void refresh();
     }
   };
   const remove = useMutation({
@@ -138,14 +140,7 @@ export function RowDetail({ tableId, rowId, fields, onClose }: { tableId: string
                       onSaved={refresh}
                     />
                   ) : (
-                    <CellEditor
-                      key={`${rowId}:${field.id}`}
-                      field={field}
-                      value={value}
-                      inline={false}
-                      onCommit={(v) => void save(field, v).catch(() => {})}
-                      onCancel={() => {}}
-                    />
+                    <CellEditor key={`${rowId}:${field.id}`} field={field} value={value} inline={false} onCommit={(v) => save(field, v)} onCancel={() => {}} />
                   )}
                 </section>
               );

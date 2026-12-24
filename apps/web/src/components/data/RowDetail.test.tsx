@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "../../test/jsdom-shims.ts";
 import type { FieldSchema } from "@dispand/domain/data/fields";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, configure, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -93,4 +93,61 @@ test("a read that began before a save never puts the older text back in its box"
   save();
   await waitFor(() => expect(fake.rows.get.mock.calls.length).toBeGreaterThan(3));
   expect(box("Notes").value).toBe("v1 mine");
+});
+
+test("a refused save keeps the text typed, even once newer text is read, and leaving the box again saves it", async () => {
+  const user = await open();
+  let refuse: () => void = () => {};
+  fake.rows.update.mockReturnValueOnce(new Promise((_, reject) => (refuse = () => reject(new Error("server restarting")))) as never);
+  await user.type(box("Notes"), " and a long paragraph I wrote");
+  await user.click(box("Name"));
+  await waitFor(() => expect(fake.rows.update).toHaveBeenCalledOnce());
+  stored.f_notes = "v2 by the agent";
+  refuse();
+  expect((await screen.findByRole("alert")).textContent).toContain("server restarting");
+  await waitFor(() => expect(fake.rows.get).toHaveBeenCalledTimes(3));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(box("Notes").value).toBe("v1 and a long paragraph I wrote");
+  // A change that comes after the refusal leaves it too.
+  stored.f_notes = "v3 by the agent";
+  changed();
+  await waitFor(() => expect(fake.rows.get).toHaveBeenCalledTimes(4));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(box("Notes").value).toBe("v1 and a long paragraph I wrote");
+  await user.click(box("Notes"));
+  await user.click(box("Name"));
+  await waitFor(() => expect(stored.f_notes).toBe("v1 and a long paragraph I wrote"));
+});
+
+test("a refused save brings the text typed back when newer text was read while it ran", async () => {
+  const user = await open();
+  let refuse: () => void = () => {};
+  fake.rows.update.mockReturnValueOnce(new Promise((_, reject) => (refuse = () => reject(new Error("server restarting")))) as never);
+  await user.type(box("Notes"), " mine");
+  await user.click(box("Name"));
+  await waitFor(() => expect(fake.rows.update).toHaveBeenCalledOnce());
+  stored.f_notes = "v2 by the agent";
+  // Back on the tab: the query reads the row by itself.
+  focusManager.setFocused(false);
+  focusManager.setFocused(true);
+  await waitFor(() => expect(box("Notes").value).toBe("v2 by the agent"));
+  focusManager.setFocused(undefined);
+  refuse();
+  await waitFor(() => expect(box("Notes").value).toBe("v1 mine"));
+});
+
+test("an earlier save refused after a later one was sent leaves the box as saved", async () => {
+  const user = await open();
+  let refuse: () => void = () => {};
+  fake.rows.update.mockReturnValueOnce(new Promise((_, reject) => (refuse = () => reject(new Error("server restarting")))) as never);
+  await user.type(box("Notes"), " one");
+  await user.click(box("Name"));
+  await user.type(box("Notes"), " two");
+  await user.click(box("Name"));
+  refuse();
+  await waitFor(() => expect(stored.f_notes).toBe("v1 one two"));
+  await waitFor(() => expect(fake.rows.get).toHaveBeenCalledTimes(3));
+  stored.f_notes = "v2 by the agent";
+  changed();
+  await waitFor(() => expect(box("Notes").value).toBe("v2 by the agent"));
 });

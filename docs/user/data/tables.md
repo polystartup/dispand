@@ -56,7 +56,7 @@ The grid shows 100 rows at a time. Click **Load more** for the next ones.
 - The expand button next to a row's checkbox opens the row in full, with its creation and update times and **Delete row**. Each field is saved when you leave it. Changes made by other people or agents show there as they happen, except in a field you have typed in and not saved yet.
 - Tick the box of each row to delete (the box in the header ticks every loaded row), then click **Delete N rows** and confirm. This cannot be undone.
 
-Edits show at once. If a save fails, the cell goes back to its previous value and you see "Could not save “Name”:" followed by the reason, where Name is the field.
+Edits show at once. If a save fails, the cell goes back to its previous value and you see "Could not save “Name”:" followed by the reason, where Name is the field. In a row opened in full, a text you typed stays in its box: leave the box again to retry.
 
 Changes made by other people or agents reach the grid as they happen, except while a cell is selected: then the grid holds still. A row you edit keeps its place, even if it no longer matches the filter or the sort. Press Escape to leave the cell, and the grid catches up.
 
