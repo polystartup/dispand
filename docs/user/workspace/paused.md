@@ -5,7 +5,7 @@ sidebar:
   order: 7
 ---
 
-The organization's owner can have a workspace paused for a few minutes, for example while it is being moved to another server. Nothing is lost meanwhile.
+The organization's owner can have a workspace paused for a few minutes, for example while it is being moved to another server.
 
 While it is paused, every page of it says at its top: "Acme is paused for a few minutes. Running Jobs are finishing: you can still answer their questions or stop them. You can read everything else, but not change it.", with your workspace's name. Other workspaces of the organization work as usual.
 
@@ -24,4 +24,4 @@ Anything else you try to change, a new chat message included, answers "Acme is p
 - **A workflow run** finishes the step under way and waits before the next one.
 - **New work waits.** Schedules, polls, table changes and webhook deliveries start nothing during the pause.
 
-Once the pause ends, waiting work starts again within about a minute, in its usual order and within each trigger's hourly cap. A schedule that came due several times starts once. See [Triggers](../automate/triggers.md) for how many webhook deliveries can wait.
+Once the pause ends, waiting work starts again within about a minute, in its usual order and within each trigger's hourly cap. A schedule that came due several times starts once. See [Triggers](../automate/triggers.md) for how many webhook deliveries can wait. After the pause, new deliveries to a trigger get `429` until fewer than 100 wait for it; raising the trigger's hourly cap (**At most, Jobs an hour**) clears them sooner.
