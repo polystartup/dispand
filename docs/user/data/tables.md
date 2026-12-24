@@ -78,12 +78,13 @@ A **Link to a row** field holds one row of a table, the same table included. The
 - Deleting a row clears the links that point to it.
 - You cannot delete a table while another table has a link field pointing at it. Delete that field first. The error names the field: "The field “Client” of the table “Orders” refers to this table: delete it first."
 - A workflow that uses a table also blocks its deletion: "A workflow uses this table."
+- So does a [trigger](../automate/triggers.md) that is on and watches the table: see [Delete a table](#delete-a-table).
 
 ## Events and parent
 
 Open the table's menu (the three dots beside its name), then choose **Events and parent**.
 
-- **Changes to its rows are events** makes the table primitive: each created, changed or deleted row is recorded and can start an agent's Job. Without it, a Table change trigger cannot watch this table.
+- **Changes to its rows are events** makes the table primitive: each created, changed or deleted row is recorded and can start an agent's Job. Without it, a Table change trigger cannot watch this table. You cannot turn it off while a trigger that is on watches the table: the error names the trigger and its agent. Change what it watches or turn it off first.
 - **Parent table** shows once the table is primitive. It links each row to a row of another table, through the table's link field to that table, or a new one named after it. Turn on **Every row belongs to one** to make the parent required: a new row without parent is refused, and you cannot delete a parent row that still has children ("2 rows of “Orders” belong to it: delete or move them first").
 
 When you turn on a required parent, rows with no parent block the change: fill them first. While a field is the table's parent, you cannot delete it or change its type: change the parent first.
@@ -91,6 +92,8 @@ When you turn on a required parent, rows with no parent block the change: fill t
 ## Delete a table
 
 In the table's menu, choose **Delete table**. The dialog warns: "Its fields, rows, files and memory are deleted too. This can't be undone." Its [memory](../agents/memory.md) is everything people and agents recorded in its **Memory** tab, with its history.
+
+You cannot delete a table while a [trigger](../automate/triggers.md) that is on watches it. The error names each trigger and its agent: "“Clients” is watched by the trigger On change (Clerk). Change what it watches or turn it off first." A trigger that is off blocks nothing.
 
 ## Agents and tables
 

@@ -383,6 +383,8 @@
       "notFound": "This table doesn't exist.",
       "nameTaken": "A table is already called “{{name}}”.",
       "usedByWorkflow": "A workflow uses this table.",
+      "watched_one": "“{{table}}” is watched by the trigger {{triggers}}. Change what it watches or turn it off first.",
+      "watched_other": "“{{table}}” is watched by these triggers: {{triggers}}. Change what they watch or turn them off first.",
       "referredBy": "The field “{{field}}” of the table “{{table}}” refers to this table: delete it first.",
       "referredByOther": "A field of another table refers to this table: that field must be deleted first.",
       "parentNeedsPrimitive": "Only a primitive table has a parent.",

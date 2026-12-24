@@ -322,6 +322,47 @@ test("what a new version drops goes with the update when nothing uses it, and is
   }
 });
 
+test("an update that drops a table with the trigger watching it deletes both, and one whose trigger stays on is refused", async () => {
+  const { ctx, pluginId, preview, publish, remove } = await setUp();
+  try {
+    const research = () => ctx.db.select().from(schema.tables).where(eq(schema.tables.pluginComponent, "Research"));
+    const [table] = await research();
+    const mine = await call(
+      router.agents.create,
+      { name: "Mine", harnessId: (await ctx.db.select().from(schema.harnesses))[0]!.id, systemPrompt: "", bundles: ["data"] },
+      { context: ctx },
+    );
+    const trigger = await call(
+      router.triggers.create,
+      { agentId: mine.id, name: "Recorded", instructions: "Look.", config: { kind: "primitive", tableId: table!.id, operations: ["created"] } },
+      { context: ctx },
+    );
+    publish(
+      {
+        [DRAFTING]: edited(lawFirm()[DRAFTING]!, "tables: [Matters, Research]", "tables: [Matters]"),
+        [INTAKE]: edited(lawFirm()[INTAKE]!, "tables: [Clients, Matters, Research]", "tables: [Clients, Matters]"),
+      },
+      [RESEARCH_TABLE, "com.dispand/triggers/research-recorded.json"],
+    );
+    const apply = async () => {
+      const shown = await preview();
+      const choices = { [`table:${table!.id}`]: "delete" as const };
+      return call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed, choices }, { context: ctx });
+    };
+    await expect(apply()).rejects.toMatchObject({
+      message: "“Research” is watched by the trigger Recorded (Mine). Change what it watches or turn it off first.",
+    });
+    expect(await research()).toHaveLength(1);
+    await call(router.triggers.delete, { id: trigger.id }, { context: ctx });
+    // The plugin's own trigger on it is on, and leaves with it.
+    await apply();
+    expect(await research()).toEqual([]);
+    expect((await ctx.db.select({ name: schema.triggers.name }).from(schema.triggers)).map((t) => t.name)).toEqual(["Matter changed"]);
+  } finally {
+    remove();
+  }
+});
+
 test("an update leaves one row naming how many elements it dropped and kept, in its transaction", async () => {
   const { ctx, pluginId, agent, preview, publish, remove } = await setUp();
   try {

@@ -256,13 +256,41 @@ const rename = memberProcedure.input(z.object({ id: z.string(), name: Name })).h
   return table;
 });
 
-/** Deletes the table, its fields and rows; refused while a workflow uses it. */
+/** Triggers as a refusal names them, each with its agent: the web app lists them per agent, and two may share a name. */
+export const namedTriggers = (list: { name: string; agent: string }[]) => ({
+  count: list.length,
+  triggers: list.map((t) => `${t.name} (${t.agent})`).join(", "),
+});
+
+/** The triggers that are on and match `where`, each with its agent's name. */
+const triggersOn = (tx: Tx, where: SQL) =>
+  tx
+    .select({ name: triggers.name, agent: agents.name })
+    .from(triggers)
+    .innerJoin(agents, eq(agents.id, triggers.agentId))
+    .where(and(eq(triggers.enabled, true), where))
+    .orderBy(asc(triggers.createdAt), asc(triggers.id));
+
+/**
+ * Refuses deleting these tables, or turning off their row events, while a trigger that is on watches one: it would stay on
+ * and start nothing. Called under the tables' locks by every path that does either, but a whole workspace's deletion.
+ */
+export async function refuseIfTablesWatched(tx: Tx, tableIds: string[]) {
+  const watched = await tx.select({ id: tablesTable.id, name: tablesTable.name }).from(tablesTable).where(inArray(tablesTable.id, tableIds));
+  for (const { id, name } of watched) {
+    const watching = await triggersOn(tx, and(eq(triggers.kind, "primitive"), sql`${triggers.config} ->> 'tableId' = ${id}`)!);
+    if (watching.length > 0) throw new ORPCError("CONFLICT", message("data.table.watched", { ...namedTriggers(watching), table: name }));
+  }
+}
+
+/** Deletes the table, its fields and rows; refused while a workflow uses it or a trigger that is on watches it. */
 const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   await context.db.transaction(async (tx) => {
     await lockTable(tx, context.access.workspaceId, input.id);
     const [own] = await tx.select({ pluginId: tablesTable.pluginId }).from(tablesTable).where(eq(tablesTable.id, input.id));
     await refuseOwnDelete(tx, own?.pluginId ?? null);
     if (await tableInUse(tx, context.access.workspaceId, input.id)) throw new ORPCError("CONFLICT", message("data.table.usedByWorkflow"));
+    await refuseIfTablesWatched(tx, [input.id]);
     // A reference field of another table names its rows: that field goes first.
     const [referring] = await tx
       .select({ field: fieldsTable.name, table: tablesTable.name, tableId: tablesTable.id })
@@ -327,6 +355,7 @@ const setPrimitive = memberProcedure
         ? await lockNaming(tx, context.access.workspaceId, input.id, input.parent.tableId)
         : { table: await lockTable(tx, context.access.workspaceId, input.id), named: null };
       const table = locked.table;
+      if (!input.primitive) await refuseIfTablesWatched(tx, [table.id]);
       let parentFieldId: string | null = null;
       if (input.parent) {
         const parentTable = locked.named!;
@@ -613,21 +642,6 @@ async function refuseIfParent(tx: Tx, field: FieldRow) {
   const [table] = await tx.select({ parentFieldId: tablesTable.parentFieldId }).from(tablesTable).where(eq(tablesTable.id, field.tableId));
   if (table?.parentFieldId === field.id) throw new ORPCError("CONFLICT", message("data.field.isParent", { field: field.name }));
 }
-
-/** Triggers as a refusal names them, each with its agent: the web app lists them per agent, and two may share a name. */
-const namedTriggers = (list: { name: string; agent: string }[]) => ({
-  count: list.length,
-  triggers: list.map((t) => `${t.name} (${t.agent})`).join(", "),
-});
-
-/** The triggers that are on and match `where`, each with its agent's name. */
-const triggersOn = (tx: Tx, where: SQL) =>
-  tx
-    .select({ name: triggers.name, agent: agents.name })
-    .from(triggers)
-    .innerJoin(agents, eq(agents.id, triggers.agentId))
-    .where(and(eq(triggers.enabled, true), where))
-    .orderBy(asc(triggers.createdAt), asc(triggers.id));
 
 /** A field can't go while a trigger that is on names it among those it watches: the trigger would stay on and start nothing. */
 async function refuseIfWatched(tx: Tx, field: FieldRow) {

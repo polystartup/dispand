@@ -22,7 +22,7 @@ import {
 } from "../db/schema.ts";
 import { requiredToolIds } from "../agents/skills-and-tools.ts";
 import { tableScope } from "../platform/rights.ts";
-import { tableInUse } from "../data/tables.ts";
+import { namedTriggers, tableInUse } from "../data/tables.ts";
 import { builtPowers } from "../pages/built.ts";
 import { reachesTable } from "../pages/powers.ts";
 import { message, type Message, type MessageKey, type MessageValues, say } from "../messages/index.ts";
@@ -104,7 +104,7 @@ export type Element = {
   reasons: Message[];
   /** The plugin's other elements it uses: kept, it needs a stated choice for each. */
   needs: string[];
-  /** Why it can only be kept (a workflow uses it), or null. */
+  /** Why it can only be kept (a workflow uses it, a trigger that is on watches it), or null. */
   keepOnly: Message | null;
 };
 
@@ -362,7 +362,14 @@ export async function inUse(
     }
     const tablesOf = (a: (typeof others)[number]) => (after.get(a.id)?.dataTables ?? a.dataTables) as unknown;
     for (const a of others.filter((a) => listed(tablesOf(a), t.id))) reasons.push(say("plugins.reason.agentWorks", { agent: a.name }));
-    for (const tr of staying.filter((tr) => watched(tr) === t.id)) reasons.push(say("plugins.reason.triggerWatches", { trigger: tr.name }));
+    const watching = staying.filter((tr) => watched(tr) === t.id);
+    for (const tr of watching.filter((tr) => !tr.enabled)) reasons.push(say("plugins.reason.triggerWatches", { trigger: tr.name }));
+    // As for any table: one a trigger that is on watches can't go before the trigger is changed or turned off.
+    const on = watching.filter((tr) => tr.enabled).map((tr) => ({ name: tr.name, agent: nameOf.get(tr.agentId)! }));
+    if (on.length) {
+      keepOnly = say("data.table.watched", { ...namedTriggers(on), table: t.name });
+      reasons.push(keepOnly);
+    }
     if (widgetRows.some((w) => w.tableId === t.id) || built.some((p) => reachesTable(p, t.id))) reasons.push(say("plugins.reason.dashboardShows"));
     if (await tableInUse(db, workspaceId, t.id)) {
       keepOnly = say("plugins.reason.workflowTable");

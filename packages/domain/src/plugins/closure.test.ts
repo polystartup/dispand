@@ -297,6 +297,39 @@ test("a built page that reads a plugin's table or presses its agent's button is 
   }
 });
 
+test("a table a trigger that stays on watches can only be kept, one turned off holds nothing back, and a kept agent's trigger counts too", async () => {
+  const { ctx, harness, named, uninstall, remove } = await setUp();
+  try {
+    const [clients, matters, upkeep] = [await named("Clients"), await named("Matters"), await named("Matter upkeep")];
+    const mine = await call(router.agents.create, { name: "Mine", harnessId: harness.id, systemPrompt: "", bundles: ["data"] }, { context: ctx });
+    const trigger = await call(
+      router.triggers.create,
+      { agentId: mine.id, name: "New client", instructions: "Welcome them.", config: { kind: "primitive", tableId: clients.id, operations: ["created"] } },
+      { context: ctx },
+    );
+    const refusal = say("data.table.watched", { count: 1, table: "Clients", triggers: "New client (Mine)" });
+    expect(await named("Clients")).toMatchObject({ reasons: [refusal], keepOnly: refusal });
+    await expect(uninstall({ [clients.key]: "delete" })).rejects.toMatchObject({
+      message: "“Clients” is watched by the trigger New client (Mine). Change what it watches or turn it off first.",
+    });
+    await call(router.triggers.update, { id: trigger.id, enabled: false }, { context: ctx });
+    expect(await named("Clients")).toMatchObject({ reasons: [say("plugins.reason.triggerWatches", { trigger: "New client" })], keepOnly: null });
+    // The plugin's own agent, kept with its trigger on, needs the table that trigger watches.
+    const choices = { [clients.key]: "delete", [upkeep.key]: "keep" } as const;
+    await expect(uninstall({ ...choices, [matters.key]: "delete" })).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: "“Matters” is watched by the trigger Matter changed (Matter upkeep). Change what it watches or turn it off first.",
+    });
+    expect(await ctx.db.select().from(schema.tables).where(eq(schema.tables.id, clients.id))).toHaveLength(1);
+    const [changed] = await ctx.db.select().from(schema.triggers).where(eq(schema.triggers.name, "Matter changed"));
+    await call(router.triggers.update, { id: changed!.id, enabled: false }, { context: ctx });
+    await uninstall({ ...choices, [matters.key]: "delete" });
+    expect(await ctx.db.select().from(schema.tables)).toEqual([]);
+  } finally {
+    remove();
+  }
+});
+
 test("choices are checked as a whole", () => {
   const element = (key: string, more: Partial<Element> = {}): Element => ({
     key,

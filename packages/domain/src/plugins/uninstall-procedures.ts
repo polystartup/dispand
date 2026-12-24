@@ -19,6 +19,7 @@ import { beforeRemoval } from "../agents/audit.ts";
 import { endRunsLostIn } from "../agents/tool-ask.ts";
 import { calledBy } from "../audit/record.ts";
 import { returnAttachments } from "../data/files.ts";
+import { refuseIfTablesWatched } from "../data/tables.ts";
 import { message } from "../messages/index.ts";
 import { lockConsults } from "../engine/consults.ts";
 import { lockAgents, lockTables, lockTriggers } from "../engine/step-rows.ts";
@@ -91,7 +92,7 @@ async function dropTriggers(tx: Tx, context: PluginContext, ids: string[]) {
 
 /**
  * Removes a plugin's elements that leave (all of them at an uninstall, the ones its new version
- * drops at an update), in the order agents, skills, tools, tables, then triggers: one kept
+ * drops at an update), in the order agents, skills, tools, triggers, then tables: one kept
  * (`keep`) becomes its owner's own, with the values it has (a tool or a table under a free
  * name); any other goes, and what used it loses it, which its Audit row says. The choices were checked (`checkChoices`).
  * `uninstalled`: the plugin goes too, and with it what it was granted natively.
@@ -163,9 +164,15 @@ export async function removeElements(
   }
   // An agent that stays lost the tools its skills that went brought.
   await endRunsLostIn(tx, workspaceId);
+  // A trigger dropped while its agent stays: kept as the owner's own, or gone, before the tables it may watch.
+  for (const id of of("trigger", true))
+    await tx.update(triggersTable).set({ pluginId: null, pluginComponent: null, upstream: null, overridden: [] }).where(eq(triggersTable.id, id));
+  await dropTriggers(tx, context, gone("trigger"));
   // Every table to delete at once: they may name each other's rows, and no table that stays names theirs (`checkChoices`).
   const goneTables = gone("table");
   if (goneTables.length) {
+    // A trigger that stays, a kept agent's included.
+    await refuseIfTablesWatched(tx, goneTables);
     // The agents' rows naming them first, as a table's own deletion takes them, before the delete's cascade reaches
     // their files' organization row.
     await tx.delete(agentTables).where(inArray(agentTables.tableId, goneTables));
@@ -182,10 +189,6 @@ export async function removeElements(
       .where(eq(tablesTable.id, id));
     await tx.update(fieldsTable).set({ pluginField: null }).where(eq(fieldsTable.tableId, id));
   }
-  // A trigger dropped while its agent stays: kept as the owner's own, or gone.
-  for (const id of of("trigger", true))
-    await tx.update(triggersTable).set({ pluginId: null, pluginComponent: null, upstream: null, overridden: [] }).where(eq(triggersTable.id, id));
-  await dropTriggers(tx, context, gone("trigger"));
   await recordLoss(calledBy(context));
   // What left is no longer the plugin's: its setup record forgets it, so a definition of that name can be set up again.
   const left = new Set(elements.map((e) => e.id));

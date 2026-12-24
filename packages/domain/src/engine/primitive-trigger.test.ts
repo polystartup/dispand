@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agents, eventFires, events, harnesses, roots, runs, workspaces } from "../db/schema.ts";
+import { agents, eventFires, events, harnesses, roots, runs, tables, workspaces } from "../db/schema.ts";
 import { forced, settled, waitingSessions } from "../db/test-support.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { tableScope } from "../platform/rights.ts";
@@ -267,10 +267,40 @@ test("a field a trigger that is on watches can't be deleted: the refusal names t
   expect((await call(router.tables.get, { id: s.clients.id }, { context: s.context })).fields.map((f) => f.name)).toEqual(["Name"]);
 });
 
+test("a table a trigger that is on watches can't be deleted, nor its row events turned off: the refusal names those triggers with their agents", async () => {
+  const s = await setup();
+  const auditor = await s.agent("Auditor");
+  const [changed, created] = [await s.watch(s.clerk.id), await s.watch(auditor.id, { operations: ["created"] })];
+  // A trigger of another table holds nothing back.
+  const notes = await call(router.tables.create, { name: "Notes" }, { context: s.context });
+  await call(router.tables.setPrimitive, { id: notes.id, primitive: true }, { context: s.context });
+  await s.watch(s.clerk.id, { tableId: notes.id });
+  const remove = () => call(router.tables.delete, { id: s.clients.id }, { context: s.context });
+  const turnOff = () => call(router.tables.setPrimitive, { id: s.clients.id, primitive: false }, { context: s.context });
+  for (const act of [remove, turnOff])
+    await expect(act()).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: "“Clients” is watched by these triggers: On change (Clerk), On change (Auditor). Change what they watch or turn them off first.",
+    });
+  await call(router.triggers.update, { id: changed.id, enabled: false }, { context: s.context });
+  for (const act of [remove, turnOff])
+    await expect(act()).rejects.toMatchObject({
+      message: "“Clients” is watched by the trigger On change (Auditor). Change what it watches or turn it off first.",
+    });
+  // Still a table whose changes are events, its other settings change.
+  await call(router.tables.setPrimitive, { id: s.clients.id, primitive: true, parent: { tableId: notes.id, required: false } }, { context: s.context });
+  await call(router.triggers.update, { id: created.id, enabled: false }, { context: s.context });
+  expect(await turnOff()).toMatchObject({ primitive: false });
+  await remove();
+  await expect(call(router.tables.get, { id: s.clients.id }, { context: s.context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
 test("a trigger can be turned off once what it watches changed under it", async () => {
   const s = await setup();
   const trigger = await s.watch(s.clerk.id);
-  await call(router.tables.setPrimitive, { id: s.clients.id, primitive: false }, { context: s.context });
+  // Refused while the trigger is on; a table changed before that refusal existed is as this leaves it.
+  await expect(call(router.tables.setPrimitive, { id: s.clients.id, primitive: false }, { context: s.context })).rejects.toMatchObject({ code: "CONFLICT" });
+  await s.context.db.update(tables).set({ primitive: false }).where(eq(tables.id, s.clients.id));
   await expect(call(router.triggers.update, { id: trigger.id, name: "Renamed" }, { context: s.context })).rejects.toThrow("make the table primitive first");
   expect(await call(router.triggers.update, { id: trigger.id, enabled: false }, { context: s.context })).toMatchObject({ enabled: false });
   // The sheet sends the whole trigger: off, its config as it was is accepted too.

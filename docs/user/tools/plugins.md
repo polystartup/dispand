@@ -119,7 +119,7 @@ Pick **Let Stem deal with it** on a conflict and Stem decides after the update, 
 3. Read the consequences for each kind, for example for a tool: "Deleting it removes its saved headers and sign-in, and takes it off the agents and skills that use it."
 4. Click **Remove plugin**.
 
-Nothing is removed until you confirm, and Job history is always kept. A tool, agent or table that a workflow uses can only be kept. Related items must be decided together ("`<name>` names the rows of `<other>`: keep both, or delete both."). If nothing is in use, the sheet reads "Nothing of it is in use: its `<n>` elements go with it." If something changed meanwhile you see "`<plugin>` changed since you looked: look at what would be removed again."
+Nothing is removed until you confirm, and Job history is always kept. A tool, agent or table that a workflow uses can only be kept, and so can a table that a trigger of yours watches while it is on: change what the trigger watches or turn it off to delete the table. Related items must be decided together ("`<name>` names the rows of `<other>`: keep both, or delete both."). If nothing is in use, the sheet reads "Nothing of it is in use: its `<n>` elements go with it." If something changed meanwhile you see "`<plugin>` changed since you looked: look at what would be removed again."
 
 If you installed natively, the sheet also has a **Native installations** section that removes the native copy first. A plugin that was generated in this workspace lists what approved proposals created; removing it keeps them.
 

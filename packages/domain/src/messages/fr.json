@@ -383,6 +383,8 @@
       "notFound": "Cette table n’existe pas.",
       "nameTaken": "Une table s’appelle déjà « {{name}} ».",
       "usedByWorkflow": "Un workflow utilise cette table.",
+      "watched_one": "« {{table}} » est surveillée par le déclencheur {{triggers}}. Changez d’abord ce qu’il surveille, ou désactivez-le.",
+      "watched_other": "« {{table}} » est surveillée par ces déclencheurs : {{triggers}}. Changez d’abord ce qu’ils surveillent, ou désactivez-les.",
       "referredBy": "Le champ « {{field}} » de la table « {{table}} » fait référence à cette table : supprimez-le d’abord.",
       "referredByOther": "Un champ d’une autre table fait référence à cette table : il doit d’abord être supprimé.",
       "parentNeedsPrimitive": "Seule une table primitive a un parent.",

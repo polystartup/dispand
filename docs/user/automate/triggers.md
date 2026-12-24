@@ -94,6 +94,8 @@ The Job starts when a row of a table changes, and is told the change.
 
 A table is primitive when someone turns on **Changes to its rows are events** in its menu, under **Events and parent** (see [Tables](../data/tables.md)). If no table is primitive yet, the list says "No table's changes are events yet: open a table's menu, Events and parent."
 
+While the trigger is on, its table can't be deleted, and **Changes to its rows are events** can't be turned off. Turn the trigger off or change its table first.
+
 The agent must be able to read the table. If it can't, saving fails with "The agent can't read this table: give it data on the table first." If the table isn't primitive: "Only a primitive table's changes start Jobs: make the table primitive first." A change made by this same agent's own Job doesn't fire it again: it shows "Skipped: this agent's own Job made the change".
 
 **Another agent's Job** fires when a Job of an agent is created (**One is created**), finishes (**One finishes**) or **One fails or is stopped**. It covers only the workspace's Jobs and shared conversations: a private conversation's Jobs never fire it. See [Private and shared conversations](../agents/conversations.md).
