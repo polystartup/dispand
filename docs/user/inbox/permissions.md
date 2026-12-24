@@ -55,7 +55,7 @@ What to know before you rely on them:
 - A call missing one of these arguments, or with something unexpected (another type, an argument the action doesn't list), asks. This holds for **Never when…** too: a call it can't check asks, even when the action runs without asking.
 - Limits look at one call at a time: an agent could split one payment into several smaller ones.
 - What lets a call run is compared exactly, capitals included. What stops one ignores capitals and spaces around the text: "Never when…" with "is one of" or "ends with", and "Run without asking when…" with "is not one of".
-- Addresses are checked only when the argument is one plain address: several addresses, or a name with an address, ask. This holds for an ending, and for a list of addresses that a call must not go to. Start the ending with the @, as "acme.com" also fits "other-acme.com".
+- Addresses are checked only when the argument is one plain address: several addresses, or an address with a name, quotes or "mailto:", ask. This holds for an ending, and for a list of addresses that a call must not go to. Give those as plain addresses too, or every other call asks. A text that ends with what "Never when… ends with" names is refused, even when it is several addresses. Start the ending with the @, as "acme.com" also fits "other-acme.com".
 - On a Claude Code or Codex session, only **Never when…** applies; the other calls still ask. If the action runs without asking there, a call that **Never when…** can't check is refused, as that session can't ask.
 - A poll and a workflow's Tool step aren't an agent's calls: limits don't apply to them.
 

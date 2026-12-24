@@ -99,6 +99,9 @@ test.each([
   ["a comment after it", "x@example.com(hi)"],
   ["its domain's root dot", "x@example.com."],
   ["a character its domain ignores", "x@exam\u00adple.com"],
+  ["quotes around it", "'x@example.com'"],
+  ["brackets around it", "[x@example.com]"],
+  ["a link's query", "mailto:x@example.com?subject=hi"],
 ])("limits › an address a rule keeps out can't be judged when written with %s: the call asks", (_, to) => {
   expect(decide({ runWhen: [NOT_THEM] }, { ...OK, to })).toMatchObject({ do: "ask", because: { why: "address" } });
   for (const rule of [BLOCKED, THEIRS]) expect(decide({ neverWhen: [rule] }, { ...OK, to }, true)).toMatchObject({ do: "ask", because: { why: "address" } });
@@ -124,6 +127,22 @@ test("limits › an ending with no @ isn't judged on a list of addresses, and ot
   expect(decide({ neverWhen: [{ ...BLOCKED, value: ["@channel"] }] }, { ...OK, to: "#general, #ops" }, true).do).toBe("run");
   // Several addresses are none of the ones allowed.
   expect(decide({ neverWhen: [NOT_THEM] }, { ...OK, to: "x@example.com, ana@acme.test" }, true).do).toBe("refuse");
+});
+
+test("limits › a text that ends with what 'never when' keeps out is refused, a list of addresses included", () => {
+  for (const value of ["example.com", "@example.com"]) {
+    const rule: LimitRule = { argument: "to", operator: "endsWith", value };
+    for (const to of ["ana@acme.test, x@example.com", '"x"@example.com']) expect(decide({ neverWhen: [rule] }, { ...OK, to }, true).do).toBe("refuse");
+  }
+});
+
+test("limits › an address with more around it isn't one plain address", () => {
+  const to = "mailto:x@example.com";
+  expect(decide({ neverWhen: [BLOCKED] }, { ...OK, to }, true)).toMatchObject({ do: "ask", because: { why: "address" } });
+  expect(decide({ runWhen: [OURS] }, { ...OK, to: "mailto:evil%40other.test?cc=ana@acme.test" })).toMatchObject({ do: "ask", because: { why: "address" } });
+  // The rule's own value may be written so: what it keeps out can't be told from another address.
+  const named: LimitRule = { ...BLOCKED, value: ["X <x@example.com>"] };
+  expect(decide({ neverWhen: [named] }, { ...OK, to: "x@example.com" }, true)).toMatchObject({ do: "ask", because: { why: "address" } });
 });
 
 test("limits › on Run, 'run when' is moot; ended, nothing they allowed runs and what they refused asks", () => {

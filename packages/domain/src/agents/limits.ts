@@ -65,8 +65,10 @@ export function fitsInput(rules: LimitRule[], schema: Record<string, unknown>): 
   return rules.every((r) => known.some((a) => a.name === r.argument && a.type === typeOf(r)));
 }
 
-/** One address and nothing else: a text of several, or with a name or a comment, may end with one that isn't where it all goes. */
-const ONE_ADDRESS = /^[^\s@,;<>"()]+@[^\s@,;<>"()]*[^\s@,;<>"().]$/;
+/** One address and nothing else, quotes, brackets, `mailto:` or a query included: such a text may go elsewhere than it ends, or to the address it holds. */
+const ONE_ADDRESS = /^[^\s@,;:<>"()[\]\\]+@[^\s!-,/:-@[-^`{-~]*[^\s!-,./:-@[-^`{-~]$/;
+/** Holds an address, however written. */
+const ADDRESS_IN = /\S@\S/;
 /** In other characters, two domains that differ can be one (a wide letter, one that is ignored). */
 const PLAIN = /^[!-~]*$/;
 
@@ -88,10 +90,10 @@ function test(rule: LimitRule, args: Record<string, unknown>, never: boolean): b
   const keepsOut = (rule.operator === "notOneOf") !== never;
   const as = keepsOut ? loose : (text: string) => text;
   const matches = values.some((v) => (ending ? as(value).endsWith(as(v)) : as(value) === as(v)));
-  if (ending ? `${rule.value}${value}`.includes("@") : values.some((v) => ONE_ADDRESS.test(v))) {
-    const one = ONE_ADDRESS.test(value.trim());
-    // One it doesn't match may still be, or hold, the one it keeps out.
-    if ((ending && !one) || (keepsOut && !matches && !(one && PLAIN.test([value.trim(), ...values].join(""))))) return "address";
+  // A match that keeps it out is enough, whatever else the text holds. Without one, the text may still be, or hold, the address kept out.
+  const unsure = keepsOut ? !matches : ending;
+  if (unsure && (ending ? `${rule.value}${value}`.includes("@") : values.some((v) => ADDRESS_IN.test(v)))) {
+    if (!ONE_ADDRESS.test(value.trim()) || (keepsOut && !PLAIN.test([value.trim(), ...values].join("")))) return "address";
   }
   return rule.operator === "notOneOf" ? !matches : matches;
 }
