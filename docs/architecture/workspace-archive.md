@@ -63,6 +63,8 @@ The ceilings (`format.ts`) are checked from the manifest, then again while readi
 | Ceiling | Value |
 | --- | --- |
 | Entries besides the manifest | 100,000 |
+| Tables | 10,000 |
+| Fields, all tables together | 100,000 |
 | Rows | 2,000,000 |
 | Rows entry | 4 GiB |
 | Tables, fields and files entries, each | 64 MiB |

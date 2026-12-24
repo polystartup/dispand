@@ -1,6 +1,6 @@
 import { MAX_FILE_BYTES } from "@dispand/runner-protocol";
 import { z } from "zod";
-import { type Cell, CELL_LIMITS, cellSchema, Choices, FIELD_TYPES, IMAGE_TYPES, MAX_FILE_NAME, Name } from "../data/fields.ts";
+import { type Cell, CELL_LIMITS, cellSchema, Choices, FIELD_TYPES, type FieldType, IMAGE_TYPES, MAX_FILE_NAME, Name } from "../data/fields.ts";
 import { type MessageKey, type MessageValues, SayError } from "../messages/index.ts";
 import { DisplayName, oneLine, StorableText } from "../text.ts";
 
@@ -25,6 +25,10 @@ export const MAX_TOTAL_BYTES = 16 * GIB;
 export const MAX_LINE_BYTES = 32 * MIB;
 /** The reader holds every row's id, to check what names it: about 200 MB of memory for this many. */
 export const MAX_ROWS = 2_000_000;
+/** The product sets no limit. Its Data page lists every table at once, and stops being of use long before this many. */
+export const MAX_TABLES = 10_000;
+/** Of all tables together, the reader holding every one: ten a table for `MAX_TABLES`, or 500 tables of `MAX_FIELDS`. */
+export const MAX_ALL_FIELDS = 100_000;
 
 export const KINDS = ["tables", "fields", "rows", "files"] as const;
 export type Kind = (typeof KINDS)[number];
@@ -46,6 +50,18 @@ export const isEntryName = (name: string) =>
 export function maxBytes(name: string): number {
   if (name.startsWith("files/")) return MAX_FILE_BYTES;
   return name === recordsEntry("rows") ? MAX_ENTRY_BYTES : MAX_HELD_BYTES;
+}
+
+/** The most records of each kind, and what says so. Each file has an entry too. */
+const MOST: Record<Kind, [MessageKey, number]> = {
+  tables: ["archive.tooManyTables", MAX_TABLES],
+  fields: ["archive.tooManyFields", MAX_ALL_FIELDS],
+  rows: ["archive.tooManyRows", MAX_ROWS],
+  files: ["archive.tooManyEntries", MAX_ENTRIES],
+};
+export function checkCount(kind: Kind, count: number): void {
+  const [key, max] = MOST[kind];
+  if (count > max) refuse(key, { max });
 }
 
 /** An object with these keys only. Zod drops a `__proto__` key without a word: it is refused here like any other. */
@@ -125,23 +141,28 @@ export function parseRecord<T>(schema: z.ZodType<T>, raw: unknown, record: strin
   return refuse("archive.record", { record, at });
 }
 
-/** What a field's cell holds in an archive: ids of the archive where the product has its own, any other value as the product stores it. */
-function archiveCell(field: ArchiveField): z.ZodType<Cell> {
-  if (field.type === "reference") return z.string().regex(ID.row).nullable();
-  if (field.type === "attachment") return z.array(z.string().regex(ID.file)).max(CELL_LIMITS.attachments).nullable();
-  return cellSchema(field);
-}
-
-export type Fields = Map<string, { field: ArchiveField; cell: z.ZodType<Cell> }>;
-export const fieldsById = (fields: ArchiveField[]): Fields => new Map(fields.map((field) => [field.id, { field, cell: archiveCell(field) }]));
+/**
+ * What a cell of each type holds in an archive: ids of the archive where the product has its own, any other value as the
+ * product stores it. One schema per type, not per field: an archive may have `MAX_ALL_FIELDS` of them.
+ */
+const CELLS = {
+  ...(Object.fromEntries(FIELD_TYPES.map((type) => [type, cellSchema({ id: "", name: "", type, choices: [] })])) as Record<FieldType, z.ZodType<Cell>>),
+  // Which choices it has is the field's own: `checkCells` looks among them.
+  "single-select": z.string().nullable(),
+  reference: z.string().regex(ID.row).nullable(),
+  attachment: z.array(z.string().regex(ID.file)).max(CELL_LIMITS.attachments).nullable(),
+} satisfies Record<FieldType, z.ZodType<Cell>>;
 
 /** Checks that each cell is of a field of the row's table, and holds a value that field takes. */
-export function checkCells(row: ArchiveRow, fields: Fields): void {
-  for (const [id, value] of Object.entries(row.cells)) {
-    const known = fields.get(id);
-    if (known?.field.tableId !== row.tableId) return refuse("archive.noField", { record: row.id, id: oneLine(id) });
-    const issue = known.cell.safeParse(value).error?.issues[0];
-    if (issue?.code === "too_big") refuse("archive.limit", { record: row.id, at: known.field.name, max: Number(issue.maximum) });
-    if (issue) refuse("archive.cell", { record: row.id, field: known.field.name });
+export function checkCells(row: ArchiveRow, fields: Map<string, ArchiveField>): void {
+  // Key by key, never a list of them all: the first that is no field ends it.
+  for (const id in row.cells) {
+    const field = fields.get(id);
+    if (field?.tableId !== row.tableId) return refuse("archive.noField", { record: row.id, id: oneLine(id) });
+    const value = row.cells[id];
+    const issue = CELLS[field.type].safeParse(value).error?.issues[0];
+    if (issue?.code === "too_big") refuse("archive.limit", { record: row.id, at: field.name, max: Number(issue.maximum) });
+    const chosen = field.type !== "single-select" || value === null || field.choices.some((c) => c.id === value);
+    if (issue || !chosen) refuse("archive.cell", { record: row.id, field: field.name });
   }
 }
