@@ -81,16 +81,19 @@ export async function tablePlan(
   }
   // What a change that takes values away would take, as it is now: a value written after the screen was read changes the token, and the update is shown again.
   const losing = changes.filter((c) => c.loses !== undefined && c.field);
-  const rows = losing.length
-    ? await db.select({ id: rowsTable.id, values: rowsTable.values }).from(rowsTable).where(eq(rowsTable.tableId, t.id)).orderBy(asc(rowsTable.id))
-    : [];
+  // Each field's cells only, never whole rows: a large table's other long texts stay in the database.
   const values: Record<string, string> = {};
   for (const c of losing) {
     const field = fields.find((f) => lower(f.pluginField) === lower(c.field!));
-    if (field)
-      values[c.key] = createHash("sha256")
-        .update(canonical(rows.map((r) => [r.id, r.values[field.id] ?? null])))
-        .digest("hex");
+    if (!field) continue;
+    const cells = await db
+      .select({ id: rowsTable.id, cell: sql<unknown>`${rowsTable.values} -> ${field.id}::text` })
+      .from(rowsTable)
+      .where(eq(rowsTable.tableId, t.id))
+      .orderBy(asc(rowsTable.id));
+    values[c.key] = createHash("sha256")
+      .update(canonical(cells.map((r) => [r.id, r.cell ?? null])))
+      .digest("hex");
   }
   return { tableId: t.id, name: t.name, changes, kept, next, fields, values };
 }

@@ -86,12 +86,12 @@ async function lockNaming(tx: Tx, workspaceId: string, id: string, named: string
 }
 
 /** Locks the field's table, then reads the field again (it may have gone meanwhile). */
-async function lockField(tx: Tx, workspaceId: string, id: string) {
+async function lockField(tx: Tx, workspaceId: string, id: string, mode: "update" | "key share" = "update") {
   // A field is its table's: the table's workspace decides.
   const mine = eq(fieldsTable.id, id);
   const [found] = await tx.select({ tableId: fieldsTable.tableId }).from(fieldsTable).where(mine);
   if (!found) throw new ORPCError("NOT_FOUND", message("data.field.notFound"));
-  await lockTable(tx, workspaceId, found.tableId);
+  await lockTable(tx, workspaceId, found.tableId, mode);
   const [field] = await tx.select().from(fieldsTable).where(mine);
   if (!field) throw new ORPCError("NOT_FOUND", message("data.field.notFound"));
   return field;
@@ -515,7 +515,8 @@ const retype = memberProcedure.input(z.object({ id: z.string(), type: z.enum(FIE
   // A reference names a table, which a retype can't say: a reference field is created as one.
   if (input.type === "reference") throw new ORPCError("BAD_REQUEST", message("data.field.retypeToReference"));
   const result = await context.db.transaction(async (tx) => {
-    const field = await lockField(tx, context.access.workspaceId, input.id);
+    // A dry run only counts: the table stays open to row writes meanwhile.
+    const field = await lockField(tx, context.access.workspaceId, input.id, input.dryRun ? "key share" : "update");
     const retyped = await retypeIn(tx, field, input.type, input.dryRun, context.pluginChoices);
     await context.auditCall?.(tx);
     return retyped;
@@ -524,41 +525,73 @@ const retype = memberProcedure.input(z.object({ id: z.string(), type: z.enum(FIE
   return { converted: result.converted, cleared: result.cleared, field: fieldView(result.field) };
 });
 
+/** Rows a retype reads at once: only their id and the field's cell, a long text's at most 100,000 characters. */
+const RETYPE_BATCH = 250;
+
 /**
- * `fields.retype`'s change of a field already read under its table's lock, in the caller's transaction. `choices`: the ones
+ * `fields.retype`'s change of a field already read under its table's lock, in the caller's transaction.
+ * Reads the field's cells in batches, in the rows' order. A dry run locks no row; the change locks
+ * each batch it writes until the transaction ends, so it lands whole or not at all. `initial`: the choices
  * a field made a single select starts with (a plugin's), which its cells take by label.
  */
-export async function retypeIn(tx: Tx, field: FieldRow, type: (typeof FIELD_TYPES)[number], dryRun: boolean, choices: Choice[] = []) {
+export async function retypeIn(tx: Tx, field: FieldRow, type: (typeof FIELD_TYPES)[number], dryRun: boolean, initial: Choice[] = []) {
   await refuseIfParent(tx, field);
-  const stored = await tx
-    .select({ id: rowsTable.id, values: rowsTable.values })
-    .from(rowsTable)
-    .where(eq(rowsTable.tableId, field.tableId))
-    .orderBy(asc(rowsTable.createdAt), asc(rowsTable.id))
-    .for("update");
   const from = schemaOf(field);
-  const to: FieldSchema = { ...from, type: type, choices: type !== "single-select" ? [] : field.type === "single-select" ? field.choices : choices };
-  const cells = stored.map((r) => r.values[field.id] ?? null);
-  const converted = convertCells(cells, from, to, () => newId("choice"), from.type === "attachment" ? await attachmentNames(tx, field.tableId) : {});
-  const counts = { converted: cells.filter((c) => !isEmpty(c)).length - converted.cleared, cleared: converted.cleared };
-  if (dryRun) return { ...counts, field, rowIds: [] as string[] };
-  const changes = stored
-    .map((r, i) => ({ id: r.id, before: r.values[field.id], v: converted.cells[i]! }))
-    .filter((c) => c.before !== undefined && JSON.stringify(c.before) !== JSON.stringify(c.v));
-  if (changes.length > 0) {
-    // One statement for every changed cell; a JSON null in the record set is SQL NULL, hence the coalesce.
+  let choices = type !== "single-select" ? [] : field.type === "single-select" ? field.choices : initial;
+  const names = from.type === "attachment" ? await attachmentNames(tx, field.tableId) : {};
+  const counts = { converted: 0, cleared: 0 };
+  const rowIds: string[] = [];
+  // created_at as text: a Date would lose its microseconds, and the next batch would skip or repeat rows.
+  let after: { at: string; id: string } | null = null;
+  for (;;) {
+    // The page's ids first, then their cells: sorting the cells would read every row's values at each batch.
+    const page = tx
+      .select({ id: rowsTable.id, at: sql<string>`${rowsTable.createdAt}::text` })
+      .from(rowsTable)
+      .where(
+        and(eq(rowsTable.tableId, field.tableId), after ? sql`(${rowsTable.createdAt}, ${rowsTable.id}) > (${after.at}::timestamptz, ${after.id})` : undefined),
+      )
+      .orderBy(asc(rowsTable.createdAt), asc(rowsTable.id))
+      .limit(RETYPE_BATCH);
+    const ids: { id: string; at: string }[] = dryRun ? await page : await page.for("update");
+    if (ids.length === 0) break;
+    const read = await tx
+      .select({ id: rowsTable.id, cell: sql<Cell | null>`${rowsTable.values} -> ${field.id}::text` })
+      .from(rowsTable)
+      .where(
+        inArray(
+          rowsTable.id,
+          ids.map((r) => r.id),
+        ),
+      );
+    const cellOf = new Map(read.map((r) => [r.id, r.cell]));
+    const batch = ids.map((r) => ({ id: r.id, at: r.at, cell: cellOf.get(r.id) ?? null }));
+    after = { at: batch.at(-1)!.at, id: batch.at(-1)!.id };
+    const cells = batch.map((r) => r.cell ?? null);
+    const converted = convertCells(cells, from, { ...from, type, choices }, () => newId("choice"), names);
+    choices = converted.choices;
+    counts.converted += cells.filter((c) => !isEmpty(c)).length - converted.cleared;
+    counts.cleared += converted.cleared;
+    if (dryRun) continue;
+    const changes = batch
+      .map((r, i) => ({ id: r.id, before: r.cell, v: converted.cells[i]! }))
+      .filter((c) => c.before !== null && JSON.stringify(c.before) !== JSON.stringify(c.v));
+    if (changes.length === 0) continue;
+    // One statement per batch; a JSON null in the record set is SQL NULL, hence the coalesce.
     await tx.execute(sql`
       update ${rowsTable} set "values" = jsonb_set(${rowsTable}."values", array[${field.id}]::text[], coalesce(c.v, 'null'::jsonb)), "updated_at" = now()
       from jsonb_to_recordset(${JSON.stringify(changes.map(({ id, v }) => ({ id, v })))}::jsonb) as c(id text, v jsonb)
       where ${rowsTable}."id" = c.id`);
+    rowIds.push(...changes.map((c) => c.id));
   }
+  if (dryRun) return { ...counts, field, rowIds };
   const [updated] = await tx
     .update(fieldsTable)
-    .set({ type: type, choices: type === "single-select" ? converted.choices : [], referencesTableId: null })
+    .set({ type: type, choices: type === "single-select" ? choices : [], referencesTableId: null })
     .where(eq(fieldsTable.id, field.id))
     .returning();
   await touch(tx, field.tableId);
-  return { ...counts, field: updated!, rowIds: changes.map((c) => c.id) };
+  return { ...counts, field: updated!, rowIds };
 }
 
 /** Deletes a field and its cells in every row. A table keeps at least one field. */

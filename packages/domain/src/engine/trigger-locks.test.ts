@@ -142,6 +142,8 @@ const LISTED: Record<string, string[]> = {
   "agents/tool-ask.ts": ["insert agentToolDecisions", "insert agentTools", "lockAgents"],
   // Another table: an Audit row's batch.
   "audit/sweep.ts": ["delete ?"],
+  // Another table: a field's rows, a batch at a time, while its type changes.
+  "data/tables.ts": ["lock ? update"],
   // A conversation's hash of its agent: its run alone, in a statement of its own, once its message went.
   "engine/agent-print.ts": ["update runs"],
   // A budget's change: the schedules it releases, by id through the helper, then their write in that statement.

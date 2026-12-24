@@ -558,10 +558,15 @@ const fieldOf = (plan: Plan, change: TableChange | undefined) =>
 /** The values of the field a change names, every row's: their count, the first to show, and a digest of all. */
 async function snapshotOf(db: Db | Tx, plan: Plan, change: TableChange | undefined): Promise<Snapshot> {
   const fieldId = fieldOf(plan, change)?.id;
+  // That field's cell only, never whole rows: a large table's other long texts stay in the database.
   const rows = fieldId
-    ? await db.select({ id: rowsTable.id, values: rowsTable.values }).from(rowsTable).where(eq(rowsTable.tableId, plan.tableId)).orderBy(asc(rowsTable.id))
+    ? await db
+        .select({ id: rowsTable.id, cell: sql<unknown>`${rowsTable.values} -> ${fieldId}::text` })
+        .from(rowsTable)
+        .where(eq(rowsTable.tableId, plan.tableId))
+        .orderBy(asc(rowsTable.id))
     : [];
-  const all = rows.flatMap((r) => (r.values[fieldId!] === undefined || r.values[fieldId!] === null ? [] : [[r.id, r.values[fieldId!]] as [string, unknown]]));
+  const all = rows.flatMap((r) => (r.cell === undefined || r.cell === null ? [] : [[r.id, r.cell] as [string, unknown]]));
   return { count: all.length, shown: all.slice(0, SHOWN_VALUES), digest: createHash("sha256").update(canonical(all)).digest("hex") };
 }
 
