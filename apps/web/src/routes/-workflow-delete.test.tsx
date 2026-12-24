@@ -312,6 +312,7 @@ test.each([
   await user.click(await screen.findByRole("button", { name: "Make it mine" }));
   await vi.waitFor(() => expect(fake.workflows.update).toHaveBeenCalled(), { timeout: 5000 });
   await vi.waitFor(() => expect(screen.getByRole("status").textContent).toMatch(said), { timeout: 15000 });
+});
 
 test("a later read that fails keeps the editor", async () => {
   const def = { trigger: { type: "manual" as const, field: { id: "start", key: "start", type: "button" as const, label: "Run" } }, steps: [], edges: [] };
@@ -337,7 +338,7 @@ test("a later read that is refused takes the editor off the page, and it stays o
   expect(screen.getByRole("alert").textContent).toBe("Could not load the workflow.");
   await act(() => router.navigate({ to: "/settings/workflows" } as never));
   await screen.findByRole("heading", { name: "The list" });
-  await act(() => router.history.back());
+  act(() => router.history.back());
   expect((await screen.findByRole("alert")).textContent).toBe("Could not load the workflow.");
   expect(screen.queryByRole("textbox", { name: "Workflow name" })).toBeNull();
 });
