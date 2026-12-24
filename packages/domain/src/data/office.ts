@@ -42,22 +42,29 @@ type OfficeSheet = {
 /** `sheets`: with too many rows or columns, the name of every sheet that holds a value, as another may be read. */
 export type SheetRefusal = { kind?: OfficeKind } & ({ reason: OfficeReason | "no-sheet" } | { reason: "too-many-rows" | "too-many-columns"; sheets: string[] });
 
-/**
- * The child: the file on stdin; on stdout what it is, on a line, then the answer in JSON. It starts by watching its own memory from a
- * thread, which a busy read doesn't hold back. mammoth's `extractRawText` puts each cell of a table on lines of its own, so the
- * document it parsed is read through its `transformDocument` hook instead, and emptied: no HTML is made.
- */
-const READ_SCRIPT = `
-import { randomUUID } from "node:crypto";
+/** The flags of a child that reads a file from anyone: its heap, and permissions that leave it no network, no process and no write. */
+export const readerFlags = (heapMb: number) => [`--max-old-space-size=${heapMb}`, "--permission", "--allow-fs-read=*", "--allow-worker", "--input-type=module"];
+
+/** The start of such a child's script: `watchMemory` watches all of its memory from a thread, which a busy read doesn't hold back, and kills it past `READ_RSS_MB`. */
+export const WATCH_MEMORY = `
 import { once } from "node:events";
 import { Worker } from "node:worker_threads";
-const [want, maxRss, fflate, mammoth, excel] = process.argv.slice(1);
+const watchMemory = () => once(new Worker(
+  "setInterval(() => process.memoryUsage.rss() > ${READ_RSS_MB * 1024 * 1024} && process.kill(process.pid, 'SIGKILL'), 5)",
+  { eval: true },
+), "online");`;
+
+/**
+ * The child: the file on stdin; on stdout what it is, on a line, then the answer in JSON. It starts by watching its own memory
+ * (`WATCH_MEMORY`). mammoth's `extractRawText` puts each cell of a table on lines of its own, so the
+ * document it parsed is read through its `transformDocument` hook instead, and emptied: no HTML is made.
+ */
+const READ_SCRIPT = `${WATCH_MEMORY}
+import { randomUUID } from "node:crypto";
+const [want, fflate, mammoth, excel] = process.argv.slice(1);
 const { text, sheet, maxRows, maxColumns } = JSON.parse(want);
 const answer = (value) => process.stdout.write(JSON.stringify(value), () => process.exit(0));
-await once(new Worker(
-  "setInterval(() => process.memoryUsage.rss() > " + maxRss + " && process.kill(process.pid, 'SIGKILL'), 5)",
-  { eval: true },
-), "online");
+await watchMemory();
 const chunks = [];
 for await (const c of process.stdin) chunks.push(c);
 const bytes = Buffer.concat(chunks);
@@ -191,12 +198,10 @@ export const isOffice = (bytes: Uint8Array) => ["504b0304", "d0cf11e0"].includes
 
 function inChild(bytes: Uint8Array, want: object): Promise<OfficeText | OfficeSheet | SheetRefusal> {
   const libraries = [import.meta.resolve("fflate"), import.meta.resolve("mammoth"), import.meta.resolve("read-excel-file/node")];
-  // Its permissions leave it no network, no process and no write.
-  const flags = [`--max-old-space-size=${READ_HEAP_MB}`, "--permission", "--allow-fs-read=*", "--allow-worker", "--input-type=module"];
   return new Promise((resolve) => {
     const child = execFile(
       process.execPath,
-      [...flags, "-e", READ_SCRIPT, JSON.stringify(want), String(READ_RSS_MB * 1024 * 1024), ...libraries],
+      [...readerFlags(READ_HEAP_MB), "-e", READ_SCRIPT, JSON.stringify(want), ...libraries],
       { env: {}, timeout: READ_MS, killSignal: "SIGKILL", maxBuffer: READ_OUTPUT_BYTES },
       (err, stdout) => {
         const end = stdout.indexOf("\n");
