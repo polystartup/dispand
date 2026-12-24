@@ -148,7 +148,8 @@
   a revision's files (`GET /runner/native-plugins/<plugin id>?digest=`) only while a live session
   on that runner holds it: the agent of that session's run is granted the plugin, in the plugin's workspace,
   and that digest is still the pinned one (`sessionHolds`), checked at each request; 404 once the session has
-  ended. Where it may go follows the sessions; who moves the pin does not change. The supervisor keeps a revision under
+  ended. Where it may go follows the sessions; who moves the pin does not change. Approving a native revision reads
+  the plugin at its installed commit, under today's listing, whether the listing moved past it or not. The supervisor keeps a revision under
   its own state folder's `native-plugins/<digest>` only after checking its files against the digest the start
   named (caps, safe paths, then the digest), written whole and read-only. Its safe paths are a skill
   package's, plus the plugin root's own `.mcp.json` (`isNativePluginPath`): a native revision is
@@ -332,6 +333,24 @@
   commit is under today's listing and checked on its own digest like any other: content that reads
   differently from what was scanned is unscanned. Its scan is asked as not listed, so a commit a
   client named never becomes a marketplace's listed version.
+- **An update by itself moves only what needs no decision, as the manager who turned it on.** With
+  plugin scans, a manager may set an installed plugin to follow its latest scanned version
+  (`setAutoUpdate`, a person's own act: never a Job). It is refused for a skill site or a generated
+  plugin, and while the installed version has no finished scan or one found malicious. Each move
+  (`quietUpdate`, `plugins/auto-update.ts`) runs as that manager through `updatePreview` and
+  `update` themselves, under the server-owned `autoUpdate` identity (`rpc/context.ts`): no session,
+  the workspace given by the server, the person's role read live at each call, and `notJob`
+  refuses it, so it reaches nothing a person's own session alone may do. A manager who no longer
+  manages the workspace turns it off (`plugin.autoOff`). The update applies only while, under the
+  plugin's lock, it is still on as that manager and the installed content is the one its scan was
+  compared with. It moves only to the commit offered as the
+  latest scanned version after the installed one (checked again at use as above), with the preview's
+  token and its digest's scan, and only when that preview has no conflict with the workspace's
+  edits, no addition, removal, widening or table change, no change of an agent's or a trigger's
+  instructions, and a finished scan no worse than the installed one's (`worse`: malware, more
+  findings of any kind and severity, a file the model didn't read, or a file not scanned whose
+  bytes are new). Skill text, silent changes and the native revision move without anyone reading
+  them: that is what turning it on accepts. Each move is a `plugin.autoUpdated` row.
 
 Native installation identity records the resolved Git root, and a subdirectory plugin's folder, at
 import and update. An import made before that must be updated before a native install. An explicit native-install intent requires the

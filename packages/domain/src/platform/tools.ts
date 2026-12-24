@@ -1242,6 +1242,8 @@ export const NOT_TOOLS: string[] = [
   // Native plugins run whole in a conversation: a manager grants them, never a Job.
   "agents.setNativePlugins",
   "agents.nativePlugins",
+  // A plugin's update by itself: a manager's own switch, never a Job's (`notJob`).
+  "plugins.setAutoUpdate",
   // The Assistant: made by the owner's action, never by an agent.
   "agents.assistant",
   "agents.ensureAssistant",

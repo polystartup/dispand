@@ -134,6 +134,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "memories.move",
     "plugins.conflicts",
     "plugins.resolveConflict",
+    "plugins.setAutoUpdate",
     "plugins.uninstall",
     "plugins.uninstallPreview",
     "profile.get",

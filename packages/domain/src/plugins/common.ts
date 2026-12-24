@@ -65,7 +65,7 @@ export type PluginContext = InitialContext & { actorId: string; access: { worksp
 export async function recordPluginLife(
   tx: Tx,
   context: PluginContext,
-  action: "plugin.installed" | "plugin.updated" | "plugin.uninstalled",
+  action: "plugin.installed" | "plugin.updated" | "plugin.autoUpdated" | "plugin.uninstalled",
   pluginId: string,
   counts: AuditDetails,
 ) {

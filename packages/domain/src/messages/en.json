@@ -355,6 +355,12 @@
       "held_other": "It has {{count}} changes held back for its turn.",
       "dashboardStarts": "A dashboard starts it."
     },
+    "auto": {
+      "unavailable": "Update by itself needs plugin scans, which this install doesn't have.",
+      "moved": "{{plugin}} changed while it was updating by itself: it will try again.",
+      "site": "{{plugin}} comes from a skill site, which has no versions to follow: update it by hand.",
+      "needsScan": "{{plugin}} can update by itself once its installed version has a finished scan with no malware."
+    },
     "scan": {
       "changed": "{{plugin}}'s scan changed since you saw it: look at it again.",
       "blocked": "{{plugin}} was found to be malware: it can't be installed.",

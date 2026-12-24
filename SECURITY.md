@@ -421,6 +421,11 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "install at a scanned commit stores that commit and checks its digest",
   "a commit that reads as another digest under today's listing is unscanned",
   "an update offers only a later descendant of the installed commit, and checks it again when it applies".
+- **An update by itself acts as the manager who turned it on, and moves only what needs no decision under a scan no worse than the installed one's.**
+  [`auto-update.test.ts`](packages/domain/src/plugins/auto-update.test.ts): "without plugin scans there is no update by itself",
+  "quietUpdate waits when an agent's or a trigger's instructions change, on a new definition, and on a worse scan",
+  "a newer scan is worse with more findings of a kind and severity, a file not read, or a file not scanned whose bytes are new",
+  "quietUpdate turns auto-update off when its manager left; setAutoUpdate needs a person, a finished scan and versions".
 - **Skill files never name a path outside their skill.**
   [`package.test.ts`](packages/domain/src/skills/package.test.ts): "refuses unsafe paths";
   [`skills.test.ts`](apps/runner/src/skills.test.ts): "an unsafe path is refused before anything is written".

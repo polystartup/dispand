@@ -8,7 +8,7 @@ import { z } from "zod";
 import { type Db } from "../db/client.ts";
 import { marketplaces as marketplacesTable, plugins as pluginsTable } from "../db/schema.ts";
 import { newId } from "../ids.ts";
-import { external, message, say } from "../messages/index.ts";
+import { external, message, reasonOf, say, type Text } from "../messages/index.ts";
 import { SKILL_NAME } from "../skills/package.ts";
 import { type Tx } from "../skills/procedures.ts";
 import { readChangelog } from "./release-notes.ts";
@@ -99,15 +99,47 @@ async function nativeRead(root: string): Promise<PluginFile[] | null> {
   }
 }
 
+/**
+ * Every entry of a Git marketplace at its tip, each read as a workspace's sync and `readEntry` read it (same fetch limits
+ * and refusals), with no database and no workspace: a server embedding Dispand can read the built-in marketplaces
+ * (`BUILT_IN_MARKETPLACES`). An entry that can't be read is said, and the others still are. Skill sites are not read here.
+ */
+export async function* readMarketplace(
+  url: string,
+  allowFile = false,
+): AsyncGenerator<{ entryName: string; sha: string; read: Awaited<ReturnType<typeof readEntry>> } | { entryName: string; failed: Text }> {
+  const { kind, entries } = await readSource("git", url, allowFile);
+  for (const entry of entries) {
+    try {
+      const read = await readEntry({ url, kind }, entry, allowFile);
+      yield { entryName: entry.name, sha: read.sha, read };
+    } catch (err) {
+      if (!(err instanceof Error)) throw err;
+      yield { entryName: entry.name, failed: reasonOf(err) };
+    }
+  }
+}
+
+/**
+ * One entry of a Git marketplace read at `sha`, under its listing at the tip, as `readEntry` reads it, with no database
+ * and no workspace; null when the listing no longer names it. The commit is the caller's: a server reading again what it
+ * read before.
+ */
+export async function readAt(url: string, entryName: string, sha: string, allowFile = false): Promise<Awaited<ReturnType<typeof readEntry>> | null> {
+  const { kind, entries } = await readSource("git", url, allowFile);
+  const entry = entries.find((e) => e.name === entryName);
+  return entry ? readEntry({ url, kind }, entry, allowFile, sha) : null;
+}
+
 /** Where an entry's plugin is fetched from: its own repository, or its marketplace's for a relative path (a skill site has none). */
-export const sourceUrl = (market: MarketplaceRow, entry: MarketplaceEntry) => (entry.source.type === "git" ? entry.source.url : market.url);
+export const sourceUrl = (market: Pick<MarketplaceRow, "url">, entry: MarketplaceEntry) => (entry.source.type === "git" ? entry.source.url : market.url);
 
 /**
  * Fetches an entry's plugin (from its own repository, or its marketplace's for a relative path) and reads it, as the
  * listing says or at `sha`, a commit the server chose (`plugins/scan-check.ts`'s `atCommit`), under today's listing.
  */
 export async function readEntry(
-  market: MarketplaceRow,
+  market: Pick<MarketplaceRow, "url" | "kind">,
   entry: MarketplaceEntry,
   allowFile: boolean,
   sha?: string,

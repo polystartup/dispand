@@ -1611,6 +1611,13 @@
       "when": 1798101087763,
       "tag": "0229_plugin_content_digest",
       "breakpoints": true
+    },
+    {
+      "idx": 230,
+      "version": "7",
+      "when": 1798101112513,
+      "tag": "0230_plugin_auto_update",
+      "breakpoints": true
     }
   ]
 }

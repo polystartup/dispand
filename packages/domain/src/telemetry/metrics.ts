@@ -104,6 +104,7 @@ export const METRICS = {
   "dispand.plugins.setups": ["dispand.result"],
   // A plugin's install, update, uninstall, table change or native approval applied from its row (`plugins/common.ts`, `acted`), and how it ended: done or failed.
   "dispand.plugins.actions": ["dispand.plugin.action", "dispand.result"],
+  "dispand.plugins.auto_updates": ["dispand.result"],
   // An Audit row written (`audit/record.ts`), by its action; `failed`: a write after the fact that didn't go through.
   "dispand.audit.rows": ["dispand.audit.action", "dispand.result"],
   // Audit rows past their owner's retention, deleted by `audit/sweep.ts`.
