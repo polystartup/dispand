@@ -1093,3 +1093,55 @@ test("a new table file that isn't read takes no table of the owner's away from a
     remove();
   }
 });
+
+test("a table a new version adds is never the owner's own of that name: what names it joins at the update after its setup", async () => {
+  const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
+  try {
+    const { id: own } = await call(router.tables.create, { name: "Invoices" }, { context: ctx });
+    await call(router.tables.setPrimitive, { id: own, primitive: true }, { context: ctx });
+    const matters = JSON.parse(files[MATTERS]!) as { fields: object[] };
+    publish({
+      "com.dispand/primitives/invoices.json": NEW_TABLE,
+      [CHANGED]: edited(files[CHANGED]!, '"table": "Matters"', '"table": "Invoices"'),
+      [UPKEEP]: edited(files[UPKEEP]!, "tables: [Matters]", "tables: [Matters, Invoices]"),
+      [MATTERS]: JSON.stringify({ ...matters, fields: [...matters.fields, { name: "Invoice", type: "reference", references: "Invoices" }] }),
+    });
+    const shown = await preview();
+    expect(shown.changes).toEqual([]);
+    expect(shown.tables.flatMap((t) => t.changes)).toMatchObject([{ key: "add:Invoice", ticked: false, waiting: "Invoices" }]);
+    expect(shown.later).toEqual(["Matter upkeep", "Matter changed"].map((element) => say("plugins.update.laterAdded", { element, name: "Invoices" })));
+    await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed }, { context: ctx });
+
+    const pick = { primitives: ["Invoices"] };
+    const { reviewed } = await call(router.plugins.setupPreview, { id: pluginId, pick }, { context: ctx });
+    await call(router.plugins.setUp, { id: pluginId, pick, reviewed }, { context: ctx });
+    const [made] = await ctx.db.select().from(schema.tables).where(eq(schema.tables.pluginComponent, "Invoices"));
+    expect((await preview()).changes.map((c) => [c.name, c.field, c.class])).toEqual([
+      ["Matter upkeep", "dataTables", "widening"],
+      ["Matter changed", "config", "widening"],
+    ]);
+    expect((await updatePlugin(ctx, pluginId)).failed).toBeUndefined();
+    const { dataTables } = await agent("Matter upkeep");
+    expect(dataTables).toContain(made!.id);
+    expect(dataTables).not.toContain(own);
+    const [trigger] = await ctx.db.select().from(schema.triggers).where(eq(schema.triggers.pluginComponent, "Matter changed"));
+    expect(trigger!.config).toMatchObject({ tableId: made!.id });
+  } finally {
+    remove();
+  }
+});
+
+test("an agent working on the owner's table keeps it when a new version adds a table of that name, until that one is set up", async () => {
+  const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
+  try {
+    const { id: own } = await call(router.tables.create, { name: "Invoices" }, { context: ctx });
+    publish({ [UPKEEP]: edited(files[UPKEEP]!, "tables: [Matters]", "tables: [Matters, Invoices]") });
+    await updatePlugin(ctx, pluginId);
+    publish({ "com.dispand/primitives/invoices.json": NEW_TABLE });
+    expect((await preview()).changes).toEqual([]);
+    await updatePlugin(ctx, pluginId);
+    expect((await agent("Matter upkeep")).dataTables).toContain(own);
+  } finally {
+    remove();
+  }
+});

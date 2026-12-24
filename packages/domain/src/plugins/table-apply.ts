@@ -9,7 +9,7 @@ import { reasonOf, say, type Text } from "../messages/index.ts";
 import { canonical } from "../platform/approvals.ts";
 import { recordCreated } from "../platform/proposals.ts";
 import type { PrimitiveDefinition } from "./definitions.ts";
-import { unreadTable } from "./fs.ts";
+import { namesOwnTable, type TableNames } from "./fs.ts";
 import { type ActualTable, type TableChange, tableChanges } from "./table-merge.ts";
 
 // How an update's table changes are planned against a table as it is now, and applied through
@@ -27,10 +27,10 @@ export type TablePlan = {
   values: Record<string, string>;
 };
 /**
- * The plugin's tables, and whether a definition's table name finds one (the plugin's, or one of the owner's own).
+ * The plugin's tables, and whether a definition's table name finds one (the plugin's, or one of the owner's own when the plugin defines none of that name).
  * `read`: the version whose definitions name them, the one installed by default.
  */
-export async function tablesOf(db: Db | Tx, workspaceId: string, row: { id: string }, read?: Parameters<typeof unreadTable>[0]) {
+export async function tablesOf(db: Db | Tx, workspaceId: string, row: { id: string }, read?: TableNames) {
   const [installed] = read
     ? [read]
     : await db.select({ definitions: pluginsTable.definitions, notImported: pluginsTable.notImported }).from(pluginsTable).where(eq(pluginsTable.id, row.id));
@@ -43,7 +43,7 @@ export async function tablesOf(db: Db | Tx, workspaceId: string, row: { id: stri
   const lower = (s: string | null) => (s ?? "").toLowerCase();
   const tableExists = (name: string) =>
     rowsOf.some((t) => lower(t.pluginComponent) === lower(name)) ||
-    (!(installed && unreadTable(installed, name)) && local.some((t) => lower(t.name) === lower(name)));
+    (!!installed && namesOwnTable(installed, name) && local.some((t) => lower(t.name) === lower(name)));
   /** A table's name as a definition says it: the plugin's component name, else its own. */
   const nameOf = (id: string) => rowsOf.find((t) => t.id === id)?.pluginComponent ?? local.find((t) => t.id === id)?.name ?? null;
   return { rowsOf, tableExists, nameOf };

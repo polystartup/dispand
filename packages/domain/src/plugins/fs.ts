@@ -31,12 +31,15 @@ export const FOLDER = "com.dispand";
 /** The folder of a plugin's table files. */
 const TABLES = `${FOLDER}/primitives`;
 
+export type TableNames = { definitions: { primitives: { name: string }[] }; notImported: NotImported[] };
+const definesTable = (plugin: TableNames, name: string) => plugin.definitions.primitives.some((p) => p.name.toLowerCase() === name.toLowerCase());
+
 /**
  * The plugin's table file (or their whole folder) that wasn't read and defines the table `name`, or may (it gives no name): what
  * names that table then waits for it, never taking the workspace's own table of that name.
  */
-export const unreadTable = (plugin: { definitions: { primitives: { name: string }[] }; notImported: NotImported[] }, name: string): string | undefined =>
-  plugin.definitions.primitives.some((p) => p.name.toLowerCase() === name.toLowerCase())
+export const unreadTable = (plugin: TableNames, name: string): string | undefined =>
+  definesTable(plugin, name)
     ? undefined
     : plugin.notImported.find(
         (n) =>
@@ -45,6 +48,9 @@ export const unreadTable = (plugin: { definitions: { primitives: { name: string 
           (n.name === TABLES || (posix.dirname(n.name) === TABLES && n.name.endsWith(".json"))) &&
           (n.defines === undefined || n.defines.toLowerCase() === name.toLowerCase()),
       )?.name;
+
+/** Whether a table a version names is looked for among the workspace's own: never one it defines, set up or not, nor one an unread file may define. */
+export const namesOwnTable = (plugin: TableNames, name: string) => !definesTable(plugin, name) && !unreadTable(plugin, name);
 
 export type PluginSkill = { name: string; description: string; files: SkillFile[] };
 
