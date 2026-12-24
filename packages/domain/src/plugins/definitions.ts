@@ -253,7 +253,8 @@ function prune<T extends { name: string }>(items: Read<T>[], notImported: Notes,
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-function primitiveProblem(p: PrimitiveDefinition, kept: Read<PrimitiveDefinition>[]): Message | null {
+/** What is wrong with a primitive's definition whatever the rest of its plugin holds. */
+export function shapeProblem(p: PrimitiveDefinition): Message | null {
   const names = new Set<string>();
   for (const f of p.fields) {
     if (names.has(f.name.toLowerCase())) return say("notImported.twoFields", { field: f.name });
@@ -265,10 +266,15 @@ function primitiveProblem(p: PrimitiveDefinition, kept: Read<PrimitiveDefinition
   if (!p.primitive) return say("notImported.parentNeedsPrimitive");
   const field = p.fields.find((f) => same(f.name, p.parent!.field));
   if (field?.type !== "reference") return say("notImported.parentNotReference", { field: p.parent.field });
+  return same(field.references!, p.name) ? say("notImported.ownParent") : null;
+}
+
+function primitiveProblem(p: PrimitiveDefinition, kept: Read<PrimitiveDefinition>[]): Message | null {
+  const problem = shapeProblem(p);
+  if (problem || !p.parent) return problem;
   // A parent is the plugin's own primitive: what a primitive is built under comes with it.
-  if (same(field.references!, p.name)) return say("notImported.ownParent");
-  if (!kept.some((k) => k.value.primitive && same(k.value.name, field.references!))) return say("notImported.parentNotPrimitive", { table: field.references! });
-  return null;
+  const table = p.fields.find((f) => same(f.name, p.parent!.field))!.references!;
+  return kept.some((k) => k.value.primitive && same(k.value.name, table)) ? null : say("notImported.parentNotPrimitive", { table });
 }
 
 function toolProblem(tool: string, names: PluginNames): Message | null {

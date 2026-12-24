@@ -68,7 +68,8 @@ export function skillMd(name: string, description: string, instructions: string)
   return new TextEncoder().encode(`---\n${stringify({ name, description })}---\n\n${instructions.trimEnd()}\n`);
 }
 
-function readSkill(folder: string, file: SkillFile): { name: string; description: string } {
+/** What a skill's `SKILL.md` says of it. Throws `PackageError` for one that isn't `folder`'s. */
+export function readSkill(folder: string, file: SkillFile): { name: string; description: string } {
   const fail = (key: MessageKey, values?: MessageValues): never => {
     throw new PackageError(key, file.path, values);
   };
@@ -95,17 +96,15 @@ function readSkill(folder: string, file: SkillFile): { name: string; description
 }
 
 /**
- * Checks a skill package and lists its skills. Every top-level folder is one skill, with a
- * `SKILL.md` whose frontmatter names it; every path passes `isSafeRelativePath` and no two collide
- * (case ignored, as on macOS; nor is a file where another path needs a folder). At most 500 files,
- * 2 MiB per file and 8 MiB in all, frontmatters within `MAX_FRONTMATTER` and `MAX_FRONTMATTERS`. Throws `PackageError`.
+ * Checks a skill package's paths and sizes, and gives its skills' names: every top-level folder is one, with a
+ * `SKILL.md`; every path passes `isSafeRelativePath` and no two collide (case ignored, as on macOS; nor is a file
+ * where another path needs a folder). At most 500 files, 2 MiB per file and 8 MiB in all. Throws `PackageError`.
  */
-export function validatePackage(files: SkillFile[]): { skills: { name: string; description: string }[] } {
+export function checkFiles(files: { path: string; size: number }[]): string[] {
   if (files.length === 0) throw new PackageError("skills.package.empty");
   if (files.length > MAX_FILES) throw new PackageError("skills.package.tooManyFiles", undefined, { max: MAX_FILES });
   const seen = new Set<string>();
   const folders = new Set<string>();
-  const skillMds = new Map<string, SkillFile>();
   let total = 0;
   for (const file of files) {
     if (!isSafeRelativePath(file.path)) throw new PackageError("skills.package.unsafePath", file.path);
@@ -122,19 +121,29 @@ export function validatePackage(files: SkillFile[]): { skills: { name: string; d
       if (seen.has(folder)) throw new PackageError("skills.package.folderName", file.path);
       folders.add(folder);
     }
-    if (file.content.byteLength > MAX_FILE_BYTES) throw new PackageError("skills.package.fileTooBig", file.path);
-    total += file.content.byteLength;
+    if (file.size > MAX_FILE_BYTES) throw new PackageError("skills.package.fileTooBig", file.path);
+    total += file.size;
     if (total > MAX_PACKAGE_BYTES) throw new PackageError("skills.package.tooBig");
-    if (segments.length === 2 && segments[1] === "SKILL.md") skillMds.set(segments[0]!, file);
   }
   const names = [...new Set(files.map((f) => f.path.split("/")[0]!))].sort();
+  for (const name of names) if (!files.some((f) => f.path === `${name}/SKILL.md`)) throw new PackageError("skills.package.noSkillMd", `${name}/SKILL.md`);
+  return names;
+}
+
+/**
+ * Checks a skill package (`checkFiles`) and lists its skills, each as its `SKILL.md`'s frontmatter, which names it, says. The frontmatters are within
+ * `MAX_FRONTMATTER` and `MAX_FRONTMATTERS`. Throws `PackageError`.
+ */
+export function validatePackage(files: SkillFile[]): { skills: { name: string; description: string }[] } {
+  const names = checkFiles(files.map((f) => ({ path: f.path, size: f.content.byteLength })));
   return {
     skills: withFrontmatterBudget(() =>
-      names.map((name) => {
-        const md = skillMds.get(name);
-        if (!md) throw new PackageError("skills.package.noSkillMd", `${name}/SKILL.md`);
-        return readSkill(name, md);
-      }),
+      names.map((name) =>
+        readSkill(
+          name,
+          files.find((f) => f.path === `${name}/SKILL.md`)!,
+        ),
+      ),
     ),
   };
 }
