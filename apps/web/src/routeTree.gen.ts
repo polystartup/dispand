@@ -47,6 +47,7 @@ import { Route as AppSettingsSystemRouteImport } from './routes/_app.settings.sy
 import { Route as AppSettingsToolsRouteImport } from './routes/_app.settings.tools'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth.$'
 import { Route as ApiRpcSplatRouteImport } from './routes/api/rpc.$'
+import { Route as ApiV1SplatRouteImport } from './routes/api/v1.$'
 import { Route as ConnectRequestHandleRouteImport } from './routes/connect/request.$handle'
 import { Route as McpJobFilesRouteImport } from './routes/mcp/job_.files'
 import { Route as McpJobToolsRouteImport } from './routes/mcp/job_.tools'
@@ -261,6 +262,11 @@ const ApiRpcSplatRoute = ApiRpcSplatRouteImport.update({
   path: '/api/rpc/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiV1SplatRoute = ApiV1SplatRouteImport.update({
+  id: '/api/v1/$',
+  path: '/api/v1/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ConnectRequestHandleRoute = ConnectRequestHandleRouteImport.update({
   id: '/connect/request/$handle',
   path: '/connect/request/$handle',
@@ -419,6 +425,7 @@ export interface FileRoutesByFullPath {
   '/settings/tools': typeof AppSettingsToolsRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
+  '/api/v1/$': typeof ApiV1SplatRoute
   '/connect/request/$handle': typeof ConnectRequestHandleRoute
   '/mcp/job/files': typeof McpJobFilesRoute
   '/mcp/job/tools': typeof McpJobToolsRoute
@@ -480,6 +487,7 @@ export interface FileRoutesByTo {
   '/settings/tools': typeof AppSettingsToolsRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
+  '/api/v1/$': typeof ApiV1SplatRoute
   '/connect/request/$handle': typeof ConnectRequestHandleRoute
   '/mcp/job/files': typeof McpJobFilesRoute
   '/mcp/job/tools': typeof McpJobToolsRoute
@@ -543,6 +551,7 @@ export interface FileRoutesById {
   '/_app/settings/tools': typeof AppSettingsToolsRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
+  '/api/v1/$': typeof ApiV1SplatRoute
   '/connect/request/$handle': typeof ConnectRequestHandleRoute
   '/mcp/job_/files': typeof McpJobFilesRoute
   '/mcp/job_/tools': typeof McpJobToolsRoute
@@ -606,6 +615,7 @@ export interface FileRouteTypes {
     | '/settings/tools'
     | '/api/auth/$'
     | '/api/rpc/$'
+    | '/api/v1/$'
     | '/connect/request/$handle'
     | '/mcp/job/files'
     | '/mcp/job/tools'
@@ -667,6 +677,7 @@ export interface FileRouteTypes {
     | '/settings/tools'
     | '/api/auth/$'
     | '/api/rpc/$'
+    | '/api/v1/$'
     | '/connect/request/$handle'
     | '/mcp/job/files'
     | '/mcp/job/tools'
@@ -729,6 +740,7 @@ export interface FileRouteTypes {
     | '/_app/settings/tools'
     | '/api/auth/$'
     | '/api/rpc/$'
+    | '/api/v1/$'
     | '/connect/request/$handle'
     | '/mcp/job_/files'
     | '/mcp/job_/tools'
@@ -774,6 +786,7 @@ export interface RootRouteChildren {
   DotwellKnownOauthProtectedResourceMcpRoute: typeof DotwellKnownOauthProtectedResourceMcpRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiRpcSplatRoute: typeof ApiRpcSplatRoute
+  ApiV1SplatRoute: typeof ApiV1SplatRoute
   ConnectRequestHandleRoute: typeof ConnectRequestHandleRoute
   McpJobFilesRoute: typeof McpJobFilesRoute
   McpJobToolsRoute: typeof McpJobToolsRoute
@@ -1052,6 +1065,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiRpcSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/v1/$': {
+      id: '/api/v1/$'
+      path: '/api/v1/$'
+      fullPath: '/api/v1/$'
+      preLoaderRoute: typeof ApiV1SplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/connect/request/$handle': {
       id: '/connect/request/$handle'
       path: '/connect/request/$handle'
@@ -1303,6 +1323,7 @@ const rootRouteChildren: RootRouteChildren = {
     DotwellKnownOauthProtectedResourceMcpRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiRpcSplatRoute: ApiRpcSplatRoute,
+  ApiV1SplatRoute: ApiV1SplatRoute,
   ConnectRequestHandleRoute: ConnectRequestHandleRoute,
   McpJobFilesRoute: McpJobFilesRoute,
   McpJobToolsRoute: McpJobToolsRoute,
