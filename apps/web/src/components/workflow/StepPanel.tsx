@@ -16,6 +16,7 @@ import { ConditionPanel } from "./panels/ConditionPanel.tsx";
 import { ScheduleTriggerPanel, type ScheduleFire } from "./panels/ScheduleTriggerPanel.tsx";
 import { DataPanel } from "./panels/DataPanel.tsx";
 import { LoopPanel } from "./panels/LoopPanel.tsx";
+import { type Ownership, ScheduleOwnership } from "../agents/RunsOn.tsx";
 
 type Agent = { id: string; name: string; plugin?: { name: string } | null };
 const TRIGGER_KINDS = ["button", "chat", "schedule"] as const;
@@ -30,6 +31,7 @@ export function StepPanel({
   schedule = null,
   fires = [],
   onPause = () => {},
+  ownership,
   tables,
   tableList,
   onChange,
@@ -41,9 +43,11 @@ export function StepPanel({
   expected: Record<string, OutputField[]>;
   issues: WorkflowIssue[];
   /** The saved schedule and its latest fires, for a schedule trigger. */
-  schedule?: { enabled: boolean; nextFireAt: Date } | null;
+  schedule?: ({ enabled: boolean; nextFireAt: Date } & Ownership) | null;
   fires?: ScheduleFire[];
   onPause?: (enabled: boolean) => void;
+  /** Takes the saved schedule over, or changes what it runs on (`ScheduleOwnership`). */
+  ownership?: { apply: (ask: { takeOver?: true; workspaceKey?: boolean }) => void; busy: boolean; failed: boolean };
   tables: TableSchema[];
   tableList: { id: string; name: string }[];
   onChange: (def: WorkflowDef) => void;
@@ -126,18 +130,21 @@ export function StepPanel({
       </FormField>
 
       {isTrigger && trigger.type === "schedule" ? (
-        <ScheduleTriggerPanel
-          field={trigger}
-          schedule={schedule}
-          fires={fires}
-          onChange={(field) => onChange({ ...def, trigger: { type: "schedule", field } })}
-          onPause={onPause}
-          runLink={(runId, children) => (
-            <Link to="/settings/workflows/runs/$runId" params={{ runId }} className="text-accent hover:underline">
-              {children}
-            </Link>
-          )}
-        />
+        <>
+          <ScheduleTriggerPanel
+            field={trigger}
+            schedule={schedule}
+            fires={fires}
+            onChange={(field) => onChange({ ...def, trigger: { type: "schedule", field } })}
+            onPause={onPause}
+            runLink={(runId, children) => (
+              <Link to="/settings/workflows/runs/$runId" params={{ runId }} className="text-accent hover:underline">
+                {children}
+              </Link>
+            )}
+          />
+          {schedule && ownership && <ScheduleOwnership current={schedule} onApply={ownership.apply} busy={ownership.busy} failed={ownership.failed} />}
+        </>
       ) : step?.type === "condition" ? (
         <ConditionPanel def={def} step={step} expected={expected} onChange={onChange} />
       ) : step?.type === "loop" ? (

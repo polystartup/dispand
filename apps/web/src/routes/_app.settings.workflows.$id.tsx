@@ -46,7 +46,13 @@ const issuesOf = (def: WorkflowDef, agents: { id: string }[] | undefined, tables
   ...(agents ? validateAgents(def, new Set(agents.map((a) => a.id))) : []),
   ...(tables ? validateDataSteps(def, tables) : []),
 ];
-type SaveInput = { id: string; name: string; def: WorkflowDef };
+type Ask = { takeOver?: true; workspaceKey?: boolean };
+type SaveInput = { id: string; name: string; def: WorkflowDef } & Ask;
+/** What a save still waiting asks of the schedule's owner and key: an edit queued after it carries it on. */
+const askOf = (pending: SaveInput | null): Ask => ({
+  ...(pending?.takeOver ? { takeOver: pending.takeOver } : {}),
+  ...(pending?.workspaceKey !== undefined ? { workspaceKey: pending.workspaceKey } : {}),
+});
 
 function Editor({ workflow }: { workflow: Workflow }) {
   const { t } = useTranslation("workflows");
@@ -64,6 +70,16 @@ function Editor({ workflow }: { workflow: Workflow }) {
   const [getKey] = useState(() => orpc.workflows.get.queryKey({ input: { id: workflow.id } }));
   // The schedule's state and fires come with the saved workflow; pausing refreshes them.
   const pause = useMutation(orpc.workflows.setScheduleEnabled.mutationOptions());
+  // Its schedule taken over, or what it runs on changed: after the edits waiting to save, with the current steps.
+  // Through the autosave queue, so no save of older steps lands after it; an edit made meanwhile carries it on.
+  const own = useMutation({
+    mutationFn: async (ask: Ask) => {
+      const { name: typed, def: now } = current.current;
+      saver.change({ ...askOf(saver.latest), id: workflow.id, name: typed.trim() || workflow.name, def: now, ...ask });
+      await saver.flush();
+      if (saver.state === "error") throw new Error("not saved");
+    },
+  });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const remove = useMutation(
     orpc.workflows.delete.mutationOptions({
@@ -94,7 +110,7 @@ function Editor({ workflow }: { workflow: Workflow }) {
     }
     setEdited(true);
     const trimmed = name.trim();
-    if (trimmed) saver.change({ id: workflow.id, name: trimmed, def });
+    if (trimmed) saver.change({ ...askOf(saver.latest), id: workflow.id, name: trimmed, def });
     // An edit with no name can't be saved: the autosave marks it "unsaved".
     // eslint-disable-next-line react-hooks/set-state-in-effect
     else setState("unsaved");
@@ -212,6 +228,7 @@ function Editor({ workflow }: { workflow: Workflow }) {
               schedule={workflow.schedule}
               fires={workflow.fires}
               onPause={(enabled) => pause.mutate({ id: workflow.id, enabled })}
+              ownership={{ apply: (ask) => own.mutate(ask), busy: own.isPending, failed: own.isError }}
               tables={tables}
               tableList={tableList.data ?? []}
               onChange={setDef}
