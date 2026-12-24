@@ -79,14 +79,14 @@ test("every card of one Job shows the same live state from one watch, and an upd
   box.focus();
   await waitFor(() => expect(screen.getAllByRole("region", { name: "Job by Clerk" })).toHaveLength(2));
   for (const card of cards()) {
-    expect(within(card).getByRole("status").textContent).toContain("running");
+    expect(within(card).getByRole("status").textContent).toContain("Running");
     expect(within(card).getByRole("link", { name: "Open" }).getAttribute("href")).toBe("/settings/workflows/runs/run_j");
     expect(within(card).getByText(/^Last activity /)).toBeTruthy();
     expect(within(card).getByText("Sort today's mail")).toBeTruthy();
   }
   expect(fake.runs.stream).toHaveBeenCalledTimes(1);
   await act(async () => finish());
-  await waitFor(() => cards().forEach((card) => expect(within(card).getByRole("status").textContent).toContain("succeeded")));
+  await waitFor(() => cards().forEach((card) => expect(within(card).getByRole("status").textContent).toContain("Succeeded")));
   for (const card of cards()) expect(within(card).getByText(/^Ended /)).toBeTruthy();
   expect(document.activeElement).toBe(box);
 });
@@ -103,7 +103,7 @@ test("a lost connection keeps the last state and labels it stale, with the time 
   mount("run_j");
   const card = await screen.findByRole("region", { name: "Job by Clerk" });
   await waitFor(() => expect(within(card).getByRole("status").textContent).toMatch(/Not up to date: last received at /));
-  expect(within(card).getByRole("status").textContent).toContain("running");
+  expect(within(card).getByRole("status").textContent).toContain("Running");
 });
 
 test("a Job its reader may not read shows one line and nothing of it, whether it was shown before or never", async () => {

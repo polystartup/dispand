@@ -83,7 +83,7 @@ test("a step waiting for a slot of its harness shows as queued", () => {
   seconds = 0;
   show([row("s0", "n_brief", 0, { status: "pending", startedAt: null, finishedAt: null, queuedAt: new Date(2026, 10, 7, 9, 0, 0) })]);
   const card = screen.getByRole("region", { name: /./ });
-  expect(within(card).getByText("queued")).toBeTruthy();
+  expect(within(card).getByText("Queued")).toBeTruthy();
   expect(within(card).getByText(/since/)).toBeTruthy();
 });
 
@@ -155,7 +155,7 @@ test("the steps are in French: iterations, status, the running time and the fold
   expect(screen.getByText("Itération 1 sur 2")).toBeTruthy();
   expect(screen.getAllByText("Sorties").length).toBeGreaterThan(0);
   expect(screen.getAllByText(/toujours en cours/).length).toBeGreaterThan(0);
-  expect(screen.getByText("en attente d’une réponse")).toBeTruthy();
+  expect(screen.getByText("En attente d’une réponse")).toBeTruthy();
 });
 
 test("a failure stored as a key shows in the page's language, a plain one from before as stored", () => {

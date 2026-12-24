@@ -245,7 +245,7 @@ test("a checkpoint is one whole French sentence per root kind, the generic one f
         <QuestionForm question={{ payload, rootId: "root_1" }} onAnswer={() => {}} />
       </I18nextProvider>,
     );
-    expect(screen.getByText(new RegExp(`^${start}`)).textContent).toMatch(/1 Job depuis 11 nov\. 2026/);
+    expect(screen.getByText(new RegExp(`^${start}`)).textContent).toMatch(/1 Job depuis le 11 nov\. 2026/);
     expect(screen.getByText("Agents : Clerk et Auditor")).toBeTruthy();
     cleanup();
   }

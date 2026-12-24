@@ -1334,7 +1334,7 @@ test("a Job shown twice in the chat shows one live state in both cards, follows 
   const cards = chat.getByRole("region", { name: "Job by Stem", exact: true });
   await expect(cards).toHaveCount(2);
   for (const card of await cards.all()) {
-    await expect(card.getByRole("status")).toHaveText(/^(running|waiting)$/);
+    await expect(card.getByRole("status")).toHaveText(/^(Running|Waiting)$/);
     await expect(card.getByText(earlier.title!, { exact: true })).toBeVisible();
   }
   // Each card says its call happened: no trace line of it beside them.
@@ -1355,7 +1355,7 @@ test("a Job shown twice in the chat shows one live state in both cards, follows 
   await box.fill("A draft I am still writing");
   await box.focus();
   await rpc(page, "runs/stop", { runId: earlier.id });
-  for (const card of await cards.all()) await expect(card.getByRole("status")).toContainText("failed");
+  for (const card of await cards.all()) await expect(card.getByRole("status")).toContainText("Failed");
   await expect(box).toBeFocused();
   await expect(box).toHaveValue("A draft I am still writing");
   await page.screenshot({ path: testInfo.outputPath("chat-job-cards-stopped.png"), animations: "disabled" });

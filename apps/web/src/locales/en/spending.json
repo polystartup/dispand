@@ -54,6 +54,7 @@
     "reached": "Reached · pauses until {{reset}}",
     "midnight": "midnight",
     "midnightZoned": "midnight ({{zone}})",
+    "on": "{{date}}",
     "edit": "Edit",
     "editOf": "Edit {{name}}'s budget",
     "shortAt": "Too little left for the next call since {{time}} · pauses until {{reset}}",

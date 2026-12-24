@@ -46,7 +46,7 @@ test("JobList shows the agent's Jobs newest first with their trigger name, and w
   mount();
   const rows = await screen.findAllByRole("listitem");
   expect(rows.map((r) => r.textContent)).toEqual([expect.stringContaining("Morning mail"), expect.stringContaining("Deleted trigger")]);
-  expect(rows[0]!.textContent).toContain("running");
+  expect(rows[0]!.textContent).toContain("Running");
   expect(rows.map((r) => r.textContent.includes("Ana · "))).toEqual([false, true]);
   expect(fake.runs.list.mock.calls[0]![0]).toEqual({ agentId: "agent_1" });
 });
@@ -92,10 +92,10 @@ test("JobList shows each Job's spend, and paused, at a step or at a checkpoint",
   mount();
   const rows = await screen.findAllByRole("listitem");
   expect(rows[0]!.textContent).toContain("Paused at a checkpoint");
-  expect(rows[1]!.textContent).toContain("paused");
+  expect(rows[1]!.textContent).toContain("Paused");
   expect(rows[1]!.textContent).toContain("Estimated cost: $0.19 · ");
   expect(rows[2]!.textContent).toContain("Subscription use: $0.02 · ");
-  expect(rows[2]!.textContent).toContain("succeeded");
+  expect(rows[2]!.textContent).toContain("Succeeded");
 });
 
 test("a later read that fails keeps the Jobs already shown", async () => {

@@ -155,7 +155,7 @@ function Others({ others }: { others: Other[] }) {
       limit: format.money.limit(o.limitMicros / 10_000),
     };
     const state = o.reached ? t("spending.otherReached", values) : t("spending.otherLeft", values);
-    return `${t(`spending.other_${o.scope}_${o.period}`, values)}: ${state}`;
+    return t("spending.otherLine", { name: t(`spending.other_${o.scope}_${o.period}`, values), state });
   };
   return (
     <div className="text-[14px]">

@@ -13,7 +13,7 @@
   "iterations": "Itérations",
   "iteration": "Itération {{i}}",
   "iterationOf": "Itération {{i}} sur {{total}}",
-  "since": "depuis {{when}}",
+  "since": "depuis le {{when}}",
   "stillGoing": "toujours en cours",
   "outputs": "Sorties",
   "systemPrompt": "Prompt système",
@@ -34,7 +34,7 @@
     "agent": "Agent",
     "run": "Exécution",
     "version": "Version {{version}}",
-    "started": "Démarrée {{when}}",
+    "started": "Démarrée le {{when}}",
     "took": "a duré {{duration}}",
     "contentRemoved": "La conservation des données a effacé le contenu de cette exécution le {{when}}. Ce qui s’est passé reste : ses étapes, ses heures, qui ou quoi l’a lancée et ses jetons."
   },
@@ -71,12 +71,12 @@
   "usage": "Jetons du modèle : {{input}} en entrée, {{output}} en sortie · cache : {{read}} lus, {{written}} écrits",
   "credential": {
     "personal": "Abonnement personnel",
-    "workspace": "Identifiant de l’espace de travail"
+    "workspace": "Clé de l’espace de travail"
   },
   "paused": {
     "off": "En pause : les abonnements personnels sont désactivés",
     "actor": "En pause : elle n’agit plus pour son titulaire",
-    "enrollment": "En pause : son enregistrement a pris fin ou a été remplacé",
+    "enrollment": "En pause : son inscription a pris fin ou a été remplacée",
     "access": "En pause : son titulaire n’a plus accès",
     "ended": "En pause : son action est terminée",
     "approver": "En pause : la personne qui a répondu ne peut plus répondre",
@@ -141,9 +141,9 @@
     "trigger_month": "En pause : il reste trop peu du budget mensuel de son déclencheur {{name}} ({{amount}}) pour le prochain appel."
   },
   "goesOn": {
-    "manager": "Ce Job reprend {{reset}}, ou dès qu’un responsable laisse le budget dépenser davantage.",
-    "member": "Ce Job reprend {{reset}}, ou plus tôt si un responsable laisse le budget dépenser davantage.",
-    "jobLimit": "Ce Job reprend dès qu’un responsable relève sa limite par Job."
+    "manager": "Ce Job reprend {{reset}}, ou dès qu’un gestionnaire laisse le budget dépenser davantage.",
+    "member": "Ce Job reprend {{reset}}, ou plus tôt si un gestionnaire laisse le budget dépenser davantage.",
+    "jobLimit": "Ce Job reprend dès qu’un gestionnaire relève sa limite par Job."
   },
   "reset": {
     "midnight": "à minuit",
@@ -151,13 +151,13 @@
     "on": "le {{date}}"
   },
   "goesOnStep": {
-    "manager": "Elle reprend {{reset}}, ou dès qu’un responsable laisse le budget dépenser davantage.",
-    "member": "Elle reprend {{reset}}, ou plus tôt si un responsable laisse le budget dépenser davantage.",
-    "jobLimit": "Elle reprend dès qu’un responsable relève sa limite par Job."
+    "manager": "Elle reprend {{reset}}, ou dès qu’un gestionnaire laisse le budget dépenser davantage.",
+    "member": "Elle reprend {{reset}}, ou plus tôt si un gestionnaire laisse le budget dépenser davantage.",
+    "jobLimit": "Elle reprend dès qu’un gestionnaire relève sa limite par Job."
   },
   "unpriced": {
     "why": "Ce modèle n’a pas de prix défini : il compte au tarif le plus élevé de la liste.",
     "setIt": "Définir son prix",
-    "ask": "Demandez à un responsable de définir son prix."
+    "ask": "Demandez à un gestionnaire de définir son prix."
   }
 }

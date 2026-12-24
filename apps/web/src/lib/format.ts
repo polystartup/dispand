@@ -5,14 +5,17 @@ import { useTranslation } from "react-i18next";
  * instead of `toLocale*` or `Intl` without a locale.
  */
 export function formatters(language: string) {
+  // French writes the first of a month "1er", never "1".
+  const first = (text: string) => (language.startsWith("fr") ? text.replace(/^(\p{L}+\. )?1 /u, (_all, weekday = "") => `${weekday}1er `) : text);
   return {
     /** A date and time, by default "medium" date and "short" time. */
     dateTime: (date: Date | number | string, options: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" }) =>
-      new Intl.DateTimeFormat(language, options).format(new Date(date)),
+      first(new Intl.DateTimeFormat(language, options).format(new Date(date))),
     /** A date and time down to the second. */
-    dateTimeSeconds: (date: Date | number | string) => new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "medium" }).format(new Date(date)),
+    dateTimeSeconds: (date: Date | number | string) =>
+      first(new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "medium" }).format(new Date(date))),
     date: (date: Date | number | string, options: Intl.DateTimeFormatOptions = { dateStyle: "medium" }) =>
-      new Intl.DateTimeFormat(language, options).format(new Date(date)),
+      first(new Intl.DateTimeFormat(language, options).format(new Date(date))),
     time: (date: Date | number | string, options: Intl.DateTimeFormatOptions = { timeStyle: "short" }) =>
       new Intl.DateTimeFormat(language, options).format(new Date(date)),
     number: (value: number, options?: Intl.NumberFormatOptions) => new Intl.NumberFormat(language, options).format(value),

@@ -119,7 +119,7 @@
     "addSite": "Ajouter le site de compétences",
     "sitePlaceholder": "https://example.com",
     "fromLink": "Un lien a rempli cette source. Vérifiez son adresse, puis ajoutez-la.",
-    "linkManagerOnly": "Seul un responsable de cet espace de travail peut ajouter une source. Ouvrez le lien dans un espace que vous gérez, ou demandez à un responsable.",
+    "linkManagerOnly": "Seul un gestionnaire de cet espace de travail peut ajouter une source. Ouvrez le lien dans un espace que vous gérez, ou demandez à un gestionnaire.",
     "linkWorkspace": "Ajouter à",
     "fetchedFrom": "Elle est récupérée depuis <0>{{host}}</0>."
   },
@@ -180,7 +180,7 @@
     "applied": "Appliqué à {{table}}.",
     "appliedExcept": "Non appliqué : {{failed}}.",
     "applyFailed": "Impossible d’appliquer le changement. Il a peut-être changé depuis : regardez-le à nouveau.",
-    "nativeAfterAuto": "Son code sur vos runners reste à la révision approuvée par un responsable jusqu’à ce qu’un responsable approuve la nouvelle : la mise à jour automatique ne le déplace jamais, car personne ne vérifie ces versions.",
+    "nativeAfterAuto": "Son code sur vos runners reste à la révision approuvée par un gestionnaire jusqu’à ce qu’un gestionnaire approuve la nouvelle : la mise à jour automatique ne le déplace jamais, car personne ne vérifie ces versions.",
     "scanned": "Analysé le {{date}} · {{summary}}",
     "report": "Voir le rapport",
     "unscanned": "Non analysé : il a été installé avant la fin de son analyse.",
@@ -193,7 +193,7 @@
       "title": "Logiciel malveillant trouvé dans la version installée",
       "text": "Une analyse de la version installée a trouvé un logiciel malveillant : {{kinds}}. Il est toujours installé, et les agents qui en disposent l’utilisent encore. Retirez-le maintenant, sauf si vous savez pourquoi c’est une erreur.",
       "textNative": "Une analyse de la version installée a trouvé un logiciel malveillant : {{kinds}}. Sa version native ne se charge plus dans les nouvelles sessions ; les sessions déjà en cours la gardent jusqu’à leur fin. Ses compétences restent aux agents qui en disposent. Retirez-le maintenant, sauf si vous savez pourquoi c’est une erreur.",
-      "told": "Les responsables ont été prévenus.",
+      "told": "Les gestionnaires ont été prévenus.",
       "update": "Mettre à jour en <0>{{sha}}</0>"
     },
     "withheld": {
@@ -337,7 +337,7 @@
       "retype": "Changer le type de {{field}}",
       "choices": "Changer les choix de {{field}}",
       "move": "Mettre les champs du plugin dans son nouvel ordre",
-      "primitive": "Changer s’il enregistre chaque changement de ses lignes",
+      "primitive": "Changer si elle enregistre chaque changement de ses lignes",
       "parent": "Changer sa table parente"
     },
     "waits": "Attend la table {{table}} : proposé à nouveau une fois qu’elle est créée",
@@ -523,8 +523,8 @@
   "unscanned": {
     "title": "Installer sans analyse ?",
     "titleUpdate": "Mettre à jour sans analyse ?",
-    "native": "{{name}} n’a pas encore analysé cette version. Ses instructions atteignent vos agents, et son code s’exécute sur vos runners, dès qu’un agent l’utilise. Son analyse continue : si elle trouve un problème, les responsables sont prévenus, et vous pourrez alors le retirer.",
-    "skills": "{{name}} n’a pas encore analysé cette version. Ses instructions atteignent vos agents dès que l’un d’eux l’utilise. Son analyse continue : si elle trouve un problème, les responsables sont prévenus, et vous pourrez alors le retirer.",
+    "native": "{{name}} n’a pas encore analysé cette version. Ses instructions atteignent vos agents, et son code s’exécute sur vos runners, dès qu’un agent l’utilise. Son analyse continue : si elle trouve un problème, les gestionnaires sont prévenus, et vous pourrez alors le retirer.",
+    "skills": "{{name}} n’a pas encore analysé cette version. Ses instructions atteignent vos agents dès que l’un d’eux l’utilise. Son analyse continue : si elle trouve un problème, les gestionnaires sont prévenus, et vous pourrez alors le retirer.",
     "back": "Retour",
     "submit": "Installer sans analyse",
     "submitUpdate": "Mettre à jour sans analyse"
@@ -541,13 +541,13 @@
     "close": "Fermer"
   },
   "member": {
-    "install": "Seul un responsable peut installer des plugins. Demandez à un responsable de {{workspace}}.",
-    "update": "Seul un responsable peut mettre à jour des plugins. Demandez à un responsable de {{workspace}}."
+    "install": "Seul un gestionnaire peut installer des plugins. Demandez à un gestionnaire de {{workspace}}.",
+    "update": "Seul un gestionnaire peut mettre à jour des plugins. Demandez à un gestionnaire de {{workspace}}."
   },
   "auto": {
     "label": "Mise à jour automatique",
-    "text": "Quand une version plus récente est analysée et que son analyse ne trouve rien de nouveau à signaler, Dispand l’installe. Le texte des compétences et le code qu’il exécute sur vos runners changent alors sans que personne les relise. Ce qui donne plus aux agents, modifie ce qui est dit à ses agents ou touche du texte que vous avez modifié attend toujours un responsable.",
-    "textNoScan": "Quand sa marketplace propose une version plus récente, Dispand l’installe. Personne ne vérifie ces versions : le texte des compétences change alors sans que personne le relise. Les changements du code qu’il exécute sur vos runners attendent toujours qu’un responsable les approuve, comme ceux qui donnent plus aux agents, modifient ce qui est dit à ses agents ou touchent du texte que vous avez modifié.",
+    "text": "Quand une version plus récente est analysée et que son analyse ne trouve rien de nouveau à signaler, Dispand l’installe. Le texte des compétences et le code qu’il exécute sur vos runners changent alors sans que personne les relise. Ce qui donne plus aux agents, modifie ce qui est dit à ses agents ou touche du texte que vous avez modifié attend toujours un gestionnaire.",
+    "textNoScan": "Quand sa marketplace propose une version plus récente, Dispand l’installe. Personne ne vérifie ces versions : le texte des compétences change alors sans que personne le relise. Les changements du code qu’il exécute sur vos runners attendent toujours qu’un gestionnaire les approuve, comme ceux qui donnent plus aux agents, modifient ce qui est dit à ses agents ou touchent du texte que vous avez modifié.",
     "on": "Se met à jour automatiquement",
     "needsScan": "S’active une fois la version installée analysée.",
     "site": "Un site de compétences n’a pas de versions à suivre : mettez-le à jour vous-même.",

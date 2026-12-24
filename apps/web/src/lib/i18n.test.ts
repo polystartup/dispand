@@ -88,3 +88,52 @@ test("a shell's messages add their keys and never replace a public text or secti
   expect(catalog).toEqual({ workspace: { managerOnly: "Public" }, plain: "Text" });
   expect(withShellMessages(catalog)).toEqual(catalog);
 });
+
+test("French texts say what they mean: the accepted checkbox words, the button's name, and what is paused", () => {
+  const t = createI18n("fr").getFixedT("fr") as unknown as (key: string, options?: object) => string;
+  expect(t("harnesses:move.bypass", { to: "studio", names: "Claude" })).toBe(
+    "Sur le runner studio, réglez allowBypass sur true pour ce qui tourne en mode bypass : Claude.",
+  );
+  expect(t("runs:credential.workspace")).toBe("Clé de l’espace de travail");
+  expect(t("questions:checkpoint.text.schedule", { count: 100 })).toContain("Ce travail est en pause");
+  expect(t("questions:asked.checkpoint.schedule", { count: 3 })).toBe("Point de contrôle : une planification avait mené à 3 Jobs");
+  expect(t("questions:asked.checkpoint.chat", { count: 1 })).toBe("Point de contrôle : votre message dans une conversation avait mené à 1 Job");
+  expect(t("plugins:update.says.primitive")).toBe("Changer si elle enregistre chaque changement de ses lignes");
+});
+
+test('French dates read as dates: budget states, "le" before a date, plural and schedule words', () => {
+  const t = createI18n("fr").getFixedT("fr") as unknown as (key: string, options?: object) => string;
+  expect(t("spending:budgets.under", { reset: t("spending:budgets.on", { date: "1er janvier" }) })).toBe("Sous le budget · remise à zéro le 1er janvier");
+  expect(t("spending:budgets.reached", { reset: t("spending:budgets.midnight") })).toBe("Atteint · en pause, reprise à minuit");
+  expect(t("runs:page.started", { when: "1er janv." })).toBe("Démarrée le 1er janv.");
+  expect(t("data:retype.convertedCleared", { count: 1, cleared: 1 })).toBe("1 valeur sera convertie. Valeurs non convertibles, donc effacées : 1.");
+  expect(t("workflows:describeSchedule.weekly", { weekday: t("workflows:schedule.weekday.1"), time: "09:00" })).toBe("Chaque lundi à 09:00");
+  expect(t("workflows:describeSchedule.monthly", { day: 1, time: "09:00" })).toBe("Chaque mois, jour 1, à 09:00");
+  expect(t("spending:usage.tokensTotal", { total: 0 })).toBe("Jetons traités : 0");
+});
+
+test("French uses one word per thing: the manager role, a poll, tokens, the setup code, a subscription's enrolment", () => {
+  const t = createI18n("fr").getFixedT("fr") as unknown as (key: string, options?: object) => string;
+  expect(t("chat:setup.pickManager")).toBe("Choisir un gestionnaire");
+  expect(t("tools:pollable.title")).toBe("Ce que les interrogations peuvent lire");
+  expect(t("spending:mine.removedNote")).toContain("sous Jetons");
+  expect(t("auth:reset.wrongCode")).toBe("Le code d’installation est incorrect.");
+  expect(t("harnesses:subscription.start")).toBe("Inscrire mon abonnement");
+  expect(t("questions:setup.entry", { title: "X" })).toBe("Mise en place : X");
+  expect(t("questions:setup.finished")).toBe("Il ne vous reste rien à faire dans cette mise en place.");
+  expect(t("questions:setup.loadFailed")).toBe("Impossible de charger vos mises en place.");
+  expect(t("spending:shares.brief", { tokens: 5, value: "$1", range: "7 jours" })).toBe("5 jetons · $1 au prix catalogue · 7 jours");
+});
+
+test('no French text calls the manager role "responsable"', () => {
+  const all = Object.values(resources.fr).flatMap((ns) => JSON.stringify(ns).match(/responsable/gi) ?? []);
+  expect(all).toEqual([]);
+});
+
+test("French texts fit their place: a refused status, a short provider filter, a colon with its space", () => {
+  const t = createI18n("fr").getFixedT("fr") as unknown as (key: string, options?: object) => string;
+  expect(t("common:status.refused")).toBe("refusé");
+  expect(t("spending:usage.allProviders")).toBe("Tous");
+  expect(t("agents:spending.otherLine", { name: "Budget", state: "atteint" })).toBe("Budget : atteint");
+  expect(t("tools:settings.needed", { settings: "Email address et App password" })).toContain("À saisir pour l’utiliser : Email address et App password.");
+});

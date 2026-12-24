@@ -48,16 +48,16 @@
   "settings": {
     "saveFailed": "Impossible d’enregistrer les réglages.",
     "title": "Connexion",
-    "needed": "Connexion nécessaire : saisissez ses {{settings}} pour l’utiliser. D’ici là, rien ne l’appelle.",
+    "needed": "Connexion nécessaire. À saisir pour l’utiliser : {{settings}}. D’ici là, rien ne l’appelle.",
     "connected": "Connecté. Saisissez de nouveaux réglages pour les remplacer.",
     "save": "Enregistrer les réglages"
   },
   "pollable": {
-    "title": "Ce que les sondages peuvent lire",
-    "text": "Un déclencheur qui sonde cet outil n’appelle que celles-ci, hors de tout Job et sans demander. Par défaut, ce que le serveur marque en lecture seule.",
+    "title": "Ce que les interrogations peuvent lire",
+    "text": "Un déclencheur qui interroge cet outil n’appelle que celles-ci, hors de tout Job et sans demander. Par défaut, ce que le serveur marque en lecture seule.",
     "readOnly": "lecture seule, selon le serveur",
-    "disabled": "Non sondé : désactivé pour tout l’espace de travail.",
-    "asked": "Non sondé : {{agents}} doit demander avant de l’utiliser."
+    "disabled": "Non interrogée : désactivée pour tout l’espace de travail.",
+    "asked": "Non interrogée : {{agents}} doit demander avant de l’utiliser."
   },
   "signIn": {
     "authorize": {
@@ -129,9 +129,9 @@
     "saveAddress": "Enregistrez la nouvelle adresse avant de vous connecter : la connexion vaut pour le serveur avec lequel l’outil est enregistré.",
     "actions": "Actions ({{count}})",
     "refresh": "Actualiser",
-    "leftOut_one": "Laissée de côté : {{names}}. Son schéma dépasse 64 Kio, le maximum que Dispand garde pour une action : aucun agent, sondage ni workflow ne peut l’utiliser.",
-    "leftOut_other": "Laissées de côté : {{names}}. Le schéma de chacune dépasse 64 Kio, le maximum que Dispand garde pour une action : aucun agent, sondage ni workflow ne peut les utiliser.",
-    "actionsNote": "Désactiver arrête une action pour les agents, les sondages et les workflows. Réactiver garde les permissions de chaque agent ; les sessions CLI demandent une nouvelle session.",
+    "leftOut_one": "Laissée de côté : {{names}}. Son schéma dépasse 64 Kio, le maximum que Dispand garde pour une action : aucun agent, aucune interrogation ni aucun workflow ne peut l’utiliser.",
+    "leftOut_other": "Laissées de côté : {{names}}. Le schéma de chacune dépasse 64 Kio, le maximum que Dispand garde pour une action : aucun agent, aucune interrogation ni aucun workflow ne peut les utiliser.",
+    "actionsNote": "Désactiver arrête une action pour les agents, les interrogations et les workflows. Réactiver garde les permissions de chaque agent ; les sessions CLI demandent une nouvelle session.",
     "noAction": "Aucune action listée.",
     "enable": "Activer {{tool}} {{action}} pour tout l’espace de travail",
     "disabled": "Désactivée pour tout l’espace de travail",
