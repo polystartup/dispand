@@ -248,6 +248,24 @@ test("an edit made after a save whose answer was lost is not saved over someone 
   expect(server.stored).toMatchObject({ version: 3, def: manual("Theirs") });
 });
 
+test("an edit made after saves whose answers were lost is not saved over someone else's return to the steps first sent", async () => {
+  const user = userEvent.setup();
+  const server = serve("wf_lost_undone");
+  show("wf_lost_undone");
+  server.fate = "answer lost";
+  await user.type(await screen.findByRole("textbox", { name: "Workflow name" }), " 2");
+  await status("Couldn't save");
+  server.fate = "answer lost";
+  await user.click(screen.getByRole("button", { name: "Change the steps" }));
+  await vi.waitFor(() => expect(server.stored).toMatchObject({ version: 2, def: manual("Run now") }), { timeout: 5000 });
+  await status("Couldn't save");
+  // Someone else undoes that change: the steps are again those the rename sent.
+  server.stored = saved("wf_lost_undone", 3, "Start");
+  await user.click(screen.getByRole("button", { name: "Change them again" }));
+  await status("Not saved: this workflow changed elsewhere. Reload the page to edit its newest version.");
+  expect(server.stored).toMatchObject({ version: 3, def: manual("Start") });
+});
+
 test("steps changed while the name is empty are saved under the last name", async () => {
   const user = userEvent.setup();
   fake.workflows.get.mockResolvedValue(saved("wf_unnamed", 1, "Run"));

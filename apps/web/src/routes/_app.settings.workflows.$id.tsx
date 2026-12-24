@@ -56,10 +56,10 @@ type Ask = { takeOver?: true; workspaceKey?: boolean };
 type SaveInput = { id: string; name: string; def: WorkflowDef } & Ask;
 /** The version each workflow's edits are made from: the one opened, then what each save made. */
 const editedFrom = new Map<string, number>();
-/** Each workflow's steps sent since its last answered save without hearing back: the server may hold any of them. */
+/** Each workflow's steps sent since its last answered save without hearing back, with the version they would have made: the server may hold any of them. */
 const unheard = new Map<string, Set<string>>();
-/** Equal for equal steps, whatever their key order, which the database doesn't keep. */
-const stepsKey = (def: WorkflowDef) => hashKey([def]);
+/** Equal for equal steps at one version, whatever their key order, which the database doesn't keep. Someone may bring old steps back as a later version. */
+const stepsKey = (def: WorkflowDef, version: number) => hashKey([def, version]);
 const refusedAsOlder = (error: unknown) => (error as { code?: string }).code === "CONFLICT";
 
 async function send(input: SaveInput): Promise<Workflow> {
@@ -69,7 +69,7 @@ async function send(input: SaveInput): Promise<Workflow> {
     unheard.delete(input.id);
     return saved;
   } catch (error) {
-    if (!refusedAsOlder(error)) unheard.set(input.id, (unheard.get(input.id) ?? new Set()).add(stepsKey(input.def)));
+    if (!refusedAsOlder(error)) unheard.set(input.id, (unheard.get(input.id) ?? new Set()).add(stepsKey(input.def, editedFrom.get(input.id)! + 1)));
     throw error;
   }
 }
@@ -81,7 +81,7 @@ async function save(input: SaveInput): Promise<Workflow> {
     const own = unheard.get(input.id);
     if (!own || !refusedAsOlder(error)) throw error;
     const newest = await api.workflows.get({ id: input.id });
-    if (!own.has(stepsKey(newest.def))) throw error;
+    if (!own.has(stepsKey(newest.def, newest.version))) throw error;
     editedFrom.set(input.id, newest.version);
     return send(input);
   }
