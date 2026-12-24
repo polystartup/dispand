@@ -23,6 +23,7 @@ import type { RunnerHub } from "../runners/hub.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
+import { CATALOG } from "./catalog.ts";
 import type { ModelRule } from "./match.ts";
 import { availableNow } from "./resolve.ts";
 
@@ -72,7 +73,7 @@ async function setup() {
         .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, JOB_STEP)))
     )[0]!;
   };
-  return { context, mia, codex, api, setRule, job, adapter };
+  return { context, mia, engine, codex, api, setRule, job, adapter };
 }
 
 test("a broad rule takes the requester's subscription first, and the workspace's key while that harness is busy", async () => {
@@ -205,6 +206,90 @@ test("a waiting step is never handed a subscription at its person's own limit, a
   expect(await availableNow(context.db, run!, step.id, offer)).toBeNull();
   await context.db.update(subscriptionPlanCaps).set({ caps: {} });
   expect(await availableNow(context.db, run!, step.id, offer)).toMatchObject({ kind: "personal" });
+});
+
+test("a rule that allows keys queues on a busy key rather than wait for a subscription at its person's own limit", async () => {
+  const { context, engine, api, setRule, job } = await setup();
+  await context.db.update(harnesses).set({ maxWorking: 1 }).where(eq(harnesses.id, api.id));
+  await context.db.insert(subscriptionPlanCaps).values({ workspaceId: context.workspaceId, userId: "mia", harness: "codex", caps: { "10080": 80 } });
+  await context.db.insert(subscriptionLimits).values({
+    enrollmentId: "enr_1",
+    workspaceId: context.workspaceId,
+    userId: "mia",
+    limits: { windows: [{ minutes: 10080, usedPercent: 80, resetsAt: Date.now() + 7 * 24 * 3_600_000 }], reached: false },
+    reportedAt: new Date(),
+  });
+  await setRule(rule({ provider: ["openai"] }));
+  const first = await job("mia");
+  expect(first).toMatchObject({ harnessId: api.id, working: true });
+  // The subscription is held and the key busy: the step waits on both, and the key hands it the slot it frees (`engine/slots.ts`).
+  const second = await job("mia");
+  expect(second).toMatchObject({ status: "pending", working: false });
+  await engine.stopRun(first.runId);
+  await engine.idle();
+  const [started] = await context.db.select().from(stepRuns).where(eq(stepRuns.id, second.id));
+  expect(started).toMatchObject({ status: "running", working: true, harnessId: api.id });
+});
+
+test("a step held on its subscription's limit and on the key's budget takes the key as soon as the budget is raised", async () => {
+  const { context, engine, api, setRule, job } = await setup();
+  await context.db.insert(subscriptionPlanCaps).values({ workspaceId: context.workspaceId, userId: "mia", harness: "codex", caps: { "10080": 80 } });
+  await context.db.insert(subscriptionLimits).values({
+    enrollmentId: "enr_1",
+    workspaceId: context.workspaceId,
+    userId: "mia",
+    limits: { windows: [{ minutes: 10080, usedPercent: 80, resetsAt: Date.now() + 7 * 24 * 3_600_000 }], reached: false },
+    reportedAt: new Date(),
+  });
+  await call(router.spending.setBudget, { scope: "workspace", cents: 0 }, { context: { ...context, engine } });
+  await setRule(rule({ provider: ["openai"] }));
+  // Held for two reasons, it waits on both rather than on the subscription's reset alone.
+  const held = await job("mia");
+  expect(held).toMatchObject({ status: "pending", working: false, matched: null });
+  await call(router.spending.setBudget, { scope: "workspace", cents: 10_000 }, { context: { ...context, engine } });
+  await engine.idle();
+  const [started] = await context.db.select().from(stepRuns).where(eq(stepRuns.id, held.id));
+  expect(started).toMatchObject({ status: "running", working: true, harnessId: api.id });
+});
+
+test("a step held on its subscription that comes to wait on a rule's candidates is handed a freed key", async () => {
+  const { context, engine, codex, api, setRule, job } = await setup();
+  await context.db.update(harnesses).set({ maxWorking: 1 }).where(eq(harnesses.id, api.id));
+  await setRule(rule({ provider: ["openai"] }));
+  const blocker = await job(context.ownerId);
+  expect(blocker).toMatchObject({ harnessId: api.id, working: true });
+  await context.db.insert(subscriptionPlanCaps).values({ workspaceId: context.workspaceId, userId: "mia", harness: "codex", caps: { "10080": 80 } });
+  await context.db.insert(subscriptionLimits).values({
+    enrollmentId: "enr_1",
+    workspaceId: context.workspaceId,
+    userId: "mia",
+    limits: { windows: [{ minutes: 10080, usedPercent: 80, resetsAt: Date.now() + 7 * 24 * 3_600_000 }], reached: false },
+    reportedAt: new Date(),
+  });
+  await setRule(null);
+  const held = await job("mia");
+  expect(held).toMatchObject({ harnessId: codex.id, placement: { kind: "personal" }, pendingAction: { paused: "planLimit" } });
+  // Its agent moves to Match tags and its start is taken again, as a workflow step's is once its hold ends (a workflow
+  // run reads its agent as it is now; this Job's snapshot stands in for that): it waits on the held subscription and
+  // the busy key, its old placement gone.
+  const [r] = await context.db.select({ snapshot: runs.snapshot }).from(runs).where(eq(runs.id, held.runId));
+  const modelRule = rule({ provider: ["openai"] });
+  await context.db
+    .update(runs)
+    .set({ snapshot: { ...r!.snapshot!, modelRule, catalog: CATALOG.version } })
+    .where(eq(runs.id, held.runId));
+  await context.db
+    .update(stepRuns)
+    .set({ pendingAction: { kind: "start" } })
+    .where(eq(stepRuns.id, held.id));
+  await engine.continueRun(held.runId);
+  const [waiting] = await context.db.select().from(stepRuns).where(eq(stepRuns.id, held.id));
+  expect(waiting).toMatchObject({ placement: null, matched: null });
+  expect(new Set(waiting!.candidates!.map((c) => c.harnessId))).toEqual(new Set([codex.id, api.id]));
+  await engine.stopRun(blocker.runId);
+  await engine.idle();
+  const [started] = await context.db.select().from(stepRuns).where(eq(stepRuns.id, held.id));
+  expect(started).toMatchObject({ status: "running", working: true, harnessId: api.id });
 });
 
 test("a step keeps its choice once made: a Job holds the rule it started with, and a new rule fails only new Jobs", async () => {

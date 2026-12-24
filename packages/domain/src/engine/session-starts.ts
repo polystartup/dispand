@@ -287,7 +287,8 @@ export class SessionStarts {
       if (!open) return [];
       await tx
         .update(stepRuns)
-        .set({ harnessId: first.harnessId, candidates, queuedAt: new Date(), queueClass: cls, pendingAction: { kind: "start" } })
+        // No placement left from an earlier hold: a candidate handed a slot writes its own (`availableNow`).
+        .set({ harnessId: first.harnessId, candidates, placement: null, queuedAt: new Date(), queueClass: cls, pendingAction: { kind: "start" } })
         .where(eq(stepRuns.id, step.id));
       if (run.source === "agent") {
         const [h] = await tx.select({ name: harnesses.name }).from(harnesses).where(eq(harnesses.id, first.harnessId));

@@ -27,7 +27,7 @@ const WORKSPACE: Placement = { kind: "workspace" };
 
 /**
  * The connection `rule` gives this step now: the first available candidate. When none is, every candidate, for the
- * step to wait on them all (`engine/slots.ts`); but when a budget or the requester's own plan limit holds every one, the
+ * step to wait on them all (`engine/slots.ts`); but when budgets hold every one, or the requester's own plan limit does, the
  * first, for its pause until the budget's day or the window's reset (a subscription-only rule never uses a metered key).
  * A problem when nothing matches. `online`: whether a runner is connected, as the hub sees it.
  */
@@ -42,8 +42,12 @@ export async function resolveRule(
   const hold = await budgetHolds(db, step.id);
   const facts = await factsOf(db, run, rule, { toolIds, online, held: hold !== null && hold !== "planLimit", runId: run.id });
   const candidates = matches(rule, facts);
+  // Held all for one reason, the first pauses until it ends; held for two, a budget raised or a window reset each frees
+  // some, so the step waits on them all.
+  const held = candidates[0]?.blocked;
   const chosen =
-    candidates.find((c) => !c.blocked) ?? (candidates.every((c) => c.blocked === "budget" || c.blocked === "planLimit") ? candidates[0] : undefined);
+    candidates.find((c) => !c.blocked) ??
+    ((held === "budget" || held === "planLimit") && candidates.every((c) => c.blocked === held) ? candidates[0] : undefined);
   const pinned = (c: Candidate): Matched => ({ harnessId: c.harnessId, model: c.model, effort: rule.effort, billing: c.billing });
   if (!chosen && candidates.length) {
     resolved.add(1, { "dispand.result": "waiting" });

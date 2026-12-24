@@ -551,7 +551,8 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   `releaseBudgets` at the reset. A Job or chat its person started by hand may go on past it (`jobs.continuePastPlanLimit`):
   `runs.plan_override_until` is set to the reset it waits for, and until then the check passes for that run and for the
   consults whose chain goes up to it. Everything else waits. A Match tags rule passes a subscription held so over for its next
-  candidate (`models/match.ts`, `planLimit`), as one waiting on a sign-in. Counted by `dispand.plan_limit.holds`.
+  candidate (`models/match.ts`, `planLimit`), as one waiting on a sign-in; with none free, it waits on them all and takes the first a slot, a raised budget or a reset
+  frees, and pauses on the first only when plan limits hold every one. Counted by `dispand.plan_limit.holds`.
 - **Usage reads** (`spending/usage.ts`): over a range of days in the budget time zone (both ends included, at
   most 400), grouped by the day each call started on in that zone, daylight saving changes included. Days
   before the first whole day the retention keeps (`keptFrom`; the day it cuts into is partial) are
