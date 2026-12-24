@@ -4,6 +4,7 @@
 // own key, which the worker never holds. It closes, with every connection through it,
 // when the worker ends.
 import { type ChildProcessWithoutNullStreams, execFile, spawn } from "node:child_process";
+import { randomInt } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns";
 import { lookup } from "node:dns/promises";
 import { Agent, fetch as undiciFetch } from "undici";
@@ -475,6 +476,22 @@ export async function selfContainer(): Promise<string> {
   return id;
 }
 
+/**
+ * Creates a network on a /29 of 198.19.0.0/17 (a range no real network uses, RFC 2544): Docker's own
+ * pools hold about 30 networks. Picked at random, and again when another network has it.
+ */
+export async function createNetwork(docker: string, args: string[], env: NodeJS.ProcessEnv): Promise<void> {
+  for (let tries = 1; ; tries++) {
+    const start = randomInt(4096) * 8;
+    try {
+      await run(docker, ["network", "create", "--subnet", `198.19.${start >> 8}.${start & 255}/29`, ...args], { env });
+      return;
+    } catch (err) {
+      if (tries === 20 || !String((err as { stderr?: string }).stderr).includes("Pool overlaps")) throw err;
+    }
+  }
+}
+
 export async function openEgress(o: EgressOptions): Promise<Egress> {
   const docker = o.docker ?? "docker";
   // Without the host's addresses, the host would be reachable: no route opens until they can be read.
@@ -487,21 +504,10 @@ export async function openEgress(o: EgressOptions): Promise<Egress> {
   };
   const self = await selfContainer();
   // Internal (no route out) and with no address of the host on it: only the supervisor and the worker.
-  await run(
+  await createNetwork(
     docker,
-    [
-      "network",
-      "create",
-      "--internal",
-      "-o",
-      "com.docker.network.bridge.inhibit_ipv4=true",
-      "--label",
-      `${NETWORK_LABEL}=1`,
-      "--label",
-      `${OWNER_LABEL}=${o.owner}`,
-      o.network,
-    ],
-    { env: dockerEnv },
+    ["--internal", "-o", "com.docker.network.bridge.inhibit_ipv4=true", "--label", `${NETWORK_LABEL}=1`, "--label", `${OWNER_LABEL}=${o.owner}`, o.network],
+    dockerEnv,
   );
   const sockets = new Set<Socket>();
   const aborts = new Set<AbortController>();
