@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { storable } from "@dispand/runner-protocol";
 import type { z } from "zod";
 import type { EntryWriter } from "./entries.ts";
 import {
@@ -40,10 +41,10 @@ import {
 } from "./format.ts";
 import { checkChange, checkData, fitChange, type Held, once, setupChecker } from "./checks.ts";
 import { checkIds, dropRepeats, type Has, idsInCode, withoutMarks } from "./ids.ts";
-import { keptNames } from "../tools/store.ts";
+import { keptNames, splitSecretUrl } from "../tools/store.ts";
 import { MAX_PERSON_NAME } from "../text.ts";
 import { bytesOf, partsOf, valuesOf } from "./parts.ts";
-import { HELD_KINDS, SETUP, type SetupModel, type SetupRecord, type StreamedKind } from "./setup.ts";
+import { EntryManifest, HELD_KINDS, SETUP, type SetupModel, type SetupRecord, type StreamedKind } from "./setup.ts";
 
 const README_TEXT = `This is an archive of a Dispand workspace. Load it into an empty workspace of another Dispand install.
 
@@ -209,9 +210,25 @@ const REPAIRS: { [K in SetupKind]?: (record: SetupRecord<K>, fields: Fields) => 
         .trim();
     return { ...person, name: cut(person.name) || cut(person.email.split("@")[0]!) };
   },
-  tools: (tool) => ({ ...tool, disabled: keptNames(tool.disabled, tool), pollable: tool.pollable && keptNames(tool.pollable, tool) }),
+  tools: (tool) => {
+    const upstream = tool.plugin?.upstream;
+    return {
+      ...tool,
+      ...(tool.kind === "http" ? { url: splitSecretUrl(tool.url).url } : {}),
+      disabled: keptNames(tool.disabled, tool),
+      pollable: tool.pollable && keptNames(tool.pollable, tool),
+      plugin: upstream?.url ? { ...tool.plugin!, upstream: { ...upstream, url: splitSecretUrl(upstream.url).url } } : tool.plugin,
+    };
+  },
+  // Of an address's secrets as they are decoded, which only mask what a server sends back, one may hold what no text can.
+  secrets: (secret) =>
+    secret.field === "url" ? { ...secret, value: { ...secret.value, secrets: [...new Set(secret.value.secrets)].filter(storable) } } : secret,
   plugins: (plugin, fields) => ({
     ...plugin,
+    // The numbers of a manifest may be longer as the database gives them than in the file it was read from.
+    ...(plugin.source === "git" && plugin.entry?.manifest !== undefined && !EntryManifest.safeParse(plugin.entry.manifest).success
+      ? { entry: plugin.entry.skills ? { skills: plugin.entry.skills } : null }
+      : {}),
     created: { ...plugin.created, fields: present(plugin.created.fields, fields) },
     tables: plugin.tables.map((table) => ({ ...table, fields: present(table.fields, fields) })),
   }),

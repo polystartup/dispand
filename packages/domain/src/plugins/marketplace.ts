@@ -34,7 +34,7 @@ export type MarketplaceEntry = {
 };
 
 /** Marketplaces are read from a checkout capped in size; this caps the one file read whole. */
-const MAX_MARKETPLACE_BYTES = 5 * 1024 * 1024;
+export const MAX_MARKETPLACE_BYTES = 5 * 1024 * 1024;
 const MAX_ENTRIES = 2000;
 /** The skill folders an entry lists, and the characters of each. */
 export const MAX_SKILL_FOLDERS = 200;

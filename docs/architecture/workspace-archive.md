@@ -57,7 +57,7 @@ part but the last has `"more":true`; and each adds
 at least one key or list item. A list goes on where the part before left it. When its last item is an object that has
 `"more":true` too, the next part's first item goes on with that one. What a line has room for is never cut, so a cell is
 always whole: the largest, a long text of 100,000 characters each escaped in six bytes, is 600,002 bytes. A text too large
-for a line (an item's `content`, a page's `code`) is a list of its pieces. `counts` counts lines: each part is one.
+for a line (an item's `content`, a page's `code`, a plugin entry's `manifest`) is a list of its pieces. `counts` counts lines: each part is one.
 
 ```json
 {"id":"r2","tableId":"t1","ownerId":"p2","createdAt":"2026-01-02T03:04:05.123456Z","updatedAt":"2026-01-05T06:07:08Z","cells":{"f1":"Acme","f2":"A very long text…"},"more":true}
@@ -91,7 +91,7 @@ These kinds may pass it, each character counted at six bytes:
 | `items` | 1.96 MB | A webhook's body of 256 KiB, escaped twice |
 | `pages` | 25 MB | 20 versions of 200,000 characters |
 | `workflows` | 605 MB by its schema, 1.25 MiB by the request that saves it | 50 steps of 200 inputs |
-| `plugins` | 64 MiB, its entry's ceiling | Its tables' definitions, or the agents it drafted |
+| `plugins` | 64 MiB, its entry's ceiling | Its tables' definitions, its entry's manifest, or the agents it drafted |
 | `tools` | 84 MB by its schema, 16 MiB by the answer that lists them | 200 actions, each with two schemas |
 | `agents` | 6.1 MB | Two system prompts, and 800 rules |
 | `triggers` | 1.4 MB | Two texts of instructions |
@@ -128,8 +128,8 @@ Any other fits a line. They are split rather than moved to files: a file counts 
 | `secrets` | `s1` | See below |
 
 - **Plugins** travel as the smallest record they can be made from again. `git`: the repository and the commit it was
-  installed at, and what its marketplace's entry says of it (`entry`: its skills' folders, the parts of a manifest it
-  carries), as that is in the marketplace's repository, which may be another and changes; what it offers, its definitions and
+  installed at, and what its marketplace's entry says of it (`entry`: its skills' folders, and the parts of a manifest it
+  carries, as the text of their JSON, up to the 5 MiB the product reads of a marketplace's file), as that is in the marketplace's repository, which may be another and changes; what it offers, its definitions and
   its own files are read from there. `site` (a skill site, which serves
   only its latest version): with its files. `generated` (what an approved setup made): with the agents it drafted, as it has
   no package. An element of a plugin keeps the plugin's values and which of them its owner changed (`plugin`); a table's are
@@ -175,6 +175,12 @@ What is repaired (`REPAIRS` and `fitChange`):
 - **What was stored before a limit.** A person's name is cut to 200 characters, or taken from their address when it is empty; a
   tool's `disabled` and `pollable` lose names twice in them, and past 200 the oldest its server no longer offers; an id a list
   holds twice is there once.
+- **An address that holds a secret.** A tool's, and its plugin's own (`upstream`), are written as the product shows them
+  (`splitSecretUrl`): the value of each parameter whose name says it is secret is that name. The caller gives the whole address
+  as the tool's `url` secret, whether the product had sealed it or not. Of the parts kept to mask it in answers, one that decodes
+  to what no text may hold goes.
+- **An entry's manifest** whose numbers are longer as the database gives them than in its file, and pass 5 MiB, is left out: the
+  marketplace is read again anyway.
 - **What only looks like the archive's.** A mark in a page's code (`{{dispand:t9}}`) that names nothing is left as `dispand:t9`.
 
 Before any entry is added, it checks:
