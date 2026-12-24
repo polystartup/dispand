@@ -172,7 +172,7 @@ export async function answerTogether(app: PlatformApp, answerer: Answerer, quest
     for (const questionId of ids) {
       const result = await answerItem(app, answerer, questionId, { kind: "permission", decision }, batch).then(
         () => "answered" as const,
-        (err: unknown) => whyNot(db, questionId, err),
+        (err: unknown) => whyNot(db, questionId, err, answerer.userId, decision),
       );
       counts.counter("dispand.questions.together").add(1, { "dispand.answer.decision": decision, "dispand.result": result });
       results.push({ questionId, result });
@@ -181,15 +181,25 @@ export async function answerTogether(app: PlatformApp, answerer: Answerer, quest
   });
 }
 
-/** Why `answerItem` refused an item of a batch. Any other error is logged: the items before it are answered, and must still be told. */
-async function whyNot(db: Db, questionId: string, err: unknown): Promise<Together> {
+/**
+ * Why `answerItem` refused an item of a batch. Any other error is logged, and told by what was recorded: it may come after
+ * the answer was. Never throws: the items before it are answered and must still be told, and those after it still answered.
+ */
+async function whyNot(db: Db, questionId: string, err: unknown, userId: string, decision: "allow" | "deny"): Promise<Together> {
   const code = err instanceof ORPCError ? (err.code as string) : null;
   if (code === "NOT_FOUND") return "notFound";
   if (code === "FORBIDDEN") return "managerOnly";
-  if (code === "CONFLICT") {
-    const [now] = await db.select({ status: questions.status }).from(questions).where(eq(questions.id, questionId));
-    return now?.status === "expired" ? "expired" : "alreadyAnswered";
+  if (code !== "CONFLICT") logError("questions.together failed", err, { ref: questionId });
+  try {
+    const [now] = await db
+      .select({ status: questions.status, answer: questions.answer, by: questions.answeredBy })
+      .from(questions)
+      .where(eq(questions.id, questionId));
+    if (code === "CONFLICT") return now?.status === "expired" ? "expired" : "alreadyAnswered";
+    const recorded = now?.answer?.kind === "permission" && now.answer.decision === decision && now.by?.type === "user" && now.by.userId === userId;
+    return recorded ? "answered" : "failed";
+  } catch (unread) {
+    logError("questions.together unread", unread, { ref: questionId });
+    return code === "CONFLICT" ? "alreadyAnswered" : "failed";
   }
-  logError("questions.together failed", err, { ref: questionId });
-  return "failed";
 }

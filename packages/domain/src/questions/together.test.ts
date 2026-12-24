@@ -1,11 +1,13 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { audit, events, questions, tools } from "../db/schema.ts";
+import { EngineError } from "../engine/errors.ts";
 import { runnerServerName } from "../engine/tooling.ts";
 import { router } from "../rpc/router.ts";
 import { launchedStep, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
+import { message } from "../messages/index.ts";
 import { INTERACTION } from "../triggers/model.ts";
 import { answerItem } from "./answer.ts";
 
@@ -108,6 +110,35 @@ test("answered together › one already answered and one expired are told, uncha
   expect(first!.answer).toEqual({ kind: "permission", decision: "deny" });
   expect(await s.auditOf(ids[0]!)).toHaveLength(1);
   expect(await s.auditOf(ids[1]!)).toHaveLength(0);
+});
+
+test("answered together › an error on one item stops none after it, and one that came once its answer was recorded is told as answered", async () => {
+  const s = await setup();
+  const ids = [await s.ask(s.clerk, s.send), await s.ask(s.clerk, s.send), await s.ask(s.clerk, s.send), await s.ask(s.clerk, s.send)];
+  const { engine, db } = s.context;
+  const answer = engine.answer.bind(engine);
+  const spy = vi.spyOn(engine, "answer");
+  onTestFinished(() => void vi.restoreAllMocks());
+  spy.mockImplementationOnce(async (...args) => {
+    await answer(...args);
+    throw new Error("after its commit");
+  });
+  spy.mockRejectedValueOnce(new Error("before its commit"));
+  // Answered elsewhere, and reading how fails.
+  spy.mockImplementationOnce(async () => {
+    vi.spyOn(db, "select").mockImplementationOnce(() => {
+      throw new Error("unread");
+    });
+    throw new EngineError("NOT_PENDING", message("questions.answer.notPending"));
+  });
+  expect(await s.together(ids)).toEqual([
+    { questionId: ids[0], result: "answered" },
+    { questionId: ids[1], result: "failed" },
+    { questionId: ids[2], result: "alreadyAnswered" },
+    { questionId: ids[3], result: "answered" },
+  ]);
+  expect(await s.status(ids[0]!)).toBe("answered");
+  expect(await s.status(ids[1]!)).toBe("pending");
 });
 
 test("answered together › two actions or two agents are refused whole", async () => {
