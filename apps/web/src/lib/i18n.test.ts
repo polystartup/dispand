@@ -96,10 +96,8 @@ test("French texts say what they mean: the accepted checkbox words, the button's
   );
   expect(t("runs:credential.workspace")).toBe("Clé de l’espace de travail");
   expect(t("questions:checkpoint.text.schedule", { count: 100 })).toContain("Ce travail est en pause");
-  expect(t("questions:asked.checkpoint.schedule", { count: 3 })).toBe("Point de contrôle, travail en pause : une planification avait mené à 3 Jobs");
-  expect(t("questions:asked.checkpoint.chat", { count: 1 })).toBe(
-    "Point de contrôle, travail en pause : votre message dans une conversation avait mené à 1 Job",
-  );
+  expect(t("questions:asked.checkpoint.schedule", { count: 3 })).toBe("Point de contrôle : une planification avait mené à 3 Jobs");
+  expect(t("questions:asked.checkpoint.chat", { count: 1 })).toBe("Point de contrôle : votre message dans une conversation avait mené à 1 Job");
   expect(t("plugins:update.says.primitive")).toBe("Changer si elle enregistre chaque changement de ses lignes");
 });
 
