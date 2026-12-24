@@ -375,7 +375,7 @@ describe("from the keyboard and to a screen reader", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
   });
 
-  test("the active cell follows the keys, and Enter or F2 edits it", async () => {
+  test.each(["Enter", "F2"])("the active cell follows the keys, and %s edits it", async (edit) => {
     const { user } = await open();
     await user.keyboard("{ArrowDown}{ArrowDown}{End}");
     expect(activeText()).toBe("Wire");
@@ -385,7 +385,7 @@ describe("from the keyboard and to a screen reader", () => {
     expect(activeText()).toBe("Blank");
     await user.keyboard("{PageUp}");
     expect(activeText()).toBe("Metal");
-    await user.keyboard("{F2}");
+    await user.keyboard(`{${edit}}`);
     expect(screen.getByRole("textbox", { name: "Note" })).toHaveProperty("value", "Metal");
     await user.keyboard("{Escape}{Escape}");
     expect(activeText()).toBeUndefined();

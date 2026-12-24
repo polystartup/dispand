@@ -17,9 +17,10 @@ is active, and a screen reader says it. Then:
 - The arrow keys move one cell, and Page Up and Page Down ten rows.
 - Home and End go to the first and last cell of the row. With Ctrl, they go to
   the first and last cell of the loaded rows.
-- Enter or F2 edits the cell.
-- Escape leaves the cells, so Tab goes on to the row controls and the rest of
-  the page.
+- Enter or F2 edits the cell. On a checkbox it toggles it, and on a file field it
+  opens the row.
+- Escape ends an edit; pressed again, with no cell being edited, it leaves the
+  cells, so Tab goes on to the row controls and the rest of the page.
 
 The first field names its row: a screen reader says it with the cells of the
 row, and with the row’s checkbox and open button. When that field is empty or is
