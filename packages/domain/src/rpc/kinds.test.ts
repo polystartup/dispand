@@ -32,3 +32,8 @@ test("a procedure or a tool that isn't classed is taken for a change", () => {
   expect([changes({}), changes(router.tables.list), changes(router.tables.create), changes(router.profile.update)]).toEqual([true, false, true, false]);
   expect([toolChanges({ name: "new_tool" }), toolChanges({ name: "pages_get" })]).toEqual([true, false]);
 });
+
+test("a tool that adds to the chat, and a preview that reads a marketplace again and keeps it, are changes", () => {
+  expect(toolChanges({ name: "jobs_show" })).toBe(true);
+  expect([changes(router.plugins.updatePreview), changes(router.plugins.nativePreview)]).toEqual([true, true]);
+});

@@ -735,6 +735,8 @@ test("a connected app reads a held workspace in the conversation it has, and nei
   expect(await tool("tables_create", { conversation, name: "Leads" })).toEqual({ isError: true, text: HELD });
   expect(toolChanges({ name: "answer_status" })).toBe(false);
   expect((await tool("answer_status", { conversation, approval: "q_none" })).text).toContain("Not found");
+  // Showing a Job writes a card in the conversation.
+  expect(await tool("jobs_show", { conversation, id: "run_none" })).toEqual({ isError: true, text: HELD });
   // A change its conversation's Job makes for it, as an approved proposal's, waits too.
   const [run] = await db.select().from(runs);
   const job = { runId: run!.id, ownerId: userId, workspaceId, agentId: run!.agentId! };

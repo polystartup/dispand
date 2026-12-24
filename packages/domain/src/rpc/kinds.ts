@@ -44,10 +44,8 @@ export const READS: string[] = [
   "plugins.list",
   "plugins.uninstallPreview",
   "plugins.setupPreview",
-  "plugins.updatePreview",
   "plugins.conflicts",
   "plugins.tableChanges",
-  "plugins.nativePreview",
   "workflows.list",
   "workflows.get",
   "runs.access",
@@ -57,8 +55,11 @@ export const READS: string[] = [
   "runs.get",
   "runs.stream",
   "runs.list",
+  // Listing them moves on an escalation whose addressee may no longer answer it. Still a read: a move's final copy is one snapshot.
   "runs.conversations",
   "runs.failures",
+  // The Inbox and its count do the same, and open or close the notices that spending no longer matches: a running Job's
+  // person must still find its question there.
   "questions.list",
   "questions.notices",
   "questions.setups",
@@ -69,7 +70,8 @@ export const READS: string[] = [
   "pages.list",
   "pages.get",
   "pages.versions",
-  // What a page's code calls is another procedure, which is classed itself: a page keeps reading.
+  // What a page's code calls is another procedure, which is classed itself: a page keeps reading. Each use adds its Audit
+  // row. Still a read: a move's final copy is one snapshot.
   "pages.use",
   "onboarding.status",
   "tables.list",
@@ -165,6 +167,9 @@ export const WRITES: string[] = [
   "plugins.install",
   "plugins.uninstall",
   "plugins.update",
+  // Both previews read the marketplace again, and keep what it lists now.
+  "plugins.updatePreview",
+  "plugins.nativePreview",
   "plugins.setUp",
   "plugins.resetOverride",
   "plugins.addServer",
@@ -289,14 +294,16 @@ export const APART: string[] = [
   "organization.releaseWorkspace",
 ];
 
-/** The tools that are no procedure and only read; a tool of a procedure is classed as it is. */
+/**
+ * The tools that are no procedure and only read, but for what the conversation read (`workspace/private-reads.ts`) and that
+ * its agent saw a setup's steps, which are kept with it; a tool of a procedure is classed as it is.
+ */
 export const TOOL_READS: string[] = [
   "questions_list",
   "questions_get",
   "memory_read",
   "pages_list",
   "pages_get",
-  "jobs_show",
   "setup_readiness",
   // A connected app's: an approved proposal it finds is applied by calls that are classed themselves.
   "answer_status",
@@ -313,6 +320,8 @@ export const TOOL_WRITES: string[] = [
   "memory_remove",
   "plugin_decide",
   "artifact_show",
+  // A card in the chat.
+  "jobs_show",
   "pages_build",
   "setup_steps",
   // It keeps what it found for the workspace.
