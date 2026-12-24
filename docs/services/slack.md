@@ -13,8 +13,10 @@ client for every install without a Marketplace listing, and doesn't.
    `channels:history`, `groups:history`, `mpim:history`, `im:history`, `channels:read`,
    `groups:read`, `im:read`, `mpim:read`, `users:read`, `chat:write` and `files:write`. A workspace
    that requires app approval needs an admin to approve it.
-3. Copy the app's client ID and client secret from **Basic Information**.
-4. In Dispand, install **Slack** from the catalog, open the tool, click **Enter a client id**, enter
+3. Under **Agents**, switch on **Enable Slack MCP Server**. Without it, the sign-in works but Slack
+   refuses every call.
+4. Copy the app's client ID and client secret from **Basic Information**.
+5. In Dispand, install **Slack** from the catalog, open the tool, click **Enter a client id**, enter
    them, then **Connect**.
 
 The tool acts as the person who signed in. Slack publishes no read-only marks for its actions, so
