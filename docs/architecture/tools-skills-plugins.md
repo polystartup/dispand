@@ -114,6 +114,8 @@
   locked, so two first accounts at once make one); a shared one is a new shared tool with the name they give, on no agent until given to one. The
   new tool (`toolLike`) has the first one's address, transport and entered client, and its catalog entry's actions and defaults, or no action until
   one is listed. The entry, the actions turned off and those polls may read are the first one's. A sign-in that can't start leaves no tool made for it. The callback finishes either as below.
+  A shared account its person began and never finished (theirs by `owner_id`, `authorize`, no `signed_in_at`) is taken up again by `tools.connect` with the
+  same name on the same server, and is theirs to delete (`tools.deleteMine`; any other tool is a manager's, `tools.delete`).
   Who signs in on a shared tool (`maySignIn`): a manager, or the member who connected its account, and only a manager where none is recorded. With no account connected,
   the member who made the tool, or any member where a manager made it, but while another member's sign-in is under way. Anyone else is refused (`tools.notYourSignIn`). The callback asks again
   in the transaction that saves the tokens: a person removed from the workspace, or a manager no more, meanwhile connects nothing.

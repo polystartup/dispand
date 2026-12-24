@@ -647,14 +647,18 @@ async function toolLike(tx: Tx, context: Pick<InitialContext, "secrets" | "job">
   return row!;
 }
 
-/** The workspace's one private tool of the server `from` calls, made from it the first time. */
-async function privateToolLike(tx: Tx, context: Pick<InitialContext, "secrets" | "job"> & Admitted, from: Row): Promise<{ row: Row; made: boolean }> {
-  const alike = and(
+/** The tools of the server `from` calls, in its workspace: of its catalog entry, or at its address and transport. */
+const sameServer = (from: Row) =>
+  and(
     eq(toolsTable.workspaceId, from.workspaceId),
     from.catalogId === null
       ? and(isNull(toolsTable.catalogId), eq(toolsTable.url, from.url!), eq(toolsTable.transport, from.transport!))
       : eq(toolsTable.catalogId, from.catalogId),
   );
+
+/** The workspace's one private tool of the server `from` calls, made from it the first time. */
+async function privateToolLike(tx: Tx, context: Pick<InitialContext, "secrets" | "job"> & Admitted, from: Row): Promise<{ row: Row; made: boolean }> {
+  const alike = sameServer(from);
   // Every tool of that server locked, whichever each person starts from: of two first accounts at once, the second finds the first's tool.
   const held = await tx.select().from(toolsTable).where(alike).orderBy(asc(toolsTable.id)).for("no key update");
   const now = held.find((t) => t.id === from.id);
@@ -670,9 +674,13 @@ async function privateToolLike(tx: Tx, context: Pick<InitialContext, "secrets" |
   return { row: await toolLike(tx, context, now, name, "private"), made: true };
 }
 
+/** The shared tools this person made that nobody ever signed in to: theirs to connect again, or to delete. */
+const neverConnected = (userId: string) =>
+  and(eq(toolsTable.signInMode, "shared"), eq(toolsTable.ownerId, userId), eq(toolsTable.oauthStatus, "authorize"), isNull(toolsTable.signedInAt));
+
 /**
  * Connects an account on a server the workspace already has a tool of, which a manager added (`id`): the caller's private one,
- * on that server's one private tool, or a shared one, a tool of its own that no agent has yet. Any member's; what they send
+ * on that server's one private tool, or a shared one, a tool of its own that no agent has yet (the one they began under that name and never finished, if any). Any member's; what they send
  * names no address and no client, both the tool's. Gives the URL to send them to, as `authorize`, whose callback finishes it.
  */
 const connect = memberProcedure
@@ -687,7 +695,11 @@ const connect = memberProcedure
       const from = await find(tx, context.access.workspaceId, input.id, input.account === "shared");
       requireOauth(from);
       if (input.account === "private") return privateToolLike(tx, context, from);
-      return { row: await toolLike(tx, context, from, input.name, "shared"), made: true };
+      const [begun] = await tx
+        .select()
+        .from(toolsTable)
+        .where(and(sameServer(from), neverConnected(context.actorId), sql`lower(${toolsTable.name}) = lower(${input.name})`, isNull(toolsTable.pluginId)));
+      return begun ? { row: begun, made: false } : { row: await toolLike(tx, context, from, input.name, "shared"), made: true };
     });
     try {
       return { toolId: row.id, ...(await startSignIn(context, row)) };
@@ -913,6 +925,16 @@ const remove = managerProcedure
   .input(z.object({ id: z.string() }))
   .handler(({ input, context }) => context.db.transaction((tx) => deleteTool(tx, context, input.id)));
 
+/** Deletes a shared account the caller began to connect and never finished: theirs alone, as any other tool is a manager's to delete (`remove`). */
+const deleteMine = memberProcedure.input(z.object({ id: z.string() })).handler(({ input, context }) =>
+  context.db.transaction(async (tx) => {
+    const own = and(eq(toolsTable.id, input.id), eq(toolsTable.workspaceId, context.access.workspaceId), neverConnected(context.actorId));
+    const [begun] = await tx.select({ id: toolsTable.id }).from(toolsTable).where(own).for("update");
+    if (!begun) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
+    await deleteTool(tx, context, input.id);
+  }),
+);
+
 const list = memberProcedure.handler(async ({ context }) => {
   const rows = await context.db
     .select()
@@ -997,6 +1019,7 @@ export const tools = {
   connect,
   disconnectMine,
   shareMine,
+  deleteMine,
   setupReadiness: setupReadinessOf,
   tickSetupStep,
   sendSetupStep,

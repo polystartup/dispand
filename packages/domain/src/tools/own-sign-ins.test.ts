@@ -623,6 +623,44 @@ test("a person removed while their shared sign-in finishes connects nothing", as
   expect(await audits(owner, toolId)).toEqual([]);
 });
 
+test("a shared account never finished is its person's to connect again under its name, or to delete", async () => {
+  const { mcp } = await server();
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url, "shared");
+  const support = (context: Ctx, from = id) => call(router.tools.connect, { id: from, account: "shared", name: "support" }, { context });
+  const { toolId } = await call(router.tools.connect, { id, account: "shared", name: "Support" }, { context: pat });
+  const taken = { code: "CONFLICT", data: { key: "tools.exists" } };
+  await expect(support(sam)).rejects.toMatchObject(taken);
+  // The same name on another server is another account.
+  const other = await call(
+    router.tools.create,
+    { name: "Other", url: "https://other.example.com/mcp", transport: "streamable-http", headers: {}, auth: "oauth" },
+    { context: owner },
+  );
+  await expect(support(pat, other.id)).rejects.toMatchObject(taken);
+  // One that can't start this time stays as it was.
+  const down = { ...pat, tools: { ...pat.tools, authorize: () => Promise.reject(new Error("down")) } };
+  await expect(support(down)).rejects.toThrow();
+  const again = await support(pat);
+  expect(again.toolId).toBe(toolId);
+  expect(await toolCount(owner)).toBe(3);
+
+  const forbidden = { code: "FORBIDDEN", data: { key: "workspace.managerOnly" } };
+  const remove = (context: Ctx, tool: string) => call(router.tools.deleteMine, { id: tool }, { context });
+  for (const tool of [toolId, id]) await expect(remove(sam, tool)).rejects.toMatchObject(forbidden);
+  await expect(remove(pat, id)).rejects.toMatchObject(forbidden);
+  await expect(call(router.tools.delete, { id: toolId }, { context: pat })).rejects.toMatchObject(forbidden);
+  await remove(pat, toolId);
+  expect(await toolRow(owner, toolId)).toBeUndefined();
+  expect((await audits(owner, toolId)).at(-1)).toEqual(["pat", "tool.deleted", { toolName: "Support" }]);
+
+  // Once connected, disconnected too, it is a manager's to delete.
+  const made = await add(pat, id, { account: "shared", name: "Support" });
+  await call(router.tools.disconnectMine, { id: made }, { context: pat });
+  await expect(remove(pat, made)).rejects.toMatchObject(forbidden);
+  await expect(support(pat)).rejects.toMatchObject(taken);
+});
+
 test("a member can't rename or remove a shared account, their own included; a manager can, and the Audit says so", async () => {
   const { mcp } = await server();
   const { owner, pat, sam } = await people();
