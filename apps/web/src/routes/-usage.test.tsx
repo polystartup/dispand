@@ -43,6 +43,7 @@ const enrollment = (over: Partial<Enrollment> = {}): Enrollment => ({
   live: true,
   signInNeeded: false,
   limits: { windows: [{ minutes: 300, usedPercent: 86, resetsAt: NOW + 82 * 60_000 }], reached: false, reportedAt: new Date(NOW - 4 * 60_000).toISOString() },
+  caps: {},
   ...over,
 });
 const row = (over: Partial<Row> = {}): Row => ({
