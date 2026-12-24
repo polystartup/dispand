@@ -61,7 +61,7 @@ A bare install holds no key. Claude Code and Codex run as the user who installed
 Both CLIs must meet the [minimum CLI versions](update.md#minimum-cli-versions). After you install or sign in to a CLI, open the account menu, then **Harnesses**, then the **Runners** tab, open the runner and choose **Refresh CLIs**. See [Manage runners](manage.md) and [Bare install](bare-install.md).
 
 :::note
-A container runner does not use CLI logins, even one made inside the container: it needs the [model key](#container-runner-set-a-model-key).
+A container runner does not use CLI logins, even one made inside the container: it needs the [model key](#container-runner-set-a-model-key) for the workspace's work. Only a subscriber's own work runs on their subscription without it.
 :::
 
 ## Where you see the credential
