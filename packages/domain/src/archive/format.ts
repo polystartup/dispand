@@ -5,7 +5,6 @@ import {
   CELL_LIMITS,
   cellSchema,
   Choices,
-  databaseLower,
   FIELD_TYPES,
   type FieldType,
   IMAGE_TYPES,
@@ -50,66 +49,189 @@ export const MAX_TABLES = 10_000;
 /** Of all tables together, the reader holding every one: ten a table for `MAX_TABLES`, or 500 tables of `MAX_FIELDS`. */
 export const MAX_ALL_FIELDS = 100_000;
 
-export const KINDS = ["tables", "fields", "rows", "files"] as const;
+/** Of the setup, all together, but its items and changes: the reader holds them whole too. */
+export const MAX_SETUP_BYTES = 512 * MIB;
+/** The pages entry: `MAX_PAGES` pages of `KEPT_VERSIONS` versions, each a full 200,000 characters. */
+const MAX_PAGES_BYTES = 256 * MIB;
+/** Of each kind of the setup but those below. The product sets no limit, and lists each of them at once. */
+export const MAX_RECORDS = 100_000;
+/** 500 agents, each with a decision on 1,000 actions. */
+const MAX_DECISIONS = 500_000;
+/** A poll's items stay for good, so none is taken for new. The reader holds each one's id and a hash: about 200 MB of memory for this many. */
+const MAX_ITEMS = 1_000_000;
+
+/** What `workspace/` held first. */
+const DATA_KINDS = ["tables", "fields", "rows", "files"] as const;
+/** The setup, each kind after those most of its records name. An archive written before they existed has none of them. */
+export const SETUP_KINDS = [
+  "people",
+  "runners",
+  "harnesses",
+  "marketplaces",
+  "plugins",
+  "tools",
+  "skills",
+  "agents",
+  "triggers",
+  "items",
+  "changes",
+  "workflows",
+  "pages",
+  "memories",
+  "settings",
+  "budgets",
+  "prices",
+  "decisions",
+  "secrets",
+] as const;
+export const KINDS = [...DATA_KINDS, ...SETUP_KINDS] as const;
 export type Kind = (typeof KINDS)[number];
+export type SetupKind = (typeof SETUP_KINDS)[number];
 
 export const MANIFEST = "manifest.json";
 export const README = "README.txt";
-export const recordsEntry = (kind: Kind) => `workspace/${kind}.jsonl`;
+/** The secrets are apart from the rest, so that whoever opens the archive sees where they are. */
+export const recordsEntry = (kind: Kind) => (kind === "secrets" ? "secrets/secrets.jsonl" : `workspace/${kind}.jsonl`);
 export const fileEntry = (id: string) => `files/${id}`;
 
-const ID = { table: /^t[1-9]\d{0,14}$/, field: /^f[1-9]\d{0,14}$/, row: /^r[1-9]\d{0,14}$/, file: /^a[1-9]\d{0,14}$/ };
-/** An id as the format writes it, of any kind. */
-export const isArchiveId = (id: unknown): id is string => typeof id === "string" && Object.values(ID).some((form) => form.test(id));
+/** The entries of the setup that the reader holds whole. */
+const HELD_SETUP = new Set<string>(SETUP_KINDS.filter((kind) => kind !== "items" && kind !== "changes").map(recordsEntry));
+export const isHeldSetup = (name: string) => HELD_SETUP.has(name);
+
+/** What an id of each kind looks like: its prefix says which. */
+export const ID = Object.fromEntries(
+  Object.entries({
+    tables: "t",
+    fields: "f",
+    rows: "r",
+    files: "a",
+    people: "p",
+    runners: "rn",
+    harnesses: "h",
+    marketplaces: "mk",
+    plugins: "pl",
+    tools: "tl",
+    skills: "sk",
+    agents: "ag",
+    triggers: "tr",
+    items: "it",
+    changes: "ch",
+    workflows: "w",
+    pages: "pg",
+    memories: "me",
+    settings: "st",
+    budgets: "b",
+    prices: "pr",
+    decisions: "d",
+    secrets: "s",
+  } satisfies Record<Kind, string>).map(([kind, prefix]) => [kind, new RegExp(`^${prefix}[1-9]\\d{0,14}$`)]),
+) as Record<Kind, RegExp>;
+/** The kind an id is of, by its prefix; undefined for what isn't an id as the format writes it. */
+export const kindOf = (id: unknown): Kind | undefined => (typeof id === "string" ? KINDS.find((kind) => ID[kind].test(id)) : undefined);
+/** An id of a record of `kind`. Each place that holds one is in `IDS` (`ids.ts`), which the reader checks. */
+export const Id = (kind: Kind) => z.string().regex(ID[kind]);
 
 /** Whether the format writes an entry of this name: a name is matched whole, and never used as a path. */
 export const isEntryName = (name: string) =>
-  name === README || KINDS.some((kind) => name === recordsEntry(kind)) || (name.startsWith("files/") && ID.file.test(name.slice("files/".length)));
+  name === README || KINDS.some((kind) => name === recordsEntry(kind)) || (name.startsWith("files/") && ID.files.test(name.slice("files/".length)));
 
 /** The most bytes an entry of this name may have. */
 export function maxBytes(name: string): number {
   if (name.startsWith("files/")) return MAX_FILE_BYTES;
   if (name === recordsEntry("files")) return MAX_FILES_BYTES;
-  return name === recordsEntry("rows") ? MAX_ENTRY_BYTES : MAX_HELD_BYTES;
+  if (name === recordsEntry("rows") || name === recordsEntry("items") || name === recordsEntry("changes")) return MAX_ENTRY_BYTES;
+  return name === recordsEntry("pages") ? MAX_PAGES_BYTES : MAX_HELD_BYTES;
 }
 
 /** The most records of each kind, and what says so. Each file has an entry too. */
-const MOST: Record<Kind, [MessageKey, number]> = {
+const MOST: Record<(typeof DATA_KINDS)[number], [MessageKey, number]> = {
   tables: ["archive.tooManyTables", MAX_TABLES],
   fields: ["archive.tooManyFields", MAX_ALL_FIELDS],
   rows: ["archive.tooManyRows", MAX_ROWS],
   files: ["archive.tooManyEntries", MAX_ENTRIES],
 };
+const MOST_SETUP: Partial<Record<SetupKind, number>> = { items: MAX_ITEMS, changes: MAX_ITEMS, decisions: MAX_DECISIONS, settings: 1 };
+/** Whether the kind is of the workspace's data, not of its setup. */
+export const isData = (kind: Kind): kind is (typeof DATA_KINDS)[number] => kind in MOST;
 export function checkCount(kind: Kind, count: number): void {
-  const [key, max] = MOST[kind];
-  if (count > max) refuse(key, { max });
+  if (isData(kind)) {
+    const [key, max] = MOST[kind];
+    if (count > max) refuse(key, { max });
+    return;
+  }
+  const max = MOST_SETUP[kind] ?? MAX_RECORDS;
+  if (count > max) refuse("archive.tooManyRecords", { max, entry: recordsEntry(kind) });
 }
 
-/** An object with these keys only, refused at its first other key: Zod lists them all, however many, and drops a `__proto__` without a word. */
-const only = <S extends z.ZodRawShape>(shape: S) =>
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The form of a discriminated union that `value` says it has. */
+const formOf = (union: z.core.$ZodDiscriminatedUnion, value: Record<string, unknown>) => {
+  const { options, discriminator } = union._zod.def;
+  return options.find((option) => option._zod.propValues?.[discriminator]?.has(value[discriminator] as string));
+};
+
+/** The keys `value` may have under `schema`; undefined when it is of no form there, which the schema says itself. */
+function shapeOf(schema: z.core.$ZodType | undefined, value: Record<string, unknown>): z.core.$ZodShape | undefined {
+  if (schema instanceof z.core.$ZodDiscriminatedUnion) return shapeOf(formOf(schema, value), value);
+  return schema instanceof z.core.$ZodObject ? schema._zod.def.shape : undefined;
+}
+
+/** `schema`, its value refused at its first key the schema doesn't have: Zod lists them all, however many, and drops a `__proto__` without a word. */
+const known = <T extends z.ZodType>(schema: T) =>
   z.preprocess((value, ctx) => {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+    if (!isObject(value)) return value;
+    const shape = shapeOf(schema, value);
     for (const key in value) {
-      if (Object.hasOwn(shape, key)) continue;
-      ctx.addIssue({ code: "unrecognized_keys", keys: [key], input: value as Record<string, unknown> });
+      if (!shape || Object.hasOwn(shape, key)) continue;
+      ctx.addIssue({ code: "unrecognized_keys", keys: [key], input: value });
       // Zod goes on to the schema below after this issue: with nothing to read, it lists no key.
       return undefined;
     }
     return value;
-  }, z.strictObject(shape));
+  }, schema);
+/** An object with these keys only. */
+export const only = <S extends z.ZodRawShape>(shape: S) => known(z.strictObject(shape));
+/** An object of one of these forms, told apart by `key`, with that form's keys only. */
+export const oneOf = <const O extends readonly [z.core.$ZodTypeDiscriminable, ...z.core.$ZodTypeDiscriminable[]]>(key: string, forms: O) =>
+  known(z.discriminatedUnion(key, forms));
+
+/** `value` made of the keys `schema` has, at every depth, so nothing else an object carries is written. Not checked. */
+export function pick(schema: z.core.$ZodType, value: unknown): unknown {
+  if (schema instanceof z.core.$ZodPipe) return pick(schema._zod.def.in instanceof z.core.$ZodTransform ? schema._zod.def.out : schema._zod.def.in, value);
+  if (schema instanceof z.core.$ZodOptional || schema instanceof z.core.$ZodNullable || schema instanceof z.core.$ZodDefault)
+    return pick(schema._zod.def.innerType, value);
+  if (schema instanceof z.core.$ZodArray) return Array.isArray(value) ? value.map((item) => pick(schema._zod.def.element, item)) : value;
+  if (schema instanceof z.core.$ZodDiscriminatedUnion) {
+    const form = isObject(value) ? formOf(schema, value) : undefined;
+    return form ? pick(form, value) : value;
+  }
+  // The first form that takes it.
+  if (schema instanceof z.core.$ZodUnion) {
+    const picked = schema._zod.def.options.map((option) => [option, pick(option, value)] as const);
+    return picked.find(([option, made]) => z.core.safeParse(option, made).success)?.[1] ?? value;
+  }
+  if (!(schema instanceof z.core.$ZodObject) || !isObject(value)) return value;
+  const { shape } = schema._zod.def;
+  return Object.fromEntries(
+    Object.keys(shape)
+      .filter((key) => value[key] !== undefined)
+      .map((key) => [key, pick(shape[key]!, value[key])]),
+  );
+}
 
 export const TableRecord = only({
-  id: z.string().regex(ID.table),
+  id: Id("tables"),
   name: Name,
   /** Each write of its rows is recorded as an event; only such a table is nested. */
   primitive: z.boolean(),
   /** For a nested table, its reference field that names the parent table's rows, and whether every row must name one. */
-  parentFieldId: z.string().regex(ID.field).nullable(),
+  parentFieldId: Id("fields").nullable(),
   parentRequired: z.boolean(),
 });
 export const FieldRecord = only({
-  id: z.string().regex(ID.field),
-  tableId: z.string().regex(ID.table),
+  id: Id("fields"),
+  tableId: Id("tables"),
   name: Name,
   type: z.enum(FIELD_TYPES),
   choices: z
@@ -118,25 +240,27 @@ export const FieldRecord = only({
     .pipe(Choices),
   // As the database stores it, a 32-bit integer.
   position: z.int32().min(0),
-  referencesTableId: z.string().regex(ID.table).nullable(),
+  referencesTableId: Id("tables").nullable(),
 })
   .refine((f) => f.type === "single-select" || f.choices.length === 0, { path: ["choices"] })
   .refine((f) => (f.type === "reference") === (f.referencesTableId !== null), { path: ["referencesTableId"] });
 /** A time as the database stores it, to the microsecond, from year 1000 on: the product shows no earlier year right. */
 const Time = z.iso.datetime().regex(/^(?!0).{19}(\.\d{1,6})?Z$/);
-/** A row, or a part of one too large for a line. Its cells are checked by `checkCells`, against its table's fields. */
+/** By field id. Checked by `checkCells`, against its table's fields. */
+export const Cells = z.custom<Record<string, Cell>>(isObject);
+/** A row, or a part of one too large for a line. */
 export const RowRecord = only({
-  id: z.string().regex(ID.row),
-  tableId: z.string().regex(ID.table),
+  id: Id("rows"),
+  tableId: Id("tables"),
   /** When the row was made and last changed, on its first record only: `checkTimes`. */
   createdAt: Time.optional(),
   updatedAt: Time.optional(),
-  cells: z.custom<Record<string, Cell>>((cells) => typeof cells === "object" && cells !== null && !Array.isArray(cells)),
+  cells: Cells,
   /** The next record is the row's too, with others of its cells. */
   more: z.literal(true).optional(),
 });
 export const FileRecord = only({
-  id: z.string().regex(ID.file),
+  id: Id("files"),
   name: StorableText(MAX_FILE_NAME).min(1),
   mediaType: z.enum([...IMAGE_TYPES, "application/octet-stream"]),
   size: z.int().min(0).max(MAX_FILE_BYTES),
@@ -149,7 +273,11 @@ export const Manifest = only({
   writtenBy: StorableText(200).min(1),
   createdAt: z.iso.datetime(),
   workspace: DisplayName,
-  counts: only({ tables: Count, fields: Count, rows: Count, files: Count } satisfies Record<Kind, typeof Count>),
+  counts: only({
+    ...({ tables: Count, fields: Count, rows: Count, files: Count } satisfies Record<(typeof DATA_KINDS)[number], typeof Count>),
+    // Absent, with its entry, from an archive written before the kind existed.
+    ...(Object.fromEntries(SETUP_KINDS.map((kind) => [kind, Count.optional()])) as Record<SetupKind, z.ZodOptional<typeof Count>>),
+  }),
   entries: z
     .array(only({ name: z.string(), size: Count, sha256: z.string().regex(/^[0-9a-f]{64}$/) }))
     .max(MAX_ENTRIES, "archive.tooManyEntries" satisfies MessageKey),
@@ -161,9 +289,9 @@ export type ArchiveField = z.infer<typeof FieldRecord>;
 export type RowPart = z.infer<typeof RowRecord>;
 export type ArchiveRow = Required<Omit<RowPart, "more">>;
 /** What a row and each part of one have. */
-type RowCells = Pick<RowPart, "id" | "tableId" | "cells">;
+export type RowCells = Pick<RowPart, "id" | "tableId" | "cells">;
 export type ArchiveFile = Omit<z.infer<typeof FileRecord>, "entry"> & { bytes: AsyncIterable<Uint8Array> };
-/** What an archive holds. Rows and files' bytes are streams, so a large workspace is never held whole. */
+/** The data an archive holds; its setup is `SetupModel` (`setup.ts`). Rows and files' bytes are streams, so a large workspace is never held whole. */
 export type ArchiveModel = { workspace: string; tables: ArchiveTable[]; fields: ArchiveField[]; rows: AsyncIterable<ArchiveRow>; files: ArchiveFile[] };
 
 /** Stops on a problem. A name or key an archive gives goes through `oneLine` first, so it stays short. */
@@ -173,13 +301,22 @@ export function refuse(key: MessageKey, values?: MessageValues): never {
 
 /** The record as its schema reads it; `record` names it in the problem. */
 export function parseRecord<T>(schema: z.ZodType<T>, raw: unknown, record: string): T {
-  const parsed = schema.safeParse(raw);
+  let parsed;
+  try {
+    parsed = schema.safeParse(raw);
+  } catch (err) {
+    // JSON nested too deep to be measured.
+    if (err instanceof RangeError) return refuse("archive.notJson", { record });
+    throw err;
+  }
   if (parsed.success) return parsed.data;
   const issue = parsed.error.issues[0]!;
-  const at = issue.path.join(".");
+  const at = oneLine(issue.path.join("."));
   if (issue.code === "unrecognized_keys") return refuse("archive.unknownKey", { record, key: oneLine(issue.keys[0]!) });
   if (at === "") return refuse("archive.notJson", { record });
-  if (issue.code === "too_big" && isMessageKey(issue.message)) return refuse(issue.message, { max: Number(issue.maximum) });
+  // Another key is a procedure's own, whose sentence has other values.
+  if (issue.code === "too_big" && issue.message.startsWith("archive.") && isMessageKey(issue.message))
+    return refuse(issue.message, { max: Number(issue.maximum) });
   if (issue.code === "too_big") return refuse("archive.limit", { record, at, max: Number(issue.maximum) });
   return refuse("archive.record", { record, at });
 }
@@ -192,8 +329,8 @@ const CELLS = {
   ...(Object.fromEntries(FIELD_TYPES.map((type) => [type, cellSchema({ id: "", name: "", type, choices: [] })])) as Record<FieldType, z.ZodType<Cell>>),
   // Which choices it has is the field's own: `checkCells` looks among them.
   "single-select": z.string().nullable(),
-  reference: z.string().regex(ID.row).nullable(),
-  attachment: z.array(z.string().regex(ID.file)).max(CELL_LIMITS.attachments).nullable(),
+  reference: Id("rows").nullable(),
+  attachment: z.array(Id("files")).max(CELL_LIMITS.attachments).nullable(),
 } satisfies Record<FieldType, z.ZodType<Cell>>;
 
 /** How many of a file's first bytes tell its image type (`detectImage`). */
@@ -259,40 +396,3 @@ export function checkParent(row: RowCells, table: ArchiveTable, fields: Map<stri
 
 /** Runs one check, and says what to do with its problem: stop there, or keep it and go on. */
 export type Attempt = (check: () => void) => void;
-
-/** What tables and fields name, and the limits of a table's fields. The writer checks them too: an archive no install reads is of no use. */
-export function checkTables(tables: Map<string, ArchiveTable>, fields: Map<string, ArchiveField>, attempt: Attempt) {
-  const ofTable = new Map([...tables.keys()].map((id) => [id, { names: new Set<string>(), positions: new Set<number>(), count: 0 }]));
-  for (const field of fields.values()) {
-    const record = field.id;
-    const taken = ofTable.get(field.tableId);
-    if (!taken) {
-      attempt(() => refuse("archive.noTable", { record, id: field.tableId }));
-      continue;
-    }
-    // Said once per table, at the first field past the limit.
-    if (++taken.count > MAX_FIELDS) {
-      if (taken.count === MAX_FIELDS + 1) attempt(() => refuse("archive.fieldLimit", { record: field.tableId, max: MAX_FIELDS }));
-      continue;
-    }
-    const name = databaseLower(field.name);
-    if (taken.names.has(name)) attempt(() => refuse("archive.nameTwice", { record, table: tables.get(field.tableId)!.name, name: field.name }));
-    if (taken.positions.has(field.position)) attempt(() => refuse("archive.positionTwice", { record, position: field.position }));
-    taken.names.add(name);
-    taken.positions.add(field.position);
-    const named = field.referencesTableId;
-    if (named !== null && !tables.has(named)) attempt(() => refuse("archive.noTable", { record, id: named }));
-  }
-  // Different positions, each under the count: every one from 0 on, so a table has a first field.
-  for (const { id: record, tableId, position } of fields.values()) {
-    const last = (ofTable.get(tableId)?.count ?? Infinity) - 1;
-    if (position > last) attempt(() => refuse("archive.position", { record, position, last }));
-  }
-  for (const table of tables.values()) {
-    if (ofTable.get(table.id)!.count === 0) attempt(() => refuse("archive.noFields", { record: table.id }));
-    if (table.parentFieldId === null) continue;
-    const parent = fields.get(table.parentFieldId);
-    const nests = table.primitive && parent?.tableId === table.id && parent.type === "reference" && parent.referencesTableId !== table.id;
-    if (!nests) attempt(() => refuse("archive.parent", { record: table.id }));
-  }
-}

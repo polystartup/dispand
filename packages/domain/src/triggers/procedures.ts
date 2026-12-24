@@ -64,6 +64,8 @@ const inWorkspace = (db: Db | Tx, workspaceId: string) =>
   inArray(triggersTable.agentId, db.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId)));
 
 type Row = typeof triggersTable.$inferSelect;
+/** The secret a webhook trigger's sender signs with, as a person types it. */
+export const SigningSecret = z.string().trim().min(1).max(500);
 type Times = Pick<Row, "nextFireAt" | "lastCheckedAt" | "pollCursor">;
 
 export async function requireAgent(db: Db | Tx, workspaceId: string, agentId: string) {
@@ -673,12 +675,7 @@ const replaceUrl = memberProcedure
  */
 const setSignature = memberProcedure
   .use(notJob)
-  .input(
-    z.union([
-      z.object({ id: z.string(), preset: z.enum(WEBHOOK_SIGNATURES), secret: z.string().trim().min(1).max(500) }),
-      z.object({ id: z.string(), preset: z.null() }),
-    ]),
-  )
+  .input(z.union([z.object({ id: z.string(), preset: z.enum(WEBHOOK_SIGNATURES), secret: SigningSecret }), z.object({ id: z.string(), preset: z.null() })]))
   .handler(async ({ input, context }) => {
     await context.db.transaction(async (tx) => {
       const [row] = await tx

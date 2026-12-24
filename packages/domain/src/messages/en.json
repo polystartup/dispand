@@ -1151,7 +1151,13 @@
     "position": "{{record}} is at position {{position}}, past {{last}}, the last its table has fields for.",
     "parent": "{{record}} isn't nested as a table can be: a primitive table, under a reference field of its own that names another table.",
     "parentRequired": "{{record}} needs a value in “{{field}}”, as every row of its table does.",
-    "tooManyProblems": "The archive has more problems than the first {{max}}."
+    "tooManyProblems": "The archive has more problems than the first {{max}}.",
+    "tooManyRecords": "“{{entry}}” holds at most {{max}} records.",
+    "tooLargeSetup": "The archive's setup, all but its tables, rows and files, is over the {{max}} bytes it may have.",
+    "noRecord": "{{record}}: “{{at}}” names {{id}}, which isn't in the archive.",
+    "oneOnly": "{{record}} has the same “{{at}}” as another record, where a workspace has it once.",
+    "secretField": "{{record}} is a secret, “{{field}}”, of {{id}}, which has no such secret.",
+    "secretOrigin": "{{record}} is a secret kept for another address than the one {{id}} calls."
   },
   "assistant": {
     "starterNotFound": "There is no ready-made setup by that name: starters_get without an id lists them."

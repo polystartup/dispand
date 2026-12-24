@@ -24,6 +24,8 @@ export type RememberScope = "run" | "always";
 export type RememberOffer = { scopes: RememberScope[]; subject: Subject; decisions?: Decision[]; mark?: string };
 export type RememberedPermissions = { allow: Subject[]; deny: Subject[] };
 type Decision = "allow" | "deny";
+/** The most rules of one CLI and one decision that are remembered, for an agent or for a run. */
+export const MAX_REMEMBERED = 200;
 
 const same = (a: Subject, b: Subject) =>
   a.agentId === b.agentId &&
@@ -304,14 +306,14 @@ async function writeNative(tx: Tx, q: QuestionRow, run: typeof runs.$inferSelect
   if (input.scope === "always") {
     const rules = agent.cliRules.filter((r) => r.cli !== subject.cli || r.rule !== subject.rule);
     rules.push({ cli: subject.cli, rule: subject.rule, decision: input.decision });
-    if (rules.filter((r) => r.cli === subject.cli && r.decision === input.decision).length > 200) return false;
+    if (rules.filter((r) => r.cli === subject.cli && r.decision === input.decision).length > MAX_REMEMBERED) return false;
     await tx.update(agents).set({ cliRules: rules }).where(eq(agents.id, agent.id));
     const had = agent.cliRules.some((r) => r.cli === subject.cli && r.rule === subject.rule && r.decision === input.decision);
     await recordAgentUpdated(tx, byItsPerson(run), agent.id, had ? {} : { permissions: "changed", harnessKind: subject.cli });
   } else {
     const state = { allow: run.remembered.allow.filter((s) => !same(s, subject)), deny: run.remembered.deny.filter((s) => !same(s, subject)) };
     state[input.decision].push(subject);
-    if (state[input.decision].filter((s) => s.kind === "cli" && s.cli === subject.cli && s.agentId === subject.agentId).length > 200) return false;
+    if (state[input.decision].filter((s) => s.kind === "cli" && s.cli === subject.cli && s.agentId === subject.agentId).length > MAX_REMEMBERED) return false;
     await tx.update(runs).set({ remembered: state }).where(eq(runs.id, run.id));
   }
   return true;

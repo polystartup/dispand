@@ -17,6 +17,9 @@ import { MAX_DESCRIPTION, MAX_FILE_BYTES, MAX_FILES, PLATFORM_SKILL, SKILL_NAME,
 import { message } from "../messages/index.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 
+/** The most tools one package brings to the agents that carry it. */
+export const MAX_REQUIRED_TOOLS = 20;
+
 /** A file of a user-made skill, `path` inside the skill's folder. Bounds beyond these are `validatePackage`'s. */
 const UploadedFile = z.object({
   path: z.string().max(255),
@@ -33,7 +36,7 @@ const Fields = z.object({
     .array(UploadedFile)
     .max(MAX_FILES - 1)
     .optional(),
-  requiredToolIds: z.array(z.string().max(64)).max(20),
+  requiredToolIds: z.array(z.string().max(64)).max(MAX_REQUIRED_TOOLS),
 });
 type Fields = z.infer<typeof Fields>;
 

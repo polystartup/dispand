@@ -1,8 +1,9 @@
 # The workspace archive
 
 One archive holds a workspace's data, for its owner to load into an empty workspace of another Dispand install. Only the
-format and its encrypted container exist so far (`packages/domain/src/archive/`): no export or import yet. It holds
-tables, fields, rows and the files in cells.
+format and its encrypted container exist so far (`packages/domain/src/archive/`): no export or import yet. It holds the
+workspace's data (tables, fields, rows and files) and its setup, secrets included, so that the workspace works after an
+import as it did. **It holds secrets in plain text, and is only ever written inside the encrypted container** (below).
 
 It is a documented model, not a copy of the database: one record per thing a person recognises, named by ids local to the
 archive. An import builds every database value from a parsed record and makes new ids; it never copies a column or an id
@@ -17,12 +18,14 @@ The format writes to and reads from named entries (`EntryWriter`, `EntryReader` 
 | --- | --- |
 | `README.txt` | What the archive is, for a person who opens it |
 | `workspace/tables.jsonl`, `fields.jsonl`, `rows.jsonl`, `files.jsonl` | One JSON record per line |
-| `files/<file id>` | A file's bytes |
+| `files/<file id>` | A file's bytes: one in a cell, in a skill or in a plugin |
+| `workspace/<kind>.jsonl` | The setup, one entry per kind (below) |
+| `secrets/secrets.jsonl` | The setup's secrets, each with the record it is of |
 | `manifest.json` | Written last: `format`, `writtenBy` (the build), `createdAt`, `workspace` (its name), `counts` of each kind, and `entries`: every other entry's `name`, `size` in bytes and `sha256` |
 
 ## Records
 
-Ids are `t1`, `f3`, `r120` or `a7`: a table's, a field's, a row's or a file's.
+Ids are `t1`, `f3`, `r120` or `a7`: a table's, a field's, a row's or a file's. The setup's have their own prefixes.
 
 ```json
 {"id":"t2","name":"Contacts","primitive":true,"parentFieldId":"f11","parentRequired":true}
@@ -62,25 +65,74 @@ These columns have no place in a record, and an import fills them in:
 | Column | Why |
 | --- | --- |
 | `workspace_id` of tables and attachments | The workspace it is loaded into |
-| `owner_id` of tables, fields, rows and attachments | A person of the other install: the archive names no one |
-| `plugin_id`, `plugin_component` and `definition` of tables, `plugin_field` of fields | The plugin isn't in the archive: its table becomes the workspace's own, as when a plugin is uninstalled and its table kept |
+| `owner_id` of tables, fields, rows and attachments | Not in the archive yet: only the setup's records name people |
+| `plugin_id`, `plugin_component` and `definition` of tables, `plugin_field` of fields | They are in the plugin's own record (below) |
 | `created_at` and `updated_at` of tables | No page shows them. `tables.list` gives when a table or its fields last changed: once loaded, that is the load |
 | `created_at` of attachments | Never shown. The sweep of unused files counts from it, so a file loaded starts anew |
 | `table_id` of attachments | The table whose cells name the file |
 | `job_id` of attachments | Jobs aren't in the archive, and a file in a cell is its table's |
 | `image` of attachments | Whether `mediaType` is an image's |
+## The setup
+
+`setup.ts` holds the schemas. A key is `null` when the thing has none. Times are ISO 8601, UTC.
+
+| Kind | Ids | A record holds |
+| --- | --- | --- |
+| `people` | `p1` | A person's display name and e-mail address, nothing else. Every other record names people by these ids (`ownerId`, `setById`…), so that a later install can give things back to whoever joins with that address |
+| `runners` | `rn1` | A machine's name, so that what ran on one runner stays together once it is paired again |
+| `harnesses` | `h1` | A CLI on a runner, or a provider's API, with its settings |
+| `marketplaces` | `mk1` | Where it is read from. Its list of plugins is read again |
+| `plugins` | `pl1` | See below |
+| `tools` | `tl1` | Its address without secrets, or its runner's server; its actions as last listed, and which are off or may be polled |
+| `skills` | `sk1` | A package: its files in effect, by file id, and the tools it needs. The built-in one has no files, as each install has its own |
+| `agents` | `ag1` | Its settings, and what it may use. Stem has `builtIn: "assistant"` |
+| `triggers` | `tr1` | What starts an agent, on or off, with its times |
+| `items` | `it1` | An item a poll saw, or a webhook's delivery |
+| `changes` | `ch1` | A change of a row that triggers still have to see |
+| `workflows` | `w1` | Its current version, and its schedule's times |
+| `pages` | `pg1` | A shared page: each approval's code and powers. The latest is the page |
+| `memories` | `me1` | An entry of the workspace's memory, a table's or an agent's |
+| `settings` | `st1` | The workspace's, at most one record |
+| `budgets`, `prices` | `b1`, `pr1` | What a person set. What nobody set isn't there |
+| `decisions` | `d1` | What an agent may do with a tool's action |
+| `secrets` | `s1` | See below |
+
+- **Plugins** travel as the smallest record they can be made from again. `git`: the repository and the commit it was
+  installed at; what it offers, its definitions and its own files are read from there. `site` (a skill site, which serves
+  only its latest version): with its files. `generated` (what an approved setup made): with the agents it drafted, as it has
+  no package. An element of a plugin keeps the plugin's values and which of them its owner changed (`plugin`); a table's are
+  in the plugin's record.
+- **Triggers go on from where they were.** `enabled`, `nextFireAt`, `lastCheckedAt`, `pollCursor` and every item seen travel
+  as they are, so an import turns on what was on, with no new baseline and no item twice. What was waiting is an item with
+  the status `deferred`, or a change: `matched: false` when no trigger was matched with it yet, else `waitingTriggerIds`.
+- **What is gone** is `null` or left out of its list, whichever keeps a thing from doing more than it did: a trigger's empty
+  `fieldIds` watches no field, and `null` any.
+- **A page's code** calls tables and fields by their ids. Each is written `{{dispand:t1}}` in it, and an import puts the new
+  id there.
+- **Secrets** are given already opened: the format opens and seals nothing. A record names whose it is, the `field`, and for a
+  header its name and the `origin` it was sealed under, which must be the tool's. A webhook's URL travels as its hash, all
+  that is kept. No problem holds a secret's value.
+
+```json
+{"id":"tr5","ownerId":"p1","agentId":"ag1","enabled":true,"name":"New mail","config":{"kind":"poll","toolId":"tl1","action":"search",…},"nextFireAt":"2026-03-09T08:00:00.000Z",…}
+{"id":"s3","toolId":"tl1","field":"header","name":"authorization","origin":"https://mcp.example.com","value":"Bearer …"}
+```
+
+`IDS` (`ids.ts`) is the one table of every place that holds an archive id, with the kind it names. A test walks every
+schema and fails for a place missing from it.
 
 ## Writing
 
-`writeArchive` streams rows and files' bytes. It makes each record key by key, so nothing else an object carries is
-written, and checks it with the reader's schemas. It splits a row only when its one record would pass the ceiling of a
-line.
+`writeArchive` streams rows, items, changes and files' bytes. It makes each record key by key, so nothing else an object
+carries is written, and checks it with the reader's schemas. It splits a row only when its one record would pass the
+ceiling of a line.
 
 It stops at the first problem the reader would find, so an owner learns it while the workspace can still be changed.
 The number of files is checked, and the tables and fields against each other, before any entry is added: an install on
 PGlite tells apart names (`Ⓐ` and `ⓐ`) that every reader takes for the same. Each row is checked as it is written: its table, its files, and
-its parent where its table requires one. Only two checks are left to the caller, as they would take every row's id:
-that no two rows have the same one, and that the row a reference names is there.
+its parent where its table requires one. Two checks are left to the caller, as they would take every row's id:
+that no two rows have the same one, and that the row a reference names is there. What the setup's records name is the
+caller's too.
 
 ## Reading
 
@@ -92,25 +144,30 @@ It trusts nothing in the archive. In order, each only once the one before found 
 2. Each entry's bytes against its size and SHA-256, never reading past the size.
 3. Each record against its schema, with the limits of the procedures that make those things by hand. A key or kind the
    format doesn't have is damage, and refused.
-4. What records name: tables, fields, rows, files and entries. No id is used twice. The parts of a row are joined, and
-   refused when one names another table, gives a cell again or adds none, when a time is missing from the first or on a later one, when they don't follow each other, or when the
-   last is missing.
+4. What records name: tables, fields, rows, files and entries, then what the setup names (`IDS`), and what a workspace has
+   only one of (`checks.ts`), such as a tool's name. No id is used twice. The parts of a row are joined, and refused when
+   one names another table, gives a cell again or adds none, when a time is missing from the first or on a later one, when
+   they don't follow each other, or when the last is missing.
 
 The ceilings (`format.ts`) are checked from the manifest, then again while reading:
 
 | Ceiling | Value |
 | --- | --- |
-| Entries besides the manifest | 100,000: `README.txt`, the four of records, and up to 99,995 files |
+| Entries besides the manifest | 100,000: `README.txt`, the 23 of records, and up to 99,976 files |
 | Tables | 10,000 |
 | Fields, all tables together | 100,000 |
 | Rows | 2,000,000 |
 | Rows entry | 4 GiB |
 | Tables and fields entries, each | 64 MiB |
 | Files entry | 2 KiB for each of the 100,000 entries |
+| Items, and changes | 1,000,000 records and 4 GiB each |
+| Decisions | 500,000 |
+| Any other kind of the setup | 100,000 records and 64 MiB, the pages entry 256 MiB |
+| The setup's entries but items and changes, together | 512 MiB |
 | A file | 10 MiB, as an upload |
 | All entries together | 16 GiB |
 | A line: one record | 1 MiB |
-| Lists and objects in a line | 202: a row's own, its cells, and a list of files in each of 200 |
+| Lists and objects in a line of tables, fields, rows or files | 202: a row's own, its cells, and a list of files in each of 200 |
 | The manifest | 32 MiB |
 | Lists, objects and commas in the manifest | Four for each of the 100,000 entries, and 100 |
 
@@ -169,9 +226,19 @@ means changes, and then a step goes at the end of `UPGRADES` (`upgrades.ts`) tha
 the new one's. An older archive goes through every step from its format on; a newer one is refused, with a message that
 says to update the install.
 
-It is still 1: no release has written an archive yet, so what a record means may change until one does.
+It is still 1: no release has written an archive yet, so what a record means may change until one does. An archive written
+before the setup existed has neither its entries nor their counts, and reads as a workspace with none.
 
 ## What it never holds
 
-Passwords, keys, tokens, sessions and people's accounts; the ids of the database, of owners and of workspaces; who did
-something. Of when, it holds only a row's two times and its own. Cells and files hold what people put in them, and are exported as they are.
+It does hold the workspace's secrets, in `secrets/secrets.jsonl` only, which is why it is only ever written inside an
+encrypted container. It never holds:
+
+- people's accounts, passwords and sessions, or anything of a person but their name and e-mail address;
+- the tokens of runners and Jobs, pairing codes and invitations' tokens, or a sign-in to a tool that is still under way;
+- the ids of the database, of users and of workspaces. Cells, files and other texts hold what people put in them, and are
+  exported as they are.
+
+Not in it yet: what happened (conversations, Jobs and runs, the changes of Jobs that a trigger on Jobs still has to see, a
+workflow's earlier versions, a memory's earlier revisions, polls, the Audit, spending), and each person's private things (their own pages with their widgets, their pins, their
+private memory).

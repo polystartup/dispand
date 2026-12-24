@@ -15,7 +15,14 @@ import { base, type InitialContext, notJob, orgOwnerProcedure, signedInProcedure
 import { authorize, authorizeOrganization } from "./authorize.ts";
 import { refuseOrganization } from "./gate.ts";
 
-const Email = z.string().trim().max(254).toLowerCase().pipe(z.email());
+export const Email = z.string().trim().max(254).toLowerCase().pipe(z.email());
+/** A person's name, as they type it. */
+export const PersonName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .refine((name) => !name.includes("\0"));
 const Token = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 const missing = () => new ORPCError("NOT_FOUND", message("workspace.invitationNotFound"));
@@ -385,12 +392,7 @@ export const registerInvitation = base
   .input(
     Token.extend({
       email: Email,
-      name: z
-        .string()
-        .trim()
-        .min(1)
-        .max(200)
-        .refine((name) => !name.includes("\0")),
+      name: PersonName,
       password: z.string().min(8).max(128),
     }),
   )

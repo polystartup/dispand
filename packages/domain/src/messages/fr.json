@@ -1151,7 +1151,13 @@
     "position": "{{record}} est à la position {{position}}, après {{last}}, la dernière pour laquelle sa table a des champs.",
     "parent": "{{record}} n’est pas imbriquée comme une table peut l’être : une table primitive, sous un de ses champs de référence qui nomme une autre table.",
     "parentRequired": "{{record}} demande une valeur dans « {{field}} », comme chaque ligne de sa table.",
-    "tooManyProblems": "L’archive a d’autres problèmes que les {{max}} premiers."
+    "tooManyProblems": "L’archive a d’autres problèmes que les {{max}} premiers.",
+    "tooManyRecords": "« {{entry}} » contient au plus {{max}} enregistrements.",
+    "tooLargeSetup": "La configuration de l’archive, tout sauf ses tables, lignes et fichiers, dépasse les {{max}} octets auxquels elle a droit.",
+    "noRecord": "{{record}} : « {{at}} » nomme {{id}}, qui n’est pas dans l’archive.",
+    "oneOnly": "{{record}} a le même « {{at}} » qu’un autre enregistrement, alors qu’un espace de travail ne l’a qu’une fois.",
+    "secretField": "{{record}} est un secret, « {{field}} », de {{id}}, qui n’a pas de tel secret.",
+    "secretOrigin": "{{record}} est un secret conservé pour une autre adresse que celle que {{id}} appelle."
   },
   "assistant": {
     "starterNotFound": "Aucune configuration prête à l’emploi ne porte ce nom : starters_get sans id les liste."

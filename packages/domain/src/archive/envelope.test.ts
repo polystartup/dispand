@@ -11,7 +11,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { FIELD_TYPES } from "../data/fields.ts";
 import { english, type Message, rendered } from "../messages/index.ts";
 import { type ArchiveKey, type ArchiveLock, moveKey, openArchive, SCRYPT_LOG_N, sealArchive } from "./envelope.ts";
-import { type ArchiveField, type ArchiveModel, type ArchiveRow, MAX_ENTRY_BYTES, MAX_LINE_BYTES } from "./format.ts";
+import { type ArchiveField, type ArchiveModel, type ArchiveRow, KINDS, MAX_ENTRY_BYTES, MAX_LINE_BYTES } from "./format.ts";
 import { readArchive } from "./read.ts";
 import { writeArchive } from "./write.ts";
 
@@ -161,7 +161,8 @@ test("what waits on disk, while writing and while reading, is encrypted", async 
   const archive = await openArchive(each([bytes]), { identity }, dir);
   expect((await readArchive(archive)).ok).toBe(true);
   await check();
-  expect(seen).toBe(6);
+  // The manifest, the README and an entry per kind.
+  expect(seen).toBe(2 + KINDS.length);
   await archive.close();
 });
 
