@@ -33,7 +33,7 @@ import {
   type SetupKind,
   TableRecord,
 } from "./format.ts";
-import { IDS, inCode } from "./ids.ts";
+import { DISTINCT, IDS, inCode } from "./ids.ts";
 import { joined } from "./parts.ts";
 import { readArchive } from "./read.ts";
 import { SETUP, type SetupModel, type SetupRecord } from "./setup.ts";
@@ -602,6 +602,7 @@ test("an archive written before the setup existed still reads, with none; a kind
   expect(await problems(gone)).toEqual([{ key: "archive.missing", values: { entry: "workspace/agents.jsonl" } }]);
 });
 
+const ids = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}${i + 1}`);
 /** For each kind: a record, a place whose id then names nothing (none for a kind that names nothing), and a value over a limit. */
 const HOSTILE: Record<SetupKind, { id: string; named?: [at: string, id: string, inMap?: string]; over: [at: string, value: unknown, max: number] }> = {
   people: { id: "p1", over: ["email", "x".repeat(255), 254] },
@@ -613,12 +614,12 @@ const HOSTILE: Record<SetupKind, { id: string; named?: [at: string, id: string, 
   skills: {
     id: "sk1",
     named: ["files.0.fileId", "a9", "files[].fileId"],
-    over: ["requiredToolIds", Array(MAX_REQUIRED_TOOLS + 1).fill("tl1"), MAX_REQUIRED_TOOLS],
+    over: ["requiredToolIds", ids("tl", MAX_REQUIRED_TOOLS + 1), MAX_REQUIRED_TOOLS],
   },
-  agents: { id: "ag1", named: ["consults.0", "ag9", "consults[]"], over: ["consults", Array(MAX_CONSULTS + 1).fill("ag2"), MAX_CONSULTS] },
+  agents: { id: "ag1", named: ["consults.0", "ag9", "consults[]"], over: ["consults", ids("ag", MAX_CONSULTS + 1), MAX_CONSULTS] },
   triggers: { id: "tr5", named: ["config.toolId", "tl9"], over: ["rateCap", 1001, 1000] },
   items: { id: "it2", named: ["triggerId", "tr9"], over: ["message", "x".repeat(4001), 4000] },
-  changes: { id: "ch1", named: ["rowId", "r9"], over: ["changedFieldIds", Array(201).fill("f1"), 200] },
+  changes: { id: "ch1", named: ["rowId", "r9"], over: ["changedFieldIds", ids("f", 201), 200] },
   workflows: { id: "w1", named: ["def.steps.3.toolId", "tl9", "def.steps[].toolId"], over: ["def.edges", Array(201).fill({}), 200] },
   pages: {
     id: "pg1",
@@ -929,7 +930,7 @@ async function repeated<K extends SetupKind>(kind: K, record: Setup[K][number]) 
 }
 
 test("what a workspace has one of is refused twice", async () => {
-  const { people, tools, skills, agents, items, memories, settings, budgets, prices, decisions, marketplaces, plugins } = setup();
+  const { people, tools, skills, agents, items, memories, settings, budgets, prices, decisions, marketplaces, plugins, triggers, secrets } = setup();
   for (const [found, record, at] of [
     [await repeated("people", { ...people[0]!, id: "p3" }), "p3", "email"],
     [await repeated("marketplaces", { ...marketplaces[0]!, id: "mk3" }), "mk3", "url"],
@@ -944,6 +945,18 @@ test("what a workspace has one of is refused twice", async () => {
     [await repeated("decisions", { ...decisions[0]!, id: "d3" }), "d3", "action"],
   ] as const)
     expect(found, record).toEqual([{ key: "archive.oneOnly", values: { record, at } }]);
+  // Two webhooks answering one address.
+  const twin = [
+    { ...triggers[5]!, id: "tr8" },
+    { ...secrets[7]!, id: "s9", triggerId: "tr8" },
+  ];
+  const archive = await written();
+  for (const [i, kind] of (["triggers", "secrets"] as const).entries()) forge(archive, recordsEntry(kind), (text) => `${text}${JSON.stringify(twin[i])}\n`);
+  const found = [{ key: "archive.oneOnly", values: { record: "s9", at: "webhookUrlHash" } }];
+  expect(await problems(archive)).toEqual(found);
+  expect([
+    await refusal({ triggers: [...triggers, twin[0] as (typeof triggers)[number]], secrets: [...secrets, twin[1] as (typeof secrets)[number]] }),
+  ]).toEqual(found);
   expect(await repeated("settings", { ...settings[0]!, id: "st2" })).toEqual([
     { key: "archive.tooManyRecords", values: { entry: "workspace/settings.jsonl", max: 1 } },
   ]);
@@ -1417,4 +1430,66 @@ test("what the product stored past a limit is repaired as it is written, never r
   expect(read.tools[0]!.disabled).toEqual(["search", ...old.slice(2), "huge"]);
   expect(read.tools[0]!.pollable).toEqual([...old.slice(1), "search"]);
   expect(SETUP.agents.parse({ ...agents[0]!, toolIds: Array.from({ length: 100 }, (_, i) => `tl${i + 1}`) }).toolIds).toHaveLength(100);
+});
+
+/** Places of a list's items that name a record, or a path, more than once may: what the items say of it differs. */
+const REPEATABLE = new Set([
+  // One content at two paths.
+  "plugins files[].fileId",
+  "skills files[].fileId",
+  "skills upstream[].fileId",
+  "workflows def.steps[].agentId",
+  "workflows def.steps[].toolId",
+  "workflows def.steps[].tableId",
+  "workflows def.steps[].inputs[].fieldId",
+  "workflows def.steps[].filters[].fieldId",
+  "pages approvals[].agentId",
+  "pages approvals[].approvedById",
+]);
+
+test("every list of ids or of files' paths refuses a repeat, whichever record it is in", { timeout: 60_000 }, async () => {
+  const listed: string[] = [];
+  for (const kind of KINDS)
+    for (const { path, schema } of placesOf(RECORDS[kind])) {
+      // The item of a list, or a key of its items.
+      const named = KINDS.some((k) => patternsOf(schema).includes(String(ID[k])));
+      if (/\[\](\.\w+)?$/.test(path) && (named || path.endsWith("[].path")) && !REPEATABLE.has(`${kind} ${path}`)) listed.push(`${kind} ${path}`);
+    }
+  expect(
+    Object.entries(DISTINCT)
+      .flatMap(([kind, places]) => places.map((at) => `${kind} ${at}`))
+      .sort(),
+  ).toEqual([...new Set(listed)].sort());
+
+  for (const kind of SETUP_KINDS)
+    for (const at of DISTINCT[kind]) {
+      const cut = at.lastIndexOf("[]");
+      // The first list a record has there that holds something.
+      const list = (record: unknown) =>
+        at
+          .slice(0, cut)
+          .split(".")
+          .reduce<unknown[]>(
+            (values, step) =>
+              values.flatMap((value) => {
+                const next = (value as Record<string, unknown> | null | undefined)?.[step.replace("[]", "")];
+                return step.endsWith("[]") && Array.isArray(next) ? (next as unknown[]) : [next];
+              }),
+            [record],
+          )
+          .find((found): found is unknown[] => Array.isArray(found) && found.length > 0);
+      const over = structuredClone({ ...setup() }) as Setup;
+      const record = (over[kind] as { id: string }[]).find((r) => list(r) !== undefined);
+      if (!record) throw new Error(`the fixture has no list at ${kind} ${at}`);
+      const archive = await written();
+      forgeRecord(archive, kind, record.id, (r) => list(r)!.push(list(r)![0]));
+      const item = list(record)![0];
+      const id = typeof item === "string" ? item : (item as Record<string, string>)[at.slice(cut + 3)];
+      const say = { key: "archive.repeated", values: { record: record.id, at, id } };
+      expect(await problems(archive), `${kind} ${at}`).toEqual([say]);
+      // The writer names each id once, as the product may have kept it twice; it can't tell which of two files is a path's.
+      list(record)!.push(item);
+      if (at.endsWith("path")) expect(await refusal({ [kind]: over[kind] })).toEqual(say);
+      else expect((await readBack(await written({ [kind]: over[kind] })))[kind], `${kind} ${at}`).toEqual(setup()[kind]);
+    }
 });

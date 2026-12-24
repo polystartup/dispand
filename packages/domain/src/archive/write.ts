@@ -39,7 +39,7 @@ import {
   withHead,
 } from "./format.ts";
 import { checkChange, checkTables, type Held, once, setupChecker } from "./checks.ts";
-import { idsInCode } from "./ids.ts";
+import { dropRepeats, idsInCode } from "./ids.ts";
 import { keptNames } from "../tools/store.ts";
 import { MAX_PERSON_NAME } from "../text.ts";
 import { bytesOf, partsOf, valuesOf } from "./parts.ts";
@@ -213,7 +213,7 @@ function steady<T extends { id: string }>(kind: Kind, records: Iterable<unknown>
       const hash = createHash("sha256");
       let count = 0;
       for await (const raw of records) {
-        const record = parseRecord(schema, pick(schema, raw), (raw as T).id);
+        const record = parseRecord(schema, made(kind, schema, raw), (raw as T).id);
         count++;
         for (const part of partsOf(kind, record)) hash.update(`${JSON.stringify(part)}\n`);
         yield record;
@@ -230,7 +230,12 @@ function readAgain(stream: AsyncIterable<unknown> | undefined) {
   if (stream && (stream[Symbol.asyncIterator]() as unknown) === stream) throw new TypeError("The archive's writer reads this stream more than once");
 }
 
-const repaired = (kind: HeldSetupKind, record: unknown) => (REPAIRS[kind] as ((record: unknown) => unknown) | undefined)?.(record) ?? record;
+/** A record made of the keys its kind has, and repaired: an id its lists hold twice is there once. */
+function made(kind: Kind, schema: z.ZodType, raw: unknown): unknown {
+  const record = pick(schema, raw);
+  dropRepeats(kind, record);
+  return (REPAIRS[kind as HeldSetupKind] as ((record: unknown) => unknown) | undefined)?.(record) ?? record;
+}
 
 /** Refuses a kind's records past what its entry may have, or the setup's together. */
 function measurer() {
@@ -278,7 +283,7 @@ async function checkSetup(
   const held = Object.fromEntries(
     HELD_KINDS.map((kind) => {
       const schema: z.ZodType<{ id: string }> = SETUP[kind];
-      const records = byId((model[kind] ?? []).map((record) => parseRecord(schema, repaired(kind, pick(schema, record)), record.id)));
+      const records = byId((model[kind] ?? []).map((record) => parseRecord(schema, made(kind, schema, record), record.id)));
       const within = measure(kind);
       for (const record of records.values()) within(record);
       return [kind, records];

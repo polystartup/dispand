@@ -1,3 +1,4 @@
+import { oneLine } from "../text.ts";
 import { type Kind, kindOf, refuse } from "./format.ts";
 
 /**
@@ -122,6 +123,58 @@ export function checkIds(kind: Kind, record: { id: string }, has: Has): void {
       if (to === "tables") refuse("archive.noTable", { record: record.id, id });
       refuse("archive.noRecord", { record: record.id, at, id });
     }
+  }
+}
+
+/** Of a list of objects, the key that tells its items apart: an id, or a file's path. */
+const KEYED: Partial<Record<Kind, string[]>> = {
+  plugins: [
+    "created.tables[].tableId",
+    "created.fields[].fieldId",
+    "created.agents[].agentId",
+    "created.triggers[].triggerId",
+    "created.tools[].toolId",
+    "tables[].tableId",
+    "tables[].fields[].fieldId",
+    "files[].path",
+  ],
+  skills: ["files[].path", "upstream[].path"],
+};
+/** Every list that holds an id, or a file's path, once: the lists of ids of `IDS`, and those of `KEYED`. Not a cell's files, which the product keeps as given. */
+export const DISTINCT = Object.fromEntries(
+  Object.entries(IDS).map(([kind, places]) => [kind, [...Object.keys(places).filter((at) => at.endsWith("[]")), ...(KEYED[kind as Kind] ?? [])]]),
+) as Record<Kind, string[]>;
+
+/** Each list of a record that holds an id or a path once, with its place and what tells its items apart: null for what is gone. */
+function* distinctOf(kind: Kind, record: unknown): Generator<{ at: string; list: unknown[]; keyOf: (item: unknown) => string | null }> {
+  for (const at of DISTINCT[kind]) {
+    const end = at.lastIndexOf("[]");
+    const key = at.slice(end + 3);
+    const keyOf = (item: unknown) => (key === "" ? item : (item as Record<string, unknown>)[key]) as string | null;
+    for (const list of valuesAt(record, at.slice(0, end).split("."))) if (Array.isArray(list)) yield { at, list, keyOf };
+  }
+}
+
+/** Refuses the first id, or file's path, that a list of a parsed record holds twice. */
+export function checkRepeats(kind: Kind, record: { id: string }): void {
+  for (const { at, list, keyOf } of distinctOf(kind, record)) {
+    const seen = new Set<string>();
+    for (const item of list) {
+      const id = keyOf(item);
+      if (id !== null && seen.has(id)) refuse("archive.repeated", { record: record.id, at, id: oneLine(id) });
+      if (id !== null) seen.add(id);
+    }
+  }
+}
+
+/** Drops each repeat of an id from the lists of a record, which it changes: the product's own lists may hold one twice. Two files at one path stay, to be refused. */
+export function dropRepeats(kind: Kind, record: unknown): void {
+  for (const { at, list, keyOf } of distinctOf(kind, record)) {
+    if (at.endsWith(".path")) continue;
+    const seen = new Set<string | null>();
+    const kept = list.filter((item) => keyOf(item) === null || (!seen.has(keyOf(item)) && seen.add(keyOf(item))));
+    for (const [i, item] of kept.entries()) list[i] = item;
+    list.length = kept.length;
   }
 }
 
