@@ -18,6 +18,7 @@ import type { Widget } from "./WorkflowFormWidget.tsx";
 
 export type DataWidget = Extract<Widget, { type: "grid" | "table" }>;
 export type NumberWidgetData = Extract<Widget, { type: "number" }>;
+export type ChartWidgetData = Extract<Widget, { type: "chart" }>;
 type Files = Parameters<typeof AttachmentCell>[0]["files"];
 
 /**
@@ -62,6 +63,16 @@ export function DataWidgetFrame({
         children
       )}
     </section>
+  );
+}
+
+/** A chart's box while it is awaited. */
+export function ChartLoading() {
+  const { t } = useTranslation("dashboard");
+  return (
+    <p aria-busy className="grid min-h-32 flex-1 place-items-center text-[14px] text-muted">
+      {t("chart.loading")}
+    </p>
   );
 }
 

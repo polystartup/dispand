@@ -95,6 +95,7 @@
     "pickGrid": "Les lignes d’une table, sous forme de cartes.",
     "pickTable": "Les lignes d’une table, sous forme de tableau.",
     "pickNumber": "Un chiffre calculé à partir des lignes d’une table.",
+    "pickChart": "Les lignes d’une table, regroupées et dessinées en barres ou en courbe.",
     "back": "Retour",
     "workflows": "Workflows",
     "workflow": "Workflow : {{name}}",
@@ -105,6 +106,7 @@
     "grid": "Grille",
     "table": "Tableau",
     "number": "Nombre",
+    "chart": "Graphique",
     "noTables": "Créez d’abord une table, dans <go>Données</go>.",
     "tablesFailed": "Impossible de charger les tables. Fermez cette fenêtre et réessayez."
   },
@@ -124,13 +126,25 @@
     "measure": "Calcul",
     "count": "Nombre de lignes",
     "measureField": "Champ",
-    "noNumberField": "Cette table n’a aucun champ nombre."
+    "noNumberField": "Cette table n’a aucun champ nombre.",
+    "groupBy": "Regrouper par",
+    "groupHint": "Les champs texte ne peuvent pas être regroupés.",
+    "creationTime": "Date de création",
+    "step": "Par",
+    "day": "Jour",
+    "week": "Semaine",
+    "month": "Mois",
+    "showAs": "Afficher en",
+    "bars": "Barres",
+    "line": "Courbe",
+    "lineNeedsDate": "Une courbe demande un regroupement par date ou par date de création."
   },
   "settings": {
     "label": "Paramètres de {{title}}",
     "title": "Paramètres du widget",
     "text": "Les lignes de la table s’affichent avec ces champs.",
-    "textNumber": "Le chiffre est calculé sur les lignes de la table qui correspondent à ces filtres."
+    "textNumber": "Le chiffre est calculé sur les lignes de la table qui correspondent à ces filtres.",
+    "textChart": "Le graphique regroupe les lignes de la table qui correspondent à ces filtres."
   },
   "widget": {
     "titleLabel": "Titre du widget",
@@ -158,6 +172,7 @@
     },
     "noMatch": "Aucune ligne ne correspond à ces filtres.",
     "measureGone": "Le champ que ce widget totalise a été supprimé. Choisissez-en un autre dans ses paramètres, en mode Modifier.",
+    "groupGone": "Le champ par lequel ce graphique regroupe a été supprimé. Choisissez-en un autre dans ses paramètres, en mode Modifier.",
     "filterGone": "Un filtre de ce widget utilise un champ supprimé. Retirez-le dans ses paramètres, en mode Modifier.",
     "workflowGone": "Ce workflow n’est plus disponible.",
     "workflowFailed": "Impossible de charger ce workflow.",
@@ -167,6 +182,23 @@
     "triggerJobsFailed": "Impossible de charger les Jobs de ce déclencheur.",
     "runReaders": "Tout le monde dans cet espace de travail peut lire l’exécution qu’il lance.",
     "triggerDisabled": "Ce déclencheur est désactivé."
+  },
+  "chart": {
+    "loading": "Chargement…",
+    "showTable": "Afficher en tableau",
+    "truncated": "Les 200 plus grands groupes sont affichés",
+    "readout": "{{group}} : {{value}}",
+    "summaryBars_one": "Graphique en barres : {{measure}} par {{group}}. {{count, number}} groupe. Plus grand : {{top}}. Plus petit : {{bottom}}.",
+    "summaryBars_other": "Graphique en barres : {{measure}} par {{group}}. {{count, number}} groupes. Plus grand : {{top}}. Plus petit : {{bottom}}.",
+    "summaryLine": "Courbe : {{measure}} par {{group}}, de {{from}} à {{to}}. Plus haut : {{top}}. Plus bas : {{bottom}}.",
+    "by": "{{measure}} par {{group}}",
+    "named": "{{group}}, {{value}}",
+    "dated": "{{field}}, {{per}}",
+    "per": {
+      "day": "par jour",
+      "week": "par semaine",
+      "month": "par mois"
+    }
   },
   "lastRun": {
     "running": "Dernière exécution : en cours…",

@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ChevronLeft, Hash, LayoutGrid, Table2, Workflow } from "lucide-react";
+import { ChartColumn, ChevronLeft, Hash, LayoutGrid, Table2, Workflow } from "lucide-react";
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -16,10 +16,11 @@ const kinds = [
   { kind: "grid", Icon: LayoutGrid, name: "add.grid", pick: "add.pickGrid" },
   { kind: "table", Icon: Table2, name: "add.table", pick: "add.pickTable" },
   { kind: "number", Icon: Hash, name: "add.number", pick: "add.pickNumber" },
+  { kind: "chart", Icon: ChartColumn, name: "add.chart", pick: "add.pickChart" },
 ] as const;
 const section = "px-3 pt-2 text-[12px] font-medium uppercase tracking-wide text-muted";
 
-/** Picks what to add to the page: a form for each manual workflow, the rows of a table as a Grid or a Table, or one figure worked out from them. Mount it only while open. */
+/** Picks what to add to the page: a form for each manual workflow, the rows of a table as a Grid or a Table, or one figure or a chart worked out from them. Mount it only while open. */
 export function AddWidgetSheet({ pageId, onClose }: Props) {
   const { t } = useTranslation("dashboard");
   const workflows = useQuery(orpc.workflows.list.queryOptions());
@@ -47,6 +48,8 @@ export function AddWidgetSheet({ pageId, onClose }: Props) {
             </button>
             {data === "number" ? (
               <SummaryWidgetForm {...form} onSubmit={({ tableId, title, config }) => create.mutate({ pageId, type: "number", tableId, title, config })} />
+            ) : data === "chart" ? (
+              <SummaryWidgetForm {...form} chart onSubmit={({ tableId, title, config }) => create.mutate({ pageId, type: "chart", tableId, title, config })} />
             ) : (
               <DataWidgetForm
                 {...form}

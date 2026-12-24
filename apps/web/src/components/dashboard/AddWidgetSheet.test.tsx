@@ -39,7 +39,12 @@ test("in French, the add-widget sheet offers workflows and tables, and says what
   expect(screen.getByText("Fermer")).toBeTruthy();
 });
 
-const field = (id: string, name: string, type: "text" | "number" | "single-select", choices: { id: string; label: string }[] = []) => ({
+const field = (
+  id: string,
+  name: string,
+  type: "text" | "number" | "date" | "checkbox" | "long-text" | "single-select",
+  choices: { id: string; label: string }[] = [],
+) => ({
   id,
   tableId: "tbl_1",
   name,
@@ -56,6 +61,10 @@ const invoices = {
   fields: [field("f_name", "Client", "text"), field("f_amount", "Amount", "number"), field("f_tax", "Tax", "number")],
 };
 const notes = { ...invoices, id: "tbl_2", name: "Notes", fields: [field("f_text", "Text", "text")] };
+const dated = {
+  ...invoices,
+  fields: [...invoices.fields, field("f_due", "Due", "date"), field("f_paid", "Paid", "checkbox"), field("f_notes", "Notes", "long-text")],
+};
 
 function show(ui: React.ReactNode) {
   fake.workflows.list.mockResolvedValue([]);
@@ -240,4 +249,84 @@ test("a filter on a renamed choice or a deleted field keeps the settings from be
   await user.click(save);
   expect(reasons()).toEqual(["A filter or sort uses a field that no longer exists."]);
   expect(fake.widgets.update).not.toHaveBeenCalled();
+});
+
+test("Chart, under Data after Number: a grouping, its step for a date, and a line only over time", async () => {
+  const onClose = vi.fn();
+  const user = show(<AddWidgetSheet pageId="p" onClose={onClose} />);
+  fake.tables.get.mockResolvedValue(dated);
+  const chart = screen.getByRole<HTMLButtonElement>("button", { name: "Chart" });
+  expect(screen.getByRole("button", { name: "Number" }).nextElementSibling).toBe(chart);
+  await waitFor(() => expect(chart.disabled).toBe(false));
+  await user.click(chart);
+  expect(screen.getByText("The rows of a table, grouped and drawn as bars or a line.")).toBeTruthy();
+  await user.selectOptions(await combo("Table"), "Invoices");
+  const groupBy = await combo("Group by");
+  expect(options(groupBy)).toEqual(["Choose", "Due", "Paid", "Creation time"]);
+  expect(screen.getByText("Text fields can't be grouped.")).toBeTruthy();
+  const add = screen.getByRole<HTMLButtonElement>("button", { name: "Add widget" });
+  expect(add.disabled).toBe(true);
+  const radio = (name: string) => screen.getByRole<HTMLInputElement>("radio", { name });
+
+  await user.selectOptions(groupBy, "Paid");
+  expect(add.disabled).toBe(false);
+  expect(screen.queryByRole("radio", { name: "Month" })).toBeNull();
+  expect([radio("Bars").checked, radio("Line").disabled]).toEqual([true, true]);
+  expect(screen.getByText("A line needs a date or creation time grouping.")).toBeTruthy();
+  await user.selectOptions(groupBy, "Creation time");
+  expect(radio("Day").checked).toBe(true);
+  expect(screen.queryByText("A line needs a date or creation time grouping.")).toBeNull();
+  await user.click(radio("Line"));
+  // Off a date, a line turns into bars, for good.
+  await user.selectOptions(groupBy, "Paid");
+  expect(radio("Bars").checked).toBe(true);
+  await user.selectOptions(groupBy, "Due");
+  expect(radio("Bars").checked).toBe(true);
+  await user.click(radio("Line"));
+  await user.click(radio("Month"));
+  await user.selectOptions(await combo("Measure"), "Sum");
+  expect(add.disabled).toBe(true);
+  await user.selectOptions(await combo("Field"), "Amount");
+  fake.widgets.create.mockResolvedValue({} as never);
+  await user.click(add);
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  expect(fake.widgets.create.mock.calls[0]![0]).toEqual({
+    ...{ pageId: "p", type: "chart", tableId: "tbl_1", title: "Amount by Due" },
+    config: { filters: [], measure: { op: "sum", fieldId: "f_amount" }, groupBy: { fieldId: "f_due", step: "month" }, showAs: "line" },
+  });
+});
+
+test("a chart that counts is named after its rows, and its settings ask again for a grouping that was deleted", async () => {
+  const at = { x: 0, y: 0, w: 6, h: 7 };
+  const user = show(<AddWidgetSheet pageId="p" onClose={vi.fn()} />);
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Chart" }).disabled).toBe(false));
+  await user.click(screen.getByRole("button", { name: "Chart" }));
+  await user.selectOptions(await combo("Table"), "Invoices");
+  await user.selectOptions(await combo("Group by"), "Creation time");
+  fake.widgets.create.mockResolvedValue({} as never);
+  await user.click(screen.getByRole("button", { name: "Add widget" }));
+  await waitFor(() => expect(fake.widgets.create).toHaveBeenCalledOnce());
+  expect(fake.widgets.create.mock.calls[0]![0]).toMatchObject({
+    title: "Rows by Creation time",
+    config: { groupBy: { createdAt: true, step: "day" }, showAs: "bars" },
+  });
+  cleanup();
+
+  const config = { filters: [], measure: { op: "count" as const }, groupBy: { fieldId: "f_gone", step: "week" as const }, showAs: "line" as const };
+  show(
+    <DataWidgetSettings
+      widget={{ ...{ id: "w1", pageId: "p", type: "chart", title: "Sales", tableId: "tbl_1" }, config, layout: { lg: at, md: at, sm: at } }}
+    />,
+  );
+  fake.tables.get.mockResolvedValue(dated);
+  await user.click(screen.getByRole("button", { name: "Settings of Sales" }));
+  expect(screen.getByText("The chart groups the rows of the table that match these filters.")).toBeTruthy();
+  const groupBy = await combo("Group by");
+  const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
+  expect([groupBy.value, save.disabled]).toEqual(["", true]);
+  await user.selectOptions(groupBy, "Due");
+  fake.widgets.update.mockResolvedValue({} as never);
+  await user.click(save);
+  await waitFor(() => expect(fake.widgets.update).toHaveBeenCalledOnce());
+  expect(fake.widgets.update.mock.calls[0]![0]).toEqual({ id: "w1", config: { ...config, groupBy: { fieldId: "f_due", step: "week" } } });
 });

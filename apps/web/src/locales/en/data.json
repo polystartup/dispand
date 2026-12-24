@@ -48,6 +48,7 @@
   },
   "cell": {
     "checked": "Checked",
+    "unchecked": "Not checked",
     "untitledRow": "Untitled row",
     "noRows": "No rows in that table yet.",
     "noChoices": "No choices yet: add them from the field's menu.",
