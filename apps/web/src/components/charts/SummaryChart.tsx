@@ -21,6 +21,7 @@ function useSize() {
   return { ref, size };
 }
 
+// As numbers: figures beyond about 15 significant digits may be ordered wrongly, while every figure shown stays exact.
 const largest = (groups: Group[]) => groups.reduce((best, g, i) => ((g.value ?? -Infinity) > (groups[best]!.value ?? -Infinity) ? i : best), 0);
 
 type Picked = { key: string | null; tip: boolean };

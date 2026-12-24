@@ -111,6 +111,7 @@ function groupsOf({ groups = [], references = {}, decimals }: Summary, { field, 
   // The read gives a box checked first, and links by their number of rows: here not checked first, and the largest figure first.
   if (field?.type === "checkbox") return read.reverse();
   if (field?.type !== "reference") return read;
+  // As numbers: figures beyond about 15 significant digits may be ordered wrongly, while every figure shown stays exact.
   const height = (g: Group) => g.value ?? -Number.MAX_VALUE;
   return read.sort((a, b) => Number(a.key === null) - Number(b.key === null) || height(b) - height(a));
 }
@@ -118,6 +119,7 @@ function groupsOf({ groups = [], references = {}, decimals }: Summary, { field, 
 /** The chart in one sentence, for a screen reader. */
 function summaryOf(t: Reading["t"], groups: Group[], { line, measure, group }: { line: boolean; measure: string; group: string }): string {
   const known = groups.filter((g) => g.value !== null);
+  // As numbers: figures beyond about 15 significant digits may be ordered wrongly, while every figure shown stays exact.
   const pick = (better: (a: number, b: number) => boolean) => known.reduce((best, g) => (better(g.value!, best.value!) ? g : best), known[0] ?? groups[0]!);
   const named = ({ name, text }: Group) => t("chart.named", { group: name, value: text });
   const ends = { top: named(pick((a, b) => a > b)), bottom: named(pick((a, b) => a < b)) };
