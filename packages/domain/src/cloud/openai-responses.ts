@@ -2,6 +2,7 @@ import OpenAI from "openai";
 import type { ResponseInputItem, ResponseOutputItem } from "openai/resources/responses/responses";
 import {
   fileInput,
+  generatedBytes,
   parseArgs,
   strictCompatible,
   type ChatFile,
@@ -26,7 +27,7 @@ export function createResponsesClient(h: ClientHarness, deps: ClientDeps): Model
   // Every call is capped (`outputCap`), but on an endpoint that doesn't charge, which keeps the harness's own cap only.
   const cap = h.free && !h.maxTokens ? undefined : outputCap(h);
   return {
-    async turn({ system, items, tools, signal, onText, onUsage }) {
+    async turn({ system, items, tools, signal, onText, onUsage, onGenerated }) {
       const create = (withCap: boolean) =>
         client.responses.create(
           {
@@ -65,6 +66,8 @@ export function createResponsesClient(h: ClientHarness, deps: ClientDeps): Model
       });
       let final: OpenAI.Responses.Response | undefined;
       for await (const event of stream) {
+        // Text, reasoning, refusals and tool arguments all stream as `delta`s.
+        if ("delta" in event) onGenerated?.(generatedBytes(event.delta));
         if (event.type === "response.output_text.delta") onText(event.delta);
         else if (event.type === "response.completed" || event.type === "response.incomplete") {
           final = event.response;

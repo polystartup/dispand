@@ -749,6 +749,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     let sentTokens = 0;
     // What the provider counted so far, and when the call started: it is recorded however it ends.
     let reported: Usage | undefined;
+    // The bytes the call streamed back (text, thinking, tool arguments): a cut call's output is sized from them.
+    let generated = 0;
     let at = new Date();
     try {
       const { specs, names } = await this.specs(row.id);
@@ -807,6 +809,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
             signal: execution.controller.signal,
             onText: text.push,
             onUsage: (usage) => (reported = usage),
+            onGenerated: (bytes) => (generated += bytes),
           }),
         ),
       );
@@ -814,15 +817,12 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       try {
         await text.done();
       } finally {
-        // Billed for what the provider counted before it failed or was cut; with nothing counted, an
-        // answer that had begun to stream, or a call a stop cut once sent, is estimated from its size
-        // (so stopping a turn over and over never spends unseen), and a call refused before it, never.
-        if (reported) await this.record(row, execution, harness, at, { usage: reported });
-        else if (text.bytes() > 0 || (execution.controller.signal.aborted && sentTokens > 0))
-          await this.record(row, execution, harness, at, {
-            usage: { input: sentTokens, output: tokensOfSize(text.bytes()) },
-            estimated: true,
-          });
+        // Billed for what the provider counted before it failed or was cut, or for what it streamed back
+        // when that is more (its counts may stop at the start), as the runner sizes a cut call
+        // (`forwardedCall`). A call that streamed anything, or that a stop cut once sent, is recorded
+        // (so stopping a turn over and over never spends unseen); a call refused before it, never.
+        const cut = cutCallUsage(reported, Math.max(generated, text.bytes()), sentTokens, execution.controller.signal.aborted);
+        if (cut) await this.record(row, execution, harness, at, cut);
       }
       // Made again once the session's loop comes back here (a message queued meanwhile joins it,
       // as at any model call), unless its answer had begun to stream: that text is shown already.
@@ -855,8 +855,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     } finally {
       // The call was made, so it is counted even when its text couldn't be written.
       await this.countUsage(row.stepRunId, turn.usage);
-      // A server that reports no usage: counted from what was sent and what came back.
-      const answered = Buffer.byteLength(turn.text + (turn.toolCalls.length > 0 ? JSON.stringify(turn.toolCalls) : ""));
+      // A server that reports no usage: counted from what was sent and what came back, its streamed reasoning included.
+      const answered = Math.max(generated, Buffer.byteLength(turn.text + (turn.toolCalls.length > 0 ? JSON.stringify(turn.toolCalls) : "")));
       await this.record(row, execution, harness, at, { usage: turn.usage ?? { input: sentTokens, output: tokensOfSize(answered) }, estimated: !turn.usage });
     }
     execution.retries = 0;
@@ -1109,6 +1109,16 @@ function sqlIncrement() {
   return sql`${cloudSessions.seq} + 1`;
 }
 
+/**
+ * What a call that failed or was cut is counted at: the provider's counts, its output raised to what
+ * streamed back (`streamedBytes`) when that is more; nothing for a call refused before it was sent.
+ */
+function cutCallUsage(reported: Usage | undefined, streamedBytes: number, sentTokens: number, stopped: boolean) {
+  const streamed = tokensOfSize(streamedBytes);
+  if (!reported && streamed === 0 && !(stopped && sentTokens > 0)) return undefined;
+  const output = Math.max(reported?.output ?? 0, streamed);
+  return { usage: { ...(reported ?? { input: sentTokens }), output }, estimated: !reported || output > reported.output };
+}
 /**
  * Text deltas as events, one at a time: what streams in while one is being written goes out as
  * the next one, so a fast model doesn't queue a write per token. Each is within the protocol's size.

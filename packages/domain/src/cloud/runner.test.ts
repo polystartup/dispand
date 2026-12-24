@@ -1593,6 +1593,40 @@ test("a call that fails after its provider reported usage is recorded, and one r
   ).toEqual([{ input: 100, cacheRead: 20, output: 7, estimated: false }]);
 });
 
+test("a call cut mid-answer counts what it streamed when the provider's counts say less, and never less than they say", async () => {
+  const model = fakeModel(
+    // Counts from the start only (as Anthropic's), then 120,000 bytes of tool arguments: about 40,000 tokens.
+    (input) => {
+      input.onUsage?.({ input: 120, output: 1, cacheRead: 20 });
+      input.onGenerated?.(120_000);
+      throw Object.assign(new Error("cut"), { status: 400 });
+    },
+    // Counts above what streamed: they stand.
+    (input) => {
+      input.onUsage?.({ input: 120, output: 50_000 });
+      input.onGenerated?.(30);
+      throw Object.assign(new Error("cut"), { status: 400 });
+    },
+    // No counts, no text, no stop: a connection cut while a tool call was written is counted too.
+    (input) => {
+      input.onGenerated?.(30_000);
+      throw Object.assign(new Error("cut"), { status: 400 });
+    },
+  );
+  const { engine, workflow } = await setup(buttonStep, { client: model.client });
+  for (let i = 0; i < 3; i++) await until(engine, await engine.startRun(workflow.id), "failed");
+  const rows = await engine.db
+    .select({ input: spendingCalls.inputTokens, output: spendingCalls.outputTokens, estimated: spendingCalls.estimated })
+    .from(spendingCalls)
+    .orderBy(spendingCalls.at);
+  expect(rows).toEqual([
+    { input: 100, output: 40_000, estimated: true },
+    { input: 120, output: 50_000, estimated: false },
+    { input: expect.any(Number), output: 10_000, estimated: true },
+  ]);
+  expect(rows[2]!.input).toBeGreaterThan(0);
+});
+
 test("a call a stop cuts before any usage or text is still counted, estimated from what it sent", async () => {
   let release!: () => void;
   const held = new Promise<void>((resolve) => {
@@ -1728,6 +1762,17 @@ test("a call stopped while it reserves is neither sent nor counted", async () =>
   await runner.close();
   expect(model.inputs).toHaveLength(0);
   expect(await context.db.select().from(spendingCalls)).toEqual([]);
+});
+
+test("a call that ends without usage counts what it streamed, reasoning included, when its answer is shorter", async () => {
+  const model = fakeModel((input) => {
+    input.onGenerated?.(30_000);
+    return { text: "Hi." };
+  });
+  const { engine, workflow } = await setup(buttonStep, { client: model.client });
+  await until(engine, await engine.startRun(workflow.id), "succeeded");
+  const [row] = await engine.db.select().from(spendingCalls);
+  expect(row).toMatchObject({ outputTokens: 10_000, estimated: true });
 });
 
 test("a call whose provider reports no usage is estimated from its size and flagged", async () => {

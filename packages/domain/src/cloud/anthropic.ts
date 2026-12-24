@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
   fileInput,
+  generatedBytes,
   parseArgs,
   strictCompatible,
   type ChatFile,
@@ -31,7 +32,7 @@ export function createAnthropicClient(h: ClientHarness, deps: ClientDeps): Model
     maxRetries: 0,
   });
   return {
-    async turn({ system, items, tools, signal, onText, onUsage }) {
+    async turn({ system, items, tools, signal, onText, onUsage, onGenerated }) {
       const stream = client.messages.stream(
         {
           model: h.model,
@@ -81,6 +82,7 @@ export function createAnthropicClient(h: ClientHarness, deps: ClientDeps): Model
         }
         if (usage && (event.type === "message_start" || event.type === "message_delta")) onUsage?.(usage);
         if (event.type !== "content_block_delta") continue;
+        onGenerated?.(generatedBytes(event.delta));
         if (event.delta.type === "text_delta") onText(event.delta.text);
         else if (event.delta.type === "input_json_delta") json.set(event.index, (json.get(event.index) ?? "") + event.delta.partial_json);
       }

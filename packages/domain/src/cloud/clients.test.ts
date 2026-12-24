@@ -151,3 +151,27 @@ test("an account out of credit isn't asked again, however the provider says so, 
   expect(retryDelay(cut, 0)).toBeDefined();
   expect(providerError(cut, h)).toBe(stored("cloud.fail.unreachable", { host: "api.openai.com" }));
 });
+
+test.each([
+  ["anthropic", { kind: "anthropic" as const, model: "claude-opus-5-5", systemPrompt: "", apiKey: "k" }, "anthropic-tool-use.sse"],
+  ["openai", { kind: "openai" as const, model: "gpt-5.6", systemPrompt: "", apiKey: "k" }, "responses-tool-use.sse"],
+  [
+    "openai-compatible",
+    { kind: "openai-compatible" as const, model: "m", systemPrompt: "", apiKey: "k", baseUrl: "https://llm.example/v1" },
+    "chat-tool-use.sse",
+  ],
+] as const)("the %s client sizes every streamed delta, its tool arguments too, for a call cut before its counts", async (_kind, harness, name) => {
+  const fetch = async () => new Response(fixture(name), { status: 200, headers: { "content-type": "text/event-stream" } });
+  let generated = 0;
+  const tools = [{ name: "web_search", description: "Search", inputSchema: { type: "object" } }];
+  const turn = await createModelClient(harness, { fetch }).turn({
+    system: "",
+    items: [{ role: "user", text: "Find dispand" }],
+    tools,
+    ...collect(),
+    onGenerated: (bytes) => (generated += bytes),
+  });
+  // The text and the tool's arguments, as streamed: `{"query":"dispand","limit":3}`.
+  expect(turn.text).toBe("Let me search.");
+  expect(generated).toBeGreaterThanOrEqual(Buffer.byteLength(turn.text) + Buffer.byteLength(JSON.stringify(turn.toolCalls[0]!.args)));
+});
