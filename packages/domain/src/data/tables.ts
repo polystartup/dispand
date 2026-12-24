@@ -1,8 +1,9 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, eq, inArray, isNull, sql, ne } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, type SQL, sql, ne } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import {
+  agents,
   agentTables,
   attachments,
   fields as fieldsTable,
@@ -613,18 +614,25 @@ async function refuseIfParent(tx: Tx, field: FieldRow) {
   if (table?.parentFieldId === field.id) throw new ORPCError("CONFLICT", message("data.field.isParent", { field: field.name }));
 }
 
+/** Triggers as a refusal names them, each with its agent: the web app lists them per agent, and two may share a name. */
+const namedTriggers = (list: { name: string; agent: string }[]) => ({
+  count: list.length,
+  triggers: list.map((t) => `${t.name} (${t.agent})`).join(", "),
+});
+
+/** The triggers that are on and match `where`, each with its agent's name. */
+const triggersOn = (tx: Tx, where: SQL) =>
+  tx
+    .select({ name: triggers.name, agent: agents.name })
+    .from(triggers)
+    .innerJoin(agents, eq(agents.id, triggers.agentId))
+    .where(and(eq(triggers.enabled, true), where))
+    .orderBy(asc(triggers.createdAt), asc(triggers.id));
+
 /** A field can't go while a trigger that is on names it among those it watches: the trigger would stay on and start nothing. */
 async function refuseIfWatched(tx: Tx, field: FieldRow) {
-  const watching = await tx
-    .select({ name: triggers.name })
-    .from(triggers)
-    .where(and(eq(triggers.enabled, true), sql`${triggers.config} -> 'fields' @> ${JSON.stringify([field.id])}::jsonb`))
-    .orderBy(asc(triggers.createdAt), asc(triggers.id));
-  if (watching.length > 0)
-    throw new ORPCError(
-      "CONFLICT",
-      message("data.field.watched", { count: watching.length, field: field.name, triggers: watching.map((t) => t.name).join(", ") }),
-    );
+  const watching = await triggersOn(tx, sql`${triggers.config} -> 'fields' @> ${JSON.stringify([field.id])}::jsonb`);
+  if (watching.length > 0) throw new ORPCError("CONFLICT", message("data.field.watched", { ...namedTriggers(watching), field: field.name }));
 }
 
 const removeField = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
