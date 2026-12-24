@@ -173,14 +173,18 @@ test("a conversation can't pass for the workspace's, nor a step for another Job'
   expect(await forged("eventFires", "ef3", (r) => (r.status = "deferred"))).toEqual([{ key: "archive.record", values: { record: "ef3", at: "eventId" } }]);
 });
 
-test("what the product finds by its id alone is of one Job: a session, a question, a message, a proposal and a file", async () => {
+test("what the product finds by its id alone is of one Job: a session and its folder, a question, a message, a proposal and a file", async () => {
   const file = [{ fileId: "a3", name: "photo.png", image: true }];
+  const { start } = history().steps[0]!;
+  const cli = { cliSession: "0f6b", sessionId: null };
   const cases: [HistoryKind, string, Record<string, unknown>, [id: string, at: string]][] = [
     // What is sent to a step's session goes into its transcript, whoever that is of.
     ["steps", "sr2", { sessionId: "cs2" }, ["cs2", "stepId"]],
     ["steps", "sr5", { resumeAfter: { sessionId: "cs2", ended: false } }, ["cs2", "stepId"]],
     ["steps", "sr3", { resumeAfter: { sessionId: "x2", ended: false } }, ["sr3", "resumeAfter.sessionId"]],
     ["steps", "sr1", { start: { ...history().steps[0]!.start, sessionId: "cs2" } }, ["sr1", "start.sessionId"]],
+    // A runner goes on with the CLI's session it finds in the folder of another person's step, whose name for it goes with it.
+    ["steps", "sr2", { start: { ...start, sessionId: "x2", resume: cli, files: [] }, resume: cli }, ["sr2", "start.runKey"]],
     // An answer goes to the session its question names, a runner's too.
     ["questions", "qu3", { sessionId: "cs1" }, ["qu3", "sessionId"]],
     ["questions", "qu2", { sessionId: "x2" }, ["qu2", "sessionId"]],
