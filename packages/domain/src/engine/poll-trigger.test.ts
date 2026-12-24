@@ -795,6 +795,38 @@ test("a server returning next links forever is read 20 pages a poll; the walk go
   expect(await cursorOf()).toBeNull();
 });
 
+test("a walk past 20 pages whose token expired before the next poll starts over and then goes on at once, to its end", async () => {
+  const s = await setup();
+  const trigger = await watchPaged(s);
+  s.mailbox.push(...mails("old", 25, "2026-11-12T08:30:00.000Z"));
+  // One mail a page; a next page's token is taken for one minute.
+  const polls: PollCaller = {
+    call: async (_tool, _action, args) => {
+      const [from, issued] = typeof args.skiptoken === "string" ? args.skiptoken.split("@").map(Number) : [0, s.time.now().getTime()];
+      if (s.time.now().getTime() - issued! > MINUTE) return { ok: false, error: "expired" };
+      const next = from! + 1 < s.mailbox.length ? { "@odata.nextLink": `https://graph.example.com/?$skiptoken=${from! + 1}@${s.time.now().getTime()}` } : {};
+      return { ok: true, data: { value: s.mailbox.slice(from, from! + 1), ...next }, hasMore: false };
+    },
+  };
+  const scheduler = s.scheduler(polls);
+  await scheduler.tick();
+  s.time.add(5 * MINUTE);
+  await scheduler.tick();
+  s.time.add(5 * MINUTE);
+  await scheduler.tick();
+  s.time.add(SCHEDULER_TICK_MS);
+  await scheduler.tick();
+  expect((await s.pollsOf(trigger.id)).map((p) => [p.status, p.found, p.fresh])).toEqual([
+    ["baseline", 20, 20],
+    ["failed", 0, 0],
+    ["baseline", 20, 0],
+    ["baseline", 5, 5],
+  ]);
+  s.mailbox.unshift(...mails("new", 1, "2026-11-12T09:11:00.000Z"));
+  s.time.add(5 * MINUTE);
+  expect(await scheduler.tick()).toHaveLength(1);
+});
+
 test("a result the server cut short at its own cap (`hasMore`) is polled again on the next tick, through a runner or over HTTP", async () => {
   const s = await setup();
   await onRunner(s);

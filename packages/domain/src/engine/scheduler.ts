@@ -221,7 +221,7 @@ export const NEEDS_SIGN_IN_POLL = stored("tools.fail.pollNeedsSignIn");
 const POLLS_KEPT = 20;
 /** Poll items inserted per statement. */
 const INSERT_CHUNK = 1000;
-/** Pages one poll reads of a walk; past them, the walk goes on at its next interval. */
+/** Pages one poll reads of a walk; past them, the walk goes on at its next interval, or on the next tick once it lost a token between two polls. */
 export const MAX_WALK_PAGES = 20;
 /** Polls in a row that the server cut short and that found nothing new (in a first walk, whatever they found), before the walk ends without the rest. */
 export const MAX_CUT_SHORT = 3;
@@ -695,7 +695,7 @@ export class Scheduler {
   /**
    * One claimed poll: its call, then its items recorded. With a continuation, the walk's next
    * pages follow at once (one fixed query, the server's token passed on each later call), up to
-   * `MAX_WALK_PAGES`; past them the walk goes on at the next interval. In a `scheduler.poll` span
+   * `MAX_WALK_PAGES`; past them the walk goes on at the next interval (`recordPoll`: or the next tick). In a `scheduler.poll` span
    * with counts and kinds only, never an item, an argument, the result or a token.
    */
   private runPoll(c: Claimed, now: Date): Promise<string[]> {
@@ -840,7 +840,14 @@ export class Scheduler {
       if (trigger.pollCursor && (trigger.lastCheckedAt !== null || walk.pages === 1))
         await tx
           .update(triggers)
-          .set({ pollCursor: { ...trigger.pollCursor, token: null } })
+          .set({
+            pollCursor: {
+              ...trigger.pollCursor,
+              token: null,
+              // The poll's first call: its token was lost while it waited.
+              ...(trigger.pollCursor.token !== null && walk.pages === 1 ? { tokenLost: true as const } : {}),
+            },
+          })
           .where(eq(triggers.id, trigger.id));
       return finish("failed", { message: polled.error });
     }
@@ -888,15 +895,19 @@ export class Scheduler {
           : null;
     const set = { ...walk.totals, message: note };
     // Where the walk is: its token kept for the next page, none to start over, or the walk ended.
+    const tokenLost = trigger.pollCursor?.tokenLost;
     const cursor: PollCursor | null =
-      token === null && !again ? null : { lastPoll: c.lastPoll, startedAt: c.startedAt.toISOString(), token, ...(cutShort ? { cutShort } : {}) };
+      token === null && !again
+        ? null
+        : { lastPoll: c.lastPoll, startedAt: c.startedAt.toISOString(), token, ...(cutShort ? { cutShort } : {}), ...(tokenLost ? { tokenLost } : {}) };
     await tx
       .update(triggers)
       .set({
         pollCursor: cursor,
         ...(baseline && cursor === null ? { lastCheckedAt: c.startedAt } : {}),
-        // The server stopped at its own cap: asked again on the next tick, not after the interval.
-        ...(again ? { nextFireAt: now } : {}),
+        // On the next tick, not after the interval: the server stopped at its own cap, or the walk
+        // stopped at 20 pages with a token that wouldn't outlast the interval, as one didn't before.
+        ...(again || (more && tokenLost) ? { nextFireAt: now } : {}),
       })
       .where(eq(triggers.id, trigger.id));
     if (baseline) return finish("baseline", set, [], token);

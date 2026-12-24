@@ -342,8 +342,9 @@ interval }`, interval in seconds, 60 to a day, default 300; migration 0045) make
   trigger's `poll_cursor` keeps the walk's `{{lastPoll}}`, when it began and the next page's
   token; each later call passes the token, a page naming the next is followed at once, one that
   doesn't ends the walk (the cursor cleared: only then does `{{lastPoll}}` move), at most 20 pages
-  a poll (`MAX_WALK_PAGES`; past them the walk goes on from its token at the next interval, and the
-  poll's message says so). A walk's items are first seen when it began, so the next walk's
+  a poll (`MAX_WALK_PAGES`; past them the walk goes on from its token at the next interval, or on the
+  next tick once a token it kept between two polls failed, as one that expires sooner than the
+  interval does; the poll's message says so). A walk's items are first seen when it began, so the next walk's
   `ge {{lastPoll}}` repeats its boundary items, which `poll_items`' key drops. A first walk is a
   baseline across its pages (`last_checked_at` set when it ends). A next page that can't be
   followed (not text, not a link, without the parameter, past 8 KiB) fails the poll. A page that
