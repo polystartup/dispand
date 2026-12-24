@@ -8,6 +8,7 @@ import { Scheduler } from "../engine/scheduler.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { withoutCredentials } from "../harnesses/model.ts";
 import { buildPage } from "../pages/build.ts";
+import { fixtureRepo, installReviewed, updatePlugin } from "../plugins/test-support.ts";
 import { agentsWithTables } from "../platform/rights.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, runnerWithClis } from "../runners/test-support.ts";
@@ -147,7 +148,7 @@ async function modelOf(context: Context) {
         return {
           ...{ ...common, source: "git" as const, marketplaceId: its("marketplaces", p.marketplaceId!), entryName: p.entryName!, url: p.url!, sha: p.sha! },
           ...{ community: p.community, root: p.nativeRoot },
-          entry: skills || manifest ? { ...(skills ? { skills } : {}), ...(manifest ? { manifest: manifest as Record<string, unknown> } : {}) } : null,
+          entry: skills || manifest ? { ...(skills ? { skills } : {}), ...(manifest ? { manifest: JSON.stringify(manifest) } : {}) } : null,
           native: p.nativeSha && p.nativeDigest ? { sha: p.nativeSha, digest: p.nativeDigest } : null,
         };
       }),
@@ -443,4 +444,49 @@ test("a field edited, a row deleted and a file swept while changes of rows still
   expect(pages[0]!.approvals[0]!.code).toBe(
     `<script>show("${inCode(its("tables", table.id))}", "${inCode(of(stage.id))}", "${gone.id}", "dispand:f999 dispand:r999")</script>`,
   );
+});
+
+/** A marketplace of one plugin in a repository of its own, whose entry says what `entry` does. */
+async function market(context: Context, files: Record<string, string>, entry: object = {}) {
+  const plugin = fixtureRepo(files);
+  const listing = (more: object) => ({
+    ".claude-plugin/marketplace.json": JSON.stringify({ name: "firms", plugins: [{ name: "crm", source: { source: "url", url: plugin.url }, ...more }] }),
+  });
+  const repo = fixtureRepo(listing(entry));
+  onTestFinished(() => (plugin.remove(), repo.remove()));
+  const { id: marketplaceId } = await call(router.marketplaces.add, { url: repo.url }, { context });
+  /** Changes the entry, and has the marketplace read again. */
+  const relist = async (more: object) => (repo.commit(listing(more)), call(router.marketplaces.sync, { id: marketplaceId }, { context }));
+  return { plugin, repo, relist, ref: { marketplaceId, entryName: "crm" } };
+}
+/** Nothing answers there: a tool's actions are then not listed, and it is kept. */
+const NOWHERE = "http://127.0.0.1:9/mcp";
+
+test("a plugin's addresses with a setting or a query, its entry's large manifest, and an address of many secrets", async () => {
+  const { context } = await workspace();
+  const TOKEN = "t0ken-value";
+  const servers = (search: string) => ({
+    ".mcp.json": JSON.stringify({ mcpServers: { crm: { type: "http", url: `${NOWHERE}?auth=Bearer%20\${TOKEN}` }, search: { type: "http", url: search } } }),
+  });
+  // Under what the product reads of a marketplace, and past a line of the archive.
+  const manifest = { commands: { note: `é${"x".repeat(3 * 1024 * 1024)}` } };
+  const { plugin, ref } = await market(context, { ...servers(NOWHERE), "skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets\n---\n" }, manifest);
+  const { pluginId } = await installReviewed(context, { ...ref, skills: ["greet"], mcpServers: ["crm", "search"], settings: { crm: { TOKEN } } });
+  plugin.commit(servers(`${NOWHERE}?design=compact`));
+  await updatePlugin(context, pluginId);
+  // Each secret of the address, as it is sent and decoded: one decodes to what no text may hold.
+  const many = `${NOWHERE}?${Array.from({ length: 105 }, (_, i) => `key${i}=v${i}`).join("&")}&token=a%00b&k}key=v`;
+  await call(router.tools.create, { name: "Many", url: many, transport: "streamable-http", headers: {} }, { context });
+
+  const { tools, plugins, secrets } = await exported(context);
+  const http = (name: string) => tools.find((t) => t.name === name) as Extract<SetupRecord<"tools">, { kind: "http" }>;
+  const secretOf = (name: string) => secrets.find((s) => s.field === "url" && s.toolId === http(name).id)?.value as { url: string; secrets: string[] };
+  expect(http("crm")).toMatchObject({ url: `${NOWHERE}?auth=\${auth}`, plugin: { upstream: { url: `${NOWHERE}?auth=\${auth}` } } });
+  expect(secretOf("crm")).toEqual({ url: `${NOWHERE}?auth=Bearer%20${TOKEN}`, secrets: [TOKEN] });
+  expect(http("search")).toMatchObject({ url: `${NOWHERE}?design=\${design}`, plugin: { upstream: { url: `${NOWHERE}?design=\${design}` } } });
+  expect(secretOf("search").url).toBe(`${NOWHERE}?design=compact`);
+  expect(secretOf("Many")).toMatchObject({ url: many });
+  expect(secretOf("Many").secrets).toEqual(expect.arrayContaining(["v0", "v104", "a%00b"]));
+  const git = plugins.find((p) => p.source === "git")!;
+  expect(JSON.parse(git.entry!.manifest!)).toEqual(manifest);
 });

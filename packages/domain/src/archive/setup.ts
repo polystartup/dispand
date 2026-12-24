@@ -28,7 +28,7 @@ import { KEPT_VERSIONS } from "../pages/versions.ts";
 import { BUNDLES, MAX_AGENT_TABLES } from "../platform/bundles.ts";
 import { AgentFrontmatter, MAX_DEFINITIONS, PrimitiveDefinition } from "../plugins/definitions.ts";
 import { EntryRef, SourceUrl } from "../plugins/marketplace-procedures.ts";
-import { allStorable, MAX_SKILL_FOLDER, MAX_SKILL_FOLDERS } from "../plugins/marketplace.ts";
+import { allStorable, MAX_MARKETPLACE_BYTES, MAX_SKILL_FOLDER, MAX_SKILL_FOLDERS } from "../plugins/marketplace.ts";
 import { ELEMENT_FIELDS } from "../plugins/overrides.ts";
 import { Name as RunnerName } from "../runners/procedures.ts";
 import { MAX_DESCRIPTION, MAX_FILES, SKILL_NAME } from "../skills/package.ts";
@@ -66,6 +66,7 @@ import {
   FieldRecord,
   FileRecord,
   Id,
+  isObject,
   type Kind,
   MAX_RECORDS,
   oneOf,
@@ -96,11 +97,12 @@ function maxOf(schema: z.core.$ZodType): number {
 /** The most an archive takes of what the product sets no limit to. */
 const MAX_CREATED = 10_000;
 const MAX_ISSUERS = 20;
-const MAX_URL_SECRETS = 100;
+/** An address of 2,000 characters has room for some 330 parameters, each kept as it is sent and decoded. */
+const MAX_URL_SECRETS = 700;
+/** An address with its secrets' names in their place: a parameter takes up to twice its length, and a character nine once encoded. */
+const MAX_TEMPLATE = 18 * 2000;
 // Sizes, in bytes. Where the product counts characters, each may take three.
 const MAX_OAUTH_JSON = 256 * 1024;
-/** What a line has room for whole: parts can't split what someone else defines. */
-const MAX_ENTRY_JSON = 1000 * 1024;
 const MAX_ARGUMENTS_JSON = 3 * MAX_POLL_ARGUMENTS;
 /** A poll's key is at most 500 characters, a delivery's 204. */
 const MAX_ITEM_KEY = 16 * 1024;
@@ -110,6 +112,19 @@ const MAX_ITEM_CONTENT = 6 * Math.max(MAX_ITEM_BYTES, MAX_WEBHOOK_BODY_BYTES) + 
 /** A text that may pass the ceiling of a line alone: in parts, a list of its pieces (`parts.ts`). */
 const LongText = <T extends z.ZodType>(text: T) =>
   z.preprocess((value) => (Array.isArray(value) && value.every((piece) => typeof piece === "string") ? value.join("") : value), text);
+
+/** An object someone else defines, as the text of its JSON: past the ceiling of a line, its keys could be taken for the parts' own. */
+export const EntryManifest = LongText(
+  z.string().refine((text) => {
+    if (Buffer.byteLength(text) > MAX_MARKETPLACE_BYTES) return false;
+    try {
+      const value: unknown = JSON.parse(text);
+      return isObject(value) && allStorable(value);
+    } catch {
+      return false;
+    }
+  }),
+);
 
 const At = z.iso.datetime();
 /** What someone else defines, as JSON: measured before anything reads it. It holds no id of the archive. */
@@ -238,7 +253,7 @@ const PluginRecord = oneOf("source", [
      */
     entry: only({
       skills: z.array(StorableText(MAX_SKILL_FOLDER)).max(MAX_SKILL_FOLDERS).optional(),
-      manifest: JsonObject(MAX_ENTRY_JSON).optional(),
+      manifest: EntryManifest.optional(),
     }).nullable(),
     /** The files a manager approved for agents' sessions, and the commit they were read at. */
     native: only({ sha: z.string().regex(/^[0-9a-f]{40}$/), digest: z.string().regex(/^sha256:[0-9a-f]{64}$/) }).nullable(),
@@ -253,8 +268,8 @@ const PluginRecord = oneOf("source", [
   }),
 ]);
 
-/** An address that holds a secret is a secret (`url`): here it is its template. */
-const ToolUrl = StorableText(maxOf(Url)).refine((url) => splitSecretUrl(url).secretUrl === undefined);
+/** An address that holds a secret is a secret (`url`): here it is its template, as the product shows it. */
+const ToolUrl = StorableText(MAX_TEMPLATE).refine((url) => splitSecretUrl(url).url === url);
 const tool = {
   id: Id("tools"),
   ownerId: Person,

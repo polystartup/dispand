@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { expect, test } from "vitest";
 import { z } from "zod";
 import { MAX_CONSULTS } from "../agents/consults.ts";
+import { type EntryManifest, MAX_MARKETPLACE_BYTES } from "../plugins/marketplace.ts";
 import { readPlugin } from "../plugins/read-plugin.ts";
 import { MAX_REQUIRED_TOOLS, rebaseFiles } from "../skills/procedures.ts";
 import { CELL_LIMITS } from "../data/fields.ts";
@@ -183,7 +184,7 @@ const setup = (): Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"
       entryName: "greeter",
       source: "git",
       root: "plugins/greeter",
-      entry: { skills: ["./skills/greet"], manifest: { mcpServers: { crm: { type: "http", url: "https://crm.example.com/mcp" } } } },
+      entry: { skills: ["./skills/greet"], manifest: JSON.stringify({ mcpServers: { crm: { type: "http", url: "https://crm.example.com/mcp" } } }) },
       native: { sha: SHA, digest: `sha256:${HASH}` },
       created: {
         tables: [{ tableId: "t1", from: "primitive:Companies" }],
@@ -754,7 +755,12 @@ test("a plugin an entry of another repository defines is read again as it was, a
     await mkdir(join(root, "greeting"));
     await writeFile(join(root, "greeting/SKILL.md"), "---\nname: greeting\ndescription: Greets\n---\nHi");
     const { skills, manifest } = { ...git.entry!, skills: ["./greeting"] };
-    const contents = await readPlugin(root, { name: git.entryName, source: { type: "path", path: "." }, skills, manifest: manifest! });
+    const contents = await readPlugin(root, {
+      name: git.entryName,
+      source: { type: "path", path: "." },
+      skills,
+      manifest: JSON.parse(manifest!) as EntryManifest,
+    });
     expect(contents.skills.map((s) => s.name)).toEqual(["greeting"]);
     expect(contents.mcpServers.map((s) => s.name)).toEqual(["crm"]);
   } finally {
@@ -799,8 +805,8 @@ test("tokens, codes and sessions have no place in an archive, and a secret none 
   expect(await forged("secrets", "s6", (r) => put(r, "value.pending", { state: "x", userId: "u" }))).toEqual([
     { key: "archive.unknownKey", values: { record: "s6", key: "pending" } },
   ]);
-  // An address holding one is a secret itself.
-  expect(await forged("tools", "tl4", (r) => (r.url = `https://search.example.com/mcp?key=${MARK}`))).toEqual([
+  // An address holding one is a secret itself: the writer puts its name in its place, as the product shows it.
+  expect(await forged("tools", "tl4", (r) => (r.url = `https://search.example.com/mcp?key=${MARK}`), true)).toEqual([
     { key: "archive.record", values: { record: "tl4", at: "url" } },
   ]);
   expect(await forged("harnesses", "h5", (r) => (r.baseUrl = `https://ada:${MARK}@models.example.com`))).toEqual([
@@ -913,7 +919,6 @@ const OWN_IDS = new Set([
 const OPAQUE = [
   "changes after",
   "changes before",
-  "plugins entry.manifest",
   "rows cells",
   "secrets value.discovery",
   "secrets value.issuers[].client",
@@ -1130,17 +1135,18 @@ test("JSON nested past what can be measured is a problem, not a crash", async ()
 /** The most bytes a string or someone else's JSON takes in a record, each character escaped in six; null where the schema's own form keeps it short. */
 function mostBytes(at: string, schema: z.core.$ZodType): number | null {
   // In bytes, by the procedures and `setup.ts`; a cell is a long text at most.
+  if (at === "plugins entry.manifest") return MAX_MARKETPLACE_BYTES;
   if (OPAQUE.includes(at)) return Math.max(6 * CELL_LIMITS["long-text"] + 2, 1000 * 1024);
   const checks = (schema._zod.def.checks ?? []).map((c) => c._zod.def as { maximum?: number });
   const max = checks.find((c) => c.maximum !== undefined)?.maximum;
   return schema._zod.def.type === "string" && max !== undefined ? 6 * max + 2 : null;
 }
 
-test("only an item's content and a page's code may pass the ceiling of a line alone, and both are read from pieces", () => {
+test("only an item's content, a page's code and an entry's manifest may pass the ceiling of a line alone, and all are read from pieces", () => {
   const large = KINDS.flatMap((kind) =>
     [...placesOf(RECORDS[kind])].flatMap(({ path, schema }) => ((mostBytes(`${kind} ${path}`, schema) ?? 0) > MAX_LINE_BYTES ? [`${kind} ${path}`] : [])),
   );
-  expect(large).toEqual(["items content", "pages approvals[].code"]);
+  expect(large).toEqual(["plugins entry.manifest", "items content", "pages approvals[].code"]);
   const pieces = { ...setup().items[1]!, content: ["a", "", "b"] };
   expect(SETUP.items.parse(pieces).content).toBe("ab");
   expect(SETUP.items.safeParse({ ...pieces, content: ["a", 1] }).success).toBe(false);
@@ -1471,6 +1477,26 @@ test("what the product stored past a limit is repaired as it is written, never r
   expect(read.tools[0]!.disabled).toEqual(["search", ...old.slice(2), "huge"]);
   expect(read.tools[0]!.pollable).toEqual([...old.slice(1), "search"]);
   expect(SETUP.agents.parse({ ...agents[0]!, toolIds: Array.from({ length: 100 }, (_, i) => `tl${i + 1}`) }).toolIds).toHaveLength(100);
+});
+
+test("an entry's manifest is as large as the marketplace file it was in, and one that outgrew it is left out", async () => {
+  const [git, ...others] = setup().plugins as [Extract<SetupRecord<"plugins">, { source: "git" }>, ...Setup["plugins"]];
+  const manifestOf = async (manifest: string, entry: object = {}) => {
+    const { plugins } = await readBack(await written({ plugins: [{ ...git, entry: { ...entry, manifest } }, ...others] }));
+    return (plugins[0] as typeof git).entry;
+  };
+  const most = JSON.stringify({ hooks: "x".repeat(MAX_MARKETPLACE_BYTES - 12) });
+  expect(Buffer.byteLength(most)).toBe(MAX_MARKETPLACE_BYTES);
+  expect((await manifestOf(most))!.manifest === most).toBe(true);
+  // A number of four characters there takes 21 as JSON.
+  expect(SETUP.plugins.safeParse({ ...git, entry: { manifest: `${most} ` } }).success).toBe(false);
+  const outgrown = JSON.stringify({ hooks: Array(300_000).fill(1e20) });
+  expect(await manifestOf(outgrown)).toBeNull();
+  expect(await manifestOf(outgrown, { skills: ["./greet"] })).toEqual({ skills: ["./greet"] });
+  for (const manifest of ["[]", "{", JSON.stringify({ hooks: "\0" })])
+    expect(await forged("plugins", "pl1", (r) => put(r, "entry.manifest", manifest), true)).toEqual([
+      { key: "archive.record", values: { record: "pl1", at: "entry.manifest" } },
+    ]);
 });
 
 /** Places of a list's items that name a record, or a path, more than once may: what the items say of it differs. */
