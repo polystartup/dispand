@@ -293,6 +293,34 @@ test("a former owner keeps their tokens only where they are still assigned", asy
   expect(await s.ended()).toEqual([{ ...s.row(lost, s.b.workspaceId), ownerId: s.owner.ownerId }]);
 });
 
+test("a manager's token reads no manager-only group while its person is a member, and all of its groups once they manage again", async () => {
+  const s = await tokensInTwo();
+  const { workspaceId } = s.a;
+  const assign = (by: Owner, userId: string, role: "manager" | "member") => call(router.organization.assign, { userId, workspaceId, role }, { context: by });
+  const gives = async (token: string) => {
+    const found = await findAccessToken(s.db, token);
+    return found && { role: found.role, groups: found.groups };
+  };
+  const all: Groups = ["jobs", "audit", "usage"];
+  await assign(s.owner, "pat", "manager");
+  const pats = await make(at(s.pat, workspaceId), "Pat's", all);
+  expect(await gives(pats.token)).toEqual({ role: "manager", groups: all });
+  await assign(s.owner, "pat", "member");
+  expect(await gives(pats.token)).toEqual({ role: "member", groups: ["jobs"] });
+  await assign(s.owner, "pat", "manager");
+  expect(await gives(pats.token)).toEqual({ role: "manager", groups: all });
+
+  // A former owner who stays a member, then manages.
+  const formerId = s.owner.ownerId;
+  await assign(s.owner, formerId, "member");
+  const formers = await make(s.owner, "Ada's", all);
+  expect(await gives(formers.token)).toEqual({ role: "owner", groups: all });
+  await call(router.organization.transferOwnership, { userId: "pat" }, { context: s.owner });
+  expect(await gives(formers.token)).toEqual({ role: "member", groups: ["jobs"] });
+  await assign(at(s.pat, workspaceId), formerId, "manager");
+  expect(await gives(formers.token)).toEqual({ role: "manager", groups: all });
+});
+
 test("a removal and the end of the person's tokens commit together, or not at all", async () => {
   const s = await tokensInTwo();
   const failing = failingAudit(s.db, "token.ended");

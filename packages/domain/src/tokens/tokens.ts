@@ -5,7 +5,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { accessTokens, workspaces } from "../db/schema.ts";
 import { authorize, type Role } from "../workspace/authorize.ts";
-import type { TokenGroup } from "./model.ts";
+import { MANAGER_GROUPS, type TokenGroup } from "./model.ts";
 
 // Access tokens: a person's own credentials for scripts, each for one workspace and some read
 // groups. A token gives what its person has there now, never more, until its end date; it ends
@@ -16,10 +16,12 @@ export const TOKEN_PREFIX = "dpt_";
 const TOKEN_SHAPE = /^dpt_[A-Za-z0-9_-]{43}$/;
 const USED_EVERY_MS = 60_000;
 
+export const manages = (role: Role | null) => role === "owner" || role === "manager";
+
 /** A token as it is stored: the SHA-256 of all of it. */
 export const digestOf = (token: string) => createHash("sha256").update(token).digest("hex");
 
-/** Whom a token acts for and where, with their role there read now, and what it reads. */
+/** Whom a token acts for and where, with their role there read now, and what it reads: a manager's groups only while they manage. */
 export type FoundToken = { userId: string; organizationId: string; workspaceId: string; role: Role; groups: TokenGroup[] };
 
 /**
@@ -57,7 +59,7 @@ export async function findAccessToken(db: Db, bearer: string): Promise<FoundToke
         .update(accessTokens)
         .set({ lastUsedAt: now })
         .where(and(eq(accessTokens.id, id), or(isNull(accessTokens.lastUsedAt), lt(accessTokens.lastUsedAt, stale))));
-    return { userId, organizationId, workspaceId, role, groups: token.groups };
+    return { userId, organizationId, workspaceId, role, groups: manages(role) ? token.groups : token.groups.filter((g) => !MANAGER_GROUPS.includes(g)) };
   });
 }
 

@@ -258,7 +258,8 @@
   changed, every reader is told; what the Audit says changed, only its kind and only to whoever may read the Audit (`manages`, `rpc/context.ts`).
 - **A person's access tokens end with their access to the workspace.** A member or a manager makes tokens for scripts, each
   for the workspace it was made in; it gives the role its person has there at each use, and none once they only read it
-  (one made a member again finds it working, until its end). Taking them off the workspace or out of the organization, deleting
+  (one made a member again finds it working, until its end). Its `audit` and `usage` groups count only while its person manages the
+  workspace: a manager made a member keeps the token without them, and has them back if they manage again. Taking them off the workspace or out of the organization, deleting
   them, or a transfer that leaves the former owner unassigned, deletes their tokens there in the same transaction, each with its
   `token.ended` row, so a person invited again finds none; a token being made at that moment waits for the removal or is
   ended by it, as making one holds its person's memberships. A member lists and revokes only their own, in the workspace they are
