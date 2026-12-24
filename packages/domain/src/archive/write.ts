@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
-import type { z } from "zod";
 import type { EntryWriter } from "./entries.ts";
 import {
   type ArchiveModel,
   type ArchiveRow,
   checkCells,
   checkCount,
+  checkTables,
   FieldRecord,
   fileEntry,
   FileRecord,
@@ -40,8 +40,9 @@ The ids are the archive's own. It holds no password, key or token, and no one's 
 
 /**
  * Writes the model as an archive, its manifest last. Each record is made of the keys the format has, one by one, and
- * checked as the reader will check it, so nothing else an object carries is written. What records name (a row, a file) is
- * the caller's to keep whole. Throws a `SayError` on what the reader would refuse; what was added by then is no archive.
+ * checked as the reader will check it, so nothing else an object carries is written. Tables and fields are checked against
+ * each other before anything is written. What a row names (a row, a file) is the caller's to keep whole. Throws a
+ * `SayError` on what the reader would refuse; what was added by then is no archive.
  */
 export async function writeArchive(out: EntryWriter, model: ArchiveModel, writtenBy: string): Promise<void> {
   const entries = new Map<string, Manifest["entries"][number]>();
@@ -68,12 +69,12 @@ export async function writeArchive(out: EntryWriter, model: ArchiveModel, writte
     return size;
   }
 
-  /** One kind's entry, a line per item. `pick` names each key the record has. */
-  async function addRecords<T extends { id: string }, R>(kind: Kind, items: Iterable<T> | AsyncIterable<T>, schema: z.ZodType<R>, pick: (item: T) => R) {
+  /** One kind's entry, a line per record, each already as its schema reads it. */
+  async function addRecords(kind: Kind, records: Iterable<{ id: string }> | AsyncIterable<{ id: string }>) {
     async function* lines() {
-      for await (const item of items) {
-        const line = encode(`${JSON.stringify(parseRecord(schema, pick(item), item.id))}\n`);
-        if (line.length > MAX_LINE_BYTES) refuse("archive.lineTooLong", { record: item.id, max: MAX_LINE_BYTES });
+      for await (const record of records) {
+        const line = encode(`${JSON.stringify(record)}\n`);
+        if (line.length > MAX_LINE_BYTES) refuse("archive.lineTooLong", { record: record.id, max: MAX_LINE_BYTES });
         checkCount(kind, ++counts[kind]);
         yield line;
       }
@@ -81,32 +82,32 @@ export async function writeArchive(out: EntryWriter, model: ArchiveModel, writte
     await add(recordsEntry(kind), lines());
   }
 
+  // What is held whole is checked first: a name to change is said before anything is written.
+  for (const kind of ["tables", "fields", "files"] as const) checkCount(kind, model[kind].length);
+  const tables = byId(
+    model.tables.map(({ id, name, primitive, parentFieldId, parentRequired }) =>
+      parseRecord(TableRecord, { id, name, primitive, parentFieldId, parentRequired }, id),
+    ),
+  );
+  const fields = byId(
+    model.fields.map(({ id, tableId, name, type, choices, position, referencesTableId }) =>
+      parseRecord(FieldRecord, { id, tableId, name, type, choices: choices.map((c) => ({ id: c.id, label: c.label })), position, referencesTableId }, id),
+    ),
+  );
+  const files = byId(model.files.map(({ id, name, mediaType, size }) => parseRecord(FileRecord, { id, name, mediaType, size, entry: fileEntry(id) }, id)));
+  checkTables(tables, fields, (check) => check());
+
   await add(README, once(encode(README_TEXT)));
-  await addRecords("tables", model.tables, TableRecord, ({ id, name, primitive, parentFieldId, parentRequired }) => ({
-    id,
-    name,
-    primitive,
-    parentFieldId,
-    parentRequired,
-  }));
-  await addRecords("fields", model.fields, FieldRecord, ({ id, tableId, name, type, choices, position, referencesTableId }) => ({
-    id,
-    tableId,
-    name,
-    type,
-    choices: choices.map((c) => ({ id: c.id, label: c.label })),
-    position,
-    referencesTableId,
-  }));
-  const fields = new Map(model.fields.map((f) => [f.id, f]));
+  await addRecords("tables", tables.values());
+  await addRecords("fields", fields.values());
   async function* rowParts() {
     for await (const row of model.rows) {
       checkCells(row, fields);
-      yield* partsOf(row);
+      for (const part of partsOf(row)) yield parseRecord(RowRecord, part, row.id);
     }
   }
-  await addRecords("rows", rowParts(), RowRecord, (part) => part);
-  await addRecords("files", model.files, FileRecord, ({ id, name, mediaType, size }) => ({ id, name, mediaType, size, entry: fileEntry(id) }));
+  await addRecords("rows", rowParts());
+  await addRecords("files", files.values());
   for (const file of model.files) {
     const entry = fileEntry(file.id);
     if ((await add(entry, file.bytes)) !== file.size) refuse("archive.size", { entry });
@@ -114,6 +115,15 @@ export async function writeArchive(out: EntryWriter, model: ArchiveModel, writte
 
   const manifest = { format: FORMAT, writtenBy, createdAt: new Date().toISOString(), workspace: model.workspace, counts, entries: [...entries.values()] };
   await out.add(MANIFEST, encode(`${JSON.stringify(parseRecord(Manifest, manifest, MANIFEST))}\n`));
+}
+
+function byId<T extends { id: string }>(items: T[]): Map<string, T> {
+  const found = new Map<string, T>();
+  for (const item of items) {
+    if (found.has(item.id)) refuse("archive.twice", { record: item.id });
+    found.set(item.id, item);
+  }
+  return found;
 }
 
 /** The records of a row whose cells are checked: one, or as few as hold it in order when it would pass the ceiling of a line. */

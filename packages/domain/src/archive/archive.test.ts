@@ -113,6 +113,15 @@ async function written(over: Partial<ArchiveModel> = {}): Promise<MemoryArchive>
   return archive;
 }
 
+/** An archive of these tables and fields alone, as anyone could write one: the writer refuses what the reader does. */
+async function forged(tables: object[], fields: object[]): Promise<MemoryArchive> {
+  const archive = await written({ tables: [], fields: [], rows: each([]), files: [] });
+  for (const [kind, records] of Object.entries({ tables, fields })) {
+    forge(archive, `workspace/${kind}.jsonl`, () => records.map((record) => `${JSON.stringify(record)}\n`).join(""));
+  }
+  return archive;
+}
+
 type Manifest = { format: number; counts: Record<string, number>; entries: { name: string; size: number; sha256: string }[] };
 const manifestOf = (archive: MemoryArchive) => JSON.parse(decode(archive.bytes.get("manifest.json"))) as Manifest;
 function editManifest(archive: MemoryArchive, edit: (manifest: Manifest) => void) {
@@ -429,15 +438,21 @@ test("a table has 1 to 200 fields, each with its own name and position", async (
   const fields = (n: number) => Array.from({ length: n }, (_, i) => field(`f${i + 1}`, "t1", i));
   const one = { tables: [TABLES[0]!], rows: each<ArchiveRow>([]), files: [] };
   expect((await readArchive(await written({ ...one, fields: fields(MAX_FIELDS) }))).ok).toBe(true);
-  expect(await problems(await written({ ...one, rows: each([]), fields: fields(MAX_FIELDS + 1) }))).toEqual([
-    { key: "archive.fieldLimit", values: { record: "t1", max: MAX_FIELDS } },
-  ]);
-  expect(await problems(await written({ ...one, rows: each([]), fields: [] }))).toEqual([{ key: "archive.noFields", values: { record: "t1" } }]);
   const same = [field("f1", "t1", 0, { name: "Name" }), field("f2", "t1", 0, { name: "name" })];
-  expect(await problems(await written({ ...one, rows: each([]), fields: same }))).toEqual([
-    { key: "archive.nameTwice", values: { record: "f2", name: "name" } },
-    { key: "archive.positionTwice", values: { record: "f2", position: 0 } },
-  ]);
+  for (const [wrong, found] of [
+    [fields(MAX_FIELDS + 1), [{ key: "archive.fieldLimit", values: { record: "t1", max: MAX_FIELDS } }]],
+    [[], [{ key: "archive.noFields", values: { record: "t1" } }]],
+    [
+      same,
+      [
+        { key: "archive.nameTwice", values: { record: "f2", table: "Companies", name: "name" } },
+        { key: "archive.positionTwice", values: { record: "f2", position: 0 } },
+      ],
+    ],
+  ] as const) {
+    expect(await problems(await forged(one.tables, [...wrong]))).toEqual(found);
+    await expect(written({ ...one, rows: each([]), fields: [...wrong] })).rejects.toMatchObject({ say: found[0] });
+  }
 });
 
 test("a table's fields are at positions 0 to one less than their number", async () => {
@@ -496,7 +511,11 @@ test("a row as large as the product allows is written in parts, and reads back w
     const { id } = await call(router.rows.create, { tableId: table.id }, { context });
     const stored = await call(router.rows.update, { id, values }, { context });
     await call(router.rows.delete, { ids: [id] }, { context });
-    const row = { id: "r1", tableId: "t1", cells: Object.fromEntries(ids.flatMap((id, i) => (id in stored.values ? [[`f${i + 1}`, stored.values[id]!]] : []))) };
+    const row = {
+      id: "r1",
+      tableId: "t1",
+      cells: Object.fromEntries(ids.flatMap((id, i) => (id in stored.values ? [[`f${i + 1}`, stored.values[id]!]] : []))),
+    };
     expect(Object.keys(row.cells)).toHaveLength(cells);
     const archive = await written({ tables: [TABLES[0]!], fields, rows: each([row, { id: "r2", tableId: "t1", cells: { f1: "after" } }]), files: [] });
     const lines = rowLines(archive);
@@ -533,7 +552,9 @@ test("a row is split only when it would pass the ceiling of a line", async () =>
 test("the parts of a row follow each other, are of one table, and each adds a cell", async () => {
   const partsOf = async (...parts: object[]) => {
     const archive = await written();
-    forge(archive, "workspace/rows.jsonl", (text) => text.replace('{"id":"r4","tableId":"t1","cells":{}}', parts.map((part) => JSON.stringify(part)).join("\n")));
+    forge(archive, "workspace/rows.jsonl", (text) =>
+      text.replace('{"id":"r4","tableId":"t1","cells":{}}', parts.map((part) => JSON.stringify(part)).join("\n")),
+    );
     return archive;
   };
   const part = (cells: object, more?: true, over: object = {}) => ({ id: "r4", tableId: "t1", cells, more, ...over });
@@ -627,6 +648,45 @@ test("the ceilings are checked from the manifest, before any entry is read", asy
   expect(await refused((m) => (m.counts.fields = MAX_ALL_FIELDS + 1))).toEqual([{ key: "archive.tooManyFields", values: { max: MAX_ALL_FIELDS } }]);
   expect(await refused((m) => (m.counts.files = MAX_ENTRIES + 1))).toEqual([{ key: "archive.tooManyEntries", values: { max: MAX_ENTRIES } }]);
   expect(new Set(opened)).toEqual(new Set(["manifest.json"]));
+});
+
+test("the writer refuses the tables and fields the reader would, before it writes anything", async () => {
+  const [companies, contacts] = [TABLES[0]!, TABLES[1]!];
+  const one = { tables: [companies], rows: each<ArchiveRow>([]), files: [] };
+  for (const [over, say] of [
+    [
+      { ...one, fields: [field("f1", "t1", 1)] },
+      { key: "archive.position", values: { record: "f1", position: 1, last: 0 } },
+    ],
+    [
+      { ...one, fields: [field("f1", "t1", 0), field("f2", "t9", 0)] },
+      { key: "archive.noTable", values: { record: "f2", id: "t9" } },
+    ],
+    [
+      { ...one, fields: [field("f1", "t1", 0), field("f1", "t1", 1)] },
+      { key: "archive.twice", values: { record: "f1" } },
+    ],
+    [{ tables: [companies, companies] }, { key: "archive.twice", values: { record: "t1" } }],
+    [{ tables: [companies, { ...contacts, primitive: false }] }, { key: "archive.parent", values: { record: "t2" } }],
+  ] as [Partial<ArchiveModel>, Message][]) {
+    const archive = memoryArchive();
+    await expect(writeArchive(archive, model(over), "dispand 0.1.0")).rejects.toMatchObject({ say });
+    expect(archive.bytes.size).toBe(0);
+  }
+});
+
+test("two fields an install took for different, and no other would, stop the export and are named", async () => {
+  // As PGlite's `lower()` keeps them apart, and PostgreSQL's builtin locale doesn't.
+  const db = await testDb();
+  const same = (await db.execute(sql`select lower('\u24B6' collate "C") = lower('\u24D0' collate "C") as same`)) as { rows: unknown[] };
+  expect(same.rows).toEqual([{ same: false }]);
+  const archive = memoryArchive();
+  const fields = [field("f1", "t1", 0, { name: "\u24B6" }), field("f2", "t1", 1, { name: "\u24D0" })];
+  const refused = await writeArchive(archive, model({ tables: [TABLES[0]!], fields, rows: each([]), files: [] }), "dispand 0.1.0").catch((err: unknown) => err);
+  if (!(refused instanceof SayError)) throw new Error("the archive was written");
+  expect(refused.say).toEqual({ key: "archive.nameTwice", values: { record: "f2", table: "Companies", name: "\u24D0" } });
+  expect(english(refused.say.key, refused.say.values)).toContain("“\u24D0”");
+  expect(archive.bytes.size).toBe(0);
 });
 
 test("the writer refuses more tables than the reader takes", async () => {
@@ -732,10 +792,8 @@ test("two field names are the same exactly when the database's index takes them 
       rows: unknown[];
     };
     expect(found.rows, `${a} ${b}`).toEqual([{ same }]);
-    const read = await readArchive(
-      await written({ tables: [TABLES[0]!], fields: [field("f1", "t1", 0, { name: a }), field("f2", "t1", 1, { name: b })], rows: each([]), files: [] }),
-    );
-    if (same) expect(read).toEqual({ ok: false, problems: [{ key: "archive.nameTwice", values: { record: "f2", name: b } }] });
+    const read = await readArchive(await forged([TABLES[0]!], [field("f1", "t1", 0, { name: a }), field("f2", "t1", 1, { name: b })]));
+    if (same) expect(read).toEqual({ ok: false, problems: [{ key: "archive.nameTwice", values: { record: "f2", table: "Companies", name: b } }] });
     else expect(read.ok, `${a} ${b}`).toBe(true);
   }
 });

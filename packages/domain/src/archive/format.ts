@@ -1,6 +1,19 @@
 import { MAX_FILE_BYTES } from "@dispand/runner-protocol";
 import { z } from "zod";
-import { type Cell, CELL_LIMITS, cellSchema, Choices, FIELD_TYPES, type FieldType, IMAGE_TYPES, MAX_CHOICES, MAX_FILE_NAME, Name } from "../data/fields.ts";
+import {
+  type Cell,
+  CELL_LIMITS,
+  cellSchema,
+  Choices,
+  databaseLower,
+  FIELD_TYPES,
+  type FieldType,
+  IMAGE_TYPES,
+  MAX_CHOICES,
+  MAX_FIELDS,
+  MAX_FILE_NAME,
+  Name,
+} from "../data/fields.ts";
 import { isMessageKey, type MessageKey, type MessageValues, SayError } from "../messages/index.ts";
 import { DisplayName, oneLine, StorableText } from "../text.ts";
 
@@ -181,5 +194,45 @@ export function checkCells(row: ArchiveRow, fields: Map<string, ArchiveField>): 
     if (issue?.code === "too_big") refuse("archive.limit", { record: row.id, at: field.name, max: Number(issue.maximum) });
     const chosen = field.type !== "single-select" || value === null || field.choices.some((c) => c.id === value);
     if (issue || !chosen) refuse("archive.cell", { record: row.id, field: field.name });
+  }
+}
+
+/** Runs one check, and says what to do with its problem: stop there, or keep it and go on. */
+export type Attempt = (check: () => void) => void;
+
+/** What tables and fields name, and the limits of a table's fields. The writer checks them too: an archive no install reads is of no use. */
+export function checkTables(tables: Map<string, ArchiveTable>, fields: Map<string, ArchiveField>, attempt: Attempt) {
+  const ofTable = new Map([...tables.keys()].map((id) => [id, { names: new Set<string>(), positions: new Set<number>(), count: 0 }]));
+  for (const field of fields.values()) {
+    const record = field.id;
+    const taken = ofTable.get(field.tableId);
+    if (!taken) {
+      attempt(() => refuse("archive.noTable", { record, id: field.tableId }));
+      continue;
+    }
+    // Said once per table, at the first field past the limit.
+    if (++taken.count > MAX_FIELDS) {
+      if (taken.count === MAX_FIELDS + 1) attempt(() => refuse("archive.fieldLimit", { record: field.tableId, max: MAX_FIELDS }));
+      continue;
+    }
+    const name = databaseLower(field.name);
+    if (taken.names.has(name)) attempt(() => refuse("archive.nameTwice", { record, table: tables.get(field.tableId)!.name, name: field.name }));
+    if (taken.positions.has(field.position)) attempt(() => refuse("archive.positionTwice", { record, position: field.position }));
+    taken.names.add(name);
+    taken.positions.add(field.position);
+    const named = field.referencesTableId;
+    if (named !== null && !tables.has(named)) attempt(() => refuse("archive.noTable", { record, id: named }));
+  }
+  // Different positions, each under the count: every one from 0 on, so a table has a first field.
+  for (const { id: record, tableId, position } of fields.values()) {
+    const last = (ofTable.get(tableId)?.count ?? Infinity) - 1;
+    if (position > last) attempt(() => refuse("archive.position", { record, position, last }));
+  }
+  for (const table of tables.values()) {
+    if (ofTable.get(table.id)!.count === 0) attempt(() => refuse("archive.noFields", { record: table.id }));
+    if (table.parentFieldId === null) continue;
+    const parent = fields.get(table.parentFieldId);
+    const nests = table.primitive && parent?.tableId === table.id && parent.type === "reference" && parent.referencesTableId !== table.id;
+    if (!nests) attempt(() => refuse("archive.parent", { record: table.id }));
   }
 }
