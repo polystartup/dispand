@@ -113,8 +113,13 @@ const foldInPlace = (text: string) =>
  * "echeance" is "échéance"; they are then taken from the text as it was written, at the same place.
  */
 async function passagesOf(db: Db, text: string, { config, terms }: Language): Promise<string[]> {
-  const written = text.normalize("NFC").replace(/[\uE000-\uE002]/g, " ");
-  const folded = foldInPlace(written);
+  // At most 30 marks in a row: composing a long run of them takes quadratic time, and no writing uses more.
+  const written = text
+    .replace(/\p{M}{31,}/gu, (run) => [...run].slice(0, 30).join(""))
+    .normalize("NFC")
+    .replace(/[\uE000-\uE002]/g, " ");
+  // A space in every run of 50 characters, each kept at its length: `ts_headline` reads a long word in quadratic time.
+  const folded = foldInPlace(written).replace(/(\S{49})(\S)/gu, (_, run: string, last: string) => run + " ".repeat(last.length));
   // Any of the words: words far apart are each shown, where all of them together would show none.
   const any = terms.replaceAll(" & ", " | ");
   const result = await db.execute(sql`select ts_headline(${config}::regconfig, ${folded}, ${any}::tsquery, ${HEADLINE}) as found`);
