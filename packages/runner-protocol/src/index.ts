@@ -86,6 +86,7 @@ export {
 export { INPUT_GAP, ReceivedInputs, type Taken } from "./inputs.ts";
 export { cutToolArgs, MAX_TOOL_ARG, MAX_TOOL_ARGS, ToolArg, toolArgs } from "./tool-args.ts";
 export { Grant, MAX_GRANT_TTL_MS, SubscriptionHarness, SubscriptionStatus } from "./subscriptions.ts";
+export type { RunnerDiskMessage } from "./disk.ts";
 export { MAX_PLAN_WINDOWS, PlanLimits, PlanWindow } from "./limits.ts";
 export { PluginHarness, PluginName, PluginSource, PluginOperation, PluginReport, nativeSourceKey, workspacePluginContent } from "./plugins.ts";
 export { JOB_FILES_PATH, RUNNER_ATTACHMENTS_PATH, RUNNER_FILES_PATH, MAX_FILE_BYTES, MAX_RESULT_BODY_BYTES, MAX_RESULT_FILES, resultRefusal } from "./files.ts";
