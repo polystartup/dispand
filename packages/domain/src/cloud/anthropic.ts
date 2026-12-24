@@ -129,8 +129,12 @@ function stopOf(reason: Anthropic.StopReason | null): ModelTurn["stop"] {
       return "max_tokens";
     case "refusal":
       return "refusal";
-    default:
+    case "end_turn":
+    case "stop_sequence":
       return "end";
+    // Broken off, or for a reason not documented: a provider's error, never an answer.
+    default:
+      throw new Anthropic.APIError(undefined, undefined, "The model's answer was broken off", undefined);
   }
 }
 

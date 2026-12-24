@@ -141,6 +141,9 @@ function toTurn(response: OpenAI.Responses.Response): ModelTurn {
     }
   }
   const reason = response.status === "incomplete" ? response.incomplete_details?.reason : undefined;
+  // Cut short for a reason it doesn't document: a provider's error, never an answer.
+  if (response.status === "incomplete" && reason !== "max_output_tokens" && reason !== "content_filter")
+    throw new OpenAI.APIError(undefined, undefined, "The model's answer was broken off", undefined);
   const stop: ModelTurn["stop"] =
     reason === "max_output_tokens" ? "max_tokens" : reason === "content_filter" || refused ? "refusal" : toolCalls.length > 0 ? "tool_use" : "end";
   return {

@@ -99,7 +99,9 @@ export function createChatClient(h: ClientHarness, deps: ClientDeps): ModelClien
         }
         if (delta.refusal) refusal += delta.refusal;
         for (const tc of delta.tool_calls ?? []) {
-          const call = (calls[tc.index] ??= { id: "", name: "", arguments: "" });
+          // Some servers send no index: a name then starts a call, and what has none goes on with the last one.
+          const at = (tc.index as number | undefined) ?? (tc.function?.name ? calls.length : Math.max(calls.length - 1, 0));
+          const call = (calls[at] ??= { id: "", name: "", arguments: "" });
           if (tc.id) call.id = tc.id;
           if (tc.function?.name) call.name += tc.function.name;
           if (tc.function?.arguments) call.arguments += tc.function.arguments;
@@ -110,6 +112,7 @@ export function createChatClient(h: ClientHarness, deps: ClientDeps): ModelClien
       signal.throwIfAborted();
       if (finish === null) throw new Error("The model's stream ended before the response did");
       const present = calls.filter(Boolean);
+      const stop = stopOf(finish, refusal !== "", present.length > 0);
       // Some servers send no id, or one twice: a result answers its call by id, so each call has its own.
       const ids = new Set<string>();
       for (const c of present) {
@@ -124,11 +127,18 @@ export function createChatClient(h: ClientHarness, deps: ClientDeps): ModelClien
           ? { tool_calls: present.map((c) => ({ id: c.id, type: "function" as const, function: { name: c.name, arguments: c.arguments } })) }
           : {}),
       };
-      const stop: ModelTurn["stop"] =
-        finish === "length" ? "max_tokens" : finish === "content_filter" || refusal ? "refusal" : present.length > 0 ? "tool_use" : "end";
       return { text, toolCalls: present.map((c) => ({ id: c.id, name: c.name, args: parseArgs(c.arguments) })), raw, stop, ...(usage ? { usage } : {}) };
     },
   };
+}
+
+/** How an answer ended. One its server broke off, or whose calls can't be found, is a provider's error, never an answer. */
+function stopOf(finish: string, refused: boolean, called: boolean): ModelTurn["stop"] {
+  if (finish === "length" || finish === "model_length") return "max_tokens";
+  if (finish === "content_filter" || refused) return "refusal";
+  if (called && ["stop", "tool_calls", "function_call"].includes(finish)) return "tool_use";
+  if (finish === "stop") return "end";
+  throw new OpenAI.APIError(undefined, undefined, "The model's answer was broken off", undefined);
 }
 
 function filePart(file: ChatFile): OpenAI.Chat.ChatCompletionContentPart {

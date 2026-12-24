@@ -142,6 +142,28 @@ test("an error a provider sends inside its stream is told and retried as the sam
   }
 });
 
+test("an answer that ended for a reason no provider documents fails as the provider's error, never as an answer", async () => {
+  const anthropic = fixture("anthropic-end.sse").replace('"end_turn"', '"broken_off"');
+  const openai = `event: response.incomplete\ndata: ${JSON.stringify({
+    type: "response.incomplete",
+    sequence_number: 1,
+    response: { id: "resp_1", status: "incomplete", incomplete_details: { reason: "broken_off" }, output: [] },
+  })}\n\n`;
+  for (const [kind, sse] of [
+    ["anthropic", anthropic],
+    ["openai", openai],
+  ] as const) {
+    const err = await createModelClient(
+      { kind, model: "m", systemPrompt: "", apiKey: "sk-test" },
+      { fetch: async () => new Response(sse, { status: 200, headers: { "content-type": "text/event-stream" } }) },
+    )
+      .turn({ system: "", items: [{ role: "user", text: "Hi" }], tools: [], ...collect() })
+      .catch((e: unknown) => e);
+    expect(err, kind).toBeInstanceOf(Error);
+    expect(providerError(err, { kind }), kind).toBe(stored("cloud.fail.providerFailed"));
+  }
+});
+
 test("an account out of credit isn't asked again, however the provider says so, and a connection that failed still is", () => {
   const h = { kind: "openai" as const };
   const quota = OpenAI.APIError.generate(429, { error: { type: "insufficient_quota", code: "insufficient_quota" } }, undefined, new Headers());
