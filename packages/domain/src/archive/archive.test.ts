@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
+import { call } from "@orpc/server";
 import { sql } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { CELL_LIMITS, FIELD_TYPES, MAX_CHOICES, MAX_FIELDS } from "../data/fields.ts";
 import { english, type Message, SayError } from "../messages/index.ts";
-import { testDb } from "../runners/test-support.ts";
+import { router } from "../rpc/router.ts";
+import { ownerContext, testDb } from "../runners/test-support.ts";
 import { oneLine } from "../text.ts";
 import { type MemoryArchive, memoryArchive } from "./entries.ts";
 import {
@@ -16,6 +18,7 @@ import {
   MAX_ENTRIES,
   MAX_ENTRY_BYTES,
   MAX_LINE_BYTES,
+  MAX_MANIFEST_BYTES,
   MAX_ROWS,
   MAX_TABLES,
   MAX_TOTAL_BYTES,
@@ -473,6 +476,106 @@ test("a field's choices and referenced table go with its type", async () => {
   }
 });
 
+type Part = { id: string; tableId: string; cells: Record<string, unknown>; more?: boolean };
+const rowLines = (archive: MemoryArchive) => decode(archive.bytes.get("workspace/rows.jsonl")).split("\n").slice(0, -1);
+
+test("a row as large as the product allows is written in parts, and reads back whole", { timeout: 180_000 }, async () => {
+  const context = await ownerContext();
+  const table = await call(router.tables.create, { name: "Texts" }, { context });
+  const ids = [table.fields[0]!.id];
+  for (let n = 1; n < MAX_FIELDS; n++) {
+    ids.push((await call(router.fields.create, { tableId: table.id, name: `Text ${n}`, type: "long-text" }, { context })).id);
+  }
+  const fields = ids.map((_, i) => field(`f${i + 1}`, "t1", i, { type: i === 0 ? "text" : "long-text" }));
+  for (const [character, cells] of [
+    ["漢", 112],
+    ["漢", 199],
+    ["\u0001", 199],
+  ] as const) {
+    const values = Object.fromEntries(ids.slice(1, cells + 1).map((id) => [id, character.repeat(CELL_LIMITS["long-text"])]));
+    const { id } = await call(router.rows.create, { tableId: table.id }, { context });
+    const stored = await call(router.rows.update, { id, values }, { context });
+    await call(router.rows.delete, { ids: [id] }, { context });
+    const row = { id: "r1", tableId: "t1", cells: Object.fromEntries(ids.flatMap((id, i) => (id in stored.values ? [[`f${i + 1}`, stored.values[id]!]] : []))) };
+    expect(Object.keys(row.cells)).toHaveLength(cells);
+    const archive = await written({ tables: [TABLES[0]!], fields, rows: each([row, { id: "r2", tableId: "t1", cells: { f1: "after" } }]), files: [] });
+    const lines = rowLines(archive);
+    expect(Math.max(...lines.map((line) => Buffer.byteLength(line)))).toBeLessThanOrEqual(MAX_LINE_BYTES);
+    const parts = lines.slice(0, -1).map((line) => JSON.parse(line) as Part);
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.length).toBeLessThanOrEqual(cells);
+    expect(parts.map(({ id, tableId, more }) => ({ id, tableId, more }))).toEqual(
+      parts.map((_, i) => ({ id: "r1", tableId: "t1", more: i < parts.length - 1 ? true : undefined })),
+    );
+    const read = await readArchive(archive);
+    if (!read.ok) throw new Error(JSON.stringify(read.problems));
+    const [first, second, ...rest] = await all(read.model.rows);
+    // Not `toEqual` on the whole row: a difference would print 100 MB.
+    expect(Object.keys(first!.cells)).toEqual(Object.keys(row.cells));
+    expect(Object.entries(row.cells).every(([id, cell]) => first!.cells[id] === cell)).toBe(true);
+    expect([second, rest]).toEqual([{ id: "r2", tableId: "t1", cells: { f1: "after" } }, []]);
+  }
+});
+
+test("a row is split only when it would pass the ceiling of a line", async () => {
+  const fields = Array.from({ length: 12 }, (_, i) => field(`f${i + 1}`, "t1", i, { type: "long-text" }));
+  const lines = async (last: number) => {
+    const cells = Object.fromEntries(fields.map((f, i) => [f.id, "x".repeat(i < 10 ? CELL_LIMITS["long-text"] : i === 10 ? last : 0)]));
+    return rowLines(await written({ tables: [TABLES[0]!], fields, rows: each([{ id: "r1", tableId: "t1", cells }]), files: [] }));
+  };
+  const spare = MAX_LINE_BYTES - (await lines(0))[0]!.length;
+  // With its line feed, which counts in the writer.
+  const [whole, ...none] = await lines(spare - 1);
+  expect([whole!.length, none]).toEqual([MAX_LINE_BYTES - 1, []]);
+  expect(await lines(spare)).toHaveLength(2);
+});
+
+test("the parts of a row follow each other, are of one table, and each adds a cell", async () => {
+  const partsOf = async (...parts: object[]) => {
+    const archive = await written();
+    forge(archive, "workspace/rows.jsonl", (text) => text.replace('{"id":"r4","tableId":"t1","cells":{}}', parts.map((part) => JSON.stringify(part)).join("\n")));
+    return archive;
+  };
+  const part = (cells: object, more?: true, over: object = {}) => ({ id: "r4", tableId: "t1", cells, more, ...over });
+  const read = await readArchive(await partsOf(part({ f1: "a" }, true), part({ f3: null }, true), part({ f4: true })));
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  expect((await all(read.model.rows)).at(-1)).toEqual({ id: "r4", tableId: "t1", cells: { f1: "a", f3: null, f4: true } });
+
+  const r9 = { id: "r9", tableId: "t1", cells: {} };
+  for (const [parts, found] of [
+    [[part({ f1: "a" }, true), part({ f10: "b" }, undefined, { tableId: "t2" })], { key: "archive.partOfOther", values: { record: "r4", id: "t2" } }],
+    [[part({ f1: "a" }, true), part({ f3: 1, f1: "b" })], { key: "archive.cellTwice", values: { record: "r4", field: "Name" } }],
+    [[part({ f1: "a" }, true), part({})], { key: "archive.partEmpty", values: { record: "r4" } }],
+    [[part({}, true), part({ f1: "a" })], { key: "archive.partEmpty", values: { record: "r4" } }],
+    [[part({ f1: "a" }, true), r9], { key: "archive.partsApart", values: { record: "r4" } }],
+    [[part({ f1: "a" }, true)], { key: "archive.partMissing", values: { record: "r4" } }],
+    // One wrong part is one problem: the parts after it are still the row's.
+    [[part({ f3: "x" }, true), part({ f1: "a" }, true), part({ f4: true })], { key: "archive.cell", values: { record: "r4", field: "Field f3" } }],
+    [[part({ f1: "a" }), part({ f3: 1 })], { key: "archive.twice", values: { record: "r4" } }],
+    [[part({ f1: "a" }, undefined, { more: false })], { key: "archive.record", values: { record: "r4", at: "more" } }],
+  ] as const) {
+    expect(await problems(await partsOf(...parts))).toEqual([found]);
+  }
+  const apart = await problems(await partsOf(part({ f1: "a" }, true), r9, part({ f3: 1 })));
+  expect(apart).toEqual([
+    { key: "archive.partsApart", values: { record: "r4" } },
+    { key: "archive.twice", values: { record: "r4" } },
+  ]);
+});
+
+test("a required parent and a file are looked for in every part of a row", async () => {
+  const parent = await written();
+  const split = (last: string) => (text: string) =>
+    text.replace(/^{"id":"r3".*$/m, `{"id":"r3","tableId":"t2","cells":{"f11":${last}},"more":true}\n{"id":"r3","tableId":"t2","cells":{"f10":"x"}}`);
+  forge(parent, "workspace/rows.jsonl", split('"r1"'));
+  expect((await readArchive(parent)).ok).toBe(true);
+  forge(parent, "workspace/rows.jsonl", (text) => split("null")(text.replace(/^{"id":"r3".*\n/m, "")));
+  expect(await problems(parent)).toEqual([{ key: "archive.parentRequired", values: { record: "r3", field: "Field f11" } }]);
+  const reference = await written();
+  forge(reference, "workspace/rows.jsonl", split('"r99"'));
+  expect(await problems(reference)).toEqual([{ key: "archive.noRow", values: { record: "r3", field: "Field f11", id: "r99" } }]);
+});
+
 test("a line that isn't JSON is named by its place, one past the ceiling isn't read", async () => {
   const archive = await written();
   forge(archive, "workspace/rows.jsonl", (text) => `${text}{"id":\n`);
@@ -540,33 +643,32 @@ async function soon(archive: MemoryArchive): Promise<Message[]> {
   expect(peak() - before).toBeLessThan(1500);
   return found;
 }
-/** As many items of a JSON list, or members of an object, as a line or the manifest has room for. */
-const ROOM = MAX_LINE_BYTES - 1000;
-const zeros = `[${"0,".repeat(ROOM / 2)}0]`;
-const manyKeys = () => Array.from({ length: Math.floor(ROOM / 17) }, (_, i) => `"k${String(i).padStart(11, "0")}":0`).join(",");
+/** As many items of a JSON list, or members of an object, as a line or the manifest, of at most `max` bytes, has room for. */
+const zeros = (max: number) => `[${"0,".repeat((max - 1000) / 2)}0]`;
+const manyKeys = (max: number) => Array.from({ length: Math.floor((max - 1000) / 17) }, (_, i) => `"k${String(i).padStart(11, "0")}":0`).join(",");
 
-test("a 32 MB list where a record has one is refused by its length, not item by item", { timeout: 120_000 }, async () => {
+test("a list as long as a line or the manifest may be is refused by its length, not item by item", { timeout: 120_000 }, async () => {
   const choices = await written();
-  forge(choices, "workspace/fields.jsonl", (text) => text.replace('[{"id":"c1","label":"Active"}]', zeros));
+  forge(choices, "workspace/fields.jsonl", (text) => text.replace('[{"id":"c1","label":"Active"}]', zeros(MAX_LINE_BYTES)));
   expect(await soon(choices)).toEqual([{ key: "archive.limit", values: { record: "f8", at: "choices", max: MAX_CHOICES } }]);
   const files = await written();
-  forge(files, "workspace/rows.jsonl", (text) => text.replace('["a1","a2"]', zeros));
+  forge(files, "workspace/rows.jsonl", (text) => text.replace('["a1","a2"]', zeros(MAX_LINE_BYTES)));
   expect(await soon(files)).toEqual([{ key: "archive.limit", values: { record: "r1", at: "Field f7", max: CELL_LIMITS.attachments } }]);
   const entries = await written();
   const manifest = decode(entries.bytes.get("manifest.json"));
-  entries.bytes.set("manifest.json", encode(manifest.replace(/"entries":\[.*\]/s, `"entries":${zeros}`)));
+  entries.bytes.set("manifest.json", encode(manifest.replace(/"entries":\[.*\]/s, `"entries":${zeros(MAX_MANIFEST_BYTES)}`)));
   expect(await soon(entries)).toEqual([{ key: "archive.tooManyEntries", values: { max: MAX_ENTRIES } }]);
   // With nothing else in it.
-  entries.bytes.set("manifest.json", encode(`{"format":1,"entries":${zeros}}`));
+  entries.bytes.set("manifest.json", encode(`{"format":1,"entries":${zeros(MAX_MANIFEST_BYTES)}}`));
   expect(await soon(entries)).toHaveLength(1);
 });
 
-test("a 32 MB record of keys the format doesn't have is refused at the first", { timeout: 120_000 }, async () => {
+test("a record as long as it may be, of keys the format doesn't have, is refused at the first", { timeout: 120_000 }, async () => {
   const cells = await written();
-  forge(cells, "workspace/rows.jsonl", (text) => text.replace('"cells":{}', `"cells":{${manyKeys()}}`));
+  forge(cells, "workspace/rows.jsonl", (text) => text.replace('"cells":{}', `"cells":{${manyKeys(MAX_LINE_BYTES)}}`));
   expect(await soon(cells)).toEqual([{ key: "archive.noField", values: { record: "r4", id: "k00000000000" } }]);
   const manifest = await written();
-  manifest.bytes.set("manifest.json", encode(`{"format":1,${manyKeys()}}`));
+  manifest.bytes.set("manifest.json", encode(`{"format":1,${manyKeys(MAX_MANIFEST_BYTES)}}`));
   expect(await soon(manifest)).toEqual([{ key: "archive.unknownKey", values: { record: "manifest.json", key: "k00000000000" } }]);
 });
 
@@ -580,7 +682,7 @@ test("a record's keys are read no further than the first the format doesn't have
   });
   expect(() => checkCells({ id: "r1", tableId: "t1", cells }, new Map())).toThrow(SayError);
   // A 32 MB key is cut before its characters are listed, which took a second.
-  const key = "k".repeat(MAX_LINE_BYTES);
+  const key = "k".repeat(MAX_MANIFEST_BYTES);
   const at = performance.now();
   expect(oneLine(key)).toHaveLength(255);
   expect(performance.now() - at).toBeLessThan(200);

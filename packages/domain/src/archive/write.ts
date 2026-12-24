@@ -3,6 +3,7 @@ import type { z } from "zod";
 import type { EntryWriter } from "./entries.ts";
 import {
   type ArchiveModel,
+  type ArchiveRow,
   checkCells,
   checkCount,
   FieldRecord,
@@ -20,6 +21,7 @@ import {
   README,
   recordsEntry,
   refuse,
+  type RowPart,
   RowRecord,
   TableRecord,
 } from "./format.ts";
@@ -29,7 +31,7 @@ const README_TEXT = `This is an archive of a Dispand workspace. Load it into an 
 manifest.json           what the archive holds: its format, how many records of each kind, and each entry's size and SHA-256
 workspace/tables.jsonl  the tables, one JSON record per line
 workspace/fields.jsonl  the tables' fields
-workspace/rows.jsonl    the tables' rows, with their cells by field id
+workspace/rows.jsonl    the tables' rows, with their cells by field id; a large row is several records, all but its last with "more"
 workspace/files.jsonl   the files in cells: name, media type and size
 files/                  each file's bytes, under its id in the archive
 
@@ -97,10 +99,13 @@ export async function writeArchive(out: EntryWriter, model: ArchiveModel, writte
     referencesTableId,
   }));
   const fields = new Map(model.fields.map((f) => [f.id, f]));
-  await addRecords("rows", model.rows, RowRecord, ({ id, tableId, cells }) => {
-    checkCells({ id, tableId, cells }, fields);
-    return { id, tableId, cells };
-  });
+  async function* rowParts() {
+    for await (const row of model.rows) {
+      checkCells(row, fields);
+      yield* partsOf(row);
+    }
+  }
+  await addRecords("rows", rowParts(), RowRecord, (part) => part);
   await addRecords("files", model.files, FileRecord, ({ id, name, mediaType, size }) => ({ id, name, mediaType, size, entry: fileEntry(id) }));
   for (const file of model.files) {
     const entry = fileEntry(file.id);
@@ -109,6 +114,30 @@ export async function writeArchive(out: EntryWriter, model: ArchiveModel, writte
 
   const manifest = { format: FORMAT, writtenBy, createdAt: new Date().toISOString(), workspace: model.workspace, counts, entries: [...entries.values()] };
   await out.add(MANIFEST, encode(`${JSON.stringify(parseRecord(Manifest, manifest, MANIFEST))}\n`));
+}
+
+/** The records of a row whose cells are checked: one, or as few as hold it in order when it would pass the ceiling of a line. */
+function* partsOf({ id, tableId, cells }: ArchiveRow): Generator<RowPart> {
+  const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+  // Each cell with its colon, and its comma or the line feed.
+  const sized = Object.entries(cells).map(([field, cell]) => ({ field, cell, size: bytes(field) + bytes(cell) + 2 }));
+  if (bytes({ id, tableId, cells: {} }) + sized.reduce((n, c) => n + c.size, 0) <= MAX_LINE_BYTES) {
+    yield { id, tableId, cells };
+    return;
+  }
+  const empty = bytes({ id, tableId, cells: {}, more: true });
+  let part: ArchiveRow["cells"] = {};
+  let size = empty;
+  for (const c of sized) {
+    if (size > empty && size + c.size > MAX_LINE_BYTES) {
+      yield { id, tableId, cells: part, more: true };
+      part = {};
+      size = empty;
+    }
+    part[c.field] = c.cell;
+    size += c.size;
+  }
+  yield { id, tableId, cells: part };
 }
 
 const encode = (text: string) => new TextEncoder().encode(text);

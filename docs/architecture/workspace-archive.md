@@ -38,13 +38,24 @@ Ids are `t1`, `f3`, `r120` or `a7`: a table's, a field's, a row's or a file's.
   Fields of a table have different names, as the database compares them (`databaseLower`), and positions 0 to one less than their number; the one at 0 is the
   primary field.
 - **Row:** `cells` by field id. A reference holds a row's id, an attachment a list of file ids, any other cell its value as
-  the product stores it (`data/fields.ts`). An empty cell is `null` or absent.
+  the product stores it (`data/fields.ts`). An empty cell is `null` or absent. A row too large for a line is several
+  records, below.
 - **File:** `mediaType` is the image type its first bytes gave, else `application/octet-stream`. Cells of one table only name it.
+
+A row the product allows may pass the ceiling of a line many times over. It is then written in parts, one record each, in
+a row: every part repeats `id` and `tableId`, every part but the last has `"more":true`, and each adds at least one cell,
+so a row has at most as many parts as its table has fields. The largest cell, a long text of 100,000 characters each
+escaped in six bytes, is 600,002 bytes, so a cell never needs two. `counts` counts records: each part is one.
+
+```json
+{"id":"r2","tableId":"t1","cells":{"f1":"Acme","f2":"A very long text…"},"more":true}
+{"id":"r2","tableId":"t1","cells":{"f12":"Another…"}}
+```
 
 ## Writing
 
 `writeArchive` streams rows and files' bytes. It makes each record key by key, so nothing else an object carries is
-written, and checks it with the reader's schemas. It doesn't check that what a record names is there: the caller gives a
+written, and checks it with the reader's schemas. It splits a row only when its one record would pass the ceiling of a line. It doesn't check that what a record names is there: the caller gives a
 whole model.
 
 ## Reading
@@ -57,7 +68,9 @@ It trusts nothing in the archive. In order, each only once the one before found 
 2. Each entry's bytes against its size and SHA-256, never reading past the size.
 3. Each record against its schema, with the limits of the procedures that make those things by hand. A key or kind the
    format doesn't have is damage, and refused.
-4. What records name: tables, fields, rows, files and entries. No id is used twice.
+4. What records name: tables, fields, rows, files and entries. No id is used twice. The parts of a row are joined, and
+   refused when one names another table, gives a cell again or adds none, when they don't follow each other, or when the
+   last is missing.
 
 The ceilings (`format.ts`) are checked from the manifest, then again while reading:
 
@@ -71,7 +84,10 @@ The ceilings (`format.ts`) are checked from the manifest, then again while readi
 | Tables, fields and files entries, each | 64 MiB |
 | A file | 10 MiB, as an upload |
 | All entries together | 16 GiB |
-| A line, and the manifest | 32 MiB |
+| A line: one record | 1 MiB |
+| The manifest | 32 MiB |
+
+A line is parsed at once, so its ceiling bounds how long one parse holds the process.
 
 ## The format's version
 
@@ -79,6 +95,8 @@ The ceilings (`format.ts`) are checked from the manifest, then again while readi
 means changes, and then a step goes at the end of `UPGRADES` (`upgrades.ts`) that reads the previous format's records as
 the new one's. An older archive goes through every step from its format on; a newer one is refused, with a message that
 says to update the install.
+
+It is still 1: no release has written an archive yet, so what a record means may change until one does.
 
 ## What it never holds
 

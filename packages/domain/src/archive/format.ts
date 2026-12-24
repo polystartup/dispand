@@ -21,8 +21,10 @@ export const MAX_ENTRY_BYTES = 4 * GIB;
 export const MAX_HELD_BYTES = 64 * MIB;
 /** The default files quota (10 GiB), a full rows entry (4 GiB), and room for the rest. */
 export const MAX_TOTAL_BYTES = 16 * GIB;
-/** A row with every one of its 200 fields a full long text (100,000 characters) is about 20 MB. The manifest, one line too, takes about 15 MB for `MAX_ENTRIES`. */
-export const MAX_LINE_BYTES = 32 * MIB;
+/** The largest cell, a long text of 100,000 characters each escaped in six bytes, is 600,002. A row past this is several lines. */
+export const MAX_LINE_BYTES = MIB;
+/** The manifest is one line, of about 15 MB for `MAX_ENTRIES`. */
+export const MAX_MANIFEST_BYTES = 32 * MIB;
 /** The reader holds every row's id, to check what names it: about 200 MB of memory for this many. */
 export const MAX_ROWS = 2_000_000;
 /** The product sets no limit. Its Data page lists every table at once, and stops being of use long before this many. */
@@ -101,11 +103,13 @@ export const FieldRecord = only({
 })
   .refine((f) => f.type === "single-select" || f.choices.length === 0, { path: ["choices"] })
   .refine((f) => (f.type === "reference") === (f.referencesTableId !== null), { path: ["referencesTableId"] });
-/** Its cells are checked by `checkCells`, against its table's fields. */
+/** A row, or a part of one too large for a line. Its cells are checked by `checkCells`, against its table's fields. */
 export const RowRecord = only({
   id: z.string().regex(ID.row),
   tableId: z.string().regex(ID.table),
   cells: z.custom<Record<string, Cell>>((cells) => typeof cells === "object" && cells !== null && !Array.isArray(cells)),
+  /** The next record is the row's too, with others of its cells. */
+  more: z.literal(true).optional(),
 });
 export const FileRecord = only({
   id: z.string().regex(ID.file),
@@ -130,7 +134,8 @@ export type Manifest = z.infer<typeof Manifest>;
 
 export type ArchiveTable = z.infer<typeof TableRecord>;
 export type ArchiveField = z.infer<typeof FieldRecord>;
-export type ArchiveRow = z.infer<typeof RowRecord>;
+export type RowPart = z.infer<typeof RowRecord>;
+export type ArchiveRow = Omit<RowPart, "more">;
 export type ArchiveFile = Omit<z.infer<typeof FileRecord>, "entry"> & { bytes: AsyncIterable<Uint8Array> };
 /** What an archive holds. Rows and files' bytes are streams, so a large workspace is never held whole. */
 export type ArchiveModel = { workspace: string; tables: ArchiveTable[]; fields: ArchiveField[]; rows: AsyncIterable<ArchiveRow>; files: ArchiveFile[] };
