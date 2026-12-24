@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import { expect, test } from "vitest";
-import { CELL_LIMITS, FIELD_TYPES, MAX_FIELDS } from "../data/fields.ts";
-import { english, type Message } from "../messages/index.ts";
+import { CELL_LIMITS, FIELD_TYPES, MAX_CHOICES, MAX_FIELDS } from "../data/fields.ts";
+import { english, type Message, SayError } from "../messages/index.ts";
+import { oneLine } from "../text.ts";
 import { type MemoryArchive, memoryArchive } from "./entries.ts";
 import {
   type ArchiveField,
   type ArchiveModel,
   type ArchiveRow,
+  checkCells,
   FORMAT,
   MAX_ALL_FIELDS,
   MAX_ENTRIES,
@@ -15,6 +17,7 @@ import {
   MAX_ROWS,
   MAX_TABLES,
   MAX_TOTAL_BYTES,
+  TableRecord,
 } from "./format.ts";
 import { readArchive } from "./read.ts";
 import { upgraded, UPGRADES } from "./upgrades.ts";
@@ -491,6 +494,61 @@ test("the ceilings are checked from the manifest, before any entry is read", asy
 test("the writer refuses more tables than the reader takes", async () => {
   const tables = Array.from({ length: MAX_TABLES + 1 }, (_, i) => ({ ...TABLES[0]!, id: `t${i + 1}` }));
   await expect(written({ tables })).rejects.toMatchObject({ say: { key: "archive.tooManyTables", values: { max: MAX_TABLES } } });
+});
+
+/** The problems of an archive, found in little time and memory: a list checked item by item took a minute and 8 GB. */
+async function soon(archive: MemoryArchive): Promise<Message[]> {
+  const peak = () => process.resourceUsage().maxRSS / 1024;
+  const [at, before] = [performance.now(), peak()];
+  const found = await problems(archive);
+  expect(performance.now() - at).toBeLessThan(15_000);
+  expect(peak() - before).toBeLessThan(1500);
+  return found;
+}
+/** As many items of a JSON list, or members of an object, as a line or the manifest has room for. */
+const ROOM = MAX_LINE_BYTES - 1000;
+const zeros = `[${"0,".repeat(ROOM / 2)}0]`;
+const manyKeys = () => Array.from({ length: Math.floor(ROOM / 17) }, (_, i) => `"k${String(i).padStart(11, "0")}":0`).join(",");
+
+test("a 32 MB list where a record has one is refused by its length, not item by item", { timeout: 120_000 }, async () => {
+  const choices = await written();
+  forge(choices, "workspace/fields.jsonl", (text) => text.replace('[{"id":"c1","label":"Active"}]', zeros));
+  expect(await soon(choices)).toEqual([{ key: "archive.limit", values: { record: "f8", at: "choices", max: MAX_CHOICES } }]);
+  const files = await written();
+  forge(files, "workspace/rows.jsonl", (text) => text.replace('["a1","a2"]', zeros));
+  expect(await soon(files)).toEqual([{ key: "archive.limit", values: { record: "r1", at: "Field f7", max: CELL_LIMITS.attachments } }]);
+  const entries = await written();
+  const manifest = decode(entries.bytes.get("manifest.json"));
+  entries.bytes.set("manifest.json", encode(manifest.replace(/"entries":\[.*\]/s, `"entries":${zeros}`)));
+  expect(await soon(entries)).toEqual([{ key: "archive.tooManyEntries", values: { max: MAX_ENTRIES } }]);
+  // With nothing else in it.
+  entries.bytes.set("manifest.json", encode(`{"format":1,"entries":${zeros}}`));
+  expect(await soon(entries)).toHaveLength(1);
+});
+
+test("a 32 MB record of keys the format doesn't have is refused at the first", { timeout: 120_000 }, async () => {
+  const cells = await written();
+  forge(cells, "workspace/rows.jsonl", (text) => text.replace('"cells":{}', `"cells":{${manyKeys()}}`));
+  expect(await soon(cells)).toEqual([{ key: "archive.noField", values: { record: "r4", id: "k00000000000" } }]);
+  const manifest = await written();
+  manifest.bytes.set("manifest.json", encode(`{"format":1,${manyKeys()}}`));
+  expect(await soon(manifest)).toEqual([{ key: "archive.unknownKey", values: { record: "manifest.json", key: "k00000000000" } }]);
+});
+
+test("a record's keys are read no further than the first the format doesn't have", () => {
+  expect(TableRecord.safeParse({ x: 0, y: 0 }).error?.issues[0]).toMatchObject({ code: "unrecognized_keys", keys: ["x"] });
+  const cells = Object.defineProperty({ x: 0 }, "y", {
+    enumerable: true,
+    get: () => {
+      throw new Error("read past the first");
+    },
+  });
+  expect(() => checkCells({ id: "r1", tableId: "t1", cells }, new Map())).toThrow(SayError);
+  // A 32 MB key is cut before its characters are listed, which took a second.
+  const key = "k".repeat(MAX_LINE_BYTES);
+  const at = performance.now();
+  expect(oneLine(key)).toHaveLength(255);
+  expect(performance.now() - at).toBeLessThan(200);
 });
 
 test("as many fields as an archive may have are held in little memory", { timeout: 120_000 }, async () => {

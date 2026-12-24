@@ -200,14 +200,13 @@ async function readManifest(archive: EntryReader, held: Map<string, number>): Pr
   }
   const raw = parseJson(Buffer.concat(chunks), MANIFEST);
   // Its format first: a newer one may differ in everything else.
-  const { format } = parseRecord(z.looseObject({ format: z.int().min(1) }), raw, MANIFEST);
+  const { format } = parseRecord(z.object({ format: z.int().min(1) }), raw, MANIFEST);
   if (format > FORMAT) refuse("archive.newer", { format, known: FORMAT });
   return { manifest: parseRecord(Manifest, upgraded("manifest", raw, format), MANIFEST), format };
 }
 
 /** The entries the manifest lists against the ceilings and against those the container holds, before any is read. */
 function checkEntries(manifest: Manifest, held: Map<string, number>, attempt: Attempt) {
-  if (manifest.entries.length > MAX_ENTRIES) refuse("archive.tooManyEntries", { max: MAX_ENTRIES });
   if (manifest.entries.reduce((n, e) => n + e.size, 0) > MAX_TOTAL_BYTES) refuse("archive.tooLargeInAll", { max: MAX_TOTAL_BYTES });
   for (const kind of KINDS) checkCount(kind, manifest.counts[kind]);
   const listed = new Set<string>([MANIFEST]);
