@@ -49,13 +49,23 @@ export class CodexRpc {
 
   private child: ChildProcessWithoutNullStreams;
 
+  /** What a request gets once the app-server is gone, with its exit code when it has one. */
+  private goneError(): Error {
+    return new Error(this.child.exitCode === null ? "codex app-server exited" : `codex app-server exited with code ${this.child.exitCode}`);
+  }
+
+  /** The app-server's exit code once it exited (137: killed, as by its worker's memory limit). */
+  get exitCode(): number | null {
+    return this.child.exitCode;
+  }
+
   private constructor(child: ChildProcessWithoutNullStreams) {
     this.child = child;
     this.exited = new Promise((resolve) => {
       const end = () => {
         if (this.gone) return;
         this.gone = true;
-        for (const p of this.pending.values()) p.reject(new Error("codex app-server exited"));
+        for (const p of this.pending.values()) p.reject(this.goneError());
         this.pending.clear();
         resolve();
       };
@@ -98,7 +108,7 @@ export class CodexRpc {
 
   /** `received` gets the result before any line after it is handled, which the promise doesn't ensure; the request rejects if it throws. */
   request<M extends Method>(method: M, params: ParamsOf<M>, received?: (result: ResultOf<M>) => void): Promise<ResultOf<M>> {
-    if (this.gone) return Promise.reject(new Error("codex app-server exited"));
+    if (this.gone) return Promise.reject(this.goneError());
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const answered = (result: unknown) => {

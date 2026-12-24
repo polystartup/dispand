@@ -34,6 +34,8 @@ Items asked within 10 seconds of the first go out as one notification. If a devi
 
 Signing out removes that browser's subscription, and so does **Switch account** on an invitation page.
 
+If your session ends without signing out and someone else signs in on that browser, its notifications become theirs once they open the **Inbox**. To get yours there again, sign in and open the **Inbox**.
+
 ### If it doesn't work
 
 - **"Blocked in this browser's settings."** You refused notifications. Allow them for the site in your browser's settings, then reload.

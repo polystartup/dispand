@@ -532,5 +532,65 @@
     "nobody": "Son propriétaire est parti : une fois modifié par vous, ses exécutions sont les vôtres.",
     "apply": "Appliquer",
     "failed": "Impossible de le modifier. Réessayez."
+  },
+  "rule": {
+    "modes": "Choix du modèle",
+    "fixed": "Fixe",
+    "tags": "Par étiquettes",
+    "hint": "Correspond à au moins une étiquette de chaque groupe utilisé. Laissez un groupe vide pour tout autoriser.",
+    "groups": {
+      "class": "Classe",
+      "provider": "Fournisseur",
+      "billing": "Facturation",
+      "harness": "Harnais"
+    },
+    "classes": {
+      "frontier": "Frontier",
+      "premium": "Premium",
+      "standard": "Standard",
+      "economy": "Économique",
+      "lightweight": "Léger"
+    },
+    "providers": {
+      "anthropic": "Anthropic",
+      "openai": "OpenAI"
+    },
+    "billings": {
+      "user": "Abonnement personnel",
+      "workspace": "API de l’espace"
+    },
+    "budgetFallback": "Une API correspondante peut utiliser le budget de l’espace si aucun abonnement n’est disponible.",
+    "budgetOnly": "Les appels d’API comptent dans le budget de l’espace.",
+    "subscriptionsOnly": "Ce que vous lancez utilise vos propres abonnements, et une planification ceux de son propriétaire ; une planification qui s’exécute sur la clé de modèle de l’espace de travail ne correspond à rien. S’ils sont tous occupés, l’exécution attend.",
+    "previewFailed": "Impossible de vérifier ce que ces étiquettes trouvent.",
+    "retry": "Réessayer",
+    "pickTag": "Choisissez une étiquette pour trouver des modèles.",
+    "noMatch": "Aucun modèle ne correspond. Changez un groupe ou retirez une étiquette.",
+    "connectTitle": "Connectez votre abonnement sur un runner",
+    "connectText": "Connectez-vous sur le runner et inscrivez-le une fois pour tous les agents compatibles.",
+    "connectOn": "Configurer sur {{harness}}",
+    "matches_one": "{{count}} correspondance",
+    "matches_other": "{{count}} correspondances",
+    "available_one": "{{count}} disponible",
+    "available_other": "{{count}} disponibles",
+    "via": "{{model}} via {{harness}}",
+    "waiting": "En attente d’une correspondance",
+    "reasoning": "Raisonnement",
+    "clear": "Effacer les étiquettes",
+    "previewChat": "Aperçu de la conversation",
+    "chatTitle": "Conversation avec {{agent}}",
+    "thisAgent": "cet agent",
+    "chatStays": "Une conversation lancée maintenant resterait sur {{model}} via {{harness}}.",
+    "chatWaits": "Aucune connexion correspondante ne peut la prendre maintenant : occupée, hors ligne ou déconnectée. Une conversation lancée maintenant attendrait qu’une le puisse.",
+    "yourSubscription": "Votre abonnement",
+    "workspaceBudget": "Budget de l’espace",
+    "ready": "Disponible",
+    "blocked": {
+      "busy": "Occupé",
+      "offline": "Hors ligne",
+      "signIn": "Reconnexion requise",
+      "budget": "Budget atteint"
+    },
+    "emptySave": "Choisissez au moins une étiquette avant d’enregistrer."
   }
 }

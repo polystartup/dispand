@@ -88,7 +88,10 @@
   (`ownAddresses`), and connects to the checked IP with the host name as TLS `servername`. Ports are
   993 (TLS) or 143 (STARTTLS required) for IMAP and 465 or 587 for SMTP, refused otherwise at save;
   TLS 1.2 or later, the certificate always checked against the host name, with no option to skip, and
-  no password before TLS. One connection per call, within 30 seconds; a message is read whole only when the server states it is at most 16 MiB. A
+  no password before TLS. An install whose network blocks SMTP's ports may give its own way to open the SMTP
+  connection (`imapServer({ openSmtp })`, through `buildApp`): it gets the already checked IP and the server's
+  port, and returns a byte stream over which the same TLS, certificate check and required STARTTLS run, so
+  what carries the bytes never sees a password or a message. One connection per call, within 30 seconds; a message is read whole only when the server states it is at most 16 MiB. A
   server's own text (banner, `NO`, `BAD`) reaches no person, agent or Audit row: the reasons are
   Dispand's. Mail it reads is content attackers write ([attackers.md](attackers.md)); Dispand keeps
   none of it beyond the Job's transcript and tool results.
@@ -137,7 +140,8 @@
   once and sealed like the other secrets; a subscription's keys are sealed too, and `push.list`
   returns neither them nor its endpoint. The server posts only to an `https://` endpoint the
   addressee subscribed, in production never to its own addresses (the tools' guarded
-  fetch), reads only the answer's status and gives up after 15 seconds. Signing out deletes that browser's subscription (`push.unsubscribe` needs only a session, never a workspace, and deletes only the person's own rows), and one the push
+  fetch), reads only the answer's status and gives up after 15 seconds. Signing out deletes that browser's subscription (`push.unsubscribe` needs only a session, never a workspace, and deletes only the person's own rows),
+  another person subscribing the same browser (the same endpoint) replaces it, and one the push
   service answers 404 or 410 for is deleted. The page's only worker is its own service worker
   (`worker-src 'self'`, `/sw.js`), which shows every push and opens `/inbox?item=<id>` on a
   click. The push procedures are no tool.

@@ -471,7 +471,7 @@ test("a Codex that fails reaches Dispand as a sentence, never its own words; the
   const s = await run({ deps: { codexPath: "/srv/dispand-state/bin/codex-gone" } });
   await s.ended();
   expect(s.events).toEqual([{ type: "error", message: "Codex stopped with an error: the runner's log says why" }]);
-  expect(logged).toHaveBeenCalledWith("dispand-runner: session ses_1: Codex stopped with an error:", "codex app-server exited");
+  expect(logged).toHaveBeenCalledWith("dispand-runner: session ses_1: Codex stopped with an error:", "codex app-server exited with code -2");
   await s.session.done;
 });
 

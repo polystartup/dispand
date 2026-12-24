@@ -28,7 +28,7 @@ import { changelogSection } from "./release-notes.ts";
 import { applyTable, type TablePlan, tablePlan, tablesOf } from "./table-apply.ts";
 import { type PrimitiveDefinition } from "./definitions.ts";
 import { agentValues, type ChangeClass, elementPlans, type UpdatableKind } from "./update.ts";
-import { sameValue } from "./overrides.ts";
+import { sameValue, withoutGone } from "./overrides.ts";
 import { agents as agentProcedures } from "../agents/procedures.ts";
 import { recordToolUpdated, tools as toolProcedures } from "../tools/procedures.ts";
 import { triggers as triggerProcedures } from "../triggers/procedures.ts";
@@ -68,6 +68,7 @@ type ShownChange = Shown & {
   before: unknown;
   after: unknown;
   reaches?: string[];
+  /** A file of a skill the owner removed: kept for a reset only, it reaches no agent. */ removed?: boolean;
   /** For skills an agent gains: each package's files as text, since their text reaches the agent. */ gained?: {
     name: string;
     files: { path: string; text: string | null }[];
@@ -80,7 +81,9 @@ type ShownConflict = Shown & { old: unknown; mine: unknown; next: unknown; reach
  * The plugin's skill package under an update to `contents`: the files in effect afterwards, the
  * plugin's own, and what the owner must see. A file they left alone follows the plugin (wording);
  * one they changed, added or removed that the plugin changed too is a conflict, which stays
- * theirs unless its key is in `take`.
+ * theirs unless its key is in `take`. A skill they removed whole stays removed, the plugin's
+ * files of it kept underneath for a reset, and shown as they change since a reset brings them in. One the plugin drops where they have files is one
+ * conflict (`folder:<skill>`): it stays whole, their own, or goes with those files.
  */
 async function skillPlan(db: Db | Tx, row: PluginRow, contents: PluginContents, take: string[], lock = false) {
   const query = db.select().from(skillPackages).where(eq(skillPackages.pluginId, row.id));
@@ -88,14 +91,16 @@ async function skillPlan(db: Db | Tx, row: PluginRow, contents: PluginContents, 
   const [pkg] = lock ? await query.for("update") : await query;
   if (!pkg) return null;
   const current = await db.select({ name: skillsTable.name }).from(skillsTable).where(eq(skillsTable.packageId, pkg.id));
-  const kept = current.map((s) => s.name).filter((name) => contents.skills.some((s) => s.name === name));
-  if (kept.length === 0) throw new ORPCError("BAD_REQUEST", message("plugins.update.nothingLeft", { plugin: row.name }));
-  const next = chosenSkills(contents, kept).files;
+  const has = (name: string) => contents.skills.some((s) => s.name === name);
+  if (!current.some((s) => has(s.name))) throw new ORPCError("BAD_REQUEST", message("plugins.update.nothingLeft", { plugin: row.name }));
   const mine = await db.select({ path: skillFiles.path, content: skillFiles.content }).from(skillFiles).where(eq(skillFiles.packageId, pkg.id));
   const old = await db
     .select({ path: skillFileUpstream.path, content: skillFileUpstream.content })
     .from(skillFileUpstream)
     .where(eq(skillFileUpstream.packageId, pkg.id));
+  const skillOf = (path: string) => path.split("/")[0]!;
+  const mineOf = new Set(current.map((s) => s.name));
+  const next = chosenSkills(contents, [...new Set([...mineOf, ...old.map((f) => skillOf(f.path))])].filter(has)).files;
   const at = (files: { path: string; content: Uint8Array }[], path: string) => files.find((f) => f.path === path)?.content;
   const same = (a: Uint8Array | undefined, b: Uint8Array | undefined) => (a === undefined || b === undefined ? a === b : Buffer.from(a).equals(Buffer.from(b)));
   const changes: ShownChange[] = [];
@@ -112,13 +117,32 @@ async function skillPlan(db: Db | Tx, row: PluginRow, contents: PluginContents, 
       .where(eq(agentSkills.packageId, pkg.id))
       .orderBy(asc(agentsTable.name))
   ).map((a) => a.name);
-  let files = rebaseFiles(mine, old, next);
+  let files = rebaseFiles(mine, old, next).filter((f) => mineOf.has(skillOf(f.path)));
+  const inSkill = (name: string) => (f: { path: string }) => skillOf(f.path) === name;
+  const theirs = mine.filter((f) => !same(f.content, at(old, f.path)));
+  const dropped = [...new Set(old.map((f) => skillOf(f.path)))].filter((name) => !has(name) && theirs.some(inSkill(name))).sort((a, b) => a.localeCompare(b));
+  for (const name of dropped) {
+    const field = `folder:${name}`;
+    const key = `skill:${pkg.id}:${field}`;
+    files = files.filter((f) => !inSkill(name)(f));
+    if (take.includes(key)) continue;
+    files.push(...mine.filter(inSkill(name)));
+    const paths = (of: typeof mine) =>
+      of
+        .filter(inSkill(name))
+        .map((f) => f.path)
+        .sort();
+    conflicts.push({ key, kind: "skill", id: pkg.id, name: pkg.name, field, reaches, old: paths(old), mine: paths(theirs), next: null });
+  }
   for (const path of [...new Set([...old, ...next].map((f) => f.path))].sort()) {
     const [was, now, own] = [at(old, path), at(next, path), at(mine, path)];
     if (same(was, now)) continue;
     changed.push(path);
+    // Nothing to decide on this file: its skill was asked about whole, or the owner has the file as the plugin has it now.
+    if (dropped.includes(skillOf(path)) || same(own, now)) continue;
     const shown = { key: `skill:${pkg.id}:file:${path}`, kind: "skill" as const, id: pkg.id, name: pkg.name, field: `file:${path}`, reaches };
-    if (same(own, was)) changes.push({ ...shown, class: "wording", before: shownFile(was), after: shownFile(now) });
+    if (!mineOf.has(skillOf(path))) changes.push({ ...shown, class: "wording", before: shownFile(was), after: shownFile(now), reaches: [], removed: true });
+    else if (same(own, was)) changes.push({ ...shown, class: "wording", before: shownFile(was), after: shownFile(now) });
     else if (take.includes(shown.key)) files = [...files.filter((f) => f.path !== path), ...(now ? [{ path, content: now }] : [])];
     else {
       conflicts.push({ ...shown, old: shownFile(was), mine: shownFile(own), next: shownFile(now) });
@@ -210,7 +234,7 @@ async function leavingOf(db: Db | Tx, workspaceId: string, row: PluginRow, conte
  * only those with a difference.
  */
 async function tablePlans(db: Db | Tx, workspaceId: string, row: PluginRow, contents: PluginContents, leaving: Set<string>): Promise<TablePlan[]> {
-  const { rowsOf, tableExists } = await tablesOf(db, workspaceId, row);
+  const { rowsOf, tableExists } = await tablesOf(db, workspaceId, row, contents);
   const lower = (s: string | null) => (s ?? "").toLowerCase();
   const plans: TablePlan[] = [];
   for (const t of rowsOf) {
@@ -493,7 +517,9 @@ export const update = managerProcedure
       }
       if (input.take.some((key) => !shown.conflicts.some((c) => c.key === key))) throw new ORPCError("BAD_REQUEST", message("plugins.update.notConflict"));
       // Handed to Stem: a field of an agent, tool or trigger, or a skill's file, in conflict, not also taken; Stem decides it. A file is handed whole, or as its parts when its texts are too long for the Job's prompt.
-      const handed = shown.conflicts.filter((c) => input.stem.includes(c.key)).map((c) => ({ ...c, ...shown.skillValues[c.key] }));
+      const handed = shown.conflicts
+        .filter((c) => input.stem.includes(c.key) && !c.field.startsWith("folder:"))
+        .map((c) => ({ ...c, ...shown.skillValues[c.key] }));
       // A table shown with changes, none of them ticked: Stem decides which apply.
       const handedTables = shown.tables.filter((t) => t.changes.length && input.stem.includes(`table:${t.tableId}`));
       if (
@@ -508,6 +534,12 @@ export const update = managerProcedure
       const elements = (await elementPlans(context.db, context.access.workspaceId, row, contents, input.take)).filter(
         (e) => !shown.leaving.has(`${e.kind}:${e.id}`),
       );
+      // What the update deletes leaves the plugin's values kept underneath too: an imported agent's are its install's, which name every tool it came with.
+      const gone = new Set(shown.removals.filter((r) => input.choices[r.key] !== "keep").map((r) => r.id));
+      for (const e of elements) {
+        e.previous = withoutGone(e.previous, gone);
+        e.plan.upstream = withoutGone(e.plan.upstream, gone);
+      }
       const out = await context.db.transaction(async (tx) => {
         const locked = await findPlugin(tx, context.access.workspaceId, row.id, true);
         // What leaves, worked out again with the plugin's elements locked: removed only as the screen showed it.

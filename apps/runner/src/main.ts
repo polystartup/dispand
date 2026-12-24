@@ -31,7 +31,7 @@ import { ENROLLMENT_CHALLENGE, pairCommand } from "./pair.ts";
 import { refuseLaunch, workerImage } from "./image-gate.ts";
 import { ensureClaudeCode } from "./claude-code.ts";
 import { detectRuntime, type Launch, Sandbox } from "./sandbox/worker.ts";
-import { serveInWorker } from "./sandbox/plugins.ts";
+import { serveInWorker, startLocal } from "./sandbox/plugins.ts";
 import { selfContainer } from "./sandbox/egress.ts";
 import { randomUUID } from "node:crypto";
 import { mkdir, rm } from "node:fs/promises";
@@ -359,7 +359,7 @@ async function run(args: string[]) {
    * launched only as this machine's record allows (`plugin-servers.ts`). Its key, the name its
    * errors give, and how to start it (or why not, in the runner's words).
    */
-  const target = (tool: string | PluginServer) => {
+  const target = (tool: string | PluginServer, poll = false) => {
     if (typeof tool !== "string") {
       // A plugin's code (from Dispand): in the image, in a worker of its own, gone after the call.
       const server = async () => {
@@ -370,12 +370,11 @@ async function run(args: string[]) {
       };
       return { key: `plugin:${tool.tool}`, name: tool.plugin, server };
     }
-    // The machine's own servers (its config): on the machine, as its owner set them.
-    const server = Object.hasOwn(local, tool) ? local[tool] : undefined;
+    // The machine's own servers (its config): on the machine, as its owner set them, or in a worker of its own from their image.
     return {
       key: tool,
       name: tool,
-      server: async () => (server ? { s: server, done: async () => {} } : Promise.reject(new Error(`this runner has no MCP server ${tool} in its config`))),
+      server: () => startLocal(tool, local, sandbox, config.roots[0]!, poll),
     };
   };
   /** Tools being listed: one listing per tool at a time, so the server can't pile up processes. */
@@ -396,7 +395,7 @@ async function run(args: string[]) {
   /** Tools being called for a poll: one call per tool at a time. */
   const calling = new Set<string>();
   const call = (requestId: string, tool: string | PluginServer, action: string, args: Record<string, unknown>) => {
-    const { key, name, server } = target(tool);
+    const { key, name, server } = target(tool, true);
     if (calling.has(key)) return conn.reply({ type: "tool.called", requestId, error: `the MCP server ${name} is already being called` });
     calling.add(key);
     // The machine's config and every link out of it, and the credentials' values, read now.
@@ -501,6 +500,7 @@ async function run(args: string[]) {
         stateDir: homedir(),
         stateSource: process.env.DISPAND_STATE_VOLUME || "dispand-runner",
         keys: config.modelKeys ?? {},
+        limits: config.workerLimits,
         hostAddresses: (process.env.DISPAND_HOST_ADDRESSES ?? "").split(/[\s,]+/).filter(Boolean),
       })
     : undefined;
@@ -579,6 +579,7 @@ async function run(args: string[]) {
       if (failed.length > 0) console.error(`dispand-runner: this host failed the sandbox self-test (${failed.join(", ")}): every session is refused`);
       else console.log(`dispand-runner: sandbox self-test passed on ${sandbox.runtime}`);
       verified = failed.length === 0;
+      sandbox.pullTools(Object.values(local), verified);
     })
     .catch((err: unknown) => console.error(`dispand-runner: the sandbox self-test didn't run, every session is refused: ${(err as Error).message}`));
   // `dispand-runner enroll` on this machine reaches Dispand through this runner's connection.

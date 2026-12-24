@@ -61,7 +61,7 @@ the image you ran before (see [Upgrade](upgrade.md#upgrade)) and open an issue o
 ## The first visit
 
 **There is no setup screen: you see the sign-in page.** An owner account already exists. Sign in with it.
-There is no password reset on a self-hosted install: see [Your account](../workspace/account.md).
+A forgotten password, the owner's included, is set again with the setup code, from **Forgot password?** on the sign-in page: see [Your account](../workspace/account.md#what-an-account-cant-do).
 
 **"Could not create the account. Check the details and try again."** The setup code doesn't match
 `DISPAND_SETUP_CODE` of the running container, or an account already exists. Check the value:

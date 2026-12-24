@@ -39,7 +39,7 @@ A table has at most 200 fields. Field names are unique in their table, ignoring 
 Open a field's menu (the arrow next to its name) for these actions:
 
 - **Rename**.
-- **Change type**. The dialog counts how many values will be converted and how many cannot be and will be cleared. Values that fit the new type are converted, the others are cleared. You cannot change a field into a **Link to a row**: create a link field instead.
+- **Change type**. The dialog counts how many values will be converted and how many cannot be and will be cleared. Values that fit the new type are converted, the others are cleared. On a large table the change takes a while: the table's rows can't be edited until it is done, and if it fails, nothing changes. Counting for the dialog doesn't hold up edits. You cannot change a field into a **Link to a row**: create a link field instead.
 - **Edit choices**, for a **Single select**: rename, add and remove choices, then click **Save choices**. Rows keep a renamed choice. Rows that hold a removed choice lose that value. If someone added a choice while the dialog was open, nothing is saved and a message says so: open **Edit choices** again.
 - **Move left** and **Move right**.
 - **Delete field**. Its values are deleted from every row. A table keeps at least one field, so **Delete field** is off when only one is left.

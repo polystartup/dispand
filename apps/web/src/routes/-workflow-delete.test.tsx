@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ORPCError } from "@orpc/client";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
@@ -20,6 +21,8 @@ vi.mock("../components/workflow/StepPanel.tsx", () => ({
     </>
   ),
 }));
+const { failedRead } = await import("../test/failed-read.ts");
+const { orpc } = await import("../lib/api.ts");
 const { Route } = await import("./_app.settings.workflows.$id.tsx");
 
 beforeEach(() => {
@@ -30,7 +33,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 /** The editor, with the list beside it. */
-function show(id = "wf_1") {
+function show(id = "wf_1", client = createQueryClient({ defaultOptions: { queries: { retry: false } } })) {
   const root = createRootRoute();
   // The tree as the app generates it: the editor reads its id from under `/_app`.
   const app = createRoute({ getParentRoute: () => root, id: "_app" });
@@ -41,7 +44,7 @@ function show(id = "wf_1") {
     history: createMemoryHistory({ initialEntries: [`/settings/workflows/${id}`] }),
   });
   render(
-    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
@@ -309,4 +312,48 @@ test.each([
   await user.click(await screen.findByRole("button", { name: "Make it mine" }));
   await vi.waitFor(() => expect(fake.workflows.update).toHaveBeenCalled(), { timeout: 5000 });
   await vi.waitFor(() => expect(screen.getByRole("status").textContent).toMatch(said), { timeout: 15000 });
+});
+
+test("a later read that fails keeps the editor", async () => {
+  const def = { trigger: { type: "manual" as const, field: { id: "start", key: "start", type: "button" as const, label: "Run" } }, steps: [], edges: [] };
+  fake.workflows.get.mockResolvedValue({ id: "wf_1", name: "Invoices", version: 1, def, updatedAt: new Date(), archived: false, schedule: null, fires: [] });
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
+  show("wf_1", client);
+  await screen.findByRole("textbox", { name: "Workflow name" });
+  fake.workflows.get.mockRejectedValue(new Error("offline"));
+  await failedRead(client, orpc.workflows.get.key());
+  expect(screen.getByRole("textbox", { name: "Workflow name" })).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a later read that is refused takes the editor off the page, and it stays off when the reader comes back", async () => {
+  const def = { trigger: { type: "manual" as const, field: { id: "start", key: "start", type: "button" as const, label: "Run" } }, steps: [], edges: [] };
+  fake.workflows.get.mockResolvedValue({ id: "wf_1", name: "Invoices", version: 1, def, updatedAt: new Date(), archived: false, schedule: null, fires: [] });
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = show("wf_1", client);
+  await screen.findByRole("textbox", { name: "Workflow name" });
+  fake.workflows.get.mockRejectedValue(new ORPCError("NOT_FOUND", { message: "Not found" }));
+  await failedRead(client, orpc.workflows.get.key());
+  expect(screen.queryByRole("textbox", { name: "Workflow name" })).toBeNull();
+  expect(screen.getByRole("alert").textContent).toBe("Could not load the workflow.");
+  await act(() => router.navigate({ to: "/settings/workflows" } as never));
+  await screen.findByRole("heading", { name: "The list" });
+  act(() => router.history.back());
+  expect((await screen.findByRole("alert")).textContent).toBe("Could not load the workflow.");
+  expect(screen.queryByRole("textbox", { name: "Workflow name" })).toBeNull();
+});
+
+test("a later read that is refused keeps the editor while it holds an edit that isn't saved", async () => {
+  const user = userEvent.setup();
+  const def = { trigger: { type: "manual" as const, field: { id: "start", key: "start", type: "button" as const, label: "Run" } }, steps: [], edges: [] };
+  // Its own id: the autosave queue, which keeps the refused edit, outlives the editor.
+  fake.workflows.get.mockResolvedValue({ id: "wf_2", name: "Invoices", version: 1, def, updatedAt: new Date(), archived: false, schedule: null, fires: [] });
+  fake.workflows.update.mockReset().mockRejectedValue(new ORPCError("NOT_FOUND", { message: "Not found" }));
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
+  show("wf_2", client);
+  await user.type(await screen.findByRole("textbox", { name: "Workflow name" }), " 2");
+  fake.workflows.get.mockRejectedValue(new ORPCError("NOT_FOUND", { message: "Not found" }));
+  await failedRead(client, orpc.workflows.get.key());
+  await vi.waitFor(() => expect(fake.workflows.update).toHaveBeenCalled(), { timeout: 5000 });
+  expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Workflow name" }).value).toBe("Invoices 2");
 });

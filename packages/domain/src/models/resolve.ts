@@ -196,3 +196,58 @@ async function signInState(db: Db | Tx, enrollmentId: string): Promise<HarnessFa
   if (!enrolled) return null;
   return enrolled.signInNeeded ? "signIn" : "ok";
 }
+
+/** One connection the rule matches for the viewer, in the rule's order: available now, or why not. */
+export type PreviewRow = {
+  harnessId: string;
+  harnessName: string;
+  kind: HarnessFacts["kind"];
+  model: string | null;
+  billing: Candidate["billing"];
+  blocked: Candidate["blocked"] | null;
+};
+
+/**
+ * What `rule` matches for work the viewer starts by hand, read now (`agents.previewRule`): only the viewer's own
+ * enrollments count, so nobody else's subscription is ever listed. `connect`: the CLI harnesses where enrolling the
+ * viewer's subscription would add a match. A budget hold is a Job's: not read here.
+ */
+export async function previewRule(
+  db: Db | Tx,
+  viewer: { userId: string; workspaceId: string },
+  rule: ModelRule,
+  { toolIds, online }: { toolIds: string[]; online?: (runnerId: string) => boolean },
+): Promise<{ rows: PreviewRow[]; connect: { harnessId: string; harnessName: string; runnerId: string }[] }> {
+  const asker: RunFacts = {
+    source: "agent",
+    cause: { kind: "user", depth: 0 },
+    trigger: { type: "manual" },
+    ownerId: viewer.userId,
+    workspaceId: viewer.workspaceId,
+    triggerId: null,
+    workflowId: null,
+  };
+  const facts = await factsOf(db, asker, rule, { toolIds, online, held: false });
+  const byId = new Map(facts.map((f) => [f.id, f]));
+  const rows = matches(rule, facts).map((c) => ({
+    harnessId: c.harnessId,
+    harnessName: byId.get(c.harnessId)!.name,
+    kind: byId.get(c.harnessId)!.kind,
+    model: c.model,
+    billing: c.billing,
+    blocked: c.blocked ?? null,
+  }));
+  // As if enrolled wherever the viewer isn't: the subscriptions that would match once connected.
+  const unenrolled = facts.filter((f) => !f.enrollment && (f.kind === "claude-code" || f.kind === "codex"));
+  const would = matches(
+    rule,
+    unenrolled.map((f) => ({ ...f, enrollment: "ok" as const })),
+  ).filter((c) => c.billing === "user");
+  const ids = [...new Set(would.map((c) => c.harnessId))];
+  const runnerOf = new Map(
+    ids.length
+      ? (await db.select({ id: harnesses.id, runnerId: harnesses.runnerId }).from(harnesses).where(inArray(harnesses.id, ids))).map((h) => [h.id, h.runnerId!])
+      : [],
+  );
+  return { rows, connect: ids.map((id) => ({ harnessId: id, harnessName: byId.get(id)!.name, runnerId: runnerOf.get(id)! })) };
+}

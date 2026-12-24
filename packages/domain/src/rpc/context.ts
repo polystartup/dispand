@@ -7,6 +7,7 @@ import { organizationRefusal } from "../workspace/gate.ts";
 import { type Access, authorize, authorizeOrganization, ORGANIZATION_HEADER, placeOfRun, resolveWorkspace } from "../workspace/authorize.ts";
 import type { Auth } from "../auth.ts";
 import type { DataEvents } from "../data/events.ts";
+import type { Choice } from "../data/fields.ts";
 import type { FileStore } from "../data/file-store.ts";
 import type { Db, Tx } from "../db/client.ts";
 import type { Engine } from "../engine/engine.ts";
@@ -79,6 +80,8 @@ export type InitialContext = {
    * insert, under this name in it. Server-owned; never built from request input.
    */
   pluginElement?: { pluginId: string; component: string; definition?: PrimitiveDefinition };
+  /** The choices a plugin's update gives the field it makes a single select (`plugins/table-apply.ts`). Server-owned; never built from request input. */
+  pluginChoices?: Choice[];
   /**
    * A write that holds only while one field still has this value (a Stem decision,
    * `plugins/resolve.ts`): the element's update checks it under its row lock and refuses with

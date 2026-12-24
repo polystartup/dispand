@@ -131,12 +131,20 @@
   revision kept (too large, or imported before revisions were kept) is left out. The pin moves
   only after a screen that showed what the revision runs natively (`plugins/native-code.ts`): the
   install, update and approve-native screens, and a Job's proposal item that installs a plugin
-  (the install's token covers the revision it showed), list its hooks, its stdio servers' launches
-  (environment names, never values) and the files they run, and an update or approval shows them
+  (the install's token covers the revision it showed), list its hooks (each with what it runs or
+  sends: a command with its arguments, a URL with its header and environment names, a prompt, an
+  MCP tool call; a form no CLI reads is shown as such, by its type and key names, never left out;
+  masked are only the slots credentials go in: header values, a URL's user,
+  password and query values; the rest is shown whole, as a script's text is), its servers (a stdio
+  server's launch with its environment as the plugin's author wrote it, `NAME=value`, a long value cut with its length, since a value can change what runs and is the plugin's, not the workspace's; one reached by URL by its address, its
+  headers' names and the command that makes them, `headersHelper`), its language servers (launch, the
+  file types each starts for, its environment as written and its options' names), its monitors (shell command, when it
+  starts), every file of `bin/` as a command the agent can run by its name, and the files they run, and an update or approval shows them
   against the pinned revision with every other changed file (markdown no hook or server names by
   path only, since its text is on the screen's other sections). Any change to the native revision
   makes an update stop on its screen, and the screen's token covers the whole revision, so one
-  that moved since is refused. A runner gets
+  that moved since is refused. A revision pinned before the screen listed all of this stays pinned without a new
+  approval; its next update or native approval shows the full listing. A runner gets
   a revision's files (`GET /runner/native-plugins/<plugin id>?digest=`) only while a live session
   on that runner holds it: the agent of that session's run is granted the plugin, in the plugin's workspace,
   and that digest is still the pinned one (`sessionHolds`), checked at each request; 404 once the session has
@@ -150,7 +158,16 @@
   servers Dispand manages as tools (protocol 39, `managedServers`): at each start the supervisor
   derives, from the unmodified stored files, the session's own read-only view of the plugin with
   those servers' declarations left out (`.mcp.json`, `mcp.json`, a manifest's `mcpServers` and the
-  files it names), and a manifest references only files the filter wrote. That filter is a first
+  files it names), and a manifest references only files the filter wrote, whether or not a server is
+  managed: a reference to anything else (a URL, an MCP bundle) is dropped, with the bundle. The view
+  keeps only the parts the screen shows, or that load nothing, classed once for both sides in the
+  runner protocol (`plugin-parts.ts`, `onlyShownParts`): any other manifest key (settings,
+  `experimental`, output styles, themes, workflows, channels, dependencies...) and the files a CLI
+  reads by convention for those (`settings.json`, `.app.json`, `output-styles/`, `themes/`,
+  `workflows/`, `hljs/`) never reach a CLI, and a manifest that isn't a JSON object is dropped whole.
+  A test holds what each pinned CLI reads from a plugin against that table, so a CLI update that
+  reads a new part fails until it is classed. A language-server or monitor declaration of a shape
+  the screen doesn't read is dropped whole (`withReadableLaunches`). A start names native plugins only to a runner that builds this view (protocol 57, `NATIVE_VIEW_PROTOCOL`): an older one gets none, so its sessions run without them until it is updated. The managed-server filter is a first
   layer; the guarantee is the check at use (`managedLoaded`): once a CLI has started a session
   (Claude Code's `mcpServerStatus` over the SDK's control channel, Codex's `mcpServerStatus/list`, before its first turn), a server
   it reports loaded from a native plugin that is one of that plugin's managed servers stops the

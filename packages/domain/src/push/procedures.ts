@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 import { pushSubscriptions } from "../db/schema.ts";
 import { newId } from "../ids.ts";
@@ -40,18 +40,22 @@ const SubscribeInput = z.object({
   language: z.enum(["en", "fr"]),
 });
 
-/** Allows this browser: items asked from now on reach it. Again for a known endpoint, its keys, label and language are refreshed, not its start. */
+/** Allows this browser: items asked from now on reach it. Again for a known endpoint, its keys, label and language are refreshed, not its start; one another person left there is replaced. */
 const subscribe = memberProcedure.input(SubscribeInput).handler(async ({ input, context }) => {
   const keys = context.secrets.seal(JSON.stringify(input.keys), subscriptionKeysAad(input.endpoint));
   const label = deviceLabel(context.headers.get("user-agent") ?? "");
-  await context.db
-    .insert(pushSubscriptions)
-    .values({ id: newId("push"), ownerId: context.actorId, endpoint: input.endpoint, keys, label, language: input.language })
-    .onConflictDoUpdate({
-      target: pushSubscriptions.endpoint,
-      set: { keys, label, language: input.language },
-      setWhere: eq(pushSubscriptions.ownerId, context.actorId),
-    });
+  await context.db.transaction(async (tx) => {
+    // Their session ended without signing out. Deleted, not handed over: its start and what it was sent are theirs.
+    await tx.delete(pushSubscriptions).where(and(eq(pushSubscriptions.endpoint, input.endpoint), ne(pushSubscriptions.ownerId, context.actorId)));
+    await tx
+      .insert(pushSubscriptions)
+      .values({ id: newId("push"), ownerId: context.actorId, endpoint: input.endpoint, keys, label, language: input.language })
+      .onConflictDoUpdate({
+        target: pushSubscriptions.endpoint,
+        set: { keys, label, language: input.language },
+        setWhere: eq(pushSubscriptions.ownerId, context.actorId),
+      });
+  });
 });
 
 /** Stops pushes to this browser (signing out, or turned off): any signed-in person, for their own devices only, so sign-out always revokes. */

@@ -29,10 +29,18 @@ export type FailureKind = keyof typeof SENTENCES;
 
 const WHY = "the runner's log says why";
 
+/** A worker's CLI killed (exit 137): most often its session went past the worker's memory limit. */
+export const KILLED = "was stopped by its worker, most likely past the runner's memory limit for a session (workerLimits)";
+
 /** The `error` event for `err`, a failure of `kind` in session `sessionId`; its words go to this runner's log only. */
 export function failure(kind: FailureKind, err: unknown, sessionId: string): Extract<HarnessEvent, { type: "error" }> {
   const detail = err instanceof Error ? err.message : String(err);
   if (err instanceof Told) return { type: "error", message: err.message };
+  if (kind !== "start" && /exited with code 137\b/.test(detail)) {
+    const sentence = `${kind === "claude" ? "Claude Code" : "Codex"} ${KILLED}`;
+    console.error(`dispand-runner: session ${sessionId}: ${sentence}:`, detail);
+    return { type: "error", message: sentence };
+  }
   if (err instanceof StartAgain) {
     console.log(`dispand-runner: session ${sessionId} starts again steered: a skill or native plugin of it became a community one`);
     return SESSION_NOT_RUNNING;

@@ -4,8 +4,8 @@ import { StorableText } from "@dispand/domain/workflows/model";
 import { revalidateLogic, useForm, useSelector } from "@tanstack/react-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Lock, X } from "lucide-react";
-import { useRef, useState, type ComponentProps } from "react";
+import { Lock, Pin, Tags, X } from "lucide-react";
+import { useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { i18n } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
 import { z } from "zod";
@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { HarnessModelPicker } from "./HarnessModelPicker.tsx";
+import { EMPTY_RULE, isEmptyRule, ModelRuleEditor, type ModelRule } from "./ModelRuleEditor.tsx";
 import { PickerField } from "./PickerPopup.tsx";
 import { Textarea } from "@/components/ui/textarea";
 import type { api } from "../../lib/api.ts";
@@ -97,6 +98,8 @@ function initialValues(agent: Agent | undefined, defaultHarnessId: string | unde
     harnessId: agent?.harnessId ?? defaultHarnessId ?? "",
     model: agent?.model ?? "",
     effort: agent?.effort ?? null,
+    // Null: Fixed, on the harness and model above.
+    modelRule: agent?.modelRule ?? null,
     systemPrompt: agent?.systemPrompt ?? "",
     skillPackageIds: agent?.skills.map((s) => s.packageId) ?? [],
     // Explicit tools only: the ones the skills require come with them.
@@ -131,11 +134,7 @@ export function AgentEditor({
   const tools = useQuery(orpc.tools.list.queryOptions());
   const create = useMutation(orpc.agents.create.mutationOptions());
   const update = useMutation(orpc.agents.update.mutationOptions());
-  const reset = useMutation(
-    orpc.plugins.resetOverride.mutationOptions({
-      onSuccess: () => onReset?.(),
-    }),
-  );
+  const reset = useMutation(orpc.plugins.resetOverride.mutationOptions({ onSuccess: () => onReset?.() }));
   // Which actions of the agent's own tools ask before use: saved one by one, apart from the form.
   const toolAsk = useQuery({ ...orpc.agents.toolAsk.queryOptions({ input: { id: agent?.id ?? "" } }), enabled: agent !== undefined });
   const asks = new Map((toolAsk.data ?? []).map((t) => [t.toolId, t.actions]));
@@ -158,10 +157,7 @@ export function AgentEditor({
     validators: { onDynamic: ({ value }) => ({ fields: textErrors(value, labels, i18n) }) },
     onSubmit: ({ value }) => save(value),
     // The last save's outcome is no more: this attempt was stopped before it was one.
-    onSubmitInvalid: () => {
-      create.reset();
-      update.reset();
-    },
+    onSubmitInvalid: () => [create, update].forEach((mutation) => mutation.reset()),
   });
   const values = useSelector(form.store, (s) => s.values);
   const { skillPackageIds, toolIds, consultMode, escalateMode, rights } = values;
@@ -180,6 +176,7 @@ export function AgentEditor({
   const agents = useQuery(orpc.agents.list.queryOptions());
   const people = useQuery(orpc.agents.people.queryOptions());
   // What its CLI sessions will leave out: as the last save returned it, else as the page read it.
+  const modelChosen = values.modelRule === null ? !!values.harnessId : !isEmptyRule(values.modelRule) && !!harnesses.data?.length;
   const leftOut = (update.data ?? agent)?.leftOut;
   const navigate = useNavigate();
 
@@ -198,6 +195,8 @@ export function AgentEditor({
     ...value,
     // As the server keeps them: a value saved then read again is the same.
     name: value.name.trim(),
+    // A rule picks its harness per session; the agent still names one, so a new rule agent takes the first.
+    harnessId: value.harnessId || (value.modelRule ? (harnesses.data?.[0]?.id ?? "") : ""),
     ...(effort !== (agent?.effort ?? null) || value.harnessId !== agent?.harnessId ? { effort } : {}),
     escalations: escalations.map(({ userId }) => ({ userId })),
     ...rights,
@@ -285,17 +284,25 @@ export function AgentEditor({
             </FormField>
           )}
         </form.Field>
-        <ModelSetting
-          harnessId={values.harnessId}
-          model={values.model}
-          effort={values.effort}
-          onEffortChange={(level) => form.setFieldValue("effort", level)}
-          onChange={(id, next, level) => {
-            form.setFieldValue("harnessId", id);
-            form.setFieldValue("model", next);
-            form.setFieldValue("effort", level);
-          }}
-        />
+        <ModelChoice
+          rule={values.modelRule}
+          onRuleChange={(rule) => form.setFieldValue("modelRule", rule)}
+          toolIds={agentTools.map((tool) => tool.toolId)}
+          agentName={values.name}
+        >
+          <ModelSetting
+            labelHidden
+            harnessId={values.harnessId}
+            model={values.model}
+            effort={values.effort}
+            onEffortChange={(level) => form.setFieldValue("effort", level)}
+            onChange={(id, next, level) => {
+              form.setFieldValue("harnessId", id);
+              form.setFieldValue("model", next);
+              form.setFieldValue("effort", level);
+            }}
+          />
+        </ModelChoice>
         <section aria-labelledby="agent-skills" className="space-y-2">
           <h3 id="agent-skills" className="text-[13px] font-medium text-muted">
             {t("editor.skills")}
@@ -476,7 +483,7 @@ export function AgentEditor({
               ),
           )}
         <div className="flex flex-wrap gap-2">
-          <SaveButton mutation={[create, update]} errorText={t("editor.saveFailed")} disabled={!values.name.trim() || !values.harnessId}>
+          <SaveButton mutation={[create, update]} errorText={t("editor.saveFailed")} disabled={!values.name.trim() || !modelChosen}>
             {agent ? t("editor.save") : t("editor.create")}
           </SaveButton>
           <Button asChild variant="ghost">
@@ -488,8 +495,72 @@ export function AgentEditor({
   );
 }
 
+/**
+ * How the agent's model is chosen: Fixed (`children`, the harness and model it always runs on) or Match tags (`rule`).
+ * Back to Fixed and again, the tags chosen meanwhile come back.
+ */
+function ModelChoice({
+  rule,
+  onRuleChange,
+  toolIds,
+  agentName,
+  children,
+}: {
+  rule: ModelRule | null;
+  onRuleChange: (rule: ModelRule | null) => void;
+  toolIds: string[];
+  agentName: string;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation("agents");
+  const [draft, setDraft] = useState(rule ?? EMPTY_RULE);
+  const modes = [
+    { tags: false, label: t("rule.fixed"), Icon: Pin },
+    { tags: true, label: t("rule.tags"), Icon: Tags },
+  ];
+  return (
+    <section aria-labelledby="agent-model" className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id="agent-model" className="text-[13px] font-medium text-muted">
+          {t("model.model")}
+        </h3>
+        <div role="group" aria-label={t("rule.modes")} className="inline-flex gap-0.5 rounded-xl bg-active p-1">
+          {modes.map(({ tags, label, Icon }) => (
+            <button
+              key={label}
+              type="button"
+              aria-pressed={(rule !== null) === tags}
+              onClick={() => onRuleChange(tags ? draft : null)}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-[9px] px-3 text-sm font-medium text-muted hover:bg-hover aria-pressed:bg-surface aria-pressed:font-semibold aria-pressed:text-fg aria-pressed:shadow-card"
+            >
+              <Icon size={15} aria-hidden />
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {rule ? (
+        <ModelRuleEditor
+          rule={rule}
+          onChange={(next) => {
+            setDraft(next);
+            onRuleChange(next);
+          }}
+          toolIds={toolIds}
+          agentName={agentName}
+        />
+      ) : (
+        children
+      )}
+    </section>
+  );
+}
+
 /** The agent's harness, model and effort: a button saying them, which opens the chat's lists. */
-function ModelSetting(picker: Omit<ComponentProps<typeof HarnessModelPicker>, "oneColumn" | "agentPicker" | "disabledModelSelection">) {
+function ModelSetting({
+  labelHidden,
+  ...picker
+}: Omit<ComponentProps<typeof HarnessModelPicker>, "oneColumn" | "agentPicker" | "disabledModelSelection"> & { labelHidden?: boolean }) {
   const { t } = useTranslation(["agents", "harnesses"]);
   const harness = useQuery(orpc.harnesses.list.queryOptions()).data?.find((h) => h.id === picker.harnessId);
   // The picker's own query: the same key, so one request.
@@ -511,7 +582,7 @@ function ModelSetting(picker: Omit<ComponentProps<typeof HarnessModelPicker>, "o
         .join(" · ")
     : t("model.pickHarness");
   return (
-    <PickerField label={t("model.model")} value={value} className="w-[40rem]">
+    <PickerField label={t("model.model")} labelHidden={labelHidden} value={value} className="w-[40rem]">
       {(oneColumn) => <HarnessModelPicker {...picker} oneColumn={oneColumn} />}
     </PickerField>
   );

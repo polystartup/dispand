@@ -13,6 +13,7 @@ import {
   DataEvents,
   guardedFetch,
   imapServer,
+  type MailServerOptions,
   inScope,
   InstalledTools,
   localFiles,
@@ -124,6 +125,8 @@ export type BuildOptions = {
   runnerAdmission?: RunnerAdmission;
   /** Where attachment files' bytes live, for processes on several hosts; by default `DISPAND_FILES_DIR` on local disk. */
   files?: FileStore;
+  /** How mailboxes connected by IMAP reach their SMTP server, for an install whose network blocks SMTP's ports (`MailServerOptions.openSmtp`); by default directly. */
+  openSmtp?: MailServerOptions["openSmtp"];
   /**
    * The cloud runner's connection, which its calls reserve on (a process's lease, for processes that share one
    * database): once that process is gone, `releaseReservationsOf` frees what it held. By default a new one.
@@ -167,7 +170,11 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
     inProcess: [
       graphMailServer(),
       graphCalendarServer(),
-      imapServer({ blocked: config.mode === "production" ? ownAddresses() : new BlockList(), smtp: config.mailSmtp }),
+      imapServer({
+        blocked: config.mode === "production" ? ownAddresses() : new BlockList(),
+        smtp: config.mailSmtp,
+        ...(options.openSmtp ? { openSmtp: options.openSmtp } : {}),
+      }),
     ],
   });
   // Tool steps call installed tools through the same connector as Settings → Tools. A cloud

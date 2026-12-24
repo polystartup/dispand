@@ -9,6 +9,16 @@ export {
   MAX_PATH_LENGTH,
   MAX_PATH_SEGMENTS,
 } from "./paths.ts";
+export {
+  INERT_MANIFEST_KEYS,
+  isKeptManifestKey,
+  isRefusedPluginPath,
+  REFUSED_FILES,
+  REFUSED_FOLDERS,
+  REFUSED_MANIFEST_KEYS,
+  SHOWN_MANIFEST_KEYS,
+  SHOWN_PATHS,
+} from "./plugin-parts.ts";
 export { type CliRule, type CliRuleCall, MAX_CLI_RULE_LENGTH, matchesRule, parseRule } from "./rules.ts";
 export { atLeast, cliTooOld, MIN_CLAUDE, MIN_CODEX } from "./cli-versions.ts";
 export { ID, PERMISSION_INPUT, SHORT, storable, TEXT } from "./bounds.ts";
@@ -54,6 +64,7 @@ export {
   parseServerMessage,
   JOB_SERVER_NAME,
   JOB_TOOLS_SERVER,
+  NATIVE_VIEW_PROTOCOL,
   OLDEST_PROTOCOL_VERSION,
   OPEN_WORLD_PROTOCOL,
   PROTOCOL_VERSION,

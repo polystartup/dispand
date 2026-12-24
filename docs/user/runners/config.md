@@ -35,6 +35,7 @@ The runner also keeps its state (the last event number, events Dispand has not a
 | `mcpServers` | Object of up to 100 named servers | The MCP servers this machine runs for Dispand's runner tools. See below. |
 | `allowedPlugins` | List of up to 100 records | The plugin servers this machine allows. Written by `allow-plugin`. |
 | `pluginTargets` | `"managed"` or an object | Bare installs only: turns on native plugin management. Absent or `{}` means off. |
+| `workerLimits` | Object, optional | Container runner only: what each session's worker may use. See below. |
 | `token`, `runnerId` | Strings | Written by `pair`. Do not edit. |
 
 The runner refuses to start when a root contains, or sits inside, its own configuration folder, the CLIs' configuration (`~/.claude` or `$CLAUDE_CONFIG_DIR`, `~/.claude.json`, `~/.codex` or `$CODEX_HOME`), or the state folder. Do not use your home folder (`~`) as a root. The message reads `root <path> must not contain or be inside <path>`. `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, when set, must exist.
@@ -57,8 +58,28 @@ Each entry starts a local MCP server for a **runner tool**:
 - `command` is required. `args` and `env` are optional.
 - In a container runner, the command runs inside the runner's container, which is built on `node:26-slim` with `git` added: `npx` works there, a program the image lacks does not.
 - `pollable` is optional. It lists the actions a poll may call besides the ones the server marks read-only and not as reaching the open internet (`openWorldHint`). `"pollable": []` forbids every poll on that server.
+- `sandbox` is optional, for a container runner under gVisor: `"sandbox": { "image": "<name>@sha256:<digest>" }` runs the server in a container of its own from that image, with `command` as the image's entrypoint. That container gets an empty folder in memory (256 MB), the server's own `env`, the public internet over https (port 443) and nothing else: none of your runner's files, no local network, no model key. When it fails to reach an address, the agent is told that the runner refuses private addresses and plain http, so it can explain why. It has at most 1.5 GiB of memory, 512 processes, and 256 MB in that folder and 512 MB in each of its temporary folders, whatever `workerLimits` says; polls never call it. The runner downloads the image when it starts: until then the tool answers `this runner tool's image isn't ready yet: the runner is pulling it, try again in a few minutes`. On a runner without gVisor, a chat that uses it stops with `this runner tool runs only in a worker of its own under gVisor, on the container runner: this runner doesn't run gVisor, so it can't offer it`.
 - The runner reports the names to Dispand, never the commands or `env`. These are the only commands it starts for a session's tools.
 - After you add one, restart the runner. Then in Dispand open the account menu, then **Plugins**, then the **Tools** tab, choose **Add runner tool**, and pick the runner and the server. See [Tools](../tools/tools.md).
+
+### `workerLimits`
+
+Each session in a container runner runs in a worker container of its own, with these limits:
+
+```json
+"workerLimits": { "memory": "4g", "cpus": 2, "pids": 4096, "tmpfs": "1g" }
+```
+
+| Key | Default | What it limits |
+| --- | --- | --- |
+| `memory` | `"4g"` | The worker's memory, files in its temporary folders included. A size: digits and `b`, `k`, `m` or `g`. |
+| `cpus` | `2` | How many CPUs it may use, never more than the machine has. Decimals are allowed, from `0.01`. |
+| `pids` | `4096` | How many processes and threads it may run at once. At least 64. |
+| `tmpfs` | `"1g"` | The size of each temporary folder (`/tmp` and each CLI's home). |
+
+Set only the keys you want to change. A re-pair keeps them. Docker applies these limits through the host's cgroups: rootless Docker applies them only with cgroup v2 and systemd delegation, and otherwise starts the worker without them. The runner does not check that they apply. The run folder and transcripts are on the runner's volume and share its disk, with no limit of their own. The defaults leave room for Claude Code or Codex and an ordinary build. Each session has its own limits: on a machine that runs several sessions at once, keep their total within the machine's memory.
+
+When a session reaches its memory limit, the process that uses the most memory is usually the one stopped. When that is a build or a test run, the command fails as killed and the agent reads it. When it is Claude Code or Codex itself, the session ends with `Claude Code was stopped by its worker, most likely past the runner's memory limit for a session (workerLimits)`, or the same for Codex. Raise `memory`, restart the runner and try again. Past `pids`, new processes fail to start; past `tmpfs`, writes to that folder fail as out of space.
 
 ### `allowedPlugins`
 

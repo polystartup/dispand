@@ -3,6 +3,7 @@ import { MAX_CLI_RULE_LENGTH, McpAction } from "@dispand/runner-protocol";
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ModelRule } from "../models/match.ts";
+import { previewRule as preview } from "../models/resolve.ts";
 import type { Db } from "../db/client.ts";
 import {
   agentNativePlugins,
@@ -813,6 +814,20 @@ const chat = memberProcedure
     return { triggerId };
   });
 
+/**
+ * What a "Match tags" rule matches for work the caller starts by hand, before it is saved: the workspace's harnesses,
+ * the caller's own subscriptions only, and the runners where enrolling theirs would add a match. Reads only.
+ */
+const previewRule = memberProcedure
+  .use(notJob)
+  .input(z.object({ rule: ModelRule, toolIds: z.array(z.string().max(64)).max(500).default([]) }))
+  .handler(({ input, context }) =>
+    preview(context.db, { userId: context.actorId, workspaceId: context.access.workspaceId }, input.rule, {
+      toolIds: input.toolIds,
+      online: (runnerId) => context.hub.isOnline(runnerId),
+    }),
+  );
+
 export const agents = {
   create,
   update,
@@ -821,6 +836,7 @@ export const agents = {
   get,
   people,
   toolAsk,
+  previewRule,
   setToolPermission,
   setNativePlugins,
   nativePlugins,

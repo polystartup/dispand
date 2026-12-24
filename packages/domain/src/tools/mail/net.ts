@@ -1,5 +1,5 @@
 import { lookup as dnsLookup } from "node:dns/promises";
-import { type BlockList, isIP } from "node:net";
+import { type BlockList, isIP, type Socket } from "node:net";
 import { ToolError } from "../errors.ts";
 
 /** One connection per call, closed after it, within this deadline. */
@@ -16,6 +16,12 @@ export type MailServerOptions = {
   ca?: string;
   /** `DISPAND_MAIL_SMTP=off`: no `send_message`, for an install whose network blocks the SMTP ports. */
   smtp?: boolean;
+  /**
+   * How a connection to an SMTP server is opened, for an install whose network can't reach SMTP's ports itself:
+   * a plain byte stream to the checked `ip` on the server's own `port` (465 or 587). It carries bytes only: TLS,
+   * the certificate check against `host` and the sign-in stay Dispand's, end to end. By default a direct TCP connection.
+   */
+  openSmtp?: (to: { host: string; ip: string; port: number }, signal: AbortSignal) => Promise<Socket>;
 };
 
 const systemLookup = async (host: string) => (await dnsLookup(host, { all: true })).map((a) => a.address);

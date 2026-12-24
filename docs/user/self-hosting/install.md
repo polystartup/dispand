@@ -202,8 +202,11 @@ What to know about this screen:
   last until 15 minutes have passed since the first wrong code. The counts live in the app's
   memory, so a restart clears them. The client address comes from the `X-Real-IP` header your
   proxy sets.
-- `DISPAND_SETUP_CODE` stays required at every start, even after setup. It does nothing once the
-  owner exists.
+- `DISPAND_SETUP_CODE` stays required at every start, even after setup: with it, **Forgot
+  password?** on the sign-in page sets a new password for any account, the owner's included (see
+  [Your account](../workspace/account.md#what-an-account-cant-do)). Keep it as secret as the
+  owner's password; if it may have leaked, change it in `.env` and run `docker compose up -d`,
+  which recreates the app with it (a restart keeps the old one).
 
 ## Next steps
 

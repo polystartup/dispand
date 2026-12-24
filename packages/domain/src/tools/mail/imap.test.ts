@@ -1,4 +1,4 @@
-import { createServer, type Socket } from "node:net";
+import { connect as connectTcp, createServer, type Socket } from "node:net";
 import { BlockList } from "node:net";
 import { createServer as createTlsServer } from "node:tls";
 import { call } from "@orpc/server";
@@ -312,6 +312,82 @@ describe("sending", () => {
       say: { key: "tools.fail.ownAddress", values: { host: "smtp.test" } },
     });
     for (const subject of ["Plain", "Recorded", "Other", "Own"]) expect(await rawOf("INBOX", subject)).toBeUndefined();
+  });
+
+  test("an install's own way to the SMTP server carries bytes only: the checked IP and the real port go to it, and TLS, the certificate and STARTTLS stay Dispand's", async () => {
+    // The opener an install gives, here a plain TCP connection to the throwaway server: it never sees the TLS inside.
+    const opened: { host: string; ip: string; port: number }[] = [];
+    const real: Record<number, number> = { 465: mail.ports.smtps, 587: mail.ports.smtp };
+    const openSmtp = async (to: { host: string; ip: string; port: number }) => {
+      opened.push(to);
+      const socket = connectTcp(real[to.port]!, to.ip);
+      await new Promise((resolve, reject) => socket.once("connect", resolve).once("error", reject));
+      return socket;
+    };
+    const send = (url: string, subject: string, more: Partial<MailServerOptions> = {}) =>
+      connector({ openSmtp, ...more }).tools.callAction(target({ url }), "send_message", { to: mail.user, subject, body: "x" }, signal());
+    await send("mail+imap://mail.test:993?smtp=mail.test:465", "Through");
+    expect(opened).toEqual([{ host: "mail.test", ip: "127.0.0.1", port: 465 }]);
+    await expect.poll(async () => (await rawOf("INBOX", "Through")) !== undefined).toBe(true);
+    await removeFrom("INBOX", "Through");
+    // The same refusals as a direct connection: a certificate for another name, no STARTTLS on 587.
+    await expect(send("mail+imap://mail.test:993?smtp=other.test:465", "Other")).rejects.toMatchObject({
+      say: { key: "tools.fail.mailCertificate", values: { host: "other.test" } },
+    });
+    await expect(send("mail+imap://mail.test:993?smtp=mail.test:587", "Plain")).rejects.toMatchObject({ say: { key: "tools.fail.mailNoTls" } });
+    // Dispand's own addresses are refused before the opener is asked; an opener that fails is a reason of Dispand's own.
+    const blocked = new BlockList();
+    blocked.addSubnet("198.18.0.0", 15, "ipv4");
+    opened.length = 0;
+    await expect(
+      send("mail+imap://mail.test:993?smtp=smtp.test:465", "Own", { blocked, lookup: async (host) => (host === "smtp.test" ? ["198.18.0.5"] : ["127.0.0.1"]) }),
+    ).rejects.toMatchObject({ say: { key: "tools.fail.ownAddress" } });
+    expect(opened).toEqual([]);
+    const failing = connector({ openSmtp: async () => Promise.reject(new Error("the relay's own words")) }).tools;
+    const refused = failing.callAction(target(), "send_message", { to: mail.user, subject: "Failing", body: "x" }, signal());
+    await expect(refused).rejects.toMatchObject({ say: { key: "tools.fail.unreachable" } });
+    await expect(refused).rejects.not.toThrow(/own words/);
+    // The opener's own certificate failure (its relay's, say) is not the mail server's.
+    const relayCert = Object.assign(new Error("relay"), { code: "UNABLE_TO_VERIFY_LEAF_SIGNATURE" });
+    await expect(
+      connector({ openSmtp: async () => Promise.reject(relayCert) }).tools.callAction(
+        target(),
+        "send_message",
+        { to: mail.user, subject: "Failing", body: "x" },
+        signal(),
+      ),
+    ).rejects.toMatchObject({ say: { key: "tools.fail.unreachable" } });
+    // A relay that accepts, then closes before 465's TLS is unreachable, as a direct connection would say, not "no encryption".
+    const closing = createServer((socket: Socket) => socket.destroy());
+    await new Promise<void>((resolve) => closing.listen(0, "127.0.0.1", resolve));
+    onTestFinished(() => void closing.close());
+    const closingPort = (closing.address() as { port: number }).port;
+    const closed = connector({
+      openSmtp: async (to) => {
+        const socket = connectTcp(closingPort, to.ip);
+        await new Promise((resolve, reject) => socket.once("connect", resolve).once("error", reject));
+        return socket;
+      },
+    }).tools.callAction(
+      target({ url: "mail+imap://mail.test:993?smtp=mail.test:465" }),
+      "send_message",
+      { to: mail.user, subject: "Closed", body: "x" },
+      signal(),
+    );
+    await expect(closed).rejects.toMatchObject({ say: { key: "tools.fail.unreachable" } });
+    // A call that ends while the opener works ends there: the opener gets the call's signal.
+    const call = new AbortController();
+    let reached = false;
+    const ending = connector({
+      openSmtp: (_to, opening) =>
+        new Promise((_resolve, reject) => {
+          opening.addEventListener("abort", () => ((reached = true), reject(new Error("aborted"))), { once: true });
+          call.abort();
+        }),
+    }).tools.callAction(target(), "send_message", { to: mail.user, subject: "Ending", body: "x" }, call.signal);
+    await expect(ending).rejects.toMatchObject({ say: { key: "tools.fail.cancelled" } });
+    expect(reached).toBe(true);
+    for (const subject of ["Other", "Plain", "Own", "Failing", "Ending"]) expect(await rawOf("INBOX", subject)).toBeUndefined();
   });
 
   test("a call that ends while the SMTP server talks closes the connection: nothing goes out after it", async () => {
