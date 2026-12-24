@@ -18,7 +18,7 @@ import { contentDigest } from "@dispand/runner-protocol/digest";
 import { headerAad, originOf, splitSecretUrl, urlAad } from "../tools/store.ts";
 import { JOB, type TriggerConfig } from "../triggers/model.ts";
 import { memoryArchive } from "./entries.ts";
-import { type ArchiveModel, ID, type Kind, KINDS } from "./format.ts";
+import { type ArchiveModel, ID, type Kind, KINDS, SETUP_KINDS, type SetupKind } from "./format.ts";
 import { inCode } from "./ids.ts";
 import { readArchive } from "./read.ts";
 import type { SetupModel, SetupRecord } from "./setup.ts";
@@ -342,7 +342,8 @@ async function exported(context: Context) {
   const read = await readArchive(archive);
   if (!read.ok) throw new Error(JSON.stringify(read.problems));
   const bytes = async (fileId: string) => Buffer.concat(await all(read.model.files.find((f) => f.id === fileId)!.bytes));
-  return { ...read.model, bytes, changes: await all(read.model.changes), rows: await all(read.model.rows), its };
+  const setup = Object.fromEntries(await Promise.all(SETUP_KINDS.map(async (kind) => [kind, await all(read.model[kind] as AsyncIterable<unknown>)] as const)));
+  return { ...read.model, ...(setup as { [K in SetupKind]: SetupRecord<K>[] }), bytes, rows: await all(read.model.rows), its };
 }
 
 /** A workspace with an agent on a CLI, whose $0 a day budget holds what its triggers would start. */
@@ -497,6 +498,20 @@ test("a plugin's addresses with a setting or a query, its entry's large manifest
   expect(secretOf("Many").secrets).toEqual(expect.arrayContaining(["v0", "v104", "a%00b"]));
   const git = plugins.find((p) => p.source === "git")!;
   expect(JSON.parse(git.entry!.manifest!)).toEqual(manifest);
+});
+
+test("an address a plugin gives that no tool can have, kept by an update under its owner's own", async () => {
+  const { context } = await workspace();
+  const servers = (url: string) => ({ ".mcp.json": JSON.stringify({ mcpServers: { search: { type: "http", url } } }) });
+  const { plugin, ref } = await market(context, servers(NOWHERE));
+  const { pluginId, toolIds } = await installReviewed(context, { ...ref, mcpServers: ["search"] });
+  await call(router.tools.update, { id: toolIds[0]!, url: `${NOWHERE}?own=1` }, { context });
+  const long = `${NOWHERE}?q=${"x".repeat(3000)}`;
+  plugin.commit(servers(long));
+  await updatePlugin(context, pluginId);
+  expect((await context.db.select().from(db.tools))[0]!.upstream).toMatchObject({ url: long });
+  const { tools } = await exported(context);
+  expect(tools[0]!.plugin!.upstream).toEqual({ name: "search", transport: "streamable-http" });
 });
 
 test("a plugin's table and one of the workspace's own under the same name, and names told apart by the database alone", async () => {

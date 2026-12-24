@@ -28,8 +28,8 @@ import type { PagePower } from "../pages/powers.ts";
 import { KEPT_VERSIONS } from "../pages/versions.ts";
 import { BUNDLES, MAX_AGENT_TABLES } from "../platform/bundles.ts";
 import { AgentFrontmatter, MAX_DEFINITIONS, PrimitiveDefinition } from "../plugins/definitions.ts";
-import { EntryRef, SourceUrl } from "../plugins/marketplace-procedures.ts";
-import { allStorable, MAX_MARKETPLACE_BYTES, MAX_SKILL_FOLDER, MAX_SKILL_FOLDERS } from "../plugins/marketplace.ts";
+import { SourceUrl } from "../plugins/marketplace-procedures.ts";
+import { allStorable, EntryName, MAX_MARKETPLACE_BYTES, MAX_SKILL_FOLDER, MAX_SKILL_FOLDERS } from "../plugins/marketplace.ts";
 import { MAX_RUNNER_FILES } from "../plugins/fs.ts";
 import { ELEMENT_FIELDS } from "../plugins/overrides.ts";
 import { Name as RunnerName } from "../runners/procedures.ts";
@@ -38,8 +38,8 @@ import { MAX_REQUIRED_TOOLS } from "../skills/procedures.ts";
 import { Cents, PriceOf, TimeZoneInput } from "../spending/procedures.ts";
 import { PersonName, StorableText } from "../text.ts";
 import { MAX_ACTIONS } from "../tools/inbound.ts";
-import { MAX_ITEM_BYTES, MAX_TOKEN } from "../tools/poll.ts";
-import { HeaderValue, Name as ToolName, splitSecretUrl, Url } from "../tools/store.ts";
+import { MAX_ITEM_BYTES, MAX_ITEM_ID, MAX_TOKEN } from "../tools/poll.ts";
+import { HEADER_NAME, HeaderValue, Name as ToolName, splitSecretUrl, Url } from "../tools/store.ts";
 import { SigningSecret } from "../triggers/procedures.ts";
 import { JOB_OPERATIONS, MAX_POLL_ARGUMENTS, PollContinuation, ROW_OPERATIONS, TriggerConfig, TriggerFields } from "../triggers/model.ts";
 import { MAX_WEBHOOK_BODY_BYTES } from "../triggers/webhooks.ts";
@@ -102,13 +102,14 @@ const MAX_CREATED = 10_000;
 const MAX_ISSUERS = 20;
 /** An address of 2,000 characters has room for some 330 parameters, each kept as it is sent and decoded. */
 const MAX_URL_SECRETS = 700;
-/** An address with its secrets' names in their place: a parameter takes up to twice its length, and a character nine once encoded. */
+/**
+ * An address with its secrets' names in their place: a parameter takes up to twice its length, and a character nine once
+ * encoded. One longer than a person may type must be what a whole address shows (`product.ts`).
+ */
 const MAX_TEMPLATE = 18 * 2000;
 // Sizes, in bytes. Where the product counts characters, each may take three.
 const MAX_OAUTH_JSON = 256 * 1024;
 const MAX_ARGUMENTS_JSON = 3 * MAX_POLL_ARGUMENTS;
-/** A poll's key is at most 500 characters, a delivery's 204. */
-const MAX_ITEM_KEY = 16 * 1024;
 /** A delivery's body as JSON, where a control character takes six, and its content type: more than an item a poll read, at three a character. */
 const MAX_ITEM_CONTENT = 6 * Math.max(MAX_ITEM_BYTES, MAX_WEBHOOK_BODY_BYTES) + 2000;
 
@@ -197,7 +198,7 @@ const HarnessRecord = oneOf("kind", [
 const MarketplaceRecord = only({
   id: Id("marketplaces"),
   ownerId: Person,
-  name: EntryRef.shape.entryName.min(1),
+  name: EntryName,
   url: SourceUrl,
   kind: z.enum(MARKETPLACE_KINDS),
   builtIn: z.boolean(),
@@ -212,7 +213,7 @@ const created = <K extends string>(key: K, kind: "tables" | "fields" | "agents" 
 const plugin = {
   id: Id("plugins"),
   ownerId: Person,
-  name: EntryRef.shape.entryName.min(1),
+  name: EntryName,
   description: StorableText(MAX_DESCRIPTION),
   created: only({
     tables: created("tableId", "tables"),
@@ -236,7 +237,7 @@ const plugin = {
 const installed = {
   ...plugin,
   marketplaceId: Id("marketplaces"),
-  entryName: EntryRef.shape.entryName.min(1),
+  entryName: EntryName,
   url: SourceUrl,
   sha: z.string().regex(/^[0-9a-f]{40}$/),
   /** Its skills come from the public skill directory: whoever carries one asks before every change. */
@@ -444,7 +445,7 @@ const ItemRecord = only({
   id: Id("items"),
   triggerId: Id("triggers"),
   /** What its source calls it. */
-  key: Bytes(MAX_ITEM_KEY).min(1),
+  key: StorableText(MAX_ITEM_ID).min(1),
   content: LongText(Bytes(MAX_ITEM_CONTENT)),
   firstSeen: Time,
   status: z.enum(POLL_ITEM_STATUSES),
@@ -668,7 +669,11 @@ const SecretRecord = oneOf("field", [
     id: Id("secrets"),
     toolId: Id("tools"),
     field: z.literal("header"),
-    name: z.string().regex(/^[!#$%&'*+.^_`|~0-9a-z-]{1,100}$/),
+    // In lower case, as the product keeps it.
+    name: z
+      .string()
+      .regex(HEADER_NAME)
+      .refine((name) => name === name.toLowerCase()),
     origin: StorableText(maxOf(Url)).min(1),
     value: HeaderValue.min(1),
   }),
@@ -734,8 +739,9 @@ export function unknownKey(kind: Kind, part: Record<string, unknown>): string | 
 export type SetupRecord<K extends SetupKind> = z.infer<(typeof SETUP)[K]>;
 export type StreamedKind = "items" | "changes";
 export type HeldSetupKind = Exclude<SetupKind, StreamedKind>;
-/** The setup's kinds held whole. */
+/** The setup's kinds the writer holds whole. */
 export const HELD_KINDS = SETUP_KINDS.filter((kind) => kind !== "items" && kind !== "changes");
-/** A workspace's setup, each kind in the order its things were made. Items and changes are streams, as rows are; the writer reads each more than once. */
+/** A workspace's setup as the writer takes it, each kind in the order its things were made. Items and changes are streams, as rows are; it reads each more than once. */
 export type SetupModel = { [K in HeldSetupKind]: SetupRecord<K>[] } & { [K in StreamedKind]: AsyncIterable<SetupRecord<K>> };
-export type WorkspaceModel = ArchiveModel & SetupModel;
+/** A workspace as the reader gives it: every kind of its setup is a stream, read again from the archive, as any may be too large to hold. */
+export type WorkspaceModel = ArchiveModel & { [K in SetupKind]: AsyncIterable<SetupRecord<K>> };

@@ -1,19 +1,45 @@
-import { createHash } from "node:crypto";
 import { type Cell, databaseLower, MAX_FIELDS, parseCellText } from "../data/fields.ts";
 import { withoutCredentials } from "../harnesses/model.ts";
+import { inputRefusal } from "../rpc/context.ts";
+import { PackageError, readSkill } from "../skills/package.ts";
+import { oneLine } from "../text.ts";
 import { originOf } from "../tools/store.ts";
-import { type ArchiveField, type ArchiveTable, type Attempt, cellIssue, checkCells, checkFiles, refuse, type RowCells, type SetupKind } from "./format.ts";
+import {
+  type ArchiveField,
+  type ArchiveTable,
+  type Attempt,
+  cellIssue,
+  checkCells,
+  checkFiles,
+  type Kind,
+  kindOf,
+  refuse,
+  type RowCells,
+  type SetupKind,
+} from "./format.ts";
 import { checkIds, checkRepeats, type Has, idsInCode } from "./ids.ts";
-import type { HeldSetupKind, SetupRecord } from "./setup.ts";
+import type { Known } from "./known.ts";
+import { digest, numberOf, Pairs, Seen } from "./numbers.ts";
+import { COUNTS, PRODUCT } from "./product.ts";
+import type { SetupRecord } from "./setup.ts";
 
-/** Refuses an id it was given before. */
-export function once() {
-  const ids = new Set<string>();
-  return (id: string): void => {
-    if (ids.has(id)) refuse("archive.twice", { record: id });
-    ids.add(id);
-  };
+/** The ids of one kind's records, as numbers. */
+export class Ids {
+  #numbers = new Pairs();
+  constructor(readonly kind: Kind) {}
+  /** Refuses an id given before. `value` is kept with it. One of another kind is the schema's to refuse. */
+  add(id: string, value = 0): void {
+    if (kindOf(id) !== this.kind) return;
+    const number = numberOf(id);
+    if (this.#numbers.get(number) !== undefined) refuse("archive.twice", { record: id });
+    this.#numbers.add(number, value);
+  }
+  get(id: string): number | undefined {
+    return this.#numbers.get(numberOf(id));
+  }
 }
+/** The table of a row, by its id: a `Map`, or the reader's own. */
+export type TableOfRow = { get(id: string): string | undefined };
 
 /** What tables, fields and files name, and the limits of a table's fields. The writer checks them too: an archive no install reads is of no use. */
 export function checkData({ tables, fields, files }: Data, has: Has, attempt: Attempt) {
@@ -56,18 +82,17 @@ function checkTables(tables: Map<string, ArchiveTable>, fields: Map<string, Arch
   }
 }
 
-/** Of each table that is a plugin's, that plugin. */
-export const pluginOfTables = (plugins: Iterable<SetupRecord<"plugins">>) =>
-  new Map([...plugins].flatMap((plugin) => plugin.tables.map((table) => [table.tableId, plugin.id] as const)));
+/** Keeps in `pluginOf` which plugin each of a plugin's tables is of, and checks that it is of one at most. A table that isn't there is `checkIds`' to say. */
+export function ownTables(plugin: SetupRecord<"plugins">, tables: Map<string, ArchiveTable>, pluginOf: Map<string, string>): void {
+  for (const { tableId } of plugin.tables) {
+    if (!tables.has(tableId)) continue;
+    if ((pluginOf.get(tableId) ?? plugin.id) !== plugin.id) refuse("archive.oneOnly", { record: plugin.id, at: "tables[].tableId" });
+    pluginOf.set(tableId, plugin.id);
+  }
+}
 
-/** Checks that a table is of one plugin at most, and has its name alone among the tables of that plugin, or of none: the database's unique key. */
-export function checkTableNames(tables: Map<string, ArchiveTable>, plugins: Map<string, SetupRecord<"plugins">>, attempt: Attempt) {
-  const pluginOf = new Map<string, string>();
-  for (const plugin of plugins.values())
-    for (const { tableId } of plugin.tables) {
-      if ((pluginOf.get(tableId) ?? plugin.id) !== plugin.id) attempt(() => refuse("archive.oneOnly", { record: plugin.id, at: "tables[].tableId" }));
-      pluginOf.set(tableId, plugin.id);
-    }
+/** Checks that a table has its name alone among the tables of its plugin, or of none: the database's unique key. */
+export function checkTableNames(tables: Map<string, ArchiveTable>, pluginOf: Map<string, string>, attempt: Attempt) {
   const taken = new Set<string>();
   for (const { id, name } of tables.values()) {
     const key = JSON.stringify([pluginOf.get(id), databaseLower(name)]);
@@ -77,7 +102,7 @@ export function checkTableNames(tables: Map<string, ArchiveTable>, plugins: Map<
 }
 
 /** Checks that each reference cell names a row of the table its field refers to. */
-export function checkReferences(row: RowCells, fields: Map<string, ArchiveField>, tableOfRow: Map<string, string>): void {
+export function checkReferences(row: RowCells, fields: Map<string, ArchiveField>, tableOfRow: TableOfRow): void {
   for (const [fieldId, cell] of Object.entries(row.cells)) {
     const field = fields.get(fieldId)!;
     if (field.type !== "reference" || typeof cell !== "string") continue;
@@ -93,7 +118,7 @@ export function checkChange(
   fields: Map<string, ArchiveField>,
   files: Map<string, unknown>,
   tableOfFile: Map<string, string>,
-  tableOfRow: Map<string, string>,
+  tableOfRow: TableOfRow,
 ): void {
   for (const cells of [before, after]) {
     checkCells({ id, tableId, cells }, fields);
@@ -154,48 +179,97 @@ const ONE: { [K in SetupKind]?: Record<string, (record: SetupRecord<K>) => unkno
   },
 };
 
-export type Held = { [K in HeldSetupKind]: Map<string, SetupRecord<K>> };
-
 /** A secret is of a record that has such a one, and of the address it was kept for: it goes to no other. */
-function checkSecret(secret: SetupRecord<"secrets">, held: Held) {
+function checkSecret(secret: SetupRecord<"secrets">, known: Known) {
   const { id: record, field } = secret;
   const missing = (id: string) => refuse("archive.secretField", { record, id, field });
   if ("harnessId" in secret) {
-    const harness = held.harnesses.get(secret.harnessId)!;
-    if (!("baseUrl" in harness)) return missing(secret.harnessId);
-    if (secret.field === "baseUrl" && withoutCredentials(secret.value) !== harness.baseUrl) refuse("archive.secretOrigin", { record, id: secret.harnessId });
+    const harness = known.harnesses.get(secret.harnessId)!;
+    if (harness.kind === "claude-code" || harness.kind === "codex") return missing(secret.harnessId);
+    if (secret.field === "baseUrl" && digest(withoutCredentials(secret.value)) !== harness.address)
+      refuse("archive.secretOrigin", { record, id: secret.harnessId });
   } else if ("triggerId" in secret) {
-    const trigger = held.triggers.get(secret.triggerId)!;
-    if (trigger.config.kind !== "webhook" || (field === "signingSecret" && trigger.webhookSignature === null)) missing(secret.triggerId);
+    const trigger = known.triggers.get(secret.triggerId)!;
+    if (trigger.kind !== "webhook" || (field === "signingSecret" && !trigger.signed)) missing(secret.triggerId);
   } else {
-    const tool = held.tools.get(secret.toolId)!;
-    if (tool.kind !== "http" || (field === "oauth" && tool.auth !== "oauth")) return missing(secret.toolId);
-    const origin = secret.field === "header" ? secret.origin : secret.field === "url" ? originOf(secret.value.url) : originOf(tool.url);
-    if (origin !== originOf(tool.url)) refuse("archive.secretOrigin", { record, id: secret.toolId });
+    const tool = known.tools.get(secret.toolId)!;
+    if (tool.auth === null || (field === "oauth" && tool.auth !== "oauth")) return missing(secret.toolId);
+    const origin = secret.field === "header" ? secret.origin : secret.field === "url" ? originOf(secret.value.url) : undefined;
+    if (origin !== undefined && digest(origin) !== tool.origin) refuse("archive.secretOrigin", { record, id: secret.toolId });
   }
 }
 
-/** Checks parsed records of the setup against the rest of the archive: what each names, and what there is one of. */
-export function setupChecker(held: Held, has: Has) {
-  const taken = new Set<string>();
+/** Checks a record against what the product takes (`product.ts`), and that it isn't one more than the product has. `counted`: how many there are so far. */
+function checkProduct<K extends SetupKind>(kind: K, record: SetupRecord<K>, known: Known, counted: Map<string, number>): void {
+  // What every procedure refuses first: a text the database can't store. How deep it nests is the schemas' to bound.
+  const refused = inputRefusal(record);
+  if (refused?.key === "validation.unstorable") refuse("archive.record", { record: record.id, at: oneLine(String(refused.values?.field)) });
+  const problem = PRODUCT[kind](record, known);
+  if (problem?.max !== undefined) refuse("archive.limit", { record: record.id, at: problem.at, max: problem.max });
+  if (problem) refuse("archive.record", { record: record.id, at: problem.at });
+  const count = COUNTS[kind];
+  const of = count?.of(record, known);
+  if (!count || !of) return;
+  const key = JSON.stringify([kind, of]);
+  const now = (counted.get(key) ?? 0) + 1;
+  counted.set(key, now);
+  // Said once, at the first past the limit.
+  if (now === count.max + 1) refuse("archive.limit", { record: record.id, at: count.at, max: count.max });
+}
+
+/** What the `SKILL.md` of each skill's folders must say, by the file that holds it, whose text is of one folder alone: read as the files' bytes are. */
+export class SkillTexts {
+  readonly #folders = new Map<string, { record: string; at: string; folder: string }>();
+  add({ id: record, files, upstream }: SetupRecord<"skills">): void {
+    for (const [at, list] of [
+      ["files", files],
+      ["upstream", upstream],
+    ] as const)
+      for (const { path, fileId } of list) {
+        const [folder, name, ...deeper] = path.split("/");
+        if (name !== "SKILL.md" || deeper.length > 0) continue;
+        const other = this.#folders.get(fileId);
+        if (other && other.folder !== folder) refuse("archive.record", { record, at });
+        if (!other) this.#folders.set(fileId, { record, at, folder: folder! });
+      }
+  }
+  /** The files to read. */
+  ids(): Iterable<string> {
+    return this.#folders.keys();
+  }
+  has(fileId: string): boolean {
+    return this.#folders.has(fileId);
+  }
+  /** Checks a file's text for the folder it is in, as the product does when it stores a package. */
+  check(fileId: string, content: Uint8Array): void {
+    const { record, at, folder } = this.#folders.get(fileId)!;
+    try {
+      readSkill(folder, { path: `${folder}/SKILL.md`, content });
+    } catch (err) {
+      if (!(err instanceof PackageError)) throw err;
+      refuse("archive.record", { record, at });
+    }
+  }
+}
+
+/** Checks parsed records of the setup against the rest of the archive and the product: what each names, what there is one of, and what the product takes. */
+export function setupChecker(known: Known, has: Has) {
+  const taken = new Seen();
+  const counted = new Map<string, number>();
   return <K extends SetupKind>(kind: K, record: SetupRecord<K>): void => {
     checkIds(kind, record, has);
     checkRepeats(kind, record);
     for (const [at, valuesOf] of Object.entries(ONE[kind] ?? {}) as [string, (record: SetupRecord<K>) => unknown[] | null][]) {
       const values = valuesOf(record);
       if (values === null) continue;
-      // A hash of them: a million items' keys are never held.
-      const key = createHash("sha256")
-        .update(JSON.stringify([kind, at, values]))
-        .digest("base64");
-      if (taken.has(key)) refuse("archive.oneOnly", { record: record.id, at });
-      taken.add(key);
+      if (!taken.add([kind, at, values])) refuse("archive.oneOnly", { record: record.id, at });
     }
-    if (kind === "secrets") checkSecret(record as SetupRecord<"secrets">, held);
+    if (kind === "secrets") checkSecret(record as SetupRecord<"secrets">, known);
     if (kind === "pages") {
       for (const { code } of (record as SetupRecord<"pages">).approvals)
         for (const named of idsInCode(code))
           if (!named.kind || !has(named.kind, named.id)) refuse("archive.noRecord", { record: record.id, at: "approvals[].code", id: named.id });
     }
+    checkProduct(kind, record, known, counted);
   };
 }
