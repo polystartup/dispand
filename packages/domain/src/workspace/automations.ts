@@ -12,8 +12,9 @@ import { refuseHeld } from "./gate.ts";
 // The automations hold (`workspace/gate.ts`): a manager puts on hold everything of the workspace that starts by itself, and
 // releases it; what waits meanwhile, as the banner counts it and "See what waits" lists it.
 
-/** Whether trigger `triggers` would start a Job for event `events`, not matched yet: `watches` in `engine/scheduler.ts`, as a condition, less its own agent's writes. */
+/** Whether trigger `triggers` would start a Job for event `events`, not matched yet: `watches` in `engine/scheduler.ts`, since it began to, as a condition, less its own agent's writes. */
 const watched = sql`${triggers.config}->>'tableId' = ${events.tableId}
+  and (${triggers.lastCheckedAt} is null or ${events.createdAt} >= ${triggers.lastCheckedAt})
   and ${triggers.config}->'operations' @> to_jsonb(${events.operation})
   and (${events.operation} <> 'updated' or ${triggers.config}->'fields' is null
     or exists (select 1 from jsonb_array_elements(${triggers.config}->'fields') field where ${events.changedFieldIds} @> field))

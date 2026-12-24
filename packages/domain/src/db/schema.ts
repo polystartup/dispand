@@ -1113,7 +1113,8 @@ export const triggers = pgTable(
     rateCap: integer("rate_cap").notNull().default(60),
     config: jsonb("config").$type<TriggerConfig>().notNull(),
     // Set for schedules, with the meaning they have on `schedules`. For a poll: when the next poll
-    // is due, and when its baseline was recorded (null: the next poll is its baseline).
+    // is due, and when its baseline was recorded (null: the next poll is its baseline). For a table
+    // change: when it began watching, by the database's clock (null: before this was kept, so any change).
     nextFireAt: timestamp("next_fire_at", { withTimezone: true }),
     lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
     // A poll walking its tool's continuation: where the walk is (null between walks).

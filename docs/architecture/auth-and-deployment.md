@@ -184,7 +184,8 @@
   - Released, `released_at` is set as after a workspace hold. The two holds are apart: neither's release ends the other, holding or
     releasing automations is refused while the workspace is held, and `released_at` is acted on only once `held_at` is null.
   - The banner counts what waits at each read (`automationsWait`): deferred items and changes of the triggers that are on, changes
-    not matched yet that one of them watches, and schedules due, once each.
+    not matched yet that one of them watches, and schedules due, once each. A change is matched on release against the triggers as
+    they are then, so one older than the trigger's own start (`triggers.last_checked_at`: made, turned on, or what it watches changed) is skipped.
 - **Place gate** (`engine/places.ts`): a process that embeds Dispand beside others on one
   database passes a `PlaceGate` to `buildApp` (`gate`), and the engine asks it before working on a
   step's place (the runner connection its session is on, its cloud session, its Tool step's call):

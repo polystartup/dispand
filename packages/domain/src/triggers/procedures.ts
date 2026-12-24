@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, eventFires, fields, plugins, pollItems, polls, tables, triggerFires, triggers as triggersTable, WEBHOOK_SIGNATURES } from "../db/schema.ts";
@@ -29,6 +29,8 @@ const inWorkspace = (db: Db | Tx, workspaceId: string) =>
 
 type Row = typeof triggersTable.$inferSelect;
 type Times = Pick<Row, "nextFireAt" | "lastCheckedAt" | "pollCursor">;
+/** The database's clock, which dates the changes too (`events.created_at`), to the millisecond a `Date` keeps. */
+const DB_NOW = sql`date_trunc('milliseconds', now())`;
 
 export async function requireAgent(db: Db | Tx, workspaceId: string, agentId: string) {
   const [row] = await db
@@ -87,14 +89,15 @@ export async function checkConfig(db: Db | Tx, agent: Awaited<ReturnType<typeof 
 /**
  * When a trigger next fires. A manual trigger has no times. A schedule keeps its times unless
  * it is new, its cron or timezone changed, or it is enabled again: then it fires from `now` on,
- * with no catch-up, as workflow schedules do.
+ * with no catch-up, as workflow schedules do. A table change's `lastCheckedAt` is when it began
+ * watching: made, turned on again, or its table, operations or fields changed.
  */
 export function scheduleColumns(
   config: TriggerConfig,
   previous: (Times & { config: TriggerConfig; enabled: boolean }) | null,
   enabled: boolean,
   now: Date,
-): Times {
+): Omit<Times, "lastCheckedAt"> & { lastCheckedAt: Date | SQL | null } {
   if (config.kind === "poll") {
     // A poll is due at once when new, changed or turned on again (its baseline then recorded
     // again: `lastCheckedAt` null); a new interval counts from now. A walk under way keeps its
@@ -110,12 +113,20 @@ export function scheduleColumns(
       pollCursor: cursor && !sameWalk ? { ...cursor, token: null } : cursor,
     };
   }
+  const resumed = previous && !previous.enabled && enabled;
+  if (config.kind === "primitive") {
+    const same = previous?.config.kind === "primitive" && !resumed && watched(previous.config) === watched(config);
+    return { nextFireAt: null, lastCheckedAt: same ? previous.lastCheckedAt : DB_NOW, pollCursor: null };
+  }
   if (config.kind !== "schedule") return { nextFireAt: null, lastCheckedAt: null, pollCursor: null };
   const same = previous?.config.kind === "schedule" && previous.config.cron === config.cron && previous.config.timezone === config.timezone;
-  const resumed = previous && !previous.enabled && enabled;
   if (previous && same && !resumed) return { nextFireAt: previous.nextFireAt, lastCheckedAt: previous.lastCheckedAt, pollCursor: null };
   return { nextFireAt: nextFireAfter(config.cron, config.timezone, now), lastCheckedAt: now, pollCursor: null };
 }
+
+/** What a table-change trigger watches, its operations and fields in one order. */
+const watched = ({ tableId, operations, fields }: Extract<TriggerConfig, { kind: "primitive" }>) =>
+  canonicalJson([tableId, [...operations].sort(), fields ? [...fields].sort() : null]);
 
 /**
  * Whether a poll trigger's next poll is a baseline again (it records what exists and starts

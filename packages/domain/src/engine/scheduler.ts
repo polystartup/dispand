@@ -1100,7 +1100,8 @@ export class Scheduler {
         rows.map((r) => r.trigger),
       );
     }
-    const matching = watching.get(event.workspaceId)!.filter((t) => watches(t, event));
+    // Read again at use (`fireEvent`), but for since when: a change matched once stays its trigger's.
+    const matching = watching.get(event.workspaceId)!.filter((t) => watches(t, event) && (!t.lastCheckedAt || event.createdAt >= t.lastCheckedAt));
     const started: string[] = [];
     if (matching.length > 0) {
       // Its root's state is read once, here: every Job its triggers call for is made, even past

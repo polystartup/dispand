@@ -90,6 +90,8 @@ The Job starts when a row of a table changes, and is told the change.
 3. For changes, **A change to** lets you tick **Any field** or only some fields.
 4. Set **At most, Jobs an hour**: a whole number from 1 to 1000, default 60. Past it, changes wait their turn and none is lost.
 
+A trigger starts Jobs only for changes made after you created it, turned it on, or changed the table, the changes or the fields it watches. Changes already waiting past its hourly cap still start theirs.
+
 A table is primitive when someone turns on **Changes to its rows are events** in its menu, under **Events and parent** (see [Tables](../data/tables.md)). If no table is primitive yet, the list says "No table's changes are events yet: open a table's menu, Events and parent."
 
 The agent must be able to read the table. If it can't, saving fails with "The agent can't read this table: give it data on the table first." If the table isn't primitive: "Only a primitive table's changes start Jobs: make the table primitive first." A change made by this same agent's own Job doesn't fire it again: it shows "Skipped: this agent's own Job made the change".
@@ -166,7 +168,7 @@ When something does the wrong thing and you don't know which agent, a manager ca
 While they are on hold, **Schedule**, **Table change**, **Poll** and **Webhook** triggers, and workflows on a schedule, start nothing. Chats, **Button** triggers and everything people start themselves go on, and so do Jobs already running: stop one on its page. What arrives waits:
 
 - **Schedule**: a schedule that came due, however many times, starts once after the release, for its latest time.
-- **Table change**: every change is kept.
+- **Table change**: every change is kept. A trigger you create, turn on or change during the hold starts nothing for the changes before that.
 - **Poll**: polls keep reading, and new items wait. A poll with 1,000 items waiting stops reading (the last page it read is kept whole), and goes on from there after the release. A poll whose tool lists only recent items may then miss what came while it had stopped.
 - **Webhook**: deliveries are stored up to the usual 100 waiting for each trigger; past it, the service gets `429`.
 

@@ -458,3 +458,51 @@ test("another workspace of the organization goes on", async () => {
   await engine.idle();
   expect(await a.db.select({ triggerId: runs.triggerId }).from(runs)).toEqual([{ triggerId: "trigger_b" }]);
 });
+
+test("a table-change trigger starts nothing for the changes before it was made, turned on or changed", async () => {
+  const s = await desk();
+  const { context, db } = s;
+  const watch = { kind: "primitive" as const, tableId: s.table.id, operations: ["created" as const] };
+  const made = async (name: string, config: typeof watch | (Omit<typeof watch, "operations"> & { operations: ["deleted"] })) =>
+    (await call(router.triggers.create, { agentId: s.agent.id, name, instructions: "Go.", config }, { context })).id;
+  const off = await made("Off", watch);
+  await call(router.triggers.update, { id: off, enabled: false }, { context });
+  const changed = await made("Changed", { ...watch, operations: ["deleted"] });
+  const row = () => call(router.rows.create, { tableId: s.table.id, values: {} }, { context });
+  for (let i = 0; i < 5; i++) await row();
+  const late = await made("Late", watch);
+  await call(router.triggers.update, { id: off, enabled: true }, { context });
+  await call(router.triggers.update, { id: changed, config: watch }, { context });
+  // Saved with what it watches as it was, it goes on watching from before.
+  await call(router.triggers.update, { id: s.ids.table, name: "Leads", config: watch }, { context });
+  await hold(context);
+  const waits = async () => {
+    const { items } = await call(router.spending.waits, { subject: { scope: "automations" } }, { context });
+    return Object.fromEntries(items.map((i) => [i.name, i.tableChanges]));
+  };
+  expect(await waits()).toEqual({ Leads: 5 });
+  await release(context);
+  await s.tick();
+  const jobs = async () =>
+    Promise.all([s.ids.table, late, off, changed].map(async (id) => (await db.select({ id: runs.id }).from(runs).where(eq(runs.triggerId, id))).length));
+  expect(await jobs()).toEqual([5, 0, 0, 0]);
+  // Each one watches what comes after.
+  await row();
+  await s.tick();
+  expect(await jobs()).toEqual([6, 1, 1, 1]);
+});
+
+test("changes already waiting for a trigger past its cap stay its own when what it watches is changed", async () => {
+  const s = await desk({ rateCap: 1 });
+  const { context } = s;
+  for (let i = 0; i < 2; i++) await call(router.rows.create, { tableId: s.table.id, values: {} }, { context });
+  await s.tick();
+  expect((await s.started()).table).toBe(1);
+  const config = { kind: "primitive" as const, tableId: s.table.id, operations: ["created" as const, "deleted" as const] };
+  await call(router.triggers.update, { id: s.ids.table, config }, { context });
+  await hold(context);
+  expect((await banner(context)).waiting!.count).toBe(1);
+  await release(context);
+  await s.tick("2026-11-05T10:30:00Z");
+  expect((await s.started()).table).toBe(2);
+});
