@@ -57,7 +57,7 @@ never logged, traced (the request makes no HTTP span; its own span names the rou
 person replaces it at once if it leaks. Only a person makes it, from the trigger's settings: no agent's tool reaches it. An
 unknown, wrong, replaced or disabled URL gets the same empty 404 and stores nothing. Before the body is read, an address
 (`X-Real-IP`, an IPv6 /64 as one) gets 120 requests a minute (counted per server process); the body is capped at 256 KiB
-before it is parsed and must be text. A trigger keeps at most 100 deliveries waiting (past it, 429), starts at most its
+and 10 seconds before it is parsed and must be text. A trigger keeps at most 100 deliveries waiting (past it, 429), starts at most its
 hourly cap of Jobs and stops at its budgets, the agent's and the workspace's, so a flood fills neither the database nor the
 bill. A repeated delivery (the same `X-GitHub-Delivery` or `Idempotency-Key`) starts no second Job, across server
 replicas; without either, each delivery is a new event, so whoever holds the URL can start Jobs up to those limits. Every delivery to a known trigger has its Audit row (ids, size, result) and telemetry.

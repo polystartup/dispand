@@ -1,6 +1,6 @@
 import { ownerContext } from "@dispand/domain/test-support";
-import { expect, test } from "vitest";
-import { admitAddress, handleWebhook, MAX_REQUESTS_PER_ADDRESS } from "./webhooks.ts";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { admitAddress, BODY_DEADLINE_MS, handleWebhook, MAX_REQUESTS_PER_ADDRESS } from "./webhooks.ts";
 
 const post = (body: BodyInit, headers: Record<string, string> = {}) =>
   new Request("http://localhost/hooks/x", { method: "POST", body, headers, duplex: "half" } as RequestInit);
@@ -32,4 +32,19 @@ test("past its minute's requests, an address gets 429 before its body is read", 
   const limited = await handleWebhook(post("{}", { "x-real-ip": "198.51.100.7" }), db, secrets, "A".repeat(43));
   expect(limited.status).toBe(429);
   expect(limited.headers.get("retry-after")).toBe("60");
+});
+
+test("a body not all there 10 s after the request is refused with 408, before its URL is checked", async () => {
+  const { db, secrets } = await ownerContext();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => void vi.useRealTimers());
+  // One byte, then nothing: the sender holds the connection open.
+  const stalled = new ReadableStream<Uint8Array>({ start: (controller) => controller.enqueue(new Uint8Array([0x7b])) });
+  let settled: Response | undefined;
+  void handleWebhook(post(stalled), db, secrets, "A".repeat(43)).then((response) => (settled = response));
+  await vi.advanceTimersByTimeAsync(BODY_DEADLINE_MS - 1);
+  expect(settled).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(1);
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(settled?.status).toBe(408);
 });
