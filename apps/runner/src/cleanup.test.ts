@@ -308,7 +308,11 @@ test("a session whose use can't be saved is refused, and no folder goes meanwhil
   await sessions.handle({ type: "session.start", start: start("ses_1", "run_a", "cli-run_a") });
   await sessions.handle({ type: "session.start", start: start("ses_2", "run_b") });
   // Not `cannot-resume`: the conversation is still here, and resumes once the disk has room.
-  const refused = { type: "error", message: "can't start: this runner can't save when its run folders were last used: the runner's log says why" };
+  const refused = {
+    type: "error",
+    message:
+      "can't start: this runner can't save when its run folders were last used (its log says why). Free some space, then try again before you restart the runner.",
+  };
   expect(m.events).toEqual([
     ["ses_1", refused],
     ["ses_2", refused],

@@ -178,7 +178,8 @@ class ResumeMap {
 /** A start whose use of its run folder can't be saved (`LastUse.use`). Not `cannot-resume`: the folder is still here. */
 const USE_NOT_SAVED: HarnessEvent = {
   type: "error",
-  message: "can't start: this runner can't save when its run folders were last used: the runner's log says why",
+  message:
+    "can't start: this runner can't save when its run folders were last used (its log says why). Free some space, then try again before you restart the runner.",
 };
 /** The sessions running on this machine, driven by the server's messages. */
 /** The error a session ends with when Dispand stops it. */
