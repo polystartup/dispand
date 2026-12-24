@@ -19,7 +19,7 @@ import { find, maySignIn, refreshActions, refreshOwn, toolTarget } from "./store
 import type { Engine } from "../engine/engine.ts";
 import { blocksSetup } from "../platform/readiness.ts";
 
-export type OAuthApp = { db: Db; auth: Auth; secrets: SecretBox; tools: ToolConnector; engine: Pick<Engine, "wakeChat"> };
+export type OAuthApp = { db: Db; auth: Auth; secrets: SecretBox; tools: ToolConnector; engine: Pick<Engine, "wakeChat">; now?: () => Date };
 
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
@@ -129,7 +129,7 @@ async function finishFlow(
     }
     [done.connected] = await tx
       .update(toolsTable)
-      .set({ oauthStatus: "connected", signedInAt: new Date(), connectedBy: ownerId, actionsError: null })
+      .set({ oauthStatus: "connected", signedInAt: (app.now ?? (() => new Date()))(), connectedBy: ownerId, actionsError: null })
       .where(eq(toolsTable.id, row.id))
       .returning();
     await recordSignedIn(tx, by, row.id);

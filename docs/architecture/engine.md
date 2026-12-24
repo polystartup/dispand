@@ -313,7 +313,9 @@ interval }`, interval in seconds, 60 to a day, default 300; migration 0045) make
   `pollProblem` (`tools/pollable.ts`): the tool is the owner's, its agent has it, the action is
   `isPollable`. Its `next_fire_at` is when it is due (now when it is made, changed or turned on
   again), its `last_checked_at` when its baseline was recorded (null again when its tool,
-  action, arguments or paths change, or it is turned on again). The scheduler's tick, after its
+  action, arguments or paths change, it is turned on again, or it gets another owner). A sign-in made on
+  its tool since that time (`tools.signed_in_at`) does the same at its next claim, its cursor cleared and its waiting
+  items refused: it starts from the present, with nothing of the last account's. The scheduler's tick, after its
   transaction, claims due polls in one transaction of its own (`FOR UPDATE SKIP LOCKED`, the
   next time moved an interval on, a `polls` row each, the latest 20 kept): `pollProblem` runs
   again first, and a poll that fails it is recorded `skipped` with why and calls nothing. Once
@@ -352,7 +354,9 @@ interval }`, interval in seconds, 60 to a day, default 300; migration 0045) make
   calling one poll for the same time). The Jobs a tick's walks start go on once they all end
   (`continueRun`, retried every tick until it succeeds), and `Scheduler.stop` waits for the walks
   under way and for their Jobs to go on. A second transaction per page, the trigger locked `FOR NO KEY
-UPDATE`, records nothing when the trigger was turned off or changed meanwhile, else inserts
+UPDATE`, records nothing when the trigger was turned off, changed or taken over meanwhile, nor when its tool's sign-in
+  ended or was replaced (`engine.poll.signIn`) or its private account serves no trigger (`signInFor`), which refuses the
+  trigger's waiting items too; else inserts
   each item into `poll_items` once (unique on `(trigger_id, item_id)`, with its content as JSON,
   its `first_seen` the claim's time, or its walk's start): the baseline poll as `baseline`, starting nothing, later
   ones as `deferred` (`refused` past 256 KiB), then, `pollProblem` checked again, starts a Job

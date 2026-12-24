@@ -193,6 +193,7 @@ const LISTED: Record<string, string[]> = {
   // (`skipLocked`; a batch's ids, by one statement whose locks end with it), an event's matching triggers through
   // `lockTriggers`, and writes of the triggers, items and fires they hold; a poll's record takes its agent, then its
   // one trigger.
+  // A poll that starts over at another sign-in: its trigger, held by the claim, then its waiting items through `lockFires` (`dropWaiting`).
   "engine/scheduler.ts": [
     "lock eventFires update skip locked",
     "lock pollItems update skip locked",
@@ -205,6 +206,7 @@ const LISTED: Record<string, string[]> = {
     "lockAgents",
     "lockAgents",
     "lockAgents",
+    "lockFires",
     "lockTriggers",
     "update eventFires",
     "update pollItems",
@@ -212,6 +214,8 @@ const LISTED: Record<string, string[]> = {
     "update pollItems",
     "update pollItems",
     "update pollItems",
+    "update pollItems",
+    "update triggers",
     "update triggers",
     "update triggers",
     "update triggers",

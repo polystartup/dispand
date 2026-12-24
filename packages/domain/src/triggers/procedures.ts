@@ -410,8 +410,12 @@ const update = memberProcedure
         await checkConfig(tx, await requireAgent(tx, context.access.workspaceId, previous.agentId), config);
       checkInstructions(config, input.instructions ?? previous.instructions);
       const enabled = input.enabled ?? previous.enabled;
+      // Whoever saves it, it stays its owner's, but for the explicit acts (`ownershipAfter`).
+      const owned = await ownershipAfter(tx, context, previous, { takeOver: input.takeOver, workspaceKey: input.workspaceKey });
+      // Another owner's poll starts from the present, as one that reads something else.
+      const pollTaken = config.kind === "poll" && owned.ownerId !== previous.ownerId;
       // Items a poll found waiting under the trigger's old source are never told under the new one.
-      if (rebaselines(previous, config, enabled)) {
+      if (pollTaken || rebaselines(previous, config, enabled)) {
         const waiting = and(eq(pollItems.triggerId, previous.id), eq(pollItems.status, "deferred"));
         // By id first, as every path that locks several takes them (`lockFires`).
         await lockFires(tx, { items: waiting }, "no key update");
@@ -420,8 +424,6 @@ const update = memberProcedure
           .set({ status: "refused", message: stored("engine.fire.changed") })
           .where(waiting);
       }
-      // Whoever saves it, it stays its owner's, but for the explicit acts (`ownershipAfter`).
-      const owned = await ownershipAfter(tx, context, previous, { takeOver: input.takeOver, workspaceKey: input.workspaceKey });
       const [updated] = await tx
         .update(triggersTable)
         .set({
@@ -440,6 +442,7 @@ const update = memberProcedure
             config: input.config,
           }),
           ...scheduleColumns(config, previous, enabled, now),
+          ...(pollTaken ? { pollCursor: null, lastCheckedAt: null } : {}),
           ...owned,
           changedBy: personOfCall(context) ?? context.actorId,
           updatedAt: now,

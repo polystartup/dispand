@@ -662,6 +662,7 @@
     "poll": {
       "failed": "The poll failed.",
       "changed": "The trigger changed during its poll.",
+      "signIn": "The tool's sign-in changed during its poll: nothing was recorded.",
       "itemLarge": "The item is larger than {{kib}} KiB.",
       "pages": "{{pages}} pages read: the rest at the next poll.",
       "triggerOff": "The trigger is off.",

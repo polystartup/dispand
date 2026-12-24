@@ -662,6 +662,7 @@
     "poll": {
       "failed": "L’interrogation a échoué.",
       "changed": "Le déclencheur a changé pendant son interrogation.",
+      "signIn": "La connexion de l’outil a changé pendant l’interrogation : rien n’a été enregistré.",
       "itemLarge": "L’élément dépasse {{kib}} Kio.",
       "pages": "{{pages}} pages lues : le reste à la prochaine interrogation.",
       "triggerOff": "Le déclencheur est désactivé.",

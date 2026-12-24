@@ -4,7 +4,7 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import { audit, pollItems, polls, runners, runs, tools, triggers, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import type { RunnerHub } from "../runners/hub.ts";
-import { runnerWithClis, asCli, ownerContext, runEnded, inDataBlock } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, ownerContext, personContext, runEnded, inDataBlock } from "../runners/test-support.ts";
 import { InstalledTools } from "../tools/executor.ts";
 import { pollCaller, type PollCaller } from "../tools/poll.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
@@ -937,4 +937,111 @@ test("a poll claimed before its tool was re-pointed calls nothing: its cursor an
     ["skipped", stored("engine.poll.changed")],
     ["skipped", stored("engine.poll.changed")],
   ]);
+});
+
+/** The poll's tool signed in through OAuth, as its callback leaves it, and a poll trigger past its baseline with one item waiting (one Job an hour). */
+async function signedIn(config: Parameters<Awaited<ReturnType<typeof setup>>["watch"]>[0] = {}) {
+  const s = await setup();
+  const signIn = (values: Partial<typeof tools.$inferInsert> = {}) =>
+    s.context.db
+      .update(tools)
+      .set({ auth: "oauth", oauthStatus: "connected", signedInAt: s.time.now(), connectedBy: s.context.ownerId, ...values })
+      .where(eq(tools.id, s.tool.id));
+  await signIn();
+  s.time.add(MINUTE);
+  /** What each poll's call gives, and what happens while it is under way. */
+  const during: { call?: () => Promise<unknown> } = {};
+  const scheduler = s.scheduler({
+    call: async (_tool, _work, action, args) => {
+      s.calls.push({ action, ...args });
+      await during.call?.();
+      return { ok: true, data: { value: [...s.mailbox] }, hasMore: false };
+    },
+  });
+  const trigger = await s.watch(config, { rateCap: 1 });
+  s.mailbox.push({ id: "m1", subject: "Hello" });
+  await scheduler.tick();
+  s.time.add(5 * MINUTE);
+  s.mailbox.push({ id: "m2", subject: "Invoice" }, { id: "m3", subject: "Contract" });
+  await scheduler.tick();
+  const statuses = async () => Object.fromEntries((await s.itemsOf(trigger.id)).map((i) => [i.itemId, i.status]));
+  const row = async () => (await s.context.db.select().from(triggers).where(eq(triggers.id, trigger.id)))[0]!;
+  expect(await statuses()).toEqual({ m1: "baseline", m2: "started", m3: "deferred" });
+  s.time.add(5 * MINUTE);
+  return { ...s, signIn, during, scheduler, trigger, statuses, row };
+}
+
+test.each([
+  ["ended", { oauthStatus: "authorize" as const, connectedBy: null }],
+  ["replaced by another", {}],
+])("a poll whose tool's sign-in is %s while its call is under way records nothing, and drops its waiting items", async (_, values) => {
+  const s = await signedIn();
+  s.mailbox.push({ id: "m4", subject: "The last account's" });
+  s.during.call = () => s.signIn(values);
+  await s.scheduler.tick();
+  expect(await s.statuses()).toEqual({ m1: "baseline", m2: "started", m3: "refused" });
+  expect((await s.pollsOf(s.trigger.id)).at(-1)).toMatchObject({ status: "skipped", message: stored("engine.poll.signIn"), found: 0 });
+  expect(await s.jobsOf(s.trigger.id)).toHaveLength(1);
+});
+
+test("a poll whose tool's tokens were only refreshed during its call records what it found", async () => {
+  const s = await signedIn();
+  s.mailbox.push({ id: "m4", subject: "Hi" });
+  s.during.call = () => s.context.db.update(tools).set({ oauthSealed: "refreshed" }).where(eq(tools.id, s.tool.id));
+  await s.scheduler.tick();
+  expect(await s.statuses()).toMatchObject({ m3: "deferred", m4: "deferred" });
+});
+
+test("a new sign-in on a poll's tool starts it from the present: no page token, waiting item or older item of the last account's goes on", async () => {
+  const s = await signedIn();
+  const cursor = { lastPoll: s.time.now().toISOString(), startedAt: s.time.now().toISOString(), token: "tok-old" };
+  await s.context.db.update(triggers).set({ pollCursor: cursor }).where(eq(triggers.id, s.trigger.id));
+  s.time.add(1000);
+  await s.signIn();
+  s.time.add(1000);
+  s.mailbox.splice(0, 9, { id: "n1", subject: "There before" });
+  const before = s.calls.length;
+  await s.scheduler.tick();
+  expect(s.calls).toHaveLength(before + 1);
+  expect(JSON.stringify(s.calls.at(-1))).not.toContain("tok-old");
+  expect(await s.statuses()).toEqual({ m1: "baseline", m2: "started", m3: "refused", n1: "baseline" });
+  expect((await s.row()).lastCheckedAt).toEqual(s.time.now());
+  // From then on as any poll: the hour's cap over, what comes next starts a Job.
+  s.time.add(61 * MINUTE);
+  s.mailbox.push({ id: "n2", subject: "New" });
+  await s.scheduler.tick();
+  expect(await s.statuses()).toMatchObject({ n1: "baseline", n2: "started" });
+});
+
+test("an item found with the last account starts no Job once its tool is signed in anew, before the next poll too", async () => {
+  const s = await signedIn();
+  await s.context.db
+    .update(triggers)
+    .set({ nextFireAt: new Date(s.time.now().getTime() + 1000 * MINUTE) })
+    .where(eq(triggers.id, s.trigger.id));
+  await s.signIn();
+  s.time.add(61 * MINUTE);
+  await s.scheduler.tick();
+  expect(await s.statuses()).toMatchObject({ m3: "refused" });
+  expect(await s.jobsOf(s.trigger.id)).toHaveLength(1);
+});
+
+test("a poll trigger someone takes over starts from the present; a save that leaves its owner goes on", async () => {
+  const s = await signedIn();
+  const cursor = { lastPoll: s.time.now().toISOString(), startedAt: s.time.now().toISOString(), token: "tok-old" };
+  await s.context.db.update(triggers).set({ pollCursor: cursor }).where(eq(triggers.id, s.trigger.id));
+  const sam = { ...(await personContext(s.context, "sam", "member")), now: s.time.now };
+  await call(router.triggers.update, { id: s.trigger.id, name: "Mail" }, { context: sam });
+  expect(await s.row()).toMatchObject({ ownerId: s.context.ownerId, pollCursor: cursor, lastCheckedAt: expect.any(Date) as Date });
+  expect(await s.statuses()).toMatchObject({ m3: "deferred" });
+  // Taken over while a call is under way too: what that one found is the last owner's.
+  s.mailbox.push({ id: "m4", subject: "The last owner's" });
+  s.during.call = () => call(router.triggers.update, { id: s.trigger.id, takeOver: true }, { context: sam });
+  await s.scheduler.tick();
+  expect(await s.row()).toMatchObject({ ownerId: "sam", pollCursor: null, lastCheckedAt: null });
+  expect(await s.statuses()).toEqual({ m1: "baseline", m2: "started", m3: "refused" });
+  s.during.call = undefined;
+  s.time.add(61 * MINUTE);
+  await s.scheduler.tick();
+  expect(await s.statuses()).toMatchObject({ m4: "baseline" });
 });
