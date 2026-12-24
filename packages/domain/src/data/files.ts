@@ -21,7 +21,7 @@ import { message } from "../messages/index.ts";
 import { memberProcedure, notJob } from "../rpc/context.ts";
 import { meter } from "../telemetry/index.ts";
 import { readableRun } from "../workspace/access.ts";
-import { asMember, authorizeReading } from "../workspace/authorize.ts";
+import { asMember, authorizeReading, type ReadingRole } from "../workspace/authorize.ts";
 import { eachScope, inScope, SYSTEM, type Scope } from "../db/scope.ts";
 import type { ToolResult } from "../tools/mcp.ts";
 import type { FileStore, StoredFile } from "./file-store.ts";
@@ -389,7 +389,7 @@ export async function attachmentsById(db: Db, workspaceId: string, ids: string[]
 /**
  * A file sent in a chat is read through its run (`readableRun`): its uploader, and anyone else who may read the run
  * only from a person's committed message or one the Job handed over (`files_save`). One held or queued stays its uploader's. Once that person is purged, their
- * shared conversation has no owner, and is read by all as by anyone else. A reader opens a table's files alone: no run is readable to them.
+ * shared conversation has no owner, and is read by all as by anyone else. A reader opens a table's files alone, not even one they uploaded to a chat as a member.
  */
 export async function openAttachment(db: Db, store: FileStore, userId: string, id: string) {
   // The file's workspace, under SYSTEM; the person's membership there, then the read in its scope.
@@ -400,10 +400,12 @@ export async function openAttachment(db: Db, store: FileStore, userId: string, i
       .innerJoin(workspaces, eq(workspaces.id, attachments.workspaceId))
       .where(eq(attachments.id, id)),
   );
-  return asMember(db, userId, placed, () => readAttachment(db, store, userId, id), authorizeReading);
+  return asMember(db, userId, placed, (role) => readAttachment(db, store, userId, id, role), authorizeReading);
 }
 
-async function readAttachment(db: Db, store: FileStore, userId: string, id: string) {
+async function readAttachment(db: Db, store: FileStore, userId: string, id: string, role: ReadingRole) {
+  // A table's file: anyone who may read its workspace, a reader included, where `openAttachment` admitted the person.
+  const ofTable = isNotNull(attachments.tableId);
   const [row] = await db
     .select({ file: attachments })
     .from(attachments)
@@ -411,12 +413,13 @@ async function readAttachment(db: Db, store: FileStore, userId: string, id: stri
     .where(
       and(
         eq(attachments.id, id),
-        or(
-          // A table's file: anyone who may read its workspace, a reader included, where `openAttachment` admitted the person.
-          isNotNull(attachments.tableId),
-          and(eq(attachments.ownerId, userId), isNull(attachments.jobId)),
-          and(isNull(attachments.tableId), readableRun({ db, ownerId: userId }), or(eq(runs.ownerId, userId), inUserMessage)),
-        ),
+        role === "reader"
+          ? ofTable
+          : or(
+              ofTable,
+              and(eq(attachments.ownerId, userId), isNull(attachments.jobId)),
+              and(isNull(attachments.tableId), readableRun({ db, ownerId: userId }), or(eq(runs.ownerId, userId), inUserMessage)),
+            ),
       ),
     );
   if (!row) return null;
