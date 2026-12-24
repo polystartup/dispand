@@ -195,7 +195,8 @@ export function packageName(plugin: string): string {
   return slug || "plugin";
 }
 
-const Url = z.string().trim().min(1).max(2000);
+/** Where a marketplace, or a plugin in one, is read from. */
+export const SourceUrl = z.string().trim().min(1).max(2000);
 
 export const EntryRef = z.object({ marketplaceId: z.string().max(64), entryName: z.string().max(200) });
 
@@ -250,7 +251,7 @@ const listMarketplaces = memberProcedure.handler(async ({ context }) => {
   return rows.map(marketplaceView);
 });
 
-const AddInput = z.object({ url: Url, kind: z.enum(["git", "well-known"]).default("git") });
+const AddInput = z.object({ url: SourceUrl, kind: z.enum(["git", "well-known"]).default("git") });
 
 const addMarketplace = managerProcedure.input(AddInput).handler(async ({ input, context }) => {
   const url = input.kind === "well-known" ? wellKnownIndexUrl(input.url) : marketplaceUrl(input.url);

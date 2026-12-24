@@ -16,7 +16,8 @@ import { subscriptionProcedures } from "./subscriptions.ts";
 import { message } from "../messages/index.ts";
 import { changeRunnerPlanLimit, RunnerPlanLimitInput } from "../spending/procedures.ts";
 
-const Name = z.string().trim().min(1).max(100);
+/** A runner's name. */
+export const Name = z.string().trim().min(1).max(100);
 
 /**
  * How a manager sets up a machine for a runner: the command that pairs the container runner with this

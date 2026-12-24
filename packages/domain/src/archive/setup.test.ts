@@ -1,0 +1,913 @@
+import { expect, test } from "vitest";
+import { z } from "zod";
+import { MAX_CONSULTS } from "../agents/consults.ts";
+import { MAX_REQUIRED_TOOLS } from "../skills/procedures.ts";
+import { TRIGGER_KINDS } from "../db/schema.ts";
+import { type MemoryArchive, memoryArchive } from "./entries.ts";
+import {
+  type ArchiveModel,
+  FieldRecord,
+  FileRecord,
+  ID,
+  type Kind,
+  KINDS,
+  MAX_SETUP_BYTES,
+  recordsEntry,
+  RowRecord,
+  SETUP_KINDS,
+  type SetupKind,
+  TableRecord,
+} from "./format.ts";
+import { IDS, inCode } from "./ids.ts";
+import { readArchive } from "./read.ts";
+import { SETUP, type SetupModel, type SetupRecord } from "./setup.ts";
+import { all, decode, each, editManifest, forge, forgeRecord, manifestOf, problems } from "./test-support.ts";
+import { writeArchive } from "./write.ts";
+
+const T = (n: number) => `2026-03-0${n}T08:00:00.000Z`;
+const SHA = "0123456789abcdef0123456789abcdef01234567";
+/** Every secret of the fixture holds it. */
+const MARK = "MARKER-do-not-tell";
+const HASH = "ab".repeat(32);
+
+const DATA: Omit<ArchiveModel, "rows" | "files"> = {
+  workspace: "Acme",
+  tables: [
+    { id: "t1", name: "Companies", primitive: true, parentFieldId: null, parentRequired: false },
+    { id: "t2", name: "Notes", primitive: false, parentFieldId: null, parentRequired: false },
+  ],
+  fields: [
+    { id: "f1", tableId: "t1", name: "Name", type: "text", choices: [], position: 0, referencesTableId: null },
+    { id: "f2", tableId: "t1", name: "Parent", type: "reference", choices: [], position: 1, referencesTableId: "t1" },
+    { id: "f3", tableId: "t1", name: "Logo", type: "attachment", choices: [], position: 2, referencesTableId: null },
+    { id: "f4", tableId: "t2", name: "Name", type: "text", choices: [], position: 0, referencesTableId: null },
+  ],
+};
+const ROWS = [{ id: "r1", tableId: "t1", createdAt: "2026-01-02T03:04:05.123456Z", updatedAt: "2026-02-03T04:05:06.789Z", cells: { f1: "Acme" } }];
+const BYTES = new TextEncoder().encode("---\nname: greet\ndescription: Greets\n---\n");
+
+const configured = {
+  name: "Greeter",
+  description: "Greets companies",
+  systemPrompt: "Greet.",
+  bundles: ["data" as const],
+  dataTables: ["t1"],
+  selfLearning: ["agent" as const],
+  skillPackageIds: ["sk1"],
+  toolIds: ["tl1", "tl2"],
+  consults: ["ag2"],
+  consultMode: "whitelist" as const,
+  escalateMode: "whitelist" as const,
+  preferAgents: true,
+};
+const agent: SetupRecord<"agents"> = {
+  id: "ag1",
+  ownerId: "p1",
+  builtIn: null,
+  ...configured,
+  harnessId: "h1",
+  model: "opus",
+  effort: "high",
+  modelRule: { v: 1, class: ["frontier"], provider: ["anthropic"], billing: ["workspace"], harnessIds: ["h2", null], effort: null },
+  escalations: ["p2"],
+  nativePluginIds: ["pl1"],
+  cliRules: [{ cli: "claude-code", rule: "Bash(git status)", decision: "allow" }],
+  plugin: { pluginId: "pl1", component: "greeter", upstream: { ...configured, name: "Greeter (upstream)" }, overridden: ["name"] },
+};
+const trigger = (id: string, over: Partial<SetupRecord<"triggers">>): SetupRecord<"triggers"> => ({
+  id,
+  ownerId: "p1",
+  agentId: "ag1",
+  enabled: true,
+  name: id,
+  instructions: "Go.",
+  concurrency: "parallel",
+  rateCap: 60,
+  config: { kind: "manual", placement: "button" },
+  nextFireAt: null,
+  lastCheckedAt: null,
+  pollCursor: null,
+  webhookUrlAt: null,
+  webhookSignature: null,
+  workspaceKey: false,
+  changedById: "p2",
+  createdAt: T(1),
+  updatedAt: T(2),
+  plugin: null,
+  ...over,
+});
+const poll: SetupRecord<"triggers">["config"] = {
+  kind: "poll",
+  toolId: "tl1",
+  action: "search",
+  arguments: { query: "after:{{lastPollEpoch}}", nested: { list: [1, null, true] } },
+  itemsPath: "messages",
+  idPath: "id",
+  interval: 300,
+  continuation: { path: "next", argument: "page" },
+};
+const tool = {
+  ownerId: "p1",
+  actions: [{ name: "search", description: "Searches", inputSchema: { type: "object", properties: { query: { type: "string" } } }, readOnly: true as const }],
+  actionsLeftOut: ["huge"],
+  refreshedAt: T(3),
+  disabled: ["send"],
+  pollable: ["search"],
+  catalog: null,
+  plugin: null,
+};
+const http = { ...tool, kind: "http" as const, transport: "streamable-http" as const, oauthStatus: null, signedInAt: null };
+const cli = { ownerId: "p1", effort: null, maxWorking: 5, runnerId: "rn1", model: null };
+const cloud = {
+  ownerId: null,
+  effort: "low" as const,
+  maxWorking: 5,
+  model: "some-model",
+  systemPrompt: "",
+  maxTokens: 4000,
+  temperature: null,
+  addressChangedAt: null,
+};
+const plugin = { ownerId: "p1", description: "Greets", marketplaceId: "mk1", url: "https://example.com/plugins.git", sha: SHA, community: false };
+const step = (id: string) => ({ id, key: id, name: id });
+const from = { type: "output" as const, nodeId: "start", name: "text" };
+
+/** A setup with each kind, and each form of the kinds that have several. */
+const setup = (): Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"items">[]; changes: SetupRecord<"changes">[] } => ({
+  people: [
+    { id: "p1", name: "Ada Example", email: "ada@example.com" },
+    { id: "p2", name: "Bob Example", email: "bob@example.com" },
+  ],
+  runners: [{ id: "rn1", name: "Office machine" }],
+  harnesses: [
+    { ...cli, id: "h1", name: "Claude Code", kind: "claude-code", permissionMode: "acceptEdits" },
+    { ...cli, id: "h2", name: "Codex", kind: "codex", permissionMode: "default" },
+    { ...cloud, id: "h3", name: "Anthropic", kind: "anthropic", baseUrl: null },
+    { ...cloud, id: "h4", name: "OpenAI", kind: "openai", baseUrl: null },
+    { ...cloud, id: "h5", name: "Gateway", kind: "openai-compatible", baseUrl: "https://models.example.com/v1", temperature: 0.5, addressChangedAt: T(1) },
+  ],
+  marketplaces: [
+    { id: "mk1", ownerId: "p1", name: "Acme plugins", url: "https://example.com/plugins.git", kind: "marketplace", builtIn: false },
+    { id: "mk2", ownerId: null, name: "Skills", url: "https://example.com/.well-known/skills/index.json", kind: "well-known", builtIn: false },
+  ],
+  plugins: [
+    {
+      ...plugin,
+      id: "pl1",
+      name: "greeter",
+      entryName: "greeter",
+      source: "git",
+      root: "plugins/greeter",
+      native: { sha: SHA, digest: `sha256:${HASH}` },
+      created: {
+        tables: [{ tableId: "t1", from: "primitive:Companies" }],
+        fields: [{ fieldId: "f2", from: "field:Companies.Parent" }],
+        agents: [{ agentId: "ag1", from: "agent:greeter" }],
+        triggers: [{ triggerId: "tr1", from: null }],
+        tools: [{ toolId: "tl2", from: "server:files" }],
+      },
+      tables: [
+        {
+          tableId: "t1",
+          component: "Companies",
+          definition: { name: "Companies", primitive: true, fields: [{ name: "Name", type: "text" }] },
+          fields: [{ fieldId: "f1", name: "Name" }],
+        },
+      ],
+    },
+    {
+      ...plugin,
+      id: "pl2",
+      name: "site",
+      marketplaceId: "mk2",
+      entryName: "example.com",
+      source: "site",
+      community: true,
+      created: { tables: [], fields: [], agents: [], triggers: [], tools: [] },
+      tables: [],
+      files: [{ path: "greet/SKILL.md", fileId: "a1" }],
+    },
+    {
+      id: "pl3",
+      ownerId: "p1",
+      name: "Generated: sales",
+      description: "What approved proposals created for sales",
+      source: "generated",
+      created: { tables: [], fields: [], agents: [], triggers: [], tools: [] },
+      tables: [],
+      drafts: [
+        { name: "Builder", description: "", systemPrompt: "Build.", harness: "cli", bundles: ["data"], skills: [], tools: [], tables: "all", consults: [] },
+      ],
+    },
+  ],
+  tools: [
+    { ...http, id: "tl1", name: "Mail", url: "https://mcp.example.com/mcp", auth: "headers" },
+    {
+      ...tool,
+      id: "tl2",
+      name: "files",
+      kind: "runner",
+      runnerId: "rn1",
+      runnerTool: null,
+      plugin: { pluginId: "pl1", component: "files", upstream: { name: "files" }, overridden: [] },
+    },
+    { ...http, id: "tl3", name: "Calendar", url: "https://calendar.example.com/mcp", auth: "oauth", oauthStatus: "connected", signedInAt: T(2) },
+    { ...http, id: "tl4", name: "Search", url: "https://search.example.com/mcp?key=${key}", auth: "none" },
+    { ...http, id: "tl5", name: "ada@example.com", url: "mail+imap://imap.example.com:993?smtp=smtp.example.com:465", auth: "headers", catalog: "imap" },
+  ],
+  skills: [
+    {
+      id: "sk1",
+      ownerId: "p1",
+      name: "greet",
+      description: "Greets",
+      pluginId: "pl2",
+      builtIn: false,
+      community: true,
+      requiredToolIds: ["tl1"],
+      files: [{ path: "greet/SKILL.md", fileId: "a1" }],
+    },
+    {
+      id: "sk2",
+      ownerId: null,
+      name: "dispand-platform",
+      description: "Platform",
+      pluginId: null,
+      builtIn: true,
+      community: false,
+      requiredToolIds: [],
+      files: [],
+    },
+  ],
+  agents: [agent, { ...agent, id: "ag2", builtIn: "assistant", name: "Stem", ownerId: null, dataTables: "all", consults: [], modelRule: null, plugin: null }],
+  triggers: [
+    trigger("tr1", {}),
+    trigger("tr2", { config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" }, nextFireAt: T(9), lastCheckedAt: T(2) }),
+    trigger("tr3", {
+      config: { kind: "primitive", tableId: "t1", operations: ["created", "updated"], fieldIds: ["f1"] },
+      plugin: {
+        pluginId: "pl1",
+        component: "watch",
+        upstream: { name: "tr3", config: { kind: "primitive", tableId: "t1", operations: ["created"], fieldIds: ["f1"] } },
+        overridden: ["config"],
+      },
+    }),
+    trigger("tr4", { config: { kind: "job", operations: ["failed"] }, enabled: false }),
+    trigger("tr5", {
+      config: poll,
+      nextFireAt: T(9),
+      lastCheckedAt: T(3),
+      pollCursor: { lastPoll: T(3), startedAt: T(4), nextPage: "page-2" },
+      plugin: { pluginId: "pl1", component: "mail", upstream: { config: poll }, overridden: [] },
+    }),
+    trigger("tr6", { config: { kind: "webhook" }, webhookUrlAt: T(4), webhookSignature: "hmac" }),
+    // What it watched is gone.
+    trigger("tr7", { config: { kind: "primitive", tableId: null, operations: ["deleted"], fieldIds: [] }, enabled: false }),
+  ],
+  items: [
+    { id: "it1", triggerId: "tr5", key: "m-1", content: "", firstSeen: T(3), status: "baseline", message: null, startedAt: null, contentRemovedAt: T(9) },
+    {
+      id: "it2",
+      triggerId: "tr5",
+      key: "m-2",
+      content: '{"id":"m-2"}',
+      firstSeen: T(4),
+      status: "started",
+      message: null,
+      startedAt: T(5),
+      contentRemovedAt: null,
+    },
+    {
+      id: "it3",
+      triggerId: "tr5",
+      key: "m-3",
+      content: '{"id":"m-3"}',
+      firstSeen: T(5),
+      status: "deferred",
+      message: null,
+      startedAt: null,
+      contentRemovedAt: null,
+    },
+    {
+      id: "it4",
+      triggerId: "tr6",
+      key: "key:42",
+      content: '{"contentType":"text/plain","body":"hi"}',
+      firstSeen: T(5),
+      status: "deferred",
+      message: null,
+      startedAt: null,
+      contentRemovedAt: null,
+    },
+  ],
+  changes: [
+    {
+      id: "ch1",
+      ownerId: "p1",
+      tableId: "t1",
+      rowId: "r1",
+      operation: "updated",
+      changedFieldIds: ["f1", "f2"],
+      before: { f1: "Old", f2: null },
+      after: { f1: "Acme", f2: "r1", f3: ["a1"] },
+      personId: "p2",
+      agentId: null,
+      createdAt: T(5),
+      matched: false,
+      waitingTriggerIds: [],
+    },
+    {
+      id: "ch2",
+      ownerId: null,
+      tableId: "t1",
+      rowId: null,
+      operation: "deleted",
+      changedFieldIds: [],
+      before: { f1: "Gone" },
+      after: {},
+      personId: null,
+      agentId: "ag2",
+      createdAt: T(6),
+      matched: true,
+      waitingTriggerIds: ["tr3"],
+    },
+  ],
+  workflows: [
+    {
+      id: "w1",
+      ownerId: "p1",
+      name: "Every step",
+      version: 3,
+      savedById: "p2",
+      def: {
+        trigger: { type: "manual", field: { ...{ id: "start", key: "start", label: "Start" }, type: "chat", agentId: "ag1", prompt: "Hello" } },
+        steps: [
+          { ...step("ask"), type: "agent", agentId: "ag2", prompt: "{{start.text}}" },
+          { ...step("if"), type: "condition", value: from, op: "equals", operand: "x" },
+          { ...step("each"), type: "loop", list: from, maxIterations: 5 },
+          { ...step("call"), type: "tool", toolId: "tl1", action: "search", inputs: [{ param: "query", source: from }], loopId: "each" },
+          { ...step("add"), type: "data", action: "create-row", tableId: "t1", inputs: [{ fieldId: "f1", source: { type: "value", value: "x" } }] },
+          { ...step("set"), type: "data", action: "update-row", tableId: "t1", rowId: from, inputs: [{ fieldId: null, source: from }] },
+          { ...step("find"), type: "data", action: "find-rows", tableId: "t1", filters: [{ fieldId: "f1", op: "is", value: from }], limit: 20 },
+          { ...step("todo"), type: "agent", agentId: null, prompt: "" },
+        ],
+        edges: [
+          { from: "start", to: "ask" },
+          { from: "if", to: "each", branch: "then" },
+        ],
+      },
+      schedule: null,
+    },
+    {
+      id: "w2",
+      ownerId: "p1",
+      name: "Weekly",
+      version: 1,
+      savedById: null,
+      def: {
+        trigger: { type: "schedule", field: { id: "at", key: "at", type: "schedule", label: "Mondays", cron: "0 9 * * 1", timezone: "UTC" } },
+        steps: [],
+        edges: [],
+      },
+      schedule: { ownerId: "p2", enabled: true, workspaceKey: true, nextFireAt: T(9), lastCheckedAt: T(2) },
+    },
+  ],
+  pages: [
+    {
+      id: "pg1",
+      title: "Companies",
+      createdAt: T(1),
+      approvals: [
+        {
+          version: 1,
+          code: `<script>list("${inCode("t1")}", "${inCode("f1")}", "${inCode("r1")}")</script>`,
+          powers: { read: "all", addRows: ["t1"], startAgents: ["tr1"], startWorkflows: ["w1"], createTables: true },
+          agentId: "ag1",
+          approvedById: "p1",
+          approvedAt: T(2),
+        },
+        {
+          version: 2,
+          code: "<p>Hi</p>",
+          powers: { read: ["t1"], deleteTables: ["t1"], deleteRows: ["t1"], changeTables: ["t1"], changeRows: ["t1"] },
+          agentId: null,
+          approvedById: null,
+          approvedAt: T(3),
+        },
+      ],
+    },
+  ],
+  memories: (["workspace", "table", "agent"] as const).map((scope, i) => ({
+    id: `me${i + 1}`,
+    ownerId: "p1",
+    tableId: scope === "table" ? "t1" : null,
+    agentId: scope === "agent" ? "ag1" : null,
+    path: "sales/terms.md",
+    name: "Terms",
+    description: "Payment terms",
+    type: "business" as const,
+    body: "30 days",
+    writtenBy: scope === "agent" ? { agentId: "ag1", configure: false } : null,
+    acceptedAt: scope === "agent" ? T(4) : null,
+    removedAt: scope === "table" ? T(5) : null,
+    updatedAt: T(4),
+  })),
+  settings: [{ id: "st1", checkpoint: 50, strictPermissions: true, budgetTimeZone: "Europe/Paris", budgetsSince: null }],
+  budgets: [
+    { id: "b1", kind: "budget", agentId: null, triggerId: null, period: "month", cents: null, setById: "p1" },
+    { id: "b2", kind: "budget", agentId: "ag1", triggerId: null, period: "day", cents: 500, setById: null },
+    { id: "b3", kind: "jobLimit", agentId: null, triggerId: "tr5", period: null, cents: 100, setById: "p1" },
+  ],
+  prices: [
+    { id: "pr1", harnessId: "h5", model: "some-model", rates: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 }, setById: "p1" },
+    { id: "pr2", harnessId: "h5", model: "free-model", rates: null, setById: "p1" },
+  ],
+  decisions: [
+    { id: "d1", agentId: "ag1", toolId: "tl1", action: "search", decision: "run", strict: true },
+    { id: "d2", agentId: "ag1", toolId: "tl1", action: "send", decision: "off", strict: false },
+  ],
+  secrets: [
+    { id: "s1", harnessId: "h3", field: "apiKey", value: MARK },
+    { id: "s2", harnessId: "h5", field: "baseUrl", value: `https://ada:${MARK}@models.example.com/v1` },
+    { id: "s3", toolId: "tl1", field: "header", name: "authorization", origin: "https://mcp.example.com", value: `Bearer ${MARK}` },
+    {
+      id: "s4",
+      toolId: "tl5",
+      field: "header",
+      name: "password",
+      origin: "mail+imap://imap.example.com:993?smtp=smtp.example.com:465",
+      value: MARK,
+    },
+    { id: "s5", toolId: "tl4", field: "url", value: { url: `https://search.example.com/mcp?key=${MARK}`, secrets: [MARK] } },
+    {
+      id: "s6",
+      toolId: "tl3",
+      field: "oauth",
+      value: {
+        issuers: [
+          {
+            issuer: "https://auth.example.com",
+            client: { client_id: "dispand", client_secret: MARK },
+            tokens: { access_token: MARK, refresh_token: MARK, token_type: "Bearer" },
+          },
+        ],
+        current: "https://auth.example.com",
+        signIn: "sign-in-1",
+        discovery: { authorizationServerUrl: "https://auth.example.com" },
+        entered: { client_id: "dispand", client_secret: MARK, issuer: null },
+        provided: null,
+      },
+    },
+    { id: "s7", triggerId: "tr6", field: "signingSecret", value: MARK },
+    { id: "s8", triggerId: "tr6", field: "webhookUrlHash", value: HASH },
+  ],
+});
+type Setup = ReturnType<typeof setup>;
+
+async function written(over: Partial<Setup> = {}): Promise<MemoryArchive> {
+  const archive = memoryArchive();
+  const { items, changes, ...held } = { ...setup(), ...over };
+  const files = [{ id: "a1", name: "SKILL.md", mediaType: "application/octet-stream" as const, size: BYTES.length, bytes: each([BYTES]) }];
+  await writeArchive(archive, { ...DATA, rows: each(ROWS), files, ...held, items: each(items), changes: each(changes) }, "dispand 0.1.0");
+  return archive;
+}
+
+async function readBack(archive: MemoryArchive): Promise<Setup> {
+  const read = await readArchive(archive);
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  const { model } = read;
+  return {
+    ...(Object.fromEntries(SETUP_KINDS.map((kind) => [kind, model[kind]])) as unknown as Setup),
+    items: await all(model.items),
+    changes: await all(model.changes),
+  };
+}
+
+type Forged = Parameters<Parameters<typeof forgeRecord>[3]>[0];
+/** The problems once one record of the setup is changed as `edit` does. */
+async function forged(kind: SetupKind, id: string, edit: (record: Forged) => void) {
+  const archive = await written();
+  forgeRecord(archive, kind, id, edit);
+  return problems(archive);
+}
+/** Sets what a path like `config.tableId` or `approvals.0.code` names. */
+function put(record: object, path: string, value: unknown) {
+  const steps = path.split(".");
+  const last = steps.pop()!;
+  steps.reduce((at, name) => at[name] as Record<string, unknown>, record as Record<string, unknown>)[last] = value;
+}
+
+test("a workspace's setup reads back as written, every kind and form of it", async () => {
+  const model = setup();
+  for (const kind of SETUP_KINDS) expect(model[kind].length, kind).toBeGreaterThan(0);
+  // Each form of the kinds that have several.
+  expect(new Set(model.triggers.map((t) => (t.config.kind === "job" ? "primitive" : t.config.kind)))).toEqual(new Set(TRIGGER_KINDS));
+  for (const [kind, key] of [
+    ["harnesses", "kind"],
+    ["plugins", "source"],
+    ["tools", "kind"],
+    ["secrets", "field"],
+  ] as const) {
+    const { out } = SETUP[kind].def as unknown as { out: z.ZodDiscriminatedUnion };
+    const forms = out.options.flatMap((o) => [...o._zod.propValues![key]!]);
+    expect(new Set(model[kind].map((r) => (r as unknown as Record<string, string>)[key])), kind).toEqual(new Set(forms));
+  }
+  expect(await readBack(await written())).toEqual(model);
+});
+
+test("each trigger keeps its times: what was on, where a poll was and what still waits", async () => {
+  const { triggers, items, changes, workflows } = await readBack(await written());
+  const timing = ({ enabled, nextFireAt, lastCheckedAt, pollCursor, createdAt }: SetupRecord<"triggers">) => [
+    enabled,
+    nextFireAt,
+    lastCheckedAt,
+    pollCursor,
+    createdAt,
+  ];
+  expect(triggers.map(timing)).toEqual([
+    [true, null, null, null, T(1)],
+    [true, T(9), T(2), null, T(1)],
+    [true, null, null, null, T(1)],
+    [false, null, null, null, T(1)],
+    [true, T(9), T(3), { lastPoll: T(3), startedAt: T(4), nextPage: "page-2" }, T(1)],
+    [true, null, null, null, T(1)],
+    [false, null, null, null, T(1)],
+  ]);
+  expect(items.filter((i) => i.status === "deferred").map((i) => i.key)).toEqual(["m-3", "key:42"]);
+  expect(changes.map((c) => [c.matched, c.waitingTriggerIds])).toEqual([
+    [false, []],
+    [true, ["tr3"]],
+  ]);
+  expect(workflows[1]!.schedule).toMatchObject({ enabled: true, nextFireAt: T(9), lastCheckedAt: T(2) });
+});
+
+test("an archive written before the setup existed still reads, with none; a kind's count and entry go together", async () => {
+  const before = await written();
+  for (const kind of SETUP_KINDS) before.bytes.delete(recordsEntry(kind));
+  editManifest(before, (m) => {
+    m.entries = m.entries.filter((e) => before.bytes.has(e.name));
+    for (const kind of SETUP_KINDS) delete m.counts[kind];
+  });
+  expect(manifestOf(before).format).toBe(1);
+  expect(await readBack(before)).toEqual(Object.fromEntries(SETUP_KINDS.map((kind) => [kind, []])));
+  const uncounted = await written();
+  editManifest(uncounted, (m) => delete m.counts.agents);
+  expect(await problems(uncounted)).toEqual([{ key: "archive.count", values: { entry: "workspace/agents.jsonl", listed: 0 } }]);
+  const gone = await written();
+  gone.bytes.delete("workspace/agents.jsonl");
+  editManifest(gone, (m) => (m.entries = m.entries.filter((e) => e.name !== "workspace/agents.jsonl")));
+  expect(await problems(gone)).toEqual([{ key: "archive.missing", values: { entry: "workspace/agents.jsonl" } }]);
+});
+
+/** For each kind: a record, a place whose id then names nothing (none for a kind that names nothing), and a value over a limit. */
+const HOSTILE: Record<SetupKind, { id: string; named?: [at: string, id: string, inMap?: string]; over: [at: string, value: unknown, max: number] }> = {
+  people: { id: "p1", over: ["name", "x".repeat(201), 200] },
+  runners: { id: "rn1", over: ["name", "x".repeat(101), 100] },
+  harnesses: { id: "h1", named: ["runnerId", "rn9"], over: ["maxWorking", 101, 100] },
+  marketplaces: { id: "mk1", named: ["ownerId", "p9"], over: ["url", "x".repeat(2001), 2000] },
+  plugins: { id: "pl1", named: ["marketplaceId", "mk9"], over: ["description", "x".repeat(1025), 1024] },
+  tools: { id: "tl2", named: ["runnerId", "rn9"], over: ["disabled", Array(201).fill("a"), 200] },
+  skills: {
+    id: "sk1",
+    named: ["files.0.fileId", "a9", "files[].fileId"],
+    over: ["requiredToolIds", Array(MAX_REQUIRED_TOOLS + 1).fill("tl1"), MAX_REQUIRED_TOOLS],
+  },
+  agents: { id: "ag1", named: ["consults.0", "ag9", "consults[]"], over: ["consults", Array(MAX_CONSULTS + 1).fill("ag2"), MAX_CONSULTS] },
+  triggers: { id: "tr5", named: ["config.toolId", "tl9"], over: ["rateCap", 1001, 1000] },
+  items: { id: "it2", named: ["triggerId", "tr9"], over: ["message", "x".repeat(4001), 4000] },
+  changes: { id: "ch1", named: ["rowId", "r9"], over: ["changedFieldIds", Array(201).fill("f1"), 200] },
+  workflows: { id: "w1", named: ["def.steps.3.toolId", "tl9", "def.steps[].toolId"], over: ["def.edges", Array(201).fill({}), 200] },
+  pages: {
+    id: "pg1",
+    named: ["approvals.0.powers.startAgents.0", "tr9", "approvals[].powers.startAgents[]"],
+    over: ["approvals.0.code", "x".repeat(200_001), 200_000],
+  },
+  memories: { id: "me3", named: ["agentId", "ag9"], over: ["body", "x".repeat(8001), 8000] },
+  settings: { id: "st1", over: ["checkpoint", 100_001, 100_000] },
+  budgets: { id: "b3", named: ["triggerId", "tr9"], over: ["cents", 100_000_001, 100_000_000] },
+  prices: { id: "pr1", named: ["harnessId", "h9"], over: ["rates.input", 1e12 + 1, 1e12] },
+  decisions: { id: "d1", named: ["toolId", "tl9"], over: ["action", "x".repeat(201), 200] },
+  secrets: { id: "s1", named: ["harnessId", "h9"], over: ["value", "x".repeat(4001), 4000] },
+};
+
+test(
+  "in each kind, an id that names nothing, a value over its limit and a key the format doesn't have are each their own problem",
+  { timeout: 120_000 },
+  async () => {
+    for (const kind of SETUP_KINDS) {
+      const { id, named, over } = HOSTILE[kind];
+      if (named)
+        expect(await forged(kind, id, (r) => put(r, named[0], named[1])), kind).toContainEqual({
+          key: "archive.noRecord",
+          values: { record: id, at: named[2] ?? named[0], id: named[1] },
+        });
+      else expect(Object.keys(IDS[kind]), kind).toEqual([]);
+      expect(await forged(kind, id, (r) => put(r, over[0], over[1])), kind).toEqual([
+        { key: "archive.limit", values: { record: id, at: over[0], max: over[2] } },
+      ]);
+      expect(await forged(kind, id, (r) => (r.somethingElse = 1)), kind).toEqual([{ key: "archive.unknownKey", values: { record: id, key: "somethingElse" } }]);
+    }
+  },
+);
+
+test("an unknown key is refused at any depth, and an id of another kind isn't one", async () => {
+  expect(await forged("workflows", "w1", (r) => put(r, "def.steps.4.inputs.0.rowId", "r1"))).toEqual([
+    { key: "archive.unknownKey", values: { record: "w1", key: "rowId" } },
+  ]);
+  expect(await forged("agents", "ag1", (r) => put(r, "plugin.upstream.harnessId", "h1"))).toEqual([
+    { key: "archive.unknownKey", values: { record: "ag1", key: "harnessId" } },
+  ]);
+  expect(await forged("agents", "ag1", (r) => (r.harnessId = "ag1"))).toEqual([{ key: "archive.record", values: { record: "ag1", at: "harnessId" } }]);
+  expect(await forged("triggers", "tr1", (r) => put(r, "config.kind", "chat"))).toEqual([
+    { key: "archive.record", values: { record: "tr1", at: "config.kind" } },
+  ]);
+});
+
+test("each id a record holds is checked: every place of the map, set to one that isn't there", { timeout: 120_000 }, async () => {
+  const model = setup();
+  for (const kind of SETUP_KINDS) {
+    for (const [at, to] of Object.entries(IDS[kind])) {
+      // The first record that holds an id there, and where in it.
+      const places = (value: unknown, [step, ...rest]: string[], path: string[] = []): string[] => {
+        if (step === undefined) return typeof value === "string" ? [path.join(".")] : [];
+        const list = step.endsWith("[]");
+        const name = list ? step.slice(0, -2) : step;
+        const next = (value as Record<string, unknown> | null | undefined)?.[name];
+        if (list) return Array.isArray(next) ? next.flatMap((v, i) => places(v, rest, [...path, name, String(i)])) : [];
+        return places(next, rest, [...path, name]);
+      };
+      const found = (model[kind] as { id: string }[]).map((r) => [r.id, places(r, at.split("."))[0]] as const).find(([, path]) => path !== undefined);
+      if (!found) throw new Error(`the fixture holds no id at ${kind} ${at}`);
+      const missing = ID[to].source.slice(1, 3).replace("[", "") + "99";
+      expect(await forged(kind, found[0], (r) => put(r, found[1]!, missing)), `${kind} ${at}`).toContainEqual(
+        to === "tables"
+          ? { key: "archive.noTable", values: { record: found[0], id: missing } }
+          : { key: "archive.noRecord", values: { record: found[0], at, id: missing } },
+      );
+    }
+  }
+});
+
+test("a change's cells and a page's code name what is there", async () => {
+  expect(await forged("changes", "ch1", (r) => put(r, "after.f2", "r9"))).toEqual([
+    { key: "archive.noRow", values: { record: "ch1", field: "Parent", id: "r9" } },
+  ]);
+  expect(await forged("changes", "ch1", (r) => put(r, "after.f3", ["a9"]))).toEqual([
+    { key: "archive.noFile", values: { record: "ch1", field: "Logo", id: "a9" } },
+  ]);
+  expect(await forged("changes", "ch2", (r) => put(r, "before.f4", "x"))).toEqual([{ key: "archive.noField", values: { record: "ch2", id: "f4" } }]);
+  for (const id of ["t9", "f9", "r9", "zz1"])
+    expect(await forged("pages", "pg1", (r) => put(r, "approvals.1.code", inCode(id)))).toEqual([
+      { key: "archive.noRecord", values: { record: "pg1", at: "approvals[].code", id } },
+    ]);
+});
+
+test("a secret names a record that has it, and the address it was kept for", async () => {
+  const noSuch = (record: string, id: string, field: string) => [{ key: "archive.secretField", values: { record, id, field } }];
+  // A CLI has no key, a runner's tool no header, a tool without a sign-in no tokens, a schedule no URL.
+  expect(await forged("secrets", "s1", (r) => (r.harnessId = "h1"))).toEqual(noSuch("s1", "h1", "apiKey"));
+  expect(await forged("secrets", "s3", (r) => (r.toolId = "tl2"))).toEqual(noSuch("s3", "tl2", "header"));
+  expect(await forged("secrets", "s6", (r) => (r.toolId = "tl1"))).toEqual(noSuch("s6", "tl1", "oauth"));
+  expect(await forged("secrets", "s8", (r) => (r.triggerId = "tr2"))).toEqual(noSuch("s8", "tr2", "webhookUrlHash"));
+  expect(await forged("triggers", "tr6", (r) => (r.webhookSignature = null))).toEqual(noSuch("s7", "tr6", "signingSecret"));
+  expect(await forged("secrets", "s1", (r) => (r.field = "password"))).toEqual([{ key: "archive.record", values: { record: "s1", at: "field" } }]);
+  const elsewhere = (record: string, id: string) => [{ key: "archive.secretOrigin", values: { record, id } }];
+  expect(await forged("secrets", "s3", (r) => (r.origin = "https://elsewhere.example.com"))).toEqual(elsewhere("s3", "tl1"));
+  expect(await forged("secrets", "s5", (r) => put(r, "value.url", "https://elsewhere.example.com/mcp"))).toEqual(elsewhere("s5", "tl4"));
+});
+
+test("tokens, codes and sessions have no place in an archive, and a secret none outside its entry", async () => {
+  for (const [kind, id, keys] of [
+    ["runners", "rn1", ["token", "tokenHash", "pairingCode"]],
+    ["people", "p1", ["userId", "password", "session", "invitationToken"]],
+    ["harnesses", "h3", ["apiKey", "apiKeySealed"]],
+    ["triggers", "tr6", ["webhookSecretHash", "webhookSigningSecretSealed"]],
+    ["changes", "ch1", ["runId", "tokenHash"]],
+  ] as const)
+    for (const key of keys) expect(await forged(kind, id, (r) => (r[key] = "x"))).toEqual([{ key: "archive.unknownKey", values: { record: id, key } }]);
+  for (const field of ["runnerToken", "pairingCode", "invitationToken", "jobToken", "session"])
+    expect(await forged("secrets", "s1", (r) => (r.field = field))).toEqual([{ key: "archive.record", values: { record: "s1", at: "field" } }]);
+  // A sign-in under way names a person, their conversation and this install's callback.
+  expect(await forged("secrets", "s6", (r) => put(r, "value.pending", { state: "x", userId: "u" }))).toEqual([
+    { key: "archive.unknownKey", values: { record: "s6", key: "pending" } },
+  ]);
+  // An address holding one is a secret itself.
+  expect(await forged("tools", "tl4", (r) => (r.url = `https://search.example.com/mcp?key=${MARK}`))).toEqual([
+    { key: "archive.record", values: { record: "tl4", at: "url" } },
+  ]);
+  expect(await forged("harnesses", "h5", (r) => (r.baseUrl = `https://ada:${MARK}@models.example.com`))).toEqual([
+    { key: "archive.record", values: { record: "h5", at: "baseUrl" } },
+  ]);
+});
+
+/** Every string of a value, by its path. */
+function strings(value: unknown, path: string[] = []): string[][] {
+  if (typeof value === "string") return [path];
+  if (typeof value !== "object" || value === null) return [];
+  return Object.entries(value).flatMap(([key, v]) => strings(v, [...path, key]));
+}
+
+test("no problem, and nothing the writer throws, holds a secret's value", { timeout: 120_000 }, async () => {
+  const { secrets } = setup();
+  expect(secrets.filter((s) => JSON.stringify(s).includes(MARK))).toHaveLength(7);
+  const holds = (text: string) => text.includes(MARK) || text.includes(HASH);
+  // Each value broken where it is, still holding the marker: too long, of another type, of a form its place doesn't take.
+  const breaks = [(v: string) => `${v}${MARK}`.repeat(400), (v: string) => [v, MARK], (v: string) => ({ [v]: MARK }), (v: string) => `${v}\n\u0000${MARK}`];
+  const tried = secrets.flatMap((secret) =>
+    strings(secret)
+      .filter(([key]) => key !== "id")
+      .flatMap((path) =>
+        breaks.map((make) => {
+          const was = path.reduce<unknown>((at, key) => (at as Record<string, unknown>)[key], secret) as string;
+          return { id: secret.id, edit: (r: Forged) => (r.id === secret.id ? put(r, path.join("."), make(was)) : undefined) };
+        }),
+      ),
+  );
+  expect(tried.length).toBeGreaterThan(100);
+  let refused = 0;
+  for (const { id, edit } of tried) {
+    const archive = await written();
+    forgeRecord(archive, "secrets", id, edit);
+    const read = await readArchive(archive);
+    if (read.ok) continue;
+    refused++;
+    expect(holds(JSON.stringify(read.problems)), `${id}`).toBe(false);
+    // The writer, given the same record.
+    const broken = structuredClone(secrets).map((s) => (edit(s as unknown as Forged), s));
+    const thrown = await written({ secrets: broken }).then(
+      () => null,
+      (err: Error) => err,
+    );
+    if (thrown) expect(holds(`${thrown.message} ${thrown.stack} ${JSON.stringify(thrown)}`), id).toBe(false);
+  }
+  expect(refused).toBeGreaterThan(50);
+  // A line cut short, two secrets for one place, and a record that isn't there.
+  const cut = await written();
+  forge(cut, "secrets/secrets.jsonl", (text) => text.replaceAll('"}\n', "\n"));
+  expect(holds(JSON.stringify(await problems(cut)))).toBe(false);
+  const twice = await written({ secrets: [...secrets, { ...secrets[0]!, id: "s9" }] });
+  expect(await problems(twice)).toEqual([{ key: "archive.oneOnly", values: { record: "s9", at: "field" } }]);
+});
+
+test("secrets are in their own entry and nowhere else", async () => {
+  const archive = await written();
+  const holding = [...archive.bytes].filter(([, bytes]) => decode(bytes).includes(MARK) || decode(bytes).includes(HASH.slice(0, 40) + HASH.slice(40)));
+  // A plugin's content digest is as long as a hash.
+  expect(holding.map(([name]) => name)).toEqual(["workspace/plugins.jsonl", "secrets/secrets.jsonl"]);
+  expect(decode(archive.bytes.get("workspace/plugins.jsonl"))).not.toContain(MARK);
+  expect(decode(archive.bytes.get("README.txt"))).toContain("secrets/secrets.jsonl");
+});
+
+/** `value` with properties no record has on every object of it, but in what someone else defines. */
+function withExtras(value: unknown, key = ""): unknown {
+  if (Array.isArray(value)) return value.map((v) => withExtras(v));
+  if (typeof value !== "object" || value === null || ["arguments", "inputSchema", "before", "after", "client", "tokens", "discovery"].includes(key))
+    return value;
+  return { ...Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withExtras(v, k)])), workspaceId: "ws_extra", tokenHash: "extra" };
+}
+
+test("properties a record doesn't have are never written, at any depth", async () => {
+  const archive = await written(withExtras(setup()) as Setup);
+  for (const [name, bytes] of archive.bytes) expect(decode(bytes), name).not.toMatch(/workspaceId|tokenHash|extra/);
+  expect(await readBack(archive)).toEqual(setup());
+});
+
+const RECORDS: Record<Kind, z.core.$ZodType> = { tables: TableRecord, fields: FieldRecord, rows: RowRecord, files: FileRecord, ...SETUP };
+/** Every place of a schema with the schema there, each form of a union included, the paths as the map writes them. */
+function* placesOf(schema: z.core.$ZodType, path = ""): Generator<{ path: string; schema: z.core.$ZodType }> {
+  if (schema instanceof z.core.$ZodPipe)
+    return yield* placesOf(schema._zod.def.in instanceof z.core.$ZodTransform ? schema._zod.def.out : schema._zod.def.in, path);
+  if (schema instanceof z.core.$ZodOptional || schema instanceof z.core.$ZodNullable || schema instanceof z.core.$ZodDefault)
+    return yield* placesOf(schema._zod.def.innerType, path);
+  yield { path, schema };
+  if (schema instanceof z.core.$ZodUnion) for (const option of schema._zod.def.options) yield* placesOf(option, path);
+  if (schema instanceof z.core.$ZodArray) yield* placesOf(schema._zod.def.element, `${path}[]`);
+  if (schema instanceof z.core.$ZodObject)
+    for (const [key, value] of Object.entries(schema._zod.def.shape)) yield* placesOf(value as z.core.$ZodType, path === "" ? key : `${path}.${key}`);
+}
+const patternsOf = (schema: z.core.$ZodType) => (schema._zod.def.checks ?? []).flatMap((c) => ("pattern" in c._zod.def ? [String(c._zod.def.pattern)] : []));
+
+/** Places called an id that hold none of the archive's: a choice's and a step's, which are their record's own. */
+const OWN_IDS = new Set([
+  "fields choices[].id",
+  "plugins tables[].definition.fields[].choices[].id",
+  "workflows def.trigger.field.id",
+  "workflows def.steps[].id",
+  "workflows def.steps[].loopId",
+  "workflows def.steps[].value.nodeId",
+  "workflows def.steps[].list.nodeId",
+  "workflows def.steps[].inputs[].source.nodeId",
+  "workflows def.steps[].filters[].value.nodeId",
+  "workflows def.steps[].rowId.nodeId",
+  "workflows def.steps[].rowId",
+  "secrets value.entered.client_id",
+]);
+/** Places whose content no schema says: `checkCells` reads cells, and the others are someone else's JSON. */
+const OPAQUE = [
+  "changes after",
+  "changes before",
+  "rows cells",
+  "secrets value.discovery",
+  "secrets value.issuers[].client",
+  "secrets value.issuers[].tokens",
+  "tools actions[].inputSchema",
+  "tools actions[].outputSchema",
+  "triggers config.arguments",
+  "triggers plugin.upstream.config.arguments",
+];
+
+test("the id map has every place of every record schema that holds an archive id, and no other", () => {
+  const found: Record<string, Record<string, Kind>> = {};
+  const opaque = new Set<string>();
+  for (const kind of KINDS) {
+    found[kind] = {};
+    for (const { path, schema } of placesOf(RECORDS[kind])) {
+      const to = KINDS.find((k) => patternsOf(schema).includes(String(ID[k])));
+      if (to && path !== "id") found[kind][path] = to;
+      if (path === "id") expect(to, kind).toBe(kind);
+      // An id that isn't declared as one of the archive's would escape the check.
+      else if (/(^|[._])id$|Ids?(\[\])?$/i.test(path) && !(schema instanceof z.core.$ZodArray) && !to)
+        expect(OWN_IDS, `${kind} ${path}`).toContain(`${kind} ${path}`);
+      const { type } = schema._zod.def;
+      if (type === "unknown" || type === "any" || type === "custom") opaque.add(`${kind} ${path}`);
+      else expect(["object", "array", "union", "string", "number", "int", "boolean", "enum", "literal", "null"], `${kind} ${path}`).toContain(type);
+    }
+  }
+  expect(found).toEqual(IDS);
+  expect([...opaque].sort()).toEqual(OPAQUE);
+  // The walk sees a new field, wherever it is.
+  const grown = z.array(z.union([z.literal("all"), z.strictObject({ deep: z.strictObject({ newId: z.string().regex(ID.agents) }).nullable() })]));
+  expect([...placesOf(grown, "x")].map((p) => p.path)).toContain("x[].deep.newId");
+});
+
+test("every list of every record has a maximum, which refuses a longer one before its items are read", () => {
+  for (const kind of KINDS)
+    for (const { path, schema } of placesOf(RECORDS[kind])) {
+      if (!(schema instanceof z.core.$ZodArray)) continue;
+      const max = (schema._zod.def.checks ?? []).map((c) => (c._zod.def as { maximum?: number }).maximum).find((m) => m !== undefined);
+      expect(max, `${kind} ${path}`).toBeGreaterThan(0);
+      const long = Array(max! + 1).fill(Symbol("not read"));
+      expect(z.core.safeParse(schema, long).error?.issues, `${kind} ${path}`).toMatchObject([{ code: "too_big", maximum: max }]);
+    }
+});
+
+test("what a workspace has one of is refused twice", async () => {
+  const { people, tools, skills, agents, items, memories, settings, budgets, prices, decisions, marketplaces, plugins } = setup();
+  const cases: [Partial<Setup>, string, string][] = [
+    [{ people: [...people, { ...people[0]!, id: "p3" }] }, "p3", "email"],
+    [{ marketplaces: [...marketplaces, { ...marketplaces[0]!, id: "mk3" }] }, "mk3", "url"],
+    [{ plugins: [...plugins, { ...plugins[0]!, id: "pl4" }] }, "pl4", "entryName"],
+    [{ tools: [...tools, { ...tools[0]!, id: "tl6", name: "MAIL" }] }, "tl6", "name"],
+    [{ skills: [...skills, { ...skills[1]!, id: "sk3", name: "another" }] }, "sk3", "builtIn"],
+    [{ agents: [...agents, { ...agents[1]!, id: "ag3" }] }, "ag3", "builtIn"],
+    [{ items: [...items, { ...items[0]!, id: "it5" }] }, "it5", "key"],
+    [{ memories: [...memories, { ...memories[0]!, id: "me4" }] }, "me4", "path"],
+    [{ budgets: [...budgets, { ...budgets[0]!, id: "b4" }] }, "b4", "kind"],
+    [{ prices: [...prices, { ...prices[0]!, id: "pr3" }] }, "pr3", "model"],
+    [{ decisions: [...decisions, { ...decisions[0]!, id: "d3" }] }, "d3", "action"],
+  ];
+  for (const [over, record, at] of cases) expect(await problems(await written(over)), record).toEqual([{ key: "archive.oneOnly", values: { record, at } }]);
+  await expect(written({ settings: [settings[0]!, { ...settings[0]!, id: "st2" }] })).rejects.toMatchObject({
+    say: { key: "archive.tooManyRecords", values: { entry: "workspace/settings.jsonl", max: 1 } },
+  });
+  // The same id, in a kind held whole and in a stream.
+  for (const kind of ["agents", "items"] as const) {
+    const archive = await written();
+    forge(archive, recordsEntry(kind), (text) => `${text}${text.split("\n")[0]}\n`);
+    expect(await problems(archive)).toContainEqual({ key: "archive.twice", values: { record: setup()[kind][0]!.id } });
+  }
+});
+
+test("the parts of a record go together", async () => {
+  for (const [kind, id, path, value, at] of [
+    ["workflows", "w1", "schedule", { ownerId: null, enabled: true, workspaceKey: false, nextFireAt: T(1), lastCheckedAt: T(1) }, "schedule"],
+    ["workflows", "w2", "schedule", null, "schedule"],
+    ["pages", "pg1", "approvals.1.version", 1, "approvals"],
+    ["pages", "pg1", "approvals", [], "approvals"],
+    ["memories", "me2", "agentId", "ag1", "agentId"],
+    ["budgets", "b1", "period", "day", "period"],
+    ["budgets", "b3", "period", "day", "period"],
+    ["decisions", "d2", "strict", true, "strict"],
+    ["changes", "ch1", "agentId", "ag1", "agentId"],
+    ["changes", "ch1", "matched", true, "waitingTriggerIds"],
+    ["skills", "sk1", "files", [], "files"],
+    ["skills", "sk1", "files.0.path", "../SKILL.md", "files.0.path"],
+  ] as const)
+    expect(await forged(kind, id, (r) => put(r, path, value)), `${id} ${path}`).toEqual([{ key: "archive.record", values: { record: id, at } }]);
+});
+
+test("the setup's entries have a ceiling together, checked before any is read", async () => {
+  const archive = await written();
+  const held = SETUP_KINDS.filter((kind) => kind !== "items" && kind !== "changes" && kind !== "pages");
+  editManifest(archive, (m) => {
+    for (const kind of held) m.entries.find((e) => e.name === recordsEntry(kind))!.size = Math.ceil(MAX_SETUP_BYTES / held.length) + 1;
+  });
+  expect(await problems(archive)).toEqual([{ key: "archive.tooLargeSetup", values: { max: MAX_SETUP_BYTES } }]);
+});
+
+test("JSON nested past what can be measured is a problem, not a crash", async () => {
+  const archive = await written();
+  const deep = `{"a":${"[".repeat(100_000)}${"]".repeat(100_000)}}`;
+  forge(archive, "secrets/secrets.jsonl", (text) => text.replace('{"authorizationServerUrl":"https://auth.example.com"}', () => deep));
+  expect(await problems(archive)).toEqual([{ key: "archive.notJson", values: { record: "s6" } }]);
+});

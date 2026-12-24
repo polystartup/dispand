@@ -18,6 +18,7 @@ import {
   type ArchiveRow,
   checkCells,
   FORMAT,
+  KINDS,
   MAX_ALL_FIELDS,
   MAX_ENTRIES,
   MAX_ENTRY_BYTES,
@@ -32,20 +33,8 @@ import {
 } from "./format.ts";
 import { readArchive } from "./read.ts";
 import { upgraded, UPGRADES } from "./upgrades.ts";
+import { all, decode, each, editManifest, encode, forge, forgeRecord, type Manifest, manifestOf, problems } from "./test-support.ts";
 import { writeArchive } from "./write.ts";
-
-async function* each<T>(items: T[]): AsyncGenerator<T> {
-  yield* items;
-}
-
-async function all<T>(items: AsyncIterable<T>): Promise<T[]> {
-  const found: T[] = [];
-  for await (const item of items) found.push(item);
-  return found;
-}
-
-const encode = (text: string) => new TextEncoder().encode(text);
-const decode = (bytes: Uint8Array | undefined) => new TextDecoder().decode(bytes);
 
 const field = (id: string, tableId: string, position: number, over: Partial<ArchiveField> = {}): ArchiveField => ({
   id,
@@ -129,44 +118,6 @@ async function forged(tables: object[], fields: object[]): Promise<MemoryArchive
     forge(archive, `workspace/${kind}.jsonl`, () => records.map((record) => `${JSON.stringify(record)}\n`).join(""));
   }
   return archive;
-}
-
-type Manifest = { format: number; counts: Record<string, number>; entries: { name: string; size: number; sha256: string }[] };
-const manifestOf = (archive: MemoryArchive) => JSON.parse(decode(archive.bytes.get("manifest.json"))) as Manifest;
-function editManifest(archive: MemoryArchive, edit: (manifest: Manifest) => void) {
-  const manifest = manifestOf(archive);
-  edit(manifest);
-  archive.bytes.set("manifest.json", encode(JSON.stringify(manifest)));
-}
-
-/** Changes an entry's text and makes the manifest agree with it, as someone building a hostile archive would. */
-function forge(archive: MemoryArchive, name: string, edit: (text: string) => string) {
-  const bytes = encode(edit(decode(archive.bytes.get(name))));
-  archive.bytes.set(name, bytes);
-  editManifest(archive, (m) => {
-    const entry = m.entries.find((e) => e.name === name)!;
-    entry.size = bytes.length;
-    entry.sha256 = createHash("sha256").update(bytes).digest("hex");
-    const kind = /^workspace\/(\w+)\.jsonl$/.exec(name)?.[1];
-    if (kind) m.counts[kind] = decode(bytes).split("\n").length - 1;
-  });
-}
-/** Changes one record, found by its id, in a kind's entry. */
-const forgeRecord = (archive: MemoryArchive, kind: string, id: string, edit: (record: Record<string, unknown> & { cells: Record<string, unknown> }) => void) =>
-  forge(archive, `workspace/${kind}.jsonl`, (text) =>
-    text.replace(new RegExp(`^{"id":"${id}",.*$`, "m"), (line) => {
-      const record = JSON.parse(line) as Parameters<typeof edit>[0];
-      edit(record);
-      return JSON.stringify(record);
-    }),
-  );
-
-async function problems(archive: MemoryArchive): Promise<Message[]> {
-  const read = await readArchive(archive);
-  if (read.ok) throw new Error("the archive was accepted");
-  // Every problem renders with all its values.
-  for (const p of read.problems) expect(english(p.key, p.values)).not.toMatch(/undefined|{{|“”/);
-  return read.problems;
 }
 
 test("a workspace's tables, fields, rows and files read back as written", async () => {
@@ -270,7 +221,7 @@ test("the manifest comes last and lists every other entry with its size and hash
       return { name, size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
     }),
   );
-  expect(decode(archive.bytes.get("README.txt"))).toContain("no password, key or token");
+  expect(decode(archive.bytes.get("README.txt"))).toContain("IT HOLDS THE WORKSPACE'S SECRETS");
 });
 
 test("properties a record doesn't have are never written", async () => {
@@ -406,12 +357,12 @@ test("a key or a record kind the format doesn't have is refused", async () => {
   forgeRecord(archive, "tables", "t1", (t) => (t.ownerId = "u1"));
   expect(await problems(archive)).toEqual([{ key: "archive.unknownKey", values: { record: "t1", key: "ownerId" } }]);
   const kind = await written();
-  editManifest(kind, (m) => (m.counts.agents = 1));
-  expect(await problems(kind)).toEqual([{ key: "archive.unknownKey", values: { record: "manifest.json", key: "agents" } }]);
+  editManifest(kind, (m) => (m.counts.robots = 1));
+  expect(await problems(kind)).toEqual([{ key: "archive.unknownKey", values: { record: "manifest.json", key: "robots" } }]);
   const entry = await written();
-  entry.bytes.set("workspace/agents.jsonl", new Uint8Array());
-  editManifest(entry, (m) => m.entries.push({ name: "workspace/agents.jsonl", size: 0, sha256: createHash("sha256").digest("hex") }));
-  expect(await problems(entry)).toEqual([{ key: "archive.entryName", values: { entry: "workspace/agents.jsonl" } }]);
+  entry.bytes.set("workspace/robots.jsonl", new Uint8Array());
+  editManifest(entry, (m) => m.entries.push({ name: "workspace/robots.jsonl", size: 0, sha256: createHash("sha256").digest("hex") }));
+  expect(await problems(entry)).toEqual([{ key: "archive.entryName", values: { entry: "workspace/robots.jsonl" } }]);
   const proto = await written();
   forge(proto, "workspace/rows.jsonl", (text) => text.replace('"cells":{}', '"cells":{"__proto__":"x"}'));
   expect(await problems(proto)).toEqual([{ key: "archive.noField", values: { record: "r4", id: "__proto__" } }]);
@@ -818,7 +769,7 @@ test("the writer refuses more tables than the reader takes", async () => {
 
 test("the writer refuses files whose entries leave no room for its own, before it writes anything", { timeout: 120_000 }, async () => {
   // The README and an entry of records per kind count too.
-  const most = MAX_ENTRIES - 5;
+  const most = MAX_ENTRIES - 1 - KINDS.length;
   const files = (n: number) => Array.from({ length: n }, (_, i) => ({ ...FILES[1]!, id: `a${i + 1}`, bytes: each<Uint8Array>([]) }));
   for (const n of [most + 1, MAX_ENTRIES]) {
     const archive = memoryArchive();

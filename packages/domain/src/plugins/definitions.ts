@@ -22,7 +22,7 @@ import { fieldNames } from "./trigger-fields.ts";
  */
 
 /** Definitions of each kind one plugin may hold. */
-const MAX_DEFINITIONS = 100;
+export const MAX_DEFINITIONS = 100;
 const MAX_NAMES = 100;
 
 const Name = StorableText(100).trim().min(1);
