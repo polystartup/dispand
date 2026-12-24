@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -85,6 +85,22 @@ test("past the server's list, the files in it are the least there are", async ()
 test("a manifest the server refuses, and a folder that isn't a plugin", async () => {
   expect(await check(copy({ "plugin.json": "{" }))).toEqual({ ok: false, text: "law-firm can't be installed: plugin.json isn't valid JSON." });
   expect(await check("./src")).toEqual({ ok: false, text: "./src has no plugin.json or .claude-plugin/plugin.json: it isn't a plugin folder." });
+});
+
+// Root reads everything, and Windows has no such modes.
+test.skipIf(!process.getuid?.())("a folder that can't be read is named, whether it can't be listed or entered", async () => {
+  const dir = copy({});
+  const locked = join(dir, "skills/legal-research/notes");
+  mkdirSync(locked);
+  writeFileSync(join(locked, "a.txt"), "x");
+  try {
+    for (const mode of [0o000, 0o400]) {
+      chmodSync(locked, mode);
+      expect(await check(dir)).toEqual({ ok: false, text: "skills/legal-research/notes can't be read: check its permissions." });
+    }
+  } finally {
+    chmodSync(locked, 0o700);
+  }
 });
 
 test("anything but `check <folder>` says how to use it, exit status 2", async () => {

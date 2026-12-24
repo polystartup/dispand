@@ -1,5 +1,5 @@
-import { readdir, realpath } from "node:fs/promises";
-import { join } from "node:path";
+import { access, constants, readdir, realpath } from "node:fs/promises";
+import { basename, join } from "node:path";
 import type { Message } from "../messages/index.ts";
 import { instructionsProblem } from "../triggers/procedures.ts";
 import { PackageError, validatePackage } from "../skills/package.ts";
@@ -19,11 +19,21 @@ const MANIFEST = { standard: "plugin.json", claude: ".claude-plugin/plugin.json"
 /** The notes that name a skill's file from the `skills` folder (`skillFiles`); every other one names it from the plugin's root. */
 const IN_SKILLS = new Set(["notImported.skillPath", "notImported.notRegular", "notImported.larger"]);
 
-/** The symbolic links under `root`, as `fetchGit` lists a checkout's; its `.git` aside. */
+/** A folder of the plugin its reader has no permission to list or to enter; an install's checkout never has one. */
+export class UnreadableFolder extends Error {
+  constructor(folder: string) {
+    super(`${folder} can't be read: check its permissions.`);
+  }
+}
+
+/** The symbolic links under `root`, as `fetchGit` lists a checkout's; its `.git` aside. Throws `UnreadableFolder`. */
 async function linksIn(root: string): Promise<string[]> {
   const links: string[] = [];
   // Folder by folder: `readdir`'s own `recursive` goes through links.
   const walk = async (prefix: string) => {
+    await access(join(root, prefix), constants.R_OK | constants.X_OK).catch((err: NodeJS.ErrnoException) => {
+      throw err.code === "EACCES" || err.code === "EPERM" ? new UnreadableFolder(prefix.slice(0, -1) || basename(root)) : err;
+    });
     for (const d of await readdir(join(root, prefix), { withFileTypes: true })) {
       const path = `${prefix}${d.name}`;
       if (d.isSymbolicLink()) links.push(path);
@@ -101,7 +111,7 @@ async function triggerFile(root: string, name: string): Promise<string> {
 
 /**
  * What installing the plugin at `folder` would offer and leave out, a trigger Set up would refuse
- * and skills too large together included, or null when it has no manifest. Throws `PluginError` when an install would refuse the plugin whole.
+ * and skills too large together included, or null when it has no manifest. Throws `PluginError` when an install would refuse the plugin whole, `UnreadableFolder` when it can't be read.
  */
 export async function checkFolder(folder: string): Promise<{ components: PluginComponents; notImported: Problem[] } | null> {
   const root = await realpath(folder).catch(() => null);
