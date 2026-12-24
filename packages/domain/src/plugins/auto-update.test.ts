@@ -88,6 +88,7 @@ async function setUp() {
     scanOf: async (digest) => (await during.check?.(digest), states[digest] ?? null),
     latestScanned: async () => offer.latest,
     malicious: async () => new Set(),
+    blocked: async () => false,
   };
   const ctx = { ...plain, pluginScans: scans };
   const row = async () => (await ctx.db.select().from(schema.plugins).where(eq(schema.plugins.id, pluginId)))[0]!;

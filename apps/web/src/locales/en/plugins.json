@@ -75,7 +75,8 @@
     "notImportedNote": "Dispand never brings in what would run code you haven't approved, nor files a skill can't hold.",
     "installing": "Installing…",
     "submit": "Install",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "titleAt": "Install {{name}} · {{sha}}"
   },
   "discover": {
     "title": "Discover",
@@ -87,6 +88,7 @@
     "installed": "Installed",
     "installLabel": "Install {{name}}",
     "install": "Install",
+    "blocked": "Blocked: malware",
     "unsupported": "Unsupported source: {{reason}}",
     "showing": "Showing {{shown}} of {{count}}. Search to narrow them down."
   },
@@ -177,7 +179,28 @@
     "applyMayStop_other": "Applied, it may stop the workflows {{workflows}}: their data steps name this field.",
     "applied": "Applied to {{table}}.",
     "appliedExcept": "Not applied: {{failed}}.",
-    "applyFailed": "Could not apply the change. It may have changed since: look at it again."
+    "applyFailed": "Could not apply the change. It may have changed since: look at it again.",
+    "nativeAfterAuto": "Its code on your runners stays at the revision a manager approved until one approves the new one: updating by itself never moves it, since nobody checks those versions.",
+    "scanned": "Scanned {{date}} · {{summary}}",
+    "report": "See the report",
+    "unscanned": "Not scanned: it was installed before its scan finished.",
+    "unscannedFailed": "Not scanned: its scan didn't finish.",
+    "unscannedLimited": "Not scanned: past the scan limit for now.",
+    "beforeScans": "Not scanned yet: installed before plugins were scanned.",
+    "rescanMoved": "Its source moved: this version can't be scanned again.",
+    "newer": "A newer version is on offer: <0>{{sha}}</0>.",
+    "malware": {
+      "title": "Malware found in the installed version",
+      "text": "A scan of the version you installed found malware: {{kinds}}. It is still installed, and agents given it still use it. Remove it now, unless you know why this is wrong.",
+      "textNative": "A scan of the version you installed found malware: {{kinds}}. Its native version no longer loads in new sessions; sessions already running keep it until they end. Its skills stay with the agents given them. Remove it now, unless you know why this is wrong.",
+      "told": "Managers have been told.",
+      "update": "Update to <0>{{sha}}</0>"
+    },
+    "withheld": {
+      "works": "Its skills, agents and tools still work; sessions already running keep its native code until they end.",
+      "approve": "Approve the native code of the version installed now, or remove the plugin.",
+      "act": "Remove the plugin, or update it to a version with no malware."
+    }
   },
   "removal": {
     "kind": {
@@ -334,7 +357,8 @@
     "updating": "Updating…",
     "submit": "Update",
     "cancel": "Cancel",
-    "stemTable": "{{assistant}} picks which of these changes apply after the update. One that removes values waits for your approval; what it leaves out is declined, as an unticked box."
+    "stemTable": "{{assistant}} picks which of these changes apply after the update. One that removes values waits for your approval; what it leaves out is declined, as an unticked box.",
+    "titleAt": "Update {{name}} to {{sha}}"
   },
   "skillSheet": {
     "notText": "{{path}} isn't text: it can be removed, not edited here",
@@ -371,7 +395,8 @@
     "changed": "changed",
     "unreadable": "This declaration can't be read: the runner leaves it out.",
     "declarationChanged": "This declaration changed: what it starts is listed above; its values (environment, headers) aren't shown.",
-    "instructionsChanged": "Changed: its text is shown with the skills, commands and agents above."
+    "instructionsChanged": "Changed: its text is shown with the skills, commands and agents above.",
+    "withheld": "Its native code doesn't load in new sessions: malware was found in that version."
   },
   "approveNative": {
     "title": "Approve {{name}} for native execution",
@@ -477,7 +502,14 @@
       "waitUpdateOnly": "Update turns on when the scan finishes.",
       "waitNative": "Approve turns on when the scan finishes.",
       "unscanned": "Install without a scan…",
-      "unscannedUpdate": "Update without a scan…"
+      "unscannedUpdate": "Update without a scan…",
+      "scanned": "Install the scanned version",
+      "scannedUpdate": "Update to the scanned version",
+      "scannedDetail": "{{sha}} · scanned {{date}} · {{summary}}",
+      "scannedNote": "An earlier version, with a finished scan. Update will offer the newest once it is scanned.",
+      "wait": "Or wait: Install turns on when the scan finishes.",
+      "waitUpdate": "Or wait: Update turns on when the scan finishes.",
+      "relisted": "This version reads differently under the marketplace's listing today, so its scan doesn't apply."
     },
     "finishedMeanwhile": "Its scan finished while you were choosing. Read what it found, then go on.",
     "unconfirmedMalware": "A first review found what looks like malware here; it couldn't be confirmed. Look closely before going on.",
@@ -511,5 +543,16 @@
   "member": {
     "install": "Only a manager can install plugins. Ask a manager of {{workspace}}.",
     "update": "Only a manager can update plugins. Ask a manager of {{workspace}}."
+  },
+  "auto": {
+    "label": "Update by itself",
+    "text": "When a newer version is scanned and its scan finds nothing new to warn about, Dispand installs it. Skill text and the code it runs on your runners then change without anyone reading them. Changes that give agents more, change what its agents are told, or touch text you edited, still wait for a manager.",
+    "textNoScan": "When its marketplace lists a newer version, Dispand installs it. Nobody checks those versions: skill text then changes without anyone reading it. Changes to the code it runs on your runners still wait for a manager to approve them, as do changes that give agents more, change what its agents are told, or touch text you edited.",
+    "on": "Updates by itself",
+    "needsScan": "Turns on once the installed version has a finished scan.",
+    "site": "A skill site has no versions to follow: update it by hand.",
+    "stopped": "Stopped: malware was found in the installed version.",
+    "by": "Turned on by {{name}}.",
+    "failed": "Could not change Update by itself. Try again."
   }
 }

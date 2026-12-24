@@ -165,6 +165,8 @@
     }
   },
   "proposal": {
+    "yourself": "Pour l’installer avant la fin de son analyse, installez-le vous-même : vous y verrez l’avertissement.",
+    "installMyself": "L’installer moi-même…",
     "changeCount_one": "{{count}} modification proposée",
     "changeCount_other": "{{count}} modifications proposées",
     "refusedCount_one": "{{count}} modification a été refusée.",

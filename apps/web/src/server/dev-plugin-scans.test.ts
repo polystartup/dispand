@@ -32,17 +32,22 @@ test("the stand-in answers by a word of the entry's name, and asks nothing throu
   expect((await scans.scanOf("d-has-malware"))?.status).toBe("scanned");
   expect(await scans.latestScanned("https://example.com/m.git", "x")).toBeNull();
   expect(await scans.malicious(["d-has-malware", "d-clean", "d0"])).toEqual(new Set(["d-has-malware"]));
+  expect(await scans.blocked("https://example.com/m.git", "has-malware")).toBe(true);
+  expect(await scans.blocked("https://example.com/m.git", "clean")).toBe(false);
 });
 
-test("`soon` and Scan again finish after a few seconds", async () => {
+test("`soon`, `late` and Scan again finish after a few seconds", async () => {
   vi.useFakeTimers();
   const scans = devPluginScans();
   expect((await scans.stateOf("s", read, ask("soon"))).status).toBe("pending");
+  expect((await scans.stateOf("l", read, ask("late"))).status).toBe("pending");
   expect((await scans.stateOf("f", read, ask("failed"))).status).toBe("failed");
   expect((await scans.stateOf("f", read, ask("failed", { again: true }))).status).toBe("pending");
   vi.advanceTimersByTime(7000);
   const soon = await scans.scanOf("s");
   expect(soon?.status === "scanned" && soon.verdict).toBe("warnings");
+  const late = await scans.scanOf("l");
+  expect(late?.status === "scanned" && late.verdict).toBe("malicious");
   const again = await scans.scanOf("f");
   expect(again?.status === "scanned" && again.verdict).toBe("clean");
 });

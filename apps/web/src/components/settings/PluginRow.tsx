@@ -15,22 +15,26 @@ import { api, orpc } from "../../lib/api.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { needsReview, says } from "./PluginUpdate.tsx";
 import { PluginUpdateSheet, type UpdatePreview } from "./PluginUpdateSheet.tsx";
+import { AutoUpdate, installedMalware, Newer, RowScan } from "./PluginRowScan.tsx";
 import { acceptedScan, asScan } from "./PluginScan.tsx";
 
 /**
  * Reads what updating would change: applied at once, for a manager, when nothing needs a look and its scan (if any) is finished with no
- * warning, else handed to the update sheet.
+ * warning, else handed to the update sheet. At `sha`, the latest scanned version offered in place of one found malicious:
+ * always the sheet.
  */
 async function lookThenUpdate(
   id: string,
-  review: (preview: UpdatePreview) => void,
+  review: (preview: UpdatePreview & { at?: string }) => void,
   apply: (input: { id: string; reviewed: string; scan?: { scanId: string } }) => Promise<void>,
   manages: boolean,
+  sha?: string,
 ) {
-  const preview = await api.plugins.updatePreview({ id });
+  const preview = await api.plugins.updatePreview({ id, ...(sha ? { sha } : {}) });
   const scan = asScan(preview.scan);
   const quiet = !scan || (scan.status === "scanned" && (scan.verdict === "clean" || scan.verdict === "notes"));
-  if (needsReview(preview) || !quiet || !manages) review(preview);
+  if (sha) review({ ...preview, at: sha });
+  else if (needsReview(preview) || !quiet || !manages) review(preview);
   else await apply({ id, reviewed: preview.reviewed, ...acceptedScan(scan) });
 }
 
@@ -65,7 +69,7 @@ export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: 
   const role = useWorkspaces().current?.role;
   const manages = role === "owner" || role === "manager";
   // An update that needs the owner's eyes: what it would change, shown before it is applied.
-  const [reviewing, setReviewing] = useState<UpdatePreview | null>(null);
+  const [reviewing, setReviewing] = useState<(UpdatePreview & { at?: string }) | null>(null);
   const [looking, setLooking] = useState(false);
   const updated = (result: { sha: string; failed?: { name: string; reason: Text }[] }) => {
     void refresh();
@@ -92,6 +96,16 @@ export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: 
     ...p.available.mcpServers.map((s) => t("row.availableServer", { name: s.name })),
     ...p.available.agents.map((a) => t("row.availableAgent", { name: a.name })),
   ];
+
+  const look = (sha?: string) =>
+    void run(async () => {
+      setLooking(true);
+      try {
+        await lookThenUpdate(p.id, setReviewing, async (input) => updated(await update.mutateAsync(input)), manages, sha);
+      } finally {
+        setLooking(false);
+      }
+    }, t("row.updateFailed"));
 
   async function run(action: () => Promise<unknown>, fallback: string) {
     setError(null);
@@ -121,22 +135,7 @@ export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: 
             </Button>
           )}
           {p.sha !== null && (
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label={t("row.updateLabel", { name: p.name })}
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  setLooking(true);
-                  try {
-                    await lookThenUpdate(p.id, setReviewing, async (input) => updated(await update.mutateAsync(input)), manages);
-                  } finally {
-                    setLooking(false);
-                  }
-                }, t("row.updateFailed"))
-              }
-            >
+            <Button size="sm" variant="ghost" aria-label={t("row.updateLabel", { name: p.name })} disabled={busy} onClick={() => look()}>
               {update.isPending || looking ? t("row.updating") : t("row.update")}
             </Button>
           )}
@@ -152,6 +151,9 @@ export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: 
           </Button>
         </div>
       </div>
+      <RowScan plugin={p} manages={manages} onRemove={() => setRemoving(true)} onUpdateTo={look} />
+      {p.sha !== null && <AutoUpdate plugin={p} manages={manages} onChanged={refresh} />}
+      <Newer plugin={p} />
       {p.sha !== null && (
         <p className="text-[13px]">
           <span className="text-muted">{t("row.skills")}</span>
@@ -268,10 +270,11 @@ export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: 
         </div>
       ))}
       {p.nativeBehind && (
-        // Its code moved past the revision a container runner mounts natively: a manager approves the new one.
+        // Its code moved past the revision a container runner mounts natively: a manager approves the new one. Set to update by
+        // itself without a scanner, it says such moves never carry that code; malware in the installed version leaves nothing to approve.
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
-          <p className="text-muted">{t("row.nativeBehind")}</p>
-          {manages && (
+          <p className="text-muted">{t(p.autoUpdate.by && !p.autoUpdate.scanned ? "row.nativeAfterAuto" : "row.nativeBehind")}</p>
+          {manages && !installedMalware(p) && (
             <Button
               size="sm"
               variant="ghost"

@@ -103,6 +103,8 @@ export interface PluginScans {
    * session start needs; read at each start, so a hand clearing delivers the native revision again with nothing to undo.
    */
   malicious(digests: string[]): Promise<Set<string>>;
+  /** Whether the entry's newest content seen in this marketplace has a malicious scan: Discover says "Blocked" in place of Install. */
+  blocked(marketplaceUrl: string, entryName: string): Promise<boolean>;
 }
 
 const hashed = (files: { path: string; content: Uint8Array | string }[] | undefined) =>

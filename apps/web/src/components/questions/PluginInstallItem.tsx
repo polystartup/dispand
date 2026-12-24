@@ -8,6 +8,7 @@ import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { AgentRights } from "../settings/PluginDefinitionPicks.tsx";
 import { type NativeEntry, RunsNatively } from "../settings/PluginNative.tsx";
+import { PluginScan, useProposedScan } from "../settings/PluginScan.tsx";
 
 type Input = {
   marketplaceId?: string;
@@ -37,6 +38,7 @@ type Shown = {
   agents?: Parameters<typeof AgentRights>[0]["d"][];
   /** What its native revision runs, as the server read it with the install's token. */ runsNatively?: NativeEntry[];
   community?: Community;
+  /** What the install would store, whose scan the card reads live (`platform/tools.ts`). */ digest?: string;
 };
 
 /**
@@ -75,6 +77,7 @@ export function PluginInstallItem({ input: askedInput, shown: askedShown }: { in
           </div>
         ))}
       </dl>
+      {shown?.digest && <Scan digest={shown.digest} runsCode={!!shown.runsNatively?.length} />}
       {agents.length > 0 && (
         <ul aria-label={t("plugin.agents")} className="space-y-2">
           {agents.map((a) => (
@@ -91,6 +94,13 @@ export function PluginInstallItem({ input: askedInput, shown: askedShown }: { in
       <p className="text-muted">{t("plugin.note")}</p>
     </div>
   );
+}
+
+/** The scan of what the install would store, read live; the choice to go on without it is the install sheet's (Install it myself…). */
+function Scan({ digest, runsCode }: { digest: string; runsCode: boolean }) {
+  const { scan, by } = useProposedScan(digest);
+  if (!scan || !by) return null;
+  return <PluginScan scan={scan} by={by} digest={digest} action="install" manages={false} runsCode={runsCode} />;
 }
 
 /**

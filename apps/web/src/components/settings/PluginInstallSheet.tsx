@@ -11,35 +11,45 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { api, orpc } from "../../lib/api.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { box, Check, FormField, Section, toggled } from "./parts.tsx";
-import { useDefinitionPicks } from "./PluginDefinitionPicks.tsx";
+import { type DefinitionPick, useDefinitionPicks } from "./PluginDefinitionPicks.tsx";
 import { CommunityNote, RunsNatively } from "./PluginNative.tsx";
-import { acceptedScan, asScan, PluginScan, restartScanPolls, scanAllows, useLiveScan } from "./PluginScan.tsx";
+import { acceptedScan, asScan, asScanned, PluginScan, restartScanPolls, scanAllows, useLiveScan } from "./PluginScan.tsx";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 
 type Preview = Awaited<ReturnType<typeof api.plugins.preview>>;
 
 /** The install sheet of a plugin: what it brings (skills and agents ticked by default, MCP servers not), and what is never imported. Mount it only while open. */
+type Picked = { skills: string[]; setup: DefinitionPick };
+
 export function PluginInstallSheet({
   marketplaceId,
   entryName,
   description,
+  picked,
   onClose,
 }: {
   marketplaceId: string;
   entryName: string;
   /** The entry's description, quoted on the scan's card as the plugin's own words. */
   description?: string | null;
+  /** What starts ticked, from a proposal a manager installs themselves: its skills and setup, nothing else. */
+  picked?: Picked;
   onClose: () => void;
 }) {
   const { t } = useTranslation("plugins");
   const queryClient = useQueryClient();
+  // The earlier scanned version, once the manager picked it: read and installed at that commit.
+  const [at, setAt] = useState<string | undefined>();
+  const input = { marketplaceId, entryName, ...(at ? { sha: at } : {}) };
   // Read once per opening, and again only on a CONFLICT (`reread`): an install's invalidation of the plugins
   // queries doesn't fetch the repository again under the open sheet, and a closed sheet keeps no copy for the next opening to show unread.
-  const preview = useQuery({ ...orpc.plugins.preview.queryOptions({ input: { marketplaceId, entryName } }), retry: false, staleTime: "static", gcTime: 0 });
+  const preview = useQuery({ ...orpc.plugins.preview.queryOptions({ input }), retry: false, staleTime: "static", gcTime: 0 });
   // A plugin changed since it was read: read it again, so the owner reviews what is there now.
   const [changed, setChanged] = useState<string | null>(null);
   const reread = (message: string) => {
     setChanged(message);
+    // An earlier scanned version may no longer be offered: read the newest again.
+    setAt(undefined);
     void preview.refetch();
   };
   // Scan again: the entry read again, and its scan asked for again.
@@ -47,8 +57,8 @@ export function PluginInstallSheet({
   const scanAgain = async () => {
     setAgain(true);
     try {
-      const read = await api.plugins.preview({ marketplaceId, entryName, scanAgain: true });
-      queryClient.setQueryData(orpc.plugins.preview.queryKey({ input: { marketplaceId, entryName } }), read);
+      const read = await api.plugins.preview({ ...input, scanAgain: true });
+      queryClient.setQueryData(orpc.plugins.preview.queryKey({ input }), read);
       await restartScanPolls(queryClient);
     } catch (e) {
       setChanged(refusal(e, t("install.readFailed")));
@@ -60,7 +70,9 @@ export function PluginInstallSheet({
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent className="w-full overflow-y-auto bg-surface sm:max-w-lg">
         <SheetHeader className="px-6 pt-6">
-          <SheetTitle className="text-[20px] tracking-tight">{t("install.title", { name: entryName })}</SheetTitle>
+          <SheetTitle className="text-[20px] tracking-tight">
+            {at ? t("install.titleAt", { name: visibleText(entryName), sha: at.slice(0, 7) }) : t("install.title", { name: visibleText(entryName) })}
+          </SheetTitle>
           <SheetDescription>{t("install.description")}</SheetDescription>
         </SheetHeader>
         <div className="px-6 pb-6">
@@ -75,8 +87,11 @@ export function PluginInstallSheet({
             <InstallForm
               key={preview.data.digest ?? preview.data.reviewed}
               description={description}
+              picked={picked}
               again={again}
               onScanAgain={() => void scanAgain()}
+              at={at}
+              onOffered={setAt}
               marketplaceId={marketplaceId}
               entryName={entryName}
               preview={preview.data}
@@ -101,8 +116,11 @@ function InstallForm({
   entryName,
   preview,
   description,
+  picked: preset,
   again,
   onScanAgain,
+  at,
+  onOffered,
   onClose,
   onChanged,
 }: {
@@ -110,8 +128,12 @@ function InstallForm({
   entryName: string;
   preview: Preview;
   description?: string | null;
+  picked?: Picked;
   again: boolean;
   onScanAgain: () => void;
+  /** The commit read, when the manager picked the earlier scanned version. */
+  at?: string;
+  onOffered: (sha: string) => void;
   onClose: () => void;
   onChanged: (message: string) => void;
 }) {
@@ -124,10 +146,10 @@ function InstallForm({
   const harnesses = useQuery(orpc.harnesses.list.queryOptions());
   const install = useMutation(orpc.plugins.install.mutationOptions());
   const httpServers = preview.mcpServers.filter((s) => s.type === "http");
-  const [skills, setSkills] = useState(() => new Set(preview.skills.map((s) => s.name)));
+  const [skills, setSkills] = useState(() => new Set(preview.skills.map((s) => s.name).filter((n) => !preset || preset.skills.includes(n))));
   // Unticked: ticking a server is choosing to send its settings to the URL it shows.
   const [servers, setServers] = useState(() => new Set<string>());
-  const [agents, setAgents] = useState(() => new Set(preview.agents.map((a) => a.name)));
+  const [agents, setAgents] = useState(() => new Set(preset ? [] : preview.agents.map((a) => a.name)));
   const [harnessId, setHarnessId] = useState("");
   // Kept whole for the agents a manager grants it on their page: nothing to choose here.
   const native = preview.nativeAvailable;
@@ -136,7 +158,7 @@ function InstallForm({
   const [error, setError] = useState<string | null>(null);
   const [setupNotes, setSetupNotes] = useState<string[]>([]);
   // The definitions to set up with the install: their rights shown here, as no proposal shows them.
-  const definitionPicks = useDefinitionPicks(preview.definitions, harnesses.data, true);
+  const definitionPicks = useDefinitionPicks(preview.definitions, harnesses.data, true, preset?.setup);
   const setSetting = (server: string, name: string, value: string) => setSettings((prev) => ({ ...prev, [server]: { ...prev[server], [name]: value } }));
 
   async function submit(unscanned = false) {
@@ -146,6 +168,7 @@ function InstallForm({
       const result = await install.mutateAsync({
         marketplaceId,
         entryName,
+        ...(at ? { sha: at } : {}),
         skills: preview.skills.map((s) => s.name).filter((n) => skills.has(n)),
         mcpServers,
         reviewed: preview.reviewed,
@@ -183,6 +206,7 @@ function InstallForm({
   const scanBlock = scan && preview.digest && preview.by && (
     <>
       {!manages && <p className="text-[13px] text-muted">{t("member.install", { workspace: workspace?.name ?? "" })}</p>}
+      {at && scan.status !== "scanned" && <p className="text-[13px]">{t("scan.choice.relisted")}</p>}
       <PluginScan
         scan={scan}
         by={preview.by}
@@ -194,8 +218,10 @@ function InstallForm({
         unknown={live.unknown}
         busy={install.isPending || again}
         ready={complete}
+        offered={asScanned(preview.scannedVersion)}
         onScanAgain={onScanAgain}
         onUnscanned={() => void submit(true)}
+        onOffered={() => preview.scannedVersion && onOffered(preview.scannedVersion.sha)}
       />
     </>
   );

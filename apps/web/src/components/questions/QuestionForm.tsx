@@ -9,6 +9,7 @@ import { useFormat } from "../../lib/format.ts";
 import { pageOf } from "./PageProposal.tsx";
 import type { ProposalView } from "./ProposalItems.tsx";
 import { ProposalSummary } from "./ProposalSummary.tsx";
+import { NO_GATE, ProposalScanGate, type ScanGate, scannedInstalls } from "./ProposalScan.tsx";
 
 /** For a call of one of an agent's tools: the tool and the action it is for, in full (the name it is asked under is cut short). */
 export type About = { tool: string; action: string; description: string };
@@ -292,6 +293,24 @@ function Permission({
   const page = proposal && pageOf(proposal);
   // The agent named a proposal, but none is attached to this request (not its own, already asked, or no such one).
   const unattached = asked !== null && !proposalId && (payload.input as { proposal?: unknown } | null)?.proposal !== undefined;
+  // A plugin it installs: Approve waits for its scan, and malware leaves only Decline (`ProposalScanGate`).
+  const actions = (gate: ScanGate = NO_GATE) => (
+    <div className="flex flex-wrap gap-2">
+      {!gate.blocked && (
+        <Button disabled={busy || gate.waiting} onClick={() => send("allow")}>
+          {approval ? t("approve") : t("allow")}
+        </Button>
+      )}
+      {payload.canAlwaysAllow && !offer && !gate.blocked && (
+        <Button variant="outline" disabled={busy || gate.waiting} onClick={() => send("allow-always")}>
+          {t("alwaysAllow")}
+        </Button>
+      )}
+      <Button variant="secondary" disabled={busy} onClick={() => send("deny")}>
+        {t("deny")}
+      </Button>
+    </div>
+  );
   return (
     <div className="@container flex flex-col gap-3 [overflow-wrap:anywhere]">
       {proposal && <ProposalSummary proposal={proposal} />}
@@ -372,19 +391,7 @@ function Permission({
           {!inChat && (
             <Textarea aria-label={t("messageLabel")} placeholder={t("messagePlaceholder")} value={message} onChange={(e) => setMessage(e.target.value)} />
           )}
-          <div className="flex flex-wrap gap-2">
-            <Button disabled={busy} onClick={() => send("allow")}>
-              {approval ? t("approve") : t("allow")}
-            </Button>
-            {payload.canAlwaysAllow && !offer && (
-              <Button variant="outline" disabled={busy} onClick={() => send("allow-always")}>
-                {t("alwaysAllow")}
-              </Button>
-            )}
-            <Button variant="secondary" disabled={busy} onClick={() => send("deny")}>
-              {t("deny")}
-            </Button>
-          </div>
+          {proposal && scannedInstalls(proposal) ? <ProposalScanGate proposal={proposal}>{actions}</ProposalScanGate> : actions()}
         </>
       )}
     </div>

@@ -35,19 +35,38 @@ const SLOW_MS = 10 * 60 * 1000;
 /** A preview's scan as a person reads it (a Job's view, without quoted lines, never reaches a page). */
 export const asScan = (scan: unknown) => scan as ScanState | undefined;
 
+/** A preview's offered version, as a person reads it. */
+export const asScanned = (version: { sha: string; scan: unknown } | undefined) => version && { sha: version.sha, scan: version.scan as ScanState };
+
 /** Whether a write may go on with this scan as shown: none asked (no scans here), or a finished one that isn't malware. */
 export const scanAllows = (scan: ScanState | undefined) => !scan || (scan.status === "scanned" && scan.verdict !== "malicious");
 
 /** What a write says it accepted: the scan shown, when there is a finished one. */
 export const acceptedScan = (scan: ScanState | undefined) => (scan?.status === "scanned" ? { scan: { scanId: scan.scanId } } : {});
 
+/** A digest's scan, read again while it is pending: a proposal's card and its Approve follow it (Scan again restarts it). */
+export const liveScanQuery = (digest: string) => ({
+  ...orpc.plugins.scanOf.queryOptions({ input: { digest } }),
+  refetchInterval: (query: { state: { data?: { scan: unknown; by: unknown } } }) => {
+    const scan = query.state.data?.scan as ScanState | null | undefined;
+    if (query.state.data?.by === null) return false;
+    return !scan || scan.status === "pending" ? POLL_MS : false;
+  },
+});
+
+/** A proposed install's scan, live, with its quotes (people read them; the Job's copy has none), and who scans. */
+export function useProposedScan(digest: string | undefined) {
+  const live = useQuery({ ...liveScanQuery(digest ?? ""), enabled: !!digest });
+  return { scan: live.data?.scan as ScanState | null | undefined, by: live.data?.by ?? null };
+}
+
+/** After Scan again: what the polls kept of the last scan, a failure say, gives way to the new one. */
+export const restartScanPolls = (queryClient: QueryClient) => queryClient.resetQueries({ queryKey: orpc.plugins.scanOf.key() });
+
 /**
  * The scan of a digest as it is now: the preview's, then read again every 5 seconds while it is pending, until it is
  * finished, failed or past a limit. `unknown`: the last read failed (the state shown is the last known).
  */
-/** After Scan again: what the polls kept of the last scan, a failure say, gives way to the new one. */
-export const restartScanPolls = (queryClient: QueryClient) => queryClient.resetQueries({ queryKey: orpc.plugins.scanOf.key() });
-
 export function useLiveScan(digest: string | undefined, initial: ScanState | undefined) {
   const pending = initial?.status === "pending";
   const live = useQuery({
@@ -88,8 +107,10 @@ export function PluginScan({
   unknown = false,
   busy = false,
   ready = true,
+  offered,
   onScanAgain,
   onUnscanned,
+  onOffered,
 }: Readonly<{
   scan: ScanState;
   by: ScanBy;
@@ -104,8 +125,12 @@ export function PluginScan({
   busy?: boolean;
   /** Whether the form around it could be sent as it stands: going on without a scan sends it too. */
   ready?: boolean;
+  /** An earlier version with a finished scan, which a preview offers while this one's isn't finished. */
+  offered?: { sha: string; scan: ScanState };
   onScanAgain?: () => void;
   onUnscanned?: () => void;
+  /** Reads the offered version, as a new preview. */
+  onOffered?: () => void;
 }>) {
   const { t } = useTranslation("plugins");
   const summary = useScanSummary();
@@ -152,8 +177,10 @@ export function PluginScan({
             by={by}
             busy={busy}
             ready={ready}
+            offered={offered?.scan.status === "scanned" && onOffered ? { sha: offered.sha, scan: offered.scan } : undefined}
             onScanAgain={onScanAgain}
             onUnscanned={onUnscanned}
+            onOffered={onOffered}
           />
         </div>
       )}
@@ -397,8 +424,10 @@ function Waiting({
   by,
   busy,
   ready,
+  offered,
   onScanAgain,
   onUnscanned,
+  onOffered,
 }: {
   status: "pending" | "failed" | "limited";
   action: ScanAction;
@@ -407,10 +436,14 @@ function Waiting({
   by: ScanBy;
   busy: boolean;
   ready: boolean;
+  offered?: { sha: string; scan: Scanned };
   onScanAgain?: () => void;
   onUnscanned?: () => void;
+  onOffered?: () => void;
 }) {
   const { t } = useTranslation("plugins");
+  const format = useFormat();
+  const summary = useScanSummary();
   const id = useId();
   const [opened] = useState(() => Date.now());
   const [slow, setSlow] = useState(false);
@@ -444,8 +477,35 @@ function Waiting({
       {manages && (
         <div className="space-y-2">
           <h4 className="font-medium">{t("scan.choice.title")}</h4>
+          {action !== "native" && offered && onOffered && (
+            <div className="space-y-1">
+              <Button type="button" variant="secondary" className="min-h-11 w-full whitespace-normal sm:min-h-0 sm:w-auto" disabled={busy} onClick={onOffered}>
+                {t(update ? "scan.choice.scannedUpdate" : "scan.choice.scanned")}
+              </Button>
+              <p className="font-mono text-[12px] text-muted">
+                {t("scan.choice.scannedDetail", {
+                  sha: offered.sha.slice(0, 7),
+                  date: format.date(offered.scan.scannedAt, { day: "numeric", month: "short" }),
+                  summary: summary(offered.scan.report.findings),
+                })}
+              </p>
+              <p className="text-muted">{t("scan.choice.scannedNote")}</p>
+            </div>
+          )}
           {status === "pending" && (
-            <p className="text-muted">{t(action === "native" ? "scan.choice.waitNative" : update ? "scan.choice.waitUpdateOnly" : "scan.choice.waitOnly")}</p>
+            <p className="text-muted">
+              {t(
+                action === "native"
+                  ? "scan.choice.waitNative"
+                  : offered
+                    ? update
+                      ? "scan.choice.waitUpdate"
+                      : "scan.choice.wait"
+                    : update
+                      ? "scan.choice.waitUpdateOnly"
+                      : "scan.choice.waitOnly",
+              )}
+            </p>
           )}
           {action !== "native" && onUnscanned && (
             <>
