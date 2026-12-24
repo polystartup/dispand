@@ -1,28 +1,50 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Plus } from "lucide-react";
+import { Ellipsis, Pause, Play, Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { api, orpc } from "../../lib/api.ts";
 import { AddToPage } from "../dashboard/AddToPage.tsx";
 import { Empty, List } from "../settings/parts.tsx";
 import { useAt } from "../workflow/panels/ScheduleTriggerPanel.tsx";
+import { useFormat } from "../../lib/format.ts";
 import { localTimezone } from "../../lib/timezone.ts";
+import { ReleaseTrigger } from "./ReleaseTrigger.tsx";
 import { TriggerSheet } from "./TriggerSheet.tsx";
 import { useStored } from "@/lib/message";
 
 export type Trigger = Awaited<ReturnType<typeof api.triggers.list>>[number];
+
+const DAY_MS = 86_400_000;
+/** Deliveries a webhook trigger keeps waiting, at most (`MAX_WAITING_DELIVERIES`, `triggers/webhooks.ts`). */
+const MAX_WAITING = 100;
 
 /** The agent's triggers: what makes it work. Each opens its sheet; a manual one can go on a page. */
 export function TriggerList({ agentId }: { agentId: string }) {
   const { t } = useTranslation("agents");
   const at = useAt();
   const stored = useStored();
+  const format = useFormat();
+  const triggers = useQuery(orpc.triggers.list.queryOptions({ input: { agentId } }));
+  /** Since when a trigger is on hold, as of when the list was read: its time today, its day too before, its date and age from 7 days on. */
+  function since(heldAt: Date): string {
+    const read = new Date(triggers.dataUpdatedAt);
+    const count = Math.floor((read.getTime() - heldAt.getTime()) / DAY_MS);
+    if (count >= 7) return t("triggers.hold.days", { date: format.date(heldAt, { month: "short", day: "numeric" }), count });
+    const today = format.date(read) === format.date(heldAt);
+    return format.dateTime(heldAt, { ...(today ? {} : { weekday: "short" }), hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  }
   /** What a trigger does, in a line: how it starts and, for a schedule, when it next fires. */
   function summary(tr: Trigger): string {
     const c = tr.config;
-    // Its new Jobs wait for a budget: "waiting", never "paused", which says it is switched off.
+    if (tr.heldAt && tr.enabled && c.kind !== "manual") {
+      if (tr.waitingForBudget) return t("triggers.hold.budget");
+      const held = t(`triggers.hold.since.${c.kind === "primitive" && c.tableId === "job" ? "job" : c.kind}`, { since: since(tr.heldAt) });
+      return c.kind === "schedule" ? held : `${held} · ${t("triggers.hold.waiting", { count: tr.waiting ?? 0 })}`;
+    }
+    // Its new Jobs wait for a budget: "waiting", never "off", which loses what arrives.
     if (tr.waitingForBudget && tr.enabled) return t("triggers.summary.waitingForBudget");
     if (c.kind === "manual") return t(c.placement === "chat" ? "triggers.summary.chat" : "triggers.summary.button");
     if (c.kind === "primitive") {
@@ -34,7 +56,6 @@ export function TriggerList({ agentId }: { agentId: string }) {
     if (!tr.enabled) return t("triggers.summary.schedulePaused");
     return tr.nextFireAt ? t("triggers.summary.scheduleNext", { when: at(tr.nextFireAt, c.timezone), timezone: c.timezone }) : t("triggers.summary.schedule");
   }
-  const triggers = useQuery(orpc.triggers.list.queryOptions({ input: { agentId } }));
   const navigate = useNavigate();
   const start = useMutation(
     orpc.jobs.start.mutationOptions({ onSuccess: ({ runId }) => void navigate({ to: "/settings/workflows/runs/$runId", params: { runId } }) }),
@@ -69,9 +90,15 @@ export function TriggerList({ agentId }: { agentId: string }) {
               const last = tr.lastFires[0];
               return (
                 <li key={tr.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-4">
-                  <button type="button" onClick={() => setOpen(tr)} className="min-h-11 min-w-0 flex-1 text-left">
+                  <button type="button" id={lineId(tr)} onClick={() => setOpen(tr)} className="min-h-11 min-w-0 flex-1 text-left">
                     <span className="block truncate text-[15px] font-medium">{tr.name}</span>
                     <span className="block text-[13px] text-muted">{summary(tr)}</span>
+                    {tr.heldAt && tr.enabled && tr.kind === "schedule" && (
+                      <span className="block text-[13px] text-muted">{t("triggers.hold.scheduleOnce")}</span>
+                    )}
+                    {tr.heldAt && tr.enabled && tr.kind === "webhook" && (tr.waiting ?? 0) >= MAX_WAITING && (
+                      <span className="block text-[13px] text-danger">{t("triggers.hold.webhookFull", { count: tr.waiting })}</span>
+                    )}
                     {last && (
                       <span className={`block text-[13px] ${last.status === "refused" ? "text-danger" : "text-faint"}`}>
                         {t(last.message ? "triggers.lastMessage" : "triggers.last", {
@@ -94,6 +121,7 @@ export function TriggerList({ agentId }: { agentId: string }) {
                     </Button>
                   )}
                   {tr.config.kind === "manual" && <AddToPage form={{ type: "trigger-form", triggerId: tr.id }} name={tr.name} size="sm" />}
+                  {tr.config.kind !== "manual" && tr.enabled && <HoldMenu trigger={tr} />}
                 </li>
               );
             })}
@@ -114,6 +142,44 @@ export function TriggerList({ agentId }: { agentId: string }) {
           onClose={() => setOpen(undefined)}
         />
       )}
+    </>
+  );
+}
+
+/** The id of a trigger's line in the list, which gets the focus back once its release dialog closes. */
+const lineId = (trigger: Trigger) => `trigger-line-${trigger.id}`;
+
+/** The "…" menu of a trigger that starts by itself: Hold, at once, as it loses nothing; or Release, which asks. A refusal shows under the line. */
+function HoldMenu({ trigger }: { trigger: Trigger }) {
+  const { t } = useTranslation("agents");
+  const [releasing, setReleasing] = useState(false);
+  const hold = useMutation(orpc.triggers.hold.mutationOptions());
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon-sm" aria-label={t("triggers.hold.menu", { name: trigger.name })}>
+            <Ellipsis />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-48 rounded-xl border-0 p-2 shadow-pop">
+          {trigger.heldAt ? (
+            <DropdownMenuItem onSelect={() => setReleasing(true)} className="text-[13px]">
+              <Play aria-hidden /> {t("triggers.hold.release")}
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem disabled={hold.isPending} onSelect={() => hold.mutate({ id: trigger.id })} className="text-[13px]">
+              <Pause aria-hidden /> {t("triggers.hold.hold")}
+            </DropdownMenuItem>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {hold.error && (
+        <p role="alert" className="basis-full text-[13px] text-danger">
+          {hold.error.message}
+        </p>
+      )}
+      {releasing && <ReleaseTrigger trigger={trigger} line={() => document.getElementById(lineId(trigger))} onClose={() => setReleasing(false)} />}
     </>
   );
 }

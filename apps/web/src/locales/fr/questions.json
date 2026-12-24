@@ -285,6 +285,8 @@
       "plugins_add_server": "Ajouter le serveur d’un plugin comme outil : un serveur que Dispand appellera",
       "triggers_create": "Créer un déclencheur : ce qui lance les Jobs d’un agent",
       "triggers_update": "Modifier un déclencheur",
+      "triggers_hold": "Suspendre un déclencheur : ce qui arrive attend",
+      "triggers_release": "Reprendre un déclencheur suspendu : ce qui attendait démarre",
       "triggers_delete": "Supprimer un déclencheur",
       "plugins_install": "Installer un plugin et configurer ce qu’il définit",
       "marketplaces_add": "Ajouter une marketplace : là où les plugins et les compétences sont lus",
@@ -355,6 +357,12 @@
         "concurrency": "Jobs en même temps",
         "rateCap": "Jobs par heure",
         "enabled": "Activé"
+      },
+      "triggers_hold": {
+        "id": "Déclencheur"
+      },
+      "triggers_release": {
+        "id": "Déclencheur"
       },
       "triggers_delete": {
         "id": "Déclencheur"
@@ -466,6 +474,8 @@
       "plugins_add_server": "Ajouter le serveur {{server}} de <0/> comme outil, appelé à {{url}}.",
       "triggers_create": "Créer un déclencheur qui lance des Jobs de <0/>.",
       "triggers_update": "Modifier le déclencheur <0/>.",
+      "triggers_hold": "Suspendre le déclencheur <0/> : ce qui arrive attend.",
+      "triggers_release": "Reprendre le déclencheur <0/> : ce qui attendait démarre.",
       "triggers_delete": "Supprimer le déclencheur <0/>.",
       "plugins_install": "Installer le plugin {{entryName}} et configurer ce qu’il définit.",
       "marketplaces_add": "Ajouter la place de marché à {{url}}, où les plugins et les skills sont lus.",

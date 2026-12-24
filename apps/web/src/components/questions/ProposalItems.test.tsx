@@ -777,6 +777,8 @@ const sentences: [string, Record<string, unknown>, string[], string][] = [
   ],
   ["triggers_create", { agentId: "a1" }, ["agentId"], "Create a trigger that starts Jobs of Builder a1."],
   ["triggers_update", { id: "trg1" }, ["id"], "Change the trigger Daily trg1."],
+  ["triggers_hold", { id: "trg1" }, ["id"], "Put the trigger Daily trg1 on hold: what arrives waits."],
+  ["triggers_release", { id: "trg1" }, ["id"], "Release the trigger Daily trg1: what waited starts."],
   ["triggers_delete", { id: "trg1" }, ["id"], "Delete the trigger Daily trg1."],
   [
     "marketplaces_add",

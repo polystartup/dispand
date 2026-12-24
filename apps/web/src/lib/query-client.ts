@@ -128,6 +128,10 @@ const staleOnFailure: Partial<Record<OrpcPath, OrpcPath[]>> = {
   // A manager's step sent from another window, or done meanwhile.
   "tools.sendSetupStep": ["tools.setupReadiness", "questions.setups"],
   "plugins.resetOverride": ["tools.list"],
+  // Turned off, released or deleted meanwhile by someone else.
+  "triggers.hold": ["triggers.list"],
+  "triggers.release": ["triggers.list"],
+  "triggers.dropWaiting": ["triggers.list"],
   // An entry an agent rewrote since it was opened: opened again, it shows the words Accept would take.
   "memories.accept": ["memories.list"],
   "workspace.revokeInvitation": ["workspace.invitations"],

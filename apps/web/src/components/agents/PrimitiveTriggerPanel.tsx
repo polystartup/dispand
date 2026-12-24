@@ -10,10 +10,10 @@ import { storedText } from "@dispand/domain/messages/index.ts";
 import { useStored } from "@/lib/message";
 import { waitsForBudget } from "../settings/AgentSpending.tsx";
 
-/** A table change dropped from what a budget held, rather than declined at a checkpoint: both are `stopped`. */
-const droppedAtBudget = (message: string | undefined) => {
+/** A table change dropped from what a budget or a hold kept, rather than declined at a checkpoint: both are `stopped`. */
+const dropped = (message: string | undefined) => {
   const said = message ? storedText(message) : null;
-  return !!said && "key" in said && said.key === "spending.stoppedAtBudget";
+  return !!said && "key" in said && (said.key === "spending.stoppedAtBudget" || said.key === "triggers.droppedOnHold");
 };
 
 export type Operation = "created" | "updated" | "deleted" | "finished" | "failed";
@@ -34,12 +34,15 @@ export function PrimitiveTriggerPanel({
   config,
   rateCap,
   events,
+  held = false,
   onChange,
   onRateCap,
 }: {
   config: ChangeConfig;
   rateCap: number;
   events: EventFire[];
+  /** On hold: what waits says so. */
+  held?: boolean;
   onChange: (config: ChangeConfig) => void;
   onRateCap: (cap: number) => void;
 }) {
@@ -137,11 +140,13 @@ export function PrimitiveTriggerPanel({
               <li key={f.eventId} className="flex flex-wrap justify-between gap-x-3">
                 <span className="text-muted">{when(f.at)}</span>
                 <span className={f.status === "refused" || f.status === "out-of-scope" || f.status === "stopped" ? "text-danger" : undefined}>
-                  {f.status === "deferred" && waitsForBudget(f.message) ? (
+                  {f.status === "deferred" && held ? (
+                    t("poll.item.onHold")
+                  ) : f.status === "deferred" && waitsForBudget(f.message) ? (
                     stored(f.message)
                   ) : f.status === "started" && f.runId ? (
                     <a href={`/settings/workflows/runs/${f.runId}`}>{t("change.status.started")}</a>
-                  ) : f.status === "stopped" && droppedAtBudget(f.message) ? (
+                  ) : f.status === "stopped" && dropped(f.message) ? (
                     t("poll.item.withMessage", { status: t("poll.item.stopped"), message: stored(f.message) })
                   ) : i18n.exists(`agents:change.status.${f.status}`) ? (
                     t(`change.status.${f.status}` as never)

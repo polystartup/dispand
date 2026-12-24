@@ -37,6 +37,28 @@ type Props = {
 
 const segment = "min-h-11 rounded-lg py-1.5 text-[13px] font-medium transition";
 
+/** What a poll reads, as text to compare: its tool, action, arguments and paths. Arguments that aren't JSON yet stay as typed. */
+function sourceOf({ toolId, action, arguments: args, itemsPath, idPath }: Omit<PollForm, "arguments"> & { arguments: unknown }): string {
+  let given = args;
+  try {
+    if (typeof args === "string") given = JSON.parse(args || "{}");
+  } catch {
+    // As typed.
+  }
+  return JSON.stringify([toolId, action, given, itemsPath, idPath]);
+}
+
+/** What waits on a poll on hold goes with its source: the save refuses those items (`rebaselines`), so it is said before. */
+function DropsWaiting({ trigger, poll }: { trigger: Trigger; poll: PollForm }) {
+  const { t } = useTranslation("agents");
+  if (trigger.config.kind !== "poll" || !trigger.waiting || sourceOf(poll) === sourceOf(trigger.config)) return null;
+  return (
+    <p role="status" className="text-[13px] text-danger">
+      {t("sheet.dropsWaiting", { count: trigger.waiting })}
+    </p>
+  );
+}
+
 /** Creates or edits one of an agent's triggers. A trigger keeps its kind: manual (chat or button), schedule or table change. Mount it only while open. */
 export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
   const { t } = useTranslation("agents");
@@ -111,6 +133,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
     concurrency: t("sheet.overridden.concurrency"),
     rateCap: t("sheet.overridden.rateCap"),
   };
+  const held = !!trigger?.heldAt && trigger.enabled;
   const choices = STARTS.filter((s) => !trigger || KINDS[trigger.kind]!.includes(s));
 
   function save(form: HTMLFormElement) {
@@ -242,13 +265,21 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
             </>
           ) : starts === "poll" ? (
             <>
-              <PollTriggerPanel agentId={agentId} config={poll} rateCap={rateCap} polls={trigger?.lastPolls ?? []} onChange={setPoll} onRateCap={setRateCap} />
+              <PollTriggerPanel agentId={agentId} config={poll} rateCap={rateCap} trigger={trigger} onChange={setPoll} onRateCap={setRateCap} />
+              {held && <DropsWaiting trigger={trigger} poll={poll} />}
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimePoll" />
               {trigger && <Enabled enabled={enabled} onChange={setEnabled} />}
             </>
           ) : starts === "change" ? (
             <>
-              <PrimitiveTriggerPanel config={change} rateCap={rateCap} events={trigger?.lastEvents ?? []} onChange={setChange} onRateCap={setRateCap} />
+              <PrimitiveTriggerPanel
+                config={change}
+                rateCap={rateCap}
+                events={trigger?.lastEvents ?? []}
+                held={held}
+                onChange={setChange}
+                onRateCap={setRateCap}
+              />
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeChange" />
               {trigger && <Enabled enabled={enabled} onChange={setEnabled} />}
             </>

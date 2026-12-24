@@ -193,7 +193,7 @@
     },
     "scope": "Only the workspace's Jobs and shared conversations. A private conversation's Jobs never fire it.",
     "summary": "Another agent's Job (workspace and shared conversations)",
-    "summaryPaused": "Another agent's Job (workspace and shared conversations) · Paused"
+    "summaryPaused": "Another agent's Job (workspace and shared conversations) · Off"
   },
   "jobs": {
     "failed": "Could not load the Jobs.",
@@ -213,15 +213,15 @@
       "chat": "Chat",
       "button": "Button",
       "tableChange": "Table change",
-      "tableChangePaused": "Table change · Paused",
+      "tableChangePaused": "Table change · Off",
       "poll": "Poll · {{action}}",
-      "pollPaused": "Poll · Paused",
+      "pollPaused": "Poll · Off",
       "schedule": "Schedule",
-      "schedulePaused": "Schedule · Paused",
+      "schedulePaused": "Schedule · Off",
       "scheduleNext": "Schedule · Next: {{when}} ({{timezone}})",
       "waitingForBudget": "Waiting for a budget",
       "webhook": "Webhook",
-      "webhookPaused": "Webhook · Paused"
+      "webhookPaused": "Webhook · Off"
     },
     "fire": {
       "started": "started",
@@ -229,7 +229,45 @@
       "refused": "refused"
     },
     "last": "Last: {{when}}, {{status}}",
-    "lastMessage": "Last: {{when}}, {{status}}: {{message}}"
+    "lastMessage": "Last: {{when}}, {{status}}: {{message}}",
+    "hold": {
+      "menu": "Options of {{name}}",
+      "hold": "Hold",
+      "release": "Release",
+      "since": {
+        "poll": "Poll · On hold since {{since}}",
+        "webhook": "Webhook · On hold since {{since}}",
+        "primitive": "Table change · On hold since {{since}}",
+        "job": "Another agent's Job · On hold since {{since}}",
+        "schedule": "Schedule · On hold since {{since}}"
+      },
+      "days_one": "{{date}} ({{count}} day)",
+      "days_other": "{{date}} ({{count}} days)",
+      "waiting_one": "{{count}} waiting",
+      "waiting_other": "{{count}} waiting",
+      "budget": "On hold · also waiting for its budget",
+      "scheduleOnce": "Runs once when released, for the latest time it missed.",
+      "webhookFull_one": "{{count}} delivery waits: new ones are refused until you release them. Some senders don't try again.",
+      "webhookFull_other": "{{count}} deliveries wait: new ones are refused until you release them. Some senders don't try again.",
+      "title_one": "Release {{count}} waiting?",
+      "title_other": "Release {{count}} waiting?",
+      "titleNone": "Release {{name}}?",
+      "text_one": "It starts in its usual order, at most {{cap}} Jobs an hour for this trigger, and costs what a Job of it usually costs.",
+      "text_other": "They start in their usual order, at most {{cap}} Jobs an hour for this trigger, and each costs what a Job of it usually costs.",
+      "textNone": "Nothing waits. What arrives next starts as usual, at most {{cap}} Jobs an hour for this trigger, and each costs what a Job of it usually costs.",
+      "oldest": "The oldest waits since {{date}}.",
+      "releaseCount_one": "Release {{count}}",
+      "releaseCount_other": "Release {{count}}",
+      "drop": "Drop them",
+      "keep": "Keep on hold",
+      "dropTitle_one": "Drop {{count}} waiting?",
+      "dropTitle_other": "Drop {{count}} waiting?",
+      "dropText_one": "It starts no Job and can't be brought back.",
+      "dropText_other": "They start no Job and can't be brought back.",
+      "dropConfirm_one": "Drop {{count}}",
+      "dropConfirm_other": "Drop {{count}}",
+      "keepThem": "Keep them"
+    }
   },
   "recipient": {
     "new": "Its Jobs will be yours: you receive their approval requests first.",
@@ -321,7 +359,9 @@
     "save": "Save",
     "createButton": "Create trigger",
     "delete": "Delete trigger",
-    "oneAtATimeWebhook": "A delivery that comes while this trigger's Job is still going waits for it to end."
+    "oneAtATimeWebhook": "A delivery that comes while this trigger's Job is still going waits for it to end.",
+    "dropsWaiting_one": "Saving drops the {{count}} item that waits: it was found under the former settings, and starts no Job.",
+    "dropsWaiting_other": "Saving drops the {{count}} items that wait: they were found under the former settings, and start no Job."
   },
   "poll": {
     "calling": "Calling the tool…",
@@ -337,7 +377,8 @@
       "out-of-scope": "Skipped: the agent may no longer read this action",
       "refused": "Refused",
       "stopped": "Stopped",
-      "withMessage": "{{status}}: {{message}}"
+      "withMessage": "{{status}}: {{message}}",
+      "onHold": "Waiting: the trigger is on hold"
     },
     "tool": "Tool",
     "toolHint": "One of the agent's tools: the trigger calls it on its own, outside any Job.",

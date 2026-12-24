@@ -69,7 +69,7 @@ function presetOf(kind: SchedulePreset["kind"], current: SchedulePreset | null):
 
 /**
  * A schedule trigger's body: how often (presets, or a cron), the timezone, the next three runs,
- * a Paused switch, and what the latest fires did. A cron or timezone that can't fire is shown,
+ * an Off switch, and what the latest fires did. A cron or timezone that can't fire is shown,
  * never saved.
  */
 export function ScheduleTriggerPanel({

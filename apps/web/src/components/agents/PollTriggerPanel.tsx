@@ -31,14 +31,14 @@ export function PollTriggerPanel({
   agentId,
   config,
   rateCap,
-  polls,
+  trigger,
   onChange,
   onRateCap,
 }: {
   agentId: string;
   config: PollForm;
   rateCap: number;
-  polls: PollRecord[];
+  trigger?: { heldAt?: Date | null; lastPolls: PollRecord[] };
   onChange: (config: PollForm) => void;
   onRateCap: (cap: number) => void;
 }) {
@@ -63,7 +63,8 @@ export function PollTriggerPanel({
         return p.status;
     }
   };
-  const itemText = useItemText();
+  const polls = trigger?.lastPolls ?? [];
+  const itemText = useItemText(!!trigger?.heldAt);
   // The agent's own tools, chosen or through its skills: a poll reads no more than its agent may.
   const agent = useQuery(orpc.agents.get.queryOptions({ input: { id: agentId } }));
   const actions = useQuery({ ...orpc.tools.pollable.queryOptions({ input: { id: config.toolId } }), enabled: !!config.toolId });
@@ -194,12 +195,13 @@ export function PollTriggerPanel({
   );
 }
 
-/** What a polled item did: its status, with its message; one waiting for a budget names whose, as the scheduler stored it. */
-function useItemText() {
+/** What a polled item did: its status, with its message; one waiting for a budget names whose, as the scheduler stored it, and on a trigger on hold (`held`) says so. */
+function useItemText(held: boolean) {
   const { t, i18n } = useTranslation("agents");
   const stored = useStored();
   return (i: PollItem): string => {
     const status = i18n.exists(`agents:poll.item.${i.status}`) ? t(`poll.item.${i.status}` as never) : i.status;
+    if (i.status === "deferred" && held) return t("poll.item.onHold");
     if (i.status === "deferred" && waitsForBudget(i.message)) return stored(i.message) ?? status;
     return i.message && i.status !== "deferred" ? t("poll.item.withMessage", { status, message: stored(i.message) }) : status;
   };

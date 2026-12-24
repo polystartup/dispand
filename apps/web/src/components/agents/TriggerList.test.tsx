@@ -52,10 +52,10 @@ test("TriggerList shows a schedule trigger's next run in its timezone", async ()
   expect(within(screen.getByText("Ask the clerk").closest("li")!).getByText("Chat")).toBeTruthy();
 });
 
-test("TriggerList says a paused schedule is paused, and an agent without trigger has none", async () => {
+test("TriggerList says a schedule that is off is off, and an agent without trigger has none", async () => {
   fake.triggers.list.mockResolvedValue([{ ...daily, enabled: false }]);
   mount();
-  expect(await screen.findByText(/Paused/)).toBeTruthy();
+  expect(await screen.findByText("Schedule · Off")).toBeTruthy();
   cleanup();
   fake.triggers.list.mockResolvedValue([]);
   mount();
@@ -128,10 +128,153 @@ test("TriggerList starts a manual button trigger and not a chat one", async () =
   await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/settings/workflows/runs/$runId", params: { runId: "run_1" } }));
 });
 
-test("TriggerList › a trigger whose work a budget holds says it waits for a budget, never that it is paused", async () => {
+test("TriggerList › a trigger whose work a budget holds says it waits for a budget, never that it is off", async () => {
   fake.triggers.list.mockResolvedValue([{ ...daily, waitingForBudget: true }]);
   mount();
   const row = (await screen.findByText("Morning mail")).closest("li")!;
   expect(within(row).getByText("Waiting for a budget")).toBeTruthy();
-  expect(within(row).queryByText(/Paused/)).toBeNull();
+  expect(within(row).queryByText(/Off/)).toBeNull();
+});
+
+const mail = triggerRow({
+  id: "trigger_4",
+  name: "New mail",
+  kind: "poll",
+  rateCap: 60,
+  config: { kind: "poll", toolId: "tool_1", action: "list_mail", arguments: {}, itemsPath: "", idPath: "id", interval: 300 },
+  heldAt: null,
+  heldBy: null,
+  waiting: 0,
+  oldestWaiting: null,
+});
+const DAY = 86_400_000;
+const held = { ...mail, heldAt: new Date(), heldBy: "Ada", waiting: 12, oldestWaiting: new Date(2026, 10, 2, 9) };
+const lineOf = async (name: string) => (await screen.findByText(name)).closest("button")!;
+const openMenu = async (user: ReturnType<typeof mount>, name: string) => user.click(await screen.findByRole("button", { name: `Options of ${name}` }));
+
+test("TriggerList holds a trigger at once from its menu, and says since when and how many wait", async () => {
+  fake.triggers.list.mockResolvedValue([mail, ask, { ...daily, enabled: false }]);
+  const user = mount();
+  // Neither a chat nor a trigger that is off has something to hold.
+  await screen.findByText("New mail");
+  expect(screen.getAllByRole("button", { name: /^Options of/ })).toHaveLength(1);
+  fake.triggers.hold.mockRejectedValueOnce(new Error("This trigger is off: turn it on first, then put it on hold."));
+  await openMenu(user, "New mail");
+  await user.click(await screen.findByRole("menuitem", { name: "Hold" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("This trigger is off: turn it on first, then put it on hold.");
+  expect(within(await lineOf("New mail")).getByText("Poll · list_mail")).toBeTruthy();
+  fake.triggers.hold.mockResolvedValue(held);
+  await openMenu(user, "New mail");
+  await user.click(await screen.findByRole("menuitem", { name: "Hold" }));
+  await vi.waitFor(() => expect(fake.triggers.hold).toHaveBeenCalledTimes(2));
+  expect(fake.triggers.hold.mock.calls[1]![0]).toEqual({ id: "trigger_4" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("TriggerList › the line of a trigger on hold: its time today, its day before, its date and age from 7 days on", async () => {
+  const lastWeek = new Date(Date.now() - 8 * DAY);
+  const twoDaysAgo = new Date(Date.now() - 2 * DAY);
+  fake.triggers.list.mockResolvedValue([
+    held,
+    { ...held, id: "t5", name: "Older", heldAt: twoDaysAgo },
+    { ...held, id: "t6", name: "Oldest", heldAt: lastWeek },
+    { ...held, id: "t7", name: "Both", waitingForBudget: true },
+  ]);
+  mount();
+  expect((await lineOf("New mail")).textContent).toMatch(/Poll · On hold since \d\d:\d\d · 12 waiting$/);
+  expect((await lineOf("Older")).textContent).toMatch(/On hold since (Mon|Tue|Wed|Thu|Fri|Sat|Sun),? \d\d:\d\d · 12 waiting$/);
+  const date = new Intl.DateTimeFormat("en", { month: "short", day: "numeric" }).format(lastWeek);
+  expect((await lineOf("Oldest")).textContent).toContain(`Poll · On hold since ${date} (8 days) · 12 waiting`);
+  expect((await lineOf("Both")).textContent).toContain("On hold · also waiting for its budget");
+});
+
+test("TriggerList › a schedule on hold says it runs once when released, and a full webhook that new deliveries are refused", async () => {
+  const hook = { ...held, id: "t8", name: "Calls", kind: "webhook" as const, config: { kind: "webhook" as const } };
+  fake.triggers.list.mockResolvedValue([
+    { ...daily, heldAt: new Date(), waiting: 0, oldestWaiting: null },
+    { ...hook, waiting: 100 },
+    { ...hook, id: "t9", name: "Fewer", waiting: 99 },
+  ]);
+  const user = mount();
+  const schedule = await lineOf("Morning mail");
+  expect(schedule.textContent).toMatch(/Schedule · On hold since \d\d:\d\d/);
+  expect(schedule.textContent).not.toContain("Next:");
+  expect(schedule.textContent).toContain("Runs once when released, for the latest time it missed.");
+  const full = "100 deliveries wait: new ones are refused until you release them. Some senders don't try again.";
+  expect((await lineOf("Calls")).textContent).toContain(full);
+  expect((await lineOf("Fewer")).textContent).not.toContain("refused");
+  await openMenu(user, "Morning mail");
+  await user.click(await screen.findByRole("menuitem", { name: "Release" }));
+  const dialog = await screen.findByRole("dialog", { name: "Release Morning mail?" });
+  expect(dialog.textContent).toContain("Runs once when released, for the latest time it missed.");
+  // Nothing waits: nothing to drop.
+  expect(
+    within(dialog)
+      .getAllByRole("button")
+      .map((b) => b.textContent),
+  ).toEqual(["Keep on hold", "Release"]);
+});
+
+test("TriggerList › Release asks with what waits, on its heading, and gives the focus back to the trigger's line", async () => {
+  fake.triggers.list.mockResolvedValue([held]);
+  const user = mount();
+  await openMenu(user, "New mail");
+  await user.click(await screen.findByRole("menuitem", { name: "Release" }));
+  const dialog = await screen.findByRole("dialog", { name: "Release 12 waiting?" });
+  expect(dialog.textContent).toContain(
+    "They start in their usual order, at most 60 Jobs an hour for this trigger, and each costs what a Job of it usually costs. The oldest waits since Nov 2.",
+  );
+  await vi.waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole("heading")));
+  // A refusal shows in the dialog, which stays.
+  fake.triggers.release.mockRejectedValueOnce(new Error("This trigger doesn't exist."));
+  await user.click(within(dialog).getByRole("button", { name: "Release 12" }));
+  expect((await within(dialog).findByRole("alert")).textContent).toBe("This trigger doesn't exist.");
+  fake.triggers.release.mockResolvedValue(mail);
+  await user.click(within(dialog).getByRole("button", { name: "Release 12" }));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(fake.triggers.release.mock.calls[1]![0]).toEqual({ id: "trigger_4" });
+  expect(document.activeElement).toBe(await lineOf("New mail"));
+});
+
+test("TriggerList › Drop them asks once more before anything is dropped; Keep on hold changes nothing", async () => {
+  fake.triggers.list.mockResolvedValue([held]);
+  const user = mount();
+  const release = async () => {
+    await openMenu(user, "New mail");
+    await user.click(await screen.findByRole("menuitem", { name: "Release" }));
+    return screen.findByRole("dialog");
+  };
+  let dialog = await release();
+  await user.click(within(dialog).getByRole("button", { name: "Keep on hold" }));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  dialog = await release();
+  await user.click(within(dialog).getByRole("button", { name: "Drop them" }));
+  expect(within(dialog).getByRole("heading").textContent).toBe("Drop 12 waiting?");
+  expect(document.activeElement).toBe(within(dialog).getByRole("heading"));
+  expect(dialog.textContent).toContain("They start no Job and can't be brought back.");
+  expect(fake.triggers.dropWaiting).not.toHaveBeenCalled();
+  fake.triggers.dropWaiting.mockResolvedValue({ items: 12 });
+  await user.click(within(dialog).getByRole("button", { name: "Drop 12" }));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(fake.triggers.dropWaiting.mock.calls[0]![0]).toEqual({ id: "trigger_4" });
+  expect(fake.triggers.release).not.toHaveBeenCalled();
+});
+
+test("TriggerList › a trigger on hold is in French", async () => {
+  const { I18nextProvider } = await import("react-i18next");
+  const { createI18n } = await import("../../lib/i18n.ts");
+  fake.triggers.list.mockResolvedValue([held, { ...mail, id: "t5", name: "Coupé", enabled: false }]);
+  render(
+    <I18nextProvider i18n={createI18n("fr")}>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <TriggerList agentId="agent_1" />
+      </QueryClientProvider>
+    </I18nextProvider>,
+  );
+  expect((await lineOf("New mail")).textContent).toMatch(/Interrogation · Suspendue depuis \d\d:\d\d · 12 en attente$/);
+  expect((await lineOf("Coupé")).textContent).toContain("Interrogation · Désactivée");
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Options de New mail" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Reprendre" }));
+  expect(within(await screen.findByRole("dialog")).getByRole("button", { name: "Abandonner ce qui attend" })).toBeTruthy();
 });

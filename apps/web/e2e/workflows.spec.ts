@@ -230,9 +230,9 @@ test("switching the trigger to Schedule saves it and shows the next run", async 
   await panel.getByLabel("Prompt").fill("Report for {{start.scheduled_for}}.");
   await expect(page.getByRole("status")).toHaveText(/^Saved$/);
 
-  // Saved: the schedule exists, and the Paused switch drives it.
+  // Saved: the schedule exists, and the Off switch drives it.
   await card.click();
-  const paused = panel.getByRole("switch", { name: "Paused" });
+  const paused = panel.getByRole("switch", { name: "Off" });
   await expect(paused).toBeEnabled();
   await expect(paused).not.toBeChecked();
   await page.screenshot({ path: test.info().outputPath("schedule-light.png") });

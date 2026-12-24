@@ -163,7 +163,7 @@ test("TriggerSheet turns on a schedule made off, which has no next run yet", asy
   expect(review).not.toHaveProperty("nextFireAt");
   fake.triggers.update.mockResolvedValue(review);
   const { user } = mount(review);
-  await user.click(screen.getByRole("switch", { name: "Paused" }));
+  await user.click(screen.getByRole("switch", { name: "Off" }));
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.triggers.update.mock.calls[0]![0]).toMatchObject({ id: "review", enabled: true, config: review.config });
 });
@@ -421,6 +421,25 @@ test("TriggerSheet edits a poll trigger as one, and shows what its latest polls 
   await screen.findByRole("option", { name: "list_mail" });
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.triggers.update.mock.calls[0]![0]).toMatchObject({ id: "trigger_1", rateCap: 5, enabled: true, config });
+});
+
+test("TriggerSheet › on hold, changing what a poll reads says that what waits is dropped; its other settings don't", async () => {
+  fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", tools: [toolEntry()] }));
+  fake.tools.pollable.mockResolvedValue([pollAction({ name: "list_mail", readOnly: true, allowed: true, pollable: true })]);
+  const { user } = mount(
+    triggerRow({
+      kind: "poll",
+      config: { kind: "poll", toolId: "tool_mail", action: "list_mail", arguments: { top: 10 }, itemsPath: "value", idPath: "id", interval: 300 },
+      heldAt: new Date("2026-11-12T09:12:00Z"),
+      waiting: 2,
+      lastPolls: [{ at: new Date("2026-11-12T09:15:00Z"), status: "polled", found: 1, fresh: 1, items: [{ itemId: "m4", status: "deferred" }] }],
+    }),
+  );
+  expect(screen.getByRole("list", { name: "Latest polls" }).textContent).toContain("Waiting: the trigger is on hold");
+  await user.type(screen.getByLabelText("Name"), " again");
+  expect(screen.queryByText(/^Saving drops/)).toBeNull();
+  await user.type(screen.getByLabelText("Items at"), ".list");
+  expect(screen.getByText("Saving drops the 2 items that wait: they were found under the former settings, and start no Job.")).toBeTruthy();
 });
 
 test("TriggerSheet fills a poll from the catalog preset of the tool picked, continuation included", async () => {
