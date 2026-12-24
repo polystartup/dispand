@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import type { LinkReturn } from "../components/shell/SignInMethods.tsx";
 
@@ -21,9 +22,11 @@ export function withoutLinkReturn(path: string, searchStr: string) {
 
 /** What the address came back with from a provider link, read once; the address is then cleaned so a reload says nothing again. */
 export function useLinkReturn(email: string) {
-  const [returned] = useState(() => (typeof window === "undefined" ? null : linkReturn(window.location.search, email)));
+  const router = useRouter();
+  const [returned] = useState(() => linkReturn(router.state.location.searchStr, email));
   useEffect(() => {
-    if (returned) window.history.replaceState(window.history.state, "", withoutLinkReturn(window.location.pathname, window.location.search));
-  }, [returned]);
+    const { pathname, searchStr } = router.state.location;
+    if (returned) router.history.replace(withoutLinkReturn(pathname, searchStr));
+  }, [returned, router]);
   return returned ?? undefined;
 }
