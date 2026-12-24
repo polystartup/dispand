@@ -53,10 +53,10 @@ export async function pinnedFiles(db: Db | Tx, pluginId: string): Promise<Plugin
     .where(eq(pluginNativeFiles.pluginId, pluginId));
 }
 
-/** The columns that pin the plugin's native revision to these files, read at `sha`. */
-export async function nativePin(tx: Tx, pluginId: string, files: PluginFile[] | undefined, sha: string) {
+/** The columns that pin the plugin's native revision to these files, read at `sha` in a read of content digest `readDigest`. */
+export async function nativePin(tx: Tx, pluginId: string, files: PluginFile[] | undefined, sha: string, readDigest: string) {
   const nativeDigest = await storeNativeFiles(tx, pluginId, files);
-  return { nativeDigest, nativeSha: nativeDigest ? sha : null };
+  return { nativeDigest, nativeSha: nativeDigest ? sha : null, nativeScanDigest: nativeDigest ? readDigest : null };
 }
 
 type ToolTarget = { id: string; runnerId: string | null; runnerTool: string | null; pluginId: string | null; pluginComponent: string | null };

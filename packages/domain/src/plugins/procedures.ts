@@ -41,6 +41,7 @@ import { answerConflict, approvalOf, conflictView, elementTable, fieldNow, owner
 import { findAssistant } from "../agents/builtin.ts";
 import { componentsOf, type PluginContents } from "./read-plugin.ts";
 import { movesNativePin, nativePin, storePluginFiles } from "./runner-servers.ts";
+import { withheldNative } from "./native-withheld.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 import { canonicalHash } from "../platform/approvals.ts";
 import { acted, recordPluginLife, recordUnscanned, chosenSkills, PluginRow } from "./common.ts";
@@ -246,7 +247,10 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
         // A native revision only from a person's call or an approved proposal item (`movesNativePin`).
         await tx
           .update(pluginsTable)
-          .set({ digest: await storePluginFiles(tx, pluginId, files), ...(movesNativePin(context) ? await nativePin(tx, pluginId, nativeFiles, sha) : {}) })
+          .set({
+            digest: await storePluginFiles(tx, pluginId, files),
+            ...(movesNativePin(context) ? await nativePin(tx, pluginId, nativeFiles, sha, scanned.digest) : {}),
+          })
           .where(eq(pluginsTable.id, pluginId));
         const packageId = chosen ? newId("skillpkg") : null;
         if (chosen && packageId) {
@@ -451,6 +455,8 @@ export const list = memberProcedure.handler(async ({ context }) => {
     : [];
   const created = await createdNames(context.db, context.access.workspaceId, rows);
   const auto = await autoUpdates(context.db, context.pluginScans, rows, markets);
+  // With plugin scans: whose native revision no new session gets, its read found malicious (`plugins/native-withheld.ts`).
+  const withheld = await withheldNative(context.db, context.pluginScans, ids);
   return rows.map((r) => {
     const named = created.get(r.id)!;
     if (r.source === "generated") {
@@ -475,6 +481,7 @@ export const list = memberProcedure.handler(async ({ context }) => {
         notImported: [],
         autoUpdate: auto.get(r.id)!,
         nativeBehind: false,
+        ...(context.pluginScans ? { nativeWithheld: false } : {}),
         community: false,
       };
     }
@@ -495,6 +502,7 @@ export const list = memberProcedure.handler(async ({ context }) => {
       sha: r.sha,
       autoUpdate: auto.get(r.id)!,
       nativeBehind,
+      ...(context.pluginScans ? { nativeWithheld: withheld.has(r.id) } : {}),
       community: r.community,
       updatedAt: r.updatedAt,
       // The package its skills were imported as: what an agent's skillPackageIds names.

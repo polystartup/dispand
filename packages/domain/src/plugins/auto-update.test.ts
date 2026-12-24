@@ -86,6 +86,7 @@ async function setUp() {
     stateOf: async (digest) => (await during.then?.(), states[digest] ?? { status: "pending" }),
     scanOf: async (digest) => (await during.check?.(digest), states[digest] ?? null),
     latestScanned: async () => offer.latest,
+    malicious: async () => new Set(),
   };
   const ctx = { ...plain, pluginScans: scans };
   const row = async () => (await ctx.db.select().from(schema.plugins).where(eq(schema.plugins.id, pluginId)))[0]!;

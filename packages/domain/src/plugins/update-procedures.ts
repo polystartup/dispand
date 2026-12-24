@@ -669,7 +669,7 @@ export const update = managerProcedure
             .update(tableOf(e.kind))
             .set({ upstream: e.plan.upstream })
             .where(eq(tableOf(e.kind).id, e.id));
-        const pin = movesNativePin(context) ? await nativePin(tx, row.id, nativeFiles, sha) : undefined;
+        const pin = movesNativePin(context) ? await nativePin(tx, row.id, nativeFiles, sha, scanned.digest) : undefined;
         if (pin && pin.nativeDigest !== locked.nativeDigest) await recordNativeVersion(tx, context, row.id, nativeFiles ?? [], true);
         const servers = await pluginServers(tx, row.id);
         await tx
@@ -905,12 +905,12 @@ export const approveNative = managerProcedure
       // What was on the screen: a revision that changed since is approved only once seen.
       if (approvalToken(input.sha, nativeReview(undefined, files).digest) !== input.reviewed)
         throw new ORPCError("CONFLICT", message("plugins.native.moved", { plugin: row.name }));
-      await checkScan(context, read, where, input.scan, row.name);
+      const { digest } = await checkScan(context, read, where, input.scan, row.name);
       await context.db.transaction(async (tx) => {
         // Checked again under the row's lock: an update since the read would pin the wrong source.
         const locked = await findPlugin(tx, context.access.workspaceId, row.id, true);
         if (!same(locked)) throw new ORPCError("CONFLICT", message("plugins.native.moved", { plugin: row.name }));
-        const pin = await nativePin(tx, row.id, files, input.sha);
+        const pin = await nativePin(tx, row.id, files, input.sha, digest);
         await tx.update(pluginsTable).set(pin).where(eq(pluginsTable.id, row.id));
         await markCommunity(tx, row, read.url);
         await recordNativeVersion(tx, context, row.id, files, pin.nativeDigest !== locked.nativeDigest);

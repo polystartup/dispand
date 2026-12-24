@@ -40,9 +40,14 @@ import { newId } from "../ids.ts";
 import { RoutingAdapter } from "./routing-adapter.ts";
 import type { PlaceGate } from "./places.ts";
 import type { Gate } from "../spending/reservations.ts";
+import { withheldNative } from "../plugins/native-withheld.ts";
+import type { PluginScans } from "../plugins/scans.ts";
 
 /** A runner session's tool permissions, by outcome (`narrowPermissions`). */
 const narrowings = meter("engine").counter("dispand.sessions.narrowed", { description: "Runner sessions' permissions narrowed, by outcome" });
+const withheld = meter("engine").counter("dispand.plugins.native_withheld", {
+  description: "Native plugin revisions kept from a session start by a malicious scan",
+});
 
 type Granted = SessionToolPermissions[];
 
@@ -122,6 +127,8 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
     private readonly hub: RunnerHub,
     /** Opens a Job's token for its sessions' starts; without one, sessions get no Job server. */
     private readonly secrets?: SecretBox,
+    /** With plugin scans: a native revision pinned from a read found malicious goes to no new session (`plugins/native-withheld.ts`). */
+    private readonly pluginScans?: Pick<PluginScans, "malicious">,
   ) {}
 
   /** The token of the Job the session works for, read at each start (a resume gets it too): it is never kept with the step. */
@@ -337,6 +344,18 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
     };
     if (rules.deny.length > 200) throw new Error("Too many native denial rules for one session");
     const { unasked, ...tooling } = await this.tooling(params.sessionId, harness.runnerId, this.db, harness.kind);
+    // A native revision whose read stands malicious goes to no new session: asked here only, not when permissions narrow.
+    const held = await withheldNative(
+      this.db,
+      this.pluginScans,
+      (tooling.nativePlugins ?? []).map((p) => p.pluginId),
+    );
+    if (held.size) {
+      withheld.add(held.size);
+      const kept = tooling.nativePlugins!.filter((p) => !held.has(p.pluginId));
+      if (kept.length) tooling.nativePlugins = kept;
+      else delete tooling.nativePlugins;
+    }
     // What this start names, kept on the step for the run view: ids and names only.
     const ids = (tooling.nativePlugins ?? []).map((p) => p.pluginId);
     const named = ids.length ? await this.db.select({ pluginId: plugins.id, name: plugins.name }).from(plugins).where(inArray(plugins.id, ids)) : [];
@@ -517,6 +536,8 @@ export type EngineDeps = {
   files?: FileStore;
   gate?: PlaceGate;
   connection?: string;
+  /** With plugin scans: what withholds a native revision found malicious from new sessions. */
+  pluginScans?: Pick<PluginScans, "malicious">;
 };
 
 /**
@@ -542,7 +563,7 @@ export function createEngine(db: Db, hub: RunnerHub, secrets: SecretBox, dataEve
     ...(deps.files ? { files: deps.files } : {}),
     ...(deps.connection ? { connection: deps.connection } : {}),
   });
-  const cli = new CliHarnessAdapter(db, hub, secrets);
+  const cli = new CliHarnessAdapter(db, hub, secrets, deps.pluginScans);
   const engine: Engine = new Engine(
     db,
     new RoutingAdapter(db, cli, cloud),

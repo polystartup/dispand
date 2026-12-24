@@ -108,6 +108,8 @@ export const METRICS = {
   "dispand.plugins.auto_updates": ["dispand.result"],
   // A plugin looked at by the sweep for its newer version (`plugins/follow.ts`): newer, current or failed.
   "dispand.plugins.available": ["dispand.result"],
+  // Native plugin revisions kept from a session start because the read they were pinned from was found malicious (`engine/cli-harness.ts`).
+  "dispand.plugins.native_withheld": [],
   // An Audit row written (`audit/record.ts`), by its action; `failed`: a write after the fact that didn't go through.
   "dispand.audit.rows": ["dispand.audit.action", "dispand.result"],
   // Audit rows past their owner's retention, deleted by `audit/sweep.ts`.

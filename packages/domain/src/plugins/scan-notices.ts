@@ -4,6 +4,8 @@ import type { Db, Tx } from "../db/client.ts";
 import { audit, plugins, questions, user } from "../db/schema.ts";
 import { openNotice, type PluginScanPayload } from "../spending/items.ts";
 import { hasRole } from "../workspace/authorize.ts";
+import { withheldNative } from "./native-withheld.ts";
+import type { PluginScans } from "./scans.ts";
 
 /**
  * Tells the managers of `workspaceId` that a scan finished after plugin `pluginId` was installed found a problem: warnings in a
@@ -61,9 +63,10 @@ export async function pluginScanNotice(
 
 /**
  * Who a plugin scan Notice names, read at use: the plugin's name, and, for late warnings, the person who installed or updated
- * it without a scan (`by`, kept when it opened), by name while they may still open the workspace (null once gone or unknown).
+ * it without a scan (`by`, kept when it opened), by name while they may still open the workspace (null once gone or unknown),
+ * and whether its native revision is withheld from new sessions now (`plugins/native-withheld.ts`).
  */
-export async function pluginScanWords(db: Db | Tx, workspaceId: string, pluginId: string, byId: string | undefined) {
+export async function pluginScanWords(db: Db | Tx, workspaceId: string, pluginId: string, byId: string | undefined, scans?: Pick<PluginScans, "malicious">) {
   const [plugin] = await db
     .select({ name: plugins.name })
     .from(plugins)
@@ -74,5 +77,6 @@ export async function pluginScanWords(db: Db | Tx, workspaceId: string, pluginId
         .from(user)
         .where(and(eq(user.id, byId), hasRole(db, byId, workspaceId)))
     : [];
-  return { id: pluginId, name: plugin?.name ?? "", by: person ? { name: person.name } : null };
+  const withheld = (await withheldNative(db, scans, [pluginId])).has(pluginId);
+  return { id: pluginId, name: plugin?.name ?? "", by: person ? { name: person.name } : null, withheld };
 }

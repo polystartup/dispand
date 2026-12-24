@@ -307,7 +307,9 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
       ...(reads ?? {}),
       ...(jobs ? { jobLimit: jobs } : {}),
       // A plugin scan's notice: its plugin and who installed it, read now (`plugins/scan-notices.ts`).
-      ...(p.notice === "pluginScan" && q.pluginId ? { plugin: await pluginScanWords(context.db, context.access.workspaceId, q.pluginId, p.by) } : {}),
+      ...(p.notice === "pluginScan" && q.pluginId
+        ? { plugin: await pluginScanWords(context.db, context.access.workspaceId, q.pluginId, p.by, context.pluginScans) }
+        : {}),
     });
   }
   return out;
