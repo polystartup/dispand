@@ -92,7 +92,7 @@ Each backup code signs you in once, in place of a code from the app. To replace 
 ### If you lose your phone
 
 - Sign in with a backup code. Then, in **Your profile**, choose **Turn off**, and turn it on again with the new phone.
-- With no backup code left, ask the organization owner to [turn it off from People](people.md#turn-off-a-members-two-factor-sign-in). You then sign in with your password only.
+- With no backup code left, ask the organization owner to [turn it off from People](people.md#turn-off-a-members-two-factor-sign-in). You then sign in with your password only. An owner can't do this for someone who belongs to another organization too.
 
 :::self-hosted
 - The owner, or anyone else, can also have whoever runs the server reset the password with the setup code (see below), which turns two-factor sign-in off.

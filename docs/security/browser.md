@@ -156,7 +156,9 @@
   secret and the codes only while their step is open. Turning it on or off writes a `profile.twoFactorEnabled` or
   `profile.twoFactorDisabled` Audit row in each workspace the person can open, saying only `by`: `self` or `owner`.
   The ways back in are a backup code, the organization's owner (`organization.disableTwoFactor`: never a manager, a Job or an
-  agent's tool, never for themself, nor for a person who belongs to another organization too) and the setup code's reset, below.
+  agent's tool, never for themself, and refused (`FORBIDDEN`) for a person who belongs to another organization too: the account is
+  shared, and one owner must not lower another organization's protection; `organization.directory` tells the owner, and
+  nobody else, that such a person belongs elsewhere, without naming where) and the setup code's reset, below.
   **Accepted:** a member whose two-factor the owner turned off signs in with the password alone until they turn it on again.
 - **The setup code also resets a password.** Whoever runs the server can already change any row of its
   database, so `auth.resetPassword` (public) gives the setup code's holder no new power: with it, an

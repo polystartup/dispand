@@ -133,11 +133,12 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **First-run setup creates the initial owner** only with the setup code, and only once.
   [`auth.test.ts`](packages/domain/src/auth.test.ts): "a wrong setup code is refused before anything happens: no user, no hash", "setup is refused once an owner exists".
 - **With two-factor on, a password alone makes no session**, no device is trusted, and only the person, the organization's
-  owner (never for themself, a manager or a Job) and the setup code's reset turn it off.
+  owner (never for themself, never for a person of another organization too; never a manager or a Job) and the setup code's reset turn it off.
   [`two-factor.test.ts`](packages/domain/src/two-factor.test.ts): "with two-factor on, a correct password makes no session: a code or an unused backup code does",
   "no device is ever trusted: a request that asks for it gets no two-factor cookie that lasts, and the next sign-in asks for a code",
   "the secret and the codes reach no log, telemetry or Audit row, and the backup codes leave the server only when made";
-  [`organization.test.ts`](packages/domain/src/workspace/organization.test.ts): "the owner turns a member's two-factor off, with an Audit row in each workspace the member can open; no manager, Job or other person does, nor the owner for themself".
+  [`organization.test.ts`](packages/domain/src/workspace/organization.test.ts): "the owner turns a member's two-factor off, with an Audit row in each workspace the member can open; no manager, Job or other person does, nor the owner for themself",
+  "the owner doesn't turn off the two-factor of a person who belongs to another organization too".
 - **The setup code resets a password.** `auth.resetPassword` sets a new
   password for an account only with the setup code, counted with setup's wrong codes, ends that account's sessions, turns its two-factor off and
   writes an Audit row in each workspace it can open; it answers the same whether or not the address has an account, and is

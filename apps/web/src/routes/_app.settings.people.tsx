@@ -112,6 +112,8 @@ function Directory({ scope, owner }: { scope: Scope; owner: boolean }) {
       retry: false,
     }),
   );
+  // Only the owner's list says who belongs to another organization too. `OrganizationPeople`, below, reads it: this only watches it.
+  const directory = useQuery({ ...orpc.organization.directory.queryOptions(), enabled: false });
   const status = useRef<HTMLParagraphElement>(null);
   const remove = useMutation(orpc.workspace.removePerson.mutationOptions());
   const disable = useMutation(orpc.organization.disableTwoFactor.mutationOptions());
@@ -136,7 +138,7 @@ function Directory({ scope, owner }: { scope: Scope; owner: boolean }) {
     <>
       <PeopleList
         people={people.data}
-        owner={owner}
+        onlyHere={new Set((owner ? directory.data?.people : undefined)?.filter((p) => p.role !== "owner" && !p.elsewhere).map((p) => p.userId))}
         busy={remove.isPending || disable.isPending}
         focusStatus={() => status.current?.focus()}
         onRemove={(person) => act(person, () => remove.mutate({ ...scope, userId: person.userId }))}
@@ -158,14 +160,15 @@ type Person = Awaited<ReturnType<typeof api.workspace.people>>[number];
 
 function PeopleList({
   people,
-  owner,
+  onlyHere,
   busy,
   focusStatus,
   onRemove,
   onDisableTwoFactor,
 }: {
   people: Person[];
-  owner: boolean;
+  /** Whose two-factor the reader may turn off: the organization's members who belong to no other, for its owner; nobody, for a manager. */
+  onlyHere: Set<string>;
   busy: boolean;
   focusStatus: () => void;
   onRemove: (person: Person) => void;
@@ -200,7 +203,7 @@ function PeopleList({
               </>
             )}
           </span>
-          {owner && person.role !== "owner" && person.twoFactor && (
+          {onlyHere.has(person.userId) && person.twoFactor && (
             <Confirm
               label={t("people.turnOffTwoFactor")}
               aria={t("people.turnOffTwoFactorPerson", { name: person.name })}

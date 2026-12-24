@@ -23,6 +23,18 @@ const scope = { workspaceId: "w", organizationId: "o" };
 const managedScope = { ...scope, workspaceName: "Engineering", organizationName: "Northwind" };
 const owner = { userId: "owner", name: "Ada", email: "ada@example.com", twoFactor: false, role: "owner" as const };
 const member = { userId: "member", name: "Sam", email: "sam@example.com", twoFactor: false, role: "member" as const };
+/** The owner's organization, whose list says who belongs to another one too. */
+const directoryOf = (...people: { userId: string; name: string; email: string; role: "owner" | "manager" | "member"; elsewhere?: boolean }[]) => ({
+  workspaces: [],
+  people: people.map(({ userId, name, email, role, elsewhere = false }) => ({
+    userId,
+    name,
+    email,
+    role: role === "owner" ? role : ("member" as const),
+    elsewhere,
+    workspaces: [],
+  })),
+});
 
 afterEach(() => {
   cleanup();
@@ -157,8 +169,8 @@ test("the organization's owner deletes a person after a confirmation that says h
   organization.directory.mockResolvedValue({
     workspaces: [{ workspaceId: "w", name: "Engineering" }],
     people: [
-      { userId: "owner", name: "Ada", email: "ada@example.com", role: "owner", workspaces: [] },
-      { userId: "member", name: "Sam", email: "sam@example.com", role: "member", workspaces: [{ workspaceId: "w", role: "member" }] },
+      { userId: "owner", name: "Ada", email: "ada@example.com", role: "owner", elsewhere: false, workspaces: [] },
+      { userId: "member", name: "Sam", email: "sam@example.com", role: "member", elsewhere: false, workspaces: [{ workspaceId: "w", role: "member" }] },
     ],
   });
   open();
@@ -174,7 +186,7 @@ test("the organization's owner deletes a person after a confirmation that says h
   workspace.people.mockResolvedValue([owner]);
   organization.directory.mockResolvedValue({
     workspaces: [{ workspaceId: "w", name: "Engineering" }],
-    people: [{ userId: "owner", name: "Ada", email: "ada@example.com", role: "owner", workspaces: [] }],
+    people: [{ userId: "owner", name: "Ada", email: "ada@example.com", role: "owner", elsewhere: false, workspaces: [] }],
   });
   organization.archived.mockResolvedValue([{ userId: "member", name: "Sam", email: "sam@example.com", archivedAt: new Date(), purgeAfter: new Date() }]);
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
@@ -192,6 +204,7 @@ test("the owner sees who has two-factor on, and turns a member's off after a con
     { ...member, twoFactor: true },
     { ...member, userId: "eve", name: "Eve", email: "eve@example.com" },
   ]);
+  organization.directory.mockResolvedValue(directoryOf(owner, member));
   let done!: () => void;
   organization.disableTwoFactor.mockImplementation(
     () =>
@@ -200,7 +213,8 @@ test("the owner sees who has two-factor on, and turns a member's off after a con
       }),
   );
   open();
-  const row = async (email: string) => within((await screen.findByText(email)).closest("li")!);
+  const turnOff = await screen.findByRole("button", { name: "Turn off two-factor for Sam" });
+  const row = async (email: string) => within((await screen.findAllByText(email))[0]!.closest("li")!);
   expect((await row(member.email)).getByText("On")).toBeTruthy();
   // "Off" for a screen reader, a dash for the eye.
   expect((await row("eve@example.com")).getByText("Off").className).toContain("sr-only");
@@ -208,7 +222,7 @@ test("the owner sees who has two-factor on, and turns a member's off after a con
   expect(screen.queryByRole("button", { name: "Turn off two-factor for Ada" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Turn off two-factor for Eve" })).toBeNull();
 
-  await user.click(screen.getByRole("button", { name: "Turn off two-factor for Sam" }));
+  await user.click(turnOff);
   const dialog = screen.getByRole("dialog", { name: "Turn off two-factor for Sam?" });
   expect(
     within(dialog).getByText("Sam will sign in with their password only until they turn it on again. Do this only once you know it is them asking."),
@@ -229,11 +243,25 @@ test("a refusal to turn a member's two-factor off says the server's reason", asy
   const user = userEvent.setup();
   workspace.managed.mockResolvedValue([managedScope]);
   workspace.people.mockResolvedValue([owner, { ...member, twoFactor: true }]);
+  organization.directory.mockResolvedValue(directoryOf(owner, member));
   organization.disableTwoFactor.mockRejectedValue(new Error("This person belongs to another organization too."));
   open();
   await user.click(await screen.findByRole("button", { name: "Turn off two-factor for Sam" }));
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Turn off two-factor" }));
   expect((await screen.findByRole("alert")).textContent).toBe("This person belongs to another organization too.");
+});
+
+test("the owner is offered no switch-off for a person who belongs to another organization too", async () => {
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([
+    owner,
+    { ...member, twoFactor: true },
+    { ...member, userId: "eve", name: "Eve", email: "eve@example.com", twoFactor: true },
+  ]);
+  organization.directory.mockResolvedValue(directoryOf(owner, { ...member, elsewhere: true }, { ...member, userId: "eve", name: "Eve" }));
+  open();
+  expect(await screen.findByRole("button", { name: "Turn off two-factor for Eve" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Turn off two-factor for Sam" })).toBeNull();
 });
 
 test("a manager sees who has two-factor on, and can't turn it off", async () => {
@@ -242,6 +270,8 @@ test("a manager sees who has two-factor on, and can't turn it off", async () => 
   open([{ ...scope, name: "Engineering", role: "manager" }]);
   expect(await screen.findByText("On")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /^Turn off two-factor/ })).toBeNull();
+  // The organization's list is its owner's: a manager's page doesn't ask for it.
+  expect(organization.directory).not.toHaveBeenCalled();
 });
 
 test("handing ownership over reads the person's roles again, then says who owns the organization", async () => {
@@ -258,8 +288,8 @@ test("handing ownership over reads the person's roles again, then says who owns 
   organization.directory.mockResolvedValue({
     workspaces: [{ workspaceId: "w", name: "Engineering" }],
     people: [
-      { userId: "owner", name: "Ada", email: "ada@example.com", role: "owner", workspaces: [] },
-      { userId: "member", name: "Sam", email: "sam@example.com", role: "member", workspaces: [] },
+      { userId: "owner", name: "Ada", email: "ada@example.com", role: "owner", elsewhere: false, workspaces: [] },
+      { userId: "member", name: "Sam", email: "sam@example.com", role: "member", elsewhere: false, workspaces: [] },
     ],
   });
   open();
