@@ -152,6 +152,10 @@ Any other fits a line. They are split rather than moved to files: a file counts 
   a header its name and the `origin` it was sealed under, which must be the tool's. A model's address with a user name or a
   password must be the one its harness shows, without them, so that prompts and keys go nowhere else. A webhook's URL
   travels as its hash, all that is kept. No problem holds a secret's value.
+- **A plugin's own address of its tool** (`upstream.url`) is a template where a parameter's name says it holds a secret, even
+  if it holds none (`?design=compact`). The whole one is then a secret, `pluginUrl`: an import keeps that under the owner's, so
+  that a reset gives it back and the plugin's next update finds no change it didn't make. When it has a setting's place in it
+  (`${TOKEN}`) and shows as the tool's `url` does, it is the tool's stored address too: its owner left it alone.
 
 ```json
 {"id":"tr5","ownerId":"p1","agentId":"ag1","enabled":true,"name":"New mail","config":{"kind":"poll","toolId":"tl1","action":"search",…},"nextFireAt":"2026-03-09T08:00:00.000Z",…}
@@ -189,7 +193,7 @@ What is repaired (`REPAIRS` and `fitChange`):
   holds twice is there once.
 - **An address that holds a secret.** A tool's, and its plugin's own (`upstream`), are written as the product shows them
   (`splitSecretUrl`): the value of each parameter whose name says it is secret is that name. The caller gives the whole
-  address as the tool's `url` secret, whether the product had sealed it or not. An
+  address as the tool's `url` secret, whether the product had sealed it or not; the writer adds the plugin's as `pluginUrl`. An
   address no tool can have (3,000 characters), which an update keeps under the owner's all the same, is left out: the tool
   couldn't be set back to it. Of the parts kept to mask it in answers, one
   that decodes to what no text may hold goes.

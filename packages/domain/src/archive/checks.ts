@@ -3,7 +3,7 @@ import { withoutCredentials } from "../harnesses/model.ts";
 import { inputRefusal } from "../rpc/context.ts";
 import { PackageError, readSkill } from "../skills/package.ts";
 import { oneLine } from "../text.ts";
-import { originOf } from "../tools/store.ts";
+import { originOf, splitSecretUrl } from "../tools/store.ts";
 import {
   type ArchiveField,
   type ArchiveTable,
@@ -193,7 +193,9 @@ function checkSecret(secret: SetupRecord<"secrets">, known: Known) {
     if (trigger.kind !== "webhook" || (field === "signingSecret" && !trigger.signed)) missing(secret.triggerId);
   } else {
     const tool = known.tools.get(secret.toolId)!;
-    if (tool.auth === null || (field === "oauth" && tool.auth !== "oauth")) return missing(secret.toolId);
+    if (tool.auth === null || (field === "oauth" && tool.auth !== "oauth") || (field === "pluginUrl" && tool.plugin === null)) return missing(secret.toolId);
+    // Its plugin's address may be anywhere, and must be the one its record shows.
+    if (secret.field === "pluginUrl" && digest(splitSecretUrl(secret.value).url) !== tool.plugin) refuse("archive.secretOrigin", { record, id: secret.toolId });
     const origin = secret.field === "header" ? secret.origin : secret.field === "url" ? originOf(secret.value.url) : undefined;
     if (origin !== undefined && digest(origin) !== tool.origin) refuse("archive.secretOrigin", { record, id: secret.toolId });
   }

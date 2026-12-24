@@ -208,6 +208,13 @@ const RECORDS: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"ite
     },
     { ...http, id: "tl3", name: "Calendar", url: "https://calendar.example.com/mcp", auth: "oauth", oauthStatus: "connected", signedInAt: T(2) },
     { ...http, id: "tl4", name: "Search", url: "https://search.example.com/mcp?key=${key}", auth: "none" },
+    {
+      ...{ ...http, id: "tl7", name: "docs", url: "https://docs.example.com/mcp", auth: "none" },
+      plugin: {
+        ...{ pluginId: "pl1", component: "docs", overridden: ["url"] },
+        upstream: { name: "docs", url: "https://docs.example.com/mcp?design=${design}", transport: "streamable-http" },
+      },
+    },
     { ...http, id: "tl5", name: "ada@example.com", url: "mail+imap://imap.example.com:993?smtp=smtp.example.com:465", auth: "headers", catalog: "imap" },
   ],
   skills: [
@@ -458,6 +465,7 @@ const RECORDS: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"ite
         provided: null,
       },
     },
+    { id: "s10", toolId: "tl7", field: "pluginUrl", value: `https://docs.example.com/mcp?design=${MARK}` },
     { id: "s7", triggerId: "tr6", field: "signingSecret", value: MARK },
     { id: "s8", triggerId: "tr6", field: "webhookUrlHash", value: HASH },
   ],

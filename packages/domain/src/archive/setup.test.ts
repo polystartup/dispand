@@ -330,7 +330,7 @@ function strings(value: unknown, path: string[] = []): string[][] {
 
 test("no problem, and nothing the writer throws, holds a secret's value", { timeout: 120_000 }, async () => {
   const { secrets } = setup();
-  expect(secrets.filter((s) => JSON.stringify(s).includes(MARK))).toHaveLength(7);
+  expect(secrets.filter((s) => JSON.stringify(s).includes(MARK))).toHaveLength(8);
   const holds = (text: string) => text.includes(MARK) || text.includes(HASH);
   // Each value broken where it is, still holding the marker: too long, of another type, of a form its place doesn't take.
   const breaks = [(v: string) => `${v}${MARK}`.repeat(400), (v: string) => [v, MARK], (v: string) => ({ [v]: MARK }), (v: string) => `${v}\n\u0000${MARK}`];
@@ -503,7 +503,7 @@ test("what a workspace has one of is refused twice", async () => {
   // Two webhooks answering one address.
   const twin = [
     { ...triggers[5]!, id: "tr8" },
-    { ...secrets[7]!, id: "s9", triggerId: "tr8" },
+    { ...secrets[8]!, id: "s9", triggerId: "tr8" },
   ];
   const archive = await written();
   for (const [i, kind] of (["triggers", "secrets"] as const).entries()) forge(archive, recordsEntry(kind), (text) => `${text}${JSON.stringify(twin[i])}\n`);

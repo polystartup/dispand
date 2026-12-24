@@ -145,7 +145,7 @@ export const PRODUCT: { [K in SetupKind]: (record: SetupRecord<K>, known: Known)
     const problem = said(z.object({ name: ToolName, actions: z.array(McpAction) }), tool);
     if (problem || tool.kind === "runner") return problem;
     const upstream = tool.plugin?.upstream?.url;
-    // A plugin's may be a template too.
+    // A plugin's may be a template too, of the whole one kept with the secrets.
     const upstreamProblem = upstream === undefined ? undefined : said(Url, upstream, "plugin.upstream.url");
     if (upstreamProblem && !(upstreamProblem.max !== undefined && known.shows(tool.id, upstream!))) return upstreamProblem;
     return addressProblem(tool, known);
@@ -227,6 +227,7 @@ export const PRODUCT: { [K in SetupKind]: (record: SetupRecord<K>, known: Known)
       case "apiKey":
         return said(CloudFields.shape.apiKey, secret.value, "value");
       case "baseUrl":
+      case "pluginUrl":
         return said(Url, secret.value, "value");
       case "url":
         return said(Url, secret.value.url, "value.url");
