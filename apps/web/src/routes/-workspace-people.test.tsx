@@ -392,3 +392,70 @@ test("a manager renames the workspace, and the organization's owner the organiza
   expect(await screen.findByLabelText("Workspace name")).toBeTruthy();
   expect(screen.queryByLabelText("Organization name, for all its workspaces")).toBeNull();
 });
+
+const asReader = { ...member, userId: "reader", name: "Rae", email: "rae@example.com", role: "reader" as const };
+
+test("the owner changes a person's role from their row: Manager at once, never on the owner's own row", async () => {
+  const user = userEvent.setup();
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([owner, member]);
+  organization.assign.mockResolvedValue({ assigned: true });
+  open();
+  const select = await screen.findByRole("combobox", { name: "Role for Sam" });
+  expect(screen.getAllByRole("combobox", { name: /^Role for/ })).toHaveLength(1);
+  expect(
+    within(select)
+      .getAllByRole("option")
+      .map((o) => o.textContent),
+  ).toEqual(["Manager", "Member", "Read-only"]);
+  expect((select as HTMLSelectElement).value).toBe("member");
+  await user.selectOptions(select, "manager");
+  expect(organization.assign).toHaveBeenCalledWith({ userId: "member", workspaceId: "w", role: "manager" }, expect.anything());
+  expect(await screen.findByText("Sam is now Workspace manager.")).toBeTruthy();
+});
+
+test("making someone Read-only asks first; Keep leaves the role, Make Read-only saves it and returns the focus to the status", async () => {
+  const user = userEvent.setup();
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([owner, member]);
+  organization.assign.mockResolvedValue({ assigned: true });
+  open();
+  const select = await screen.findByRole("combobox", { name: "Role for Sam" });
+  await user.selectOptions(select, "reader");
+  let dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByText("Make Sam Read-only?")).toBeTruthy();
+  expect(
+    within(dialog).getByText(
+      "They lose access to agents, conversations and the Inbox, and their AI-app connections stop. Questions and approvals waiting for them go on to the people who would get them if they left.",
+    ),
+  ).toBeTruthy();
+  await user.click(within(dialog).getByRole("button", { name: "Keep Workspace member" }));
+  expect(organization.assign).not.toHaveBeenCalled();
+  expect((select as HTMLSelectElement).value).toBe("member");
+  await vi.waitFor(() => expect(document.activeElement).toBe(select));
+  await user.selectOptions(select, "reader");
+  dialog = screen.getByRole("dialog");
+  await user.click(within(dialog).getByRole("button", { name: "Make Read-only" }));
+  expect(organization.assign).toHaveBeenCalledWith({ userId: "member", workspaceId: "w", role: "reader" }, expect.anything());
+  expect(await screen.findByText("Sam is now Read-only.")).toBe(document.activeElement);
+});
+
+test("a person already Read-only shows it in their row, and the owner can give the role back", async () => {
+  const user = userEvent.setup();
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([owner, asReader]);
+  organization.assign.mockResolvedValue({ assigned: true });
+  open();
+  const select = await screen.findByRole("combobox", { name: "Role for Rae" });
+  expect((select as HTMLSelectElement).value).toBe("reader");
+  await user.selectOptions(select, "member");
+  expect(organization.assign).toHaveBeenCalledWith({ userId: "reader", workspaceId: "w", role: "member" }, expect.anything());
+});
+
+test("a manager who isn't the owner can't change a role", async () => {
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([owner, member]);
+  open([{ ...scope, name: "Engineering", role: "manager" }]);
+  await screen.findByText("Sam");
+  expect(screen.queryByRole("combobox", { name: /^Role for/ })).toBeNull();
+});

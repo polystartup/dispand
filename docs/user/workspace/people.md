@@ -18,7 +18,7 @@ An organization holds people, and each workspace gives them a role. This page co
 
 Only the organization owner can:
 
-- give or take a workspace role in any workspace, remove someone from the organization, delete someone and make someone the owner (the **Organization members** section);
+- give, change or take a workspace role in any workspace, remove someone from the organization, delete someone and make someone the owner (the **Organization members** section);
 - turn a member's two-factor sign-in off;
 - restore deleted people (**Deleted people**);
 - set [Data retention](retention.md);
@@ -113,6 +113,21 @@ Someone who belongs to another organization too uses the same account there, so 
 :::self-hosted
 Without one, whoever runs the server resets their password with the setup code: see [Your account](account.md#what-an-account-cant-do).
 :::
+
+## Change someone's role (owner only)
+
+The organization owner changes the role of a person who already has one in the workspace from their row on **People**, with the selector **Role for ...**: **Manager**, **Member** or **Read-only**. The owner's own row has no selector.
+
+Making someone **Read-only** asks first: "Make ... Read-only?" They lose access to agents, conversations and the Inbox, and their AI-app connections stop. Questions and approvals waiting for them go on to the people who would get them if they left. Choose **Make Read-only**, or **Keep ...** to leave the role as it is. Once it is saved, the page says "... is now Read-only." Any other change is saved at once and the page says "... is now ...".
+
+## When your role changes while you are signed in
+
+If an owner changes your role in a workspace while you have it open, the page stays as it is, with anything you were typing, and a notice stays at the top until you choose **Reload**:
+
+- Your role became Read-only, or a change you made was refused for that reason: "Your role in ... changed to Read-only. Your last change was not saved."
+- Your role changed in another way: "Your role in ... changed. Reload to see what you can do now."
+
+The page learns of a change when a change of yours is refused, or when you open another page.
 
 ## Organization members (owner only)
 
