@@ -32,7 +32,9 @@ import { ACTIVE_STEP, OPEN_STEP } from "./step-status.ts";
 export const ACTIVE_RUN: RunStatus[] = ["running", "waiting"];
 
 export const dueSchedule = (now: Date) => and(eq(schedules.enabled, true), lte(schedules.nextFireAt, now));
-export const dueTrigger = (kind: "schedule" | "poll", now: Date) => and(eq(triggers.kind, kind), eq(triggers.enabled, true), lte(triggers.nextFireAt, now));
+/** A schedule on hold isn't due, so it takes no claim; its missed time stays, and it is due at once when released. A poll on hold goes on reading. */
+export const dueTrigger = (kind: "schedule" | "poll", now: Date) =>
+  and(eq(triggers.kind, kind), eq(triggers.enabled, true), lte(triggers.nextFireAt, now), kind === "schedule" ? isNull(triggers.heldAt) : undefined);
 /** An event's root is paused (or absent: a person's write before its first Job). */
 export const notPaused = or(isNull(roots.state), ne(roots.state, "paused"));
 export const dueEvent = and(isNull(events.processedAt), notPaused);

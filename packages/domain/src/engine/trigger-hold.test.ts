@@ -1,0 +1,286 @@
+import { givePermissions } from "../agents/test-support.ts";
+import { call } from "@orpc/server";
+import { asc, eq } from "drizzle-orm";
+import { expect, onTestFinished, test } from "vitest";
+import { audit, eventFires, pollItems, runs, spending, spendingLimits, tools, triggers } from "../db/schema.ts";
+import { stored } from "../messages/index.ts";
+import { router } from "../rpc/router.ts";
+import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { waitingCounts } from "../spending/waits.ts";
+import type { PollCaller } from "../tools/poll.ts";
+import type { TriggerConfig } from "../triggers/model.ts";
+import { MAX_WAITING_DELIVERIES, receiveDelivery } from "../triggers/webhooks.ts";
+import { Engine } from "./engine.ts";
+import { Scheduler } from "./scheduler.ts";
+import { FakeAdapter } from "./test-support.ts";
+
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+
+/** An agent on a primitive table and a mail tool a poll reads (`mailbox`), and a scheduler on a clock the test moves. */
+async function setup() {
+  let now = new Date("2026-11-12T09:00:00Z");
+  const time = { now: () => now, add: (ms: number) => (now = new Date(now.getTime() + ms)) };
+  const engineContext = await ownerContext();
+  const { db, ownerId, workspaceId } = engineContext;
+  const engine = new Engine(db, new FakeAdapter());
+  onTestFinished(() => engine.stop());
+  const context = { ...engineContext, engine, now: time.now };
+  const { runnerId } = await runnerWithClis(context);
+  const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context });
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "", bundles: ["data"] }, { context });
+  const clients = await call(router.tables.create, { name: "Clients" }, { context });
+  const name = (await call(router.tables.get, { id: clients.id }, { context })).fields[0]!;
+  await call(router.tables.setPrimitive, { id: clients.id, primitive: true }, { context });
+  await db.insert(tools).values({
+    id: "tool_mail",
+    workspaceId,
+    ownerId,
+    name: "Mail",
+    kind: "http",
+    url: "https://mcp.example.com",
+    actions: [{ name: "list", description: "", readOnly: true, pollable: true }],
+  } as never);
+  await givePermissions(db, agent.id, "tool_mail", { unasked: ["list"] });
+  const mailbox: { id: string }[] = [];
+  const polls: PollCaller = { call: () => Promise.resolve({ ok: true, data: [...mailbox] }) } as never;
+  const scheduler = new Scheduler(db, engine, { now: time.now, polls });
+  const CONFIGS = {
+    poll: { kind: "poll", toolId: "tool_mail", action: "list", arguments: {}, itemsPath: "", idPath: "id", interval: 60 },
+    primitive: { kind: "primitive", tableId: clients.id, operations: ["created"] },
+    webhook: { kind: "webhook" },
+    schedule: { kind: "schedule", cron: "0 * * * *", timezone: "UTC" },
+  } satisfies Record<string, TriggerConfig>;
+  const watch = (kind: keyof typeof CONFIGS, rateCap = 60) =>
+    call(router.triggers.create, { agentId: agent.id, name: "Watch", instructions: "Work.", rateCap, config: CONFIGS[kind] }, { context });
+  const sender = async (id: string) => {
+    const { path } = await call(router.triggers.replaceUrl, { id }, { context });
+    return (body: string) =>
+      receiveDelivery(
+        db,
+        context.secrets,
+        {
+          secret: path.slice("/hooks/".length),
+          body,
+          raw: Buffer.from(body),
+          signatures: { github: null, stripe: null, hmac: null },
+          bytes: Buffer.byteLength(body),
+          contentType: "text/plain",
+          key: body,
+        },
+        time.now(),
+      ).then((r) => r.result);
+  };
+  return {
+    context,
+    db,
+    time,
+    scheduler,
+    mailbox,
+    watch,
+    sender,
+    write: (value: string) => call(router.rows.create, { tableId: clients.id, values: { [name.id]: value } }, { context }),
+    hold: (id: string, as = context) => call(router.triggers.hold, { id }, { context: as }),
+    release: (id: string, as = context) => call(router.triggers.release, { id }, { context: as }),
+    drop: (id: string, as = context) => call(router.triggers.dropWaiting, { id }, { context: as }),
+    get: (id: string) => call(router.triggers.get, { id }, { context }),
+    jobsOf: (id: string) => db.select().from(runs).where(eq(runs.triggerId, id)).orderBy(asc(runs.createdAt)),
+    rowOf: async (id: string) => (await db.select().from(triggers).where(eq(triggers.id, id)))[0]!,
+  };
+}
+
+test("trigger hold › a poll item, a row change and a delivery that arrive during a hold start nothing, and each starts its Job once released", async () => {
+  const s = await setup();
+  const [poll, change, hook] = [await s.watch("poll"), await s.watch("primitive"), await s.watch("webhook")];
+  const send = await s.sender(hook.id);
+  // The poll's baseline, before the hold.
+  await s.scheduler.tick();
+  const heldAt = s.time.now();
+  for (const t of [poll, change, hook]) expect(await s.hold(t.id)).toMatchObject({ heldAt, waiting: 0, oldestWaiting: null });
+  s.time.add(2 * MINUTE);
+  const arrived = s.time.now();
+  s.mailbox.push({ id: "m1" });
+  await s.write("Ada");
+  expect(await send("push")).toBe("stored");
+  for (let i = 0; i < 3; i++) {
+    expect(await s.scheduler.tick()).toEqual([]);
+    s.time.add(2 * MINUTE);
+  }
+  for (const t of [poll, change, hook]) {
+    expect(await s.jobsOf(t.id)).toEqual([]);
+    expect(await s.get(t.id)).toMatchObject({ enabled: true, heldAt, waiting: 1, oldestWaiting: expect.any(Date) });
+  }
+  expect((await s.get(poll.id)).oldestWaiting).toEqual(arrived);
+  for (const t of [poll, change, hook]) expect(await s.release(t.id)).toMatchObject({ heldAt: null, heldBy: null, waiting: 1 });
+  expect(await s.scheduler.tick()).toHaveLength(3);
+  for (const t of [poll, change, hook]) {
+    expect(await s.jobsOf(t.id)).toHaveLength(1);
+    expect(await s.get(t.id)).toMatchObject({ waiting: 0 });
+  }
+});
+
+test("trigger hold › released, a trigger starts at most its hourly cap, the oldest first, and the rest an hour later", async () => {
+  const s = await setup();
+  const hook = await s.watch("webhook", 2);
+  const send = await s.sender(hook.id);
+  await s.hold(hook.id);
+  for (const body of ["a", "b", "c"]) {
+    await send(body);
+    s.time.add(MINUTE);
+  }
+  await s.release(hook.id);
+  await s.scheduler.tick();
+  await s.scheduler.tick();
+  const told = async () => (await s.jobsOf(hook.id)).map((j) => (j.cause as { itemId: string }).itemId).sort();
+  expect(await told()).toEqual(["key:a", "key:b"]);
+  s.time.add(61 * MINUTE);
+  await s.scheduler.tick();
+  expect(await told()).toEqual(["key:a", "key:b", "key:c"]);
+});
+
+test("trigger hold › a webhook on hold takes deliveries up to today's limit, then refuses them", async () => {
+  const s = await setup();
+  const hook = await s.watch("webhook");
+  const send = await s.sender(hook.id);
+  await s.hold(hook.id);
+  for (let i = 0; i < MAX_WAITING_DELIVERIES; i++) expect(await send(`d${i}`)).toBe("stored");
+  expect(await send("one more")).toBe("full");
+  expect(await s.get(hook.id)).toMatchObject({ waiting: MAX_WAITING_DELIVERIES });
+});
+
+test("trigger hold › hold, release and drop leave the owner, who changed it last and when; each leaves its Audit row", async () => {
+  const s = await setup();
+  const hook = await s.watch("webhook");
+  const send = await s.sender(hook.id);
+  const before = await s.rowOf(hook.id);
+  const bob = { ...(await personContext(s.context, "bob", "member")), now: s.time.now };
+  const same = async () => {
+    const { ownerId, changedBy, updatedAt, workspaceKey, enabled } = await s.rowOf(hook.id);
+    expect({ ownerId, changedBy, updatedAt, workspaceKey, enabled }).toEqual({
+      ownerId: before.ownerId,
+      changedBy: before.changedBy,
+      updatedAt: before.updatedAt,
+      workspaceKey: before.workspaceKey,
+      enabled: true,
+    });
+  };
+  const heldAt = s.time.now();
+  expect(await s.hold(hook.id, bob as never)).toMatchObject({ heldAt, heldBy: "bob", owner: { you: false } });
+  await same();
+  // Held again by someone else: it stays as it was, with no second row.
+  s.time.add(MINUTE);
+  expect(await s.hold(hook.id)).toMatchObject({ heldAt, heldBy: "bob" });
+  await send("a");
+  await send("b");
+  expect(await s.drop(hook.id, bob as never)).toEqual({ items: 2 });
+  expect(await s.drop(hook.id, bob as never)).toEqual({ items: 0 });
+  await same();
+  await s.release(hook.id, bob as never);
+  await s.release(hook.id);
+  await same();
+  const rows = await s.db.select().from(audit).where(eq(audit.resourceId, hook.id));
+  const details = { agentId: hook.agentId, triggerName: "Watch", triggerKind: "webhook" };
+  expect(rows.filter((r) => ["trigger.held", "trigger.released", "trigger.dropped"].includes(r.action)).map((r) => [r.action, r.actor, r.details])).toEqual(
+    expect.arrayContaining([
+      ["trigger.held", { type: "user", userId: "bob" }, details],
+      ["trigger.dropped", { type: "user", userId: "bob" }, { ...details, items: 2 }],
+      ["trigger.released", { type: "user", userId: "bob" }, details],
+    ]),
+  );
+  expect(rows.filter((r) => ["trigger.held", "trigger.released", "trigger.dropped"].includes(r.action))).toHaveLength(3);
+});
+
+test("trigger hold › what waits is dropped only during the hold: marked so, it never starts, and the trigger stays on hold", async () => {
+  const s = await setup();
+  const [change, hook] = [await s.watch("primitive"), await s.watch("webhook")];
+  const send = await s.sender(hook.id);
+  await expect(s.drop(hook.id)).rejects.toMatchObject({ code: "CONFLICT" });
+  for (const t of [change, hook]) await s.hold(t.id);
+  await send("a");
+  await s.write("Ada");
+  await s.scheduler.tick();
+  for (const t of [change, hook]) expect(await s.drop(t.id)).toEqual({ items: 1 });
+  const dropped = { status: "stopped", message: stored("triggers.droppedOnHold") };
+  expect(await s.db.select({ status: pollItems.status, message: pollItems.message }).from(pollItems)).toEqual([dropped]);
+  expect(await s.db.select({ status: eventFires.status, message: eventFires.message }).from(eventFires)).toEqual([dropped]);
+  for (const t of [change, hook]) {
+    expect((await s.get(t.id)).heldAt).not.toBeNull();
+    await s.release(t.id);
+  }
+  expect(await s.scheduler.tick()).toEqual([]);
+  for (const t of [change, hook]) expect(await s.jobsOf(t.id)).toEqual([]);
+});
+
+test("trigger hold › a schedule on hold fires once on release, for the latest time it missed, and takes no claim from others meanwhile", async () => {
+  const s = await setup();
+  const hourly = await s.watch("schedule");
+  await s.hold(hourly.id);
+  // More held ones than a tick claims, due before the one that isn't held.
+  const held = await Promise.all(Array.from({ length: 20 }, () => s.watch("schedule")));
+  for (const t of held) await s.hold(t.id);
+  s.time.add(MINUTE);
+  const going = await s.watch("schedule");
+  s.time.add(3 * 60 * MINUTE + 29 * MINUTE);
+  await s.scheduler.tick();
+  expect(await s.jobsOf(going.id)).toHaveLength(1);
+  expect(await s.jobsOf(hourly.id)).toEqual([]);
+  await s.release(hourly.id);
+  await s.scheduler.tick();
+  await s.scheduler.tick();
+  expect((await s.jobsOf(hourly.id)).map((j) => j.trigger)).toEqual([expect.objectContaining({ type: "schedule", scheduledFor: "2026-11-12T12:00:00.000Z" })]);
+  expect(await s.get(hourly.id)).toMatchObject({ nextFireAt: new Date("2026-11-12T13:00:00Z") });
+});
+
+test("trigger hold › what waits on a trigger on hold names no budget, which never counts it; released, the budget holds it", async () => {
+  const s = await setup();
+  const [change, hook] = [await s.watch("primitive"), await s.watch("webhook")];
+  const send = await s.sender(hook.id);
+  await s.db
+    .insert(spendingLimits)
+    .values({ id: "lim", workspaceId: s.context.workspaceId, kind: "budget", scope: "workspace", period: "month", amountCents: 100 });
+  await s.db.insert(spending).values({
+    id: "sp",
+    workspaceId: s.context.workspaceId,
+    scope: "workspace",
+    periodStart: new Date("2026-11-01T00:00:00Z"),
+    periodEnd: new Date("2026-12-01T00:00:00Z"),
+    settledMicros: 1_000_000,
+  });
+  await send("a");
+  await s.write("Ada");
+  await s.scheduler.tick();
+  const counted = () => waitingCounts(s.db, s.context.workspaceId, { scope: "workspace", period: "month" });
+  expect(await counted()).toMatchObject({ pollItems: 1, tableChanges: 1 });
+  for (const t of [change, hook]) await s.hold(t.id);
+  await send("b");
+  await s.scheduler.tick();
+  expect(await counted()).toMatchObject({ pollItems: 0, tableChanges: 0 });
+  expect((await s.db.select({ by: pollItems.heldBy }).from(pollItems)).map((i) => i.by)).toEqual([null, null]);
+  for (const t of [change, hook]) await s.release(t.id);
+  expect(await s.scheduler.tick()).toEqual([]);
+  expect(await counted()).toMatchObject({ pollItems: 2, tableChanges: 1 });
+});
+
+test("trigger hold › a chat, a button and a trigger that is off can't be held; turned off while held, what waits is refused as any off trigger's", async () => {
+  const s = await setup();
+  const button = await call(
+    router.triggers.create,
+    { agentId: (await s.watch("webhook")).agentId, name: "Go", instructions: "Work.", config: { kind: "manual", placement: "button" } },
+    { context: s.context },
+  );
+  await expect(s.hold(button.id)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  await expect(s.hold("trigger_none")).rejects.toMatchObject({ code: "NOT_FOUND" });
+  const change = await s.watch("primitive");
+  await s.hold(change.id);
+  await s.write("Ada");
+  await s.scheduler.tick();
+  await call(router.triggers.update, { id: change.id, enabled: false }, { context: s.context });
+  await expect(s.hold(change.id)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  await s.scheduler.tick();
+  expect((await s.db.select({ status: eventFires.status }).from(eventFires)).map((f) => f.status)).toEqual(["refused"]);
+  // An edit leaves the hold: turned on again, it is still on hold.
+  expect(await call(router.triggers.update, { id: change.id, enabled: true }, { context: s.context })).toMatchObject({ heldAt: expect.any(Date) });
+  s.time.add(DAY);
+  await s.write("Bob");
+  expect(await s.scheduler.tick()).toEqual([]);
+});

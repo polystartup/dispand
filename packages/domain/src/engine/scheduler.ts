@@ -532,7 +532,7 @@ export class Scheduler {
     return started;
   }
 
-  /** A schedule trigger, still due and held by no other scheduler: its fire for its latest time, and its next. */
+  /** A schedule trigger, still due (not on hold, `dueTrigger`) and held by no other scheduler: its fire for its latest time, and its next. */
   private async claimScheduleTrigger(tx: Tx, id: string, now: Date, allowed: Allowed): Promise<string[]> {
     if (!(await claimAgentOf(tx, id))) return [];
     const [t] = await tx
@@ -1143,6 +1143,11 @@ export class Scheduler {
 
   /** How many Jobs a primitive or poll trigger may start now: what its rate cap leaves of the last hour, and one at a time, none while one is going. */
   private async room(tx: Tx, trigger: TriggerRow, now: Date): Promise<number> {
+    // On hold: what arrives waits for a person's release, whatever the budgets, and names none. Off, it is refused as any off trigger's.
+    if (trigger.heldAt && trigger.enabled) {
+      await markWaiting(tx, trigger, undefined);
+      return 0;
+    }
     // A budget holds its new Jobs: its items and changes wait, as past the rate cap, and name it.
     const hold = await triggerHold(tx, trigger, now);
     await markWaiting(tx, trigger, hold?.by[0]);
