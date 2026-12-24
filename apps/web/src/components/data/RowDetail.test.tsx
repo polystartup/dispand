@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import "../../test/jsdom-shims.ts";
+import { keyboardConfirm } from "../../test/keyboard-confirm.ts";
 import type { FieldSchema } from "@dispand/domain/data/fields";
 import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, configure, render, screen, waitFor } from "@testing-library/react";
@@ -150,4 +151,9 @@ test("an earlier save refused after a later one was sent leaves the box as saved
   stored.f_notes = "v2 by the agent";
   changed();
   await waitFor(() => expect(box("Notes").value).toBe("v2 by the agent"));
+});
+
+test("deleting a row asks from the keyboard too: the question gets the focus, and gives it back", async () => {
+  await open();
+  await keyboardConfirm("Delete row", "Cancel");
 });

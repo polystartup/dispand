@@ -51,7 +51,8 @@ export function RunnerSheet({ runner, onClose }: { runner?: Runner; onClose: () 
 function EditRunner({ runner, onDone }: { runner: Runner; onDone: () => void }) {
   const { t } = useTranslation("harnesses");
   const [name, setName] = useState(runner.name);
-  const [confirming, setConfirming] = useState(false);
+  // Null until it is first asked, so its button takes the focus back but never as the sheet opens.
+  const [confirming, setConfirming] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const update = useMutation(orpc.runners.update.mutationOptions());
   const revoke = useMutation(orpc.runners.revoke.mutationOptions());
@@ -148,7 +149,13 @@ function EditRunner({ runner, onDone }: { runner: Runner; onDone: () => void }) 
             <Button type="button" variant="destructive" disabled={busy} onClick={() => void remove()}>
               {t("runnerSheet.delete")}
             </Button>
-            <Button type="button" variant="ghost" onClick={() => setConfirming(false)}>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setConfirming(false)}
+              // eslint-disable-next-line jsx-a11y/no-autofocus -- the question replaces the button that had the focus
+              autoFocus
+            >
               {t("runnerSheet.keep")}
             </Button>
           </div>
@@ -161,7 +168,15 @@ function EditRunner({ runner, onDone }: { runner: Runner; onDone: () => void }) 
           <Button type="button" variant="ghost" onClick={onDone}>
             {t("runnerSheet.cancel")}
           </Button>
-          <Button type="button" variant="ghost" className="ml-auto text-danger" disabled={busy} onClick={() => setConfirming(true)}>
+          <Button
+            type="button"
+            variant="ghost"
+            className="ml-auto text-danger"
+            disabled={busy}
+            onClick={() => setConfirming(true)}
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- the question closed: the focus comes back to its button
+            autoFocus={confirming === false}
+          >
             {t("runnerSheet.deleteButton")}
           </Button>
         </div>

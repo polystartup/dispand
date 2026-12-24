@@ -43,14 +43,15 @@ export function WebhookTriggerPanel({
   const stored = useStored();
   const queryClient = useQueryClient();
   const [url, setUrl] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState(false);
+  // Null until it is first asked, so its button takes the focus back but never as the sheet opens.
+  const [confirming, setConfirming] = useState<boolean | null>(null);
   const [copied, setCopied] = useState<"copied" | "manual" | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const replace = useMutation(
     orpc.triggers.replaceUrl.mutationOptions({
       onSuccess: ({ path }) => {
         setUrl(new URL(path, window.location.origin).href);
-        setConfirming(false);
+        setConfirming(null);
         setCopied(null);
         void queryClient.invalidateQueries({ queryKey: orpc.triggers.key() });
       },
@@ -117,17 +118,7 @@ export function WebhookTriggerPanel({
           )}
           {privateHost(window.location.hostname) && <p className="text-[13px] text-muted">{t("webhook.notPublic")}</p>}
           {confirming ? (
-            <div className="grid gap-2 rounded-lg border p-3">
-              <p className="text-[13px]">{t("webhook.replaceConfirm")}</p>
-              <div className="flex gap-2">
-                <Button type="button" variant="outline" className="text-danger" disabled={replace.isPending} onClick={() => replace.mutate({ id: trigger.id })}>
-                  {t("webhook.replace")}
-                </Button>
-                <Button type="button" variant="ghost" onClick={() => setConfirming(false)}>
-                  {t("webhook.keep")}
-                </Button>
-              </div>
-            </div>
+            <ReplaceUrl pending={replace.isPending} onReplace={() => replace.mutate({ id: trigger.id })} onKeep={() => setConfirming(false)} />
           ) : (
             !replace.isPending && (
               <div>
@@ -136,6 +127,8 @@ export function WebhookTriggerPanel({
                   variant="outline"
                   size="sm"
                   onClick={() => (trigger.webhookUrlAt || url ? setConfirming(true) : replace.mutate({ id: trigger.id }))}
+                  // eslint-disable-next-line jsx-a11y/no-autofocus -- the question closed: the focus comes back to its button
+                  autoFocus={confirming === false}
                 >
                   {trigger.webhookUrlAt || url ? t("webhook.replace") : t("webhook.make")}
                 </Button>
@@ -171,5 +164,29 @@ export function WebhookTriggerPanel({
         </div>
       )}
     </>
+  );
+}
+
+/** Asks before the URL is replaced: the old one stops working. */
+function ReplaceUrl({ pending, onReplace, onKeep }: { pending: boolean; onReplace: () => void; onKeep: () => void }) {
+  const { t } = useTranslation("agents");
+  return (
+    <div className="grid gap-2 rounded-lg border p-3">
+      <p className="text-[13px]">{t("webhook.replaceConfirm")}</p>
+      <div className="flex gap-2">
+        <Button type="button" variant="outline" className="text-danger" disabled={pending} onClick={onReplace}>
+          {t("webhook.replace")}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={onKeep}
+          // eslint-disable-next-line jsx-a11y/no-autofocus -- the question replaces the button that had the focus
+          autoFocus
+        >
+          {t("webhook.keep")}
+        </Button>
+      </div>
+    </div>
   );
 }

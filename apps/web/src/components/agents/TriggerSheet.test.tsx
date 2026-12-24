@@ -12,6 +12,7 @@ const workspace = { role: "manager" };
 vi.mock("../../lib/workspace.tsx", () => ({
   useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: workspace.role } }),
 }));
+const { keyboardConfirm } = await import("../../test/keyboard-confirm.ts");
 const { TriggerSheet } = await import("./TriggerSheet.tsx");
 
 afterEach(() => {
@@ -788,4 +789,9 @@ test("TriggerSheet › Keep it theirs undoes picking your subscription, and Make
   await user.click(screen.getByRole("button", { name: "Keep it theirs" }));
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.triggers.update.mock.calls[0]![0]).not.toHaveProperty("takeOver");
+});
+
+test("replacing a webhook's URL asks from the keyboard too: the question gets the focus, and gives it back", async () => {
+  mount(triggerRow({ id: "trigger_w", kind: "webhook", config: { kind: "webhook" }, webhookUrlAt: new Date("2026-12-01T10:00:00Z") }));
+  await keyboardConfirm("Replace URL", "Keep it");
 });

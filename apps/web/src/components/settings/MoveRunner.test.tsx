@@ -12,6 +12,7 @@ vi.mock("../../lib/workspace.tsx", () => ({
 }));
 const { fake } = await import("../../test/fake-api.ts");
 const { runnerRow } = await import("../../test/fixtures.ts");
+const { keyboardConfirm } = await import("../../test/keyboard-confirm.ts");
 const { RunnerSheet } = await import("./RunnerSheet.tsx");
 
 // jsdom lacks what the Select's pointer handling and scrolling call.
@@ -105,4 +106,14 @@ test("MoveRunner › a tool its stuck poll holds can be moved anyway, its walk a
   expect(await screen.findByText(/The walk of Local mail's poll and its waiting items were dropped\./)).toBeTruthy();
   // The harnesses' receipt stays.
   expect(screen.getByText("1 harness moved to New box.")).toBeTruthy();
+});
+
+test("a runner's Delete and Move questions get the focus from the keyboard, and give it back", async () => {
+  fake.runners.work.mockResolvedValue({ work: [], otherWork: false, tools: [] });
+  const user = userEvent.setup();
+  sheet();
+  await keyboardConfirm("Delete", "Keep it");
+  await user.click(await screen.findByLabelText("Other runner"));
+  await user.click(await screen.findByRole("option", { name: "New box" }));
+  await keyboardConfirm("Move the harnesses", "Keep them here");
 });

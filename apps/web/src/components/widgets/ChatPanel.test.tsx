@@ -549,6 +549,12 @@ test.each([
   expect(screen.getByRole("alert").textContent).toBe(sentFirst);
 });
 
+test("closing a queued message's editor gives the focus back to its pencil", async () => {
+  const { user } = await editQueuedMessage();
+  await user.keyboard("{Escape}");
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Edit queued message" }));
+});
+
 test("an edit refused before its message leaves the queue comes back once", async () => {
   fake.runs.editQueued.mockRejectedValue(Object.assign(new Error("Conflict"), { code: "CONFLICT" }));
   const { user, editor, leave, gone, box } = await editQueuedMessage();

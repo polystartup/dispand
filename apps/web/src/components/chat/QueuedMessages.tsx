@@ -80,6 +80,7 @@ function QueuedMessage({
   const failed = item?.state === "failed";
   const { text: draft = null, saving = false } = edits.get(id) ?? {};
   const [moves] = useState(sent.current);
+  const [opened, setOpened] = useState(false);
   async function save() {
     if (draft === null || !draft.trim() || saving) return;
     change(id, { saving: true });
@@ -154,7 +155,12 @@ function QueuedMessage({
             aria-label={t("editQueued")}
             title={t("editQueued")}
             className="rounded-full text-muted"
-            onClick={() => change(id, { was: words, text: words })}
+            onClick={() => {
+              setOpened(true);
+              change(id, { was: words, text: words });
+            }}
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- the editor closed: the focus comes back to its button
+            autoFocus={opened}
           >
             <Pencil aria-hidden />
           </Button>
