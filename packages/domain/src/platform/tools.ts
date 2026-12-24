@@ -432,7 +432,7 @@ async function runsOnShown(app: PlatformApp, job: JobIdentity, input: unknown, o
   return { runsOn: { owner, workspaceKey: row.workspaceKey } };
 }
 
-const NEEDS_PROPOSAL = "Needs the owner's approval first: list the call with propose, ask with request_approval, then make it exactly as listed.";
+export const NEEDS_PROPOSAL = "Needs the owner's approval first: list the call with propose, ask with request_approval, then make it exactly as listed.";
 /** The value each field type takes in a row's write, as an agent must send it. */
 const CELL_VALUES =
   'Each value as its field\'s type takes it: text, long-text and url a string; number a number; checkbox true or false; date "YYYY-MM-DD"; single-select the id of one of its choices (tables_get lists them), not its label; reference the id of one row of the table it refers to, as a string such as "row_01JFZ3K8Q9V5X2N7M4B6C8D0EF" (rows_list gives the ids): one row, never a list, an object or the row\'s name; attachment the whole list of attachment ids, such as ["att_01JFZ3K8Q9V5X2N7M4B6C8D0EF"]; null empties a field.';
@@ -1603,7 +1603,7 @@ export const NOT_TOOLS: string[] = [
   "spending.setPrice",
   "spending.topUp",
   // Usage pages: a person's own subscriptions and who used which plan are read by people, not agents, and a limit on
-  // one's own is set by its person.
+  // one's own is set by its person, or by the item of theirs they approved (`platform/plan-limit.ts`).
   "spending.mine",
   "spending.setPlanLimit",
   "spending.usage",

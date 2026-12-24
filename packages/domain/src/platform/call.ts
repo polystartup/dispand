@@ -33,6 +33,7 @@ import { setupAsksAgain } from "./setup-inbox.ts";
 import { readSetup } from "./setup-steps.ts";
 import { rightsOf, type JobIdentity } from "./rights.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
+import { PLAN_LIMIT } from "./plan-limit.ts";
 import { SPENDING_PROPOSALS } from "./spending-proposals.ts";
 import { tellPageMade } from "../pages/build.ts";
 import { isSteered, markSteered, onCloudHarness } from "../engine/steering.ts";
@@ -96,6 +97,7 @@ export const ALL_TOOLS = [
   SKILLS_WRITE,
   NOTES_LEAVE,
   ...SPENDING_PROPOSALS,
+  PLAN_LIMIT,
 ];
 const NEEDS_PROPOSAL =
   "This change needs the owner's approval: list it in a proposal (propose), ask for it (request_approval with the proposal's id), then have proposal_apply make it, or make the call exactly as listed, once.";
@@ -368,13 +370,13 @@ async function steer(app: PlatformApp, job: JobIdentity, tool: PlatformTool): Pr
 
 /**
  * The conversation's setup card, once an item that makes or changes what runs (a table, an agent,
- * a tool, a trigger) is made: a spending or memory item sets nothing up. What it needs of its person is new to them, so
+ * a tool, a trigger) is made: a spending or memory item, or a limit on one's own subscription, sets nothing up. What it needs of its person is new to them, so
  * the setup is in their Inbox again. Bookkeeping only, like the generated plugin: a failure never turns the write that
  * was made into a refusal.
  */
 async function setupCard(app: PlatformApp, job: JobIdentity, tool: PlatformTool): Promise<void> {
   // A page works as soon as it is made; a skill sets nothing up.
-  if ((!tool.creates && !tool.grant) || tool.spending || tool === PAGES_BUILD || tool === SKILLS_WRITE) return;
+  if ((!tool.creates && !tool.grant) || tool.spending || tool === PAGES_BUILD || tool === SKILLS_WRITE || tool === PLAN_LIMIT) return;
   await showSetup(app, job);
 }
 

@@ -42,7 +42,8 @@ import {
 // releases what a budget held once it commits (`Engine.budgetChanged`). The one other writer is an
 // agent applying an item such a person approved (`platform/spending-proposals.ts`), through the same
 // functions. A person's limit on their own subscription (`setPlanLimit`) isn't the workspace's: only
-// its subscriber sets it, manager or not, no budget changes with it, and what it no longer holds goes on at once.
+// its subscriber sets it, manager or not, or approves an agent's item of it (`platform/plan-limit.ts`), no budget
+// changes with it, and what it no longer holds goes on at once.
 
 /** An amount in cents: up to a million dollars. */
 export const Cents = z.number().int().min(0).max(100_000_000);

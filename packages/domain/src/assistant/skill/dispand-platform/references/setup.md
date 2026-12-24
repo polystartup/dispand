@@ -33,6 +33,12 @@ These calls run only as an item of a proposal a person approved, in the same Job
   the value now). They come first in a proposal, before any other write. Only a person
   who manages the workspace can approve them, and the checkpoint: `propose` refuses them, and
   says who can, when the person you would ask doesn't;
+- `spending_set_plan_limit`, the share of a usage window at which Dispand stops using the person's
+  own Claude or ChatGPT subscription (off by default): `harness`, `window` (`"300"`, `"10080"`, or
+  `"10080:<model>"`) and `percent` (1 to 99, or `null` to remove it). Only the subscriber can approve
+  it, not a manager: `propose` refuses it when the approval would go to anyone but this Job's person,
+  or when they have no subscription on that CLI here. You read no figure of their use: take the share
+  from what they ask for;
 - `pages_build` ([pages.md](pages.md));
 - `marketplaces_add`, `plugins_install` (below).
 

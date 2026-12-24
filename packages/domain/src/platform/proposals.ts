@@ -1446,6 +1446,8 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => (Cons
   spending_set_job_limit: () => ["costs"],
   spending_set_price: () => ["costs"],
   spending_set_time_zone: () => ["costs"],
+  // On the approver's own subscription, which the workspace never pays for.
+  spending_set_plan_limit: () => [],
   // It runs with nobody asked at each step: its classes are its nodes', from one table (`WORKFLOW_EFFECTS`).
   workflows_save: (input) => {
     // As the tool parsed it, `{ "$item": n }` kept where an id goes: read as it is, not parsed again.
