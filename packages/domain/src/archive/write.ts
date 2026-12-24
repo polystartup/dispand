@@ -240,7 +240,7 @@ export async function planArchive(given: Model, signal?: AbortSignal): Promise<P
   for (const kind of NUMBERED) ids[kind].check(stop);
   for (const file of files.values()) checkIds("files", file, has);
 
-  const { check, checkConversations } = recordChecker(known, has, ids);
+  const { check, checkConversations } = recordChecker(known, has, ids, (id) => ids.jobs.place(files.get(id)!.jobId ?? "") + 1);
   for (const kind of SETUP_KINDS) {
     if (kind === "items")
       for await (const item of items) {

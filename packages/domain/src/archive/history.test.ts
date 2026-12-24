@@ -13,7 +13,7 @@ import type { HistoryRecord } from "./history.ts";
 import { inCode } from "./ids.ts";
 import { readArchive } from "./read.ts";
 import type { Repair } from "./repairs.ts";
-import { DATA, FILES, forged, type History, history, put, readHistory, readModel, refusal, ROWS, setup, withHistory } from "./test-fixture.ts";
+import { DATA, FILES, forged, handmade, type History, history, put, readHistory, readModel, refusal, ROWS, setup, withHistory } from "./test-fixture.ts";
 import { all, decode, each, forge, manifestOf, problems } from "./test-support.ts";
 import { type Model, writeArchive } from "./write.ts";
 
@@ -171,6 +171,45 @@ test("a conversation can't pass for the workspace's, nor a step for another Job'
   expect(await forged("jobs", "j2", (r) => (r.def = null))).toEqual([{ key: "archive.record", values: { record: "j2", at: "def" } }]);
   // What waits on a change of a row is said by the change alone.
   expect(await forged("eventFires", "ef3", (r) => (r.status = "deferred"))).toEqual([{ key: "archive.record", values: { record: "ef3", at: "eventId" } }]);
+});
+
+test("what the product finds by its id alone is of one Job: a session, a question, a message, a proposal and a file", async () => {
+  const file = [{ fileId: "a3", name: "photo.png", image: true }];
+  const cases: [HistoryKind, string, Record<string, unknown>, [id: string, at: string]][] = [
+    // What is sent to a step's session goes into its transcript, whoever that is of.
+    ["steps", "sr2", { sessionId: "cs2" }, ["cs2", "stepId"]],
+    ["steps", "sr5", { resumeAfter: { sessionId: "cs2", ended: false } }, ["cs2", "stepId"]],
+    ["steps", "sr3", { resumeAfter: { sessionId: "x2", ended: false } }, ["sr3", "resumeAfter.sessionId"]],
+    ["steps", "sr1", { start: { ...history().steps[0]!.start, sessionId: "cs2" } }, ["sr1", "start.sessionId"]],
+    // An answer goes to the session its question names, a runner's too.
+    ["questions", "qu3", { sessionId: "cs1" }, ["qu3", "sessionId"]],
+    ["questions", "qu2", { sessionId: "x2" }, ["qu2", "sessionId"]],
+    ["steps", "sr2", { codexInputId: "m1" }, ["m1", "jobId"]],
+    ["steps", "sr2", { codexInputId: "qu1" }, ["qu1", "jobId"]],
+    ["queued", "q2", { messageId: "m11" }, ["q2", "messageId"]],
+    ["questions", "qu3", { proposalId: "pp1" }, ["qu3", "proposalId"]],
+    ["proposals", "pp1", { questionId: "qu3" }, ["pp1", "questionId"]],
+    ["setupSteps", "ss2", { jobId: "j11" }, ["ss2", "manager.fromId"]],
+    // A file's bytes are given to the model of whatever chat names it.
+    ["messages", "m11", { files: file }, ["m11", "files"]],
+    ["queued", "q1", { files: [{ ...file[0]!, fileId: "a1" }] }, ["q1", "files"]],
+    ["sessions", "cs2", { queued: [{ text: "", files: file }] }, ["cs2", "queued.files"]],
+    ["transcript", "ti1", { sessionId: "cs2" }, ["ti1", "files"]],
+    // The end of a consulted Job answers the question it names, while that waits.
+    ["questions", "qu2", { status: "pending", consultJobId: "j7" }, ["qu2", "consultJobId"]],
+    ["questions", "qu2", { status: "pending", consultJobId: null }, ["qu2", "consultJobId"]],
+  ];
+  for (const [kind, id, over, [record, at]] of cases)
+    expect(await forged(kind, id, (r) => Object.assign(r, over)), `${id} ${JSON.stringify(over)}`).toEqual([{ key: "archive.record", values: { record, at } }]);
+
+  // A consulted Job is in the conversation that asked, or its answer would leave its own.
+  const past = history();
+  const questions = past.questions.map((q) => (q.id === "qu2" ? { ...q, status: "pending" as const } : q));
+  expect((await readHistory(await withHistory({ questions }))).questions).toEqual(questions);
+  const jobs = past.jobs.map((j) => (j.id === "j3" ? { ...j, conversationId: "j11" } : j));
+  const say = { key: "archive.record", values: { record: "qu2", at: "consultJobId" } };
+  expect(await handmade({ jobs, questions })).toEqual([say]);
+  expect(await refusal({ jobs, questions }, true)).toEqual(say);
 });
 
 test("a text names what is there by its mark, in JSON too; the writer leaves one that names nothing as text", async () => {

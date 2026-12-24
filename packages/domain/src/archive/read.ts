@@ -168,7 +168,12 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     for (const kind of KEPT_KINDS) await each(again(kind), (record) => known.add(kind, record));
     const schema = new TableSchema(ids, choices, (id) => UNNAMED + id);
     await each(again("pluginTables"), (table) => schema.own(table, ids.plugins));
-    await each(files, (file) => attempt(() => checkIds("files", file, has)));
+    /** One more than the place of each file's Job, at its own. */
+    const jobsOfFiles = new Uint32Array(ids.files.size);
+    await each(files, (file) => {
+      attempt(() => checkIds("files", file, has));
+      jobsOfFiles[ids.files.place(file.id)] = ids.jobs.place(file.jobId ?? "") + 1;
+    });
     await schema.check(tables, fields, has, attempt);
     if (problems.length > 0) return;
 
@@ -189,7 +194,7 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     await each(rows, (row) => attempt(() => checkReferences(row, schema, tableOfRow)));
     if (problems.length > 0) return;
 
-    const { check, checkConversations } = recordChecker(known, has, ids, room);
+    const { check, checkConversations } = recordChecker(known, has, ids, (id) => jobsOfFiles[ids.files.place(id)]!, room);
     const checkText = textChecker(archive, every("texts", DATA.texts), ids.texts, attempt, has);
     /** Checks a kind of the setup or the history against everything else. */
     async function checked<K extends SetupKind | HistoryKind>(kind: K, more?: (record: RecordOf<K>) => void): Promise<void> {

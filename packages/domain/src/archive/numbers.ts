@@ -124,6 +124,18 @@ class Pairs {
   has(key: number, value: number): boolean {
     return this.#keys[this.#at(key, value)] !== 0;
   }
+  /** A key's number; undefined when it isn't there. */
+  get(key: number): number | undefined {
+    const at = this.#at(key);
+    return this.#keys[at] === 0 ? undefined : this.#values[at];
+  }
+  /** The number a key was first added with: this one, if it wasn't there. */
+  first(key: number, value: number): number {
+    const at = this.#at(key);
+    if (this.#keys[at] !== 0) return this.#values[at]!;
+    this.#put(at, key, value);
+    return value;
+  }
   /** Adds one to a key's number, and gives it. */
   up(key: number): number {
     const at = this.#at(key);
@@ -185,6 +197,22 @@ export class Seen {
   }
   has(value: unknown): boolean {
     return this.#pairs.has(...hashOf(value));
+  }
+}
+
+/** Whose each thing is, by the numbers of both: the first that has it. */
+export class Owners {
+  #pairs: Pairs;
+  constructor(room = 0) {
+    this.#pairs = new Pairs(room);
+  }
+  /** Who has it, which is `owner` if nobody had. */
+  first(thing: number, owner: number): number {
+    return this.#pairs.first(thing, owner);
+  }
+  /** Who has it; undefined when nobody does. */
+  of(thing: number): number | undefined {
+    return this.#pairs.get(thing);
   }
 }
 

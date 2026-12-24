@@ -225,7 +225,7 @@ transcripts and setup steps, that is the only order there is.
   | What | Whose it is |
   | --- | --- |
   | `jobs` | Everyone's in the workspace while `conversationId` is `null`. Else as the Job it names says: its `ownerId`'s alone, and everyone's once its `sharedAt` is set (`readableRun`). A chat, an agent's or a workflow's, names itself, and a consulted Job the chat that asked. A chat that names none or another is refused, and any Job that names one that doesn't name itself. What says it is a chat is the definition the engine reads: an agent's Job always has its own (`def`), and a workflow's run never does, only its version's |
-  | `steps`, `messages`, `artifacts`, `reads`, `queued`, `questions`, `proposals`, `setupSteps`; `sessions` and `transcript` | As their Job's. A record of one Job that names a step of another is refused |
+  | `steps`, `messages`, `artifacts`, `reads`, `queued`, `questions`, `proposals`, `setupSteps`; `sessions` and `transcript` | As their Job's. A record of one Job that names a step of another is refused, and what the product finds by its id alone (below) |
   | `questions` | Also in the Inbox of `addresseeId` |
   | `files` | As the Job of its `jobId`'s, until a table takes it |
   | `privateMemories` | `personId`'s alone; their `revisions` too. `memories` are everyone's |
@@ -234,6 +234,16 @@ transcripts and setup steps, that is the only order there is.
 
   A person is an id of `people`, refused when it isn't there. `null` is someone since purged: a conversation of theirs that wasn't
   shared is nobody's to read.
+- **What the product finds by its id alone is of one Job**, whoever names it, or what is said in one person's chat would go on in another's.
+  Refused are:
+  - a session named by a step, as its own or as the one it waits to end, that another step has, and a question that names the session of another step:
+    a runner's session too, which has no record;
+  - a message a step's turn took, or a queued one became, and a proposal or its question, of another Job;
+  - a file of another Job, or of none, in what a chat gives its model: `files` of `messages`, `queued`, `transcript` and what a session has yet to read;
+  - a question that waits for a consulted Job, unless that Job names it back and is in the same conversation.
+
+  An artifact, and a Job that is only shown, are read with their reader's own rights. A checkpoint's root is of many Jobs, and one
+  that is opened again leaves it for a new one: which root its question names is not held to its Job's.
 - **What is gone keeps an id of its own**, `x1`, where the product still names it: a deleted agent that spent, a row an event
   changed, a runner's session, a personal subscription's enrollment, which stays in its install. It names no record, and says only that two
   places name the same thing. A place where the database itself clears the name is `null`.
@@ -403,7 +413,7 @@ from the archive. What it holds is a sum of the ceilings, whatever the archive:
 | **An import in all (`MOST_HELD_OPENING`)** | **546.3 MiB** |
 
 `heldBytes` (`checks.ts`) computes the first from the manifest's counts, before any record is read: a table takes 19 bytes, a
-field 17, a choice 15, a file 73, a tool 44, a workflow or a version of one 38, a Job or a step 12, a trigger 10, any other 8, and the most of 15 or 30 more for each record of one kind.
+field 17, a choice 15, a file 77, a tool 44, a step 42, a workflow or a version of one 38, a question 16, a Job, a session, a message or a proposal 12, a trigger 10, any other 8, and the most of 15 or 30 more for each record of one kind.
 The writer computes it too, and refuses such a workspace before it writes anything. Two records are never held at once: every loop
 over them drops one before the next is read (`each`).
 

@@ -31,6 +31,7 @@ import { FIELD_BYTES, type Ids, TABLE_BYTES } from "./held.ts";
 import { checkIds, checkRepeats, type Has, idsInCode, idsInTexts } from "./ids.ts";
 import { type Known, KNOWN_BYTES } from "./known.ts";
 import { DIGEST_BYTES, Seen, SEEN_BYTES, Tally } from "./numbers.ts";
+import { OWNER_BYTES, ownerChecker } from "./owners.ts";
 import { COUNTS, productProblem } from "./product.ts";
 import type { HistoryRecord, RecordOf } from "./history.ts";
 import type { SetupRecord } from "./setup.ts";
@@ -46,14 +47,16 @@ type Numbered = (typeof NUMBERED)[number];
 const KEPT_BYTES: Partial<Record<Kind, number>> = {
   tables: TABLE_BYTES,
   fields: FIELD_BYTES,
-  // Its size, the table whose rows name it, and the folder a `SKILL.md` was read for.
-  files: ENTRY_BYTES + 4 + 4 + DIGEST_BYTES,
+  // Its size, the table whose rows name it, its Job, and the folder a `SKILL.md` was read for.
+  files: ENTRY_BYTES + 4 + 4 + 4 + DIGEST_BYTES,
   texts: ENTRY_BYTES + 1,
-  // The versions of a workflow that are there, and those a chat opens; the conversation of a Job, and the Job of a step.
+  // The versions of a workflow that are there, and those a chat opens; the conversation of a Job.
   workflows: 2 * SEEN_BYTES,
   versions: 2 * SEEN_BYTES,
   jobs: 4,
-  steps: 4,
+  ...OWNER_BYTES,
+  // And its Job.
+  steps: 4 + OWNER_BYTES.steps,
   ...KNOWN_BYTES,
 };
 /** What it holds of each record of one kind while it checks that kind, and drops: what there is one of, and what is counted. */
@@ -265,9 +268,10 @@ const IN_NONE = 2 ** 32 - 1;
  * Checks parsed records of the setup and the history against the rest of the archive and the product: what each names, what
  * there is one of, and what the product takes. Kind after kind, in the order of `KINDS`: a step is given before what names it,
  * and a workflow's versions before the Jobs that run them. So what one kind alone is checked with is dropped after it. `ids`:
- * those of `NUMBERED`. `room`: how many records of a kind there will be at most, when that is known.
+ * those of `NUMBERED`, all read. `jobOfFile`: one more than the place of a file's Job, 0 for none.
+ * `room`: how many records of a kind there will be at most, when that is known.
  */
-export function recordChecker(known: Known, has: Has, ids: Record<Numbered, Ids>, room: (kind: Kind) => number = () => 0) {
+export function recordChecker(known: Known, has: Has, ids: Record<Numbered, Ids>, jobOfFile: (id: string) => number, room: (kind: Kind) => number = () => 0) {
   let current: Kind | undefined;
   /** What the kind has one of, by the place that says so. */
   let taken = new Map<string, Seen>();
@@ -280,6 +284,11 @@ export function recordChecker(known: Known, has: Has, ids: Record<Numbered, Ids>
   let conversations = new Uint32Array();
   /** One more than the place of each step's Job, at the step's: 0 for a step that isn't checked. */
   let jobOfStep = new Uint32Array();
+  const checkOwners = ownerChecker(ids, room, {
+    ofFile: jobOfFile,
+    ofStep: (place) => jobOfStep[place],
+    conversationOf: (place) => conversations[place],
+  });
   function begin(kind: Kind): void {
     current = kind;
     // Dropped before others are made.
@@ -304,6 +313,7 @@ export function recordChecker(known: Known, has: Has, ids: Record<Numbered, Ids>
       if (!named.kind || !has(named.kind, named.id)) refuse("archive.noRecord", { record: record.id, at: "texts", id: named.id });
     checkStep(record);
     if (kind === "steps") jobOfStep[ids.steps.place(record.id)] = ids.jobs.place((record as HistoryRecord<"steps">).jobId) + 1;
+    checkOwners(kind, record);
     if (kind === "versions") {
       const { workflowId, version, def } = record as HistoryRecord<"versions">;
       if (def.trigger.field.type === "chat") chats.add([workflowId, version]);
@@ -325,7 +335,6 @@ export function recordChecker(known: Known, has: Has, ids: Record<Numbered, Ids>
       if (of === 0 || of === IN_NONE || conversations[of - 1] === of || conversations[of - 1] === 0) continue;
       attempt(() => refuse("archive.record", { record: ids.jobs.at(place), at: "conversationId" }));
     }
-    conversations = new Uint32Array();
   }
   function check<K extends SetupKind | HistoryKind>(kind: K, record: RecordOf<K>): void {
     if (kind !== current) begin(kind);
