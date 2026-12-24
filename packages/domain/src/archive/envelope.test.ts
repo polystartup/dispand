@@ -315,12 +315,32 @@ test("a tar made to harm, encrypted as it should be, is refused at the entry it 
   ]);
 });
 
-test("a size that is no whole number is refused, in an entry's header and in an extended one's", { timeout: 10_000 }, async () => {
-  const rest = "\0".repeat(11);
-  // A first byte that is neither octal nor one of base-256's two, a negative size, one past the safe integers, and no number.
-  for (const size of [`\x81${rest}`, `\xc0${rest}`, `\xfe${rest}`, "\xff".repeat(12), `\x80${"\xff".repeat(11)}`, "zzzzzzzzzzz"]) {
-    for (const type of ["0", "x", "g", "L", "K"])
-      expect(await refused(Buffer.concat([raw("files/a1", size, "x", type), raw("files/a2", octal(1), "x"), END]))).toEqual([{ key: "archive.container" }]);
+const zeros = "\0".repeat(11);
+/** Sizes the tar library reads as no number, or as less than zero: a first byte that is neither octal nor one of base-256's two, a negative, and no digits. */
+const UNREADABLE = [`\x81${zeros}`, `\xc0${zeros}`, `\xfe${zeros}`, "\xff".repeat(12), "zzzzzzzzzzz"];
+/** Past the safe integers. */
+const ENDLESS = `\x80${"\xff".repeat(11)}`;
+
+test("an entry whose size is no whole number is refused", async () => {
+  for (const size of [...UNREADABLE, ENDLESS])
+    expect(await refused(Buffer.concat([raw("files/a1", size, "x"), raw("files/a2", octal(1), "x"), END]))).toEqual([{ key: "archive.container" }]);
+});
+
+test("an extended header whose size can't be read counts as empty: a body is refused as the next header, and with none the next entry is listed", async () => {
+  const { identity, recipient } = await moveKey();
+  const encrypter = new Encrypter();
+  encrypter.addRecipient(recipient);
+  const next = raw("files/a2", octal(512), "x".repeat(512));
+  for (const type of ["x", "g", "L", "K"]) {
+    for (const size of UNREADABLE) {
+      expect(await refused(Buffer.concat([raw("files/a1", size, "x", type), next, END]))).toEqual([{ key: "archive.container" }]);
+      const archive = await openArchive(each([await encrypter.encrypt(Buffer.concat([raw("files/a1", size, "", type), next, END]))]), { identity }, dir);
+      expect(await all(archive.entries())).toEqual([{ name: "files/a2", size: 512 }]);
+      expect(Buffer.from(await bytesOf(archive.open("files/a2"))).toString()).toBe("x".repeat(512));
+      await archive.close();
+    }
+    // One that can be read, but over what the library takes.
+    expect(await refused(Buffer.concat([raw("files/a1", ENDLESS, "", type), next, END]))).toEqual([{ key: "archive.container" }]);
   }
 });
 

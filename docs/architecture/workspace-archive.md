@@ -158,7 +158,7 @@ anyone can encrypt to a public key or choose a passphrase. Each is a problem `re
 | A name the format doesn't write, after a long-name header is applied, or one used twice | A name is never a path |
 | A size over the entry's ceiling, or the archive's in all | Refused from the entry's header, before its bytes are read |
 | More than 256 KiB of tar outside the entries' headers and bytes | The library merges a global pax header into each later one without a pause: a few megabytes held the server for half a minute. The parser takes these bytes 4 KiB at a time, with a turn of the event loop between |
-| A size that isn't a whole number | The tar library gives one it can't read as `null`, and such an entry would never end |
+| An entry's size that isn't a whole number | The tar library gives one it can't read as `null`, and such an entry would never end. An extended or long-name header with a size it can't read, or below zero, isn't refused: it counts as empty, so the block after it is read as the next header |
 | A tar that is broken, or an entry longer than its header says | What is over isn't a header |
 
 ## The format's version
