@@ -368,9 +368,9 @@ test("a server's confirmation is given for the call the owner allowed, and decli
     result: expect.stringMatching(/Dispand gives one only for a call a person approved/),
   });
   const rows = await s.context.db.select().from(audit).where(eq(audit.action, "tool.call")).orderBy(audit.at, audit.id);
-  expect(rows.map((r) => [r.details.action, r.details.confirmation])).toEqual([
-    ["list_repos", "declined"],
-    ["create_repository", "accepted"],
+  expect(rows.map((r) => [r.details.action, r.details.personAsked, r.details.confirmation])).toEqual([
+    ["list_repos", "no", "declined"],
+    ["create_repository", "yes", "accepted"],
   ]);
 });
 

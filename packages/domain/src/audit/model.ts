@@ -289,6 +289,8 @@ export const AuditDetails = z
     outcome: kind,
     /** How Dispand answered a tool server's confirmation request during a call (`tool.call`, and `poll.run`, which only declines): `accepted` or `declined`. */
     confirmation: kind,
+    /** Whether a person was asked about a tool's call (`tool.call`); absent on a refused call, and on rows from before it was kept. */
+    personAsked: z.enum(["yes", "no"]),
     /** `job.paused` at a budget: `budget`, `jobLimit` at its limit per Job, or `planLimit` at its person's own plan limit, or at a runner's login's (`scope` `runner`, `runnerId`). */
     reason: kind.or(z.enum(["jobLimit", "planLimit"])),
     operation: kind,

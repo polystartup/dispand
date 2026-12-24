@@ -70,7 +70,7 @@ export function installedToolCaller(db: Db, secrets: SecretBox, installed: Insta
         ? await installed.call(tool, actionName, args as Record<string, unknown>, signal, approved)
         : { ok: false as const, error: stored("tools.changed") };
       // A Job's call leaves its Audit row; a workflow run's session writes none.
-      if (jobId) await recordToolCall(db, { ownerId: jobOwnerId ?? null, runId: jobId, agentId }, tool, actionName, called);
+      if (jobId) await recordToolCall(db, { ownerId: jobOwnerId ?? null, runId: jobId, agentId }, tool, actionName, { ...called, asked: approved === true });
       if (jobId) await recordOwnItems(db, jobId, tool, actionName, called).catch((err: unknown) => logError("own poll item not recorded", err, { ref: jobId }));
       // Refused before calling (the tool changed), it surely didn't act.
       if (!called.ok) return { text: storedSentence(called.error), isError: true, ...(current ? { unanswered: true as const } : {}) };
