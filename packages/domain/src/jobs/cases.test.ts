@@ -295,3 +295,20 @@ test("a deleted person's cases stay with the agent; a deleted agent's go", async
   await s.db.delete(agents).where(eq(agents.id, s.clerk.id));
   expect(await s.kept(id)).toBeUndefined();
 });
+
+test("a Job's page reads its case, whether its input may be kept, until when, and whether its agent holds the most", async () => {
+  const s = await setup();
+  const forJob = (runId: string, as: typeof s.ana = s.ana) => call(router.cases.forJob, { runId }, { context: as });
+  const runId = await s.job(poll());
+  expect(await forJob(runId)).toEqual({ caseId: null, keepable: true, removed: false, contentUntil: daysAgo(-80), full: false });
+  const { id } = await s.keep(runId);
+  expect(await forJob(runId)).toMatchObject({ caseId: id });
+  // A chat has no input to keep; a Job whose content went, or is due, has none left.
+  expect(await forJob(await s.job({ type: "manual" }))).toMatchObject({ keepable: false });
+  expect(await forJob(await s.job(poll(), { contentRemovedAt: daysAgo(1) }))).toMatchObject({ removed: true, contentUntil: null });
+  expect(await forJob(await s.job(poll(), { finishedAt: daysAgo(91) }))).toMatchObject({ removed: true, contentUntil: null });
+  for (let i = 1; i < MAX_CASES; i++) await s.keep(await s.job(poll()));
+  expect(await forJob(await s.job(poll()))).toMatchObject({ full: true });
+  const { b } = await secondWorkspace(s.owner);
+  await expect(forJob(runId, b)).rejects.toMatchObject({ code: "NOT_FOUND" });
+});

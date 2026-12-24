@@ -1245,6 +1245,7 @@ export const NOT_TOOLS: string[] = [
   // The inputs of Jobs a person keeps to check a change of an agent against: theirs to choose and see, never an agent's.
   "cases.keep",
   "cases.list",
+  "cases.forJob",
   "cases.delete",
   // Running them, and what they gave: a person checks an agent's changes.
   "cases.run",
