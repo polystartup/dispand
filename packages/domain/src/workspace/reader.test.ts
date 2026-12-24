@@ -157,6 +157,13 @@ test("a reader opens no file attached in a chat", async () => {
   const { owner, rae } = await setup();
   const held = await call(router.files.hold, { file: new File([PNG], "chat.png") }, { context: owner });
   expect(await openAttachment(owner.db, owner.files, rae.ownerId, held.id)).toBeNull();
+  // Nor one they uploaded themselves while they were a member.
+  const pat = await personContext(owner, "pat", "member");
+  const own = await call(router.files.hold, { file: new File([PNG], "mine.png") }, { context: pat });
+  const opened = await openAttachment(owner.db, owner.files, "pat", own.id);
+  expect(new Uint8Array(await new Response(opened!.body).arrayBuffer())).toEqual(PNG);
+  await owner.db.update(workspaceMembers).set({ role: "reader" }).where(eq(workspaceMembers.userId, "pat"));
+  expect(await openAttachment(owner.db, owner.files, "pat", own.id)).toBeNull();
 });
 
 test("a reader opens the built pages, told nothing of the agent; a page reads for them and changes nothing", async () => {

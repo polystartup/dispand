@@ -140,7 +140,7 @@ export async function authorizeOrganization(db: Db | Tx, userId: string, organiz
 
 /**
  * For an entry that only a row names the workspace of (a file, an OAuth callback): `placed` was
- * read under SYSTEM from that row. Runs `work` in `{ userId, ...placed }` once `roleIn` (under
+ * read under SYSTEM from that row. Runs `work`, given their role, in `{ userId, ...placed }` once `roleIn` (under
  * the person alone; `authorizeReading` to admit a reader) admits them there; null when it doesn't, or when there is no such row. Once
  * admitted, an organization the install refuses throws its refusal (`answerRefusal` answers it).
  */
@@ -148,14 +148,14 @@ export async function asMember<T>(
   db: Db,
   userId: string,
   placed: { organizationId: string; workspaceId: string } | undefined,
-  work: () => Promise<T>,
+  work: (role: ReadingRole) => Promise<T>,
   roleIn: typeof authorizeReading = authorize,
 ): Promise<T | null> {
   if (!placed) return null;
   const role = await inScope({ userId }, () => roleIn(db, userId, placed.organizationId, placed.workspaceId));
   if (!role) return null;
   refuseOrganization(db, placed.organizationId);
-  return inScope({ userId, ...placed }, work);
+  return inScope({ userId, ...placed }, () => work(role));
 }
 
 /** Where a run is: its workspace and organization, read under SYSTEM from its row, which is all a caller names. It admits no one. */
