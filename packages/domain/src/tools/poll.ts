@@ -116,8 +116,17 @@ export type PolledItem = { id: string; content: string; tooLarge: boolean };
  * is kept once. Every item is kept (the result's own size bounds them): one left for a later
  * poll could fall before the next `{{lastPoll}}` and never come back.
  */
-export function itemsOf(data: unknown, itemsPath: string, idPath: string): { items: PolledItem[]; noId: number } | { error: string } {
+export function itemsOf(
+  data: unknown,
+  itemsPath: string,
+  idPath: string,
+  continuation?: PollContinuation,
+): { items: PolledItem[]; noId: number } | { error: string } {
   const list = at(data, itemsPath);
+  // A result with nothing in it (`{}`): Google's servers leave an empty list out.
+  // Nor on a page holding only its next page's token: Drive may return one empty before the end of a large search.
+  if (list === undefined && typeof data === "object" && data !== null && !Array.isArray(data) && Object.keys(data).every((key) => key === continuation?.path))
+    return { items: [], noId: 0 };
   if (!Array.isArray(list)) return { error: itemsPath ? stored("tools.poll.noList", { path: itemsPath }) : stored("tools.poll.notList") };
   const items: PolledItem[] = [];
   const seen = new Set<string>();

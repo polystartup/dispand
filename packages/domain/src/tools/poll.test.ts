@@ -60,6 +60,14 @@ test("items are the list at the path, each with its id; without an id they are c
   expect(itemsOf([{ id: 1 }], "", "id")).toMatchObject({ items: [{ id: "1" }] });
   expect(itemsOf(data, "page", "id")).toEqual({ error: stored("tools.poll.noList", { path: "page" }) });
   expect(itemsOf({}, "", "id")).toEqual({ error: stored("tools.poll.notList") });
+  // A result with nothing in it is no item, as Google's servers answer when nothing matches; one holding something else still fails.
+  expect(itemsOf({}, "files", "id")).toEqual({ items: [], noId: 0 });
+  expect(itemsOf({ items: [] }, "files", "id")).toEqual({ error: stored("tools.poll.noList", { path: "files" }) });
+  // Nor a page holding only its next page's token, as Drive may return before the end of a large search: the walk follows it.
+  const drive = { path: "nextPageToken", argument: "pageToken" };
+  expect(itemsOf({ nextPageToken: "t" }, "files", "id", drive)).toEqual({ items: [], noId: 0 });
+  expect(itemsOf({ nextPageToken: "t" }, "files", "id")).toEqual({ error: stored("tools.poll.noList", { path: "files" }) });
+  expect(itemsOf({ nextPageToken: "t", items: [] }, "files", "id", drive)).toEqual({ error: stored("tools.poll.noList", { path: "files" }) });
   // All of them, however many: one left out could fall before the next `{{lastPoll}}`.
   expect(
     (

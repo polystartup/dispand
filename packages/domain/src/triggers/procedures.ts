@@ -742,7 +742,7 @@ export async function readPoll(
     action,
     fillLastPoll(args, since.toISOString()) as Record<string, unknown>,
   );
-  const polled = called.ok ? itemsOf(called.data, itemsPath, idPath) : { error: called.error };
+  const polled = called.ok ? itemsOf(called.data, itemsPath, idPath, continuation) : { error: called.error };
   if ("error" in polled) return { ok: false as const, tool, refused: false, message: polled.error };
   const next = called.ok && continuation ? nextToken(called.data, continuation) : { token: null };
   // A continuation the result doesn't fit fails every real poll that reaches it: a check or a trial fails too.

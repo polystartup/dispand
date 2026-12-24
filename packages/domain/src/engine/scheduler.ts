@@ -732,7 +732,7 @@ export class Scheduler {
             pages++;
             if (!called.ok && called.confirmation === "declined") confirmation = "declined";
             const next = called.ok && continuation ? nextToken(called.data, continuation) : { token: null };
-            const items = !called.ok ? { error: called.error } : "error" in next ? next : itemsOf(called.data, itemsPath, idPath);
+            const items = !called.ok ? { error: called.error } : "error" in next ? next : itemsOf(called.data, itemsPath, idPath, continuation);
             const more = called.ok && called.hasMore;
             const last = !("token" in next) || next.token === null || pages >= MAX_WALK_PAGES;
             const page = await this.db.transaction((tx) =>

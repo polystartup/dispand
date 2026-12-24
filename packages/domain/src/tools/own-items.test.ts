@@ -27,7 +27,9 @@ async function setup() {
       annotations: { readOnlyHint: true },
       call: (args) => {
         const since = /createdTime > '([^']+)'/.exec(String(args.query))?.[1] ?? "";
-        return { content: [{ type: "text", text: JSON.stringify({ files: drive.filter((f) => f.createdTime > since) }) }] };
+        const files = drive.filter((f) => f.createdTime > since);
+        // As Google answers: no `files` at all when nothing matches.
+        return { content: [{ type: "text", text: JSON.stringify(files.length ? { files } : {}) }] };
       },
     },
     { name: "create_file", call: () => ({ content: [{ type: "text", text: "{}" }] }) },
