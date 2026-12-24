@@ -18,12 +18,12 @@ type SignInFormProps = {
   failed?: { provider: string; error: string };
 };
 
-/** Better Auth's callback error codes that have words of their own: no link for this identity, and a person who is archived. */
-const providerErrors: Record<string, "providerNotLinked" | "providerArchived"> = {
-  account_not_linked: "providerNotLinked",
-  signup_disabled: "providerNotLinked",
-  unable_to_create_session: "providerArchived",
-};
+/** Better Auth's callback error codes that have words of their own: no link for this identity, and a person who is archived. A Map: the code is read from the address, and an object has a `constructor`. */
+const providerErrors = new Map<string, "providerNotLinked" | "providerArchived">([
+  ["account_not_linked", "providerNotLinked"],
+  ["signup_disabled", "providerNotLinked"],
+  ["unable_to_create_session", "providerArchived"],
+]);
 
 /**
  * The sign-in form, or the build's shell's sign-in in its place (`signIn`), which gets the
@@ -82,7 +82,7 @@ function PasswordSignIn({ email, onSuccess, providers = [], returnTo, failed }: 
     <>
       {returned && name && (
         <p role="alert" className="mb-4 text-[13px] text-danger">
-          {t(`signIn.${providerErrors[returned.error] ?? "providerFailed"}`, { name })}
+          {t(`signIn.${providerErrors.get(returned.error) ?? "providerFailed"}`, { name })}
         </p>
       )}
       <form
