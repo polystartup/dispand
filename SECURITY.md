@@ -329,6 +329,9 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`trial.test.ts`](packages/domain/src/engine/trial.test.ts): "trying a schedule that is off starts one Job now, a trial, steered from its start, and leaves the trigger off and unfired",
   "a runner too old for a steered start refuses a trial, and the trigger says why before anyone presses",
   "a Table change is tried on a recorded change it watches and whose row meets its conditions now; one they refuse isn't offered or tried";
+  [`case-runs.test.ts`](packages/domain/src/jobs/case-runs.test.ts): "a run stops at its first change, kept as it was called: no row, nobody asked",
+  "a run stops at an outside tool's action, which is never called, and at a memory it would write",
+  "a run that asks a question stops, its text kept, routed to nobody";
   [`community.test.ts`](packages/domain/src/plugins/community.test.ts): "community skills › an install from a repository the directory gave is marked, and its card shows what the token binds";
   [`steered.test.ts`](packages/domain/src/platform/steered.test.ts): "steered › every tool is free for a steered Job, or a change it proposes, or refused";
   "steered › the tools whose results come from outside are exactly these, and each steers the Job that reads them";

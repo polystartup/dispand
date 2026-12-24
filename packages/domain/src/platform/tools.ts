@@ -1246,6 +1246,9 @@ export const NOT_TOOLS: string[] = [
   "cases.keep",
   "cases.list",
   "cases.delete",
+  // Running them, and what they gave: a person checks an agent's changes.
+  "cases.run",
+  "cases.results",
   // A person's own profile: written by them, never by an agent.
   "profile.get",
   "profile.update",
