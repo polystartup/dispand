@@ -269,7 +269,8 @@ function loosened(agents: Setup["agents"], tools: Setup["tools"]): Loosened[] {
       const saved = a.permissions.get(tool.id);
       if (!saved || !a.tools.some((t) => t.toolId === tool.id && t.explicit)) return [];
       const there = asAdded(tool);
-      const runs = defaultUnasked(there);
+      // A tool by URL with no key lists its actions once added there, and an agent drafted and made later takes their defaults.
+      const runs = defaultUnasked(entryOf(tool) ? there : { catalogId: null, actions: tool.actions });
       // One listed here that nobody decided on asks.
       const undecided = enabledActions(tool).flatMap(({ name }) => ([...saved.unasked, ...saved.denied, ...saved.asks].includes(name) ? [] : [name]));
       const as =

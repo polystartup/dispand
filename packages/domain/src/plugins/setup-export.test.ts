@@ -537,7 +537,7 @@ test("an action that would be freer there is a line of its own, here and in the 
   await set(agent.id, mail.id, "send_message", "off");
   await set(agent.id, mail.id, "create_draft", "ask");
   await set(agent.id, code.id, "get_me", "off");
-  // Every action of a tool by URL asks there: only an Off is freer.
+  // A tool by URL with no key: a read-only action runs by default there, so its Ask is freer too.
   await set(agent.id, byUrl.id, "read", "ask");
   await set(agent.id, byUrl.id, "write", "off");
   // The entry's second tool is the same one there.
@@ -551,6 +551,7 @@ test("an action that would be freer there is a line of its own, here and in the 
     "create_draft of Microsoft mail was Ask for Billing: set it again",
     "get_me of GitHub was Off for Billing: set it again",
     "get_message of Microsoft mail was Off for Sales: set it again",
+    "read of Case law was Ask for Billing: set it again",
     "search_code of GitHub was Off for the whole workspace: set it again",
     "search_messages of Microsoft mail was Off for polls: set it again",
     "send_message of Microsoft mail was Off for Billing: set it again",
