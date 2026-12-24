@@ -11,7 +11,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { api, orpc } from "../../lib/api.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { box, Check, FormField, Section, toggled } from "./parts.tsx";
-import { useDefinitionPicks } from "./PluginDefinitionPicks.tsx";
+import { type DefinitionPick, useDefinitionPicks } from "./PluginDefinitionPicks.tsx";
 import { CommunityNote, RunsNatively } from "./PluginNative.tsx";
 import { acceptedScan, asScan, PluginScan, restartScanPolls, scanAllows, useLiveScan } from "./PluginScan.tsx";
 import { useWorkspaces } from "../../lib/workspace.tsx";
@@ -19,16 +19,21 @@ import { useWorkspaces } from "../../lib/workspace.tsx";
 type Preview = Awaited<ReturnType<typeof api.plugins.preview>>;
 
 /** The install sheet of a plugin: what it brings (skills and agents ticked by default, MCP servers not), and what is never imported. Mount it only while open. */
+type Picked = { skills: string[]; setup: DefinitionPick };
+
 export function PluginInstallSheet({
   marketplaceId,
   entryName,
   description,
+  picked,
   onClose,
 }: {
   marketplaceId: string;
   entryName: string;
   /** The entry's description, quoted on the scan's card as the plugin's own words. */
   description?: string | null;
+  /** What starts ticked, from a proposal a manager installs themselves: its skills and setup, nothing else. */
+  picked?: Picked;
   onClose: () => void;
 }) {
   const { t } = useTranslation("plugins");
@@ -75,6 +80,7 @@ export function PluginInstallSheet({
             <InstallForm
               key={preview.data.digest ?? preview.data.reviewed}
               description={description}
+              picked={picked}
               again={again}
               onScanAgain={() => void scanAgain()}
               marketplaceId={marketplaceId}
@@ -101,6 +107,7 @@ function InstallForm({
   entryName,
   preview,
   description,
+  picked: preset,
   again,
   onScanAgain,
   onClose,
@@ -110,6 +117,7 @@ function InstallForm({
   entryName: string;
   preview: Preview;
   description?: string | null;
+  picked?: Picked;
   again: boolean;
   onScanAgain: () => void;
   onClose: () => void;
@@ -124,10 +132,10 @@ function InstallForm({
   const harnesses = useQuery(orpc.harnesses.list.queryOptions());
   const install = useMutation(orpc.plugins.install.mutationOptions());
   const httpServers = preview.mcpServers.filter((s) => s.type === "http");
-  const [skills, setSkills] = useState(() => new Set(preview.skills.map((s) => s.name)));
+  const [skills, setSkills] = useState(() => new Set(preview.skills.map((s) => s.name).filter((n) => !preset || preset.skills.includes(n))));
   // Unticked: ticking a server is choosing to send its settings to the URL it shows.
   const [servers, setServers] = useState(() => new Set<string>());
-  const [agents, setAgents] = useState(() => new Set(preview.agents.map((a) => a.name)));
+  const [agents, setAgents] = useState(() => new Set(preset ? [] : preview.agents.map((a) => a.name)));
   const [harnessId, setHarnessId] = useState("");
   // Kept whole for the agents a manager grants it on their page: nothing to choose here.
   const native = preview.nativeAvailable;
@@ -136,7 +144,7 @@ function InstallForm({
   const [error, setError] = useState<string | null>(null);
   const [setupNotes, setSetupNotes] = useState<string[]>([]);
   // The definitions to set up with the install: their rights shown here, as no proposal shows them.
-  const definitionPicks = useDefinitionPicks(preview.definitions, harnesses.data, true);
+  const definitionPicks = useDefinitionPicks(preview.definitions, harnesses.data, true, preset?.setup);
   const setSetting = (server: string, name: string, value: string) => setSettings((prev) => ({ ...prev, [server]: { ...prev[server], [name]: value } }));
 
   async function submit(unscanned = false) {

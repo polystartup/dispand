@@ -150,14 +150,14 @@ test("while the scan runs Install stays off, the choice is offered, and ticks su
       { name: "lint", description: "" },
     ],
   });
-  let finish: (value: { scan: ScanState }) => void = () => undefined;
+  let finish: (value: { scan: ScanState; by: typeof BY }) => void = () => undefined;
   fake.plugins.scanOf.mockReturnValue(new Promise((resolve) => (finish = resolve)));
   openInstall();
   expect(await screen.findByText("Being scanned")).toBeTruthy();
   expect(screen.getByText("Install turns on when the scan finishes.")).toBeTruthy();
   expect((installButton() as HTMLButtonElement).disabled).toBe(true);
   await userEvent.click(screen.getByRole("checkbox", { name: /lint/ }));
-  finish({ scan: scanned([], "clean") });
+  finish({ scan: scanned([], "clean"), by: BY });
   await screen.findByText("Scan finished: nothing found in what we looked for.");
   expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /lint/ }).checked).toBe(false);
   expect((installButton() as HTMLButtonElement).disabled).toBe(false);
@@ -370,7 +370,7 @@ test("Scan again after the poll saw the scan fail follows the new scan, not the 
     digest: DIGEST,
     by: BY,
   });
-  fake.plugins.scanOf.mockResolvedValueOnce({ scan: { status: "failed" } }).mockResolvedValue({ scan: scanned([], "clean") });
+  fake.plugins.scanOf.mockResolvedValueOnce({ scan: { status: "failed" }, by: BY }).mockResolvedValue({ scan: scanned([], "clean"), by: BY });
   fake.plugins.nativePreview.mockResolvedValue(native({ status: "pending" }) as never);
   render(
     <QueryClientProvider client={createQueryClient()}>
@@ -384,7 +384,7 @@ test("Scan again after the poll saw the scan fail follows the new scan, not the 
 
 test("Scan again on the install sheet after the poll saw the scan fail follows the new scan", async () => {
   fake.plugins.preview.mockResolvedValue(preview({ status: "pending" }));
-  fake.plugins.scanOf.mockResolvedValueOnce({ scan: { status: "failed" } }).mockResolvedValue({ scan: scanned([], "clean") });
+  fake.plugins.scanOf.mockResolvedValueOnce({ scan: { status: "failed" }, by: BY }).mockResolvedValue({ scan: scanned([], "clean"), by: BY });
   openInstall();
   await userEvent.click(await screen.findByRole("button", { name: "Scan again" }));
   await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Install" }).disabled).toBe(false));
@@ -427,7 +427,7 @@ test("an update after Scan again hands back the preview it applied, not the one 
 });
 
 test("Scan again that reads other content closes the unscanned warning opened on the old one", async () => {
-  fake.plugins.scanOf.mockResolvedValue({ scan: { status: "pending" } });
+  fake.plugins.scanOf.mockResolvedValue({ scan: { status: "pending" }, by: BY });
   fake.plugins.updatePreview.mockResolvedValue({ ...updatePreview({ status: "pending" }), digest: "e".repeat(64) } as UpdatePreview);
   render(
     <QueryClientProvider client={createQueryClient()}>

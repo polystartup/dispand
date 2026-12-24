@@ -108,7 +108,7 @@ export async function readForReview(
 /** The scan of a digest a preview showed, asking nothing: what an open card reads while a scan runs. Without plugin scans, none. */
 const scanOf = memberProcedure.input(z.object({ digest: z.string().regex(/^[0-9a-f]{64}$/) })).handler(async ({ input, context }) => {
   const scan = context.pluginScans ? await context.pluginScans.scanOf(input.digest) : null;
-  return { scan: scan && context.job ? forJob(scan) : scan };
+  return { scan: scan && context.job ? forJob(scan) : scan, by: context.pluginScans?.by ?? null };
 });
 
 const preview = memberProcedure

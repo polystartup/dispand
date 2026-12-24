@@ -87,6 +87,7 @@
     "installed": "Installé",
     "installLabel": "Installer {{name}}",
     "install": "Installer",
+    "blocked": "Bloqué : logiciel malveillant",
     "unsupported": "Source non prise en charge : {{reason}}",
     "showing": "{{shown}} affichés sur {{count}}. Recherchez pour affiner."
   },

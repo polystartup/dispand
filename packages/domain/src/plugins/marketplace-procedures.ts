@@ -317,10 +317,20 @@ export const discover = memberProcedure.input(z.object({ query: z.string().max(2
     ),
   );
   const query = input.query?.trim().toLowerCase() ?? "";
-  return markets.flatMap((m) =>
-    m.entries
-      .filter((e) => !query || e.name.toLowerCase().includes(query) || (e.description ?? "").toLowerCase().includes(query))
-      .map((e) => ({ marketplaceId: m.id, marketplace: m.name, entry: entryView(e), installed: installed.has(`${m.id}\n${e.name}`) })),
+  const scans = context.pluginScans;
+  return Promise.all(
+    markets.flatMap((m) =>
+      m.entries
+        .filter((e) => !query || e.name.toLowerCase().includes(query) || (e.description ?? "").toLowerCase().includes(query))
+        .map(async (e) => ({
+          marketplaceId: m.id,
+          marketplace: m.name,
+          entry: entryView(e),
+          installed: installed.has(`${m.id}\n${e.name}`),
+          // Only where the install scans plugins: without it, the rows are today's.
+          ...(scans ? { blocked: await scans.blocked(m.url, e.name) } : {}),
+        })),
+    ),
   );
 });
 

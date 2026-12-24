@@ -122,5 +122,7 @@ export function devPluginScans(): PluginScans {
           return s?.status === "scanned" && s.verdict === "malicious";
         }),
       ),
+    // By name, as its scans: whether or not anyone opened the entry yet.
+    blocked: async (_url, entryName) => entryName.includes("malware"),
   };
 }

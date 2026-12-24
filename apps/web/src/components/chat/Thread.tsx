@@ -48,6 +48,8 @@ import { ProposalSummary } from "../questions/ProposalSummary.tsx";
 import { pageOf, PageReady } from "../questions/PageProposal.tsx";
 import { ConsentPrompt } from "../questions/ConsentPrompt.tsx";
 import { approvalWords, QuestionForm } from "../questions/QuestionForm.tsx";
+import type { ProposalView } from "../questions/ProposalItems.tsx";
+import { NO_GATE, ProposalScanGate, type ScanGate, scannedInstalls } from "../questions/ProposalScan.tsx";
 import { Button } from "../ui/button.tsx";
 import { AgentText } from "./AgentText.tsx";
 import { ChatLine, ChatMoved, pickedIn } from "./ChatMoved.tsx";
@@ -251,7 +253,7 @@ const QuestionPart: ToolCallMessagePartComponent<{ questionId: string }> = ({ ar
             <p role="status">{t("conflict")}</p>
           ) : (
             <>
-              <ProposalDecisions busy={stopping || answer.isPending || answer.isSuccess} onAnswer={onAnswer} />
+              <ProposalDecisions proposal={q.proposal} busy={stopping || answer.isPending || answer.isSuccess} onAnswer={onAnswer} />
               {answer.error && (
                 <p role="alert" className="text-[13px] text-danger">
                   {answer.error.message}
@@ -352,18 +354,22 @@ function ProposalCard({ question, children, ref }: { question: Question; childre
 }
 
 /** A change is asked for by writing in the conversation, which approves nothing (`ChatComposer`). */
-function ProposalDecisions({ busy, onAnswer }: { busy: boolean; onAnswer: (value: Answer) => void }) {
+function ProposalDecisions({ proposal, busy, onAnswer }: { proposal: ProposalView; busy: boolean; onAnswer: (value: Answer) => void }) {
   const { t } = useTranslation("questions");
-  return (
+  // A plugin it installs: Approve waits for its scan, and malware leaves only Decline (`ProposalScanGate`).
+  const decisions = (gate: ScanGate = NO_GATE) => (
     <div className="flex flex-wrap gap-2">
-      <Button disabled={busy} onClick={() => onAnswer({ kind: "permission", decision: "allow" })}>
-        {t("approve")}
-      </Button>
+      {!gate.blocked && (
+        <Button disabled={busy || gate.waiting} onClick={() => onAnswer({ kind: "permission", decision: "allow" })}>
+          {t("approve")}
+        </Button>
+      )}
       <Button variant="secondary" disabled={busy} onClick={() => onAnswer({ kind: "permission", decision: "deny" })}>
         {t("proposal.decline")}
       </Button>
     </div>
   );
+  return scannedInstalls(proposal) ? <ProposalScanGate proposal={proposal}>{decisions}</ProposalScanGate> : decisions();
 }
 
 /** Copy and read aloud only text messages: tool traces and questions have their own controls. */

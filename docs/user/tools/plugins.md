@@ -137,9 +137,9 @@ Some Dispand installs scan a plugin before it is installed or updated. Where you
 
 While the scan runs, the sheet says "Being scanned" and **Install** stays off until it finishes. You can keep the sheet open or come back later. A manager can also choose **Install without a scan…**, read the warning, then confirm with **Install without a scan**. The scan keeps running after you install. If the scan didn't finish, or can't run right now, a manager can press **Scan again**, on any of the three sheets. When **Scan again** on an update reads a newer version, the choices you made on the sheet are cleared: make them again.
 
-A version found to be malware reads "This version is blocked" and can't be installed in any workspace. If you think the scan is wrong, write to the address the sheet gives, with the code it shows.
+A version found to be malware reads "This version is blocked" and can't be installed in any workspace. If you think the scan is wrong, write to the address the sheet gives, with the code it shows. In Discover, such a plugin reads "Blocked: malware" where **Install** was; its name still opens the sheet, so you can read why.
 
-An update applies at once only when its scan is finished with no warning. Approving a native revision always waits for a finished scan. An agent's proposal never installs a plugin without a scan. Members see the scan, but only managers and the organization owner can install.
+An update applies at once only when its scan is finished with no warning. Approving a native revision always waits for a finished scan. An agent's proposal never installs a plugin without a scan: its card shows the scan, and **Approve** turns on when the scan finishes. To install it before then, choose **Install it myself…**: the install sheet opens with the proposal's skills and setup ticked, and the warning is there. A proposal to install a blocked version leaves only **Deny**. If scans are turned off after a proposal is made, its **Approve** no longer waits. Members see the scan, but only managers and the organization owner can install.
 
 ## Safety
 

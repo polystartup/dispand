@@ -28,6 +28,7 @@ function fakeScans(states: Record<string, ScanState> = {}) {
     scanOf: async (digest) => states[digest] ?? null,
     latestScanned: async () => null,
     malicious: async (digests) => new Set(digests.filter((d) => states[d]?.status === "scanned" && states[d].verdict === "malicious")),
+    blocked: async () => false,
     by: { name: "Scanner", contact: "scans@example.com" },
   };
   return { scans, states, asked };
@@ -269,6 +270,7 @@ test("an unscanned write is judged on the state its own ask returns, a scan that
     scanOf: async () => null,
     latestScanned: async () => null,
     malicious: async () => new Set(),
+    blocked: async () => false,
     by: { name: "S", contact: "s@example.com" },
   };
   await expect(checkScan({ pluginScans: scans, access: { organizationId: "org" } }, r, where, "unscanned", "a")).rejects.toMatchObject({
@@ -284,13 +286,13 @@ test("scanOf reads a digest's scan without asking: quotes for people, none for a
     const { digest, by } = await m.preview();
     expect(by).toEqual({ name: "Scanner", contact: "scans@example.com" });
     const before = asked.length;
-    expect(await call(router.plugins.scanOf, { digest: digest! }, { context: m.ctx })).toEqual({ scan: null });
+    expect(await call(router.plugins.scanOf, { digest: digest! }, { context: m.ctx })).toEqual({ scan: null, by });
     states[digest!] = scanned("warnings");
     expect(JSON.stringify(await call(router.plugins.scanOf, { digest: digest! }, { context: m.ctx }))).toContain("secret-quote");
     const job = { ...m.ctx, job: await jobIdentity(m.ctx) };
     expect(JSON.stringify(await call(router.plugins.scanOf, { digest: digest! }, { context: job }))).not.toContain("secret-quote");
     expect(asked.length).toBe(before);
-    expect(await call(router.plugins.scanOf, { digest: digest! }, { context: { ...m.ctx, pluginScans: undefined } })).toEqual({ scan: null });
+    expect(await call(router.plugins.scanOf, { digest: digest! }, { context: { ...m.ctx, pluginScans: undefined } })).toEqual({ scan: null, by: null });
   } finally {
     m.remove();
   }
@@ -303,4 +305,19 @@ test("forJob carries possible malware no second check confirmed, without its lin
   const job = forJob({ ...state, report: { ...state.report, findings: [unconfirmed] } });
   expect(JSON.stringify(job)).not.toContain("secret-quote");
   expect(job).toMatchObject({ findings: [{ kind: "unconfirmedMalware", severity: "warning", file: "lib/x.js", line: 1 }] });
+});
+
+test("Discover says which entries are blocked, only where the install scans plugins", async () => {
+  const { scans } = fakeScans();
+  const asked: string[] = [];
+  const m = await market({ ...scans, blocked: async (url, entryName) => (asked.push(url), entryName === "law-firm") });
+  try {
+    const rows = await call(router.plugins.discover, {}, { context: m.ctx });
+    expect(rows.map((r) => [r.entry.name, r.blocked])).toEqual([["law-firm", true]]);
+    expect(asked).toEqual([m.repo.url]);
+    const today = await call(router.plugins.discover, {}, { context: { ...m.ctx, pluginScans: undefined } });
+    expect(today.every((r) => !("blocked" in r))).toBe(true);
+  } finally {
+    m.remove();
+  }
 });
