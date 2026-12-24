@@ -56,6 +56,7 @@ An agent can ask for approval in its own words. The card shows the agent's text 
 An agent that changes how the workspace is set up, such as Stem, proposes changes instead of making them. The card opens on what the changes achieve, in the agent's words, or on "The agent asks you to approve these changes. Approving lets it make exactly these, once each." It shows each change: a table as its fields will be, with what changes marked, triggers on a schedule under **Schedules**, and the rest one by one. In the Inbox you answer with **Approve** or **Deny**; in the chat, with **Approve** or **Decline**.
 
 - Approving grants nothing beyond the listed changes. If one change is refused when the agent makes it, the changes already made stay made.
+- If someone changes a workflow while a proposal to change it waits, approving doesn't undo their version: the agent's change is refused, and it proposes again from the workflow as it is.
 - A change that can't be undone says "This can't be undone."
 - A proposal can carry an **On approval** block. With more than one change, it opens with a short overview, such as "3 new agents can work on data in Ventures and Work". It is the last thing above the buttons. Under the overview, sections list who follows third-party instructions, what costs change and what will be lost. **Access and other details** opens who gains access, who receives information and what else starts running. Read them before you approve.
 - A proposal holds at most 60 changes and 64 KiB.

@@ -119,6 +119,27 @@ test("an approved item creates a workflow and a second its next version, as its 
   expect(await s.tool("workflows_save", { name: "Direct", def: withAgent(s.agent.id) })).toMatchObject({ ok: false, error: expect.stringMatching(/approval/) });
 });
 
+test("an approved save of a workflow someone changed since it was proposed is refused, and keeps their version", async () => {
+  const s = await setup();
+  const { context } = s;
+  const { id } = await call(router.workflows.create, { name: "Refunds" }, { context });
+  const save = (name: string, prompt: string) => call(router.workflows.update, { id, name, def: withAgent(s.agent.id, prompt) }, { context });
+  await save("Refunds", "Refund.");
+  for (const [name, prompt] of [
+    ["Refunds", "Never refund more than 50 euros."],
+    ["Small refunds", "Never refund more than 50 euros."],
+  ] as const) {
+    const proposalId = s.idOf(await s.propose([{ tool: "workflows_save", input: { id, name: "Refunds", def: withAgent(s.agent.id, "Refund at once.") } }]));
+    // While the Approval waits: a new definition, then a new name alone.
+    await save(name, prompt);
+    await approveAs(context.db, proposalId, context.ownerId);
+    expect(await s.tool("proposal_apply", { proposalId })).toMatchObject({
+      output: { items: [{ outcome: "refused", error: expect.stringContaining("changed since") }] },
+    });
+    expect(await call(router.workflows.get, { id }, { context })).toMatchObject({ name, def: withAgent(s.agent.id, prompt) });
+  }
+});
+
 test("a workflow names the tables and fields the same proposal makes, a new table's Name field too", async () => {
   const s = await setup();
   const def: unknown = {

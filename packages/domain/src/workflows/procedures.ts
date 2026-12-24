@@ -239,7 +239,10 @@ export const SaveInput = z.object({
  * an id, a new workflow at version 1. The editor's save and an agent's approved `workflows_save`.
  */
 async function save(
-  context: Pick<InitialContext, "db" | "job" | "now" | "approvedBy"> & { actorId: string; access: { organizationId: string; workspaceId: string } },
+  context: Pick<InitialContext, "db" | "job" | "now" | "approvedBy" | "approvedOver"> & {
+    actorId: string;
+    access: { organizationId: string; workspaceId: string };
+  },
   input: z.infer<typeof SaveInput>,
 ) {
   const workflow = input.id === undefined ? null : await find(context, input.id);
@@ -267,6 +270,8 @@ async function save(
     const [current] = await tx.select().from(workflowsTable).where(eq(workflowsTable.id, workflow.id)).for("update");
     // Deleted meanwhile (an autosave racing the delete): nothing more is saved.
     if (current!.archivedAt) throw new ORPCError("NOT_FOUND", message("workflows.notFound"));
+    const over = context.approvedOver;
+    if (over && (over.version !== current!.currentVersion || over.name !== current!.name)) throw new ORPCError("CONFLICT", message("workflows.moved"));
     const [stored] = await tx
       .select({ def: workflowVersions.def })
       .from(workflowVersions)

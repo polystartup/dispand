@@ -466,6 +466,7 @@
   "workflows": {
     "notFound": "This workflow doesn't exist.",
     "versionNotFound": "This version of the workflow doesn't exist.",
+    "moved": "This workflow changed since this change was proposed: read it again, then propose the change again.",
     "runNotFound": "This run doesn't exist.",
     "triggerNotFound": "This trigger doesn't exist.",
     "agentNotFound": "This agent doesn't exist.",
