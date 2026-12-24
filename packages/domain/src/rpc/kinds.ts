@@ -183,7 +183,6 @@ export const WRITES: string[] = [
   "runs.editQueued",
   "runs.removeQueued",
   "runs.interruptChat",
-  "runs.stop",
   "runs.share",
   "runs.unshare",
   "runs.acknowledge",
@@ -268,6 +267,8 @@ export const FOR_RUNNING: string[] = [
   "questions.answer",
   // The second half of an answer another person gave a personal action.
   "questions.consent",
+  // Ends one: a hold must not leave a runaway Job going.
+  "runs.stop",
 ];
 
 /** Changes no workspace's content: a person's own account, the organization itself, and the hold. These go on while one is held. */

@@ -622,6 +622,19 @@ test("while held, a paused root's Approval is answered while a Job of it runs; a
   await answer("q_step");
 });
 
+test("while held, a running Job is stopped by whoever may stop it, and by nobody else", async () => {
+  const s = await mailDesk();
+  const { context } = s;
+  const [first, second] = [await s.start(), await s.start()];
+  const manager = naming(await personContext(context, "user_mo", "manager"), context);
+  const plain = naming(await personContext(context, "user_bo", "member"), context);
+  await hold(context);
+  await expect(call(router.runs.stop, { runId: first }, { context: plain })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await call(router.runs.stop, { runId: first }, { context: manager });
+  await call(router.runs.stop, { runId: second }, { context });
+  expect([await s.statusOf(first), await s.statusOf(second)]).toEqual(["failed", "failed"]);
+});
+
 test("a connected app reads a held workspace in the conversation it has, and neither starts one nor changes anything", async () => {
   const owner = await setup();
   const { db, ownerId: userId, organizationId, workspaceId } = owner;
