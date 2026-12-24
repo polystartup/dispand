@@ -100,6 +100,21 @@ test("buildApp keeps first-run setup on unless told otherwise", async () => {
   expect([on.setup, off.setup]).toEqual([true, false]);
 });
 
+test("buildApp gives the procedures the invitation e-mail an entry sends, and none by default", async () => {
+  const { db } = await recordingDb();
+  const config = loadServerConfig({ DATABASE_URL: "pglite://memory" }, "development");
+  const inviteEmail = async () => "sent" as const;
+  // Through the entry other servers build with, so its option reaches the app.
+  const [given, plain] = [await buildThroughEntry(db, config, { inviteEmail }), buildApp(db, config)];
+  onTestFinished(async () => {
+    for (const built of [given, plain]) {
+      await built.hub.close();
+      await built.engine.stop();
+    }
+  });
+  expect([given.inviteEmail, plain.inviteEmail]).toEqual([inviteEmail, undefined]);
+});
+
 test("buildApp's cloud calls reserve on the connection its embedder names", async () => {
   const { db } = await recordingDb();
   const config = loadServerConfig({ DATABASE_URL: "pglite://memory" }, "development");

@@ -24,6 +24,19 @@ import type { PrimitiveDefinition } from "../plugins/definitions.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import type { SkillsDirectory } from "../plugins/skills-directory.ts";
 
+/** An invitation as `inviteEmail` is given it: one per invitation, however many workspaces it is for. */
+export type InvitationEmail = {
+  /** The invited address. */
+  email: string;
+  organizationName: string;
+  workspaces: { workspaceName: string; role: "manager" | "member" }[];
+  /** `language`: the page language they chose, null when it follows their browser's. */
+  inviter: { id: string; name: string; language: string | null };
+  /** The invitation page with the raw token: only the invited address may get it. */
+  link: string;
+  expiresAt: Date;
+};
+
 /** What the web server gives every request. */
 export type InitialContext = {
   db: Db;
@@ -37,6 +50,11 @@ export type InitialContext = {
   setup?: boolean;
   /** True where the install offers deleting a workspace (`organization.deleteWorkspace`); off by default: an install of one workspace never does. */
   deleteWorkspaces?: boolean;
+  /**
+   * Sends an invitation by e-mail, for an edition that sends mail; unset, the inviter hands the link over. Called once the
+   * invitation is committed, and awaited by the inviter's request. `limited`: the inviter sent the most for today.
+   */
+  inviteEmail?: (invitation: InvitationEmail) => Promise<"sent" | "limited" | "failed">;
   engine: Engine;
   /** This process's scheduler, for how long ago it last ticked (`system.status`); absent where none is given. */
   scheduler?: Pick<Scheduler, "sinceTick">;

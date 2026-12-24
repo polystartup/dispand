@@ -66,7 +66,8 @@
   opened dropped (`isOpenedSecret`, the check `telemetry/redact.ts` makes): the structure is the
   redaction. `recordAudit` writes in the transaction of the change it records, so a rolled-back
   change leaves no row; `recordAuditAfter` writes after a call outside the database and only
-  logs and counts a failure. Only Jobs (`runs.source = "agent"`) have rows. Written today: the
+  logs and counts a failure. `recordEmailed` alone adds to rows already written: `emailed` on an invitation's
+  `workspace.invited` rows, once its e-mail has gone (after their transaction). Only Jobs (`runs.source = "agent"`) have rows. Written today: the
   engine's `createJob` (`job.created`, its actor whoever called it: the person, the asking Job of
   a consult, else the scheduler), `openSession` (`job.queued` when the start waits for a slot,
   `job.started` with the harness and runner) and `resume` (`job.started`, `status: resumed`),
