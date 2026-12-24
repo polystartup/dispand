@@ -10,6 +10,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { orpc } from "../../lib/api.ts";
 import { AddRunner } from "./AddRunner.tsx";
 import type { Runner } from "./HarnessSheet.tsx";
+import { RunnerDisk } from "./RunnerDisk.tsx";
 import { MoveRunner, RunnerWork } from "./MoveRunner.tsx";
 import { cliLabels, FormField, missingKey } from "./parts.tsx";
 import { Subscriptions } from "./Subscriptions.tsx";
@@ -131,6 +132,7 @@ function EditRunner({ runner, onDone }: { runner: Runner; onDone: () => void }) 
           </p>
         )}
       </div>
+      <RunnerDisk runner={runner} />
       <Subscriptions runner={runner} />
       <RunnerWork runner={runner} />
       {manages && <MoveRunner runner={runner} />}

@@ -363,6 +363,18 @@
     "abandon": "Déplacer {{name}} quand même, en abandonnant le parcours de son interrogation et ses éléments en attente",
     "abandoned": "Le parcours de l’interrogation de {{name}} et ses éléments en attente ont été abandonnés."
   },
+  "disk": {
+    "title": "Disque",
+    "low": "Disque presque plein : {{free}} libres",
+    "free": "{{free}} libres sur {{total}}",
+    "runs": "Dossiers d’exécution : {{size}}",
+    "cleanup_one": "Les dossiers d’exécution inutilisés depuis {{count}} jour sont supprimés.",
+    "cleanup_other": "Les dossiers d’exécution inutilisés depuis {{count}} jours sont supprimés.",
+    "cleanupOff": "Le nettoyage est désactivé : les anciens dossiers d’exécution restent sur la machine. Pour l’activer, définissez keepRunsDays dans le <docs>config.json</docs> du runner.",
+    "notReported": "Ce runner n’a pas encore indiqué son disque. Mettez-le à jour pour le voir.",
+    "mayFail": "Les Jobs de ce runner peuvent échouer quand le disque est plein.",
+    "reported": "Indiqué {{when}}"
+  },
   "planLimits": {
     "label": "Forfait :",
     "fiveHour": "5 heures",

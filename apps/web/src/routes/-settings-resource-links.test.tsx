@@ -195,3 +195,15 @@ test("a memory link is replaced on dismissal and a new memory draft never change
   });
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/settings/plugins/installed"));
 });
+
+test("the runners list warns of a runner's disk almost full, and its sheet has its disk", async () => {
+  const disk = { freeBytes: 1.8e9, totalBytes: 40e9, runsBytes: 3.1e9, keepRunsDays: 90, reportedAt: new Date().toISOString() };
+  fake.runners.list.mockResolvedValue([runnerRow(), { ...runnerRow({ id: "r2", name: "Full box" }), disk }]);
+  fake.runners.work.mockResolvedValue({ work: [], otherWork: false, tools: [] });
+  fake.runners.subscriptions.mockResolvedValue([]);
+  await open("/settings/harnesses/runners");
+  const row = await screen.findByRole("button", { name: /Full box.*No CLI reported yet · Disk almost full: 1.8 GB free/ });
+  expect(screen.queryByRole("button", { name: /Workstation.*Disk/ })).toBeNull();
+  await userEvent.click(row);
+  expect(within(await screen.findByRole("region", { name: "Disk" })).getByText("1.8 GB free of 40 GB")).toBeTruthy();
+});
