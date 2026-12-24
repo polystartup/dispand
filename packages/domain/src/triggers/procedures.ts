@@ -32,7 +32,7 @@ import { pages, user, widgets, workspaces } from "../db/schema.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { closedTriggers, openTrigger, recordedName, triggerReader } from "./access.ts";
 import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
-import { privateUseAfter } from "./private-use.ts";
+import { privatePolled, privateUseAfter } from "./private-use.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
 import { signingSecretAad } from "./signatures.ts";
 import { ownershipAfter, ownershipChanges, personOfCall } from "../runners/grants.ts";
@@ -465,8 +465,8 @@ const update = memberProcedure
         person: personOfCall(context),
         asked: input.access,
       });
-      // Another owner's poll starts from the present, as one that reads something else.
-      const pollTaken = config.kind === "poll" && owned.ownerId !== previous.ownerId;
+      // A poll of a private account starts from the present once whose it reads changes, as one that reads something else.
+      const pollTaken = (owned.ownerId !== previous.ownerId || privateOpenedBy !== previous.privateOpenedBy) && (await privatePolled(tx, config)) !== null;
       // Items a poll found waiting under the trigger's old source are never told under the new one.
       if (pollTaken || rebaselines(previous, config, enabled)) {
         const waiting = and(eq(pollItems.triggerId, previous.id), eq(pollItems.status, "deferred"));

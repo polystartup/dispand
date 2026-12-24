@@ -11,7 +11,7 @@ import type { TriggerConfig } from "./model.ts";
 // it still holds is read at each use (`ownTrigger`, `runners/grants.ts`).
 
 /** The tool of private accounts a poll reads; null for one of a shared account and for any other trigger. */
-async function privatePolled(tx: Tx, config: TriggerConfig): Promise<string | null> {
+export async function privatePolled(tx: Tx, config: TriggerConfig): Promise<string | null> {
   if (config.kind !== "poll") return null;
   const [tool] = await tx
     .select({ id: tools.id })

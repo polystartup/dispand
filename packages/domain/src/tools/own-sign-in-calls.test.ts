@@ -16,6 +16,7 @@ import {
   tools,
   toolSignInAgents,
   toolSignIns,
+  triggers,
   user,
   workspaceMembers,
 } from "../db/schema.ts";
@@ -353,7 +354,7 @@ test.each(Object.entries(ENDS).flatMap(([how, end]) => MODES.map((mode) => [mode
   },
 );
 
-test("a poll of a tool of private accounts is skipped with why, whoever is connected", async () => {
+test("a poll of a tool of private accounts reads with its trigger's owner's while the use they opened holds; else it is skipped with why, whoever is connected", async () => {
   const s = await setup();
   const { context, pat, toolId, agent } = s;
   await s.signIn("pat");
@@ -363,6 +364,19 @@ test("a poll of a tool of private accounts is skipped with why, whoever is conne
     now: () => new Date(Date.now() + 600_000),
     polls: pollCaller(s.installed, { call: () => Promise.reject(new Error("no runner")) }),
   });
+  const due = () =>
+    context.db
+      .update(triggers)
+      .set({ nextFireAt: new Date(0) })
+      .where(eq(triggers.id, trigger.id));
+  await scheduler.poll();
+  const [first] = await context.db.select().from(polls).where(eq(polls.triggerId, trigger.id));
+  expect([first!.status, s.accounts()]).toEqual(["baseline", ["pat"]]);
+  await context.db.delete(polls);
+  // Someone else's now: the use Pat opened ended with it.
+  await context.db.update(triggers).set({ ownerId: "sam" }).where(eq(triggers.id, trigger.id));
+  await s.signIn("sam");
+  await due();
   await scheduler.poll();
   const [last] = await context.db.select().from(polls).where(eq(polls.triggerId, trigger.id)).orderBy(desc(polls.at)).limit(1);
   expect([last!.status, storedSentence(last!.message!)]).toEqual(["skipped", NOBODY]);

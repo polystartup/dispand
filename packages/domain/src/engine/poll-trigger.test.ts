@@ -1026,22 +1026,19 @@ test("an item found with the last account starts no Job once its tool is signed 
   expect(await s.jobsOf(s.trigger.id)).toHaveLength(1);
 });
 
-test("a poll trigger someone takes over starts from the present; a save that leaves its owner goes on", async () => {
+test("a poll trigger of a shared account goes on where it was, whoever saves it or takes it over", async () => {
   const s = await signedIn();
   const cursor = { lastPoll: s.time.now().toISOString(), startedAt: s.time.now().toISOString(), token: "tok-old" };
   await s.context.db.update(triggers).set({ pollCursor: cursor }).where(eq(triggers.id, s.trigger.id));
   const sam = { ...(await personContext(s.context, "sam", "member")), now: s.time.now };
   await call(router.triggers.update, { id: s.trigger.id, name: "Mail" }, { context: sam });
   expect(await s.row()).toMatchObject({ ownerId: s.context.ownerId, pollCursor: cursor, lastCheckedAt: expect.any(Date) as Date });
+  await call(router.triggers.update, { id: s.trigger.id, takeOver: true }, { context: sam });
+  expect(await s.row()).toMatchObject({ ownerId: "sam", pollCursor: cursor, lastCheckedAt: expect.any(Date) as Date });
   expect(await s.statuses()).toMatchObject({ m3: "deferred" });
-  // Taken over while a call is under way too: what that one found is the last owner's.
-  s.mailbox.push({ id: "m4", subject: "The last owner's" });
-  s.during.call = () => call(router.triggers.update, { id: s.trigger.id, takeOver: true }, { context: sam });
-  await s.scheduler.tick();
-  expect(await s.row()).toMatchObject({ ownerId: "sam", pollCursor: null, lastCheckedAt: null });
-  expect(await s.statuses()).toEqual({ m1: "baseline", m2: "started", m3: "refused" });
-  s.during.call = undefined;
+  // What came meanwhile is new to it: nothing starts over.
   s.time.add(61 * MINUTE);
+  s.mailbox.push({ id: "m4", subject: "Meanwhile" });
   await s.scheduler.tick();
-  expect(await s.statuses()).toMatchObject({ m4: "baseline" });
+  expect(await s.statuses()).toEqual({ m1: "baseline", m2: "started", m3: "started", m4: "deferred" });
 });

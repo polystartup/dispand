@@ -63,7 +63,7 @@ export async function signInFor(db: Db | Tx, tool: ToolRow, work: Work): Promise
   // One who may no longer open the workspace has none there, whatever row is left.
   if (!mine || mine.oauthStatus === "authorize" || !(await authorize(db, own.person, found.organizationId, tool.workspaceId)))
     // Said to its person in their conversation; by a consulted agent, to the one that asked it.
-    return !run || found?.conversationId === run.runId
+    return run && found?.conversationId === run.runId
       ? none("missing", "tools.fail.ownMissing")
       : none("missing", "tools.fail.ownMissingOf", { person: found?.name ?? "" });
   if (mine.oauthStatus === "reauthorize") return none("missing", "tools.fail.reauthorize");

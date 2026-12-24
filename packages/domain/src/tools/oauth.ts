@@ -114,11 +114,11 @@ async function finishFlow(
   // What its agents send goes to this person's account from the moment its tokens are saved: it is connected, and told, in that write.
   const by = { workspaceId: row.workspaceId, ownerId, actor: { type: "user" as const, userId: ownerId } };
   const connectMine = async (tx: Tx) => {
-    // Another sign-in, under an id of its own: no agent has used it, and nothing remembered of the last one covers it.
+    // Another sign-in, made now, under an id of its own: no agent has used it, and nothing remembered of the last one covers it.
     await tx.delete(toolSignInAgents).where(eq(toolSignInAgents.signInId, mine!.id));
     await tx
       .update(toolSignIns)
-      .set({ id: newId("signin"), oauthStatus: "connected" })
+      .set({ id: newId("signin"), oauthStatus: "connected", createdAt: (app.now ?? (() => new Date()))() })
       .where(eq(toolSignIns.id, mine!.id));
     await recordSignedIn(tx, by, row.id, { userId: ownerId });
     done.connected = row;

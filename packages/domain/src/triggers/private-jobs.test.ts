@@ -11,7 +11,7 @@ import { privateMail, type PrivateMail } from "./test-support-private.ts";
 
 // Whose private account a trigger's Jobs use: its owner's, only while the use they opened holds.
 
-const KINDS = ["schedule", "webhook", "table", "button"] as const;
+const KINDS = ["schedule", "poll", "webhook", "table", "button"] as const;
 const NOBODY = "Mail uses each person's own account, only in their own conversations, and this work isn't one.";
 
 /** The person whose private account on Mail the work uses now, or the sentence it is refused with. */
@@ -39,7 +39,8 @@ test.each(KINDS)("the Jobs of a %s trigger use its owner's private account while
   // Sam's now: neither the last owner's account nor Sam's, from the Jobs under way on.
   await s.update(s.sam, id, { takeOver: true });
   expect(await accountOf(s, first)).toBe(NOBODY);
-  if (kind === "button") return;
+  // Nobody but its owner presses a button for its owner, and the poll now reads nothing (`private-polls.test.ts`).
+  if (kind === "button" || kind === "poll") return;
   expect(await accountOf(s, await s.fire(kind, id))).toBe(NOBODY);
 });
 
