@@ -63,6 +63,16 @@ test("a tool step calls the action with its coerced values and gives result and 
   expect(calls).toEqual([{ name: "acme", private: true }]);
 });
 
+test("a tool step's result is the parts' text alone when the action also answers structured content", async () => {
+  const answers = [
+    { content: [{ type: "text" as const, text: "3" }], structuredContent: { result: 3 } },
+    { content: [{ type: "text" as const, text: "Created issue 5" }], structuredContent: { id: 5 } },
+  ];
+  const { run } = await setup(github([], () => answers.shift()!));
+  expect(await run({ name: "acme" })).toEqual({ ok: true, outputs: { result: "3" } });
+  expect(await run({ name: "acme" })).toEqual({ ok: true, outputs: { result: "Created issue 5", id: "5" } });
+});
+
 test("a wrong argument type fails without calling the tool", async () => {
   const calls: Record<string, unknown>[] = [];
   const { run } = await setup(github(calls));

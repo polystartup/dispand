@@ -2,7 +2,16 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Server } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { createMcpConnector, type InProcessServer, inboundProblem, MAX_MESSAGE_VALUES, MAX_RESPONSE_BYTES, MAX_RESULT_TEXT, ToolError } from "./mcp.ts";
+import {
+  createMcpConnector,
+  type InProcessServer,
+  inboundProblem,
+  MAX_MESSAGE_VALUES,
+  MAX_RESPONSE_BYTES,
+  MAX_RESULT_TEXT,
+  ToolError,
+  type ToolResult,
+} from "./mcp.ts";
 import { guardedFetch, ownAddresses } from "./network.ts";
 import { startFakeMcp, type FakeAction } from "./test-server.ts";
 
@@ -25,6 +34,8 @@ const echo: FakeAction = {
 };
 
 const connector = createMcpConnector();
+/** What an agent reads of a result. */
+const agentText = (result: ToolResult) => result.agentText ?? result.text;
 const signal = () => new AbortController().signal;
 
 for (const transport of ["streamable-http", "sse"] as const) {
@@ -51,7 +62,8 @@ test("a tool error comes back as isError with its text, and structured content a
   const target = { url: server.url, transport: "streamable-http" as const, headers: {} };
   expect(await connector.callAction(target, "fail", {}, signal())).toEqual({ text: "no such repo", isError: true });
   expect(await connector.callAction(target, "make", {}, signal())).toEqual({
-    text: '{}\n{"html_url":"https://x"}',
+    text: "{}",
+    agentText: '{}\n{"html_url":"https://x"}',
     structured: { html_url: "https://x" },
     isError: false,
   });
@@ -96,18 +108,23 @@ test("a file returned as an embedded resource is read with its text, redacted", 
   );
 });
 
-test("a result without text gives its structured content as JSON", async () => {
+test("a result without text gives an agent its structured content as JSON", async () => {
   const image = { type: "image" as const, data: "aGk=", mimeType: "image/png" };
   const server = await fake([
     { name: "count", call: () => ({ content: [], structuredContent: { total: 3 } }) },
     { name: "chart", call: () => ({ content: [image], structuredContent: { total: 3 } }) },
   ]);
   const target = { url: server.url, transport: "streamable-http" as const, headers: {} };
-  expect(await connector.callAction(target, "count", {}, signal())).toEqual({ text: '{"total":3}', structured: { total: 3 }, isError: false });
-  expect((await connector.callAction(target, "chart", {}, signal())).text).toBe('[image]\n{"total":3}');
+  expect(await connector.callAction(target, "count", {}, signal())).toEqual({
+    text: "",
+    agentText: '{"total":3}',
+    structured: { total: 3 },
+    isError: false,
+  });
+  expect((await connector.callAction(target, "chart", {}, signal())).agentText).toBe('[image]\n{"total":3}');
 });
 
-test("a result with text gives its structured content too, redacted, unless a text already says it", async () => {
+test("a result with text gives an agent its structured content too, redacted, unless a text already says it", async () => {
   const structuredContent = { issues: [{ id: 7, title: "Login broken s3cret-value" }] };
   const json = '{"issues":[{"id":7,"title":"Login broken ••••"}]}';
   const text = (value: string) => ({ type: "text" as const, text: value });
@@ -120,7 +137,7 @@ test("a result with text gives its structured content too, redacted, unless a te
   };
   const server = await fake(Object.entries(results).map(([name, result]) => ({ name, call: () => result })));
   const target = { url: server.url, transport: "streamable-http" as const, headers: { authorization: "Bearer s3cret-value" } };
-  const said = async (name: keyof typeof results) => (await connector.callAction(target, name, {}, signal())).text;
+  const said = async (name: keyof typeof results) => agentText(await connector.callAction(target, name, {}, signal()));
   expect(await said("sentence")).toBe(`Found 1 issue.\n${json}`);
   expect(await said("resource")).toBe(`[resource a://b]\nnote\n${json}`);
   expect(await said("same")).toBe(`Found:\n${JSON.stringify(structuredContent, null, 1).replace("s3cret-value", "••••")}`);
@@ -139,7 +156,7 @@ test("a long text is cut before the structured content is, and each cut is said"
     { name: "both", call: result(MAX_RESULT_TEXT, MAX_RESULT_TEXT) },
   ]);
   const target = { url: server.url, transport: "streamable-http" as const, headers: {} };
-  const said = async (name: string) => (await connector.callAction(target, name, {}, signal())).text;
+  const said = async (name: string) => agentText(await connector.callAction(target, name, {}, signal()));
   const json = `{"d":"${"y".repeat(10)}"}`;
   expect(await said("longText")).toBe(`${"x".repeat(MAX_RESULT_TEXT - json.length)}\n[truncated]\n${json}`);
   expect(await said("longData")).toBe(`${"x".repeat(10)}\n{"d":"${"y".repeat(MAX_RESULT_TEXT - 16)}\n[truncated]`);

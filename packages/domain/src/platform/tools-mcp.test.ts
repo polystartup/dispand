@@ -66,7 +66,7 @@ async function setup(withTool = true, extraTools: (context: Awaited<ReturnType<t
         name: "list_issues",
         description: "List issues",
         inputSchema: { type: "object", properties: {} },
-        call: (args) => (calls.push(["list_issues", args]), text("[]")),
+        call: (args) => (calls.push(["list_issues", args]), { ...text("[]"), structuredContent: { total: 0 } }),
       },
     ],
     "streamable-http",
@@ -492,13 +492,13 @@ test("an action the owner took off the asking ones runs with no approval, until 
   // An approval given earlier isn't used up by a call that needs none.
   await s.approve(`mcp__job_tools__${list}`, {});
   await ask("list_issues", false);
-  expect(textOf(await s.client.callTool({ name: list, arguments: {} }))).toBe("[]");
-  expect(textOf(await s.client.callTool({ name: list, arguments: {} }))).toBe("[]");
+  expect(textOf(await s.client.callTool({ name: list, arguments: {} }))).toBe('[]\n{"total":0}');
+  expect(textOf(await s.client.callTool({ name: list, arguments: {} }))).toBe('[]\n{"total":0}');
   // The other action still asks.
   expect(textOf(await s.client.callTool({ name: create, arguments: { title: "Bug" } }))).toMatch(NEEDS);
   // Put back while the Job runs: asked again from the next call on (the earlier approval runs one).
   await ask("list_issues", true);
-  expect(textOf(await s.client.callTool({ name: list, arguments: {} }))).toBe("[]");
+  expect(textOf(await s.client.callTool({ name: list, arguments: {} }))).toBe('[]\n{"total":0}');
   const refused = textOf(await s.client.callTool({ name: list, arguments: {} }));
   expect(refused).toMatch(NEEDS);
   // The agent is told why, and that a session which wasn't asked has to say so rather than retry.

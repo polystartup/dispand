@@ -71,7 +71,7 @@ export function installedToolCaller(db: Db, secrets: SecretBox, installed: Insta
       // A Job's call leaves its Audit row; a workflow run's session writes none.
       if (jobId) await recordToolCall(db, { ownerId: jobOwnerId ?? null, runId: jobId, agentId }, tool, actionName, called);
       if (!called.ok) return { text: storedSentence(called.error), isError: true };
-      if (!jobId || !filesOwnerId || !files) return { text: called.result.text, isError: called.result.isError };
+      if (!jobId || !filesOwnerId || !files) return { text: called.result.agentText ?? called.result.text, isError: called.result.isError };
       const result = await keepJobFiles(db, files, { ownerId: filesOwnerId, runId: jobId }, called.result).catch((err: unknown) => {
         logError("tool files not kept", err, { ref: jobId });
         return null;

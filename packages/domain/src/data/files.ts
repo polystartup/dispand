@@ -249,7 +249,7 @@ async function refusal(
 
 /**
  * The files of a tool's result, kept as attachments of the Job that called it (with the same
- * sniffing as uploads), and the result's text telling the agent their ids in place of the bytes.
+ * sniffing as uploads), and as `text` what the agent reads (`agentText`), telling it their ids in place of the bytes.
  * All or none: a result that passes a limit (a file over 10 MiB, more than 20 files, the Job's
  * totals or the organization's) keeps none of its files, and the text says why. The Job can then write
  * them in a file field (`writeRow`). `source` names where they came from, for the metrics.
@@ -261,7 +261,8 @@ export async function keepJobFiles(
   result: ToolResult,
   source: "tool" | "runner-tool" = "tool",
 ): Promise<ToolResult> {
-  const { files, ...rest } = result;
+  const { files, agentText, ...others } = result;
+  const rest = { ...others, text: agentText ?? others.text };
   if (!files?.length) return rest;
   const [run] = await db.select({ workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, job.runId));
   const workspaceId = run!.workspaceId;
