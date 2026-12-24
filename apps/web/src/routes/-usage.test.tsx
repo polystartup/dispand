@@ -253,9 +253,10 @@ test("Limit › a window at or past its limit says so in words; one with no rese
   expect(within(ws).getByText(/^Past your limit: Dispand waits until Tue, Dec 22, \d+:52/)).toBeTruthy();
   const five = within(ws).getByRole("combobox", { name: "Dispand stops at, 5-hour" }) as HTMLSelectElement;
   expect(five.value).toBe("80");
+  // A stored share stays shown and removable; the line says the window can't hold work until a reset is reported.
   const week = within(ws).getByRole("combobox", { name: "Dispand stops at, Weekly" }) as HTMLSelectElement;
-  expect(week.disabled).toBe(true);
-  expect(week.value).toBe("");
+  expect(week.disabled).toBe(false);
+  expect(week.value).toBe("90");
   expect(within(ws).getByText("No reset time reported: this limit can't hold work.")).toBeTruthy();
   expect(within(ws).getAllByText(/Past your limit/)).toHaveLength(1);
 });
@@ -335,3 +336,55 @@ async function rows(name: string) {
     .slice(1)
     .map((r) => [...r.querySelectorAll("th, td")].map((c) => c.textContent));
 }
+
+const weekOnly = (caps: Record<string, number>) =>
+  mineOf({
+    enrollments: [
+      enrollment({
+        caps,
+        limits: {
+          windows: [{ minutes: 10_080, usedPercent: 40, reportedAt: new Date(NOW).toISOString() }],
+          reached: false,
+          reportedAt: new Date(NOW).toISOString(),
+        },
+      }),
+    ],
+  });
+
+test("Limit › a window with no reset time and no stored limit has a disabled select at Off", async () => {
+  open(weekOnly({}));
+  const ws = await block("Claude Code on Workstation");
+  const week = within(ws).getByRole("combobox", { name: "Dispand stops at, Weekly" }) as HTMLSelectElement;
+  expect(week.disabled).toBe(true);
+  expect(week.value).toBe("");
+});
+
+test("Limit › the select shows the pick while it saves, not the old share", async () => {
+  const user = userEvent.setup();
+  let done!: () => void;
+  fake.spending.setPlanLimit.mockReturnValue(new Promise<void>((r) => (done = r)));
+  open(mineOf({ enrollments: [enrollment({ caps: { "300": 60 } })] }));
+  const five = (await screen.findByRole("combobox", { name: "Dispand stops at, 5-hour" })) as HTMLSelectElement;
+  expect(five.value).toBe("60");
+  await user.selectOptions(five, "80");
+  expect(five.value).toBe("80");
+  fake.spending.mine.mockResolvedValue(mineOf({ enrollments: [enrollment({ caps: { "300": 80 } })] }));
+  done();
+  await screen.findByText("Limit saved.");
+  expect(five.value).toBe("80");
+});
+
+test("Limit › a second result with the same words is announced again: the status clears when a save starts", async () => {
+  const user = userEvent.setup();
+  let done!: () => void;
+  fake.spending.setPlanLimit.mockResolvedValueOnce(undefined);
+  open(mineOf({ enrollments: [enrollment()] }));
+  const five = (await screen.findByRole("combobox", { name: "Dispand stops at, 5-hour" })) as HTMLSelectElement;
+  await user.selectOptions(five, "80");
+  const status = await screen.findByText("Limit saved.");
+  fake.spending.setPlanLimit.mockReturnValueOnce(new Promise<void>((r) => (done = r)));
+  await user.selectOptions(five, "70");
+  expect(status.textContent).toBe("");
+  done();
+  expect((await screen.findByRole("status")).textContent).toBe("Limit saved.");
+});

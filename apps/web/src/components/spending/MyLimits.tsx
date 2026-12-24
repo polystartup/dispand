@@ -8,6 +8,7 @@ import { usePlanText } from "../settings/PlanLimits.tsx";
 
 type Mine = Awaited<ReturnType<typeof api.spending.mine>>;
 export type Enrollment = Mine["enrollments"][number];
+type Vars = { enrollmentId: string; window: string; percent: number | null };
 type Window = NonNullable<Enrollment["limits"]>["windows"][number];
 
 const EXACT: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZoneName: "short" };
@@ -28,7 +29,9 @@ export function MyLimits({ enrollments }: { enrollments: Enrollment[] }) {
   const client = useQueryClient();
   const [said, setSaid] = useState("");
   const save = useMutation({
-    mutationFn: (v: { enrollmentId: string; window: string; percent: number | null }) => api.spending.setPlanLimit(v),
+    mutationFn: (v: Vars) => api.spending.setPlanLimit(v),
+    // Clearing first makes a repeated result a change the live region announces.
+    onMutate: () => setSaid(""),
     // Pending until Your usage is read again, so the select shows the saved share, not the old one.
     onSuccess: async (_, v) => {
       setSaid(t(v.percent === null ? "mine.limit.removed" : "mine.limit.saved"));
@@ -97,7 +100,7 @@ function WindowRow({
   w: Window;
   enrollmentId: string;
   cap: number | undefined;
-  save: { mutate: (v: { enrollmentId: string; window: string; percent: number | null }) => void };
+  save: { mutate: (v: Vars) => void; isPending: boolean; variables: Vars | undefined };
 }) {
   const { t } = useTranslation("spending");
   const format = useFormat();
@@ -110,6 +113,9 @@ function WindowRow({
   const pace = ahead !== undefined && ahead <= w.minutes * 60_000 ? (100 * ahead) / (w.minutes * 60_000) : undefined;
   const percent = (n: number) => format.number(n / 100, WHOLE);
   const noReset = w.resetsAt === undefined;
+  // While a save is pending the select keeps the pick, not the share still saved.
+  const pending = save.isPending && save.variables?.enrollmentId === enrollmentId && save.variables.window === windowKey(w) ? save.variables : undefined;
+  const shownShare = pending ? pending.percent : (cap ?? null);
   const past = cap !== undefined && w.resetsAt !== undefined && w.resetsAt > now && w.usedPercent >= cap;
   return (
     <li>
@@ -163,8 +169,8 @@ function WindowRow({
         <select
           id={`limit-${enrollmentId}-${windowKey(w)}`}
           aria-label={t("mine.limit.name", { window: shown.name })}
-          disabled={noReset}
-          value={noReset || cap === undefined ? "" : String(cap)}
+          disabled={noReset && cap === undefined}
+          value={shownShare === null ? "" : String(shownShare)}
           onChange={(e) => save.mutate({ enrollmentId, window: windowKey(w), percent: e.target.value === "" ? null : Number(e.target.value) })}
           className="min-h-11 rounded-lg border border-[var(--line)] bg-surface px-3 text-[14px] sm:w-32"
         >
