@@ -56,10 +56,7 @@ export function ViewBar({
           </Button>
         </PopoverTrigger>
         <PopoverContent className="w-[34rem]">
-          <div className="grid gap-2" role="group" aria-label={t("view.filters")}>
-            {drafts.length === 0 && <p className="text-[13px] text-muted">{t("view.noFilter")}</p>}
-            <FilterRows fields={fields} filters={drafts} max={MAX_FILTERS} onChange={setFilters} />
-          </div>
+          <FilterList fields={fields} filters={drafts} onChange={setFilters} />
         </PopoverContent>
       </Popover>
 
@@ -122,6 +119,17 @@ export function ViewBar({
   );
 }
 
+/** Up to 20 filters of a table's rows, incomplete ones included: a view's, and a widget's own. */
+export function FilterList({ fields, filters, onChange }: { fields: FieldSchema[]; filters: Filter[]; onChange: (filters: Filter[]) => void }) {
+  const { t } = useTranslation("data");
+  return (
+    <div className="@container grid gap-2" role="group" aria-label={t("view.filters")}>
+      {filters.length === 0 && <p className="text-[13px] text-muted">{t("view.noFilter")}</p>}
+      <FilterRows fields={fields} filters={filters} max={MAX_FILTERS} onChange={onChange} />
+    </div>
+  );
+}
+
 /**
  * Conditions on a table's fields, all of which must hold: a field, a condition and a value each, and a button to add one
  * (up to `max`). A view's filters, and a Table change trigger's conditions.
@@ -165,7 +173,7 @@ export function FilterRows({
         const update = (change: Partial<Filter>) => setFilters(drafts.map((f, j) => (j === i ? { ...f, ...change } : f)));
         return (
           <Fragment key={i}>
-            <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+            <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap @max-md:flex-wrap">
               <select
                 aria-label={t("view.filterField")}
                 value={field.id}
