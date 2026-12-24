@@ -1,5 +1,9 @@
 name: CI
 
+# On main, after the merge queue ran everything on the same change, only what main alone needs runs:
+# the unit tests, for the coverage SonarQube Cloud keeps as main's baseline. Main changes only through
+# the queue; a change that reached it some other way still meets every test in the next pull request's
+# run and queue run, and Publish and Runner images still build and check what they ship from main.
 on:
   pull_request:
   merge_group:
@@ -32,7 +36,7 @@ jobs:
       contents: read
       id-token: write # nosemgrep (the OIDC permission, not a token)
     with:
-      e2e: true
+      e2e: ${{ github.event_name != 'push' }}
       heavy: ${{ needs.stack.outputs.heavy }}
 
   # packages/domain's tests on a PostgreSQL server (DISPAND_TEST_DATABASE_URL: a database per
@@ -42,7 +46,7 @@ jobs:
   postgres:
     name: Domain tests on PostgreSQL (${{ matrix.shard }})
     needs: [stack]
-    if: needs.stack.outputs.heavy == 'true'
+    if: needs.stack.outputs.heavy == 'true' && github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -67,7 +71,7 @@ jobs:
   postgres-check:
     name: Domain tests on PostgreSQL
     needs: [stack, postgres]
-    if: ${{ github.event_name != 'pull_request' && always() || !cancelled() }}
+    if: ${{ github.event_name == 'merge_group' && always() || github.event_name == 'pull_request' && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -82,7 +86,7 @@ jobs:
   self-host:
     name: Self-host installer
     needs: [stack]
-    if: needs.stack.outputs.heavy == 'true'
+    if: needs.stack.outputs.heavy == 'true' && github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -92,6 +96,15 @@ jobs:
       - run: pnpm --filter ./apps/cli run build
       - run: npm pack --pack-destination "$RUNNER_TEMP"
         working-directory: apps/cli
+      # Docker Hub refuses GitHub's shared runners at times: PostgreSQL comes through pull-image.sh,
+      # tagged with the name compose.yaml gives it, so the install finds it here and pulls nothing.
+      - name: Pull PostgreSQL under the name compose.yaml gives it
+        run: |
+          set -euo pipefail
+          image=$(sed -n 's/^ *image: *\(postgres:[^ ]*\)$/\1/p' deploy/compose.yaml)
+          pulled=$(.github/pull-image.sh "library/$image")
+          docker tag "$pulled" "${image%@*}"
+          docker image inspect "$image" >/dev/null
       - name: Install, then rerun over the install
         run: |
           set -euo pipefail
@@ -110,7 +123,7 @@ jobs:
   packages:
     name: Packed packages
     needs: [stack]
-    if: needs.stack.outputs.heavy == 'true'
+    if: needs.stack.outputs.heavy == 'true' && github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -133,7 +146,7 @@ jobs:
   try:
     name: npx dispand try (${{ matrix.os }})
     needs: [stack]
-    if: needs.stack.outputs.heavy == 'true'
+    if: needs.stack.outputs.heavy == 'true' && github.event_name != 'push'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -155,12 +168,13 @@ jobs:
 
   # .github/scrub.sh over the tree: on pull requests, in the merge queue and on main.
   scrub:
+    if: github.event_name != 'push'
     uses: ./.github/workflows/scrub.yml
 
   # The runner's sandbox tests on real gVisor.
   sandbox:
     needs: [stack]
-    if: needs.stack.outputs.heavy == 'true'
+    if: needs.stack.outputs.heavy == 'true' && github.event_name != 'push'
     uses: ./.github/workflows/runner-sandbox.yml
 
   # The runner images, built and checked on both architectures (main publishes them: runner-images.yml).
@@ -173,25 +187,23 @@ jobs:
   # was cancelled or didn't run, and lets a heavy job be skipped only where `stack` succeeded and
   # said so (a lower pull request of a stack). Add a new job's name to `needs` and to the lists below.
   # Like `postgres-check` and `ci / Check`, it doesn't run in a cancelled pull request run: a newer push
-  # replaced that run, and its failure would sit beside the newer run's result. The merge queue always runs it.
+  # replaced that run, and its failure would sit beside the newer run's result. The merge queue always runs
+  # it; main skips it (only the unit tests run there).
   all:
     name: All checks
     needs: [stack, ci, postgres-check, self-host, packages, try, scrub, sandbox, runner-images]
-    if: ${{ github.event_name != 'pull_request' && always() || !cancelled() }}
+    if: ${{ github.event_name == 'merge_group' && always() || github.event_name == 'pull_request' && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - env:
           NEEDS: ${{ toJSON(needs) }}
-          EVENT: ${{ github.event_name }}
         run: |
-          jq -e --arg event "$EVENT" '. as $n
+          jq -e '. as $n
             | (.stack.outputs.heavy == "false") as $light
             | ["stack", "ci", "postgres-check", "scrub"] as $always
             | ["self-host", "packages", "try", "sandbox", "runner-images"] as $heavy
             | (keys - $always - $heavy) == []
             and all($always[]; $n[.].result == "success")
-            and all($heavy[]; $n[.].result == "success"
-              or ($light and $n[.].result == "skipped")
-              or (. == "runner-images" and $event == "push" and $n[.].result == "skipped"))
+            and all($heavy[]; $n[.].result == "success" or ($light and $n[.].result == "skipped"))
           ' <<<"$NEEDS" || { echo "::error::A check failed, was cancelled or was skipped:"; jq -c 'map_values(.result)' <<<"$NEEDS"; exit 1; }
