@@ -5,9 +5,12 @@ import { MAX_ESCALATIONS } from "../agents/escalations.ts";
 import { MAX_REMEMBERED } from "../agents/remember.ts";
 import { MAX_SESSION_NATIVE_PLUGINS } from "../engine/tooling.ts";
 import { MAX_MEMORY_BODY, MAX_MEMORY_DESCRIPTION, MAX_MEMORY_ENTRIES, MAX_MEMORY_NAME } from "../memory/model.ts";
+import { MAX_WIDGET_FIELDS } from "../pages/config.ts";
 import { KEPT_VERSIONS } from "../pages/versions.ts";
 import { MAX_PAGES } from "../pages/procedures.ts";
 import { MAX_AGENT_TABLES } from "../platform/bundles.ts";
+import { MAX_BYTES, MAX_DIFFERENCE, MAX_GROUP_NAME, MAX_ITEMS, MAX_OUTCOME, MAX_PLUGIN } from "../platform/proposals.ts";
+import { MAX_STEPS } from "../platform/setup-steps.ts";
 import { MAX_DEFINITIONS } from "../plugins/definitions.ts";
 import { MAX_RUNNER_BYTES, MAX_RUNNER_FILES } from "../plugins/fs.ts";
 import { MAX_SKILL_FOLDER, MAX_SKILL_FOLDERS } from "../plugins/marketplace.ts";
@@ -21,31 +24,55 @@ import { MAX_CONDITIONS, MAX_POLL_ARGUMENTS } from "../triggers/model.ts";
 import { MAX_WAITING_DELIVERIES, MAX_WEBHOOK_BODY_BYTES } from "../triggers/webhooks.ts";
 import { MAX_ITERATIONS } from "../workflows/loop.ts";
 import { memoryArchive } from "./entries.ts";
-import { SETUP_KINDS, type SetupKind } from "./format.ts";
+import { HISTORY_KINDS, type HistoryKind, isHistory, SETUP_KINDS } from "./format.ts";
 import { Ids } from "./held.ts";
 import { KEPT_KINDS, Known } from "./known.ts";
-import { PRODUCT, productProblem } from "./product.ts";
+import { engineWritten, PRODUCT, productProblem } from "./product.ts";
 import { readArchive } from "./read.ts";
 import type { SetupRecord } from "./setup.ts";
-import { DATA, FILES, forged, handmade, put, readBack, refusal, ROWS, type Setup, setup, T, written } from "./test-setup.ts";
+import {
+  DATA,
+  FILES,
+  forged,
+  handmade,
+  type History,
+  history,
+  put,
+  readBack,
+  readHistory,
+  refusal,
+  ROWS,
+  type Setup,
+  setup,
+  T,
+  withHistory,
+  written,
+} from "./test-fixture.ts";
 import { each, forge, problems } from "./test-support.ts";
 import { writeArchive } from "./write.ts";
 
 // The reader takes what the product takes, and no more: `product.ts`, its one check, against the product's own limits.
 
-/** What the checks know of the fixture, its files of these sizes. */
+/** What the checks know of the fixture. */
 function known(sizeOf: (id: string) => number = () => 10) {
   const model = setup();
-  const ids = Object.fromEntries(KEPT_KINDS.map((kind) => [kind, new Ids(kind)])) as Record<(typeof KEPT_KINDS)[number], Ids>;
-  for (const kind of KEPT_KINDS) for (const { id } of model[kind]) ids[kind].add(id);
-  const found = new Known(ids, sizeOf);
-  for (const kind of KEPT_KINDS) for (const record of model[kind]) found.add(kind, record as never);
+  const idsOf = (kind: (typeof KEPT_KINDS)[number]) => {
+    const ids = new Ids(kind);
+    for (const { id } of model[kind]) ids.add(id);
+    return [kind, ids];
+  };
+  const found = new Known(Object.fromEntries(KEPT_KINDS.map(idsOf)) as ConstructorParameters<typeof Known>[0], sizeOf);
+  for (const kind of KEPT_KINDS) for (const record of model[kind]) found.add(kind, record);
   return found;
 }
-const unchecked = (checks: object) => SETUP_KINDS.filter((kind) => Object.keys((checks as Record<string, object | undefined>)[kind] ?? {}).length === 0);
+const RECORD_KINDS = [...SETUP_KINDS, ...HISTORY_KINDS] as const;
+type RecordKind = (typeof RECORD_KINDS)[number];
+/** The fixture's records of each kind, its caller's own to change. */
+const records = () => ({ ...setup(), ...(JSON.parse(JSON.stringify(history())) as History) }) as unknown as Record<RecordKind, { id: string }[]>;
+const unchecked = (checks: object) => RECORD_KINDS.filter((kind) => Object.keys((checks as Record<string, object | undefined>)[kind] ?? {}).length === 0);
 
 /** For each kind, a value no procedure of the product takes, whatever the record's own schema says of it. */
-const REFUSED: Record<SetupKind, [id: string, at: string, value: unknown]> = {
+const REFUSED: Partial<Record<RecordKind, [id: string, at: string, value: unknown]>> = {
   people: ["p1", "email", "nobody"],
   invitations: ["in1", "role", "owner"],
   runners: ["rn1", "name", " "],
@@ -67,21 +94,57 @@ const REFUSED: Record<SetupKind, [id: string, at: string, value: unknown]> = {
   prices: ["pr1", "harnessId", "h1"],
   decisions: ["d1", "action", ""],
   secrets: ["s3", "toolId", "tl3"],
+  deletedWorkflows: ["dw1", "name", " "],
+  versions: ["v1", "def", { ...setup().workflows[0]!.def, edges: [{ from: "ask", to: "nowhere" }] }],
+  jobs: ["j10", "trigger.timezone", "Europe/Nowhere"],
+  steps: ["sr1", "chatSelection.model", " "],
+  artifacts: ["ar1", "code", ""],
+  queued: ["q1", "text", " "],
+  sessions: ["cs1", "pending.payload.toolName", "x".repeat(201)],
+  endedBudgets: ["eb1", "cents", -1],
+  questions: ["qu3", "answer.answers.0.picked", Array(51).fill("A")],
+  proposals: ["pp1", "outcome", " "],
+  setupSteps: ["ss1", "title", "x".repeat(121)],
+  privateMemories: ["pm1", "description", "two\nlines"],
+  revisions: ["rv1", "path", "../up.md"],
+  ownPages: ["op1", "title", " "],
+  widgets: ["wi1", "layout.sm.w", 2],
+};
+/** The kinds nothing validates as they are made, whose records are held to their own schemas alone, and why. */
+const ENGINE: Partial<Record<HistoryKind, string>> = {
+  roots: "counted as each Job is made",
+  messages: "streamed, or kept as sent: what a person writes is checked as they send it",
+  reads: "kept at each read",
+  transcript: "what a model and its tools answered",
+  spending: "totals the ledger adds up",
+  calls: "what a provider or a CLI reported",
+  conflicts: "values checked where a plugin's element and its update were made",
+  fires: "the scheduler's log",
+  events: "the engine's log, of cells the grid took",
+  eventFires: "the scheduler's log",
+  polls: "the scheduler's log",
+  audit: "ids, names, counts and kinds, cut to their size as they are recorded",
+  pins: "a person's choice of a page",
 };
 
-test("every kind of the setup is checked against the product", () => {
+test("every kind of the setup and the history is checked against the product, or says that only the engine writes it", () => {
   expect(unchecked(PRODUCT)).toEqual([]);
   const { items: _items, ...without } = PRODUCT;
   expect(unchecked(without)).toEqual(["items"]);
-  expect(Object.keys(PRODUCT).filter((kind) => !(SETUP_KINDS as readonly string[]).includes(kind))).toEqual([]);
+  expect(Object.keys(PRODUCT).filter((kind) => !(RECORD_KINDS as readonly string[]).includes(kind))).toEqual([]);
+  expect(RECORD_KINDS.filter((kind) => PRODUCT[kind] === engineWritten)).toEqual(HISTORY_KINDS.filter((kind) => kind in ENGINE));
+  expect(RECORD_KINDS.filter((kind) => !(kind in REFUSED) && !(kind in ENGINE))).toEqual([]);
   // Each takes the fixture's records, and refuses what the product does: none is there in name alone.
-  for (const kind of SETUP_KINDS) {
+  for (const kind of RECORD_KINDS) {
     const check = (record: unknown, known: Known) => productProblem(kind, record as never, known);
-    for (const record of setup()[kind]) expect(check(record, known()), `${kind} ${record.id}`).toBeUndefined();
+    for (const record of records()[kind]) expect(check(record, known()), `${kind} ${record.id}`).toBeUndefined();
+    if (!REFUSED[kind]) continue;
     const [id, at, value] = REFUSED[kind];
-    const record = setup()[kind].find((r) => r.id === id)!;
+    const record = records()[kind].find((r) => r.id === id)!;
     put(record, at, value);
-    expect(check(record, known()), kind).toMatchObject({ at });
+    // The place it says is the one changed, or what holds it.
+    const problem = check(record, known()) as { at: string } | undefined;
+    expect(problem && (at.startsWith(problem.at) || problem.at.startsWith(at)), `${kind} ${problem?.at}`).toBe(true);
   }
 });
 
@@ -89,16 +152,21 @@ const nth = <T>(n: number, make: (i: number) => T) => Array.from({ length: n }, 
 const x = (n: number) => "x".repeat(n);
 const ids = (prefix: string, n: number) => nth(n, (i) => `${prefix}${i + 1}`);
 
-type Limit = { max: number; of: (n: number) => Partial<Setup> };
+type Limit = { max: number; of: (n: number) => Partial<Setup & History> };
 /** One record of a kind, changed: `make` gives what is at `path` for `n`, or a change of the whole record. */
-const one = (kind: SetupKind, id: string, path: string, make: (n: number) => unknown) => (n: number) => {
-  const records = setup()[kind];
+const one = (kind: RecordKind, id: string, path: string, make: (n: number) => unknown) => (n: number) => {
+  const changed = records()[kind];
   put(
-    records.find((r) => r.id === id)!,
+    changed.find((r) => r.id === id)!,
     path,
     make(n),
   );
-  return { [kind]: records };
+  return { [kind]: changed };
+};
+/** `n` of a kind in one place, with one record of another, which doesn't count there. */
+const many = (kind: HistoryKind, other: object, make: (i: number) => object) => (n: number) => {
+  const [first] = records()[kind];
+  return { [kind]: [...nth(n, (i) => ({ ...first, ...make(i) })), { ...first, ...other }] };
 };
 const deliveries = (n: number) => ({
   items: nth(n, (i): SetupRecord<"items"> => ({ ...setup().items[3]!, id: `it${i + 1}`, key: `key:${i}` })),
@@ -120,15 +188,25 @@ const rules = (n: number) => nth(n, (i) => ({ cli: "codex" as const, rule: `r${i
 
 /** Each limit the product holds the setup to at creation, by the name of its constant, with a workspace that has `n` of what it limits. */
 const LIMITS: Record<string, Limit | Limit[]> = {
-  "pages/procedures.ts MAX_PAGES": { max: MAX_PAGES, of: pages },
+  "pages/procedures.ts MAX_PAGES": [
+    { max: MAX_PAGES, of: pages },
+    { max: MAX_PAGES, of: many("ownPages", { id: "op99", ownerId: "p1" }, (i) => ({ id: `op${i + 1}` })) },
+  ],
   "pages/versions.ts KEPT_VERSIONS": {
     max: KEPT_VERSIONS,
     of: one("pages", "pg1", "approvals", (n) => nth(n, (i) => ({ ...setup().pages[0]!.approvals[1]!, version: i + 1 }))),
   },
-  "memory/model.ts MAX_MEMORY_ENTRIES": ([0, 1, 2] as const).map((scope) => ({ max: MAX_MEMORY_ENTRIES, of: memories(scope) })),
+  "memory/model.ts MAX_MEMORY_ENTRIES": [
+    ...([0, 1, 2] as const).map((scope) => ({ max: MAX_MEMORY_ENTRIES, of: memories(scope) })),
+    { max: MAX_MEMORY_ENTRIES, of: many("privateMemories", { id: "pm999", personId: "p1" }, (i) => ({ id: `pm${i + 1}`, path: `m${i}.md` })) },
+  ],
   "memory/model.ts MAX_MEMORY_NAME": { max: MAX_MEMORY_NAME, of: one("memories", "me1", "name", x) },
   "memory/model.ts MAX_MEMORY_DESCRIPTION": { max: MAX_MEMORY_DESCRIPTION, of: one("memories", "me1", "description", x) },
-  "memory/model.ts MAX_MEMORY_BODY": { max: MAX_MEMORY_BODY, of: one("memories", "me1", "body", x) },
+  "memory/model.ts MAX_MEMORY_BODY": [
+    { max: MAX_MEMORY_BODY, of: one("memories", "me1", "body", x) },
+    { max: MAX_MEMORY_BODY, of: one("privateMemories", "pm1", "body", x) },
+    { max: MAX_MEMORY_BODY, of: one("revisions", "rv1", "body", x) },
+  ],
   "tools/store.ts MAX_HEADERS": { max: MAX_HEADERS, of: headers },
   "tools/inbound.ts MAX_ACTIONS": [
     { max: MAX_ACTIONS, of: one("tools", "tl1", "actions", (n) => nth(n - 1, (i) => ({ name: `a${i}`, description: "", inputSchema: "{}" }))) },
@@ -147,7 +225,23 @@ const LIMITS: Record<string, Limit | Limit[]> = {
     max: MAX_WEBHOOK_BODY_BYTES,
     of: one("items", "it4", "content", (n) => JSON.stringify({ contentType: "text/plain", body: x(n) })),
   },
-  "agents/remember.ts MAX_REMEMBERED": { max: MAX_REMEMBERED, of: one("agents", "ag1", "cliRules", rules) },
+  "agents/remember.ts MAX_REMEMBERED": [
+    { max: MAX_REMEMBERED, of: one("agents", "ag1", "cliRules", rules) },
+    { max: MAX_REMEMBERED, of: one("jobs", "j1", "remembered.allow", (n) => rules(n).map(({ cli, rule }) => ({ kind: "cli", agentId: "ag1", cli, rule }))) },
+  ],
+  "platform/setup-steps.ts MAX_STEPS": { max: MAX_STEPS, of: many("setupSteps", { id: "ss99", jobId: "j2" }, (i) => ({ id: `ss${i + 1}` })) },
+  "platform/proposals.ts MAX_PLUGIN": { max: MAX_PLUGIN, of: one("proposals", "pp1", "plugin", x) },
+  "platform/proposals.ts MAX_OUTCOME": { max: MAX_OUTCOME, of: one("proposals", "pp1", "outcome", x) },
+  "platform/proposals.ts MAX_DIFFERENCE": { max: MAX_DIFFERENCE, of: one("proposals", "pp1", "difference", x) },
+  "platform/proposals.ts MAX_GROUP_NAME": { max: MAX_GROUP_NAME, of: one("proposals", "pp1", "groups.0.name", x) },
+  "platform/proposals.ts MAX_BYTES": [
+    {
+      max: MAX_BYTES,
+      of: one("proposals", "pp1", "items.0.input", (n) => JSON.stringify({ a: x(n - 8 - String(history().proposals[0]!.items[1]!.input).length) })),
+    },
+    { max: MAX_BYTES, of: one("setupSteps", "ss2", "manager.items.0.input", (n) => JSON.stringify({ a: x(n - 8) })) },
+  ],
+  "platform/proposals.ts MAX_ITEMS": { max: MAX_ITEMS, of: one("proposals", "pp1", "items", (n) => nth(n, () => history().proposals[0]!.items[0]!)) },
   "skills/package.ts MAX_DESCRIPTION": { max: MAX_DESCRIPTION, of: one("skills", "sk1", "description", x) },
   "plugins/marketplace.ts MAX_SKILL_FOLDERS": { max: MAX_SKILL_FOLDERS, of: one("plugins", "pl1", "entry.skills", (n) => ids("./s", n)) },
   "plugins/marketplace.ts MAX_SKILL_FOLDER": { max: MAX_SKILL_FOLDER, of: one("plugins", "pl1", "entry.skills", (n) => [x(n)]) },
@@ -155,7 +249,8 @@ const LIMITS: Record<string, Limit | Limit[]> = {
   "workflows/loop.ts MAX_ITERATIONS": { max: MAX_ITERATIONS, of: one("workflows", "w1", "def.steps.2.maxIterations", (n) => n) },
 };
 /** Limits on a list of ids or files, which the fixture would need as many records for: held by the list's own maximum. */
-const LISTS: Record<string, [kind: SetupKind, id: string, path: string, max: number, item: (i: number) => unknown]> = {
+const LISTS: Record<string, [kind: RecordKind, id: string, path: string, max: number, item: (i: number) => unknown]> = {
+  "pages/config.ts MAX_WIDGET_FIELDS": ["widgets", "wi4", "fieldIds", MAX_WIDGET_FIELDS, (i) => `f${i + 1}`],
   "agents/consults.ts MAX_CONSULTS": ["agents", "ag1", "consults", MAX_CONSULTS, (i) => `ag${i + 1}`],
   "agents/escalations.ts MAX_ESCALATIONS": ["agents", "ag1", "escalations", MAX_ESCALATIONS, (i) => `p${i + 1}`],
   "agents/procedures.ts MAX_TOOLS": ["agents", "ag1", "toolIds", 100, (i) => `tl${i + 1}`],
@@ -179,9 +274,13 @@ const LISTS: Record<string, [kind: SetupKind, id: string, path: string, max: num
     () => (setup().plugins[2] as Extract<SetupRecord<"plugins">, { source: "generated" }>).drafts[0],
   ],
 };
-/** The other limits of those folders, each with what it bounds instead of a record of the setup. */
+/** The other limits of those folders, each with what it bounds instead of a record. */
 const ELSEWHERE: Record<string, string> = {
   "plugins/fs.ts MAX_RUNNER_BYTES": "The native files' sizes together, below",
+  "audit/record.ts MAX_DETAIL": "What a new row is cut to: one from before is kept as it is",
+  "audit/record.ts MAX_DETAILS": "What a new row may hold: one from before is kept as it is",
+  "engine/message-parts.ts MAX_MESSAGE_TEXT": "A message's text, which travels whole whatever its length",
+  "engine/data-step.ts MAX_ROWS_TEXT": "One of a step's outputs, which travel whole",
   "skills/package.ts MAX_FILE_BYTES": "A file's own size, below",
   "skills/package.ts MAX_PACKAGE_BYTES": "The files' sizes together, below",
   "tools/inbound.ts MAX_RESPONSE_BYTES": "What a sign-in's servers sent: `setup.test.ts`",
@@ -207,7 +306,20 @@ const ELSEWHERE: Record<string, string> = {
         "tools",
         "mcp.ts MAX_RESULT_TEXT|mcp.ts MAX_SAID|mcp.ts MAX_SAID_SCANNED|mcp.ts MAX_PAGES|mcp.ts MAX_CONFIRMATIONS|mail/imap.ts MAX_ATTACHMENT_BYTES|graph-mail.ts MAX_ATTACHMENT_BYTES|arguments.ts MAX_TOOL_ERROR|inbound.ts MAX_MESSAGE_VALUES",
       ],
-      ["A person's own page, not in the setup", "pages", "config.ts MAX_WIDGET_FIELDS"],
+      [
+        "What a session is told or asks of more",
+        "engine",
+        "roots.ts MAX_AGENTS|cli-harness.ts MAX_DENIED|scheduler.ts MAX_WALK_PAGES|cli-harness.ts MAX_FRAME_BYTES",
+      ],
+      ["What one call sends or names, kept nowhere", "platform", "exposed.ts MAX_NAME|proposals.ts MAX_ROW_LABEL"],
+      [
+        "What one call to a model may carry",
+        "cloud",
+        "model-client.ts MAX_IMAGE_INPUT_BYTES|model-client.ts MAX_PDF_PAGES|model-client.ts MAX_TEXT_INPUT_CHARS|model-client.ts MAX_FILE_INPUT_BYTES|model-client.ts MAX_TEXT_CHARS_PER_CALL|clients.ts MAX_RETRY_WAIT_MS|runner.ts MAX_CALLS_PER_TURN",
+      ],
+      ["What a page or a call reads at once", "questions", "own-inbox.ts MAX_LISTED|procedures.ts MAX_DONE"],
+      ["What a page reads at once", "jobs", "procedures.ts MAX_MESSAGES"],
+      ["A request of a connected app under way", "connector", "mcp.ts MAX_BODY_BYTES|connect.ts MAX_FIELD"],
       ["A request or a run under way", "triggers", "webhooks.ts MAX_IN_LINE"],
       ["A run under way", "workflows", "derive.ts MAX_OUTPUTS|loop.ts MAX_RESULTS"],
       ["What a page reads", "spending", "usage.ts MAX_RANGE_DAYS|waits.ts MAX_IDS"],
@@ -216,16 +328,25 @@ const ELSEWHERE: Record<string, string> = {
   ),
 };
 
-test("every limit of the folders the setup is made in is one the reader holds, or says what else it bounds", () => {
+test("every limit of the folders the setup and the history are made in is one the reader holds, or says what else it bounds", () => {
   const src = new URL("../", import.meta.url);
   const folders = [
     "agents",
     "artifacts",
+    "assistant",
+    "audit",
+    "cloud",
+    "connector",
+    "engine",
     "harnesses",
+    "jobs",
     "memory",
     "models",
     "pages",
+    "platform",
     "plugins",
+    "questions",
+    "retention",
     "skills",
     "spending",
     "tools",
@@ -235,7 +356,7 @@ test("every limit of the folders the setup is made in is one the reader holds, o
   ];
   const sources = [
     ...folders.flatMap((folder) => readdirSync(new URL(`${folder}/`, src), { recursive: true, encoding: "utf8" }).map((name) => `${folder}/${name}`)),
-    ...["text.ts", "platform/bundles.ts", "engine/tooling.ts"],
+    "text.ts",
   ].filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts") && !/(^|\/)test-/.test(name));
   const declared = sources.flatMap((name) =>
     [...readFileSync(new URL(name, src), "utf8").matchAll(/^(?:export )?const ((?:MAX|KEPT)_\w+)\b/gm)].map((m) => `${name} ${m[1]}`),
@@ -249,14 +370,16 @@ test("the reader and the writer take as many as the product does, and not one mo
   for (const [name, limits] of Object.entries(LIMITS))
     for (const { max, of } of [limits].flat()) {
       const most = of(max);
-      const [kind] = Object.keys(most) as [SetupKind];
-      const read = await readBack(await written(most));
-      expect(read[kind].length, name).toBe(most[kind]!.length);
+      const [kind] = Object.keys(most) as [RecordKind];
+      const past = isHistory(kind);
+      const read = (past ? await readHistory(await withHistory(most)) : await readBack(await written(most))) as unknown as Record<RecordKind, unknown[]>;
+      expect(read[kind].length, name).toBe((most as Record<string, unknown[]>)[kind]!.length);
       // Past it, the writer says what the reader does.
-      expect((await refusal(of(max + 1))).key, name).toMatch(/^archive\.(limit|record)$/);
+      expect((await refusal(of(max + 1), past)).key, name).toMatch(/^archive\.(limit|record)$/);
     }
   for (const [name, [kind, id, path, max, item]] of Object.entries(LISTS)) {
-    const found = await forged(kind, id, (r) => put(r, path, nth(max + 1, item)));
+    // The writer leaves a widget the fields that are there.
+    const found = await forged(kind, id, (r) => put(r, path, nth(max + 1, item)), kind === "widgets");
     // "all" or a list: the union says only that it is neither.
     expect(found, name).toEqual([
       path === "dataTables" ? { key: "archive.record", values: { record: id, at: path } } : { key: "archive.limit", values: { record: id, at: path, max } },

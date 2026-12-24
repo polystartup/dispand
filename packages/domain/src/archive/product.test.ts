@@ -1,38 +1,765 @@
 import { call } from "@orpc/server";
-import { asc, eq, isNull } from "drizzle-orm";
+import { asc, eq, isNotNull, isNull } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { MAX_CHOICES, MAX_FIELDS } from "../data/fields.ts";
+import { fakeModel, type Script } from "../cloud/test-model.ts";
+import { type Cell, MAX_CHOICES, MAX_FIELDS } from "../data/fields.ts";
 import { detectImage, sweepAttachments } from "../data/files.ts";
+import type { Subject as AskedSubject } from "../agents/remember.ts";
+import { toolPermissionTarget } from "../agents/tool-ask.ts";
+import type { Db } from "../db/client.ts";
 import * as db from "../db/schema.ts";
+import { agentUpdated } from "../engine/agent-print.ts";
+import { type Harness, isCloud, type StartParams } from "../engine/harness.ts";
+import { createEngine } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { withoutCredentials } from "../harnesses/model.ts";
+import { writeMemory } from "../memory/store.ts";
 import { shapeProblem } from "../plugins/definition-shape.ts";
 import { buildPage } from "../pages/build.ts";
 import { pinnedFiles } from "../plugins/runner-servers.ts";
 import { hasPlaceholder } from "../plugins/components.ts";
 import { fixtureRepo, installReviewed, updatePlugin } from "../plugins/test-support.ts";
 import { agentsWithTables } from "../platform/rights.ts";
+import { removeRunContent } from "../retention/runs.ts";
 import { router } from "../rpc/router.ts";
-import { jobIdentity, ownerContext, runnerWithClis } from "../runners/test-support.ts";
+import { jobIdentity, ownerContext, pendingQuestion, personContext, runEnded, runnerWithClis, whenRun } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import { contentDigest } from "@dispand/runner-protocol/digest";
-import { headerAad, originOf, splitSecretUrl, urlAad } from "../tools/store.ts";
-import { type DoneWhen, JOB, type TriggerConfig } from "../triggers/model.ts";
+import { ofToolKey } from "../tools/cloud.ts";
+import { headerAad, originOf, splitSecretUrl, toolMark, urlAad } from "../tools/store.ts";
+import { startFakeMcp } from "../tools/test-server.ts";
+import { type DoneWhen, INTERACTION, JOB, type TriggerConfig } from "../triggers/model.ts";
+import { MEMORY, RAN_ON } from "../workspace/private-reads.ts";
 import { memoryArchive } from "./entries.ts";
-import { type ArchiveModel, ID, type Kind, KINDS, SETUP_KINDS, type SetupKind } from "./format.ts";
+import { type ArchiveModel, HISTORY_KINDS, type HistoryKind, ID, type Kind, KINDS, SETUP_KINDS, type SetupKind } from "./format.ts";
+import type { HistoryModel, HistoryRecord } from "./history.ts";
 import { inCode } from "./ids.ts";
-import { COUNTS, PRODUCT } from "./product.ts";
+import { COUNTS, engineWritten, PRODUCT } from "./product.ts";
 import { readArchive } from "./read.ts";
 import type { SetupModel, SetupRecord } from "./setup.ts";
 import { all, each } from "./test-support.ts";
-import { writeArchive } from "./write.ts";
+import { type Model, writeArchive } from "./write.ts";
 
 // What the product can store, the writer writes or repairs, and never refuses. Each test makes a workspace through the
 // product's own procedures, drives it into a state people reach, and reads its archive back.
 
 type Context = Awaited<ReturnType<typeof ownerContext>>;
+
+/** Each id of the database, by its record's in the archive. */
+type Numbered = {
+  ids: Record<Kind, Map<string, string>>;
+  number: <R extends { id: string }>(kind: Kind, rows: R[]) => R[];
+};
+type Names = ReturnType<typeof namesOf>;
+
+/** How a database id is written: a record's, or `x1`, `x2`… for what the archive doesn't hold. */
+function namesOf({ ids }: Numbered) {
+  const gone = new Map<string, string>();
+  const everywhere = new Map<string, string>();
+  const find = (kinds: Kind[], id: string) => kinds.map((kind) => ids[kind].get(id)).find(Boolean);
+  const named = (kinds: Kind | Kind[], id: string): string => {
+    const found = find([kinds].flat(), id);
+    if (found) return found;
+    if (!gone.has(id)) gone.set(id, `x${gone.size + 1}`);
+    return gone.get(id)!;
+  };
+  return {
+    named,
+    nameOrNull: (kinds: Kind | Kind[], id: string | null | undefined) => (id ? named(kinds, id) : null),
+    /** The record's id; null once it is gone. */
+    its: (kinds: Kind | Kind[], id: string | null | undefined) => (id ? (find([kinds].flat(), id) ?? null) : null),
+    /** A text, or JSON as its text, with each id it holds of what is there as its mark. */
+    text: (value: string) => {
+      if (everywhere.size === 0) for (const held of Object.values(ids)) for (const [id, name] of held) everywhere.set(id, name);
+      return value.replaceAll(/\b[a-z]+_[0-9A-Z]{26}\b/g, (id) => (everywhere.has(id) ? inCode(everywhere.get(id)!) : id));
+    },
+  };
+}
+
+const iso = (time: Date) => time.toISOString();
+const when = (time: Date | null) => time && time.toISOString();
+
+/** The rows whose ids the history gives, numbered in the order its records are written. */
+async function numberHistory(at: Db, { number }: Numbered) {
+  const rows = {
+    deletedWorkflows: await at.select().from(db.workflows).where(isNotNull(db.workflows.archivedAt)).orderBy(asc(db.workflows.createdAt)),
+    roots: await at.select().from(db.roots).orderBy(asc(db.roots.createdAt), asc(db.roots.id)),
+    jobs: await at.select().from(db.runs).orderBy(asc(db.runs.createdAt), asc(db.runs.id)),
+    steps: await at.select().from(db.stepRuns).orderBy(asc(db.stepRuns.id)),
+    messages: await at.select().from(db.messages).orderBy(asc(db.messages.position)),
+    artifacts: await at.select().from(db.artifacts).orderBy(asc(db.artifacts.createdAt)),
+    queued: await at.select().from(db.chatQueue).orderBy(asc(db.chatQueue.position)),
+    sessions: await at.select().from(db.cloudSessions).orderBy(asc(db.cloudSessions.createdAt)),
+    spending: await at.select().from(db.spending).orderBy(asc(db.spending.id)),
+    calls: await at.select().from(db.spendingCalls).orderBy(asc(db.spendingCalls.at)),
+    endedBudgets: await at.select().from(db.spendingLimits).where(isNotNull(db.spendingLimits.endsAt)),
+    questions: await at.select().from(db.questions).orderBy(asc(db.questions.createdAt), asc(db.questions.id)),
+    proposals: await at.select().from(db.proposals).orderBy(asc(db.proposals.createdAt)),
+    setupSteps: await at.select().from(db.setupSteps).orderBy(asc(db.setupSteps.position)),
+    conflicts: await at.select().from(db.pluginConflicts).orderBy(asc(db.pluginConflicts.createdAt)),
+    eventFires: await at.select().from(db.eventFires).orderBy(asc(db.eventFires.createdAt)),
+    polls: await at.select().from(db.polls).orderBy(asc(db.polls.at)),
+    audit: await at.select().from(db.audit).orderBy(asc(db.audit.at), asc(db.audit.id)),
+    revisions: await at.select().from(db.memoryRevisions).orderBy(asc(db.memoryRevisions.createdAt)),
+    ownPages: await at.select().from(db.pages).where(isNotNull(db.pages.ownerId)).orderBy(asc(db.pages.createdAt)),
+    widgets: await at.select().from(db.widgets).orderBy(asc(db.widgets.createdAt)),
+  } satisfies Partial<Record<HistoryKind, { id: string }[]>>;
+  for (const [kind, held] of Object.entries(rows)) number(kind as HistoryKind, held as { id: string }[]);
+  return rows;
+}
+type Rows = Awaited<ReturnType<typeof numberHistory>>;
+
+/** The history. `defOf`: a definition with the archive's ids. */
+async function historyOf(
+  context: Context,
+  rows: Rows,
+  { ids }: Numbered,
+  { named, nameOrNull, its, text }: Names,
+  defOf: (def: (typeof db.workflowVersions.$inferSelect)["def"]) => HistoryRecord<"versions">["def"],
+): Promise<HistoryModel> {
+  const { db: at, secrets } = context;
+  const tools = await at.select().from(db.tools);
+  const json = (value: unknown) => text(JSON.stringify(value));
+  const jsonOr = (value: unknown) => (value === null || value === undefined ? null : json(value));
+  const values = (held: Record<string, string>) => Object.entries(held).map(([name, value]) => ({ name, value: text(value) }));
+  const files = (held: db.MessageFile[] | null | undefined) =>
+    (held ?? []).map((f) => ({ fileId: named("files", f.id), name: f.name, image: f.image ?? false }));
+  const agents = (held: { agentId: string }[] | undefined) => held?.map((a) => named("agents", a.agentId)) ?? null;
+  const toolKey = (key: string | null | undefined) => {
+    if (!key) return null;
+    if (!key.startsWith("tool:")) return key;
+    const { toolId, mark, action } = ofToolKey(key);
+    const tool = tools.find((t) => t.id === toolId);
+    return { toolId: named("tools", toolId!), action, current: !!tool && toolMark(secrets, tool) === mark };
+  };
+  const targets = (toolId: string, target: string) => {
+    const tool = tools.find((t) => t.id === toolId);
+    return !!tool && toolPermissionTarget(tool) === target;
+  };
+  const subject = (s: AskedSubject): HistoryRecord<"jobs">["remembered"]["allow"][number] =>
+    s.kind === "cli"
+      ? { ...s, agentId: named("agents", s.agentId) }
+      : {
+          ...s,
+          agentId: named("agents", s.agentId),
+          toolId: named("tools", s.toolId),
+          current: targets(s.toolId, s.target),
+          strict: s.strictTarget !== undefined,
+        };
+
+  const waits = (eventId: string) => ids.changes.has(eventId);
+  const event = (id: string) => named(["events", "changes"], id);
+  const job = (id: string) => named("jobs", id);
+  const cause = (c: db.JobCause): HistoryRecord<"jobs">["cause"] => {
+    if (c.kind === "event")
+      return { kind: c.kind, eventId: event(c.eventId), jobId: nameOrNull("jobs", c.jobId), rootJobId: nameOrNull("jobs", c.rootJobId), depth: c.depth };
+    if (c.kind === "poll" || c.kind === "webhook") return { ...c, triggerId: named("triggers", c.triggerId), itemId: named("items", c.itemId) };
+    if (c.kind === "consult") return { ...c, questionId: named("questions", c.questionId), jobId: job(c.jobId) };
+    if (c.kind === "stem") return { ...c, pluginId: named("plugins", c.pluginId) };
+    if (c.kind === "page") return { ...c, pageId: named(["pages", "ownPages"], c.pageId) };
+    return c;
+  };
+  const firing = (f: db.RunTrigger): HistoryRecord<"jobs">["trigger"] => {
+    // Retention takes the outputs.
+    const outputs = "outputs" in f ? values(f.outputs ?? {}) : [];
+    if (f.type === "manual") return { type: f.type, timezone: f.timezone ?? null, own: f.own ?? false };
+    if (f.type === "schedule") return f;
+    if (f.type === "event") return { type: f.type, eventId: event(f.eventId), outputs };
+    if (f.type === "poll")
+      return { ...f, triggerId: named("triggers", f.triggerId), itemId: named("items", f.itemId), toolId: named("tools", f.toolId), outputs };
+    if (f.type === "webhook") return { ...f, triggerId: named("triggers", f.triggerId), itemId: named("items", f.itemId), outputs };
+    if (f.type === "consult") return { type: f.type, questionId: named("questions", f.questionId), outputs };
+    if (f.type === "stem") return { type: f.type, pluginId: named("plugins", f.pluginId), outputs };
+    return { type: f.type, grantId: named([], f.grantId) };
+  };
+  const snapshot = (s: db.AgentSnapshot, revision: number | undefined): HistoryRecord<"jobs">["agent"] => ({
+    ...{ agentId: named("agents", s.id), name: s.name, harnessId: named("harnesses", s.harnessId), systemPrompt: s.systemPrompt },
+    ...{ model: s.model ?? null, effort: s.effort ?? null, catalog: s.catalog ?? null },
+    modelRule: s.modelRule ? { ...s.modelRule, harnessIds: s.modelRule.harness.map((id) => named("harnesses", id)) } : null,
+    skills: s.skills.map((k) => ({ skillId: named("skills", k.packageId), name: k.name })),
+    invokedSkillIds: s.invokedSkills?.map((id) => named("skills", id)) ?? null,
+    tools: s.tools.map((t) => ({ toolId: named("tools", t.toolId), name: t.name })),
+    bundles: s.bundles ?? null,
+    dataTables: s.tables === "all" ? "all" : (s.tables?.map((id) => named("tables", id)) ?? null),
+    selfLearning: s.selfLearning ?? null,
+    consults: agents(s.consults),
+    escalations: s.escalations?.map((e) => named("people", e.userId)) ?? null,
+    only: s.only ?? null,
+    current: s.revision === undefined || s.revision === revision,
+  });
+  const revisions = new Map((await at.select({ id: db.agents.id, revision: db.agents.revision }).from(db.agents)).map((a) => [a.id, a.revision]));
+  const start = (s: StartParams): HistoryRecord<"sessions">["start"] => ({
+    ...{ sessionId: named("sessions", s.sessionId), runKey: s.runKey, systemPrompt: text(s.systemPrompt), prompt: text(s.prompt) },
+    initialContext: s.initialContext === undefined ? null : text(s.initialContext),
+    expectedOutputs: s.expectedOutputs.map((o) => ({ name: o.name, description: o.description ?? null })),
+    ...{
+      interactive: s.interactive,
+      restricted: !!s.restricted,
+      steered: !!s.steered,
+      recap: !!s.recap,
+      escalate: !!s.escalate,
+      preferAgents: !!s.preferAgents,
+    },
+    askTargets: (s.askTargets ?? []).map(({ kind, id, name, description }) =>
+      kind === "agent" ? { kind, agentId: named("agents", id), name, description } : { kind, personId: named("people", id), name, description },
+    ),
+    resume: resume(s.resumeCliSessionId),
+    files: (s.files ?? []).map((f) => ({ fileId: named("files", f.attachmentId), path: f.path })),
+  });
+  /** A cloud session is resumed by its own id. */
+  const resume = (id: string | null | undefined) =>
+    !id ? null : ids.sessions.has(id) ? { cliSession: null, sessionId: named("sessions", id) } : { cliSession: id, sessionId: null };
+  const harness = (h: Harness): HistoryRecord<"steps">["harness"] => ({
+    ...{ harnessId: named("harnesses", h.id), kind: h.kind, model: h.model ?? null, effort: h.effort ?? null },
+    ...(isCloud(h) ? { runnerId: null, permissionMode: null } : { runnerId: named("runners", h.runnerId), permissionMode: h.permissionMode }),
+  });
+  const holder = (h: { scope: db.BudgetScope; id?: string | undefined; period: db.BudgetPeriod }) => ({
+    ...{ scope: h.scope, period: h.period },
+    ...{ agentId: h.scope === "agent" ? nameOrNull("agents", h.id) : null, triggerId: h.scope === "trigger" ? nameOrNull("triggers", h.id) : null },
+  });
+  const lastBefore = (stepId: string, position: number) =>
+    rows.messages.findLast((m) => m.stepRunId === stepId && m.role === "user" && m.position <= position)?.id;
+
+  const payload = (p: (typeof db.questions.$inferSelect)["payload"]): HistoryRecord<"questions">["payload"] => {
+    if (p.kind === "choice")
+      return {
+        kind: p.kind,
+        questions: p.questions.map((q) => ({ ...q, options: q.options.map((o) => ({ label: o.label, description: o.description ?? null })) })),
+      };
+    if (p.kind === "permission")
+      return { kind: p.kind, toolName: p.toolName, input: json(p.input), canAlwaysAllow: p.canAlwaysAllow, remembers: p.remembers ?? null };
+    if (p.kind === "confirm-outputs") return { kind: p.kind, values: values(p.values) };
+    if (p.kind === "consult") return { kind: p.kind, agentId: named("agents", p.agentId), question: text(p.question) };
+    if (p.notice === "reached")
+      return {
+        ...{
+          ...p,
+          agentId: nameOrNull("agents", p.agentId),
+          triggerId: nameOrNull("triggers", p.triggerId),
+          name: p.name ?? null,
+          agentName: p.agentName ?? null,
+        },
+        reopened: p.reopened
+          ? { kind: p.reopened.kind, since: p.reopened.since, personId: named("people", p.reopened.for), jobId: nameOrNull("jobs", p.reopened.runId) }
+          : null,
+      };
+    if (p.notice === "jobLimit")
+      return {
+        ...{ ...p, agentName: p.agentName ?? null },
+        source:
+          p.source.kind === "trigger"
+            ? { kind: p.source.kind, triggerId: named("triggers", p.source.triggerId), name: p.source.name ?? null }
+            : { kind: p.source.kind, jobId: job(p.source.runId) },
+      };
+    return p;
+  };
+  const answer = (a: NonNullable<(typeof db.questions.$inferSelect)["answer"]>): HistoryRecord<"questions">["answer"] => {
+    if (a.kind === "choice") return { kind: a.kind, answers: Object.entries(a.answers).map(([question, picked]) => ({ question, picked })) };
+    if (a.kind === "permission") return { kind: a.kind, decision: a.decision, message: a.message ?? null, remember: a.remember ?? null };
+    if (a.kind === "confirm-outputs") return { kind: a.kind, confirmed: a.confirmed, feedback: a.feedback ?? null };
+    return a;
+  };
+  const shown = (r: NonNullable<(typeof db.messages.$inferSelect)["result"]>): HistoryRecord<"messages">["shown"] => {
+    if ("record" in r) {
+      const { tableId, rowId, fields } = r.record;
+      return {
+        ...{ kind: "record", callId: r.toolCallId, turnId: r.turnId, asked: text(r.args.id), tableId: named("tables", tableId), rowId: named("rows", rowId) },
+        fields: fields.map(({ id, name, type, value }) => {
+          const field = { fieldId: named("fields", id), name };
+          if (type === "reference") return { ...field, type, rowId: nameOrNull("rows", value as string | null) };
+          if (type === "attachment") return { ...field, type, fileIds: (value as string[] | null)?.map((f) => named("files", f)) ?? null };
+          return { ...field, type, value: value as string | number | boolean | null };
+        }),
+      };
+    }
+    if (r.kind === "artifact")
+      return {
+        ...{ kind: r.kind, artifactId: named("artifacts", r.artifactId), title: r.title, format: r.format, size: r.size },
+        replacesId: nameOrNull("artifacts", r.replaces),
+      };
+    if (r.kind === "job") return { kind: r.kind, jobId: job(r.runId) };
+    if (r.kind === "setup") return { kind: r.kind };
+    if (r.event === "steps-changed") return { kind: r.event };
+    if ("toolId" in r) return { kind: r.event, toolId: named("tools", r.toolId), name: r.name };
+    if ("harnessId" in r) return { kind: r.event, harnessId: named("harnesses", r.harnessId), name: r.name };
+    return { kind: r.event, agentId: named("agents", r.agentId), name: r.name };
+  };
+  const actor = (a: db.EventActor): HistoryRecord<"events">["actor"] =>
+    a.type === "user"
+      ? { type: a.type, personId: named("people", a.userId) }
+      : a.type === "job"
+        ? { type: a.type, jobId: job(a.runId) }
+        : { type: a.type, jobId: job(a.runId), stepId: named("steps", a.stepId) };
+
+  const RESOURCE: Partial<Record<(typeof db.audit.$inferSelect)["resourceType"], Kind[]>> = {
+    ...{ job: ["jobs"], root: ["roots"], question: ["questions"], consult: ["questions"], tool: ["tools"], skill: ["skills"], trigger: ["triggers"] },
+    ...{ poll: ["polls", "triggers"], table: ["tables"], row: ["rows"], field: ["fields"], agent: ["agents"], harness: ["harnesses"], proposal: ["proposals"] },
+    ...{ plugin: ["plugins"], marketplace: ["marketplaces"], memory: ["memories", "privateMemories"], artifact: ["artifacts"], page: ["pages", "ownPages"] },
+    ...{ user: ["people"], workflow: ["workflows", "deletedWorkflows"] },
+  };
+  const DETAIL: Record<string, Kind[]> = {
+    ...{
+      userId: ["people"],
+      workspaceId: [],
+      agentId: ["agents"],
+      harnessId: ["harnesses"],
+      runnerId: ["runners"],
+      triggerId: ["triggers"],
+      rootId: ["roots"],
+    },
+    ...{ questionId: ["questions"], consultedJobId: ["jobs"], proposalId: ["proposals"], toolId: ["tools"], tableId: ["tables"], rowId: ["rows"] },
+    ...{ eventId: ["events", "changes"], memoryId: ["memories", "privateMemories"], grantId: [], enrollmentId: [], setupStepId: ["setupSteps"] },
+    ...{ elementId: ["agents", "tools", "triggers", "tables", "skills"], to: ["people"], from: ["people"] },
+  };
+  const builtIn = (id: string) => id === JOB || id === INTERACTION;
+
+  let n = 0;
+  const next = (prefix: string) => `${prefix}${++n}`;
+  const current = new Map((await at.select().from(db.workflows)).map((w) => [w.id, w]));
+  const versions = await at.select().from(db.workflowVersions).orderBy(asc(db.workflowVersions.createdAt));
+  const memories = await at.select().from(db.memories);
+  const consents = await at.select().from(db.artifactConsents);
+  const parts = await at.select().from(db.messageParts).orderBy(asc(db.messageParts.id));
+  const events = await at.select().from(db.events).orderBy(asc(db.events.createdAt), asc(db.events.id));
+  const defs = new Map(versions.map((v) => [`${v.workflowId} ${v.version}`, v.def]));
+
+  const model: { [K in HistoryKind]: HistoryRecord<K>[] } = {
+    deletedWorkflows: rows.deletedWorkflows.map((w) => ({
+      ...{ id: named("deletedWorkflows", w.id), ownerId: its("people", w.ownerId), name: w.name, version: w.currentVersion },
+      ...{ createdAt: iso(w.createdAt), deletedAt: iso(w.archivedAt!) },
+    })),
+    versions: versions
+      .filter((v) => current.get(v.workflowId)!.archivedAt !== null || v.version !== current.get(v.workflowId)!.currentVersion)
+      .map((v) => ({
+        ...{ id: next("v"), workflowId: its(["workflows", "deletedWorkflows"], v.workflowId)!, version: v.version, savedById: its("people", v.ownerId) },
+        ...{ def: defOf(v.def), createdAt: iso(v.createdAt) },
+      })),
+    roots: rows.roots.map((r) => ({
+      ...r,
+      id: named("roots", r.id),
+      ownerId: its("people", r.ownerId),
+      jobId: nameOrNull("jobs", r.runId),
+      createdAt: iso(r.createdAt),
+    })),
+    jobs: await Promise.all(
+      rows.jobs.map(async (r) => ({
+        ...{
+          id: job(r.id),
+          ownerId: its("people", r.ownerId),
+          source: r.source,
+          workflowId: its(["workflows", "deletedWorkflows"], r.workflowId),
+          version: r.version,
+        },
+        ...{ agentId: its("agents", r.agentId), agentName: r.agentName, triggerId: its("triggers", r.triggerId) },
+        madeBy: r.jobTriggerId ? { triggerId: named("triggers", r.jobTriggerId), name: r.jobTriggerName, limitCents: r.jobLimitCents } : null,
+        def: r.def && defOf(r.def),
+        agent: r.snapshot && snapshot(r.snapshot, revisions.get(r.snapshot.id)),
+        remembered: { allow: r.remembered.allow.map(subject), deny: r.remembered.deny.map(subject) },
+        ...{ cause: r.cause && cause(r.cause), trigger: firing(r.trigger), rootId: its("roots", r.rootId), status: r.status, error: r.error },
+        ...{
+          createdAt: iso(r.createdAt),
+          finishedAt: when(r.finishedAt),
+          failureSeenAt: when(r.failureAcknowledgedAt),
+          failureSeenById: its("people", r.failureAcknowledgedBy),
+        },
+        ...{
+          contentRemovedAt: when(r.contentRemovedAt),
+          steeredAt: when(r.steeredAt),
+          conversationId: its("jobs", r.conversationId),
+          sharedAt: when(r.sharedAt),
+        },
+        shareVersion: r.shareVersion,
+        agentChanged: r.agentPrint === null ? null : (await agentUpdated(at, r, r.def ?? defs.get(`${r.workflowId} ${r.version}`) ?? null)) !== null,
+        ...{ setupWakeAt: when(r.setupWakeAt), setupPostponedAt: when(r.setupPostponedAt) },
+      })),
+    ),
+    steps: rows.steps.map((s) => ({
+      ...{
+        id: named("steps", s.id),
+        jobId: job(s.runId),
+        nodeId: s.nodeId,
+        iteration: s.iteration,
+        status: s.status,
+        sessionId: nameOrNull("sessions", s.sessionId),
+      },
+      chatSelection: s.chatSelection && {
+        ...{ harnessId: named("harnesses", s.chatSelection.harnessId), model: s.chatSelection.model, effort: s.chatSelection.effort },
+        pending: !!s.chatSelection.pending,
+      },
+      ...{
+        harness: s.harness && harness(s.harness),
+        runsOn: s.runnerId && (s.runnerId === "cloud" ? "cloud" : named("runners", s.runnerId)),
+        start: s.start && start(s.start),
+      },
+      ...{ startDeliveredAt: when(s.startDeliveredAt), lastActivityAt: when(s.lastActivityAt), idleSince: when(s.idleSince), resume: resume(s.cliSessionId) },
+      shareVersion: s.shareVersion,
+      resumeAfter: s.resumeAfterSession && { sessionId: named("sessions", s.resumeAfterSession.sessionId), ended: s.resumeAfterSession.ended },
+      ...{ eventSeq: s.eventSeq, inputsNumbered: s.inputsNumbered, inputsReceived: s.inputsReceived, startInput: s.startInput, carryFrom: s.carryFrom },
+      ...{
+        outputs: s.outputs && values(s.outputs),
+        error: s.error,
+        startedAt: when(s.startedAt),
+        finishedAt: when(s.finishedAt),
+        harnessId: its("harnesses", s.harnessId),
+      },
+      matched: s.matched && { ...s.matched, harnessId: named("harnesses", s.matched.harnessId) },
+      ...{ working: s.working, turnStatus: s.turnStatus, turnId: s.turnId, interruptible: s.interruptible },
+      interruptedAfter: s.interruptAfterPosition === null ? null : { messageId: its("messages", lastBefore(s.id, s.interruptAfterPosition)) },
+      ...{ codexInputId: nameOrNull(["messages", "questions"], s.codexInputId), workerStartedForId: nameOrNull(["messages", "questions"], s.workerStartedFor) },
+      ...{ queuedAt: when(s.queuedAt), queueClass: s.queueClass },
+      pendingAction: s.pendingAction && {
+        ...{ kind: s.pendingAction.kind, paused: s.pendingAction.paused ?? null, need: s.pendingAction.need ?? null, call: s.pendingAction.call ?? null },
+        by: s.pendingAction.by ? { ...holder(s.pendingAction.by), name: s.pendingAction.by.name ?? null, never: !!s.pendingAction.by.never } : null,
+      },
+      placement:
+        s.placement &&
+        (s.placement.kind === "workspace"
+          ? s.placement
+          : { kind: s.placement.kind, enrollmentId: named([], s.placement.enrollmentId), personId: named("people", s.placement.actorId) }),
+      nativePlugins: s.nativePlugins?.map((p) => ({ pluginId: named("plugins", p.pluginId), name: p.name })) ?? null,
+      narrowed: s.narrowed?.map((p) => ({ server: p.name, unasked: p.unasked, denied: p.denied ?? null })) ?? null,
+      tokens: { input: s.inputTokens, output: s.outputTokens, cacheRead: s.cacheReadTokens, cacheWrite: s.cacheWriteTokens },
+    })),
+    messages: rows.messages.map((m) => ({
+      ...{ id: named("messages", m.id), jobId: job(m.runId), stepId: its("steps", m.stepRunId), authorId: its("people", m.ownerId), role: m.role },
+      text: text(
+        m.text +
+          parts
+            .filter((p) => p.messageId === m.id)
+            .map((p) => p.text)
+            .join(""),
+      ),
+      files: files(m.files),
+      toolCall: m.toolCall && { callId: m.toolCall.toolCallId, turnId: m.toolCall.turnId, asked: text(m.toolCall.args.id) },
+      shown: m.result && shown(m.result),
+      args: m.args?.map((a) => ({ name: a.name, value: text(a.value), cut: a.cut ?? false })) ?? null,
+      ...{
+        createdAt: iso(m.createdAt),
+        endedAt: when(m.endedAt),
+        deliveredAt: when(m.deliveredAt),
+        writtenAt: when(m.writtenAt),
+        input: m.input,
+        carriedIn: m.carriedIn,
+      },
+    })),
+    artifacts: rows.artifacts.map((a) => ({
+      ...{
+        id: named("artifacts", a.id),
+        jobId: job(a.runId),
+        stepId: its("steps", a.stepRunId),
+        messageId: named("messages", a.messageId),
+        title: a.title,
+        format: a.format,
+      },
+      ...{ code: text(a.code), replacesId: nameOrNull("artifacts", a.replaces), createdAt: iso(a.createdAt) },
+      runsForIds: consents.filter((c) => c.artifactId === a.id).map((c) => named("people", c.userId)),
+    })),
+    reads: (await at.select().from(db.conversationReads)).map((r) => ({
+      ...{ id: next("rd"), conversationId: job(r.conversationId) },
+      source:
+        r.source === MEMORY
+          ? { kind: "memory" }
+          : r.source === "before"
+            ? { kind: "before" }
+            : r.source.startsWith(RAN_ON)
+              ? { kind: "ranOn", runnerId: named("runners", r.source.slice(RAN_ON.length)) }
+              : { kind: "conversation", jobId: job(r.source) },
+    })),
+    queued: rows.queued.map((q) => ({
+      ...{
+        id: named("queued", q.id),
+        authorId: its("people", q.ownerId),
+        jobId: job(q.runId),
+        stepId: named("steps", q.stepRunId),
+        state: q.state,
+        text: text(q.text),
+      },
+      ...{ skillId: nameOrNull("skills", q.skillId), files: files(q.files), error: q.error, steerTurn: q.steerTurn, messageId: its("messages", q.id) },
+      ...{ acknowledgedAt: when(q.ackedAt), createdAt: iso(q.createdAt), updatedAt: iso(q.updatedAt) },
+    })),
+    sessions: rows.sessions.map((s) => ({
+      ...{ id: named("sessions", s.id), stepId: named("steps", s.stepRunId), harnessId: named("harnesses", s.harnessId), model: s.model, effort: s.effort },
+      ...{ start: start(s.start), status: s.status, turnId: s.turnId },
+      queued: s.queued.map((q) => (typeof q === "string" ? { text: text(q), files: [] } : { text: text(q.text), files: files(q.files) })),
+      pending: s.pending && {
+        sessionQuestion: s.pending.questionId,
+        callId: s.pending.callId,
+        payload: payload(s.pending.payload) as never,
+        tool: toolKey(s.pending.key),
+      },
+      approved: s.approvedCall ? { callId: s.approvedCall, tool: toolKey(s.approvedKey) } : null,
+      running: s.inFlight && { callId: s.inFlight.callId, tool: toolKey(s.inFlight.key)! },
+      ...{ reminded: s.reminded, seq: s.seq, lastEvent: jsonOr(s.lastEvent), createdAt: iso(s.createdAt) },
+    })),
+    transcript: rows.sessions.flatMap((s) =>
+      s.items.map((item): HistoryRecord<"transcript"> => {
+        const of = { id: next("ti"), sessionId: named("sessions", s.id) };
+        if (item.role === "user") return { ...of, role: item.role, text: text(item.text), files: files(item.files) };
+        if (item.role === "tool") return { ...of, ...item, result: text(item.result) };
+        const toolCalls = item.toolCalls.map((c) => ({ callId: c.id, name: c.name, args: json(c.args ?? null) }));
+        // What the provider signed goes as it is.
+        return { ...of, role: item.role, text: text(item.text), toolCalls, raw: item.raw === undefined ? null : JSON.stringify(item.raw) };
+      }),
+    ),
+    spending: rows.spending.map((s) => ({
+      ...{
+        ...s,
+        id: named("spending", s.id),
+        agentId: nameOrNull("agents", s.agentId),
+        triggerId: nameOrNull("triggers", s.triggerId),
+        jobId: nameOrNull("jobs", s.runId),
+      },
+      ...{ periodStart: when(s.periodStart), periodEnd: when(s.periodEnd), reachedAt: when(s.reachedAt), toppedUpById: its("people", s.toppedUpBy) },
+    })),
+    calls: rows.calls.map((c) => ({
+      ...{
+        ...c,
+        id: named("calls", c.id),
+        at: iso(c.at),
+        jobId: job(c.runId),
+        stepId: named("steps", c.stepRunId),
+        harnessId: nameOrNull("harnesses", c.harnessId),
+      },
+      ...{ agentId: nameOrNull("agents", c.agentId), triggerId: nameOrNull("triggers", c.triggerId), personId: its("people", c.userId) },
+      enrollmentId: nameOrNull([], c.enrollmentId),
+    })),
+    endedBudgets: rows.endedBudgets.map((b) => ({
+      ...{ id: named("endedBudgets", b.id), kind: b.kind, triggerId: named([], b.triggerId!), name: b.name, period: b.period, cents: b.amountCents },
+      ...{ setById: its("people", b.setBy), endsAt: iso(b.endsAt!) },
+    })),
+    questions: rows.questions.map((q) => ({
+      ...{
+        id: named("questions", q.id),
+        ownerId: its("people", q.ownerId),
+        jobId: its("jobs", q.runId),
+        spendingId: its("spending", q.spendingId),
+        stepId: its("steps", q.stepRunId),
+      },
+      ...{
+        sessionId: nameOrNull("sessions", q.sessionId),
+        sessionQuestion: q.runnerQuestionId,
+        placement: q.placement,
+        kind: q.kind,
+        payload: payload(q.payload),
+      },
+      remember: q.remember && {
+        ...{ scopes: q.remember.scopes, subject: subject(q.remember.subject), decisions: q.remember.decisions ?? null },
+        marked: tools.some((t) => q.remember!.subject.kind === "tool" && t.id === q.remember!.subject.toolId && toolMark(secrets, t) === q.remember!.mark),
+      },
+      ...{ status: q.status, answer: q.answer && answer(q.answer), createdAt: iso(q.createdAt), answeredAt: when(q.answeredAt) },
+      answeredBy:
+        q.answeredBy &&
+        (q.answeredBy.type === "user"
+          ? { type: q.answeredBy.type, personId: named("people", q.answeredBy.userId), replied: !!q.answeredBy.replied }
+          : q.answeredBy.type === "agent"
+            ? { type: q.answeredBy.type, agentId: named("agents", q.answeredBy.agentId), jobId: job(q.answeredBy.runId), name: q.answeredBy.name }
+            : q.answeredBy),
+      about: q.about && { ...q.about, toolId: nameOrNull("tools", q.about.toolId) },
+      ...{
+        proposalId: nameOrNull("proposals", q.proposalId),
+        consumedAt: when(q.consumedAt),
+        deliveredAt: when(q.deliveredAt),
+        input: q.input,
+        carriedIn: q.carriedIn,
+      },
+      ...{
+        orphaned: q.orphaned,
+        rootId: its("roots", q.rootId),
+        consultJobId: its("jobs", q.consultRunId),
+        addresseeAgentId: its("agents", q.addresseeAgentId),
+      },
+      addresseeId: its("people", q.addresseeId),
+      route: q.route && { hop: q.route.hop, reason: q.route.reason, triedIds: q.route.tried.map((id) => named("people", id)), left: q.route.left ?? null },
+      ...{ answerBy: when(q.answerBy), grantId: nameOrNull([], q.grantId) },
+      consent:
+        q.consent &&
+        (q.consent.state === "awaiting"
+          ? { state: q.consent.state, enrollmentId: named([], q.consent.enrollmentId) }
+          : { state: q.consent.state, enrollmentId: named([], q.consent.enrollmentId), personId: named("people", q.consent.userId), at: q.consent.at }),
+    })),
+    proposals: rows.proposals.map((p) => ({
+      ...{ id: named("proposals", p.id), ownerId: its("people", p.ownerId), jobId: job(p.runId), agentId: named("agents", p.agentId) },
+      items: p.items.map((i) => ({
+        ...{ tool: i.tool, input: json(i.input), from: i.from ?? null, usedAt: i.usedAt ?? null, pending: !!i.pending, failed: !!i.failed },
+        ...{ contentRemoved: !!i.contentRemoved, created: i.createdId ? text(i.createdId) : null, nameField: i.nameFieldId ? text(i.nameFieldId) : null },
+        toolPermissions:
+          i.toolPermissions?.map((t) => ({
+            toolId: typeof t.toolId === "string" ? named("tools", t.toolId) : { $item: t.toolId.$item },
+            ...{ unasked: t.unasked, strict: t.strictTarget !== undefined, current: typeof t.toolId !== "string" || targets(t.toolId, t.target) },
+          })) ?? null,
+        shown: jsonOr(i.shown),
+      })),
+      ...{
+        plugin: p.plugin,
+        outcome: p.outcome,
+        difference: p.difference,
+        groups: p.groups,
+        status: p.status,
+        questionId: nameOrNull("questions", p.questionId),
+      },
+      ...{ createdAt: iso(p.createdAt), settledAt: when(p.settledAt) },
+    })),
+    setupSteps: rows.setupSteps.map((s) => ({
+      ...{
+        id: named("setupSteps", s.id),
+        jobId: job(s.runId),
+        title: s.title,
+        note: s.note,
+        instructions: s.instructions,
+        otherwise: s.otherwise,
+        required: s.required,
+      },
+      ...{ state: s.state, createdAt: iso(s.createdAt), changedAt: when(s.changedAt) },
+      manager: s.manager && {
+        ...{
+          items: s.manager.items.map((i) => ({ tool: i.tool, input: json(i.input) })),
+          fromId: nameOrNull("proposals", s.manager.from),
+          plugin: s.manager.plugin,
+        },
+        ...{ proposalId: nameOrNull("proposals", s.manager.proposalId), toId: nameOrNull("people", s.manager.to), stopped: !!s.manager.stopped },
+      },
+    })),
+    conflicts: rows.conflicts.map((c) => {
+      const of = {
+        ...{ id: named("conflicts", c.id), ownerId: its("people", c.ownerId), pluginId: named("plugins", c.pluginId), field: c.field, status: c.status },
+        ...{
+          old: jsonOr(c.old),
+          mine: jsonOr(c.mine),
+          next: jsonOr(c.next),
+          merged: jsonOr(c.merged),
+          jobId: its("jobs", c.runId),
+          createdAt: iso(c.createdAt),
+        },
+      };
+      if (c.kind === "agent") return { ...of, kind: c.kind, agentId: named("agents", c.elementId) };
+      if (c.kind === "tool") return { ...of, kind: c.kind, toolId: named("tools", c.elementId) };
+      if (c.kind === "trigger") return { ...of, kind: c.kind, triggerId: named("triggers", c.elementId) };
+      if (c.kind === "table") return { ...of, kind: c.kind, tableId: named("tables", c.elementId) };
+      return { ...of, kind: c.kind, skillId: named("skills", c.elementId) };
+    }),
+    fires: [...(await at.select().from(db.triggerFires)), ...(await at.select().from(db.scheduleFires))].map((f) => ({
+      ...{ id: next("fi"), ownerId: its("people", f.ownerId), triggerId: "triggerId" in f ? its("triggers", f.triggerId) : null },
+      ...{ workflowId: "workflowId" in f ? its(["workflows", "deletedWorkflows"], f.workflowId) : null, scheduledFor: iso(f.scheduledFor) },
+      ...{ status: f.status, jobId: its("jobs", f.runId), message: f.message, createdAt: iso(f.createdAt) },
+    })),
+    events: events
+      .filter((e) => !waits(e.id))
+      .map((e) => {
+        const after = e.after as Record<string, string | null>;
+        const cells = (held: Record<string, unknown>) =>
+          Object.entries(held).map(([id, value]) => ({ fieldId: named("fields", id), value: JSON.parse(json(value)) as Cell }));
+        return {
+          ...{ id: named("events", e.id), ownerId: its("people", e.ownerId), operation: e.operation, actor: actor(e.actor), rootId: its("roots", e.rootId) },
+          ...{ createdAt: iso(e.createdAt), processedAt: when(e.processedAt), contentRemovedAt: when(e.contentRemovedAt) },
+          about:
+            e.tableId === JOB
+              ? {
+                  ...{ kind: "job", jobId: job(e.rowId), agentId: nameOrNull("agents", after.agentId), triggerId: nameOrNull("triggers", after.triggerId) },
+                  ...{ cause: after.causeKind ?? null, status: after.status as db.RunStatus },
+                }
+              : e.tableId === INTERACTION
+                ? {
+                    ...{
+                      kind: "question",
+                      questionId: named("questions", e.rowId),
+                      asked: after.kind as db.QuestionKind,
+                      jobId: nameOrNull("jobs", after.runId),
+                    },
+                    ...{ agentId: nameOrNull("agents", after.agentId), stepId: nameOrNull("steps", after.stepRunId) },
+                  }
+                : {
+                    ...{ kind: "row", tableId: named("tables", e.tableId), rowId: named("rows", e.rowId) },
+                    ...{ changedFieldIds: e.changedFieldIds.map((id) => named("fields", id)), before: cells(e.before), after: cells(e.after) },
+                  },
+        };
+      }),
+    eventFires: rows.eventFires
+      .filter((f) => f.status !== "deferred" || !waits(f.eventId))
+      .map((f) => ({
+        ...{
+          id: named("eventFires", f.id),
+          ownerId: its("people", f.ownerId),
+          triggerId: named("triggers", f.triggerId),
+          eventId: event(f.eventId),
+          status: f.status,
+        },
+        ...{ jobId: its("jobs", f.runId), message: f.message, heldBy: f.heldBy && holder(f.heldBy), createdAt: iso(f.createdAt), startedAt: when(f.startedAt) },
+      })),
+    polls: rows.polls.map((p) => ({
+      ...p,
+      id: named("polls", p.id),
+      ownerId: its("people", p.ownerId),
+      triggerId: named("triggers", p.triggerId),
+      at: iso(p.at),
+    })),
+    audit: rows.audit.map((a) => ({
+      ...{
+        id: named("audit", a.id),
+        ownerId: its("people", a.ownerId),
+        at: iso(a.at),
+        agentId: nameOrNull("agents", a.actorAgentId),
+        jobId: nameOrNull("jobs", a.jobId),
+      },
+      actor:
+        a.actor.type === "agent"
+          ? { type: a.actor.type, agentId: named("agents", a.actor.agentId) }
+          : a.actor.type === "scheduler"
+            ? a.actor
+            : (actor(a.actor) as never),
+      ...{ action: a.action, resource: a.resourceType, result: a.result },
+      resourceId: a.resourceId && (builtIn(a.resourceId) ? a.resourceId : named(RESOURCE[a.resourceType] ?? [], a.resourceId)),
+      details: Object.fromEntries(
+        Object.entries(a.details).map(([key, value]) => [key, DETAIL[key] && !builtIn(String(value)) ? named(DETAIL[key], String(value)) : value]),
+      ),
+    })),
+    privateMemories: memories
+      .filter((m) => m.scope === "person")
+      .map((m) => ({
+        ...{
+          id: named("privateMemories", m.id),
+          personId: named("people", m.personId!),
+          agentId: named("agents", m.agentId!),
+          ownerId: its("people", m.ownerId),
+        },
+        ...{ path: m.path, name: m.name, description: m.description, type: m.type, body: m.body },
+        writtenBy: m.author.type === "agent" ? { agentId: its("agents", m.author.agentId), configure: m.author.configure } : null,
+        ...{ acceptedAt: when(m.acceptedAt), removedAt: when(m.removedAt), updatedAt: iso(m.updatedAt) },
+      })),
+    revisions: rows.revisions.map((r) => ({
+      ...{
+        id: named("revisions", r.id),
+        memoryId: named(["memories", "privateMemories"], r.memoryId),
+        revision: r.revision,
+        removed: r.removed,
+        createdAt: iso(r.createdAt),
+      },
+      ...{ path: r.path, name: r.name, description: r.description, type: r.type, body: r.body },
+      author:
+        r.author.type === "user"
+          ? r.author
+          : { type: "agent", agentId: named("agents", r.author.agentId), jobId: job(r.author.runId), configure: r.author.configure },
+    })),
+    ownPages: rows.ownPages.map((p) => ({ id: named("ownPages", p.id), ownerId: named("people", p.ownerId!), title: p.title, createdAt: iso(p.createdAt) })),
+    widgets: rows.widgets.map((w): HistoryRecord<"widgets"> => {
+      const of = { id: named("widgets", w.id), pageId: named("ownPages", w.pageId), title: w.title, layout: w.layout, createdAt: iso(w.createdAt) };
+      if (w.type === "workflow-form") return { ...of, type: w.type, workflowId: named(["workflows", "deletedWorkflows"], w.workflowId!) };
+      if (w.type === "trigger-form") return { ...of, type: w.type, triggerId: named("triggers", w.triggerId!) };
+      // A field that is gone is given by an id no field has: the writer leaves it out.
+      const field = (id: string) => ids.fields.get(id) ?? `f${ids.fields.size + 1}`;
+      const config = w.config!;
+      const table = { ...of, tableId: named("tables", w.tableId!), fieldIds: config.fieldIds.map(field) };
+      if (w.type === "grid")
+        return { ...table, type: w.type, coverFieldId: "coverFieldId" in config && config.coverFieldId ? field(config.coverFieldId) : null };
+      return { ...table, type: w.type, sort: "sort" in config && config.sort ? { fieldId: field(config.sort.fieldId), dir: config.sort.dir } : null };
+    }),
+    pins: (await at.select().from(db.pagePins)).map((p) => ({
+      ...{ id: next("pi"), pageId: named(["pages", "ownPages"], p.pageId), personId: named("people", p.userId), createdAt: iso(p.createdAt) },
+    })),
+  };
+  return Object.fromEntries(Object.entries(model).map(([kind, records]) => [kind, each(records as unknown[])])) as unknown as HistoryModel;
+}
 
 /**
  * The workspace as an export gives it to the writer: every row where `TABLES` puts it, each id as the archive's. What a
@@ -53,6 +780,7 @@ async function modelOf(context: Context) {
   const those = (kind: Kind, ids: Iterable<string>) => [...ids].flatMap((id) => numbered[kind].get(id) ?? []);
   const iso = (time: Date | null) => time && time.toISOString();
 
+  const numbering = { ids: numbered, number };
   const people = number("people", await at.select().from(db.user));
   const members = await at.select().from(db.workspaceMembers);
   const tables = number("tables", await at.select().from(db.tables).orderBy(asc(db.tables.createdAt), asc(db.tables.id)));
@@ -78,12 +806,25 @@ async function modelOf(context: Context) {
   const pages = number("pages", await at.select().from(db.pages).where(isNull(db.pages.ownerId)));
   const approvals = await at.select().from(db.pageVersions).orderBy(asc(db.pageVersions.version));
   const budgets = number("budgets", await at.select().from(db.spendingLimits).where(isNull(db.spendingLimits.endsAt)));
-  const runs = await at.select({ id: db.runs.id, agentId: db.runs.agentId }).from(db.runs);
+  const memories = number(
+    "memories",
+    (await at.select().from(db.memories)).filter((m) => m.scope !== "person"),
+  );
+  number(
+    "events",
+    (await at.select().from(db.events)).filter((e) => !waiting(e)),
+  );
+  number(
+    "privateMemories",
+    (await at.select().from(db.memories)).filter((m) => m.scope === "person"),
+  );
+  const past = await numberHistory(at, numbering);
+  const names = namesOf(numbering);
 
   const made: ArchiveModel["files"] = [];
   const file = (name: string, content: Uint8Array) => {
     const id = `a${numbered.files.size + made.length + 1}`;
-    made.push({ id, ownerId: null, name, mediaType: "application/octet-stream", size: content.length, bytes: each([content]) });
+    made.push({ id, ownerId: null, jobId: null, name, mediaType: "application/octet-stream", size: content.length, bytes: each([content]) });
     return id;
   };
   const packaged = (files: { path: string; content: Uint8Array }[]) =>
@@ -124,6 +865,21 @@ async function modelOf(context: Context) {
           upstream: row.upstream && Object.fromEntries(Object.entries(row.upstream).map(([key, value]) => [key, read[key]?.(value as never) ?? value])),
           overridden: row.overridden,
         } as never);
+  /** A definition, the ids of its steps each where a step of its type has one. */
+  const definition = (def: (typeof versions)[number]["def"]): SetupRecord<"workflows">["def"] => {
+    const gone = `f${numbered.fields.size + 1}`;
+    const step = (s: (typeof def)["steps"][number]) => ({
+      ...s,
+      ...("agentId" in s ? { agentId: to("agents", s.agentId) } : {}),
+      ...("toolId" in s ? { toolId: to("tools", s.toolId) } : {}),
+      ...("tableId" in s ? { tableId: to("tables", s.tableId) } : {}),
+      ...(s.type === "data" && "inputs" in s ? { inputs: s.inputs.map((i) => ({ ...i, fieldId: to("fields", i.fieldId) ?? gone })) } : {}),
+      ...("filters" in s ? { filters: s.filters.map((f) => ({ ...f, fieldId: to("fields", f.fieldId) ?? gone })) } : {}),
+    });
+    const { trigger } = def;
+    const field = "agentId" in trigger.field ? { ...trigger.field, agentId: to("agents", trigger.field.agentId) } : trigger.field;
+    return { ...def, trigger: { ...trigger, field }, steps: def.steps.map(step) } as never;
+  };
   const scope = (tables: "all" | string[]) => (tables === "all" ? tables : those("tables", tables));
 
   /** Where the approved native files are read again; the files themselves once a Job's update moved the plugin from there. */
@@ -238,19 +994,9 @@ async function modelOf(context: Context) {
     workflows: workflows.map((w) => {
       const { def, ownerId } = versions.find((v) => v.workflowId === w.id && v.version === w.currentVersion)!;
       const schedule = schedules.find((s) => s.workflowId === w.id);
-      const gone = `f${numbered.fields.size + 1}`;
-      // The ids of its steps, each where a step of its type has one.
-      const step = (s: (typeof def)["steps"][number]) => ({
-        ...s,
-        ...("agentId" in s ? { agentId: to("agents", s.agentId) } : {}),
-        ...("toolId" in s ? { toolId: to("tools", s.toolId) } : {}),
-        ...("tableId" in s ? { tableId: to("tables", s.tableId) } : {}),
-        ...(s.type === "data" && "inputs" in s ? { inputs: s.inputs.map((i) => ({ ...i, fieldId: to("fields", i.fieldId) ?? gone })) } : {}),
-        ...("filters" in s ? { filters: s.filters.map((f) => ({ ...f, fieldId: to("fields", f.fieldId) ?? gone })) } : {}),
-      });
       return {
         ...{ id: its("workflows", w.id), ownerId: to("people", w.ownerId), name: w.name, version: w.currentVersion, savedById: to("people", ownerId) },
-        def: { ...def, steps: def.steps.map(step) } as never,
+        def: definition(def),
         schedule: schedule
           ? {
               ...{ ownerId: to("people", schedule.ownerId), enabled: schedule.enabled, workspaceKey: schedule.workspaceKey },
@@ -273,7 +1019,11 @@ async function modelOf(context: Context) {
           ...{ agentId: to("agents", v.agentId), approvedById: to("people", v.approvedBy), approvedAt: v.createdAt.toISOString() },
         })),
     })),
-    memories: [],
+    memories: memories.map((m) => ({
+      ...{ ...m, id: its("memories", m.id), ownerId: to("people", m.ownerId), tableId: to("tables", m.tableId), agentId: to("agents", m.agentId) },
+      writtenBy: m.author.type === "agent" ? { agentId: to("agents", m.author.agentId), configure: m.author.configure } : null,
+      ...{ acceptedAt: iso(m.acceptedAt), removedAt: iso(m.removedAt), updatedAt: m.updatedAt.toISOString() },
+    })),
     settings: [],
     budgets: budgets.map((b) => ({
       ...{ id: its("budgets", b.id), kind: b.kind, period: b.period, cents: b.amountCents, setById: to("people", b.setBy) },
@@ -306,10 +1056,19 @@ async function modelOf(context: Context) {
     attachments.map(async (a) => {
       const bytes = (await context.files.read(a.ownerId, a.id))!;
       const mediaType = detectImage(bytes) ?? ("application/octet-stream" as const);
-      return { id: its("files", a.id), ownerId: to("people", a.ownerId), name: a.name, mediaType, size: a.size, bytes: each([bytes]) };
+      return {
+        id: its("files", a.id),
+        ownerId: to("people", a.ownerId),
+        jobId: to("jobs", a.jobId),
+        name: a.name,
+        mediaType,
+        size: a.size,
+        bytes: each([bytes]),
+      };
     }),
   );
-  const model: ArchiveModel & SetupModel = {
+  const model: Model = {
+    ...(await historyOf(context, past, numbering, names, definition)),
     ...{ ...setup, secrets: secretsOf, workspace: "Acme" },
     tables: tables.map((t) => ({ ...t, id: its("tables", t.id), ownerId: to("people", t.ownerId), parentFieldId: to("fields", t.parentFieldId) })),
     fields: fields.map((f) => ({
@@ -325,7 +1084,7 @@ async function modelOf(context: Context) {
     files: [...files, ...made],
     items: each(
       items.map((i) => ({
-        ...{ ...i, id: its("items", i.id), triggerId: its("triggers", i.triggerId), key: i.itemId },
+        ...{ ...i, id: its("items", i.id), triggerId: its("triggers", i.triggerId), key: i.itemId, jobId: to("jobs", i.runId) },
         ...{ firstSeen: i.firstSeen.toISOString(), startedAt: iso(i.startedAt), contentRemovedAt: iso(i.contentRemovedAt) },
       })),
     ),
@@ -336,7 +1095,12 @@ async function modelOf(context: Context) {
         changedFieldIds: c.changedFieldIds.map((id) => to("fields", id) ?? `f${numbered.fields.size + 1}`),
         ...{ before: cells(c.before), after: cells(c.after) },
         personId: c.actor.type === "user" ? to("people", c.actor.userId) : null,
-        agentId: c.actor.type === "user" ? null : to("agents", runs.find((r) => r.id === (c.actor as { runId: string }).runId)?.agentId),
+        agentId: c.actor.type === "user" ? null : to("agents", past.jobs.find((r) => r.id === (c.actor as { runId: string }).runId)?.agentId),
+        ...{
+          jobId: names.nameOrNull("jobs", c.actorRunId),
+          stepId: c.actor.type === "step" ? names.named("steps", c.actor.stepId) : null,
+          rootId: to("roots", c.rootId),
+        },
         createdAt: c.createdAt.toISOString(),
         matched: c.processedAt !== null,
         waitingTriggerIds: those(
@@ -358,9 +1122,12 @@ async function exported(context: Context) {
   if (!read.ok) throw new Error(JSON.stringify(read.problems));
   const files = await all(read.model.files);
   const bytes = async (fileId: string) => Buffer.concat(await all(files.find((f) => f.id === fileId)!.bytes));
-  const setup = Object.fromEntries(await Promise.all(SETUP_KINDS.map(async (kind) => [kind, await all(read.model[kind] as AsyncIterable<unknown>)] as const)));
+  const lists = async (kinds: readonly (SetupKind | HistoryKind)[]) =>
+    Object.fromEntries(await Promise.all(kinds.map(async (kind) => [kind, await all(read.model[kind] as AsyncIterable<unknown>)] as const)));
+  const setup = (await lists(SETUP_KINDS)) as { [K in SetupKind]: SetupRecord<K>[] };
+  const history = (await lists(HISTORY_KINDS)) as { [K in HistoryKind]: HistoryRecord<K>[] };
   const [tables, rows] = [await all(read.model.tables), await all(read.model.rows)];
-  return { ...read.model, ...(setup as { [K in SetupKind]: SetupRecord<K>[] }), bytes, files, tables, rows, its, repairs };
+  return { ...read.model, ...setup, files, bytes, tables, rows, history, archive, its, repairs };
 }
 
 /** A workspace with an agent on a CLI, whose $0 a day budget holds what its triggers would start. */
@@ -798,6 +1565,255 @@ test("a model's address saved with a password in it", async () => {
   expect(secrets).toMatchObject([{ field: "baseUrl", harnessId: its("harnesses", id), value: saved }]);
 });
 
+/** A workspace whose agent runs on a model of the test's own, which answers as `script` says, with a tool that asks before it sends. */
+async function working(...script: Script[]) {
+  const server = await startFakeMcp([{ name: "send", call: () => ({ content: [{ type: "text", text: "sent" }] }) }]);
+  onTestFinished(() => server.close());
+  const model = fakeModel(...script);
+  const base = await ownerContext();
+  const engine = createEngine(base.db, base.hub, base.secrets, base.dataEvents, { client: model.client, connector: base.tools, files: base.files });
+  onTestFinished(() => engine.stop());
+  const context = { ...base, engine };
+  const tool = await call(router.tools.create, { name: "Mail", url: server.url, transport: "streamable-http", headers: {} }, { context });
+  const cloud = {
+    type: "cloud" as const,
+    name: "API",
+    kind: "openai-compatible" as const,
+    baseUrl: "https://llm.example.com/v1",
+    model: "m",
+    systemPrompt: "",
+  };
+  const harness = await call(router.harnesses.create, cloud, { context });
+  // Unpriced, a model counts at the dearest rates, and its Jobs would be held.
+  await context.db
+    .insert(db.modelPrices)
+    .values({ harnessId: harness.id, model: "m", inputMicros: 1e6, outputMicros: 1e6, cacheReadMicros: 1e6, cacheWriteMicros: 1e6 });
+  const agent = await call(
+    router.agents.create,
+    { name: "Clerk", harnessId: harness.id, systemPrompt: "Be brief.", toolIds: [tool.id], bundles: ["data"] },
+    { context },
+  );
+  const trigger = (name: string, config: TriggerConfig) =>
+    call(router.triggers.create, { agentId: agent.id, name, instructions: "Work.", config }, { context });
+  const chat = await trigger("Chat", { kind: "manual", placement: "chat" });
+  /** The run's record, once `ok` holds for its row. */
+  const once = (runId: string, ok: (run: typeof db.runs.$inferSelect) => boolean) =>
+    whenRun(engine, runId, async () => {
+      const [run] = await context.db.select().from(db.runs).where(eq(db.runs.id, runId));
+      return run && ok(run) ? run : undefined;
+    });
+  return { context, engine, model, tool, harness, agent, trigger, chat, once };
+}
+const usage = { input: 1000, output: 100 };
+
+test("a private conversation with a file, whose session waits for an approval: all it needs to carry on, and whose it is", async () => {
+  const send = { toolCalls: [{ id: "call-1", name: "Mail_send", args: { to: "eve@example.com" } }], usage };
+  const { context, engine, tool, agent, chat } = await working(
+    () => ({ text: "Hello.", usage }),
+    () => send,
+  );
+  const bob = { ...(await personContext(context, "bob", "member")), engine };
+  const { runId } = await call(router.jobs.start, { triggerId: chat.id }, { context: bob });
+  const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+  const photo = await call(router.files.hold, { file: new File([png], "photo.png") }, { context: bob });
+  const table = await call(router.tables.create, { name: "Deals" }, { context });
+  await call(router.runs.sendChat, { runId, text: `Send ${table.id} to Eve`, attachmentIds: [photo.id] }, { context: bob });
+  const asked = await pendingQuestion(engine, runId);
+  await call(router.runs.sendChat, { runId, text: "And then?" }, { context: bob });
+  // What Bob keeps with this agent, written twice.
+  const scope = { scope: "person" as const, personId: "bob", agentId: agent.id };
+  const entry = { path: "tone.md", name: "Tone", description: "How he likes it", type: "practice", body: "Short." };
+  for (const body of ["Long.", "Short."])
+    await writeMemory(context.db, {
+      ...{ ownerId: "bob", workspaceId: context.workspaceId, where: scope, entry: { ...entry, body } },
+      ...{ author: { type: "user" }, mode: "upsert" },
+    });
+  const [session] = await context.db.select().from(db.cloudSessions);
+  expect(session).toMatchObject({ status: "waiting", pending: { callId: "call-1" } });
+
+  // What the engine still writes is written: an export reads one moment.
+  await engine.stop();
+  const { history, its, bytes, files, archive } = await exported(context);
+  const of = its("jobs", runId);
+  const job = history.jobs.find((j) => j.id === of)!;
+  expect(job).toMatchObject({ ownerId: its("people", "bob"), conversationId: of, sharedAt: null, status: "waiting", agent: { current: true } });
+  const steps = history.steps.filter((s) => s.jobId === of);
+  expect(steps).toHaveLength(1);
+  expect(steps[0]).toMatchObject({ sessionId: history.sessions[0]!.id, runsOn: "cloud", harness: { kind: "openai-compatible" } });
+  // The call it waits on, for the tool as it is; its transcript, whole and in order; its question.
+  expect(history.sessions[0]).toMatchObject({
+    status: "waiting",
+    pending: { callId: "call-1", tool: { toolId: its("tools", tool.id), action: "send", current: true } },
+  });
+  expect(history.transcript.map((i) => i.role)).toEqual(session!.items.map((i) => i.role));
+  const question = history.questions.find((q) => q.id === its("questions", asked.id))!;
+  expect(question).toMatchObject({ jobId: of, status: "pending", sessionId: history.sessions[0]!.id, addresseeId: its("people", "bob") });
+  expect(question.sessionQuestion).toBe(history.sessions[0]!.pending!.sessionQuestion);
+  expect(question.remember).toMatchObject({ marked: true, subject: { toolId: its("tools", tool.id), current: true } });
+  // His message, its file with it, and the table he named by the archive's id.
+  const said = history.messages.find((m) => m.files.length > 0)!;
+  expect(said).toMatchObject({ jobId: of, authorId: its("people", "bob"), text: `Send ${inCode(its("tables", table.id))} to Eve` });
+  const sent = files.find((f) => f.id === said.files[0]!.fileId)!;
+  expect(sent).toMatchObject({ name: "photo.png", mediaType: "image/png", jobId: of, ownerId: its("people", "bob") });
+  expect(Uint8Array.from(await bytes(sent.id))).toEqual(png);
+  expect(history.privateMemories).toMatchObject([{ personId: its("people", "bob"), agentId: its("agents", agent.id), body: "Short." }]);
+  expect(history.revisions.map((r) => [r.memoryId, r.revision, r.body])).toEqual([
+    [history.privateMemories[0]!.id, 1, "Long."],
+    [history.privateMemories[0]!.id, 2, "Short."],
+  ]);
+  // The database's own ids and the Job's token are nowhere in it, but in the name of a folder.
+  const [row] = await context.db.select().from(db.runs).where(eq(db.runs.id, runId));
+  for (const [name, held] of archive.bytes) {
+    const text = Buffer.from(held).toString();
+    for (const secret of [row!.tokenSealed, row!.tokenHash].filter((s) => s !== null)) expect(text, name).not.toContain(secret);
+    expect(text.replaceAll(/"runKey":"[^"]*"/g, ""), name).not.toContain(runId);
+  }
+});
+
+test("a finished Job with a question answered, a shared conversation, and what they spent under budgets, one of a trigger deleted since", async () => {
+  const ask = { questions: [{ question: "Which?", header: "Pick", options: [{ label: "A" }, { label: "B" }], multiSelect: false }] };
+  const { context, engine, agent, trigger, chat, once } = await working(
+    () => ({ toolCalls: [{ id: "call-1", name: "ask_user", args: ask }], usage }),
+    () => ({ text: "A it is.", usage }),
+    () => ({ text: "Hello all.", usage }),
+  );
+  const button = await trigger("Button", { kind: "manual", placement: "button" });
+  await call(router.spending.setBudget, { scope: "agent", agentId: agent.id, budget: { period: "month", cents: 500 } }, { context });
+  await call(router.spending.setBudget, { scope: "trigger", triggerId: button.id, budget: { period: "month", cents: 300 } }, { context });
+  const { runId } = await call(router.jobs.start, { triggerId: button.id }, { context });
+  const question = await pendingQuestion(engine, runId);
+  await call(router.questions.answer, { questionId: question.id, answer: { kind: "choice", answers: { "Which?": "A" } } }, { context });
+  await once(runId, (run) => run.status === "succeeded");
+  const { runId: shared } = await call(router.jobs.start, { triggerId: chat.id }, { context });
+  await call(router.runs.sendChat, { runId: shared, text: "Hi" }, { context });
+  await whenRun(engine, shared, async () => (await context.db.select().from(db.messages)).some((m) => m.text === "Hello all." && m.endedAt) || undefined);
+  await engine.idle();
+  await call(router.runs.share, { runId: shared, version: 0 }, { context });
+  await call(router.triggers.delete, { id: button.id }, { context });
+
+  // What the engine still writes is written: an export reads one moment.
+  await engine.stop();
+  const { history, its, budgets } = await exported(context);
+  const of = its("jobs", runId);
+  expect(history.jobs.find((j) => j.id === of)).toMatchObject({ conversationId: null, status: "succeeded", triggerId: null, madeBy: { name: "Button" } });
+  expect(history.jobs.find((j) => j.id === its("jobs", shared))!.sharedAt).not.toBeNull();
+  expect(history.questions.find((q) => q.jobId === of)).toMatchObject({
+    status: "answered",
+    answer: { kind: "choice", answers: [{ question: "Which?", picked: "A" }] },
+    answeredBy: { type: "user", personId: its("people", context.ownerId) },
+  });
+  // The deleted trigger is one thing everywhere it is still named: its budget, what it spent, its calls and its Job.
+  const [ended] = history.endedBudgets;
+  expect(ended).toMatchObject({ name: "Button", kind: "budget", cents: 300 });
+  expect(history.jobs.find((j) => j.id === of)!.madeBy!.triggerId).toBe(ended!.triggerId);
+  const calls = history.calls.filter((c) => c.jobId === of);
+  expect(calls.map((c) => [c.triggerId, c.inputTokens, c.outputTokens])).toEqual([
+    [ended!.triggerId, 1000, 100],
+    [ended!.triggerId, 1000, 100],
+  ]);
+  const sum = (held: { costMicros: number }[]) => held.reduce((n, c) => n + c.costMicros, 0);
+  expect(history.spending.find((s) => s.triggerId === ended!.triggerId && s.period === "month")!.settledMicros).toBe(sum(calls));
+  const month = history.spending.find((s) => s.agentId === its("agents", agent.id) && s.period === "month")!;
+  expect(month.settledMicros).toBe(sum(history.calls));
+  expect(budgets.map((b) => b.agentId)).toEqual([its("agents", agent.id)]);
+  // Each row of the Audit, in its order, by the names it has.
+  const rows = await context.db.select().from(db.audit).orderBy(asc(db.audit.at), asc(db.audit.id));
+  expect(history.audit.map((a) => a.action)).toEqual(rows.map((r) => r.action));
+  expect(history.audit.find((a) => a.action === "job.created" && a.jobId === of)).toMatchObject({ resource: "job", resourceId: of });
+
+  // Once retention took what they held, their records still travel.
+  await context.db
+    .update(db.runs)
+    .set({ finishedAt: new Date("2025-01-01T00:00:00Z"), createdAt: new Date("2025-01-01T00:00:00Z") })
+    .where(eq(db.runs.id, runId));
+  await context.db
+    .update(db.stepRuns)
+    .set({ lastActivityAt: new Date("2025-01-01T00:00:00Z"), finishedAt: new Date("2025-01-01T00:00:00Z") })
+    .where(eq(db.stepRuns.runId, runId));
+  await context.db
+    .update(db.messages)
+    .set({ createdAt: new Date("2025-01-01T00:00:00Z") })
+    .where(eq(db.messages.runId, runId));
+  expect(await removeRunContent(context.db, runId, new Date())).toBe(true);
+  const emptied = await exported(context);
+  expect(emptied.history.jobs.find((j) => j.id === emptied.its("jobs", runId))!.contentRemovedAt).not.toBeNull();
+  expect(emptied.history.messages.filter((m) => m.jobId === emptied.its("jobs", runId)).every((m) => m.text === "")).toBe(true);
+});
+
+test("a deleted workflow with a past run, fires of a schedule and of a change, and a person's page with a widget of each type", async () => {
+  const { context, trigger, chat, agent, engine } = await working(() => ({ text: "Done.", usage }));
+  const table = await call(router.tables.create, { name: "Deals" }, { context });
+  const stage = await call(router.fields.create, { tableId: table.id, name: "Stage", type: "text" }, { context });
+  const logo = await call(router.fields.create, { tableId: table.id, name: "Logo", type: "attachment" }, { context });
+  await call(router.tables.setPrimitive, { id: table.id, primitive: true }, { context });
+  const watch = await trigger("On change", { kind: "primitive", tableId: table.id, operations: ["created"] });
+  const weekly = await trigger("Mondays", { kind: "schedule", cron: "0 9 * * 1", timezone: "UTC" });
+  const def = {
+    trigger: { type: "manual" as const, field: { id: "start", key: "start", type: "button" as const, label: "Start" } },
+    steps: [
+      {
+        ...{ id: "add", key: "add", name: "Add", type: "data" as const, action: "create-row" as const, tableId: table.id },
+        inputs: [{ fieldId: stage.id, source: { type: "value" as const, value: "Won" } }],
+      },
+    ],
+    edges: [{ from: "start", to: "add" }],
+  };
+  const workflow = async (name: string) => {
+    const { id } = await call(router.workflows.create, { name }, { context });
+    await call(router.workflows.update, { id, name, def }, { context });
+    return id;
+  };
+  const [old, kept] = [await workflow("Old"), await workflow("Kept")];
+  const { runId } = await call(router.runs.start, { workflowId: old }, { context });
+  await runEnded(engine, runId);
+  await call(router.workflows.delete, { id: old }, { context });
+  const { id: pageId } = await call(router.pages.create, { title: "Mine" }, { context });
+  const widget = (input: object) => call(router.widgets.create, { pageId, ...input } as never, { context });
+  await widget({ type: "workflow-form", workflowId: kept });
+  await widget({ type: "trigger-form", triggerId: chat.id });
+  await widget({ type: "grid", tableId: table.id, config: { fieldIds: [stage.id], coverFieldId: logo.id } });
+  await widget({ type: "table", tableId: table.id, config: { fieldIds: [stage.id, logo.id], sort: { fieldId: stage.id, dir: "asc" } } });
+  await call(router.fields.delete, { id: logo.id }, { context });
+  await context.db
+    .update(db.triggers)
+    .set({ nextFireAt: new Date(Date.now() - 1000), lastCheckedAt: new Date(Date.now() - 8 * 24 * 3600_000) })
+    .where(eq(db.triggers.id, weekly.id));
+  const scheduler = new Scheduler(context.db, engine);
+  await scheduler.claim();
+  await engine.idle();
+
+  // What the engine still writes is written: an export reads one moment.
+  await engine.stop();
+  const { history, its, workflows, rows } = await exported(context);
+  const [gone] = history.deletedWorkflows;
+  expect(gone).toMatchObject({ name: "Old" });
+  expect(workflows.map((w) => w.name)).toEqual(["Kept"]);
+  const run = history.jobs.find((j) => j.id === its("jobs", runId))!;
+  expect(run).toMatchObject({ source: "workflow", workflowId: gone!.id, status: "succeeded", conversationId: null });
+  // The version it ran, its step naming the table by the archive's id; and the step's row, by its text.
+  const version = history.versions.find((v) => v.workflowId === gone!.id && v.version === run.version)!;
+  expect(version.def.steps).toMatchObject([{ tableId: its("tables", table.id), inputs: [{ fieldId: its("fields", stage.id) }] }]);
+  const added = history.steps.find((s) => s.jobId === run.id && s.nodeId === "add")!;
+  expect(added.outputs!.some((o) => String(o.value).includes(inCode(rows[0]!.id)))).toBe(true);
+  const changed = history.events.find((e) => e.about.kind === "row")!;
+  expect(changed).toMatchObject({ about: { tableId: its("tables", table.id), rowId: rows[0]!.id }, actor: { type: "step", jobId: run.id, stepId: added.id } });
+  const [fired] = history.eventFires;
+  expect(fired).toMatchObject({ triggerId: its("triggers", watch.id), eventId: changed.id, status: "started" });
+  expect(history.jobs.find((j) => j.id === fired!.jobId)).toMatchObject({ cause: { kind: "event", eventId: changed.id }, agentId: its("agents", agent.id) });
+  expect(history.fires).toMatchObject([{ triggerId: its("triggers", weekly.id), workflowId: null, status: "started" }]);
+  // Hers alone: her page, its widgets, its pin. The field deleted since left them.
+  const owner = its("people", context.ownerId);
+  expect(history.ownPages).toMatchObject([{ title: "Mine", ownerId: owner }]);
+  expect(history.pins).toMatchObject([{ pageId: history.ownPages[0]!.id, personId: owner }]);
+  const fields = [its("fields", stage.id)];
+  expect(history.widgets).toMatchObject([
+    { type: "workflow-form", workflowId: its("workflows", kept) },
+    { type: "trigger-form", triggerId: its("triggers", chat.id) },
+    { type: "grid", tableId: its("tables", table.id), fieldIds: fields, coverFieldId: null },
+    { type: "table", tableId: its("tables", table.id), fieldIds: fields, sort: { fieldId: fields[0], dir: "asc" } },
+  ]);
+});
+
 test("a plugin's table whose new parent waits for a table the update adds, updated with its default ticks, then offered again", async () => {
   const { context, agent } = await workspace();
   const definition = (parent: string, required = true) =>
@@ -1018,14 +2034,53 @@ const REFUSED: Record<string, string | ((context: Context, agentId: string) => P
   "secrets.header": AS_MADE,
   "secrets.entered": AS_MADE,
   "secrets.signing": AS_MADE,
+  "deletedWorkflows.fields": "It is the workflow as it was, whose name `SaveInput` parsed",
+  "versions.fields": "It is a definition a save parsed, which no write changes since",
+  "versions.definition": "It is a definition a save checked, which no write changes since",
+  "jobs.agent": "The engine copies it from its agent, whose prompt was parsed",
+  "jobs.timeZone": "The route that starts one takes a zone only once `knownTimezone` does",
+  "jobs.remembered": "`writeNative` remembers none past the most for one Job, in the transaction that counts them",
+  "steps.chatSelection": AS_MADE,
+  "steps.pendingAction": "The engine writes it with this type, which the schema gives",
+  "artifacts.fields": "`artifacts/show.ts` alone writes one, of the input it parsed; a removal empties the title and the code together",
+  "queued.text": AS_MADE,
+  "sessions.pending": "The loop writes the question as it asks it, which the engine parses to show it",
+  "endedBudgets.fields": "It is the budget as it was set, with when it ends",
+  "questions.payload": "A runner's event is parsed by the protocol before the engine keeps it, and a cloud session's by the same",
+  "questions.answer": AS_MADE,
+  "proposals.fields": "`propose` parses its whole input with it before it writes any",
+  "proposals.size": "`propose` refuses what is past it, and so does a setup's draft (`plugins/setup-draft.ts`)",
+  "setupSteps.manager": "`propose` holds what it leaves for a manager to the same size",
+  "setupSteps.fields": "`setup_ask` alone writes one, of the input it parsed",
+  "privateMemories.fields": "Every write goes through `memory/store.ts`, whose entries it parses whoever's they are",
+  "revisions.fields": "It is the entry as a write left it",
+  "ownPages.title": AS_MADE,
+  "widgets.layout": async (context) => {
+    const page = await call(router.pages.create, { title: "Mine" }, { context });
+    const at = { x: 0, y: 0, w: 99, h: 4 };
+    const table = await call(router.tables.create, { name: "Shown" }, { context });
+    const config = { fieldIds: [table.fields[0]!.id] };
+    return call(
+      router.widgets.create,
+      { pageId: page.id, type: "table", title: "Wide", config: { tableId: table.id, ...config }, layout: { lg: at, md: at, sm: at } } as never,
+      {
+        context,
+      },
+    );
+  },
+  "widgets.title": AS_MADE,
+  "widgets.config": "`widgets.create` and `widgets.update` parse it by its type; a field deleted since is left out as it is read",
   "count of pages": "`pages.create` and `buildPage` count them in the transaction that adds one",
   "count of memories": "A write, a restore and a revert each count the live ones in their transaction (`full`)",
+  "count of ownPages": "`pages.create` counts its person's in the transaction that adds one",
+  "count of privateMemories": "They are counted as the shared ones are, each person's apart",
+  "count of setupSteps": "`setup_ask` counts those its conversation has in the transaction that adds more",
   "count of secrets": "`tools.update` counts a tool's headers, those it keeps included",
   "count of items": "`receiveDelivery` counts those that wait, and turns the rest away",
 };
 
 test("the product stores nothing the reader's checks of it refuse: each is driven there, or says why it can't be", async () => {
-  const checks = Object.entries(PRODUCT).flatMap(([kind, of]) => Object.keys(of).map((name) => `${kind}.${name}`));
+  const checks = Object.entries(PRODUCT).flatMap(([kind, of]) => (of === engineWritten ? [] : Object.keys(of).map((name) => `${kind}.${name}`)));
   expect(Object.keys(REFUSED).sort()).toEqual([...checks, ...Object.keys(COUNTS).map((kind) => `count of ${kind}`)].sort());
   const { context, agent } = await workspace();
   for (const [name, drive] of Object.entries(REFUSED)) {

@@ -65,16 +65,12 @@ import { Email } from "../workspace/invitations.ts";
 import { Checkpoint } from "../workspace/procedures.ts";
 import { Description as Profile } from "../workspace/profile.ts";
 import {
-  type ArchiveField,
-  type ArchiveFile,
-  type ArchiveRow,
-  type ArchiveTable,
   Cells,
   FieldRecord,
   FileRecord,
   Id,
-  type Kind,
   MAX_INLINE,
+  Named,
   oneOf,
   Person,
   only,
@@ -84,7 +80,6 @@ import {
   TableRecord,
   TextRecord,
   Time,
-  topKeys,
 } from "./format.ts";
 import { isJson } from "./json.ts";
 import { MAX_ITEM_CONTENT, MAX_PLUGIN_URL } from "./long.ts";
@@ -95,7 +90,7 @@ import { maxOf } from "./max.ts";
 // in a workflow's steps and a page's powers, which are as the product writes them.
 
 /** The most items of a list the product sets no limit to: a record's own ceilings come first, but for a list of ids. */
-const MAX_LISTED = 100_000;
+export const MAX_LISTED = 100_000;
 /** An address of 2,000 characters has room for some 330 parameters, each kept as it is sent and decoded. */
 const MAX_URL_SECRETS = 700;
 /**
@@ -105,13 +100,13 @@ const MAX_URL_SECRETS = 700;
 const MAX_TEMPLATE = 18 * 2000;
 
 /** JSON someone else defines, as its text of at most `max` characters: its keys are never taken for a part's own, and its values are never made. */
-const JsonText = (max: number, object = true) =>
+export const JsonText = (max: number, object = true) =>
   z
     .string()
     .max(max)
     .refine((text) => isJson(text, object));
 /** A text a record holds, or names once it is too long for it (`LONG`). */
-const Apart = <T extends z.ZodType<string>>(text: T) => z.union([text, only({ textId: Id("texts") })]);
+export const Apart = <T extends z.ZodType<string>>(text: T) => z.union([text, only({ textId: Id("texts") })]);
 /** A text of at most `max` bytes. */
 const Bytes = (max: number) =>
   StorableText(max).superRefine((text, ctx) => {
@@ -173,7 +168,7 @@ const HarnessRecord = oneOf("kind", [
 ]);
 
 /** A name as it is stored: a file could give one of spaces alone, before its reading refused it. */
-const Stored = StorableText(MAX_NAME);
+export const Stored = StorableText(MAX_NAME);
 /** Its plugins are listed again at its first sync. */
 const MarketplaceRecord = only({
   id: Id("marketplaces"),
@@ -486,6 +481,8 @@ const ItemRecord = only({
   firstSeen: Time,
   status: z.enum(POLL_ITEM_STATUSES),
   message: StorableText(SHORT).nullable(),
+  /** The Job it started, while that one is there. */
+  jobId: Id("jobs").nullable(),
   startedAt: Time.nullable(),
   contentRemovedAt: Time.nullable(),
 });
@@ -504,6 +501,11 @@ const ChangeRecord = only({
   /** Who made it, or the agent whose Job did: an agent's own changes don't start it. */
   personId: Person,
   agentId: Agent,
+  /** The Job or workflow run that made it, and in a workflow's the step; null for a person. */
+  jobId: Named("jobs").nullable(),
+  stepId: Named("steps").nullable(),
+  /** The root cause its Jobs count for, once it has one. */
+  rootId: Id("roots").nullable(),
   createdAt: Time,
   matched: z.boolean(),
   waitingTriggerIds: z.array(Id("triggers")).max(MAX_LISTED),
@@ -519,63 +521,66 @@ const [CreateRow, , FindRows] = DataStep.options;
 const inputs = z.array(only({ fieldId: Field, source: From })).max(maxOf(CreateRow.shape.inputs));
 const data = { ...step, type: z.literal("data"), tableId: Id("tables").nullable() };
 const [Button, Chat] = TriggerField.options;
-/** As the product has it, null for what isn't picked yet. */
-const Def = only({
-  trigger: oneOf("type", [
-    z.strictObject({
-      type: z.literal("manual"),
-      field: oneOf("type", [
-        z.strictObject({ id: Button.shape.id, key: Button.shape.key, type: Button.shape.type, label: Button.shape.label }),
-        z.strictObject({
-          id: Chat.shape.id,
-          key: Chat.shape.key,
-          type: Chat.shape.type,
-          label: Chat.shape.label,
-          agentId: Agent,
-          prompt: Chat.shape.prompt,
-        }),
-      ]),
-    }),
-    z.strictObject({
-      type: z.literal("schedule"),
-      field: only({
-        id: ScheduleField.shape.id,
-        key: ScheduleField.shape.key,
-        type: ScheduleField.shape.type,
-        label: ScheduleField.shape.label,
-        cron: ScheduleField.shape.cron,
-        timezone: ScheduleField.shape.timezone,
-      }),
-    }),
-  ]),
-  steps: z
-    .array(
-      oneOf("type", [
-        z.strictObject({ ...step, type: z.literal("agent"), agentId: Agent, prompt: AgentStep.shape.prompt }),
-        z.strictObject({ ...step, type: z.literal("condition"), value: Output, op: ConditionStep.shape.op, operand: ConditionStep.shape.operand }),
-        z.strictObject({ ...step, type: z.literal("loop"), list: Output, maxIterations: LoopStep.shape.maxIterations }),
-        z.strictObject({
-          ...step,
-          type: z.literal("tool"),
-          toolId: Id("tools").nullable(),
-          action: ToolStep.shape.action,
-          inputs: z.array(only({ param: ToolInput.shape.param, source: From })).max(maxOf(ToolStep.shape.inputs)),
-        }),
-        z.discriminatedUnion("action", [
-          z.strictObject({ ...data, action: z.literal("create-row"), inputs }),
-          z.strictObject({ ...data, action: z.literal("update-row"), rowId: From, inputs }),
+/** A definition as the product has it, null for what isn't picked yet. A Job's `prompt` is longer: its trigger's, and what the engine adds. */
+const defOf = <P extends z.ZodType<string>>(prompt: P) =>
+  only({
+    trigger: oneOf("type", [
+      z.strictObject({
+        type: z.literal("manual"),
+        field: oneOf("type", [
+          z.strictObject({ id: Button.shape.id, key: Button.shape.key, type: Button.shape.type, label: Button.shape.label }),
           z.strictObject({
-            ...data,
-            action: z.literal("find-rows"),
-            filters: z.array(only({ fieldId: Field, op: DataFilter.shape.op, value: From.optional() })).max(maxOf(FindRows.shape.filters)),
-            limit: FindRows.shape.limit.unwrap(),
+            id: Chat.shape.id,
+            key: Chat.shape.key,
+            type: Chat.shape.type,
+            label: Chat.shape.label,
+            agentId: Agent,
+            prompt: Chat.shape.prompt,
           }),
         ]),
-      ]),
-    )
-    .max(maxOf(WorkflowDef.shape.steps)),
-  edges: z.array(only({ from: Edge.shape.from, to: Edge.shape.to, branch: Edge.shape.branch })).max(maxOf(WorkflowDef.shape.edges)),
-});
+      }),
+      z.strictObject({
+        type: z.literal("schedule"),
+        field: only({
+          id: ScheduleField.shape.id,
+          key: ScheduleField.shape.key,
+          type: ScheduleField.shape.type,
+          label: ScheduleField.shape.label,
+          cron: ScheduleField.shape.cron,
+          timezone: ScheduleField.shape.timezone,
+        }),
+      }),
+    ]),
+    steps: z
+      .array(
+        oneOf("type", [
+          z.strictObject({ ...step, type: z.literal("agent"), agentId: Agent, prompt }),
+          z.strictObject({ ...step, type: z.literal("condition"), value: Output, op: ConditionStep.shape.op, operand: ConditionStep.shape.operand }),
+          z.strictObject({ ...step, type: z.literal("loop"), list: Output, maxIterations: LoopStep.shape.maxIterations }),
+          z.strictObject({
+            ...step,
+            type: z.literal("tool"),
+            toolId: Id("tools").nullable(),
+            action: ToolStep.shape.action,
+            inputs: z.array(only({ param: ToolInput.shape.param, source: From })).max(maxOf(ToolStep.shape.inputs)),
+          }),
+          z.discriminatedUnion("action", [
+            z.strictObject({ ...data, action: z.literal("create-row"), inputs }),
+            z.strictObject({ ...data, action: z.literal("update-row"), rowId: From, inputs }),
+            z.strictObject({
+              ...data,
+              action: z.literal("find-rows"),
+              filters: z.array(only({ fieldId: Field, op: DataFilter.shape.op, value: From.optional() })).max(maxOf(FindRows.shape.filters)),
+              limit: FindRows.shape.limit.unwrap(),
+            }),
+          ]),
+        ]),
+      )
+      .max(maxOf(WorkflowDef.shape.steps)),
+    edges: z.array(only({ from: Edge.shape.from, to: Edge.shape.to, branch: Edge.shape.branch })).max(maxOf(WorkflowDef.shape.edges)),
+  });
+export const Def = defOf(AgentStep.shape.prompt);
+export const JobDef = defOf(StorableText(TEXT));
 /** Its current version. The ones before go with the runs that started on them. */
 const WorkflowRecord = only({
   id: Id("workflows"),
@@ -766,15 +771,6 @@ export const SETUP = {
   secrets: SecretRecord,
 } satisfies Record<SetupKind, z.ZodType>;
 
-const KEYS = Object.fromEntries(
-  Object.entries({ ...DATA, ...SETUP } satisfies Record<Kind, z.ZodType>).map(([kind, schema]) => [kind, new Set(topKeys(schema))]),
-) as Record<Kind, Set<string>>;
-/** The first key of a record, or of a part of one, that its kind doesn't have. */
-export function unknownKey(kind: Kind, part: Record<string, unknown>): string | undefined {
-  for (const key in part) if (!KEYS[kind].has(key)) return key;
-  return undefined;
-}
-
 export type SetupRecord<K extends SetupKind> = z.infer<(typeof SETUP)[K]>;
 export type StreamedKind = "items" | "changes";
 export type HeldSetupKind = Exclude<SetupKind, StreamedKind>;
@@ -782,15 +778,3 @@ export type HeldSetupKind = Exclude<SetupKind, StreamedKind>;
 export const HELD_KINDS = SETUP_KINDS.filter((kind) => kind !== "items" && kind !== "changes");
 /** A workspace's setup as the writer takes it, each kind in the order its things were made. Items and changes are streams, as rows are; it reads each more than once. */
 export type SetupModel = { [K in HeldSetupKind]: SetupRecord<K>[] } & { [K in StreamedKind]: AsyncIterable<SetupRecord<K>> };
-/**
- * A workspace as the reader gives it: each kind is a stream, read again from the archive, as any may be too large to hold. Where
- * a record names a long text (`textId`), `texts` has it, in the order the writer's records name them.
- */
-export type WorkspaceModel = {
-  workspace: string;
-  tables: AsyncIterable<ArchiveTable>;
-  fields: AsyncIterable<ArchiveField>;
-  rows: AsyncIterable<ArchiveRow>;
-  files: AsyncIterable<ArchiveFile>;
-  texts: AsyncIterable<{ id: string; size: number; bytes: AsyncIterable<Uint8Array> }>;
-} & { [K in SetupKind]: AsyncIterable<SetupRecord<K>> };

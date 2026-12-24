@@ -84,12 +84,13 @@ const FILES = [
   {
     id: "a1",
     ownerId: null,
+    jobId: null,
     name: "../logo.png",
     mediaType: "image/png" as const,
     size: 300_001,
     bytes: new Uint8Array(300_001).map((_, n) => (n < 8 ? [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a][n]! : n * 7)),
   },
-  { id: "a2", ownerId: null, name: "empty.txt", mediaType: "application/octet-stream" as const, size: 0, bytes: new Uint8Array() },
+  { id: "a2", ownerId: null, jobId: null, name: "empty.txt", mediaType: "application/octet-stream" as const, size: 0, bytes: new Uint8Array() },
 ];
 const model = (): ArchiveModel => ({
   workspace: "Acme",
@@ -537,6 +538,7 @@ test("100,000 rows and some files go through a file on disk with bounded memory"
   const files = [1, 2, 3].map((n) => ({
     id: `a${n}`,
     ownerId: null,
+    jobId: null,
     name: "b",
     mediaType: "application/octet-stream" as const,
     size: 5 * megabyte.length,

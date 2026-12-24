@@ -22,7 +22,7 @@ const traces = tracer("platform");
 const counts = meter("platform");
 
 /** Steps one conversation may hold, done or not. */
-const MAX_STEPS = 20;
+export const MAX_STEPS = 20;
 
 export const AskStepsInput = z.object({
   add: z

@@ -13,7 +13,10 @@ import {
   checkParent,
   fileEntry,
   FORMAT,
+  HISTORY_KINDS,
+  type HistoryKind,
   idOfEntry,
+  isHistory,
   isData,
   isEntryName,
   type Kind,
@@ -36,18 +39,20 @@ import {
 } from "./format.ts";
 import { checkChange, checkHeld, checkReferences, NUMBERED, recordChecker, SkillTexts, type TableOfRow } from "./checks.ts";
 import { Ids, TableSchema } from "./held.ts";
-import { checkIds, type Has } from "./ids.ts";
+import { checkIds, type Has, idsInCode, MAX_MARK } from "./ids.ts";
 import { JsonReader } from "./json.ts";
 import { KEPT_KINDS, Known } from "./known.ts";
 import { LONG } from "./long.ts";
 import { Digests } from "./numbers.ts";
 import { each, joined, type Line, longTexts, mapped } from "./parts.ts";
-import { DATA, SETUP, type SetupRecord, type WorkspaceModel } from "./setup.ts";
+import { HISTORY, type HistoryModel, type RecordOf, type WorkspaceModel } from "./history.ts";
+import { DATA, SETUP, type SetupRecord } from "./setup.ts";
 import { upgraded } from "./upgrades.ts";
 
 /** Enough to see what is wrong; an archive with more is not one to repair by hand. */
 const MAX_PROBLEMS = 100;
 
+const SCHEMAS = { ...SETUP, ...HISTORY };
 type Entry = { name: string; size: number; sha256: string };
 type Stream<T> = AsyncIterable<T>;
 
@@ -145,9 +150,9 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     await readIds("fields", DATA.fields, (field) => (choices += field.choices.length));
     if (choices !== manifest.choices && problems.length === 0) refuse("archive.choices", { listed: manifest.choices, held: choices });
     const numbered = new Set<Kind>(NUMBERED);
-    // Items and changes, the many, by their ids alone: they are parsed as they are checked.
-    for (const kind of SETUP_KINDS) {
-      if (!numbered.has(kind)) await readIds(kind, SETUP[kind] as z.ZodType);
+    // Items, changes and the history, the many, by their ids alone: they are parsed as they are checked.
+    for (const kind of [...SETUP_KINDS, ...HISTORY_KINDS]) {
+      if (!numbered.has(kind)) await readIds(kind, SETUP[kind as SetupKind] as z.ZodType);
       else {
         await each(
           records(kind, attempt, (id) => ids[kind].add(id)),
@@ -184,11 +189,11 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     await each(rows, (row) => attempt(() => checkReferences(row, schema, tableOfRow)));
     if (problems.length > 0) return;
 
-    const check = recordChecker(known, has, room);
-    const checkText = textChecker(archive, every("texts", DATA.texts), ids.texts, attempt);
-    /** Checks a kind of the setup against everything else. */
-    async function checked<K extends SetupKind>(kind: K, more?: (record: SetupRecord<K>) => void): Promise<void> {
-      const schema = SETUP[kind] as unknown as z.ZodType<SetupRecord<K>>;
+    const check = recordChecker(known, has, ids, room);
+    const checkText = textChecker(archive, every("texts", DATA.texts), ids.texts, attempt, has);
+    /** Checks a kind of the setup or the history against everything else. */
+    async function checked<K extends SetupKind | HistoryKind>(kind: K, more?: (record: RecordOf<K>) => void): Promise<void> {
+      const schema = SCHEMAS[kind] as unknown as z.ZodType<RecordOf<K>>;
       await each(records(kind, attempt), ({ raw, record }) => {
         attempt(() => {
           const item = parseRecord(schema, raw, record);
@@ -201,6 +206,8 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     }
     for (const kind of SETUP_KINDS)
       await (kind === "changes" ? checked(kind, (change) => checkChange(change, schema, ids.files, tableOfFile, tableOfRow)) : checked(kind));
+    if (problems.length > 0) return;
+    for (const kind of HISTORY_KINDS) await checked(kind);
     if (problems.length > 0) return;
     await checkSkillTexts(again("skills"), ids.files, archive, attempt);
     if (problems.length > 0) return;
@@ -219,6 +226,7 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
         ({ id, size, sha256 }) => ({ id, size, bytes: bytesOf(archive, { name: textEntry(id), size, sha256 }) }),
       ),
       ...(Object.fromEntries(SETUP_KINDS.map((kind) => [kind, again(kind)])) as unknown as { [K in SetupKind]: Stream<SetupRecord<K>> }),
+      ...(Object.fromEntries(HISTORY_KINDS.map((kind) => [kind, every(kind, HISTORY[kind] as z.ZodType)])) as unknown as HistoryModel),
     };
   }
 
@@ -439,7 +447,7 @@ function recordReader(archive: EntryReader, { counts }: Manifest, entries: Map<s
 }
 
 /** Checks the long texts records name, each in an entry of its own: a piece at a time, against what its place takes (`LONG`). */
-function textChecker(archive: EntryReader, texts: Stream<{ id: string; size: number; sha256: string }>, ids: Ids, attempt: Attempt) {
+function textChecker(archive: EntryReader, texts: Stream<{ id: string; size: number; sha256: string }>, ids: Ids, attempt: Attempt, has: Has) {
   /** The texts named so far, at their places: one is of one record, or a small archive would have one read a million times. */
   const taken = new Uint8Array(ids.size);
   /** Those of the record just read. */
@@ -475,6 +483,8 @@ function textChecker(archive: EntryReader, texts: Stream<{ id: string; size: num
         const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
         const problem = async () => {
           let length = 0;
+          /** The end of the piece before: a mark may be cut in two. */
+          let before = "";
           const wrong = () => refuse("archive.record", { record: of, at });
           const read = (chunk?: Uint8Array) => {
             try {
@@ -490,6 +500,11 @@ function textChecker(archive: EntryReader, texts: Stream<{ id: string; size: num
             length += piece.length;
             if (length > max) refuse("archive.limit", { record: of, at, max });
             if (piece.includes("\0") || reader?.push(piece) === false) wrong();
+            if (!isHistory(kind)) continue;
+            const seen = before + piece;
+            for (const named of idsInCode(seen))
+              if (!named.kind || !has(named.kind, named.id)) refuse("archive.noRecord", { record: of, at: "texts", id: named.id });
+            before = seen.slice(-MAX_MARK);
           }
           read();
           if (reader?.end() === false) wrong();

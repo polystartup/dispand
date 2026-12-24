@@ -96,9 +96,43 @@ export const SETUP_KINDS = [
   "decisions",
   "secrets",
 ] as const;
-export const KINDS = [...DATA_KINDS, ...SETUP_KINDS] as const;
+/** What happened, and each person's own things: all streams, whose records name each other in any order. An archive may have none of them. */
+export const HISTORY_KINDS = [
+  "deletedWorkflows",
+  "versions",
+  "roots",
+  "jobs",
+  "steps",
+  "messages",
+  "artifacts",
+  "reads",
+  "queued",
+  "sessions",
+  "transcript",
+  "spending",
+  "calls",
+  "endedBudgets",
+  "questions",
+  "proposals",
+  "setupSteps",
+  "conflicts",
+  "fires",
+  "events",
+  "eventFires",
+  "polls",
+  "audit",
+  "privateMemories",
+  "revisions",
+  "ownPages",
+  "widgets",
+  "pins",
+] as const;
+export const KINDS = [...DATA_KINDS, ...SETUP_KINDS, ...HISTORY_KINDS] as const;
 export type Kind = (typeof KINDS)[number];
 export type SetupKind = (typeof SETUP_KINDS)[number];
+export type HistoryKind = (typeof HISTORY_KINDS)[number];
+const HISTORY = new Set<string>(HISTORY_KINDS);
+export const isHistory = (kind: Kind): kind is HistoryKind => HISTORY.has(kind);
 
 export const MANIFEST = "manifest.json";
 export const README = "README.txt";
@@ -135,6 +169,34 @@ export const PREFIX = {
   prices: "pr",
   decisions: "d",
   secrets: "s",
+  deletedWorkflows: "dw",
+  versions: "v",
+  roots: "ro",
+  jobs: "j",
+  steps: "sr",
+  messages: "m",
+  artifacts: "ar",
+  reads: "rd",
+  queued: "q",
+  sessions: "cs",
+  transcript: "ti",
+  spending: "sp",
+  calls: "ca",
+  endedBudgets: "eb",
+  questions: "qu",
+  proposals: "pp",
+  setupSteps: "ss",
+  conflicts: "cf",
+  fires: "fi",
+  events: "ev",
+  eventFires: "ef",
+  polls: "po",
+  audit: "au",
+  privateMemories: "pm",
+  revisions: "rv",
+  ownPages: "op",
+  widgets: "wi",
+  pins: "pi",
 } satisfies Record<Kind, string>;
 /** What an id of each kind looks like: its prefix says which. */
 export const ID = Object.fromEntries(Object.entries(PREFIX).map(([kind, prefix]) => [kind, new RegExp(`^${prefix}[1-9]\\d{0,11}$`)])) as Record<Kind, RegExp>;
@@ -143,6 +205,15 @@ const KIND_OF = new Map<string, Kind>(Object.entries(PREFIX).map(([kind, prefix]
 export const kindOf = (id: unknown): Kind | undefined => (typeof id === "string" ? KIND_OF.get(/^([a-z]{1,2})[1-9]\d{0,11}$/.exec(id)?.[1] ?? "") : undefined);
 /** An id of a record of `kind`. Each place that holds one is in `IDS` (`ids.ts`), which the reader checks. */
 export const Id = (kind: Kind) => z.string().regex(ID[kind]);
+
+/**
+ * What names a thing the archive doesn't hold, where the product still names it: deleted since, or bound to the install.
+ * It says only that two places name the same one, so what was spent under a deleted agent is still one agent's.
+ */
+export const GONE = /^x[1-9]\d{0,11}$/;
+export const Gone = z.string().regex(GONE);
+/** The id of a record of one of `kinds`, or of a thing that isn't in the archive. */
+export const Named = (...kinds: Kind[]) => z.union([...kinds.map(Id), Gone]);
 
 /** The entries that hold no records, by their folder: what each says is in a record of its kind. */
 const FOLDERS = { files: "files/", texts: "texts/" } as const;
@@ -304,6 +375,8 @@ export const FileRecord = only({
   id: Id("files"),
   /** Who uploaded it; null too for a skill's or a plugin's, which nobody did. */
   ownerId: Person,
+  /** The Job a chat's message or a tool brought it to: until a table's cells name it, only who may read that Job may read it. */
+  jobId: Id("jobs").nullable(),
   name: StorableText(MAX_FILE_NAME).min(1),
   mediaType: z.enum([...IMAGE_TYPES, "application/octet-stream"]),
   size: z.int().min(0).max(MAX_FILE_BYTES),
@@ -322,7 +395,10 @@ export const Manifest = only({
   counts: only({
     ...(Object.fromEntries(DATA_KINDS.map((kind) => [kind, Count])) as Record<(typeof DATA_KINDS)[number], typeof Count>),
     // Absent with its entry.
-    ...(Object.fromEntries(SETUP_KINDS.map((kind) => [kind, Count.optional()])) as Record<SetupKind, z.ZodOptional<typeof Count>>),
+    ...(Object.fromEntries([...SETUP_KINDS, ...HISTORY_KINDS].map((kind) => [kind, Count.optional()])) as Record<
+      SetupKind | HistoryKind,
+      z.ZodOptional<typeof Count>
+    >),
   }),
   /** The choices of all fields together, which the reader keeps too. */
   choices: Count,
@@ -337,7 +413,7 @@ export type ArchiveRow = z.infer<typeof RowRecord>;
 /** What a row's checks read of it, or of a change of one. */
 export type RowCells = Pick<ArchiveRow, "id" | "tableId" | "cells">;
 export type ArchiveFile = Omit<z.infer<typeof FileRecord>, "entry" | "sha256"> & { bytes: AsyncIterable<Uint8Array> };
-/** The data the writer takes; the setup is `SetupModel` (`setup.ts`). Rows and files' bytes are streams, so a large workspace is never held whole. */
+/** The data the writer takes; the setup is `SetupModel` (`setup.ts`), the history `HistoryModel` (`history.ts`). Rows and files' bytes are streams, so a large workspace is never held whole. */
 export type ArchiveModel = { workspace: string; tables: ArchiveTable[]; fields: ArchiveField[]; rows: AsyncIterable<ArchiveRow>; files: ArchiveFile[] };
 
 /** Stops on a problem. A name or key an archive gives goes through `oneLine` first, so it stays short. */

@@ -4,19 +4,17 @@ import type { Kind } from "./format.ts";
 // every table the schema declares and fails for one that isn't here; the document lists them alike.
 
 export type Place =
-  /** In the archive: its data (`format`), or its `setup`. `as`: the kinds of the records, or the manifest. */
-  | { to: "format" | "setup"; as: Kind[] | "manifest"; which?: string }
-  /** What happened, and each person's own things: not in the archive yet. */
-  | { to: "history"; which?: string }
+  /** In the archive: its data (`format`), its `setup`, or what happened and each person's own things (`history`). `as`: the kinds of the records, or the manifest. */
+  | { to: "format" | "setup" | "history"; as: Kind[] | "manifest"; which?: string }
   /** Goes with its runner or its person: not in the archive yet. */
   | { to: "runner" }
   /** Never leaves the install. */
   | { to: "stays"; because: string };
 
-const HISTORY: Place[] = [{ to: "history" }];
 const RUNNER: Place[] = [{ to: "runner" }];
 const data = (...as: Kind[]): Place[] => [{ to: "format", as }];
 const setup = (...as: Kind[]): Place[] => [{ to: "setup", as }];
+const history = (...as: Kind[]): Place[] => [{ to: "history", as }];
 const stays = (because: string): Place[] => [{ to: "stays", because }];
 
 const INSTALL = "It belongs to the install";
@@ -66,62 +64,62 @@ export const TABLES: Record<string, Place[]> = {
   schedules: setup("workflows"),
   poll_items: setup("items"),
   events: [
-    { to: "setup", as: ["changes"], which: "Not yet matched with the triggers, or still waiting for a Job" },
-    { to: "history", which: "Already processed" },
+    { to: "setup", as: ["changes"], which: "A row's change, not yet matched with the triggers or still waiting for a Job" },
+    { to: "history", as: ["events"], which: "Every other: those already processed, and a question's or a Job's" },
   ],
   // A deleted one stays for its runs, archived and without its schedule: in the setup, it would run again.
   workflows: [
     { to: "setup", as: ["workflows"], which: "Those not deleted (`archivedAt`)" },
-    { to: "history", which: "The deleted ones" },
+    { to: "history", as: ["deletedWorkflows"], which: "The deleted ones" },
   ],
   workflow_versions: [
     { to: "setup", as: ["workflows"], which: "The current version of each workflow not deleted" },
-    { to: "history", which: "The earlier versions, and those of a deleted workflow" },
+    { to: "history", as: ["versions"], which: "The earlier versions, and those of a deleted workflow" },
   ],
   pages: [
     { to: "setup", as: ["pages"], which: "The workspace's, which have no owner" },
-    { to: "history", which: "A person's own" },
+    { to: "history", as: ["ownPages"], which: "A person's own" },
   ],
   page_versions: setup("pages"),
   memories: [
     { to: "setup", as: ["memories"], which: "Shared: the workspace's, a table's or an agent's" },
-    { to: "history", which: "A person's private memory" },
+    { to: "history", as: ["privateMemories"], which: "A person's private memory" },
   ],
   // A deleted trigger's budget holds the Jobs it started until its period ends.
   spending_limits: [
     { to: "setup", as: ["budgets"], which: "Those of the workspace, an agent or a trigger that is there" },
-    { to: "history", which: "A deleted trigger's (`endsAt`)" },
+    { to: "history", as: ["endedBudgets"], which: "A deleted trigger's (`endsAt`)" },
   ],
   model_prices: setup("prices"),
   // Its name only.
   runners: setup("runners"),
 
   // On a person's own page only: the product refuses them on a workspace's.
-  widgets: HISTORY,
-  page_pins: HISTORY,
-  memory_revisions: HISTORY,
-  runs: HISTORY,
-  step_runs: HISTORY,
-  messages: HISTORY,
-  message_parts: HISTORY,
-  artifacts: HISTORY,
-  artifact_consents: HISTORY,
-  conversation_reads: HISTORY,
-  chat_queue: HISTORY,
-  cloud_sessions: HISTORY,
-  questions: HISTORY,
-  proposals: HISTORY,
-  setup_steps: HISTORY,
-  plugin_conflicts: HISTORY,
-  plugin_readings: HISTORY,
-  roots: HISTORY,
-  trigger_fires: HISTORY,
-  schedule_fires: HISTORY,
-  event_fires: HISTORY,
-  polls: HISTORY,
-  audit: HISTORY,
-  spending: HISTORY,
-  spending_calls: HISTORY,
+  widgets: history("widgets"),
+  page_pins: history("pins"),
+  memory_revisions: history("revisions"),
+  runs: history("jobs"),
+  step_runs: history("steps"),
+  messages: history("messages"),
+  // The text still streaming into a message is the end of its text.
+  message_parts: history("messages"),
+  artifacts: history("artifacts"),
+  artifact_consents: history("artifacts"),
+  conversation_reads: history("reads"),
+  chat_queue: history("queued"),
+  cloud_sessions: history("sessions", "transcript"),
+  questions: history("questions"),
+  proposals: history("proposals"),
+  setup_steps: history("setupSteps"),
+  plugin_conflicts: history("conflicts"),
+  roots: history("roots"),
+  trigger_fires: history("fires"),
+  schedule_fires: history("fires"),
+  event_fires: history("eventFires"),
+  polls: history("polls"),
+  audit: history("audit"),
+  spending: history("spending"),
+  spending_calls: history("calls"),
 
   notes: HISTORY,
 

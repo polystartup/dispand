@@ -1,16 +1,18 @@
 import { oneLine } from "../text.ts";
 import { type Kind, kindOf, refuse } from "./format.ts";
+import { LONG } from "./long.ts";
 
 /**
  * Every place of a record that holds an archive id, and the kind of record it names: the reader checks what records name
  * through this table, and a test walks the schemas for a place that is missing here. `[]`: each item of a list. Not here,
- * as only the archive's fields say what they hold: a row's or a change's cells (`checkCells`), and a page's code (`idsInCode`).
+ * as only the archive's fields say what they hold: a row's or a change's cells (`checkCells`), and a page's code and the
+ * history's texts (`idsInCode`). A place may name one of several kinds, or in the history a thing that is gone (`GONE`).
  */
-export const IDS: Record<Kind, Record<string, Kind>> = {
+const PLACES: Record<Kind, Record<string, Kind | readonly Kind[]>> = {
   tables: { ownerId: "people", parentFieldId: "fields" },
   fields: { ownerId: "people", tableId: "tables", referencesTableId: "tables" },
   rows: { ownerId: "people", tableId: "tables" },
-  files: { ownerId: "people" },
+  files: { ownerId: "people", jobId: "jobs" },
   texts: {},
   people: {},
   invitations: { inviterId: "people" },
@@ -26,7 +28,6 @@ export const IDS: Record<Kind, Record<string, Kind>> = {
     "created.agents[].agentId": "agents",
     "created.triggers[].triggerId": "triggers",
     "created.tools[].toolId": "tools",
-    "entry.manifest.textId": "texts",
     "files[].fileId": "files",
     "native.files[].fileId": "files",
   },
@@ -67,7 +68,7 @@ export const IDS: Record<Kind, Record<string, Kind>> = {
     "plugin.upstream.doneWhen.wroteIn.tableId": "tables",
     "plugin.upstream.doneWhen.rowMeets[].fieldId": "fields",
   },
-  items: { triggerId: "triggers" },
+  items: { triggerId: "triggers", jobId: "jobs" },
   changes: {
     ownerId: "people",
     tableId: "tables",
@@ -75,6 +76,9 @@ export const IDS: Record<Kind, Record<string, Kind>> = {
     "changedFieldIds[]": "fields",
     personId: "people",
     agentId: "agents",
+    jobId: "jobs",
+    stepId: "steps",
+    rootId: "roots",
     "waitingTriggerIds[]": "triggers",
   },
   workflows: {
@@ -106,11 +110,337 @@ export const IDS: Record<Kind, Record<string, Kind>> = {
   prices: { harnessId: "harnesses", setById: "people" },
   decisions: { agentId: "agents", toolId: "tools" },
   secrets: { harnessId: "harnesses", toolId: "tools", triggerId: "triggers" },
+  deletedWorkflows: {
+    ownerId: "people",
+  },
+  versions: {
+    workflowId: ["workflows", "deletedWorkflows"],
+    savedById: "people",
+    "def.trigger.field.agentId": "agents",
+    "def.steps[].agentId": "agents",
+    "def.steps[].toolId": "tools",
+    "def.steps[].tableId": "tables",
+    "def.steps[].inputs[].fieldId": "fields",
+    "def.steps[].filters[].fieldId": "fields",
+  },
+  roots: {
+    ownerId: "people",
+    jobId: "jobs",
+  },
+  jobs: {
+    ownerId: "people",
+    workflowId: ["workflows", "deletedWorkflows"],
+    agentId: "agents",
+    triggerId: "triggers",
+    "madeBy.triggerId": "triggers",
+    "def.trigger.field.agentId": "agents",
+    "def.steps[].agentId": "agents",
+    "def.steps[].toolId": "tools",
+    "def.steps[].tableId": "tables",
+    "def.steps[].inputs[].fieldId": "fields",
+    "def.steps[].filters[].fieldId": "fields",
+    "agent.agentId": "agents",
+    "agent.harnessId": "harnesses",
+    "agent.modelRule.harnessIds[]": "harnesses",
+    "agent.skills[].skillId": "skills",
+    "agent.invokedSkillIds[]": "skills",
+    "agent.tools[].toolId": "tools",
+    "agent.dataTables[]": "tables",
+    "agent.consults[]": "agents",
+    "agent.escalations[]": "people",
+    "remembered.allow[].agentId": "agents",
+    "remembered.allow[].toolId": "tools",
+    "remembered.deny[].agentId": "agents",
+    "remembered.deny[].toolId": "tools",
+    "cause.eventId": ["events", "changes"],
+    "cause.jobId": "jobs",
+    "cause.rootJobId": "jobs",
+    "cause.triggerId": "triggers",
+    "cause.itemId": "items",
+    "cause.questionId": "questions",
+    "cause.pluginId": "plugins",
+    "cause.pageId": ["pages", "ownPages"],
+    "trigger.eventId": ["events", "changes"],
+    "trigger.triggerId": "triggers",
+    "trigger.itemId": "items",
+    "trigger.toolId": "tools",
+    "trigger.questionId": "questions",
+    "trigger.pluginId": "plugins",
+    rootId: "roots",
+    failureSeenById: "people",
+    conversationId: "jobs",
+  },
+  steps: {
+    jobId: "jobs",
+    sessionId: "sessions",
+    "chatSelection.harnessId": "harnesses",
+    "harness.harnessId": "harnesses",
+    "harness.runnerId": "runners",
+    runsOn: "runners",
+    "start.sessionId": "sessions",
+    "start.askTargets[].agentId": "agents",
+    "start.askTargets[].personId": "people",
+    "start.resume.sessionId": "sessions",
+    "start.files[].fileId": "files",
+    "resume.sessionId": "sessions",
+    "resumeAfter.sessionId": "sessions",
+    harnessId: "harnesses",
+    "matched.harnessId": "harnesses",
+    "interruptedAfter.messageId": "messages",
+    codexInputId: ["messages", "questions"],
+    workerStartedForId: ["messages", "questions"],
+    "pendingAction.by.agentId": "agents",
+    "pendingAction.by.triggerId": "triggers",
+    "placement.personId": "people",
+    "nativePlugins[].pluginId": "plugins",
+  },
+  messages: {
+    jobId: "jobs",
+    stepId: "steps",
+    authorId: "people",
+    "files[].fileId": "files",
+    "shown.tableId": "tables",
+    "shown.rowId": "rows",
+    "shown.fields[].fieldId": "fields",
+    "shown.fields[].rowId": "rows",
+    "shown.fields[].fileIds[]": "files",
+    "shown.artifactId": "artifacts",
+    "shown.replacesId": "artifacts",
+    "shown.jobId": "jobs",
+    "shown.toolId": "tools",
+    "shown.harnessId": "harnesses",
+    "shown.agentId": "agents",
+  },
+  artifacts: {
+    jobId: "jobs",
+    stepId: "steps",
+    messageId: "messages",
+    replacesId: "artifacts",
+    "runsForIds[]": "people",
+  },
+  reads: {
+    conversationId: "jobs",
+    "source.jobId": "jobs",
+    "source.runnerId": "runners",
+  },
+  queued: {
+    authorId: "people",
+    jobId: "jobs",
+    stepId: "steps",
+    skillId: "skills",
+    "files[].fileId": "files",
+    messageId: "messages",
+  },
+  sessions: {
+    stepId: "steps",
+    harnessId: "harnesses",
+    "start.sessionId": "sessions",
+    "start.askTargets[].agentId": "agents",
+    "start.askTargets[].personId": "people",
+    "start.resume.sessionId": "sessions",
+    "start.files[].fileId": "files",
+    "queued[].files[].fileId": "files",
+    "pending.payload.agentId": "agents",
+    "pending.tool.toolId": "tools",
+    "approved.tool.toolId": "tools",
+    "running.tool.toolId": "tools",
+  },
+  transcript: {
+    sessionId: "sessions",
+    "files[].fileId": "files",
+  },
+  spending: {
+    agentId: "agents",
+    triggerId: "triggers",
+    jobId: "jobs",
+    toppedUpById: "people",
+  },
+  calls: {
+    jobId: "jobs",
+    stepId: "steps",
+    harnessId: "harnesses",
+    agentId: "agents",
+    triggerId: "triggers",
+    personId: "people",
+  },
+  endedBudgets: {
+    setById: "people",
+  },
+  questions: {
+    ownerId: "people",
+    jobId: "jobs",
+    spendingId: "spending",
+    stepId: "steps",
+    sessionId: "sessions",
+    "payload.agentId": "agents",
+    "payload.triggerId": "triggers",
+    "payload.reopened.personId": "people",
+    "payload.reopened.jobId": "jobs",
+    "payload.source.triggerId": "triggers",
+    "payload.source.jobId": "jobs",
+    "remember.subject.agentId": "agents",
+    "remember.subject.toolId": "tools",
+    "answeredBy.personId": "people",
+    "answeredBy.agentId": "agents",
+    "answeredBy.jobId": "jobs",
+    "about.toolId": "tools",
+    proposalId: "proposals",
+    rootId: "roots",
+    consultJobId: "jobs",
+    addresseeAgentId: "agents",
+    addresseeId: "people",
+    "route.triedIds[]": "people",
+    "consent.personId": "people",
+  },
+  proposals: {
+    ownerId: "people",
+    jobId: "jobs",
+    agentId: "agents",
+    "items[].toolPermissions[].toolId": "tools",
+    questionId: "questions",
+  },
+  setupSteps: {
+    jobId: "jobs",
+    "manager.fromId": "proposals",
+    "manager.proposalId": "proposals",
+    "manager.toId": "people",
+  },
+  conflicts: {
+    ownerId: "people",
+    pluginId: "plugins",
+    jobId: "jobs",
+    agentId: "agents",
+    toolId: "tools",
+    triggerId: "triggers",
+    tableId: "tables",
+    skillId: "skills",
+  },
+  fires: {
+    ownerId: "people",
+    triggerId: "triggers",
+    workflowId: ["workflows", "deletedWorkflows"],
+    jobId: "jobs",
+  },
+  events: {
+    ownerId: "people",
+    "about.tableId": "tables",
+    "about.rowId": "rows",
+    "about.changedFieldIds[]": "fields",
+    "about.before[].fieldId": "fields",
+    "about.after[].fieldId": "fields",
+    "about.questionId": "questions",
+    "about.jobId": "jobs",
+    "about.agentId": "agents",
+    "about.stepId": "steps",
+    "about.triggerId": "triggers",
+    "actor.personId": "people",
+    "actor.jobId": "jobs",
+    "actor.stepId": "steps",
+    rootId: "roots",
+  },
+  eventFires: {
+    ownerId: "people",
+    triggerId: "triggers",
+    eventId: ["events", "changes"],
+    jobId: "jobs",
+    "heldBy.agentId": "agents",
+    "heldBy.triggerId": "triggers",
+  },
+  polls: {
+    ownerId: "people",
+    triggerId: "triggers",
+  },
+  audit: {
+    ownerId: "people",
+    "actor.personId": "people",
+    "actor.jobId": "jobs",
+    "actor.agentId": "agents",
+    agentId: "agents",
+    jobId: "jobs",
+    resourceId: [
+      "jobs",
+      "roots",
+      "questions",
+      "tools",
+      "skills",
+      "triggers",
+      "polls",
+      "tables",
+      "rows",
+      "fields",
+      "agents",
+      "harnesses",
+      "proposals",
+      "plugins",
+      "marketplaces",
+      "memories",
+      "privateMemories",
+      "artifacts",
+      "pages",
+      "ownPages",
+      "people",
+      "workflows",
+      "deletedWorkflows",
+    ],
+    "details.userId": "people",
+    "details.agentId": "agents",
+    "details.harnessId": "harnesses",
+    "details.runnerId": "runners",
+    "details.triggerId": "triggers",
+    "details.rootId": "roots",
+    "details.questionId": "questions",
+    "details.consultedJobId": "jobs",
+    "details.proposalId": "proposals",
+    "details.toolId": "tools",
+    "details.tableId": "tables",
+    "details.rowId": "rows",
+    "details.eventId": ["events", "changes"],
+    "details.memoryId": ["memories", "privateMemories"],
+    "details.setupStepId": "setupSteps",
+    "details.elementId": ["agents", "tools", "triggers", "tables", "skills"],
+    "details.to": "people",
+    "details.from": "people",
+  },
+  privateMemories: {
+    personId: "people",
+    agentId: "agents",
+    ownerId: "people",
+    "writtenBy.agentId": "agents",
+  },
+  revisions: {
+    memoryId: ["memories", "privateMemories"],
+    "author.agentId": "agents",
+    "author.jobId": "jobs",
+  },
+  ownPages: {
+    ownerId: "people",
+  },
+  widgets: {
+    pageId: "ownPages",
+    workflowId: ["workflows", "deletedWorkflows"],
+    triggerId: "triggers",
+    tableId: "tables",
+    "fieldIds[]": "fields",
+    coverFieldId: "fields",
+    "sort.fieldId": "fields",
+  },
+  pins: {
+    pageId: ["pages", "ownPages"],
+    personId: "people",
+  },
 };
 
+/** Those, with each text that may be an entry of its own (`LONG`). */
+export const IDS = Object.fromEntries(
+  Object.entries(PLACES).map(([kind, places]) => {
+    const apart = Object.entries(LONG[kind as Kind] ?? {}).filter(([, long]) => long.apart);
+    return [kind, { ...places, ...Object.fromEntries(apart.map(([at]) => [`${at}.textId`, "texts"])) }];
+  }),
+) as typeof PLACES;
+
 const PATHS = Object.fromEntries(
-  Object.entries(IDS).map(([kind, places]) => [kind, Object.entries(places).map(([at, to]) => ({ at, to, steps: at.split(".") }))]),
-) as Record<Kind, { at: string; to: Kind; steps: string[] }[]>;
+  Object.entries(IDS).map(([kind, places]) => [kind, Object.keys(places).map((at) => ({ at, steps: at.split(".") }))]),
+) as Record<Kind, { at: string; steps: string[] }[]>;
 
 /** What `value` holds at a place of the table: nothing where it is null, left out, or not a list (`"all"`). */
 function valuesAt(value: unknown, [step, ...rest]: string[]): unknown[] {
@@ -125,14 +455,21 @@ function valuesAt(value: unknown, [step, ...rest]: string[]): unknown[] {
 /** Whether the archive has a record of this kind and id. */
 export type Has = (kind: Kind, id: string) => boolean;
 
+/** The ids a parsed record holds, each with its place and the kind it is of: its schema took no other there. What is gone has none. */
+export function* idsOf(kind: Kind, record: { id: string }): Generator<{ at: string; to: Kind; id: string }> {
+  for (const { at, steps } of PATHS[kind])
+    for (const id of valuesAt(record, steps)) {
+      const to = kindOf(id);
+      if (to) yield { at, to, id: id as string };
+    }
+}
+
 /** Refuses the first id of a parsed record that names nothing. */
 export function checkIds(kind: Kind, record: { id: string }, has: Has): void {
-  for (const { at, to, steps } of PATHS[kind]) {
-    for (const id of valuesAt(record, steps) as string[]) {
-      if (has(to, id)) continue;
-      if (to === "tables") refuse("archive.noTable", { record: record.id, id });
-      refuse("archive.noRecord", { record: record.id, at, id });
-    }
+  for (const { at, to, id } of idsOf(kind, record)) {
+    if (has(to, id)) continue;
+    if (to === "tables") refuse("archive.noTable", { record: record.id, id });
+    refuse("archive.noRecord", { record: record.id, at, id });
   }
 }
 
@@ -197,5 +534,20 @@ export const withoutMarks = (code: string, has: Has) =>
     const kind = kindOf(id);
     return kind && has(kind, id) ? mark : `dispand:${id}`;
   });
+/** The longest mark there is, with room to spare: what is kept of a piece of a text, so that one cut in two is seen. */
+export const MAX_MARK = 32;
 /** The ids a page's code names, with the kind each is of. */
 export const idsInCode = (code: string) => [...code.matchAll(IN_CODE)].map(([, id]) => ({ id: id!, kind: kindOf(id) }));
+
+/** The ids the texts of a record of the history name, as a page's code does, whatever their depth in it. */
+export function idsInTexts(value: unknown): ReturnType<typeof idsInCode> {
+  if (typeof value === "string") return value.includes("{{dispand:") ? idsInCode(value) : [];
+  return typeof value === "object" && value !== null ? Object.values(value).flatMap(idsInTexts) : [];
+}
+/** A record of the history, the marks of its texts that name nothing left as text (`withoutMarks`). */
+export function unmarked<T>(value: T, has: Has): T {
+  if (idsInTexts(value).every(({ id, kind }) => kind && has(kind, id))) return value;
+  if (typeof value === "string") return withoutMarks(value, has) as T;
+  if (Array.isArray(value)) return value.map((item) => unmarked(item, has)) as T;
+  return Object.fromEntries(Object.entries(value as object).map(([key, item]) => [key, unmarked(item, has)])) as T;
+}

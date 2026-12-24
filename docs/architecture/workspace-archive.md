@@ -2,8 +2,8 @@
 
 One archive holds a workspace's data, for its owner to load into an empty workspace of another Dispand install. Only the
 format and its encrypted container exist so far (`packages/domain/src/archive/`): no export or import yet. It holds the
-workspace's data (tables, fields, rows and files) and its setup, secrets included, so that the workspace works after an
-import as it did. **It holds secrets in plain text, and is only ever written inside the encrypted container** (below).
+workspace's data (tables, fields, rows and files), its setup, secrets included, and its history with each person's own
+things, so that the workspace works after an import as it did, and a person finds what they had. **It holds secrets in plain text, and is only ever written inside the encrypted container** (below).
 
 It is a documented model, not a copy of the database: one record per thing a person recognises, named by ids local to the
 archive. An import builds every database value from a parsed record and makes new ids; it never copies a column or an id
@@ -18,9 +18,9 @@ The format writes to and reads from named entries (`EntryWriter`, `EntryReader` 
 | --- | --- |
 | `README.txt` | What the archive is, for a person who opens it |
 | `workspace/tables.jsonl`, `fields.jsonl`, `rows.jsonl`, `files.jsonl` | One JSON record per line |
-| `files/<file id>` | A file's bytes: one in a cell, in a skill or in a plugin |
+| `files/<file id>` | A file's bytes: one in a cell, in a skill, in a plugin, or that a conversation or a tool brought |
 | `workspace/texts.jsonl`, `texts/<text id>` | The texts too long for the record they are of (below), and each one's bytes, in UTF-8 |
-| `workspace/<kind>.jsonl` | The setup, one entry per kind (below) |
+| `workspace/<kind>.jsonl` | The setup, then the history, one entry per kind (below) |
 | `secrets/secrets.jsonl` | The setup's secrets, each with the record it is of |
 | `manifest.json` | Written last: `format`, `writtenBy` (the build), `createdAt`, `workspace` (its name), `counts` of each kind, the number of `choices` of all fields, and `entries`: the `name`, `size` in bytes and `sha256` of the README and of each entry of records. A file's and a long text's are in their records, so that the manifest is as small whatever the workspace holds |
 
@@ -32,11 +32,12 @@ Ids are `t1`, `f3`, `r120` or `a7`: a table's, a field's, a row's or a file's, o
 {"id":"t2","ownerId":"p1","name":"Contacts","primitive":true,"parentFieldId":"f11","parentRequired":true}
 {"id":"f8","ownerId":"p1","tableId":"t1","name":"Status","type":"single-select","choices":[{"id":"c1","label":"Active"}],"position":7,"referencesTableId":null}
 {"id":"r1","tableId":"t1","ownerId":"p2","createdAt":"2026-01-02T03:04:05.123456Z","updatedAt":"2026-01-05T06:07:08Z","cells":{"f1":"Acme","f7":["a1"],"f8":"c1","f9":"r3"}}
-{"id":"a1","ownerId":null,"name":"logo.png","mediaType":"image/png","size":8120,"sha256":"5f1c…","entry":"files/a1"}
+{"id":"a1","ownerId":null,"jobId":null,"name":"logo.png","mediaType":"image/png","size":8120,"sha256":"5f1c…","entry":"files/a1"}
 ```
 
 `ownerId` is whose each is: the id of one of the archive's `people` (below), or `null` once they are gone. A file's is who
-uploaded it, `null` for one in a skill or a plugin.
+uploaded it, `null` for one in a skill or a plugin. Its `jobId` is the Job that a chat's message or a tool brought it to: until
+a table's cells name it, only who may read that Job may open it.
 
 - **Table:** nested under another when `parentFieldId` names its reference field to that table; `parentRequired` says
   whether every row must name a parent row. Only a `primitive` table is nested. A table is of one plugin at most
@@ -62,12 +63,14 @@ always whole: the largest, a long text of 100,000 characters each escaped in six
 for a line is a list of its pieces, joined once all are there. `counts` counts lines: each part is one.
 
 `LONG` (`long.ts`) lists the places that may hold such a text, each with its limit: an item's `content`, a page's `code`, a
-plugin entry's `manifest`, the address a plugin gives its tool, and what a sign-in's servers sent. Where the place says so
-(`manifest`), one of more than 1,000,000 characters isn't in its record at all: it is an entry of its own, named by
+plugin entry's `manifest`, the address a plugin gives its tool, what a sign-in's servers sent, and most texts of the history. Where the place says so
+(`manifest`, and every text or JSON of the history that the product keeps with no limit), one of more than 1,000,000 characters isn't in its record at all: it is an entry of its own, named by
 `{"textId":"tx1"}` in its place, and is read a piece at a time. One text is of one place, and `texts.jsonl` has them in the
-order the records name them: the reader goes through it once, and refuses one named out of that order.
+order the records name them: the reader goes through it once, and refuses one named out of that order. When a
+record of the history has so many that it would pass its own ceiling, its shorter ones have entries too.
 
-**JSON someone else defines is a text**: an action's schemas, a poll's `arguments`, an entry's `manifest`, a sign-in's documents.
+**JSON someone else defines is a text**: an action's schemas, a poll's `arguments`, an entry's `manifest`, a sign-in's documents, a call's arguments, a model's
+turn (`raw`), a conflict's values.
 The reader checks that it is JSON the database stores without parsing it (`json.ts`), so what it holds is its length, never
 what its values would take.
 
@@ -89,7 +92,6 @@ These columns have no place in a record, and an import fills them in:
 | `created_at` and `updated_at` of tables | No page shows them. `tables.list` gives when a table or its fields last changed: once loaded, that is the load |
 | `created_at` of attachments | Never shown. The sweep of unused files counts from it, so a file loaded starts anew |
 | `table_id` of attachments | The table whose cells name the file |
-| `job_id` of attachments | Jobs aren't in the archive, and a file in a cell is its table's |
 | `image` of attachments | Whether `mediaType` is an image's |
 
 ### The largest records
@@ -110,6 +112,8 @@ These kinds may pass it, each character counted at six bytes:
 | `triggers` | 2.6 MB | Two texts of instructions, and twenty conditions' values |
 | `secrets` | 101 MB | An answer of 16 MiB of a sign-in's server |
 | `skills` | 1.6 MB | The paths of 500 files, twice |
+| `events` | 246 MB | A row's cells before and after |
+| Any other of the history with a text or JSON | 246 MB, a record's ceiling | What it holds of a row, a step's outputs, a session's prompt: any over 1,000,000 characters is an entry of its own |
 
 Any other fits a line. They are split rather than moved to files, as what a page's code names is checked with its record.
 
@@ -154,11 +158,12 @@ Any other fits a line. They are split rather than moved to files, as what a page
   agents it drafted, as it has no package. An element of a plugin keeps the plugin's values and which of them its owner
   changed (`plugin`); a table's are in `pluginTables`. A definition is as the product keeps it, its parent waiting for a field or a
   table that the next update offers again included, and up to 400 fields: the new one's, and those of the old one still to be removed.
+- **What an item or a change started and who made it** (`jobId`, and a change's `stepId` and `rootId`) are Jobs of the history.
 - **Triggers go on from where they were.** `enabled`, `nextFireAt`, `lastCheckedAt`, `pollCursor` and every item seen travel
   as they are, so an import turns on what was on, with no new baseline and no item twice. What was waiting is an item with
   the status `deferred`, or a change: `matched: false` when no trigger was matched with it yet, else `waitingTriggerIds`.
-- **What was deleted but stays in the database** isn't in the setup: a workflow, kept for its runs (`archived_at`), which would
-  run again, and a deleted trigger's budget, kept until its period ends (`ends_at`).
+- **What was deleted but stays in the database** is in the history, not the setup: a workflow, kept for its runs (`archived_at`),
+  which would run again, and a deleted trigger's budget, kept until its period ends (`ends_at`).
 - **What is gone** is `null` or left out of its list, whichever keeps a thing from doing more than it did: a trigger's empty
   `fieldIds` watches no field, and `null` any; a condition on a field that is gone is met by no row, as it was.
 - **A page's code** calls tables and fields by their ids. Each is written `{{dispand:t1}}` in it, and an import puts the new
@@ -179,12 +184,73 @@ Any other fits a line. They are split rather than moved to files, as what a page
 {"id":"s3","toolId":"tl1","field":"header","name":"authorization","origin":"https://mcp.example.com","value":"Bearer …"}
 ```
 
-`IDS` (`ids.ts`) is the one table of every place that holds an archive id, with the kind it names. A test walks every
-schema and fails for a place missing from it.
+`IDS` (`ids.ts`) is the one table of every place that holds an archive id, with the kind it names, or the few it may. A test
+walks every schema and fails for a place missing from it.
+
+## The history, and each person's own things
+
+`history.ts` holds the schemas. Every kind is a stream, its records in the order they were made: for messages, queued ones,
+transcripts and setup steps, that is the only order there is.
+
+| Kind | Ids | A record holds |
+| --- | --- | --- |
+| `jobs` | `j1` | A Job, a workflow's run or a conversation: its definition, the agent as it was, what made it and what it may do unasked |
+| `steps` | `sr1` | One node of it, with its session: harness, start, turn, queue, what it waits to do, outputs and tokens |
+| `messages` | `m1` | What was said, by whom, with files, a call's arguments and what it shows. Its text is whole: what was still streaming into it is its end |
+| `artifacts` | `ar1` | A page or picture shown in a chat, with the people who let it run by itself (`runsForIds`) |
+| `reads` | `rd1` | What a private conversation read of its person's other private things, which they are told before they share it |
+| `queued` | `q1` | A chat's message sent while it was busy |
+| `sessions`, `transcript` | `cs1`, `ti1` | A session Dispand runs itself, as it stands, and each item of it as its model sees it |
+| `questions` | `qu1` | A question, an Approval, a consult or a notice about spending: asked of whom, about what, answered how |
+| `proposals`, `setupSteps`, `conflicts` | `pp1`, `ss1`, `cf1` | What an agent asked to change, what it asked its person to do, and a plugin's fields handed to Stem |
+| `roots` | `ro1` | A root cause, its Jobs counted so far |
+| `fires`, `eventFires`, `polls` | `fi1`, `ef1`, `po1` | What a due time, an event or a poll did |
+| `events` | `ev1` | A change of a row that no trigger waits for, a question's or a Job's. One that a trigger waits for is in `changes` |
+| `audit` | `au1` | A row of the Audit |
+| `spending`, `calls`, `endedBudgets` | `sp1`, `ca1`, `eb1` | What each budget spent in each period; each model call; a deleted trigger's budget, until its period ends |
+| `deletedWorkflows`, `versions` | `dw1`, `v1` | A deleted workflow; a version its runs started on, but the current one of a workflow that isn't deleted |
+| `privateMemories`, `revisions` | `pm1`, `rv1` | A person's own memory with an agent; every memory's earlier versions, shared or private |
+| `ownPages`, `widgets`, `pins` | `op1`, `wi1`, `pi1` | A person's own page, its widgets, and the pages in their sidebar |
+
+```json
+{"id":"j1","ownerId":"p2","source":"agent",…,"conversationId":"j1","sharedAt":null,"shareVersion":0,…}
+{"id":"m1","jobId":"j1","stepId":"sr1","authorId":"p2","role":"user","text":"Look at {{dispand:t1}}","files":[{"fileId":"a3","name":"photo.png","image":true}],…}
+{"id":"wi4","pageId":"op1","title":"Companies",…,"type":"table","tableId":"t1","fieldIds":["f1"],"sort":{"fieldId":"f1","dir":"desc"}}
+{"id":"au4","ownerId":"p2","at":"2026-03-03T08:00:00.123456Z",…,"action":{"earlier":"job.retired"},…}
+```
+
+- **Private or shared is never a word of the archive's own.** Each record carries what the product reads to decide, so that an
+  import applies the same rule:
+
+  | What | Whose it is |
+  | --- | --- |
+  | `jobs` | Everyone's in the workspace while `conversationId` is `null`. Else as the Job it names says: its `ownerId`'s alone, and everyone's once its `sharedAt` is set (`readableRun`). A chat names itself, a consulted Job the chat that asked, and a chat that names none is refused |
+  | `steps`, `messages`, `artifacts`, `reads`, `queued`, `questions`, `proposals`, `setupSteps`; `sessions` and `transcript` | As their Job's. A record of one Job that names a step of another is refused |
+  | `questions` | Also in the Inbox of `addresseeId` |
+  | `files` | As the Job of its `jobId`'s, until a table takes it |
+  | `privateMemories` | `personId`'s alone; their `revisions` too. `memories` are everyone's |
+  | `ownPages`, their `widgets`; `pins` | `ownerId`'s; `personId`'s. `pages` are everyone's |
+  | `audit` | As the product's Audit page shows them, by `ownerId`, `action`, `details` and the Jobs a row names |
+
+  A person is an id of `people`, refused when it isn't there. `null` is someone since purged: a conversation of theirs that wasn't
+  shared is nobody's to read.
+- **What is gone keeps an id of its own**, `x1`, where the product still names it: a deleted agent that spent, a row an event
+  changed, a runner's session, a personal subscription's enrollment, which stays in its install. It names no record, and says only that two
+  places name the same thing. A place where the database itself clears the name is `null`.
+- **A text names a thing by its mark**, as a page's code does: an import puts the new id there, so that a session goes on with ids that
+  are. JSON that an agent, a tool or a model made is the text of it. A cell that an event keeps is a value, as in a row. What a provider signed (`raw`: a model's reasoning) and the
+  name of a session's folder on its runner (`runKey`) are exported as they are: changed, neither would be taken.
+- **What only the old install can compute** is said, not copied: `current`, whether a permission was given for the tool as it is
+  here; `marked`, for the address and account it has here; `agentChanged`, whether an agent changed since its person last wrote.
+- **A Job goes on from where it was**: its root's count, its queue, the question it waits on, the call that was running, which is never
+  run again. A CLI's session has no record, as it is on its runner. Its token, its trace and the connection its start went on don't travel.
+- **An action of the Audit this version doesn't know** stays, as `{"earlier": <its name>}`. A row is never refused for its action.
+- **What a deferred trigger waits for** is told once: by `changes` for a row's change, by `items` for a poll's or a webhook's, and by
+  `eventFires` for a Job's.
 
 ## Writing
 
-`writeArchive` streams rows, items, changes and files' bytes. It makes each record key by key, so nothing else an object
+`writeArchive` streams rows, items, changes, the history and files' bytes. It makes each record key by key, so nothing else an object
 carries is written, and checks it with the reader's schemas. It splits a record only when it would pass
 the ceiling of a line.
 
@@ -216,7 +282,13 @@ What is repaired (`REPAIRS`, `fitChange` and `tellApart`):
 - **What no text of a database holds.** Of the parts of an address kept to mask it in answers, one that decodes to that goes.
 - **Names an install on PGlite tells apart** (`Ⓐ` and `ⓐ`) and every reader takes for the same: the second table, field or tool
   of such a name gets a number, `ⓐ (2)`.
-- **What only looks like the archive's.** A mark in a page's code (`{{dispand:t9}}`) that names nothing is left as `dispand:t9`.
+- **What only looks like the archive's.** A mark in a page's code or a text of the history (`{{dispand:t9}}`) that names nothing is
+  left as `dispand:t9`.
+- **A widget** loses the fields that are gone from its columns, its cover and its order.
+- **An Audit row's details** lose what this version has no place for.
+
+Nothing is ever cut: a step's output, a tool's answer, a model's turn, a conflict's value and a session's last event travel whole,
+whatever their length.
 
 An address that holds a secret isn't repaired but said otherwise: a tool's, and its plugin's own (`upstream`), are written as the
 product shows them (`splitSecretUrl`), the value of each parameter whose name says it is secret being that name. The caller gives the
@@ -235,7 +307,8 @@ it, never halfway:
 - the whole setup: each record, what it names (`IDS`, a change's cells, a page's code), what a workspace has only one of,
   which record has which secret, and what the product takes; and each `SKILL.md`.
 
-Only a file whose bytes aren't those the workspace says stops it later. So the streams are read more than once, and must
+Only a file whose bytes aren't those the workspace says stops it later. The history is checked as the setup is, a record at a time, each
+long text of it included. So the streams are read more than once, and must
 give their records again, and the same: each pass is counted and hashed, and one that differs from the first stops the
 writer. So the caller reads the whole workspace inside one `REPEATABLE READ` transaction, where every query sees the same
 data, a row deleted or an item added meanwhile included. An `AbortSignal` stops the check at the next record. The writer holds the
@@ -250,21 +323,28 @@ It trusts nothing in the archive. In order, each only once the one before found 
    entry's name, size and presence. An entry the manifest doesn't list is refused, and a file or a long text no record has.
 2. Each entry's bytes against its size and SHA-256, never reading past the size: those of records, then the files' and the long texts'.
 3. Each record against its schema. A key or kind the format doesn't have is damage, and refused.
-4. What records name: tables, fields, rows, files and entries, then what the setup names (`IDS`), and what a workspace has
-   only one of (`checks.ts`), such as a tool's name or a webhook's address. No id is used twice, and a list
+4. What records name: tables, fields, rows, files and entries, then what the setup and the history name (`IDS`, and the marks
+   in a text), and what a workspace has only one of (`checks.ts`), such as a tool's name or a webhook's address. No id is used twice, and a list
    of ids or of files' paths (`DISTINCT`, `ids.ts`) holds each once. The parts of a record are joined, and refused
    when one names another table, gives a key or a cell again or adds nothing, when a row's owner or time is missing from
    the first or on a later one, when they don't follow each other, or when the last is missing.
-5. Each record of the setup against the product (below), once what it names is known to be there; then what each `SKILL.md` says.
+5. Each record of the setup and the history against the product (below), once what it names is known to be there; then what each
+   `SKILL.md` says.
 
 ### What the product takes
 
 An archive must load into a product whose pages and procedures work on it. So the format has no limits of its own on what a
 person or an agent makes: `product.ts` gives each record back the form its procedure takes, and checks it with that procedure's
 own schema, rules and counts, imported. `PRODUCT` has the checks of each kind by name, and `COUNTS` what is counted across records:
-a workspace's pages, the live entries of one memory, the headers of a tool, the deliveries that wait for a webhook. A test
-fails for a kind without a check, and for a limit declared in the folders the setup is made in that no record is held to and
-that doesn't say what else it bounds. The writer checks the same, so an archive it writes is one the reader takes.
+a workspace's pages and each person's own, the live entries of one memory, the headers of a tool, the deliveries that wait for a
+webhook, the steps a conversation asks of its person. A test fails for a kind without a check, and for a limit declared in the
+folders the setup and the history are made in that no record is held to and that doesn't say what else it bounds. The writer checks the same, so an archive it writes is one the reader takes.
+
+Of the history, what a person or an agent gives is checked so: deleted workflows and versions, a Job's agent, time zone and
+remembered rules, a step's chosen model and what it waits to do, artifacts, queued messages, what a session asks and the answers,
+proposals, setup steps, ended budgets, memories and their revisions, own pages and widgets. Nothing validates what the engine
+alone writes, so its records are held to their own schemas (`engineWritten` in `product.ts`): roots, messages, reads, transcripts,
+spending, calls, conflicts, fires, events and what each did, polls and the Audit. What retention emptied is taken empty.
 
 What the product refuses at creation but may keep later isn't checked: a poll whose action its server dropped, an agent's effort
 on a model that has none any more, a consult its agent's rights no longer allow, a key that no longer opens. Nor is what stops a
@@ -307,7 +387,7 @@ the strings' characters do, each two bytes of memory at most.
 
 ### Memory
 
-**The reader holds no record.** It reads every kind for its ids, then to check it, and its model gives each as a stream read again
+**The reader holds no record.** Those of the history name each other in any order. It reads every kind for its ids, then to check it, and its model gives each as a stream read again
 from the archive. What it holds is a sum of the ceilings, whatever the archive:
 
 | What | At most |
@@ -322,7 +402,7 @@ from the archive. What it holds is a sum of the ceilings, whatever the archive:
 | **An import in all (`MOST_HELD_OPENING`)** | **546.3 MiB** |
 
 `heldBytes` (`checks.ts`) computes the first from the manifest's counts, before any record is read: a table takes 19 bytes, a
-field 17, a choice 15, a file 73, a tool 44, a trigger 10, any other 8, and the most of 15 or 30 more for each record of one kind.
+field 17, a choice 15, a file 73, a tool 44, a step 12, a trigger 10, any other 8, and the most of 15 or 30 more for each record of one kind.
 The writer computes it too, and refuses such a workspace before it writes anything. Two records are never held at once: every loop
 over them drops one before the next is read (`each`).
 
@@ -333,9 +413,13 @@ Measured, each in a process of its own, at the most held once garbage was collec
 
 | A valid archive, or one refused | Heap | Outside it | Both, of 290.3 MiB |
 | --- | --- | --- | --- |
-| Two changes of 398 cells of 100,000 Chinese characters each, and little else | 78 MiB | 0 | 78 MiB |
-| A sign-in's document of 38,000,000 Chinese characters, refused at the piece that passes its limit, beside those two | 76 MiB | 0 | 76 MiB |
-| **The room nearly full**, 1.1 GiB: 1,890,473 records and 3,960,100 choices, names of 80 Chinese characters, and those two | 77 MiB | 87 MiB | **164 MiB** |
+| Two changes and two events of 398 cells of 100,000 Chinese characters each, a message of 1,000,000 and a model's turn of 30,000,000, and little else | 78 MiB | 0 | 78 MiB |
+| A sign-in's document of 38,000,000 Chinese characters, refused at the piece that passes its limit, beside two such changes | 76 MiB | 0 | 76 MiB |
+| The setup alone, 1.1 GiB: 1,890,473 records and 3,960,100 choices, names of 80 Chinese characters, and two such changes | 77 MiB | 87 MiB | 164 MiB |
+| **The room full, of the setup and the history**, 2 GiB: 3,650,705 records and 2,965,100 choices, such names, and the large records of the first | 78 MiB | 81 MiB | **159 MiB** |
+| The same, in a container of 1 GB with the heap Node gives itself there, beside 220 MB of other objects | 79 MiB | 106 MiB | **185 MiB** |
+
+The last took 5.4 minutes, and the process 733 MB at its peak.
 
 An import read with a passphrase in a container of 1 GB, beside 220 MB the app has in Node's heap, garbage included: 84,000
 fields of 100 choices, which nearly fill the room, and two of the largest changes. The heap went up to 368 MB, the arrays
@@ -401,7 +485,7 @@ neither the setup's entries nor their counts reads as a workspace with none.
 
 - **Format (tables, rows, files):** `tables`, `fields`, `rows`, `attachments`.
 - **Setup:** `user` (name, address, description; passwords never), `workspaces` (its name), `workspace_members` (roles), `workspace_invitations` (no token), `workspace_settings`, `harnesses`, `marketplaces`, `tools`, `plugins`, `plugin_files`, `plugin_native_files`, `skill_packages`, `skill_package_tools`, `skills`, `skill_files`, `skill_file_upstream`, what a plugin's keep of it in `tables` and `fields`, `agents`, `agent_skills`, `agent_tools`, `agent_tables`, `agent_consults`, `agent_escalations`, `agent_native_plugins`, `agent_tool_decisions`, `triggers`, `schedules`, `poll_items`, `events` (those not yet matched or still waiting for a Job), `workflows` not deleted and their current `workflow_versions`, the workspace's `pages` and `page_versions`, shared `memories`, `spending_limits` but those of deleted triggers, `model_prices`, `runners` (name only).
-- **History and private records (a later piece):** `events` already processed, deleted `workflows`, earlier `workflow_versions` and those of deleted workflows, `spending_limits` of deleted triggers, a person's own `pages`, `widgets` (on those pages only), `page_pins`, private `memories`, `memory_revisions`, `runs`, `step_runs`, `messages`, `message_parts`, `artifacts`, `artifact_consents`, `conversation_reads`, `chat_queue`, `cloud_sessions`, `questions`, `proposals`, `setup_steps`, `plugin_conflicts`, `plugin_readings`, `roots`, `trigger_fires`, `schedule_fires`, `event_fires`, `polls`, `audit`, `spending`, `spending_calls`, `notes`.
+- **History and private records:** `events` but the changes of rows above, deleted `workflows`, earlier `workflow_versions` and those of deleted workflows, `spending_limits` of deleted triggers, a person's own `pages`, `widgets` (on those pages only), `page_pins`, private `memories`, `memory_revisions`, `runs`, `step_runs`, `messages`, `message_parts`, `artifacts`, `artifact_consents`, `conversation_reads`, `chat_queue`, `cloud_sessions`, `questions`, `proposals`, `setup_steps`, `plugin_conflicts`, `roots`, `trigger_fires`, `schedule_fires`, `event_fires`, `polls`, `audit`, `spending`, `spending_calls`, `notes`.
 - **Follow their runner or person (a later piece that moves runners):** `notification_settings`, `email_sends`, `email_deliveries`, `email_failure_deliveries`, `subscription_enrollments`, `subscription_limits`, `subscription_plan_caps`,
   `personal_grants`.
 - **Stay in the install:** `directory_skills` (a cache, read again by the next search: the community mark travels on each plugin and skill); `organizations`, `organization_members` (they belong to the install); `session`, `account`, `verification` (signed per install, and passwords never leave it); `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_refresh_token`, `oauth_access_token`, `oauth_consent`, `oauth_client_assertion`, `connector_grants` (connected AI apps connect again: tokens are bound to the old address and stored as hashes); `push_keys`, `push_subscriptions`, `push_deliveries`, `push_failure_deliveries`, `note_push_deliveries` (bound to the old install's notification key); `runner_pair_requests`, `subscription_challenges`, `spending_reservations` (they last minutes, and die with their request or process).
@@ -413,7 +497,7 @@ encrypted container. It never holds:
 
 - people's accounts, passwords and sessions, or anything of a person but their name, e-mail address, role and profile;
 - the tokens of runners and Jobs, pairing codes and invitations' tokens, or a sign-in to a tool that is still under way;
-- the ids of the database, of users and of workspaces. Cells, files and other texts hold what people put in them, and are
+- the ids of the database, of users and of workspaces, but in what a provider signed and a folder's name on a runner (above). Cells, files and other texts hold what people put in them, and are
   exported as they are.
 
 What the product doesn't keep, an archive can't hold:
@@ -426,6 +510,5 @@ What the product doesn't keep, an archive can't hold:
   update to the same commit at another folder. The files read there don't have the digest approved, so an import leaves the
   plugin without native files until a manager approves it again.
 
-Not in it yet: what happened (conversations, Jobs and runs, deleted workflows, deleted triggers' budgets, the changes of
-Jobs that a trigger on Jobs still has to see, a workflow's earlier versions, a memory's earlier revisions, polls, the Audit,
-spending), and each person's private things (their own pages with their widgets, their pins, their private memory).
+Not in it yet: what is bound to a runner or an install (runners' tokens, personal subscriptions, connected AI apps, notification
+keys). The history names them as gone.

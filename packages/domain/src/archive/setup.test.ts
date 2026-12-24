@@ -22,7 +22,11 @@ import { type MemoryArchive, memoryArchive } from "./entries.ts";
 import {
   type ArchiveModel,
   ID,
+  GONE,
+  HISTORY_KINDS,
+  isHistory,
   type Kind,
+  kindOf,
   KINDS,
   MAX_INLINE,
   MAX_LINE_BYTES,
@@ -32,14 +36,33 @@ import {
   SETUP_KINDS,
   type SetupKind,
 } from "./format.ts";
+import { HISTORY } from "./history.ts";
 import { DISTINCT, IDS, inCode } from "./ids.ts";
 import { LONG } from "./long.ts";
 import { joined, partsOf } from "./parts.ts";
 import { readArchive } from "./read.ts";
 import type { Repair } from "./repairs.ts";
 import { DATA as DATA_RECORDS, SETUP, type SetupRecord } from "./setup.ts";
+import {
+  DATA,
+  FILES,
+  forged,
+  history,
+  type Forged,
+  HASH,
+  MARK,
+  past,
+  put,
+  readBack,
+  readHistory,
+  refusal,
+  ROWS,
+  setup,
+  type Setup,
+  T,
+  written,
+} from "./test-fixture.ts";
 import { all, decode, each, editManifest, encode, forge, forgeRecord, manifestOf, problems } from "./test-support.ts";
-import { DATA, FILES, forged, type Forged, HASH, MARK, put, readBack, refusal, ROWS, type Setup, setup, T, written } from "./test-setup.ts";
 import { writeArchive } from "./write.ts";
 
 test("a workspace's setup reads back as written, every kind and form of it", async () => {
@@ -88,16 +111,17 @@ test("each trigger keeps its times: what was on, where a poll was and what still
 
 test("an archive with none of the setup's entries reads as a workspace without one; a kind's count and entry go together", async () => {
   const before = await written();
-  for (const kind of SETUP_KINDS) before.bytes.delete(recordsEntry(kind));
+  for (const kind of [...SETUP_KINDS, ...HISTORY_KINDS]) before.bytes.delete(recordsEntry(kind));
   // Nobody is left to own anything.
   for (const kind of ["tables", "fields", "rows", "files"] as const)
     forge(before, recordsEntry(kind), (text) => text.replaceAll(/"ownerId":"p\d"/g, '"ownerId":null'));
   editManifest(before, (m) => {
     m.entries = m.entries.filter((e) => before.bytes.has(e.name));
-    for (const kind of SETUP_KINDS) delete m.counts[kind];
+    for (const kind of [...SETUP_KINDS, ...HISTORY_KINDS]) delete m.counts[kind];
   });
   expect(manifestOf(before).format).toBe(1);
   expect(await readBack(before)).toEqual(Object.fromEntries(SETUP_KINDS.map((kind) => [kind, []])));
+  expect(await readHistory(before)).toEqual(Object.fromEntries(HISTORY_KINDS.map((kind) => [kind, []])));
   const uncounted = await written();
   editManifest(uncounted, (m) => delete m.counts.agents);
   expect(await problems(uncounted)).toEqual([{ key: "archive.count", values: { entry: "workspace/agents.jsonl", listed: 0 } }]);
@@ -176,14 +200,14 @@ test("an unknown key is refused at any depth, and an id of another kind isn't on
 });
 
 test("each id a record holds is checked: every place of the map, set to one that isn't there", { timeout: 120_000 }, async () => {
-  const model = setup();
-  for (const kind of SETUP_KINDS) {
-    for (const [at, to] of Object.entries(IDS[kind])) {
+  const model = { ...setup(), ...history() };
+  for (const kind of [...SETUP_KINDS, ...HISTORY_KINDS]) {
+    for (const at of Object.keys(IDS[kind])) {
       // A long text has a test of its own, below.
-      if (to === "texts") continue;
+      if (IDS[kind][at] === "texts") continue;
       // The first record that holds an id there, and where in it.
       const places = (value: unknown, [step, ...rest]: string[], path: string[] = []): string[] => {
-        if (step === undefined) return typeof value === "string" ? [path.join(".")] : [];
+        if (step === undefined) return kindOf(value) ? [path.join(".")] : [];
         const list = step.endsWith("[]");
         const name = list ? step.slice(0, -2) : step;
         const next = (value as Record<string, unknown> | null | undefined)?.[name];
@@ -192,9 +216,12 @@ test("each id a record holds is checked: every place of the map, set to one that
       };
       const found = (model[kind] as { id: string }[]).map((r) => [r.id, places(r, at.split("."))[0]] as const).find(([, path]) => path !== undefined);
       if (!found) throw new Error(`the fixture holds no id at ${kind} ${at}`);
-      const missing = ID[to].source.slice(1, 3).replace("[", "") + "99";
+      const held = found[1]!.split(".").reduce((value, key) => (value as Record<string, unknown>)[key], model[kind].find((r) => r.id === found[0]) as unknown);
+      const missing = (held as string).replace(/\d+$/, "99");
+      const to = kindOf(missing);
       // An edit of a table leaves the ids of a field that is gone where they are.
-      expect(await forged(kind, found[0], (r) => put(r, found[1]!, missing), to === "fields"), `${kind} ${at}`).toContainEqual(
+      const mends = to === "fields" && (!isHistory(kind) || ["jobs", "versions", "widgets"].includes(kind));
+      expect(await forged(kind, found[0], (r) => put(r, found[1]!, missing), mends), `${kind} ${at}`).toContainEqual(
         to === "tables"
           ? { key: "archive.noTable", values: { record: found[0], id: missing } }
           : { key: "archive.noRecord", values: { record: found[0], at, id: missing } },
@@ -396,7 +423,7 @@ test("properties a record doesn't have are never written, at any depth", async (
   expect(await readBack(archive)).toEqual(setup());
 });
 
-const RECORDS: Record<Kind, z.core.$ZodType> = { ...DATA_RECORDS, ...SETUP };
+const RECORDS: Record<Kind, z.core.$ZodType> = { ...DATA_RECORDS, ...SETUP, ...HISTORY };
 /** Every place of a schema with the schema there, each form of a union included, the paths as the map writes them. */
 function* placesOf(schema: z.core.$ZodType, path = ""): Generator<{ path: string; schema: z.core.$ZodType }> {
   if (schema instanceof z.core.$ZodPipe)
@@ -411,35 +438,41 @@ function* placesOf(schema: z.core.$ZodType, path = ""): Generator<{ path: string
 }
 const patternsOf = (schema: z.core.$ZodType) => (schema._zod.def.checks ?? []).flatMap((c) => ("pattern" in c._zod.def ? [String(c._zod.def.pattern)] : []));
 
-/** Places called an id that hold none of the archive's: a choice's and a step's, which are their record's own. */
+const OF_DEFINITION = ["trigger.field.id", "steps[].id", "steps[].loopId", "steps[].value.nodeId", "steps[].list.nodeId", "steps[].inputs[].source.nodeId"];
+/** Places called an id that hold none of the archive's: a choice's and a step's, which are their record's own, and a session's for its turns and calls. */
 const OWN_IDS = new Set([
+  ...["workflows", "versions", "jobs"].flatMap((kind) =>
+    [...OF_DEFINITION, "steps[].filters[].value.nodeId", "steps[].rowId.nodeId", "steps[].rowId"].map((at) => `${kind} def.${at}`),
+  ),
+  ...["steps nodeId", "steps turnId", "sessions turnId", "sessions pending.callId", "sessions approved.callId"],
+  ...["sessions running.callId", "transcript callId", "transcript toolCalls[].callId", "messages toolCall.callId", "messages toolCall.turnId"],
+  ...["messages shown.callId", "messages shown.turnId"],
   "fields choices[].id",
   "pluginTables definition.fields[].choices[].id",
-  "workflows def.trigger.field.id",
-  "workflows def.steps[].id",
-  "workflows def.steps[].loopId",
-  "workflows def.steps[].value.nodeId",
-  "workflows def.steps[].list.nodeId",
-  "workflows def.steps[].inputs[].source.nodeId",
-  "workflows def.steps[].filters[].value.nodeId",
-  "workflows def.steps[].rowId.nodeId",
-  "workflows def.steps[].rowId",
   "secrets value.entered.client_id",
 ]);
 /** Places whose content no schema says: `checkCells` reads cells. JSON someone else defines is a text. */
 const OPAQUE = ["changes after", "changes before", "rows cells"];
 
 test("the id map has every place of every record schema that holds an archive id, and no other", () => {
-  const found: Record<string, Record<string, Kind>> = {};
+  const found: Record<string, Record<string, Kind | Kind[]>> = {};
   const opaque = new Set<string>();
   for (const kind of KINDS) {
     found[kind] = {};
     for (const { path, schema } of placesOf(RECORDS[kind])) {
       const to = KINDS.find((k) => patternsOf(schema).includes(String(ID[k])));
-      if (to && path !== "id") found[kind][path] = to;
+      if (to && path !== "id") {
+        const had = [found[kind][path] ?? []].flat().filter((k) => k !== to);
+        found[kind][path] = had.length > 0 ? [...had, to] : to;
+      }
       if (path === "id") expect(to, kind).toBe(kind);
       // An id that isn't declared as one of the archive's would escape the check.
-      else if (/(^|[._])id$|Ids?(\[\])?$/i.test(path) && !(schema instanceof z.core.$ZodArray) && !to)
+      else if (
+        /(^|[._])id$|Ids?(\[\])?$/i.test(path) &&
+        !["array", "union", "object", "enum"].includes(schema._zod.def.type) &&
+        !to &&
+        !patternsOf(schema).includes(String(GONE))
+      )
         expect(OWN_IDS, `${kind} ${path}`).toContain(`${kind} ${path}`);
       const { type } = schema._zod.def;
       if (type === "unknown" || type === "any" || type === "custom") opaque.add(`${kind} ${path}`);
@@ -532,6 +565,7 @@ test("a change's file is of its table's rows only, to the reader and to the writ
   const say = { key: "archive.fileOfOther", values: { record: "ch1", field: "Logo", id: "a1" } };
   const model = (rows: ArchiveModel["rows"], { items, changes, ...held }: Setup) => ({
     ...{ ...DATA, fields: [...DATA.fields, logo], rows, ...held, items: each(items), changes: each(changes) },
+    ...{ roots: each(past().roots), jobs: each(past().jobs), steps: each(past().steps) },
     files: FILES,
   });
   const rows = each([{ ...ROWS[0]!, cells: { f1: "Acme", f3: ["a1"] } }]);
@@ -549,8 +583,18 @@ test("a stream that can be read once only is refused, never written empty", asyn
     yield* items;
   }
   const { items, changes, ...held } = setup();
-  const model = { ...DATA, rows: each(ROWS), files: FILES, ...held, items: each(items), changes: each(changes) };
-  for (const over of [{ rows: once(ROWS) }, { items: once(items) }, { changes: once(changes) }]) {
+  const model = {
+    ...DATA,
+    rows: each(ROWS),
+    files: FILES,
+    ...held,
+    items: each(items),
+    changes: each(changes),
+    roots: each(past().roots),
+    jobs: each(past().jobs),
+    steps: each(past().steps),
+  };
+  for (const over of [{ rows: once(ROWS) }, { items: once(items) }, { changes: once(changes) }, { jobs: once(past().jobs) }]) {
     const archive = memoryArchive();
     await expect(writeArchive(archive, { ...model, ...over }, "dispand 0.1.0")).rejects.toThrow(TypeError);
     expect(archive.bytes.size).toBe(0);
@@ -559,7 +603,17 @@ test("a stream that can be read once only is refused, never written empty", asyn
 
 test("a stream whose passes give different records stops the writer: spent, changed, one added or one gone", async () => {
   const { items, changes, ...held } = setup();
-  const model = { ...DATA, rows: each(ROWS), files: FILES, ...held, items: each(items), changes: each(changes) };
+  const model = {
+    ...DATA,
+    rows: each(ROWS),
+    files: FILES,
+    ...held,
+    items: each(items),
+    changes: each(changes),
+    roots: each(past().roots),
+    jobs: each(past().jobs),
+    steps: each(past().steps),
+  };
   /** Gives each pass its own records, the last ones from then on. */
   const passes = <T>(...given: T[][]): AsyncIterable<T> => {
     let pass = 0;
@@ -591,6 +645,7 @@ test("a stream whose passes give different records stops the writer: spent, chan
     ["changes", { changes: Readable.from(changes) }],
     // Only the last of three passes differs.
     ["changes", { changes: passes(changes, changes, changes.slice(1)) }],
+    ["jobs", { jobs: passes(past().jobs, []) }],
     ["rows", { rows: wrapped(ROWS) }],
     // The row a change names is gone when the rows are written.
     ["rows", { rows: passes(ROWS, []) }],
@@ -1220,6 +1275,8 @@ test("every list of ids or of files' paths refuses a repeat, whichever record it
     for (const { path, schema } of placesOf(RECORDS[kind])) {
       // The item of a list, or a key of its items.
       const named = KINDS.some((k) => patternsOf(schema).includes(String(ID[k])));
+      // A list of the history whose items are more than an id is as the product kept it.
+      if (isHistory(kind) && !path.endsWith("[]")) continue;
       if (/\[\](\.\w+)?$/.test(path) && (named || path.endsWith("[].path")) && !REPEATABLE.has(`${kind} ${path}`)) listed.push(`${kind} ${path}`);
     }
   expect(

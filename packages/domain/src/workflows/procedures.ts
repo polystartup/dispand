@@ -78,6 +78,8 @@ const asReader = (context: Pick<InitialContext, "db" | "job"> & { actorId: strin
 });
 
 const Name = z.string().trim().min(1).max(100);
+/** What a person writes in a chat. */
+export const ChatText = StorableText(100_000).trim().min(1);
 
 type WorkflowRow = typeof workflowsTable.$inferSelect;
 
@@ -598,7 +600,7 @@ const sendChat = memberProcedure
   .input(
     z.object({
       runId: z.string(),
-      text: StorableText(100_000).trim().min(1),
+      text: ChatText,
       continueChat: z.boolean().optional(),
       skillId: z.string().max(64).optional(),
       attachmentIds: z.array(z.string().max(64)).max(MAX_RESULT_FILES).optional(),
@@ -645,7 +647,7 @@ const steerQueued = memberProcedure
 /** The owner changes a message queued while the chat was busy, while it is still pending. */
 const editQueued = memberProcedure
   .use(notJob)
-  .input(z.object({ runId: z.string(), queuedId: z.string().max(64), text: StorableText(100_000).trim().min(1) }))
+  .input(z.object({ runId: z.string(), queuedId: z.string().max(64), text: ChatText }))
   .handler(async ({ input, context }) => {
     await requireOwnedRun(asReader(context), input.runId);
     await context.engine.editQueued(input.runId, input.queuedId, input.text).catch(engineError);

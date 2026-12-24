@@ -20,6 +20,8 @@ import {
   checkParent,
   fileEntry,
   FORMAT,
+  HISTORY_KINDS,
+  type HistoryKind,
   ID,
   type Kind,
   KINDS,
@@ -39,7 +41,8 @@ import {
   withHead,
 } from "./format.ts";
 import { Ids, TableSchema } from "./held.ts";
-import { checkIds, dropRepeats, type Has, withoutMarks } from "./ids.ts";
+import { Action, fitDetails, HISTORY, type HistoryModel, type HistoryRecord, type RecordOf } from "./history.ts";
+import { checkIds, dropRepeats, type Has, unmarked, withoutMarks } from "./ids.ts";
 import { isJson } from "./json.ts";
 import { KEPT_KINDS, Known } from "./known.ts";
 import { LONG } from "./long.ts";
@@ -57,7 +60,7 @@ manifest.json               what the archive holds: its format, how many records
 workspace/tables.jsonl      the tables, one JSON record per line; in any entry, a large one is several, all but its last with "more"
 workspace/fields.jsonl      the tables' fields
 workspace/rows.jsonl        the tables' rows, with whose each is, when it was made and last changed, and their cells by field id
-workspace/files.jsonl       the files in cells, skills and plugins: name, media type, size and SHA-256
+workspace/files.jsonl       the files in cells, skills, plugins and conversations: name, media type, size and SHA-256
 files/                      each file's bytes, under its id in the archive
 workspace/texts.jsonl       the texts too long for the record they are of, which names them: size and SHA-256
 texts/                      each such text, under its id in the archive
@@ -74,13 +77,23 @@ workspace/workflows.jsonl   the workflows, with their schedules
 workspace/pages.jsonl       the shared pages, with what each approval allowed
 workspace/memories.jsonl    the shared memory
 workspace/settings.jsonl, budgets.jsonl, prices.jsonl, decisions.jsonl
+workspace/jobs.jsonl        the Jobs, the workflows' runs and the conversations: a private one is its owner's, its messages too
+workspace/steps.jsonl       their steps, and in messages.jsonl, artifacts.jsonl, queued.jsonl and reads.jsonl what was said
+workspace/sessions.jsonl, transcript.jsonl  the sessions Dispand runs itself, as their models see them
+workspace/questions.jsonl, proposals.jsonl, setupSteps.jsonl, conflicts.jsonl  what was asked of people, and what still waits
+workspace/deletedWorkflows.jsonl, versions.jsonl  the workflows deleted since, and the versions their runs started on
+workspace/roots.jsonl, fires.jsonl, events.jsonl, eventFires.jsonl, polls.jsonl  what started the Jobs
+workspace/audit.jsonl       the Audit
+workspace/spending.jsonl, calls.jsonl, endedBudgets.jsonl  what was spent, call by call and by period
+workspace/privateMemories.jsonl  each person's own memory with an agent; every memory's earlier versions are in revisions.jsonl
+workspace/ownPages.jsonl, widgets.jsonl, pins.jsonl  each person's own pages, and the pages in their sidebar
 secrets/secrets.jsonl       the secrets, each with the record it is of
 
 The ids are the archive's own. It holds no one's account, password to Dispand or session, and no runner's or Job's token.
 `;
 
 /** A workspace as the writer takes it. */
-export type Model = ArchiveModel & Partial<SetupModel>;
+export type Model = ArchiveModel & Partial<SetupModel> & Partial<HistoryModel>;
 /** A model that was read whole and checked: what was changed in it, and what writes it. */
 export type Plan = { repairs: Repair[]; write(out: EntryWriter, writtenBy: string): Promise<void> };
 
@@ -115,7 +128,11 @@ export async function planArchive(given: Model, signal?: AbortSignal): Promise<P
   const whole = <T extends { id: string }>(kind: Kind, schema: z.ZodType<T>, raw: { id: string }, fields: Fields = NO_FIELDS): T => {
     const [before, made] = madeOf(kind, schema, raw, fields);
     const { id } = raw;
-    const record = parseRecord(schema, takenApart(kind, made as { id: string }, long), id);
+    const record = parseRecord(
+      schema,
+      takenApart(kind, made as { id: string }, (text) => `tx${long.push(text)}`),
+      id,
+    );
     repairs.push(...repairsOf(kind, before, record));
     return record;
   };
@@ -154,13 +171,12 @@ export async function planArchive(given: Model, signal?: AbortSignal): Promise<P
   // The ids of every record, held as the reader holds them.
   const ids = Object.fromEntries(KINDS.map((kind) => [kind, new Ids(kind)])) as Record<Kind, Ids>;
   for (const [kind, records] of Object.entries({ tables, fields, files, ...held })) for (const id of records.keys()) ids[kind as Kind].add(id);
-  for (let n = 1; n <= long.length; n++) ids.texts.add(`tx${n}`);
-  const has: Has = (kind, id) => ids[kind].has(id);
+  // A long text is named by its record alone, which is given its id as it is taken from it.
+  const has: Has = (kind, id) => kind === "texts" || ids[kind].has(id);
   const stop: Attempt = (check) => check();
   const choices = [...fields.values()].reduce((n, field) => n + field.choices.length, 0);
   const schema = new TableSchema(ids, choices, (id) => (tables.get(id) ?? fields.get(id))?.name ?? id);
   for (const table of held.pluginTables.values()) schema.own(table, ids.plugins);
-  for (const file of files.values()) checkIds("files", file, has);
   await schema.check([...tables.values()], [...fields.values()], has, stop);
   const known = new Known(ids, (id) => files.get(id)!.size);
   for (const kind of KEPT_KINDS) for (const record of held[kind].values()) known.add(kind, record);
@@ -178,6 +194,18 @@ export async function planArchive(given: Model, signal?: AbortSignal): Promise<P
   const rows = steadily("rows", DATA.rows, model.rows);
   const items = steadily("items", SETUP.items, model.items);
   const waiting = steadily("changes", SETUP.changes, model.changes);
+
+  const past = Object.fromEntries(
+    HISTORY_KINDS.map((kind) => [
+      kind,
+      steady(kind, model[kind] ?? [], (raw, first) => {
+        signal?.throwIfAborted();
+        const [before, made] = madeOf(kind, HISTORY[kind], raw, fields);
+        if (first) repairs.push(...repairsOf(kind, before, made as { id: string }));
+        return made as { id: string };
+      }),
+    ]),
+  ) as Record<HistoryKind, AsyncIterable<{ id: string }>>;
 
   const tableOfFile = new Map<string, string>();
   for await (const row of rows) {
@@ -207,9 +235,11 @@ export async function planArchive(given: Model, signal?: AbortSignal): Promise<P
     repairs.push(...repairsOf("changes", change, fitChange(change, fields, files, tableOfRow), tableNameOf(change)));
   }
   for await (const item of items) ids.items.add(item.id);
+  for (const kind of HISTORY_KINDS) for await (const { id } of past[kind]) ids[kind].add(id);
   for (const kind of NUMBERED) ids[kind].check(stop);
+  for (const file of files.values()) checkIds("files", file, has);
 
-  const check = recordChecker(known, has);
+  const check = recordChecker(known, has, ids);
   for (const kind of SETUP_KINDS) {
     if (kind === "items")
       for await (const item of items) {
@@ -224,15 +254,46 @@ export async function planArchive(given: Model, signal?: AbortSignal): Promise<P
       }
     else for (const record of held[kind].values()) check(kind, record as never);
   }
-  counts.texts = long.length;
+  let texts = long.length;
+  /** How many long texts come before those of each kind of the history. */
+  const textsBefore = {} as Record<HistoryKind, number>;
+  for (const kind of HISTORY_KINDS) {
+    textsBefore[kind] = texts;
+    for await (const made of past[kind]) {
+      const { record, long, marked } = finished(kind, made, texts, has);
+      repairs.push(...repairsOf(kind, made, marked), ...repairsOf(kind, marked, record));
+      texts += long.length;
+      check(kind, record as never);
+      count(kind, record);
+    }
+  }
+  counts.texts = texts;
   checkHeld(counts, choices);
-  const texts = new SkillTexts();
+  const skillTexts = new SkillTexts();
   // By its name, for its owner to find it.
-  for (const skill of held.skills.values()) texts.add({ ...skill, id: skill.name });
-  for (const file of model.files) if (texts.has(file.id)) texts.check(file.id, await bytesOfFile(file));
+  for (const skill of held.skills.values()) skillTexts.add({ ...skill, id: skill.name });
+  for (const file of model.files) if (skillTexts.has(file.id)) skillTexts.check(file.id, await bytesOfFile(file));
 
+  const history = historyAgain(past, textsBefore, has);
   const records = { tables, fields, files, rows, ...held, items, changes };
-  return { repairs, write: (out, writtenBy) => writeChecked(out, writtenBy, { workspace: model.workspace, files: model.files, records, long, choices }) };
+  /** Its long texts come before its records: a kind is gone through for them only when it has some. */
+  const withTexts = HISTORY_KINDS.filter((kind, i) => (textsBefore[HISTORY_KINDS[i + 1]!] ?? texts) > textsBefore[kind]);
+  const checked = { workspace: model.workspace, files: model.files, records, history, withTexts, long, choices };
+  return { repairs, write: (out, writtenBy) => writeChecked(out, writtenBy, checked) };
+}
+
+/** Each kind of the history again, its long texts with the ids they were checked with: `textsBefore` is how many come before a kind's. */
+function historyAgain(past: Record<HistoryKind, AsyncIterable<{ id: string }>>, textsBefore: Record<HistoryKind, number>, has: Has) {
+  const of = (kind: HistoryKind) =>
+    async function* again() {
+      let before = textsBefore[kind];
+      for await (const made of past[kind]) {
+        const { record, long } = finished(kind, made, before, has);
+        before += long.length;
+        yield { record, long };
+      }
+    };
+  return Object.fromEntries(HISTORY_KINDS.map((kind) => [kind, of(kind)])) as unknown as Checked["history"];
 }
 
 /** What `planArchive` checked: each kind's records as they are written, but for a file's hash, and the long texts by the order of their ids. */
@@ -245,11 +306,13 @@ type Checked = {
     files: Map<string, z.infer<typeof DATA.files>>;
     rows: AsyncIterable<ArchiveRow>;
   } & { [K in StreamedKind]: AsyncIterable<SetupRecord<K>> };
+  history: Record<HistoryKind, () => AsyncIterable<{ record: { id: string }; long: string[] }>>;
+  withTexts: HistoryKind[];
   long: string[];
   choices: number;
 };
 
-async function writeChecked(out: EntryWriter, writtenBy: string, { workspace, files, records, long, choices }: Checked): Promise<void> {
+async function writeChecked(out: EntryWriter, writtenBy: string, { workspace, files, records, history, withTexts, long, choices }: Checked): Promise<void> {
   const entries: Manifest["entries"] = [];
   const counts: Partial<Record<Kind, number>> = {};
   async function add(name: string, source: AsyncIterable<Uint8Array>) {
@@ -290,14 +353,23 @@ async function writeChecked(out: EntryWriter, writtenBy: string, { workspace, fi
     records.files.set(file.id, { ...records.files.get(file.id)!, sha256 });
   }
   await addRecords("files", records.files);
-  const texts = [];
-  for (const [i, text] of long.entries()) {
-    const id = `tx${i + 1}`;
+  const texts: { id: string; size: number; sha256: string }[] = [];
+  const addText = async (text: string) => {
+    const id = `tx${texts.length + 1}`;
     const { size, sha256 } = await add(textEntry(id), encoded(text));
     texts.push({ id, size, sha256 });
-  }
+  };
+  for (const text of long) await addText(text);
+  for (const kind of withTexts) for await (const { long } of history[kind]()) for (const text of long) await addText(text);
   await addRecords("texts", texts);
   for (const kind of SETUP_KINDS) await addRecords(kind, records[kind]);
+  for (const kind of HISTORY_KINDS)
+    await addRecords(
+      kind,
+      (async function* () {
+        for await (const { record } of history[kind]()) yield record;
+      })(),
+    );
   const manifest = { format: FORMAT, writtenBy, createdAt: new Date().toISOString(), workspace, counts, choices, entries };
   await out.add(MANIFEST, encode(`${JSON.stringify(parseRecord(Manifest, manifest, MANIFEST))}\n`));
 }
@@ -343,6 +415,8 @@ function withPluginAddresses(tools: SetupModel["tools"], secrets: SetupModel["se
  * product shows them, their whole ones being secrets. `raw` has the keys of its kind alone.
  */
 function shownOf(kind: Kind, raw: unknown): unknown {
+  // An action this version doesn't know is an earlier one, by its name.
+  if (kind === "audit") return { ...(raw as HistoryRecord<"audit">), action: Action.parse((raw as HistoryRecord<"audit">).action) };
   if (kind !== "tools") return raw;
   const tool = raw as SetupRecord<"tools">;
   const upstream = tool.plugin?.upstream;
@@ -353,11 +427,20 @@ function shownOf(kind: Kind, raw: unknown): unknown {
   };
 }
 
+/** A workflow's definition, a field its steps name null once it is gone. */
+const defWith = <D extends SetupRecord<"workflows">["def"]>(def: D, fields: Fields): D => ({
+  ...def,
+  steps: def.steps.map((step) => {
+    if (step.type !== "data") return step;
+    return step.action === "find-rows" ? { ...step, filters: named(step.filters, fields) } : { ...step, inputs: named(step.inputs, fields) };
+  }),
+});
+
 /**
  * What no install can run with, made to fit: a record without the `fields` an edit since took from its table, or what the
  * database can't store. Whatever else the product stores is written as it is. `record` is as its caller gave it, not parsed yet, but for its keys.
  */
-const REPAIRS: { [K in SetupKind]?: (record: SetupRecord<K>, fields: Fields) => SetupRecord<K> } = {
+const REPAIRS: { [K in SetupKind | HistoryKind]?: (record: RecordOf<K>, fields: Fields) => RecordOf<K> } = {
   // Of an address's secrets as they are decoded, which only mask what a server sends back, one may hold what no text can.
   secrets: (secret) =>
     secret.field === "url" ? { ...secret, value: { ...secret.value, secrets: [...new Set(secret.value.secrets)].filter(storable) } } : secret,
@@ -382,16 +465,17 @@ const REPAIRS: { [K in SetupKind]?: (record: SetupRecord<K>, fields: Fields) => 
     };
   },
   changes: (change, fields) => ({ ...change, changedFieldIds: change.changedFieldIds.filter((id) => fields.has(id)) }),
-  workflows: (workflow, fields) => ({
-    ...workflow,
-    def: {
-      ...workflow.def,
-      steps: workflow.def.steps.map((step) => {
-        if (step.type !== "data") return step;
-        return step.action === "find-rows" ? { ...step, filters: named(step.filters, fields) } : { ...step, inputs: named(step.inputs, fields) };
-      }),
-    },
-  }),
+  workflows: (workflow, fields) => ({ ...workflow, def: defWith(workflow.def, fields) }),
+  jobs: (job, fields) => ({ ...job, def: job.def && defWith(job.def, fields) }),
+  versions: (version, fields) => ({ ...version, def: defWith(version.def, fields) }),
+  audit: (row) => ({ ...row, details: fitDetails(row.details) }),
+  widgets: (widget, fields) => {
+    if (widget.type !== "grid" && widget.type !== "table") return widget;
+    const fieldIds = widget.fieldIds.filter((id) => fields.has(id));
+    if (widget.type === "grid")
+      return { ...widget, fieldIds, coverFieldId: widget.coverFieldId && fields.has(widget.coverFieldId) ? widget.coverFieldId : null };
+    return { ...widget, fieldIds, sort: widget.sort && fields.has(widget.sort.fieldId) ? widget.sort : null };
+  },
 };
 
 /**
@@ -446,11 +530,21 @@ function madeOf(kind: Kind, schema: z.ZodType, raw: unknown, fields: Fields): [b
   const picked = () => shownOf(kind, pick(schema, raw)) as object;
   const [before, record] = [picked(), picked()];
   dropRepeats(kind, record);
-  return [before, (REPAIRS[kind as SetupKind] as ((record: unknown, fields: Fields) => object) | undefined)?.(record, fields) ?? record];
+  // What a row of the Audit kept that has no place any more goes with its key, which is said as any other.
+  if (kind === "audit") Object.assign(before, { details: (raw as HistoryRecord<"audit">).details });
+  return [before, (REPAIRS[kind as SetupKind | HistoryKind] as ((record: unknown, fields: Fields) => object) | undefined)?.(record, fields) ?? record];
 }
 
-/** A record whose texts too long for it are left to entries of their own, added to `long`, which it names (`LONG`): what stays is within a record's ceiling. */
-function takenApart(kind: Kind, record: { id: string }, long: string[]): { id: string } {
+/** A record of the history as it is written: marks that name nothing left as text (`marked`), then its long texts taken apart, the first after `before` others. */
+function finished(kind: HistoryKind, made: { id: string }, before: number, has: Has) {
+  const marked = unmarked(made, has);
+  const long: string[] = [];
+  const apart = takenApart(kind, marked, (text) => `tx${before + long.push(text)}`);
+  return { record: parseRecord(HISTORY[kind] as z.ZodType<{ id: string }>, apart, made.id), long, marked };
+}
+
+/** A record whose texts too long for it are given to `take`, whose ids it names in their places (`LONG`): what stays is within a record's ceiling. */
+function takenApart(kind: Kind, record: { id: string }, take: (text: string) => string): { id: string } {
   const places = [...longTexts(kind, record)].filter(({ at, of, key }) => LONG[kind]![at]!.apart && typeof of[key] === "string");
   // Below `MAX_INLINE` only where a record has many.
   for (let most = MAX_INLINE; places.length > 0 && (most === MAX_INLINE || heldCharacters(kind, record) > MAX_RECORD_CHARACTERS) && most >= 100; most /= 10)
@@ -460,8 +554,7 @@ function takenApart(kind: Kind, record: { id: string }, long: string[]): { id: s
       const { max = Infinity, json } = LONG[kind]![at]!;
       if (text.length > max) refuse("archive.limit", { record: record.id, at, max });
       if (!storable(text) || (json && !isJson(text, json === "object"))) refuse("archive.record", { record: record.id, at });
-      long.push(text);
-      of[key] = { textId: `tx${long.length}` };
+      of[key] = { textId: take(text) };
     }
   return record;
 }

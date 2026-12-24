@@ -88,8 +88,8 @@ const ROWS: ArchiveRow[] = [
   { id: "r4", tableId: "t1", ...TIMES, cells: {} },
 ];
 const FILES = [
-  { id: "a1", ownerId: null, name: "../logo.png", mediaType: "image/png" as const, size: PNG.length, bytes: PNG },
-  { id: "a2", ownerId: null, name: "empty.txt", mediaType: "application/octet-stream" as const, size: 0, bytes: new Uint8Array() },
+  { id: "a1", ownerId: null, jobId: null, name: "../logo.png", mediaType: "image/png" as const, size: PNG.length, bytes: PNG },
+  { id: "a2", ownerId: null, jobId: null, name: "empty.txt", mediaType: "application/octet-stream" as const, size: 0, bytes: new Uint8Array() },
 ];
 
 const model = (over: Partial<ArchiveModel> = {}): ArchiveModel => ({
@@ -279,6 +279,7 @@ test("100,000 rows and their files stream through without being held", { timeout
     files: [1, 2, 3].map((n) => ({
       id: `a${n}`,
       ownerId: null,
+      jobId: null,
       name: "b",
       mediaType: "application/octet-stream",
       size: 5 * megabyte.length,

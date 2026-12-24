@@ -12,8 +12,12 @@ import {
   checkFiles,
   ENTRY_BYTES,
   type Held,
+  HISTORY_KINDS,
+  type HistoryKind,
   ID_BYTES,
+  isHistory,
   type Kind,
+  kindOf,
   KINDS,
   MAX_HELD_BYTES,
   refuse,
@@ -22,18 +26,20 @@ import {
   type SetupKind,
   type TableOfFile,
 } from "./format.ts";
-import { FIELD_BYTES, TABLE_BYTES } from "./held.ts";
-import { checkIds, checkRepeats, type Has, idsInCode } from "./ids.ts";
+import { FIELD_BYTES, type Ids, TABLE_BYTES } from "./held.ts";
+import { checkIds, checkRepeats, type Has, idsInCode, idsInTexts } from "./ids.ts";
 import { type Known, KNOWN_BYTES } from "./known.ts";
 import { DIGEST_BYTES, Seen, SEEN_BYTES, Tally } from "./numbers.ts";
 import { COUNTS, productProblem } from "./product.ts";
+import type { HistoryRecord, RecordOf } from "./history.ts";
 import type { SetupRecord } from "./setup.ts";
 
 /** The table of a row, by its id: a `Map`, or the reader's own. */
 export type TableOfRow = { get(id: string): string | undefined };
 
-/** The kinds the writer takes as streams, which others name: their ids are read before any is checked. */
-export const NUMBERED = ["items", "changes"] as const;
+/** The kinds the writer takes as streams, which others name, in any order: their ids are read before any is checked. */
+export const NUMBERED = ["items", "changes", ...HISTORY_KINDS] as const;
+type Numbered = (typeof NUMBERED)[number];
 
 /** What the reader holds of each record besides its id, for as long as it reads: what others are checked by, as `known.ts`, `held.ts` and `read.ts` keep it. */
 const KEPT_BYTES: Partial<Record<Kind, number>> = {
@@ -42,6 +48,10 @@ const KEPT_BYTES: Partial<Record<Kind, number>> = {
   // Its size, the table whose rows name it, and the folder a `SKILL.md` was read for.
   files: ENTRY_BYTES + 4 + 4 + DIGEST_BYTES,
   texts: ENTRY_BYTES + 1,
+  // The versions of a workflow that are there, and the Job of a step.
+  workflows: SEEN_BYTES,
+  versions: SEEN_BYTES,
+  steps: 4,
   ...KNOWN_BYTES,
 };
 /** What it holds of each record of one kind while it checks that kind, and drops: what there is one of, and what is counted. */
@@ -120,8 +130,10 @@ export function fitChange(change: SetupRecord<"changes">, fields: Map<string, Ar
   return { ...change, before: cells(change.before), after: cells(change.after) };
 }
 
+/** A time as every other text of the same one. */
+const sameTime = (time: string) => time.replace(/(?:\.0*|(\.\d*[1-9])0*)?Z$/, "$1");
 /** What a workspace has one of, by what says so in the problem: the database's unique keys, and what an import finds a record by. Null: not held to it. */
-const ONE: { [K in SetupKind]?: Record<string, (record: SetupRecord<K>) => unknown[] | null> } = {
+const ONE: { [K in SetupKind | HistoryKind]?: Record<string, (record: RecordOf<K>) => unknown[] | null> } = {
   people: { email: (p) => [p.email] },
   invitations: { email: (i) => [i.email] },
   marketplaces: { url: (m) => [m.url] },
@@ -142,6 +154,25 @@ const ONE: { [K in SetupKind]?: Record<string, (record: SetupRecord<K>) => unkno
     ],
     webhookUrlHash: (s) => (s.field === "webhookUrlHash" ? [s.value] : null),
   },
+  steps: { nodeId: (s) => [s.jobId, s.nodeId, s.iteration], sessionId: (s) => (s.sessionId ? [s.sessionId] : null) },
+  reads: { source: (r) => [r.conversationId, r.source] },
+  queued: { messageId: (q) => (q.messageId ? [q.messageId] : null) },
+  spending: {
+    period: (s) => [s.scope, s.agentId, s.triggerId, s.jobId, s.period, s.periodStart && sameTime(s.periodStart)],
+  },
+  endedBudgets: { kind: (b) => [b.kind, b.triggerId] },
+  questions: {
+    sessionQuestion: (q) => (q.sessionId && q.sessionQuestion !== null ? [q.sessionId, q.sessionQuestion] : null),
+    rootId: (q) => (q.rootId && q.status === "pending" ? [q.rootId] : null),
+  },
+  conflicts: {
+    field: (c) => ["agentId" in c ? c.agentId : "toolId" in c ? c.toolId : "triggerId" in c ? c.triggerId : "tableId" in c ? c.tableId : c.skillId, c.field],
+  },
+  fires: { scheduledFor: (f) => [f.triggerId, f.workflowId, sameTime(f.scheduledFor)] },
+  eventFires: { eventId: (f) => [f.triggerId, f.eventId] },
+  privateMemories: { path: (m) => [m.personId, m.agentId, m.path] },
+  revisions: { revision: (r) => [r.memoryId, r.revision] },
+  pins: { pageId: (p) => [p.pageId, p.personId] },
 };
 
 /** A secret is of a record that has such a one, and of the address it was kept for: it goes to no other. */
@@ -167,7 +198,7 @@ function checkSecret(secret: SetupRecord<"secrets">, known: Known) {
 }
 
 /** Checks a record against what the product takes (`product.ts`), and that it isn't one more than the product has. `counted`: how many there are so far. */
-function checkProduct<K extends SetupKind>(kind: K, record: SetupRecord<K>, known: Known, counted: Tally): void {
+function checkProduct<K extends SetupKind | HistoryKind>(kind: K, record: RecordOf<K>, known: Known, counted: Tally): void {
   // What every procedure refuses first: a text the database can't store. How deep it nests is the schemas' to bound.
   const refused = inputRefusal(record);
   if (refused?.key === "validation.unstorable") refuse("archive.record", { record: record.id, at: oneLine(String(refused.values?.field)) });
@@ -226,30 +257,65 @@ export class SkillTexts {
 }
 
 /**
- * Checks parsed records of the setup against the rest of the archive and the product: what each names, what there is one of,
- * and what the product takes. Kind after kind: what one alone is checked with is dropped after it. `room`: how many records of
- * a kind there will be at most, when that is known.
+ * Checks parsed records of the setup and the history against the rest of the archive and the product: what each names, what
+ * there is one of, and what the product takes. Kind after kind, in the order of `KINDS`: a step is given before what names it,
+ * and a workflow's versions before the Jobs that run them. So what one kind alone is checked with is dropped after it. `ids`:
+ * those of `NUMBERED`. `room`: how many records of a kind there will be at most, when that is known.
  */
-export function recordChecker(known: Known, has: Has, room: (kind: Kind) => number = () => 0) {
+export function recordChecker(known: Known, has: Has, ids: Record<Numbered, Ids>, room: (kind: Kind) => number = () => 0) {
   let current: Kind | undefined;
   /** What the kind has one of, by the place that says so. */
   let taken = new Map<string, Seen>();
   let counted = new Tally();
-  return <K extends SetupKind>(kind: K, record: SetupRecord<K>): void => {
-    if (kind !== current) {
-      current = kind;
-      // Dropped before others are made.
-      taken = new Map();
-      counted = new Tally();
-      taken = new Map(Object.keys(ONE[kind] ?? {}).map((at) => [at, new Seen(room(kind))]));
-      if (COUNTS[kind]) counted = new Tally(room(kind));
+  /** Each workflow's versions there are: a Job runs one of them. */
+  let versions = new Seen(room("workflows") + room("versions"));
+  /** One more than the place of each step's Job, at the step's: 0 for a step that isn't checked. */
+  let jobOfStep = new Uint32Array();
+  function begin(kind: Kind): void {
+    current = kind;
+    // Dropped before others are made.
+    taken = new Map();
+    counted = new Tally();
+    taken = new Map(Object.keys(ONE[kind as SetupKind] ?? {}).map((at) => [at, new Seen(room(kind))]));
+    if (kind in COUNTS) counted = new Tally(room(kind));
+    if (kind !== "steps") return;
+    versions = new Seen();
+    jobOfStep = new Uint32Array(ids.steps.size);
+  }
+  /** Refuses a record of one Job that names a step of another: who may read it is read of its Job. */
+  function checkStep({ id: record, stepId, jobId }: { id: string; stepId?: unknown; jobId?: unknown }): void {
+    if (kindOf(stepId) !== "steps" || kindOf(jobId) !== "jobs") return;
+    const job = jobOfStep[ids.steps.place(stepId as string)];
+    if (job && job !== ids.jobs.place(jobId as string) + 1) refuse("archive.record", { record, at: "stepId" });
+  }
+  function checkHistory<K extends HistoryKind>(kind: K, record: HistoryRecord<K>): void {
+    for (const named of idsInTexts(record))
+      if (!named.kind || !has(named.kind, named.id)) refuse("archive.noRecord", { record: record.id, at: "texts", id: named.id });
+    checkStep(record);
+    if (kind === "steps") jobOfStep[ids.steps.place(record.id)] = ids.jobs.place((record as HistoryRecord<"steps">).jobId) + 1;
+    if (kind === "versions") {
+      const { workflowId, version } = record as HistoryRecord<"versions">;
+      // The current one of a workflow that isn't deleted is with it.
+      if (!versions.add([workflowId, version])) refuse("archive.oneOnly", { record: record.id, at: "version" });
     }
+    if (kind === "jobs") {
+      const { workflowId, version } = record as HistoryRecord<"jobs">;
+      if (workflowId !== null && !versions.has([workflowId, version])) refuse("archive.record", { record: record.id, at: "version" });
+    }
+  }
+  return <K extends SetupKind | HistoryKind>(kind: K, record: RecordOf<K>): void => {
+    if (kind !== current) begin(kind);
     checkIds(kind, record, has);
     checkRepeats(kind, record);
-    for (const [at, valuesOf] of Object.entries(ONE[kind] ?? {}) as [string, (record: SetupRecord<K>) => unknown[] | null][]) {
+    for (const [at, valuesOf] of Object.entries(ONE[kind] ?? {}) as [string, (record: RecordOf<K>) => unknown[] | null][]) {
       const values = valuesOf(record);
       if (values === null) continue;
       if (!taken.get(at)!.add(values)) refuse("archive.oneOnly", { record: record.id, at });
+    }
+    if (isHistory(kind)) checkHistory(kind, record as HistoryRecord<HistoryKind>);
+    if (kind === "workflows") {
+      const { id, version } = record as SetupRecord<"workflows">;
+      versions.add([id, version]);
     }
     if (kind === "secrets") checkSecret(record as SetupRecord<"secrets">, known);
     if (kind === "pages") {
