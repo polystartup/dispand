@@ -403,3 +403,11 @@ test("a member's Update with a finished clean scan opens the scan to read, never
     workspace.role = "owner";
   }
 });
+
+test("Set up is offered for a plugin whose only addable part is a local server", () => {
+  mount({
+    ...installed,
+    available: { skills: [], agents: [], mcpServers: [{ name: "notes", type: "stdio", settings: [], entry: { command: "./server.mjs", args: [] } }] },
+  } as typeof installed);
+  expect(screen.getByRole("button", { name: "Set up law-firm" })).toBeTruthy();
+});

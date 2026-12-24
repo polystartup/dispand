@@ -129,7 +129,7 @@ export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: 
         <div className="flex shrink-0 items-center gap-1">
           {(p.definitions.primitives.length > 0 ||
             p.definitions.agents.length > 0 ||
-            p.available.mcpServers.some((s) => s.type === "http" && s.settings.length === 0)) && (
+            p.available.mcpServers.some((s) => (s.type === "http" && s.settings.length === 0) || (s.type === "stdio" && s.entry))) && (
             <Button size="sm" variant="ghost" aria-label={t("row.setUpLabel", { name: p.name })} disabled={busy} onClick={() => setSettingUp(true)}>
               {t("row.setUp")}
             </Button>
