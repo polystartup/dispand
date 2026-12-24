@@ -105,6 +105,19 @@ Open the account menu and choose **Your usage**. It shows only your own subscrip
 
 The Spending page shows the workspace's share of subscription use; see [Budgets](../automate/budgets.md).
 
+## Stop before you use it all
+
+Under each window on **Your usage**, **Dispand stops at** sets the share at which Dispand stops using that subscription: **Off**, or 50%, 60%, 70%, 80% or 90%. It is off until you set it, and it saves at once.
+
+- Your provider counts all your use of the subscription, here and elsewhere, so a window can fill without Dispand. Dispand stops at the share you pick and keeps the rest for you.
+- It checks before each turn. A turn already under way finishes first, so use can go a little past the limit.
+- A window at or past its limit says **Past your limit: Dispand waits until** its reset, beside its bar. A window with no reset time can't hold work: its select stays at **Off** and says so.
+- Past the limit, a Job's step waits. Its page says **Waiting: your Claude subscription's 5-hour window is past the 80% you set**, and when it goes on: at the reset, or as soon as you raise the limit or switch it off. Anyone else who opens the Job reads only that it waits for its owner's subscription limit, with no figure.
+- In a chat you started, the reply is replaced by a notice that names the window, your limit and your use. **Continue anyway** lets that conversation use your subscription until the window resets, past your limit; **Change the limit** takes you to **Your usage**. Your message stays where it is. Only you see these buttons. You can also continue a Job you started by hand; a Job started by a trigger waits.
+- Nothing moves to a paid key because of your limit. Only an agent whose model is chosen by a **Match tags** rule that allows workspace keys goes on to the next match, a workspace key included. The workspace's budgets then apply to it as to any use of a key.
+
+The limit is yours per CLI: it holds on every runner and account where you enrolled that CLI, and no one else's work is affected by it.
+
 ## What stays private
 
 The sign-in lives in a store only the runner's supervisor reads, apart from its configuration and model keys. No worker holds it. Dispand receives only which person, runner and sign-in are bound, never a token. It also receives how much of each of your plan's windows is used and when it resets, as your sessions see them: only you can read them, since they can count your use outside Dispand. Neither worker holds the subscription sign-in: each holds only a short-lived grant token (a request header for Codex, the OAuth token variable for Claude Code), which the relay checks with Dispand on every request. The runner's relay passes only Codex `POST /responses` and Claude Code `POST /v1/messages`.
