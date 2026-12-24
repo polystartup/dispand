@@ -47,7 +47,8 @@ export function visibleDeep<T>(value: T): T {
   const names = new Set<string>();
   const entries = Object.entries(value as Record<string, unknown>).map(([k, v]) => {
     let name = visibleText(k);
-    for (let n = 2; names.has(name); n++) name = `${visibleText(k)} (${n})`;
+    let n = 1;
+    while (names.has(name)) name = `${visibleText(k)} (${++n})`;
     names.add(name);
     return [name, visibleDeep(v)];
   });
