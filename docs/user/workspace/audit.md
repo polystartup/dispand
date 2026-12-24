@@ -37,6 +37,7 @@ The actions are grouped in families, which are also the options of the **What** 
 | **Workspace access** | Invitations issued, revoked and accepted; access given and removed; removal from the organization; ownership transfers; people deleted, purged and restored; runners registered and revoked; harnesses moved to another runner; personal subscriptions enrolled and ended; data retention changed; strict permissions switched on or off; content removed by retention. |
 | **Profile** | "Profile updated". |
 | **Budgets** | Changes to budgets, limits per Job, prices and the time zone; a workspace budget 80% spent; a budget or a limit per Job reached and answered; paused work stopped, dropped or resumed. |
+| **Access tokens** | Access token made, revoked, or ended with its person's access. |
 
 Actors read as **You** for you, the person's name for others, **A former member** for a person purged after deletion, the agent's name or **A deleted agent**, or **Scheduler** for what Dispand did on its own schedule.
 
