@@ -168,6 +168,9 @@ export function createAuth(db: Db, opts: AuthOptions) {
       before: createAuthMiddleware(async (ctx) => {
         // No device is trusted: whatever a code's request asks, the next sign-in asks for a code again.
         if (ctx.path?.startsWith("/two-factor/") && ctx.body?.trustDevice) return { context: { body: { trustDevice: false } } };
+        // A token the browser brings skips PKCE, `state` and the nonce kept for its sign-in: only the provider's callback signs in.
+        if (ctx.path === "/sign-in/social" && (ctx.body as { idToken?: unknown } | undefined)?.idToken)
+          throw new APIError("BAD_REQUEST", { code: "ID_TOKEN_REFUSED", message: "Sign in through the provider" });
         // Every account keeps its password.
         const unlinked = ctx.path === "/unlink-account" && (ctx.body as { accountId?: unknown } | undefined)?.accountId;
         if (typeof unlinked === "string") {

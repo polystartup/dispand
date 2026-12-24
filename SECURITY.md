@@ -142,6 +142,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **A provider identity reaches only the account that linked it**, with its password: no provider makes an account, and the same address links nothing.
   [`providers.test.ts`](packages/domain/src/providers.test.ts): "a provider identity nobody linked makes no session and no row: neither an unknown person nor an account's own address",
   "a link holds for the provider it was made at: the same subject at another one signs in as nobody",
+  "an ID token sent by the browser signs nobody in: a sign-in goes through the provider",
   "a wrong password, no session or a Job starts no link, and no other path links without the password".
 - **The setup code resets a password.** `auth.resetPassword` sets a new
   password for an account only with the setup code, counted with setup's wrong codes, ends that account's sessions, turns its two-factor off and
