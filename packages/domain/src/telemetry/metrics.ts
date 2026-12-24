@@ -83,7 +83,7 @@ export const METRICS = {
   // Approvals a person answered in one go (`questions/answer.ts`, `answerTogether`), one point per item: answered, or why not.
   "dispand.questions.together": ["dispand.answer.decision", "dispand.result"],
   "dispand.question.wait": ["dispand.question.kind"],
-  // A routed question passed on (`QuestionFlow.moveOn`): its addressee no longer allowed, no answer in 72 h, or settled with nobody left.
+  // A routed question passed on (`QuestionFlow.moveOn`): its addressee no longer allowed, no answer in 72 h, or settled with nobody left; or one a person passed or took over (`QuestionFlow.reassign`).
   "dispand.questions.rerouted": ["dispand.question.reroute"],
   // Consults (`engine/consults.ts`): asked, and how each ended (answered, refused, failed, stopped).
   "dispand.consults.asked": [],

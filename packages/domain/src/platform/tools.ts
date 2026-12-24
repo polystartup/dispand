@@ -1672,6 +1672,10 @@ export const NOT_TOOLS: string[] = [
   "questions.answer",
   // One answer to several Approvals: a person's, never a Job's.
   "questions.answerTogether",
+  // Passing an item to a colleague, whom it may go to, and a manager's taking one over: a person's acts, never an agent's.
+  "questions.receivers",
+  "questions.pass",
+  "questions.takeOver",
   // A subscriber's own consent to continue their personal action: a person's, never a Job's.
   "questions.consent",
   // Audit: the owner's page for now (an agent's read comes with its tool); where traces are opened;
