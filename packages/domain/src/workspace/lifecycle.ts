@@ -9,11 +9,8 @@ import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
 import { seedMarketplaces } from "../plugins/marketplace-procedures.ts";
 import { managerProcedure, orgOwnerProcedure } from "../rpc/context.ts";
-import { StorableText } from "../text.ts";
+import { DisplayName } from "../text.ts";
 import { authorizeOrganization } from "./authorize.ts";
-
-/** An organization's or a workspace's name, as people type it. */
-export const DisplayName = z.string().trim().min(1).pipe(StorableText(120));
 
 /**
  * Writes an organization, its owner's membership and its first workspace, with the ids given (an

@@ -11,7 +11,7 @@ import { message } from "../messages/index.ts";
 import { caseDue, lockContentPeriod } from "../retention/cases.ts";
 import { notJob, orgOwnerProcedure } from "../rpc/context.ts";
 import { authorize, authorizeOrganization, mine } from "./authorize.ts";
-import { DisplayName } from "./lifecycle.ts";
+import { DisplayName } from "../text.ts";
 import { deleteWorkspaceIn } from "./deletion.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import { endPersonSignIns, removeAssignments } from "./people.ts";

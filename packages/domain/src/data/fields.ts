@@ -15,6 +15,11 @@ export const IMPORTABLE_TYPES: ReadonlySet<FieldType> = new Set(["text", "long-t
 
 export const CELL_LIMITS = { text: 10_000, "long-text": 100_000, url: 2_000, attachments: 20 } as const;
 export const MAX_CHOICES = 100;
+export const MAX_FIELDS = 200;
+/** The longest name a file keeps, in characters. */
+export const MAX_FILE_NAME = 255;
+/** The images told by their first bytes; any other file is `application/octet-stream`. */
+export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
 const MAX_HINT = 3000;
 
 export const Choice = z.object({
@@ -22,6 +27,19 @@ export const Choice = z.object({
   label: StorableText(100).trim().min(1),
 });
 export type Choice = z.infer<typeof Choice>;
+
+/** A table's or a field's name. */
+export const Name = StorableText(100).trim().min(1);
+/** A single select's choices. */
+export const Choices = z
+  .array(Choice)
+  .max(MAX_CHOICES)
+  .superRefine((choices, ctx) => {
+    const ids = new Set(choices.map((c) => c.id));
+    const labels = new Set(choices.map((c) => c.label.toLowerCase()));
+    if (ids.size < choices.length || labels.size < choices.length)
+      ctx.addIssue({ code: "custom", message: "validation.choicesDifferent" satisfies MessageKey });
+  });
 
 /** `referencesTableId`: for a reference field, the table whose rows it names. */
 export type FieldSchema = { id: string; name: string; type: FieldType; choices: Choice[]; referencesTableId?: string | null };
