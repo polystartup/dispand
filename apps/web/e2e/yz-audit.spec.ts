@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect as baseExpect, test } from "@playwright/test";
 import { startFakeMcp, type FakeMcp } from "../../../packages/domain/src/tools/test-server.ts";
 import { AUDIT_SENTINELS, auditRows, type AuditRow } from "./audit.ts";
@@ -223,6 +224,16 @@ test("a polled email's Job, the Job its row fires, its memory write and its appr
     await expect(page).toHaveURL(/action=memory/);
     await expect(page.getByText("Memory written")).toBeVisible();
     await expect(page.getByText("Tool action called")).toBeHidden();
+    // A manager downloads the rows as a CSV: the file starts with the byte-order mark and the header.
+    await page.goto("/audit");
+    await hydrated(page);
+    await page.getByRole("button", { name: "Download" }).click();
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: "CSV (for spreadsheets)" }).click()]);
+    expect(download.suggestedFilename()).toMatch(/^audit-.+-\d{4}-\d{2}-\d{2}\.csv$/);
+    const bytes = await readFile(await download.path());
+    expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    expect(bytes.toString("utf8").slice(1).startsWith("time_utc,actor_kind,actor_name,action,resource_kind,resource_id,result,trace_id\r\n")).toBe(true);
+    await expect(page.getByRole("status").filter({ hasText: /^Downloaded \d+ rows?\.$/ })).toBeVisible();
   } finally {
     await rpc(page, "triggers/delete", { id: trigger.id });
   }
