@@ -1,13 +1,13 @@
 ---
 title: Connected apps
-description: See the AI apps you connected to a Dispand workspace, and disconnect one at once.
+description: Connect Claude or Claude Code to a Dispand workspace, see what you connected, and disconnect it at once.
 sidebar:
   order: 6
 ---
 
 A connected app is an AI app, such as Claude or Claude Code, that you allowed to act in one
-Dispand workspace as you. **Connected apps** lists what you connected, and disconnects it at once.
-It appears in the account menu once you have a connection.
+Dispand workspace as you. You connect it from the app; Dispand asks you to sign in and to choose
+the workspace. **Connected apps** lists what you connected, and disconnects it at once.
 
 :::note
 A connected app reads and changes the workspace exactly as Stem would for you. When a change needs your
@@ -16,16 +16,49 @@ Once you approve, Dispand makes the change itself, and the app learns your answe
 gave one, the next time it checks.
 :::
 
+## Connect an app
+
+Dispand's address for AI apps is your Dispand address followed by `/mcp`, for example
+`https://dispand.example.com/mcp`.
+
+- In Claude Code, run `claude mcp add --transport http dispand https://dispand.example.com/mcp`,
+  then `/mcp` in a session, and choose **Authenticate** for `dispand`.
+- In Claude, add a custom connector with that address, then press **Connect**.
+
+:::self-hosted
+Claude connects from Anthropic's servers, so it needs your Dispand reachable from the internet
+over HTTPS. Claude Code connects from your computer, so an address only that computer reaches
+works too.
+:::
+
+Your browser opens Dispand's connection page. Sign in if Dispand asks you to, then check what it
+shows:
+
+- **Which app.** Claude and Claude Code are named. Any other app is named by its web address, and
+  the name it gives itself only appears in quotes.
+- **Where it sends you back.** An app that sends you back to a program on this computer says so:
+  any program there can claim to be that app.
+- **Workspace.** Only the workspaces you may open are offered. A workspace with no AI model yet
+  can't be connected: a manager adds the model first.
+
+Press **Connect** only if you started connecting in the app yourself, a moment ago. If someone sent you
+the page, press **Cancel**. Connect Claude only for yourself: attached as a channel connector in
+Claude Tag, everyone in that channel would act as you.
+
+The connection request lasts an hour, in the browser that opened it. A page that says "You're all
+set" or "This connection request can't be used" means: go back to the app and connect again.
+
 ## Conversations in the app
 
 Each chat you hold with Stem in a connected app is one of your Stem conversations. It is listed
 with your other conversations as **Stem, from** and the app's name, and only you see it. In Dispand
-you can read it but not write in it: press **New** to talk to Stem here. Dispand ends it when you
+you can read it but not write in it: press **New conversation** to talk to Stem here. Dispand ends it when you
 disconnect the app, or after 30 days without use.
 
 ## See and disconnect your apps
 
-Open the account menu, then **Connected apps**. Each line says the app, the workspace, when you connected
+Open the account menu, then **Connected apps**. It is there once you have a connection, or, for a
+manager, once someone in the workspace has one. Each line says the app, the workspace, when you connected
 it and when it was last used. An app you connected in several workspaces has one line for each.
 
 Press **Disconnect** and confirm. The app loses access at once: its next call is refused, and the
@@ -35,8 +68,8 @@ disconnection.
 Dispand also ends a connection by itself when the app stops renewing its access for 30 days, and
 when the app next calls after you lost access to its workspace.
 
-While your organization can't be used (for example, until its plan is paid), its connections are
-hidden here: they can't act, and they come
+While your organization can't be used (for example, until its plan is paid), its workspaces aren't
+offered on the connection page, and its connections are hidden here: they can't act, and they come
 back when the organization can be used again.
 
 ## Other people's connections
