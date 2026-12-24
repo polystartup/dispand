@@ -1966,14 +1966,16 @@ async function lostFields(db: Db, caller: TableCaller, items: ProposalItem[]): P
  * it, says so and nothing else (`managersOnly`); one that names it otherwise names `HIDDEN_TABLE`.
  */
 async function closedItems(db: Db, caller: TableCaller, hidden: Set<string>, items: ProposalItem[]): Promise<(view: ItemView, index: number) => ItemView> {
-  // A field that is gone may be a deleted table's, whose mark went with it (`markOf`): an item that changes it, or writes no other, is closed too.
+  // A field that is gone may be a deleted table's, whose mark went with it (`markOf`): an item that changes it, or writes no other, is
+  // closed too, unless the table it names, or its row's, is there: the field was that one's, which `hidden` answers for.
   const lost = caller.type === "user" ? await lostFields(db, caller, items) : [];
   if (hidden.size === 0 && lost.length === 0) return (view) => view;
   const written = items.map((item) => {
     const input = (item.input ?? {}) as Input;
     // An agent's, a trigger's or a workflow's own id names no table.
     const on = /^(rows|tables|fields|memory)_/.test(item.tool) ? WRITES.flatMap((k) => (Array.isArray(input[k]) ? (input[k] as unknown[]) : [input[k]])) : [];
-    return { ids: strings([...on, item.createdId, item.nameFieldId]), refs: on.filter(isRef), cells: cellFields(item) };
+    const tableId = typeof input.tableId === "string" ? input.tableId : null;
+    return { ids: strings([...on, item.createdId, item.nameFieldId]), refs: on.filter(isRef), cells: cellFields(item), tableId };
   });
   const ids = written.flatMap((w) => w.ids);
   const inHidden = async (table: typeof rowsTable | typeof fields) =>
@@ -1983,12 +1985,22 @@ async function closedItems(db: Db, caller: TableCaller, hidden: Set<string>, ite
           .from(table)
           .where(and(inArray(table.id, ids), inArray(table.tableId, [...hidden])))
       : [];
-  const closed = new Set([...hidden, ...lost, ...[...(await inHidden(rowsTable)), ...(await inHidden(fields))].map((r) => r.id)]);
-  const writes = (n: number): boolean =>
-    !!written[n] &&
-    (written[n].ids.some((id) => closed.has(id)) ||
-      (written[n].cells.length > 0 && written[n].cells.every((id) => closed.has(id))) ||
-      written[n].refs.some((ref) => ref.$item < n && writes(ref.$item)));
+  const closed = new Set([...hidden, ...[...(await inHidden(rowsTable)), ...(await inHidden(fields))].map((r) => r.id)]);
+  const there =
+    lost.length && ids.length
+      ? await db
+          .select({ id: rowsTable.id })
+          .from(rowsTable)
+          .innerJoin(tables, eq(tables.id, rowsTable.tableId))
+          .where(and(inArray(rowsTable.id, ids), eq(tables.workspaceId, caller.workspaceId)))
+      : [];
+  const writes = (n: number): boolean => {
+    const item = written[n];
+    if (!item) return false;
+    const placed = item.tableId !== null || there.some((r) => item.ids.includes(r.id));
+    const shut = (id: string) => closed.has(id) || (!placed && lost.includes(id));
+    return item.ids.some(shut) || (item.cells.length > 0 && item.cells.every(shut)) || item.refs.some((ref) => ref.$item < n && writes(ref.$item));
+  };
   return (view, n) => {
     if (writes(n)) {
       const { tool, used, pending, failed } = view;

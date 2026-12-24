@@ -1,8 +1,10 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { pages, pageVersions, proposals, questions, widgets } from "../db/schema.ts";
+import { attachments, pages, pageVersions, proposals, questions, widgets } from "../db/schema.ts";
 import { ALL_TOOLS, callPlatformTool, type JobIdentity } from "../platform/call.ts";
+import { readableFiles } from "../platform/files-read.ts";
+import { rightsOf } from "../platform/rights.ts";
 import { procedureOf, procedurePaths } from "../platform/tools.ts";
 import { installReviewed, lawFirm, lawFirmMarket } from "../plugins/test-support.ts";
 import { approveAs, jobIdentity, launchedStep, ownerContext, personContext } from "../runners/test-support.ts";
@@ -367,6 +369,8 @@ const ON_IT: Record<string, (s: Given) => unknown> = {
     config: { kind: "primitive", tableId: s.table, operations: ["created"] },
   }),
   triggers_update: (s) => ({ id: s.trigger, name: "On a new file" }),
+  triggers_hold: (s) => ({ id: s.trigger }),
+  triggers_release: (s) => ({ id: s.trigger }),
   triggers_delete: (s) => ({ id: s.spareTrigger }),
   workflows_save: (s) => ({ name: "Again", def: s.def }),
   memory_read: (s) => ({ scope: "table", tableId: s.table }),
@@ -404,12 +408,16 @@ const OTHER_TOOLS: Record<string, string[]> = {
     ...["spending_job", "setup_readiness", "setup_steps"],
   ],
   "a workflow or a page by its own name, which holds no table's": ["workflows_list", "pages_list"],
+  "a file of a table, which a Job reads as its rows (`readableFiles`, checked below)": ["files_read", "files_save", "rows_import_file"],
+  "what the Job tells its person, in its own run's record": ["jobs_did", "notes_leave", "notes_propose"],
+  "skills and starters, which name no table": ["skills_read", "skills_write", "starters_get"],
   "what the Job itself wrote": ["artifact_show", "pages_build"],
   "a plugin's own files, as its marketplace publishes them, or the field a manager handed to Stem": [
     ...["plugins_discover", "plugins_preview", "plugins_install", "plugin_decide", "marketplaces_add", "skills_search"],
   ],
   "amounts, limits, tools and harnesses": [
     ...["harnesses_limits", "harnesses_set_limit", "workspace_checkpoint", "workspace_set_checkpoint", "spending_month", "spending_agent"],
+    ...["agents_record", "spending_set_plan_limit", "spending_set_runner_plan_limit"],
     ...["spending_trigger", "spending_set_budget", "spending_set_job_limit", "spending_set_price", "spending_set_time_zone"],
     ...["tools_list", "tools_get", "tools_catalog", "tools_add_from_catalog", "tools_add", "tools_delete"],
   ],
@@ -486,4 +494,10 @@ test("managers only › no tool tells a Job of it that wasn't given it by name o
     const done = await made(s.opens, name, input(s));
     expect(done, `${name}: ${JSON.stringify(done)}`).toMatchObject({ ok: true });
   }
+  // A file of its rows, as `files_read`, `files_save` and `rows_import_file` find it.
+  const file = { id: "att_zebra", workspaceId: s.owner.workspaceId, ownerId: s.owner.ownerId, tableId: s.table };
+  await s.owner.db.insert(attachments).values({ ...file, name: "zebra.csv", mime: "text/csv", size: 1, image: false });
+  const files = async (job: JobIdentity) => (await readableFiles(s.owner.db, job, (await rightsOf(s.owner.db, job))!, [file.id])).map((f) => f.id);
+  for (const job of s.closed) expect(await files(job), `files for ${job.ownerId}`).toEqual([]);
+  expect(await files(s.opens)).toEqual([file.id]);
 });

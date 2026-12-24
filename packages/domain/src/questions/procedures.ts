@@ -28,7 +28,7 @@ import { proposalView } from "../platform/proposals.ts";
 import { setupsWaiting } from "../platform/setup-inbox.ts";
 import { acknowledgeNotice, alreadyAnswered, answererOf, closeRelieved, hiddenSource, isNotice, muteNotice, noticeView } from "../spending/items.ts";
 import { itemReads } from "../spending/item-reads.ts";
-import { ACTIVE_RUN, activeRun } from "../engine/discovery.ts";
+import { ACTIVE_RUN, activeRun, forManagers } from "../engine/discovery.ts";
 import { qualifies } from "../engine/routing.ts";
 import { lockRuns } from "../engine/step-rows.ts";
 import { answerable, closeAnswered, itemJobs, reconcileJobLimits } from "../spending/job-items.ts";

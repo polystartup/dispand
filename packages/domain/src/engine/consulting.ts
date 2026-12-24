@@ -15,7 +15,6 @@ import { consultOutputs } from "./job-def.ts";
 import { refusedRun } from "./roots.ts";
 import { type firstHop, REFUSED_TEXT } from "./routing.ts";
 import { REFUSES_NONE, refusedOf, type Refused } from "./slots.ts";
-import { refusedOf, type Refused } from "./slots.ts";
 import { isManagersOnly, markManagersOnly } from "./managers-mark.ts";
 import { markSteered, takesSteering } from "./steering.ts";
 import { lockAgents, lockRoot, lockRun, lockRuns, rootGoingLocked } from "./step-rows.ts";

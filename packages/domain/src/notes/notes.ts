@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { and, count, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { recordAudit } from "../audit/record.ts";
+import type { Db, Tx } from "../db/client.ts";
 import { agents, notes, runs } from "../db/schema.ts";
 import { addresseeOf } from "../engine/addressee.ts";
 import { lockRun } from "../engine/step-rows.ts";
@@ -13,6 +14,7 @@ import { isConversation } from "../platform/manager-items.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "../platform/call.ts";
 import { memberProcedure, notJob } from "../rpc/context.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
+import { readableRun } from "../workspace/access.ts";
 
 // An agent leaves its person a note without stopping (the Inbox's Updates): plain text from a Job outside a chat, for the
 // person an Approval of that Job would go to. Nothing waits on it: the bell never counts it, and the Job goes on.
@@ -72,7 +74,9 @@ export const leaveNoteDetails = (_input: unknown, output: unknown) => {
   return typeof noteId === "string" ? { noteId } : {};
 };
 
-const mine = (userId: string, workspaceId: string) => and(eq(notes.addresseeId, userId), eq(runs.workspaceId, workspaceId));
+/** The person's notes in the workspace, of Jobs they may still read: one that used a table only managers open, while they manage it. */
+const mine = (db: Db | Tx, userId: string, workspaceId: string) =>
+  and(eq(notes.addresseeId, userId), eq(runs.workspaceId, workspaceId), readableRun({ db, ownerId: userId }));
 
 /**
  * The caller's notes in this workspace: every unread one, then the `READ_SHOWN` latest read, each newest first, with the
@@ -84,7 +88,7 @@ const list = memberProcedure.use(notJob).handler(async ({ context }) => {
     .select({ id: notes.id })
     .from(notes)
     .innerJoin(runs, eq(runs.id, notes.runId))
-    .where(and(mine(context.actorId, context.access.workspaceId), isNotNull(notes.readAt)))
+    .where(and(mine(context.db, context.actorId, context.access.workspaceId), isNotNull(notes.readAt)))
     .orderBy(desc(notes.createdAt), desc(notes.id))
     .limit(READ_SHOWN);
   return context.db
@@ -100,7 +104,7 @@ const list = memberProcedure.use(notJob).handler(async ({ context }) => {
     .from(notes)
     .innerJoin(runs, eq(runs.id, notes.runId))
     .leftJoin(agents, eq(agents.id, runs.agentId))
-    .where(and(mine(context.actorId, context.access.workspaceId), or(isNull(notes.readAt), inArray(notes.id, readShown))))
+    .where(and(mine(context.db, context.actorId, context.access.workspaceId), or(isNull(notes.readAt), inArray(notes.id, readShown))))
     .orderBy(sql`${notes.readAt} is not null`, desc(notes.createdAt), desc(notes.id));
 });
 
@@ -115,7 +119,7 @@ const markRead = memberProcedure
         .select({ id: notes.id, readAt: notes.readAt, runId: notes.runId, agentId: runs.agentId, ownerId: runs.ownerId })
         .from(notes)
         .innerJoin(runs, eq(runs.id, notes.runId))
-        .where(and(eq(notes.id, input.noteId), mine(context.actorId, workspaceId)))
+        .where(and(eq(notes.id, input.noteId), mine(tx, context.actorId, workspaceId)))
         .for("update", { of: notes });
       if (!note) return null;
       if (note.readAt) return note;

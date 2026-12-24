@@ -148,7 +148,7 @@ test("managers only › a fire refused for a step on such a table keeps neither 
       {
         ...{ id: "n_w", key: "write", type: "data", name: "Write", action: "create-row", tableId: table.id },
         inputs: [{ fieldId: pay.id, source: { type: "value", value: "Nine" } }],
-      } as WorkflowDef["steps"][number],
+      },
     ],
     edges: [{ from: "n_s", to: "n_w" }],
   };

@@ -1243,7 +1243,7 @@ test("managers only › a managers' record's consult is one from its creation: a
   const readable = async (runId: string) =>
     call(router.runs.get, { runId }, { context: member }).then(
       () => true,
-      (e: { code: string }) => (e.code === "NOT_FOUND" ? false : Promise.reject(e)),
+      (e: Error & { code?: string }) => (e.code === "NOT_FOUND" ? false : Promise.reject(e)),
     );
   /** A member's Job consults Expert, whose Job asks a person; `marked` first or not. */
   const ask = async (marked: boolean) => {
