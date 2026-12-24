@@ -315,7 +315,7 @@ export function recordChecker(known: Known, has: Has, ids: Record<Numbered, Ids>
       conversations[ids.jobs.place(id)] = conversationId === null ? IN_NONE : ids.jobs.place(conversationId) + 1;
       if (workflowId !== null && !versions.has([workflowId, version])) refuse("archive.record", { record: id, at: "version" });
       // A chat, an agent's or a workflow's, is its own conversation (`createJob`, `createRun`): in another, that one's person would read it.
-      const isChat = workflowId === null ? def?.trigger.field.type === "chat" : chats.has([workflowId, version]);
+      const isChat = def === null ? chats.has([workflowId, version]) : def.trigger.field.type === "chat";
       if (isChat && conversationId !== id) refuse("archive.record", { record: id, at: "conversationId" });
     }
   }

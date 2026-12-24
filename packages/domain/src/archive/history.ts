@@ -251,6 +251,8 @@ const JobRecord = only({
   setupPostponedAt: Time.nullable(),
 })
   .refine((j) => (j.source === "workflow") === (j.workflowId !== null), { path: ["workflowId"] })
+  // The engine reads it before its version's (`defOf`), and has no other for an agent's.
+  .refine((j) => (j.source === "workflow") === (j.def === null), { path: ["def"] })
   // Without it, a private conversation would be read as the workspace's.
   .refine((j) => j.source !== "agent" || j.def?.trigger.field.type !== "chat" || j.conversationId !== null, { path: ["conversationId"] });
 

@@ -224,7 +224,7 @@ transcripts and setup steps, that is the only order there is.
 
   | What | Whose it is |
   | --- | --- |
-  | `jobs` | Everyone's in the workspace while `conversationId` is `null`. Else as the Job it names says: its `ownerId`'s alone, and everyone's once its `sharedAt` is set (`readableRun`). A chat, an agent's or a workflow's, names itself, and a consulted Job the chat that asked. A chat that names none or another is refused, and any Job that names one that doesn't name itself |
+  | `jobs` | Everyone's in the workspace while `conversationId` is `null`. Else as the Job it names says: its `ownerId`'s alone, and everyone's once its `sharedAt` is set (`readableRun`). A chat, an agent's or a workflow's, names itself, and a consulted Job the chat that asked. A chat that names none or another is refused, and any Job that names one that doesn't name itself. What says it is a chat is the definition the engine reads: an agent's Job always has its own (`def`), and a workflow's run never does, only its version's |
   | `steps`, `messages`, `artifacts`, `reads`, `queued`, `questions`, `proposals`, `setupSteps`; `sessions` and `transcript` | As their Job's. A record of one Job that names a step of another is refused |
   | `questions` | Also in the Inbox of `addresseeId` |
   | `files` | As the Job of its `jobId`'s, until a table takes it |
