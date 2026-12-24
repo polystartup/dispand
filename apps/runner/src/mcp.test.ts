@@ -122,6 +122,8 @@ test("Codex gets header values by environment variable name only", () => {
           env: { BRAVE_API_KEY: "k" },
           cwd: "/opt/me",
           files: "https://dispand.test/mcp/job/files",
+          // Just under `tool_timeout_sec`: the proxy's answer comes before Codex's cut.
+          callTimeoutMs: 355_000,
         }),
       },
       // The Job's token: by name, from the app-server's environment.

@@ -12,7 +12,8 @@ import { mcpActionName } from "@dispand/runner-protocol";
 import type { DynamicToolSpec } from "../codex/protocol/v2/DynamicToolSpec.ts";
 import type { JsonValue } from "../codex/protocol/serde_json/JsonValue.ts";
 import { Told } from "../failure.ts";
-import { SESSION_CALL_TIMEOUT_MS } from "../mcp.ts";
+import { SESSION_CALL_TIMEOUT_MS } from "./egress.ts";
+import { CALL_TIMED_OUT } from "../mcp-proxy.ts";
 
 type Listed = { name: string; description?: string; inputSchema: Record<string, unknown> };
 type Result = Awaited<ReturnType<Client["callTool"]>>;
@@ -38,7 +39,6 @@ export type SessionTools = {
 };
 
 const CALL_FAILED = "the tool call failed";
-const CALL_TIMED_OUT = "the tool call timed out: its action may have completed. Check before trying again.";
 
 /** The runner's words for a failed call, without its cause: that may quote the server. */
 const callError = (err: unknown) => new Error(err instanceof SdkError && err.code === SdkErrorCode.RequestTimeout ? CALL_TIMED_OUT : CALL_FAILED);

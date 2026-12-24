@@ -22,6 +22,7 @@ import { cleanJson, FRAME_BUDGET, protocolString } from "./sanitize.ts";
 import { PROXY_SPEC, PROXY_TOKEN, type ProxySpec } from "./mcp-proxy.ts";
 import type { Launch } from "./plugin-servers.ts";
 import { Told } from "./failure.ts";
+import { SESSION_CALL_TIMEOUT_MS } from "./sandbox/egress.ts";
 import { PUBLIC_ONLY_NOTE, TOOL_NEEDS_GVISOR } from "./sandbox/worker.ts";
 
 /** A server the runner starts: one of its config's, from the home folder, or a plugin's `Launch`, from its `cwd`. */
@@ -163,13 +164,6 @@ export function deniedTools(refs: McpServerRef[], harness: "claude-code" | "code
 /** How a session's CLI starts the proxy: this same runner, by the path it was started from. */
 export const PROXY_ENTRY = { command: process.execPath, args: [process.argv[1] ?? "", "mcp-proxy"] };
 
-/**
- * How long one tool call of a session may take: above Dispand's own 5 minutes (`CALL_TIMEOUT_MS`,
- * `packages/domain/src/tools/mcp.ts`), whose answer then comes first. Without it Claude Code cuts a
- * call over HTTP at 60 s, as the MCP client does, and Codex cuts any at its own default.
- */
-export const SESSION_CALL_TIMEOUT_MS = 6 * 60_000;
-
 /** Where a Job's session sends its runner tools' files, and the token it sends them with. */
 export type ProxyFiles = { url: string; token: string };
 
@@ -184,6 +178,8 @@ export type McpOptions = {
    * and each runner tool with its own image (`sandbox.image`), from its worker (`serveToolInWorker`).
    */
   launches?: Map<string, Launch>;
+  /** The longest one call of a proxied server may take before the proxy answers it itself (`ProxySpec`). */
+  callTimeoutMs?: number;
 };
 
 /**
@@ -197,7 +193,7 @@ export type McpOptions = {
 export function mcpConfigFor(
   refs: McpServerRef[],
   local: RunnerConfig["mcpServers"],
-  { dir = homedir(), files, entry = PROXY_ENTRY, launches }: McpOptions = {},
+  { dir = homedir(), files, entry = PROXY_ENTRY, launches, callTimeoutMs }: McpOptions = {},
 ): Record<string, McpServerConfig> {
   const out: Record<string, McpServerConfig> = {};
   for (const ref of refs) {
@@ -219,6 +215,7 @@ export function mcpConfigFor(
     if (files) spec.files = files.url;
     // Its worker's only route is the public-only one: a refused address fails as a bare network error, which this explains.
     if (own) spec.note = PUBLIC_ONLY_NOTE;
+    if (callTimeoutMs) spec.callTimeoutMs = callTimeoutMs;
     out[ref.name] = {
       type: "stdio",
       command: entry.command,
@@ -234,7 +231,8 @@ export function mcpConfigFor(
  * server's headers are named in `env_http_headers` (`DISPAND_MCP_<i>_<j>`), and a proxied
  * runner tool's Job token in `env_vars`, so the values travel in the app-server's environment,
  * never in `thread/start`, and Codex keeps `DISPAND_*` out of shells. Codex has no SSE
- * transport: such a server is refused.
+ * transport: such a server is refused. Codex cuts a call at `tool_timeout_sec` without saying its
+ * action may have completed: the proxy answers a runner tool's 5 seconds before.
  */
 export function codexMcpServers(
   refs: McpServerRef[],
@@ -243,7 +241,7 @@ export function codexMcpServers(
 ): { servers: Record<string, JsonValue>; env: Record<string, string> } {
   const servers: Record<string, JsonValue> = {};
   const env: Record<string, string> = {};
-  Object.entries(mcpConfigFor(refs, local, options)).forEach(([name, config], i) => {
+  Object.entries(mcpConfigFor(refs, local, { ...options, callTimeoutMs: SESSION_CALL_TIMEOUT_MS - 5000 })).forEach(([name, config], i) => {
     const ref = refs.find((ref) => ref.name === name);
     const limits = {
       tool_timeout_sec: SESSION_CALL_TIMEOUT_MS / 1000,

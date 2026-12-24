@@ -3,14 +3,18 @@
 // but a `tools/call` result: in a Job's session, its images, audio and embedded resource blobs go
 // to Dispand (`JOB_FILES_PATH`, with the Job's token) and come back as one text naming the Job's
 // attachments, so the Job keeps the files and the agent gets their ids, as for its tools reached
-// by URL. A relay of lines and not the SDK's Client and Server: those answer only what the proxy
-// implements, and a relay leaves resources, prompts, progress, cancellations and the server's own
-// requests to the two ends as they were before the proxy.
+// by URL; and a call past its limit (`callTimeoutMs`) is answered here. A relay of lines and not
+// the SDK's Client and Server: those answer only what the proxy implements, and a relay leaves
+// resources, prompts, progress, cancellations and the server's own requests to the two ends as
+// they were before the proxy.
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import { resultRefusal, TOOL_TEXTS } from "@dispand/runner-protocol";
 import { z } from "zod";
+
+/** What the agent is told of a call cut at its limit. */
+export const CALL_TIMED_OUT = "the tool call timed out: its action may have completed. Check before trying again.";
 
 /** What the proxy starts, as `plugin-servers.ts` `Launch`, and in a Job's session the URL its files go to. */
 export const ProxySpec = z.object({
@@ -21,6 +25,8 @@ export const ProxySpec = z.object({
   files: z.url().optional(),
   /** Added to each failed result: for a tool on the public-only route, what that route refuses (`PUBLIC_ONLY_NOTE`). */
   note: z.string().optional(),
+  /** The longest one `tools/call` may take, for a CLI that would cut it without saying its action may have completed (Codex). */
+  callTimeoutMs: z.number().int().positive().optional(),
 });
 export type ProxySpec = z.infer<typeof ProxySpec>;
 
@@ -142,7 +148,8 @@ function parse(line: string): Json | null {
  * Runs `spec`'s server and relays between it and `input`/`output` (the CLI) until it exits;
  * resolves with its exit code. The server gets the proxy's environment without any `DISPAND_*`
  * variable, plus its own `env`, and starts in `spec.cwd`. Without a token or a files URL (a
- * session without a Job), results go through untouched, but a failed one gets `spec.note`.
+ * session without a Job), results go through untouched, but a failed one gets `spec.note`. With `spec.callTimeoutMs`,
+ * a call not answered by then, its files' upload included, is answered `CALL_TIMED_OUT`, and what comes later is dropped.
  */
 export function runProxy(spec: ProxySpec, token: string | undefined, input: Readable = process.stdin, output: Writable = process.stdout): Promise<number> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("DISPAND_")));
@@ -150,13 +157,23 @@ export function runProxy(spec: ProxySpec, token: string | undefined, input: Read
   // The CLI stopping the proxy stops its server, as when it ran the server itself.
   for (const signal of ["SIGTERM", "SIGINT"] as const) process.once(signal, () => child.kill(signal));
   const keep = spec.files && token ? (files: FileOut[]) => sendFiles(spec.files!, token, files) : undefined;
-  const watch = keep !== undefined || spec.note !== undefined;
-  /** The ids of the CLI's `tools/call` requests still waiting for their response. */
-  const calls = new Set<string>();
+  const watch = keep !== undefined || spec.note !== undefined || spec.callTimeoutMs !== undefined;
+  /** The ids of the CLI's `tools/call` requests still waiting for their response, each with its limit's timer. */
+  const calls = new Map<string, NodeJS.Timeout | undefined>();
+  /** The ids of those answered at their limit, whose own response is still to come. */
+  const late = new Set<string>();
+  const cut = (id: unknown) => {
+    calls.delete(JSON.stringify(id));
+    late.add(JSON.stringify(id));
+    // Written at once, not after a result still being kept: each line is one write, so none is split.
+    output.write(`${JSON.stringify({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: CALL_TIMED_OUT }], isError: true } })}\n`);
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id, reason: "timeout" } })}\n`);
+  };
   const fromCli = createInterface({ input, crlfDelay: Infinity });
   fromCli.on("line", (line) => {
     const msg = watch ? parse(line) : null;
-    if (msg?.method === "tools/call" && msg.id !== undefined) calls.add(JSON.stringify(msg.id));
+    if (msg?.method === "tools/call" && msg.id !== undefined)
+      calls.set(JSON.stringify(msg.id), spec.callTimeoutMs ? setTimeout(cut, spec.callTimeoutMs, msg.id) : undefined);
     child.stdin.write(`${line}\n`);
   });
   fromCli.on("close", () => child.stdin.end());
@@ -166,17 +183,23 @@ export function runProxy(spec: ProxySpec, token: string | undefined, input: Read
   // One line at a time: the server's output waits in its pipe, never in the proxy, while a result is kept or the CLI is slow.
   let queued = 0;
   const relay = (line: string) => {
+    const msg = watch ? parse(line) : null;
+    const id = msg && msg.method === undefined && msg.id !== undefined ? JSON.stringify(msg.id) : undefined;
+    // The response of a call already answered at its limit.
+    if (id !== undefined && late.delete(id)) return;
     queued++;
     child.stdout.pause();
-    const msg = watch ? parse(line) : null;
-    const response = msg && msg.method === undefined && msg.id !== undefined && calls.delete(JSON.stringify(msg.id));
+    const response = id !== undefined && calls.has(id);
     written = written.then(async () => {
       const out =
-        response && typeof msg.result === "object" && msg.result !== null
+        msg && response && typeof msg.result === "object" && msg.result !== null
           ? JSON.stringify({ ...msg, result: noted(keep ? await withoutFiles(msg.result as Json, keep) : (msg.result as Json), spec.note) })
           : line;
+      // Cut while its files were on their way, or while it waited for another's: its response is dropped.
+      const cutMeanwhile = response && (clearTimeout(calls.get(id)), !calls.delete(id));
+      if (cutMeanwhile) late.delete(id);
       // Written out before the next: the proxy exits once the last line is through.
-      await new Promise<void>((done) => output.write(`${out}\n`, () => done()));
+      else await new Promise<void>((done) => output.write(`${out}\n`, () => done()));
       if (--queued === 0) child.stdout.resume();
     });
   };

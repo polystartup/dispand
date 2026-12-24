@@ -188,3 +188,55 @@ test("with a note, a failed result gets it as its last text, outside a Job too; 
   const texts = got.map((line) => (JSON.parse(line) as { result: { content: { text: string }[] } }).result.content.map((part) => part.text));
   expect(texts).toEqual([["net::ERR", "Refused by design."], ["net::ERR"]]);
 });
+
+/** The proxy on a scripted server, as a CLI that speaks lines: `callTimeoutMs` is the longest a call may take. */
+function lines(script: string, spec: { callTimeoutMs: number; files?: string }) {
+  const proxy = spawn(entry.command, entry.args, {
+    env: {
+      ...process.env,
+      DISPAND_PROXY: JSON.stringify({ command: process.execPath, args: ["-e", script], env: {}, cwd: homedir(), ...spec }),
+      DISPAND_JOB_TOKEN: "t",
+    },
+    stdio: ["pipe", "pipe", "ignore"],
+  });
+  onTestFinished(() => void proxy.kill());
+  const got: Record<string, unknown>[] = [];
+  createInterface({ input: proxy.stdout }).on("line", (line) => got.push(JSON.parse(line) as Record<string, unknown>));
+  return { got, send: (msg: object) => proxy.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...msg })}\n`) };
+}
+
+const TIMED_OUT = {
+  content: [{ type: "text", text: "the tool call timed out: its action may have completed. Check before trying again." }],
+  isError: true,
+};
+
+test("a call past its limit is answered that its action may have completed, once, and the server is told to stop", async () => {
+  // Answers the first call only once it hears it was cancelled, then says what it heard; any other at once.
+  const script = `require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+    const msg = JSON.parse(line);
+    const say = (m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\\n");
+    if (msg.method === "notifications/cancelled") { say({ id: msg.params.requestId, result: { content: [] } }); say({ method: "heard", params: msg.params }); }
+    else if (msg.id !== 1) say({ id: msg.id, result: { content: [] } });
+  });`;
+  const { got, send } = lines(script, { callTimeoutMs: 1000 });
+  send({ id: 1, method: "tools/call", params: { name: "slow" } });
+  send({ id: 2, method: "tools/call", params: { name: "quick" } });
+  await vi.waitFor(() => expect(got.some((m) => m.method === "heard")).toBe(true), { timeout: 10_000 });
+  // Nor does the quick call's own limit answer it again.
+  await new Promise((done) => setTimeout(done, 300));
+  expect(got).toEqual([
+    { jsonrpc: "2.0", id: 2, result: { content: [] } },
+    { jsonrpc: "2.0", id: 1, result: TIMED_OUT },
+    { jsonrpc: "2.0", method: "heard", params: { requestId: 1, reason: "timeout" } },
+  ]);
+});
+
+test("a call whose files are still on their way to Dispand at its limit is answered too", async () => {
+  const http = createServer(() => {});
+  await new Promise<void>((done) => http.listen(0, "127.0.0.1", done));
+  onTestFinished(() => new Promise<void>((done) => (http.closeAllConnections(), http.close(() => done()))));
+  const script = `process.stdin.once("data", () => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "image", mimeType: "image/png", data: "AAAA" }] } }) + "\\n"));process.stdin.resume();`;
+  const { got, send } = lines(script, { callTimeoutMs: 1000, files: `http://127.0.0.1:${(http.address() as AddressInfo).port}/files` });
+  send({ id: 1, method: "tools/call", params: { name: "draw" } });
+  await vi.waitFor(() => expect(got).toEqual([{ jsonrpc: "2.0", id: 1, result: TIMED_OUT }]), { timeout: 10_000 });
+});

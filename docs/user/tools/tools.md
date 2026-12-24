@@ -158,7 +158,7 @@ An agent can use a runner tool only on a harness of that runner. Otherwise the a
 
 A CLI session gets at most 20 runner tools. The agent page warns when some are left out.
 
-In a Codex session, and in any session on a container runner, one call of a runner tool may take 6 minutes. On a container runner, a call cut there tells the agent that the action may have completed, so that it checks before trying again.
+In a Codex session, and in any session on a container runner, one call of a runner tool may take 6 minutes. A call cut there tells the agent that the action may have completed, so that it checks before trying again.
 
 ## What an agent may do with a tool
 
