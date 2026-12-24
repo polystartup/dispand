@@ -80,6 +80,14 @@ request into a workspace or organization they aren't in is refused as not found,
 they were removed gets nothing more, and an organization's refusal tells them nothing.
 [workspaces.md](workspaces.md).
 
+## A Read-only person in a workspace
+
+**Reaches:** what a signed-in person outside it does and, in that workspace, every table with its
+fields, rows and the files in its cells, and the pages agents built, with their code.
+
+**What Dispand does:** every other request into the workspace is refused as not found, and so is a
+change a page's code tries for them. [workspaces.md](workspaces.md).
+
 ## A member of a workspace
 
 **Reaches, in that workspace:**

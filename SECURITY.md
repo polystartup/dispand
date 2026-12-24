@@ -20,7 +20,7 @@ Keep both true: a change to the security model updates `SECURITY.md` or `docs/se
 [`docs/security/attackers.md`](docs/security/attackers.md):
 
 - anyone who can reach the app without signing in, and a signed-in person outside the workspace or organization;
-- a member of a workspace, a manager and the organization's owner, each trying to go past their role;
+- a Read-only person or a member of a workspace, a manager and the organization's owner, each trying to go past their role;
 - the authors of what agents read: mail, tool results, table rows, plugin and skill files, memory;
 - the services Dispand calls, and a paired runner trying to reach more than its token and sessions give it.
 
@@ -147,6 +147,18 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 
 - **Workspace access to a job is checked against the current membership.**
   [`job-access.test.ts`](packages/domain/src/workspace/job-access.test.ts): "a signed-in person's job reads follow current workspace access, including an open stream".
+- **A Read-only person has no role, but where the code asks for a reader by name**: they read tables, the files in their cells and
+  the pages agents built, and change, start and are asked nothing.
+  [`scopes.test.ts`](packages/domain/src/rpc/scopes.test.ts): "the procedures a reader may call are those of READER_PROCEDURES, no more and no fewer" and
+  "every use of a reader variant and every direct read of workspace_members is one of these", so a new one fails until it is classed;
+  [`reader.test.ts`](packages/domain/src/workspace/reader.test.ts): "a reader has no role by default, only when asked as a reader; the organization's owner keeps theirs",
+  "a reader is refused what members and managers do, and reads no run, agent, person or setting",
+  "a reader is no one an agent may ask",
+  "a reader opens the built pages, told nothing of the agent; a page reads for them and changes nothing" and
+  "a reader's search finds built pages and tables, and nothing else";
+  [`routing.test.ts`](packages/domain/src/engine/routing.test.ts): "a reader is asked at no hop: neither the pick the Job was given, nor the agent's creator";
+  [`sender.test.ts`](packages/domain/src/push/sender.test.ts): "a member who becomes a reader gets no push for what still waits for them";
+  [`connect.test.ts`](packages/domain/src/connector/connect.test.ts): "a workspace the person only reads is not offered, and a press into it grants nothing".
 - **What spans workspaces reads ids, kinds, statuses, times and hashes, never content.**
   [`system-reads.test.ts`](packages/domain/src/db/system-reads.test.ts): "what runs under SYSTEM names only ids, kinds, statuses, times and hashes, and writes nothing".
   Work SYSTEM hands to a function it doesn't show (a listing, the scheduler's tick) is listed there, so a new one fails until it is;

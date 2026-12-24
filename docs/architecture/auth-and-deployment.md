@@ -19,7 +19,7 @@
   `data: { key, link, organizationId }`, counted by `dispand.organization.refusals` (by where it
   was met) with an `organization.refused` span event. It is checked at use, only once the caller
   is admitted there, so a non-member still gets NOT_FOUND and learns nothing:
-  - requests: `member` (people and Jobs, so `manager` too), `orgOwner`, `inPlacedScope`
+  - requests: `member` and `reader` (people and Jobs, so `manager` too), `orgOwner`, `inPlacedScope`
     (`jobs.get`, `jobs.def`, `runs.get`, `runs.access`, `artifacts.get`, `artifacts.consent`, `artifacts.setConsent`), `asManager` (the
     workspace's people and invitations), `asMember` (`GET /files/<id>` and the OAuth callback,
     which answer 403 with the sentence) and the four invitation procedures a recipient calls
