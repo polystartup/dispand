@@ -182,7 +182,7 @@ const ONE: { [K in SetupKind | LaterKind]?: Record<string, (record: RecordOf<K>)
   privateMemories: { path: (m) => [m.personId, m.agentId, m.path] },
   revisions: { revision: (r) => [r.memoryId, r.revision] },
   pins: { pageId: (p) => [p.pageId, p.personId] },
-  enrollments: { harness: (e) => [e.runnerId, e.harness] },
+  enrollments: { harness: (e) => [e.runnerId, e.harness], enrolledAs: (e) => [e.enrolledAs] },
   clients: { identifier: (c) => [c.identifier] },
   resources: { identifier: (r) => [r.identifier] },
   refreshTokens: { hash: (t) => [t.hash] },
