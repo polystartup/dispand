@@ -53,8 +53,12 @@ export type InitialContext = {
   /**
    * Sends an invitation by e-mail, for an edition that sends mail; unset, the inviter hands the link over. Called once the
    * invitation is committed, and awaited by the inviter's request. `limited`: the inviter sent the most for today.
+   *
+   * `allowance` names the daily allowance the e-mail counts against. `"inviter"` (the default): the inviter's own. `"move"`:
+   * an invitation sent at the end of a workspace move, which the caller counts against the move's own allowance, so the
+   * sender skips the inviter's count but keeps any limit per address.
    */
-  inviteEmail?: (invitation: InvitationEmail) => Promise<"sent" | "limited" | "failed">;
+  inviteEmail?: (invitation: InvitationEmail, allowance?: "inviter" | "move") => Promise<"sent" | "limited" | "failed">;
   engine: Engine;
   /** This process's scheduler, for how long ago it last ticked (`system.status`); absent where none is given. */
   scheduler?: Pick<Scheduler, "sinceTick">;
