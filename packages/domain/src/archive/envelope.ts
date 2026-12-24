@@ -47,6 +47,22 @@ const typed = (passphrase: string) => passphrase.normalize("NFC");
 type Spooled = { size: number; open(): AsyncGenerator<Uint8Array>; remove(): Promise<void> };
 type Spool = { put(source: Uint8Array | AsyncIterable<Uint8Array>, signal?: AbortSignal): Promise<Spooled>; remove(): Promise<void> };
 
+/** Apart from `put`, whose scope holds the entry's finished stream: what is made there would keep it in memory. */
+function spooled(path: string, size: number, decrypter: Decrypter): Spooled {
+  return {
+    size,
+    async *open() {
+      const file = createReadStream(path);
+      try {
+        yield* await decrypter.decrypt(ReadableStream.from<Uint8Array>(file));
+      } finally {
+        file.destroy();
+      }
+    },
+    remove: () => rm(path),
+  };
+}
+
 /** Files in a new folder of `dir`, each encrypted to a key that only this process's memory holds, under names made here. */
 async function spoolIn(dir: string): Promise<Spool> {
   const { identity, recipient } = await moveKey();
@@ -67,18 +83,7 @@ async function spoolIn(dir: string): Promise<Spool> {
         }
       }
       await pipeline(await encrypter.encrypt(ReadableStream.from(measured())), createWriteStream(path, { flags: "wx", mode: 0o600 }), { signal });
-      return {
-        size,
-        async *open() {
-          const file = createReadStream(path);
-          try {
-            yield* await decrypter.decrypt(ReadableStream.from<Uint8Array>(file));
-          } finally {
-            file.destroy();
-          }
-        },
-        remove: () => rm(path),
-      };
+      return spooled(path, size, decrypter);
     },
     remove: () => rm(folder, { recursive: true, force: true }),
   };
