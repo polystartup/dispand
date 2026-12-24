@@ -408,23 +408,31 @@ function filesOf(result: CallToolResult, clean: (text: string) => string): ToolF
   return files;
 }
 
-function summarize(result: CallToolResult, clean: (text: string) => string): string {
+/** A result's text: an embedded resource's own under its placeholder, and the structured content as JSON when no part holds any. */
+function summarize(result: CallToolResult, clean: <T>(value: T) => T): string {
+  let hasText = false;
   const parts = result.content.map((part) => {
     switch (part.type) {
       case "text":
+        hasText ||= part.text !== "";
         return clean(part.text);
       case "image":
         return "[image]";
       case "audio":
         return "[audio]";
-      case "resource":
-        return `[resource ${clean(part.resource.uri)}]`;
+      case "resource": {
+        const placeholder = `[resource ${clean(part.resource.uri)}]`;
+        if (!("text" in part.resource) || !part.resource.text) return placeholder;
+        hasText = true;
+        return `${placeholder}\n${clean(part.resource.text)}`;
+      }
       case "resource_link":
         return `[resource ${clean(part.uri)}]`;
       default:
         return `[${clean((part as { type: string }).type)}]`;
     }
   });
+  if (!hasText && result.structuredContent !== undefined) parts.push(JSON.stringify(clean(result.structuredContent)));
   const text = parts.join("\n");
   return text.length > MAX_RESULT_TEXT ? `${text.slice(0, MAX_RESULT_TEXT)}\n[truncated]` : text;
 }
