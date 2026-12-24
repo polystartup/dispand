@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
 import * as schema from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { permissionsOf } from "../agents/test-support.ts";
+import { givePermissions, permissionsOf } from "../agents/test-support.ts";
 import { failingAudit, ownerContext } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { answerConflict, closeStemJob, decide, ownerChoice, reopenChanged } from "./resolve.ts";
@@ -499,6 +499,66 @@ test("a decision that would drop what waits on a trigger a person holds waits fo
     expect(await now()).toMatchObject({ instructions: "Next" });
     expect(await answerConflict(s.ctx, s.actor, config, true)).toBe("applied");
     expect(await now()).toMatchObject({ config: next });
+  } finally {
+    s.remove();
+  }
+});
+
+test("a reset, or the plugin's value taken, about fewer than wait on a poll on hold drops nothing; about as many, it applies", async () => {
+  const s = await setUp();
+  try {
+    const mine = { kind: "poll" as const, toolId: "tool_mail", action: "list", arguments: {}, itemsPath: "", idPath: "id", interval: 60 };
+    const next = { ...mine, itemsPath: "items" };
+    const on = { ownerId: s.ctx.ownerId, pluginId: s.agent.pluginId! };
+    const actions = [{ name: "list", description: "", inputSchema: {}, readOnly: true as const, pollable: true }];
+    await s.ctx.db
+      .insert(schema.tools)
+      .values({ id: "tool_mail", ownerId: s.ctx.ownerId, workspaceId: s.ctx.workspaceId, name: "Mail", kind: "http", url: "https://mcp.example.com", actions });
+    await givePermissions(s.ctx.db, s.agent.id, "tool_mail", { unasked: ["list"] });
+    const more = { code: "CONFLICT", data: { key: "triggers.moreWaiting" } };
+    for (const way of ["reset", "take"] as const) {
+      const id = `trg_${way}`;
+      await s.ctx.db.insert(schema.triggers).values({
+        ...on,
+        id,
+        agentId: s.agent.id,
+        name: way,
+        kind: "poll",
+        instructions: "Work.",
+        config: mine,
+        upstream: { name: way, config: next },
+        overridden: ["config"],
+        heldAt: new Date(),
+      });
+      await s.ctx.db.insert(schema.pollItems).values(
+        ["a", "b", "c"].map((itemId) => ({
+          id: `${way}_${itemId}`,
+          triggerId: id,
+          itemId,
+          status: "deferred" as const,
+          content: "{}",
+          firstSeen: new Date(),
+        })),
+      );
+      await s.ctx.db
+        .insert(schema.pluginConflicts)
+        .values({ ...on, id: `conflict_${way}`, kind: "trigger", elementId: id, field: "config", old: null, mine, next, status: "open" });
+      const [shown] = await call(router.plugins.conflicts, { kind: "trigger", id }, { context: s.ctx });
+      const act = (expected: number) =>
+        way === "reset"
+          ? call(router.plugins.resetOverride, { kind: "trigger", id, field: "config", expected }, { context: s.ctx })
+          : call(router.plugins.resolveConflict, { id: shown!.id, choice: "plugin", reviewed: shown!.reviewed, expected }, { context: s.ctx });
+      const now = async () => {
+        const [row] = await s.ctx.db.select().from(schema.triggers).where(eq(schema.triggers.id, id));
+        const items = await s.ctx.db.select({ status: schema.pollItems.status }).from(schema.pollItems).where(eq(schema.pollItems.triggerId, id));
+        return { config: row!.config, items: items.map((i) => i.status) };
+      };
+      await expect(act(1)).rejects.toMatchObject(more);
+      expect(await now()).toEqual({ config: mine, items: ["deferred", "deferred", "deferred"] });
+      expect(await call(router.plugins.conflicts, { kind: "trigger", id }, { context: s.ctx })).toEqual([shown]);
+      await act(3);
+      expect(await now()).toEqual({ config: next, items: ["refused", "refused", "refused"] });
+    }
   } finally {
     s.remove();
   }

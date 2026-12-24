@@ -498,6 +498,48 @@ test("trigger hold › a person's turn-off about fewer than wait now changes not
   expect(await s.jobsOf(hook.id)).toEqual([]);
 });
 
+test("trigger hold › a deletion about fewer than wait now deletes nothing; about as many, it goes through", async () => {
+  const s = await setup();
+  const hook = await s.watch("webhook");
+  const send = await s.sender(hook.id);
+  await s.hold(hook.id);
+  for (const body of ["a", "b", "c"]) await send(body);
+  const remove = (expected: number) => call(router.triggers.delete, { id: hook.id, expected }, { context: s.context });
+  await expect(remove(1)).rejects.toMatchObject({ code: "CONFLICT", data: { key: "triggers.moreWaiting" } });
+  expect(await s.get(hook.id)).toMatchObject({ enabled: true, heldAt: expect.any(Date), waiting: 3 });
+  await remove(3);
+  expect(await s.rowOf(hook.id)).toBeUndefined();
+});
+
+test("trigger hold › an edit that drops what waits, about fewer than wait now, changes nothing; a schedule's missed run counts as one", async () => {
+  const s = await setup();
+  const [poll, change, hourly] = [await s.watch("poll"), await s.watch("primitive"), await s.watch("schedule")];
+  await s.scheduler.tick();
+  for (const t of [poll, change, hourly]) await s.hold(t.id);
+  const edit = (id: string, config: unknown, expected: number) =>
+    call(router.triggers.update, { id, config: config as TriggerConfig, expected }, { context: s.context });
+  // Nothing missed yet: about none, another schedule is saved.
+  await edit(hourly.id, { ...hourly.config, cron: "30 * * * *" }, 0);
+  s.mailbox.push({ id: "m1" });
+  await s.write("Ada");
+  s.time.add(61 * MINUTE);
+  await s.scheduler.tick();
+  const edits = [
+    { id: poll.id, config: { ...poll.config, itemsPath: "items" } },
+    { id: change.id, config: { ...change.config, operations: ["deleted"] } },
+    { id: hourly.id, config: { ...hourly.config, cron: "0 9 * * *" } },
+  ];
+  for (const { id, config } of edits) {
+    const before = await s.rowOf(id);
+    await expect(edit(id, config, 0)).rejects.toMatchObject({ code: "CONFLICT", data: { key: "triggers.moreWaiting" } });
+    expect(await s.rowOf(id)).toEqual(before);
+    expect(await edit(id, config, 1)).toMatchObject({ config, heldAt: expect.any(Date) });
+  }
+  // Turned off, a schedule says nothing waits, whatever it missed: that isn't refused.
+  s.time.add(DAY);
+  expect(await call(router.triggers.update, { id: hourly.id, enabled: false, expected: 0 }, { context: s.context })).toMatchObject({ enabled: false });
+});
+
 /** More held triggers than a tick visits (`EVENT_BATCH`), each made before the live ones. */
 const HELD = 130;
 const LIVE = 10;

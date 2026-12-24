@@ -73,7 +73,7 @@ export function DeleteTrigger({
             </Button>
           )}
           {/* Not before the count is read: nobody deletes what they haven't been told. */}
-          <Button variant="destructive" disabled={busy || forms.isPending} onClick={() => remove.mutate({ id: trigger.id })}>
+          <Button variant="destructive" disabled={busy || forms.isPending} onClick={() => remove.mutate({ id: trigger.id, expected: waiting })}>
             {t("deleteTrigger.confirm")}
           </Button>
         </div>

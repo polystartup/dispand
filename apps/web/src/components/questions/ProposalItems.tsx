@@ -707,7 +707,7 @@ export function DeletionHolds({ item }: { item: Items[number] }) {
   ));
 }
 
-/** What a change of a trigger on hold drops of what waits, in the words of the person's own dialogs (`TurnOffHeld`, `DeleteTrigger`, `DropsWaiting`). */
+/** What a change of a trigger on hold drops of what waits, in the words of the person's own dialogs (`DropWaiting`, `DeleteTrigger`, `DropsWaiting`). */
 export function ItemDrops({ item }: { item: Items[number] }) {
   const { t } = useTranslation("agents");
   const count = item.drops;

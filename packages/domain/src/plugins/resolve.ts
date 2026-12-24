@@ -153,10 +153,10 @@ async function fresh(db: Db | Tx, c: Conflict): Promise<{ plugin: unknown } | "g
  * Writes the decided value; a tool the agent gains by it starts with every action on Ask, as a
  * tool an update gives does. With `mine`, the write holds only while the field still has that
  * value, checked by the element's update under its row lock: false when the owner's change got
- * there first.
+ * there first. `expected`: how many items waiting on a trigger on hold the person was told it drops.
  */
-async function apply(context: Context, c: Conflict, value: unknown, mine?: unknown): Promise<boolean> {
-  let extra = {};
+async function apply(context: Context, c: Conflict, value: unknown, mine?: unknown, expected?: number): Promise<boolean> {
+  let extra: Record<string, unknown> = c.kind === "trigger" ? { expected } : {};
   if (c.kind === "agent" && c.field === "toolIds" && Array.isArray(value)) {
     const [agent] = await agentsWithTables(context.db).where(eq(agentsTable.id, c.elementId));
     const had = agent ? (await agentValues(context.db, agent)).toolIds : [];
@@ -316,8 +316,8 @@ async function answerOne(
   return approved ? "applied" : "kept";
 }
 
-/** The owner decides a conflict that is theirs again: keep their value, or take the plugin's. */
-export async function ownerChoice(context: Context, actor: AuditActor, conflictId: string, choice: "mine" | "plugin"): Promise<void> {
+/** The owner decides a conflict that is theirs again: keep their value, or take the plugin's (`expected`: as in `apply`). */
+export async function ownerChoice(context: Context, actor: AuditActor, conflictId: string, choice: "mine" | "plugin", expected?: number): Promise<void> {
   const [c] = await context.db
     .select()
     .from(pluginConflicts)
@@ -342,7 +342,7 @@ export async function ownerChoice(context: Context, actor: AuditActor, conflictI
     return;
   }
   const now = await fieldNow(context.db, c);
-  if (now && choice === "plugin") await apply(context, c, now.plugin);
+  if (now && choice === "plugin") await apply(context, c, now.plugin, undefined, expected);
   await context.db.transaction(async (tx) => {
     await tx.delete(pluginConflicts).where(eq(pluginConflicts.id, c.id));
     if (now) await audit(tx, context, actor, c, choice, c.runId);

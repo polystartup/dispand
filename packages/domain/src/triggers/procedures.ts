@@ -499,8 +499,12 @@ const update = memberProcedure
         await checkConfig(tx, await requireAgent(tx, context.access.workspaceId, previous.agentId), config);
       checkInstructions(config, input.instructions ?? previous.instructions);
       const enabled = input.enabled ?? previous.enabled;
-      if (dropsWaiting(previous, config, enabled)) refuseDropOnPersonsHold(context, previous);
+      const drops = dropsWaiting(previous, config, enabled);
+      if (drops) refuseDropOnPersonsHold(context, previous);
       if (input.expected !== undefined) await refuseMoreWaiting(tx, previous, input.expected);
+      // The run a schedule on hold missed is no item to count: an edit that skips it is refused unless the person was told of it.
+      if (input.expected === 0 && drops && enabled && previous.kind === "schedule" && previous.heldAt && previous.nextFireAt && previous.nextFireAt <= now)
+        throw new ORPCError("CONFLICT", message("triggers.moreWaiting"));
       // Items a poll found waiting under the trigger's old source are never told under the new one.
       if (rebaselines(previous, config, enabled)) {
         const waiting = and(eq(pollItems.triggerId, previous.id), eq(pollItems.status, "deferred"));
@@ -660,18 +664,21 @@ const dropWaiting = memberProcedure
     return { items };
   });
 
-const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  const row = await find(context.db, context.access.workspaceId, input.id);
-  await refuseOwnDelete(context.db, row.pluginId);
-  // Its budget goes on holding its Jobs until its period ends, and its limit per Job stays theirs (`deleteTriggers`).
-  await context.db.transaction(async (tx) => {
-    const [locked] = await tx.select().from(triggersTable).where(eq(triggersTable.id, row.id)).for("update");
-    if (locked) refuseDropOnPersonsHold(context, locked);
-    // What this call deleted: a concurrent delete or rename isn't recorded as this one's.
-    const [gone] = await deleteTriggers(tx, context.access.workspaceId, [input.id]);
-    if (gone) await recordTrigger(tx, context, "trigger.deleted", { ...row, name: gone.name });
+const remove = memberProcedure
+  .input(z.object({ id: z.string(), expected: Expected.optional().describe("Leave it out: how many a person's dialog showed waiting.") }))
+  .handler(async ({ input, context }) => {
+    const row = await find(context.db, context.access.workspaceId, input.id);
+    await refuseOwnDelete(context.db, row.pluginId);
+    // Its budget goes on holding its Jobs until its period ends, and its limit per Job stays theirs (`deleteTriggers`).
+    await context.db.transaction(async (tx) => {
+      const [locked] = await tx.select().from(triggersTable).where(eq(triggersTable.id, row.id)).for("update");
+      if (locked) refuseDropOnPersonsHold(context, locked);
+      if (locked && input.expected !== undefined) await refuseMoreWaiting(tx, locked, input.expected);
+      // What this call deleted: a concurrent delete or rename isn't recorded as this one's.
+      const [gone] = await deleteTriggers(tx, context.access.workspaceId, [input.id]);
+      if (gone) await recordTrigger(tx, context, "trigger.deleted", { ...row, name: gone.name });
+    });
   });
-});
 
 const list = memberProcedure.input(z.object({ agentId: z.string() })).handler(async ({ input, context }) => {
   await requireAgent(context.db, context.access.workspaceId, input.agentId);

@@ -368,7 +368,10 @@
     "delete": "Delete trigger",
     "oneAtATimeWebhook": "A delivery that comes while this trigger's Job is still going waits for it to end.",
     "dropsWaiting_one": "Saving drops the {{count}} item that waits: it was found under the former settings, and starts no Job.",
-    "dropsWaiting_other": "Saving drops the {{count}} items that wait: they were found under the former settings, and start no Job."
+    "dropsWaiting_other": "Saving drops the {{count}} items that wait: they were found under the former settings, and start no Job.",
+    "dropsChanges_one": "{{count}} change waits: saving drops it if the new settings no longer match it, and it starts no Job.",
+    "dropsChanges_other": "{{count}} changes wait: saving drops those the new settings no longer match, and they start no Job.",
+    "dropsMissedRun": "1 run waits, for the time this schedule missed: saving drops it, and it starts no Job."
   },
   "poll": {
     "calling": "Calling the tool…",

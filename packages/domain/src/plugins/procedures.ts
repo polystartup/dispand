@@ -516,10 +516,12 @@ const resetOverride = managerProcedure
       field: z.string().max(600),
       /** A tool's `reviewed` as the page opened on it: its plugin's address drops the headers entered for another (`tools.update`). */
       reviewed: Reviewed.optional(),
+      /** A trigger on hold: how many waiting items the person was told this drops (`triggers.update`). */
+      expected: z.number().int().min(0).optional(),
     }),
   )
   .handler(async ({ input, context }) => {
-    const { kind, id, field } = input;
+    const { kind, id, field, expected } = input;
     if (kind === "skill") {
       // A skill's fields are its files: `file:<path>`.
       if (!field.startsWith("file:")) throw new ORPCError("BAD_REQUEST", message("plugins.override.notField"));
@@ -551,7 +553,7 @@ const resetOverride = managerProcedure
     if (kind === "tool" && field === "url" && hasPlaceholder(String(value.url))) {
       throw new ORPCError("BAD_REQUEST", message("plugins.override.needsSetting"));
     }
-    return writeFields(context, kind, id, kind === "tool" ? { ...value, reviewed: input.reviewed } : value);
+    return writeFields(context, kind, id, kind === "tool" ? { ...value, reviewed: input.reviewed } : kind === "trigger" ? { ...value, expected } : value);
   });
 
 const ElementRef = z.object({ kind: z.enum(["agent", "tool", "trigger", "skill_file"]), id: z.string().max(64) });
@@ -588,7 +590,15 @@ export const conflicts = memberProcedure
  */
 const resolveConflict = managerProcedure
   .use(notJob)
-  .input(z.object({ id: z.string().max(64), choice: z.enum(["accept", "decline", "mine", "plugin", "stem"]), reviewed: z.string().length(64) }))
+  .input(
+    z.object({
+      id: z.string().max(64),
+      choice: z.enum(["accept", "decline", "mine", "plugin", "stem"]),
+      reviewed: z.string().length(64),
+      /** `plugin` on a trigger on hold: how many waiting items the person was told it drops (`triggers.update`). */
+      expected: z.number().int().min(0).optional(),
+    }),
+  )
   .handler(async ({ input, context }) => {
     // Decided on the values the page showed: one that changed since (another update, an edit) is shown again.
     const [row] = await context.db
@@ -612,7 +622,7 @@ const resolveConflict = managerProcedure
       if ((await answerConflict(context, actor, input.id, input.choice === "accept", row.merged, report)) === "gone")
         throw new ORPCError("NOT_FOUND", message("plugins.override.conflictNotFound"));
     } else if (input.choice === "mine" || input.choice === "plugin") {
-      await ownerChoice(context, actor, input.id, input.choice);
+      await ownerChoice(context, actor, input.id, input.choice, input.expected);
     } else {
       const [c] = await context.db
         .select()
