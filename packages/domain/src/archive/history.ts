@@ -283,6 +283,7 @@ const Start = only({
   resume: only({ cliSession: Name.nullable(), sessionId: Named("sessions").nullable() }).nullable(),
   files: z.array(only({ fileId: Named("files"), path: Name })).max(MAX_RESULT_FILES),
 });
+/** What a person picks for a chat; what a rule chooses is a harness's model, whose name may be longer. */
 const Selection = { harnessId: Named("harnesses"), model: ChatSelection.shape.model, effort: Effort };
 const held = PendingAction.shape;
 const heldCall = held.call.unwrap().shape;
@@ -329,7 +330,7 @@ const StepRecord = only({
   finishedAt: Time.nullable(),
   harnessId: Id("harnesses").nullable(),
   /** What its agent's model rule chose. */
-  matched: only({ ...Selection, billing: rule.billing.unwrap().element }).nullable(),
+  matched: only({ ...Selection, model: Name.nullable(), billing: rule.billing.unwrap().element }).nullable(),
   working: z.boolean(),
   turnStatus: z.enum(TURN_STATUSES),
   turnId: Name.nullable(),
