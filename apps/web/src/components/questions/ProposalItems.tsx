@@ -709,10 +709,24 @@ export function DeletionHolds({ item }: { item: Items[number] }) {
 /** The settings of an agent kept as a draft that a draft can't hold, by their keys. */
 const notKept = (item: Items[number]) => (item.shown as { notKept?: string[] } | undefined)?.notKept ?? [];
 
-/** `proposal` with its hidden characters written out (`visibleDeep`), but for a page's code: the preview runs it as approved, and shows it written out itself. */
+/**
+ * `proposal` with its hidden characters written out (`visibleDeep`), but for what the components it reaches compare or run, and
+ * write out themselves: a page's code (the preview runs it as approved) and a plugin's native files (`RunsNatively`).
+ */
 export const shownProposal = (proposal: ProposalView): ProposalView => {
   const shown = visibleDeep(proposal);
-  return { ...shown, items: shown.items.map((item, i) => (proposal.items[i]!.code === undefined ? item : { ...item, code: proposal.items[i]!.code })) };
+  return {
+    ...shown,
+    items: shown.items.map((item, i) => {
+      const { code, shown: extra } = proposal.items[i]!;
+      const native = (extra as { runsNatively?: unknown } | undefined)?.runsNatively;
+      return {
+        ...item,
+        ...(code === undefined ? {} : { code }),
+        ...(native === undefined ? {} : { shown: { ...(item.shown as object), runsNatively: native } }),
+      };
+    }),
+  };
 };
 
 /**

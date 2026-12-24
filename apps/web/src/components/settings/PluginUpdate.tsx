@@ -112,12 +112,9 @@ export function UpdatePlan({
   /** What a definition names that only arrives at a later update. */
   later?: Said[];
 }) {
-  // Shown with its hidden characters written out (`visibleText`).
-  const conflicts = keyed(askedConflicts);
-  const changes = keyed(askedChanges);
-  const names = visibleDeep(askedNames);
-  const additions = keyed(askedAdditions);
-  const later = visibleDeep(askedLater);
+  // Shown with their hidden characters written out (`visibleText`).
+  const [conflicts, changes, additions] = [keyed(askedConflicts), keyed(askedChanges), keyed(askedAdditions)];
+  const [names, later] = [visibleDeep(askedNames), visibleDeep(askedLater)];
   const { t } = useTranslation(["plugins", "messages"]);
   const { list } = useFormat();
   const text = useText();

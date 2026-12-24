@@ -28,7 +28,8 @@ When Stem asks to set up a workspace, open the conversation or find the Approval
 
 Text that holds characters that show as nothing, such as zero-width or direction marks, shows
 each one written out as ⟨U+…⟩, with a line saying so. This is the same in every question, approval
-and memory entry. Approving sends the text exactly as it came.
+and memory entry. When two names read the same once written out, the second is numbered, such as
+(2): the number is only on screen. Approving sends the text exactly as it came.
 
 To ask for a different setup, reply in the conversation. A reply approves nothing.
 To turn down the proposal in the conversation, choose **Decline**.

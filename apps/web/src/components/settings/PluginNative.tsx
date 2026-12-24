@@ -71,6 +71,14 @@ export function RunsNatively({ after, before }: { after: NativeEntry[]; before?:
                 <p className="text-[13px] text-muted">{t("native.instructionsChanged")}</p>
               ) : diff ? (
                 <LineDiff lines={diff} />
+              ) : changed ? (
+                // Too large to diff: both versions, the pinned one struck.
+                <>
+                  <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-hover p-2 text-[12px] line-through">
+                    {visibleText(was.text ?? "")}
+                  </pre>
+                  <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-hover p-2 text-[12px]">{visibleText(now.text ?? "")}</pre>
+                </>
               ) : (
                 <pre className={`overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-hover p-2 text-[12px] ${removed ? "line-through" : ""}`}>
                   {visibleText((now ?? was)!.text ?? "")}

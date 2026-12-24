@@ -82,7 +82,7 @@ export function PluginInstallItem({ input: askedInput, shown: askedShown }: { in
         </ul>
       )}
       {shown?.community && <CommunitySkills community={shown.community} />}
-      {shown?.runsNatively && !shown.community && <RunsNatively after={shown.runsNatively} />}
+      {shown?.runsNatively && !shown.community && <RunsNatively after={askedShown!.runsNatively!} />}
       <p className="text-muted">{t("plugin.note")}</p>
     </div>
   );
