@@ -422,7 +422,10 @@ test("an invited person back from the provider chooses a password: the account, 
     ["workspace.invitationAccepted", scope.workspaceId, {}],
   ]);
   expect((await owner.auth.api.signInEmail({ body: { email: NEW.email, password: NEW_PASSWORD } })).user.id).toBe(made!.id);
-  expect(await signIn(owner)).toMatchObject({ to: "/", signedIn: true });
+  // From a browser with no session: the provider alone opens the new account.
+  const again = await signIn(owner);
+  expect(again).toMatchObject({ to: "/", signedIn: true });
+  expect((await owner.auth.api.getSession({ headers: new Headers({ cookie: cookiesOf(again.response.headers) }) }))?.user.id).toBe(made!.id);
   // Used once.
   await expect(step.accept()).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
