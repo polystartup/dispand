@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { SaveButton } from "@/components/ui/save";
@@ -14,8 +14,18 @@ const MAX = 1000;
 /** What the person knows and can answer: one text, shown to agents in every workspace they belong to. */
 export function ProfileDialog({ open, onOpenChange, returnFocus }: { open: boolean; onOpenChange: (open: boolean) => void; returnFocus?: () => void }) {
   const { t } = useTranslation("shell");
+  const codesShown = useRef(false);
+  const onCodes = useCallback((shown: boolean) => void (codesShown.current = shown), []);
+  // Leaving loses the backup codes on the page, so it asks first; staying gives the focus back to where it was.
+  const [leaving, setLeaving] = useState(false);
+  const before = useRef<Element>(null);
+  const change = (next: boolean) => {
+    if (next || !codesShown.current) return onOpenChange(next);
+    before.current = document.activeElement;
+    setLeaving(true);
+  };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={change}>
       <DialogContent
         onCloseAutoFocus={(event) => {
           if (returnFocus) {
@@ -26,9 +36,29 @@ export function ProfileDialog({ open, onOpenChange, returnFocus }: { open: boole
       >
         <DialogTitle>{t("profile.title")}</DialogTitle>
         <DialogDescription>{t("profile.hint")}</DialogDescription>
-        <ProfileForm onDone={() => onOpenChange(false)} />
+        <ProfileForm onDone={() => change(false)} />
         <PasswordForm />
-        <TwoFactorForm />
+        <TwoFactorForm onCodes={onCodes} />
+        <Dialog open={leaving} onOpenChange={setLeaving}>
+          <DialogContent onCloseAutoFocus={() => (before.current as HTMLElement | null)?.focus()}>
+            <DialogTitle>{t("twoFactor.leaveTitle")}</DialogTitle>
+            <DialogDescription>{t("twoFactor.leaveText")}</DialogDescription>
+            <div className="flex flex-wrap justify-end gap-2">
+              <DialogClose asChild>
+                <Button variant="outline">{t("twoFactor.stay")}</Button>
+              </DialogClose>
+              <Button
+                variant="destructive"
+                onClick={() => {
+                  setLeaving(false);
+                  onOpenChange(false);
+                }}
+              >
+                {t("twoFactor.leave")}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
       </DialogContent>
     </Dialog>
   );

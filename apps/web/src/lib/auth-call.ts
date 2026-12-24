@@ -62,6 +62,12 @@ export function codeErrorMessage(t: TFunction<"auth">, error: unknown): string {
   return status === 400 ? t("error.other") : authErrorMessage(t, error);
 }
 
+/**
+ * Whether a refusal of a signed-in person's two-factor call means their session ended. With none, Better Auth takes a code for a
+ * sign-in's, and says that sign-in has no cookie.
+ */
+export const sessionEnded = (error: unknown) => error instanceof AuthCallError && error.status === 401 && error.code !== "INVALID_CODE";
+
 /** Whether the account's codes, backup codes included, are refused for now. */
 export const codesAreLocked = (error: unknown) => error instanceof AuthCallError && error.code === "ACCOUNT_TEMPORARILY_LOCKED";
 
@@ -77,11 +83,12 @@ export const signIn = async (email: string, password: string) => {
   return { needsCode };
 };
 
-const bare = (typed: string) => typed.replace(/[\s-]/g, "");
+/** A typed code without its spaces and hyphens. */
+export const bareCode = (typed: string) => typed.replace(/[\s-]/g, "");
 
 /** Finishes a sign-in with six digits from an authenticator app, or anything else as a backup code; spaces and hyphens don't count. */
 export const signInWithCode = async (typed: string) => {
-  const code = bare(typed);
+  const code = bareCode(typed);
   await (/^\d{6}$/.test(code)
     ? authCall(() => authClient.twoFactor.verifyTotp({ code }))
     : // Better Auth compares the whole code, with the hyphen it put after the fifth character.
@@ -130,7 +137,7 @@ export const startTwoFactor = async (password: string) => {
 };
 
 /** Turns two-factor on with a code that proves the app has the secret (spaces and hyphens ignored). */
-export const confirmTwoFactor = (code: string) => authCall(() => authClient.twoFactor.verifyTotp({ code: bare(code) }));
+export const confirmTwoFactor = (code: string) => authCall(() => authClient.twoFactor.verifyTotp({ code: bareCode(code) }));
 
 export const stopTwoFactor = (password: string) => authCall(() => authClient.twoFactor.disable({ password }));
 

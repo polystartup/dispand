@@ -153,7 +153,8 @@
   Sessions already open on other devices stay as they are.
   The secret and the backup codes are stored encrypted ([cryptography.md](cryptography.md)); the backup codes are
   answered only when made. The page draws the QR code itself, so the secret goes to no other service, and keeps the
-  secret and the codes only while their step is open. Turning it on or off writes a `profile.twoFactorEnabled` or
+  secret and the codes only while their step is open; downloading the codes goes through a blob made on the click, so
+  no address in the browser's history holds them. Turning it on or off writes a `profile.twoFactorEnabled` or
   `profile.twoFactorDisabled` Audit row in each workspace the person can open, saying only `by`: `self` or `owner`.
   The ways back in are a backup code, the organization's owner (`organization.disableTwoFactor`: never a manager, a Job or an
   agent's tool, never for themself, and refused (`FORBIDDEN`) for a person who belongs to another organization too: the account is
