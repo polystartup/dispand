@@ -164,13 +164,13 @@ const json = (value: Record<string, unknown>): CallToolResult => ({ content: [{ 
 
 const FOLDER = { type: "string", description: "The folder, INBOX by default." };
 const ID = { type: "string", description: "The message's id, as search_messages gives it." };
+// `additionalProperties: false` on the writes alone: a read ignores a field it doesn't have, as nothing was approved.
 const TOOLS: Tool[] = [
   {
     name: "search_messages",
     description: `Search a folder's messages, newest first, ${PAGE_SIZE} a page. Give the page's \`next\` as \`cursor\` for the next one.`,
     inputSchema: {
       type: "object",
-      additionalProperties: false,
       properties: {
         query: { type: "string", description: "Words to find in the headers or the text." },
         folder: FOLDER,
@@ -183,7 +183,7 @@ const TOOLS: Tool[] = [
   {
     name: "get_message",
     description: "Read one message: its headers, its text, and the list of its attachments.",
-    inputSchema: { type: "object", additionalProperties: false, properties: { id: ID, folder: FOLDER }, required: ["id"] },
+    inputSchema: { type: "object", properties: { id: ID, folder: FOLDER }, required: ["id"] },
     annotations: { readOnlyHint: true },
   },
   {
@@ -191,7 +191,6 @@ const TOOLS: Tool[] = [
     description: `Read one attachment of a message, at most ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MiB, as a file.`,
     inputSchema: {
       type: "object",
-      additionalProperties: false,
       properties: { id: ID, folder: FOLDER, attachment: { type: "integer", minimum: 0, description: "Its index in get_message's list." } },
       required: ["id", "attachment"],
     },
@@ -239,7 +238,7 @@ const TOOLS: Tool[] = [
 
 const SCHEMAS = new Map(TOOLS.map((tool) => [tool.name, z.fromJSONSchema(tool.inputSchema as z.core.JSONSchema.JSONSchema)]));
 
-/** Why an action can't take these arguments, naming each it can't use: what a person approved is never dropped. */
+/** Why an action can't take these arguments, naming each a write can't use: what a person approved is never dropped. */
 function refusal(name: string, args: Record<string, unknown>): string | undefined {
   const checked = SCHEMAS.get(name)!.safeParse(args);
   if (!checked.success) return z.prettifyError(checked.error);

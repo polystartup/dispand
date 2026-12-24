@@ -21,7 +21,7 @@ Anyone in the workspace whose agents are given the tool can read the mailbox it 
 
 A reply joins the original's conversation. A draft reply keeps the original's subject and quotes it under your text; `to` and `cc` given replace the people it would go to. A reply sent goes only to the addresses given, with the subject given, and doesn't quote the original.
 
-When an agent asks to send, the question shows the whole message: the addresses, the subject and the text. What you approve is exactly what goes out: an action given something it can't use (a blind copy, an attachment, another subject for a draft reply) is refused, and the agent is told which. A draft you edit in your mail app afterwards is never sent by Dispand.
+When an agent asks to send, the question shows the whole message: the addresses, the subject and the text. What you approve is exactly what goes out: a draft or a message given something it can't use (a blind copy, an attachment, another subject for a draft reply) is refused, and the agent is told which. A draft you edit in your mail app afterwards is never sent by Dispand.
 
 If Microsoft's answer to a send or a draft is lost, or doesn't come within 45 seconds, the agent is told that it may have gone through, and to check Sent Items or Drafts before trying again.
 

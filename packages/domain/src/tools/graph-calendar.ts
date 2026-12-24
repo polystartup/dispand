@@ -205,7 +205,7 @@ export function graphCalendarServer(): InProcessServer {
       "list_calendars",
       {
         description: `The person's calendars, ${PAGE_SIZE} a page: their ids, names, whether each is the default and whether it can be changed.`,
-        inputSchema: z.strictObject({ pageToken: PageToken }),
+        inputSchema: z.object({ pageToken: PageToken }),
         annotations: { readOnlyHint: true },
       },
       run(async ({ pageToken }) => {
@@ -230,7 +230,7 @@ export function graphCalendarServer(): InProcessServer {
       "list_events",
       {
         description: `The events between two times, earliest first, ${PAGE_SIZE} a page; each occurrence of a recurring event is listed, with its series' id. Pass \`next\` back as \`pageToken\` for the next page.`,
-        inputSchema: z.strictObject({ ...Range, calendarId: CalendarId, timeZone: ShownIn, pageToken: PageToken }),
+        inputSchema: z.object({ ...Range, calendarId: CalendarId, timeZone: ShownIn, pageToken: PageToken }),
         annotations: { readOnlyHint: true },
       },
       run(async ({ timeZone, pageToken, ...range }) => {
@@ -246,7 +246,7 @@ export function graphCalendarServer(): InProcessServer {
       "get_event",
       {
         description: "One event: its times, place, organizer, attendees and their answers, its text, its recurrence and its online meeting link.",
-        inputSchema: z.strictObject({ id: z.string().min(1).max(500), timeZone: ShownIn }),
+        inputSchema: z.object({ id: z.string().min(1).max(500), timeZone: ShownIn }),
         annotations: { readOnlyHint: true },
       },
       run(async ({ id, timeZone }) => {
@@ -268,7 +268,7 @@ export function graphCalendarServer(): InProcessServer {
       "find_free_time",
       {
         description: `The free stretches between two times in the person's calendar, at least \`minutes\` long, over at most ${FREE_DAYS} days. Events shown as free or working elsewhere don't take the time.`,
-        inputSchema: z.strictObject({
+        inputSchema: z.object({
           ...Range,
           minutes: z.number().int().min(5).max(1440).default(30).describe("The shortest stretch worth listing"),
           calendarId: CalendarId,

@@ -45,7 +45,7 @@ export function graphMailServer(): InProcessServer {
       "search_messages",
       {
         description: `Search the mailbox, newest first, ${PAGE_SIZE} a page: a query searches every folder unless one is given; without a query, lists a folder (the inbox by default). \`since\` keeps messages received at or after that time. Pass \`next\` back as \`pageToken\` for the next page.`,
-        inputSchema: z.strictObject({
+        inputSchema: z.object({
           query: z.string().max(500).optional().describe("Words to search for (subject, body, people)"),
           folder: z.string().max(200).optional().describe("A folder: inbox (default), sentitems, drafts, archive, or a folder id"),
           since: z.iso.datetime({ offset: true }).optional().describe("ISO time: only messages received at or after it"),
@@ -78,7 +78,7 @@ export function graphMailServer(): InProcessServer {
       "get_message",
       {
         description: "One message: its headers, its body as text, and its attachments (name, type, size).",
-        inputSchema: z.strictObject({ id: z.string().min(1).max(500) }),
+        inputSchema: z.object({ id: z.string().min(1).max(500) }),
         annotations: { readOnlyHint: true },
       },
       run(async ({ id }) => {
@@ -109,7 +109,7 @@ export function graphMailServer(): InProcessServer {
       "get_attachment",
       {
         description: `One attachment of a message, as a file; at most ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MiB.`,
-        inputSchema: z.strictObject({ messageId: z.string().min(1).max(500), attachmentId: z.string().min(1).max(500) }),
+        inputSchema: z.object({ messageId: z.string().min(1).max(500), attachmentId: z.string().min(1).max(500) }),
         annotations: { readOnlyHint: true },
       },
       run(async ({ messageId, attachmentId }) => {

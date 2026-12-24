@@ -445,19 +445,33 @@ describe("fields a person approved", () => {
       (error: ToolError) => `${error.say.key} ${JSON.stringify(error.say.values)}`,
     );
 
-  test("every action refuses by name, before it connects, a field it doesn't have and one of another type", async () => {
+  /** The actions that change something: a new one is named here, and one marked as a read fails. */
+  const WRITES = ["create_draft", "send_message"];
+
+  test("a write refuses by name, before it connects, a field it doesn't have, and every action one of another type", async () => {
     const { tools, lookups } = connector();
     const actions = await tools.listActions(target());
+    expect(actions.filter((a) => !a.readOnly).map((a) => a.name)).toEqual(WRITES);
     lookups.length = 0;
     for (const { name, inputSchema } of actions) {
       const properties = inputSchema.properties as Record<string, { type: string }>;
       const valid = Object.fromEntries(Object.entries(properties).map(([field, { type }]) => [field, type === "integer" ? 0 : "x"]));
-      expect(await said(tools, name, { ...valid, bcc: "legal@mail.test" }), name).toContain("bcc");
+      if (WRITES.includes(name)) expect(await said(tools, name, { ...valid, bcc: "legal@mail.test" }), name).toContain("bcc");
       for (const field of Object.keys(properties)) expect(await said(tools, name, { ...valid, [field]: ["x"] }), name).toMatch(new RegExp(`\\b${field}\\b`));
     }
     for (const name of ["create_draft", "send_message"])
       expect(await said(tools, name, { to: "sam@mail.test", subject: "Hi", body: "x", folder: "Asks" }), name).toContain("folder");
     expect(lookups).toEqual([]);
+  });
+
+  test("a read ignores a field it doesn't have: a saved poll may give another provider's", async () => {
+    await deliver("Polled", [{ raw: withAttachment("Offer"), at: new Date() }]);
+    const { tools } = connector();
+    const searched = await tools.callAction(target(), "search_messages", { folder: "Polled", pageSize: 50 }, signal());
+    expect(searched.structured).toMatchObject({ messages: [{ subject: "Offer" }] });
+    const [{ id }] = searched.structured!.messages as [{ id: string }];
+    expect(await said(tools, "get_message", { folder: "Polled", id, format: "full" })).toBeNull();
+    expect(await said(tools, "get_attachment", { folder: "Polled", id, attachment: 0, format: "full" })).toBeNull();
   });
 
   test("an address that isn't one is refused by name: nothing is saved or sent to the others", async () => {
@@ -488,9 +502,9 @@ describe("fields a person approved", () => {
         await client.logout();
       }
     };
-    const writes = (await tools.listActions(target())).filter((a) => !a.readOnly);
+    const writes = (await tools.listActions(target())).filter((a) => WRITES.includes(a.name));
     const folders: Record<string, string> = { create_draft: "Drafts", send_message: "Sent" };
-    expect(writes.map((a) => a.name)).toEqual(Object.keys(folders));
+    expect(Object.keys(folders)).toEqual(WRITES);
     for (const { name, inputSchema } of writes) {
       // A field added to the action is added here.
       expect(Object.keys(inputSchema.properties as object).sort()).toEqual(Object.keys(args).sort());

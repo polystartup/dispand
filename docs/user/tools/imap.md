@@ -22,7 +22,7 @@ For Gmail, use [Gmail](gmail.md). Outlook.com, Hotmail and Live addresses don't 
 | Create a draft (`create_draft`) | Saves a new message, or a reply in its thread, in your Drafts folder: you review and send it from your mail app | No |
 | Send a message (`send_message`) | Sends a new message, or a reply in its thread (its recipients and subject always given, so the question shows them), through your provider's outgoing mail server, and keeps a copy in your Sent folder (Gmail keeps its own) | Yes |
 
-The question before a message goes out shows the whole message: its recipients, subject and text, as the agent will send it. An action given something it can't use (a blind copy, an attachment, an address that isn't one) is refused, and the agent is told which: nothing is sent without it.
+The question before a message goes out shows the whole message: its recipients, subject and text, as the agent will send it. A draft or a message given something it can't use (a blind copy, an attachment, an address that isn't one) is refused, and the agent is told which: nothing is sent without it.
 
 :::self-hosted
 An install whose network blocks the outgoing mail ports turns sending off (`DISPAND_MAIL_SMTP=off`, see [Configuration](../self-hosting/configuration.md)): mail tools then don't offer **Send a message**, and you send drafts from your mail app.

@@ -36,6 +36,13 @@ const WRITES: Record<string, Record<string, Args[]>> = {
   },
 };
 
+const RANGE = { start: "2026-12-24T00:00:00Z", end: "2026-12-25T00:00:00Z" };
+/** A call each read action takes. An action is listed here or in `WRITES`, whatever it says of itself. */
+const READS: Record<string, Record<string, Args>> = {
+  "microsoft-mail": { search_messages: {}, get_message: { id: "m1" }, get_attachment: { messageId: "m1", attachmentId: "a1" } },
+  "microsoft-calendar": { list_calendars: {}, list_events: RANGE, get_event: { id: "e2" }, find_free_time: RANGE },
+};
+
 const isObject = (v: unknown): v is Args => typeof v === "object" && v !== null && !Array.isArray(v);
 /** Every object among the arguments, by its path, the whole first. */
 const objects = (args: Args, path: string[] = []): string[][] => [
@@ -59,8 +66,10 @@ test.each(Object.keys(WRITES))("%s: every field of every write reaches Microsoft
   const s = await setup(OPERATOR, catalogId);
   await connect(s);
   const { actions } = await row(s);
+  // A new action is named a read or a write here, and a write marked as a read fails.
+  expect(actions.filter((a) => a.readOnly).map((a) => a.name)).toEqual(Object.keys(READS[catalogId]!));
   const writes = actions.filter((a) => !a.readOnly);
-  expect(Object.keys(WRITES[catalogId]!)).toEqual(writes.map((a) => a.name));
+  expect(writes.map((a) => a.name)).toEqual(Object.keys(WRITES[catalogId]!));
   for (const { name, inputSchema } of writes) {
     const examples = WRITES[catalogId]![name]!;
     const given = new Map<string, Set<string>>();
@@ -93,13 +102,15 @@ test.each(Object.keys(WRITES))("%s: every field of every write reaches Microsoft
   }
 });
 
-test("a read refuses by name a field it doesn't have, rather than answer as if it had used it", async () => {
-  for (const catalogId of Object.keys(WRITES)) {
+test("a read ignores a field it doesn't have: nothing was approved, and a saved poll may give another tool's", async () => {
+  for (const [catalogId, reads] of Object.entries(READS)) {
     const s = await setup(OPERATOR, catalogId);
     await connect(s);
-    const reads = (await row(s)).actions.filter((a) => a.readOnly);
-    expect(reads.length).toBeGreaterThan(0);
-    for (const { name } of reads) expect(await outcome(s, name, { notAField: "x" }), name).toMatchObject({ refused: expect.stringContaining("notAField") });
+    for (const [name, args] of Object.entries(reads)) {
+      const plain = await callAction(s, name, args);
+      expect(plain.result, name).toMatchObject({ isError: false });
+      expect((await callAction(s, name, { ...args, notAField: "x" })).result, name).toEqual(plain.result);
+    }
   }
 });
 
