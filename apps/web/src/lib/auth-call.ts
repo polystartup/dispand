@@ -99,6 +99,9 @@ export const linkedProviders = async () =>
 /** Unlinks one of `linkedProviders`. Better Auth refuses (`SESSION_NOT_FRESH`) when the session is older than a day: `sessionIsOld`. */
 export const unlinkProvider = (accountId: string) => authCall(() => authClient.unlinkAccount({ accountId } as never));
 
+/** Takes the browser to the provider's address (a full page load, away from the app). */
+export const goTo = (url: string) => window.location.assign(url);
+
 export const sessionIsOld = (error: unknown) => error instanceof AuthCallError && error.code === "SESSION_NOT_FRESH";
 
 /** A typed code without its spaces and hyphens. */
