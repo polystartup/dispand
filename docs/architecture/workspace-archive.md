@@ -104,7 +104,7 @@ These kinds may pass it, each character counted at six bytes:
 | `pages` | 25 MB | 20 versions of 200,000 characters |
 | `workflows` | 605 MB by its schema, 1.25 MiB by the request that saves it | 50 steps of 200 inputs |
 | `plugins` | 60 MB | The 100 agents it drafted |
-| `pluginTables` | 15 MB | A definition of 200 fields with 100 choices each |
+| `pluginTables` | 30 MB | A definition an update keeps, of 400 fields with 100 choices each |
 | `tools` | 160 MB | 200 actions, each with two schemas of 64 KiB |
 | `agents` | 6.1 MB | Two system prompts, and 800 rules |
 | `triggers` | 1.4 MB | Two texts of instructions |
@@ -151,7 +151,7 @@ Any other fits a line. They are split rather than moved to files, as what a page
   skill site, which serves only its latest version): with its files. `generated` (what an approved setup made): with the
   agents it drafted, as it has no package. An element of a plugin keeps the plugin's values and which of them its owner
   changed (`plugin`); a table's are in `pluginTables`. A definition is as the product keeps it, its parent waiting for a field or a
-  table that the next update offers again included.
+  table that the next update offers again included, and up to 400 fields: the new one's, and those of the old one still to be removed.
 - **Triggers go on from where they were.** `enabled`, `nextFireAt`, `lastCheckedAt`, `pollCursor` and every item seen travel
   as they are, so an import turns on what was on, with no new baseline and no item twice. What was waiting is an item with
   the status `deferred`, or a change: `matched: false` when no trigger was matched with it yet, else `waitingTriggerIds`.
@@ -281,7 +281,7 @@ own, and no kind has a number of records: what the reader keeps of them all is o
 | --- | --- | --- |
 | What the reader holds of all records (`heldBytes`) | 128 MiB: 16 million rows, or 1.8 million files, or as many of each as fit | None |
 | A record's characters, a text in pieces counted twice | 41,048,576 | 40,000,000: a change of a row of 200 cells of 100,000, before and after |
-| A record's values: its lists, objects, commas and keys | 200,000 | 101,000: a plugin's table of 200 fields with 100 choices each |
+| A record's values: its lists, objects, commas and keys | 210,000 | 204,000: a plugin's table of 200 fields, beside the 200 of its update, with 100 choices each |
 | A line: one record, or a part of one | 1 MiB | None: a longer record is several |
 | Lists and objects in a line of tables, fields, rows or files | 202 | 202: a row's own, its cells, and a list of files in each |
 | A text kept in its record, where it may have an entry of its own | 1,000,000 characters | None: a longer one is streamed |
@@ -312,21 +312,21 @@ from the archive. What it holds is a sum of the ceilings, whatever the archive:
 | --- | --- |
 | Of all records together, in typed arrays outside the heap (`numbers.ts`, `held.ts`, `known.ts`): 8 bytes for each id, sorted; at the place of its id, what others are checked by; and while a kind is checked, 15 for each thing there is one of, or that is counted, dropped after it | 128 MiB (`MAX_HELD_BYTES`) |
 | The texts of the largest record, two bytes a character | 78.3 MiB (2 × `MAX_RECORD_CHARACTERS`) |
-| Its values, 90 bytes each, as they were parsed and as the schema gives them | 34.3 MiB (2 × 90 × `MAX_RECORD_VALUES`) |
+| Its values, 90 bytes each, as they were parsed and as the schema gives them | 36.0 MiB (2 × 90 × `MAX_RECORD_VALUES`) |
 | An address of a plugin's, parsed to tell its secrets: 32 bytes for each of its 1,048,576 characters. One longer is never parsed: it is ASCII, and what the whole one shows | 32 MiB |
 | A line, a `SKILL.md`, a file's piece, and what a check makes and drops | 16 MiB |
-| **In all (`MOST_HELD`)** | **288.6 MiB** |
+| **In all (`MOST_HELD`)** | **290.3 MiB** |
 
 `heldBytes` (`checks.ts`) computes the first from the manifest's counts, before any record is read: a table takes 19 bytes, a
 field 17, a choice 15, a file 73, a tool 44, a trigger 10, any other 8, and the most of 15 or 30 more for each record of one kind.
 The writer computes it too, and refuses such a workspace before it writes anything. Two records are never held at once: every loop
 over them drops one before the next is read (`each`).
 
-In a container of 1 GB, Node's heap is 536 MB, of which the app uses 220. Were all of the sum in it, it would leave the app 233 MB; almost half of it is outside.
+In a container of 1 GB, Node's heap is 536 MB, of which the app uses 220. Were all of the sum in it, it would leave the app 231 MB; almost half of it is outside.
 
 Measured, each in a process of its own, at the most held once garbage was collected:
 
-| A valid archive, or one refused | Heap | Outside it | Both, of 288.6 MiB |
+| A valid archive, or one refused | Heap | Outside it | Both, of 290.3 MiB |
 | --- | --- | --- | --- |
 | Two changes of 398 cells of 100,000 Chinese characters each, and little else | 78 MiB | 0 | 78 MiB |
 | A sign-in's document of 38,000,000 Chinese characters, refused at the piece that passes its limit, beside those two | 76 MiB | 0 | 76 MiB |

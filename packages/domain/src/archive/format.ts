@@ -42,9 +42,9 @@ export const MAX_RECORD_CHARACTERS = 2 * MAX_FIELDS * CELL_LIMITS["long-text"] +
 /**
  * The values of one record, its parts together, counted as its lists, objects, commas and keys: a ceiling on text alone doesn't
  * bound what a record takes. JSON someone else defines is a text, and counts none. The product's largest is a table's
- * definition by its plugin, of `MAX_FIELDS` fields with 100 choices each: 101,000.
+ * definition as an update keeps it, of twice `MAX_FIELDS` fields with 100 choices each: 204,000.
  */
-export const MAX_RECORD_VALUES = 200_000;
+export const MAX_RECORD_VALUES = 210_000;
 /** What a value takes once parsed, at most: an object under a key of its own, two of them, takes 176 bytes. */
 const VALUE_BYTES = 90;
 /** A longer text of a place that takes one so (`LONG`) is an entry of its own, read a piece at a time and never held. */

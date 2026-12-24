@@ -237,7 +237,8 @@ export async function applyTable(
 
 /**
  * The definition a table keeps as merged after its changes: the plugin's new one, but for `again`, kept as they were so the next
- * update offers them. `applied`: the keys of the changes made to the table. It is always a definition a plugin could have.
+ * update offers them. `applied`: the keys of the changes made to the table. It is a definition a plugin could have, but that it
+ * may have twice as many fields: each new one, and each of the table's own whose removal is offered again.
  */
 export function definitionAfter(plan: TablePlan, again: TableChange[], applied: string[]): PrimitiveDefinition {
   const lower = (s: string | null) => (s ?? "").toLowerCase();
