@@ -244,3 +244,15 @@ test("its telemetry holds counts only", async () => {
   expect(all).not.toContain("Clerk");
   expect(all).not.toContain("Ship");
 });
+
+test("each row names its agent and trigger, and `until` ends the Jobs counted, 7 days after `since` at most", async () => {
+  const { bob, job } = await setup();
+  await job("run_old", ago(30 * 24));
+  await job("run_new", ago(1));
+  const read = (since: Date, until?: Date) => call(router.questions.away, { since, until, timeZone: "UTC" }, { context: { ...bob, now: () => NOW } });
+  const past = await read(ago(31 * 24), ago(29 * 24));
+  expect(past.since).toEqual(ago(31 * 24));
+  expect(past.jobs.rows).toEqual([expect.objectContaining({ agentName: "Clerk", triggerName: "A", jobs: 1 })]);
+  expect((await read(ago(60 * 24), ago(29 * 24))).since).toEqual(ago(36 * 24));
+  expect((await read(ago(2))).jobs.totals.jobs).toBe(1);
+});

@@ -62,6 +62,10 @@ const ALSO = new Set([
   "notification_settings.job_failed", // a flag
   "notification_settings.push", // a flag
   "notification_settings.email", // a flag
+  "notification_settings.summary_hour", // an hour, which schedules the morning summary
+  "notification_settings.summary_time_zone", // the zone that hour is read in
+  "morning_summaries.summarized_on", // a day
+  "morning_summaries.summarized_from", // a time
 ]);
 /** Whether SYSTEM may read `table.column`. */
 const allowed = (table: string, column: string) => ALLOWED.test(column) || ALSO.has(`${table}.${column}`);
@@ -87,6 +91,7 @@ const HANDED_ON: [string, string, string][] = [
   ["packages/domain/src/engine/discovery.ts", "listing", "the scheduler's listings: each replayed below"],
   ["packages/domain/src/engine/scheduler.ts", "() => this.beat()", "a tick splits its passes by workspace (`eachScope`, `inRunScope`): replayed below"],
   ["packages/domain/src/push/sender.ts", "() => this.flush()", "a flush splits its sends by recipient (`eachScope`)"],
+  ["packages/domain/src/push/sender.ts", "() => this.summarize()", "a sweep of the morning summaries splits its sends by recipient (`eachScope`)"],
   ["packages/domain/src/spending/items.ts", "() => upgraded(db, now, { told: false })", "startup: an upgrade of the spending items, before any request"],
   [
     "packages/domain/src/workspace/purge.ts",

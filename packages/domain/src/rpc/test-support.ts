@@ -61,6 +61,7 @@ export const READERS: Record<string, (s: Ids) => unknown[]> = {
   "questions.setups": once,
   "questions.stuck": once,
   "questions.away": () => [{ since: new Date(Date.now() - 7 * 86_400_000), timeZone: "UTC" }],
+  "questions.summary": once,
   "questions.count": once,
   "questions.stream": once,
   "memories.list": (s) => [{ scope: "workspace" }, ...s.agents.flatMap((agentId) => ["agent", "person"].map((scope) => ({ scope, agentId })))],

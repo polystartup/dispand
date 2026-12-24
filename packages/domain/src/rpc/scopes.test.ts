@@ -152,6 +152,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "questions.setups",
     "questions.stopJobLimit",
     "questions.stuck",
+    "questions.summary",
     "rows.import",
     "rows.importNew",
     "runners.approvePairing",

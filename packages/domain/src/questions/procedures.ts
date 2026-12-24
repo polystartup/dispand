@@ -40,6 +40,7 @@ import { message } from "../messages/index.ts";
 import { inStreamScope, untilRefused, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
 import { type Access, authorize, hasRole } from "../workspace/authorize.ts";
+import { lastSummary } from "../notifications/summary.ts";
 import { awaySummary } from "./away.ts";
 import { failingPolls, heldRunners, lostSignIns } from "./stuck.ts";
 import { answerItem, inbox, ofWorkspace } from "./answer.ts";
@@ -432,11 +433,16 @@ const stuck = memberProcedure.use(notJob).handler(async ({ context }) => ({
 /** What the person comes back to (`awaySummary`): theirs alone, after the Inbox's own check at use. */
 const away = memberProcedure
   .use(notJob)
-  .input(z.object({ since: z.date(), timeZone: z.string().max(64).refine(knownTimezone, "workflows.schedule.unknownTimezone") }))
+  .input(z.object({ since: z.date(), until: z.date().optional(), timeZone: z.string().max(64).refine(knownTimezone, "workflows.schedule.unknownTimezone") }))
   .handler(async ({ input, context }) => {
     await checkListed(context);
     return awaySummary(context.db, { userId: context.actorId, workspaceId: context.access.workspaceId }, { ...input, now: context.now?.() });
   });
+
+/** The period of the person's last morning summary in the workspace, for its page; null before their first. */
+const summary = memberProcedure
+  .use(notJob)
+  .handler(({ context }) => lastSummary(context.db, { userId: context.actorId, workspaceId: context.access.workspaceId }));
 
 const countPending = memberProcedure.handler(({ context }) => pendingCount(context));
 
@@ -660,4 +666,19 @@ const stopJobLimit = memberProcedure
     return { jobs: stopped.length };
   });
 
-export const questions = { list, notices, setups, stuck, away, count: countPending, stream, answer, consent, acknowledge, mute, letGoOn, stopJobLimit };
+export const questions = {
+  list,
+  notices,
+  setups,
+  stuck,
+  away,
+  summary,
+  count: countPending,
+  stream,
+  answer,
+  consent,
+  acknowledge,
+  mute,
+  letGoOn,
+  stopJobLimit,
+};

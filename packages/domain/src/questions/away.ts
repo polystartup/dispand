@@ -1,6 +1,6 @@
-import { and, asc, eq, isNotNull, lte, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { agents, questions, runs, workflows } from "../db/schema.ts";
+import { agents, questions, runs, triggers, workflows } from "../db/schema.ts";
 import { nextMove } from "../engine/routing.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { jobCounts } from "../jobs/counts.ts";
@@ -29,17 +29,17 @@ const totalsOf = (rows: JobRow[]) =>
   Object.fromEntries(SUMMED.map((key) => [key, rows.reduce((sum, r) => sum + r[key], 0)])) as Record<(typeof SUMMED)[number], number>;
 
 /**
- * The person's summary in the workspace, from `since` (at most `MAX_AWAY_MS` ago) to `now`. The caller settles their escalations
+ * The person's summary in the workspace, its Jobs from `since` (at most `MAX_AWAY_MS` before) to `until`, now by default. The caller settles their escalations
  * first (`checkListed`), as for the Inbox. `movingOn`: the Questions waiting for them whose hop lapses within a day, one
  * already lapsed that the sweep hasn't moved yet included; `lastHop`: read now, lapsing closes it unanswered instead of asking someone else.
  */
 export function awaySummary(
   db: Db,
   { userId, workspaceId }: Answerer,
-  { since, now = new Date(), timeZone }: { since: Date; now?: Date; /** A zone's name the caller checked. */ timeZone: string },
+  { since, now = new Date(), until = now, timeZone }: { since: Date; now?: Date; until?: Date; /** A zone's name the caller checked. */ timeZone: string },
 ) {
   return inSpan(traces, "questions.away", {}, errorKind, async (span) => {
-    const from = new Date(Math.max(since.getTime(), now.getTime() - MAX_AWAY_MS));
+    const from = new Date(Math.max(since.getTime(), until.getTime() - MAX_AWAY_MS));
     const readable = readableRun({ db, ownerId: userId });
     const lapsing = await db
       .select({
@@ -76,7 +76,30 @@ export function awaySummary(
       return out;
     });
     const waits = await waitingOf(db, userId, workspaceId);
-    const rows = await jobCounts(db, { workspaceId }, { from, to: now, timeZone, bucket: "none", ownerId: userId, unattended: true, readable });
+    const counted = await jobCounts(db, { workspaceId }, { from, to: until, timeZone, bucket: "none", ownerId: userId, unattended: true, readable });
+    const named = async (table: typeof agents | typeof triggers, ids: (string | null)[]) =>
+      new Map(
+        (
+          await db
+            .select({ id: table.id, name: table.name })
+            .from(table)
+            .where(
+              inArray(
+                table.id,
+                ids.filter((id) => id !== null),
+              ),
+            )
+        ).map((r) => [r.id, r.name]),
+      );
+    const agentNames = await named(
+      agents,
+      counted.map((r) => r.agentId),
+    );
+    const triggerNames = await named(
+      triggers,
+      counted.map((r) => r.triggerId),
+    );
+    const rows = counted.map((r) => ({ ...r, agentName: agentNames.get(r.agentId ?? "") ?? null, triggerName: triggerNames.get(r.triggerId ?? "") ?? null }));
     const totals = totalsOf(rows);
     span.setAttributes({ "dispand.away.moving_on": movingOn.length, "dispand.away.waiting": waits.count, "dispand.away.jobs": totals.jobs });
     counts.counter("dispand.away.reads").add(1);

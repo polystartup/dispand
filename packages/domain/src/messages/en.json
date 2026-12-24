@@ -585,7 +585,8 @@
     "trialApproval_one": "{{agent}}'s trial needs your decision. Nothing happens unless you approve, and what you approve happens for real.",
     "trialApproval_other": "{{agent}}'s trial needs your decision, and {{count}} items wait in all. What you approve happens for real.",
     "failed_one": "A Job of {{agent}} failed.",
-    "failed_other": "A Job of {{agent}} failed, and {{count}} Jobs failed in all."
+    "failed_other": "A Job of {{agent}} failed, and {{count}} Jobs failed in all.",
+    "summary": "Your morning summary is ready."
   },
   "engine": {
     "selectionSteered": "This conversation received text from an agent that can't change the workspace: it goes on only on a cloud harness, or on a runner updated since.",
