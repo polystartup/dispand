@@ -148,9 +148,10 @@ Any other fits a line. They are split rather than moved to files: a file counts 
   `fieldIds` watches no field, and `null` any.
 - **A page's code** calls tables and fields by their ids. Each is written `{{dispand:t1}}` in it, and an import puts the new
   id there.
-- **Secrets** are given already opened: the format opens and seals nothing. A record names whose it is, the `field`, and for a
-  header its name and the `origin` it was sealed under, which must be the tool's. A webhook's URL travels as its hash, all
-  that is kept. No problem holds a secret's value.
+- **Secrets** are given already opened: the format opens and seals nothing. A record names whose it is, the `field`, and for
+  a header its name and the `origin` it was sealed under, which must be the tool's. A model's address with a user name or a
+  password must be the one its harness shows, without them, so that prompts and keys go nowhere else. A webhook's URL
+  travels as its hash, all that is kept. No problem holds a secret's value.
 
 ```json
 {"id":"tr5","ownerId":"p1","agentId":"ag1","enabled":true,"name":"New mail","config":{"kind":"poll","toolId":"tl1","action":"search",…},"nextFireAt":"2026-03-09T08:00:00.000Z",…}

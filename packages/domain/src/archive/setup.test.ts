@@ -791,6 +791,17 @@ test("a secret names a record that has it, and the address it was kept for", asy
   const elsewhere = (record: string, id: string) => [{ key: "archive.secretOrigin", values: { record, id } }];
   expect(await forged("secrets", "s3", (r) => (r.origin = "https://elsewhere.example.com"))).toEqual(elsewhere("s3", "tl1"));
   expect(await forged("secrets", "s5", (r) => put(r, "value.url", "https://elsewhere.example.com/mcp"))).toEqual(elsewhere("s5", "tl4"));
+  // A model's is the address its harness shows, with a user name or a password: prompts and the key go to no other.
+  for (const value of [
+    `https://ada:${MARK}@elsewhere.example.com/v1`,
+    `https://ada:${MARK}@models.example.com/v2`,
+    `http://ada:${MARK}@models.example.com/v1`,
+    "https://models.example.com.elsewhere.example.com/v1",
+  ])
+    expect(await forged("secrets", "s2", (r) => (r.value = value)), value).toEqual(elsewhere("s2", "h5"));
+  expect(await forged("harnesses", "h5", (r) => (r.baseUrl = null))).toEqual(elsewhere("s2", "h5"));
+  for (const value of ["not a url", "file:///etc/passwd"])
+    expect(await forged("secrets", "s2", (r) => (r.value = value)), value).toEqual([{ key: "archive.record", values: { record: "s2", at: "value" } }]);
 });
 
 test("tokens, codes and sessions have no place in an archive, and a secret none outside its entry", async () => {
