@@ -11,25 +11,35 @@ import { type InitialContext, managerProcedure, notJob } from "../rpc/context.ts
 import { recordError, tracer } from "../telemetry/index.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
 import { counts, findPlugin, Id, type PluginRow } from "./common.ts";
+import { isDescendant } from "./git.ts";
 import { findMarketplace } from "./marketplace-procedures.ts";
 import type { PluginScans, ScanState } from "./scans.ts";
 import { update, updatePreview } from "./update-procedures.ts";
 
 /**
- * Update by itself: with plugin scans, a manager may set an installed plugin to follow its latest scanned version. Each
- * move (`quietUpdate`) runs as that manager, through `updatePreview` and `update` themselves, and only when it needs no
+ * Update by itself: a manager may set an installed plugin to follow its newer versions, off by default. With plugin scans
+ * it follows the latest scanned version; without, the commit its marketplace lists, which nobody checked. Each move
+ * (`quietUpdate`) runs as that manager, through `updatePreview` and `update` themselves, and only when it needs no
  * decision: no conflict with the workspace's edits, nothing added, removed or widened, no table change, no agent's or
- * trigger's instructions changed, and a finished scan no worse than the installed one's. Skill text, silent changes and
- * native code move. Without the option none of this exists.
+ * trigger's instructions changed. With plugin scans, also a finished scan no worse than the installed one's, and native
+ * code moves; without, any change to what runs on runners (the native revision, hooks included, a server's files or
+ * definition) waits, so the native approval stays the gate there. Skill text and silent changes move.
  */
 
-/** Why a newer scanned version waits for a manager; `scan`: its read has no finished scan yet, so the next try may move. */
-export type AutoWait = "rights" | "instructions" | "edited" | "warning" | "scan";
 /**
- * What a move did. `off`: nothing to do (no option, or auto-update off), or it was just turned off because the manager
- * who turned it on no longer manages the workspace. `stopped`: the installed version has no finished scan, or malware.
+ * Why a newer version waits for a manager; `scan`: its read has no finished scan yet, so the next try may move; `code`:
+ * without plugin scans, what runs on runners changes; `history`: without plugin scans, the listed commit isn't built on
+ * the installed one (rewritten or another line).
  */
-export type AutoOutcome = "moved" | "off" | "stopped" | { waits: AutoWait } | { failed: Text };
+export type AutoWait = "rights" | "instructions" | "edited" | "warning" | "scan" | "code" | "history";
+/** The installed commit and the newer one, of a version that moved or waits: where what follows an update hooks in. */
+export type AutoStep = { from: string | null; to: string };
+/**
+ * What a move did. `off`: auto-update is off, or was just turned off because the manager who turned it on no longer
+ * manages the workspace. `stopped`: with plugin scans, the installed version has no finished scan, or malware.
+ * `current`: no newer version.
+ */
+export type AutoOutcome = "off" | "stopped" | "current" | ({ moved: true } & AutoStep) | ({ waits: AutoWait } & AutoStep) | { failed: Text };
 
 const traces = tracer("plugins");
 
@@ -83,17 +93,23 @@ async function turnedOff(tx: Tx, row: PluginRow) {
 type App = Omit<InitialContext, "headers" | "resHeaders" | "autoUpdate" | "job">;
 type Place = { organizationId: string; workspaceId: string };
 
-async function attempt(app: App, place: Place, pluginId: string, sha: string): Promise<AutoOutcome> {
+async function attempt(app: App, place: Place, pluginId: string, sha: string | undefined): Promise<AutoOutcome> {
   const scans = app.pluginScans;
-  if (!scans) return "off";
   const row = await inScope(place, () => findPlugin(app.db, place.workspaceId, pluginId));
   if (!row.autoUpdateBy) return "off";
-  const installed = await installedScan(scans, row);
-  if (!followable(installed) || !row.contentDigest) return "stopped";
+  let installed: Extract<ScanState, { status: "scanned" }> | undefined;
+  if (scans) {
+    // Nothing scanned is newer.
+    if (!sha) return "current";
+    const scan = await installedScan(scans, row);
+    if (!followable(scan) || !row.contentDigest) return "stopped";
+    installed = scan;
+  }
   // As the manager who turned it on, in this workspace: `member` and `manager` read their role there live at each call.
   const headers = new Headers({ [ORGANIZATION_HEADER]: place.organizationId, [WORKSPACE_HEADER]: place.workspaceId });
   // The update checks under its lock that both still hold: turned off, or updated by hand since, nothing moves.
-  const context = { ...app, autoUpdate: { by: row.autoUpdateBy, contentDigest: row.contentDigest }, headers, resHeaders: new Headers() };
+  const auto = { by: row.autoUpdateBy, contentDigest: row.contentDigest };
+  const context = { ...app, autoUpdate: auto, headers, resHeaders: new Headers() };
   const refused = async (err: unknown): Promise<AutoOutcome> => {
     if (!(err instanceof ORPCError)) throw err;
     const key = (err.data as { key?: string } | undefined)?.key;
@@ -103,35 +119,60 @@ async function attempt(app: App, place: Place, pluginId: string, sha: string): P
   };
   let shown;
   try {
-    // At the offered commit: `atCommit` checks again that it is the latest scanned one and descends from the installed one.
-    shown = await call(updatePreview, { id: pluginId, sha }, { context });
+    // With plugin scans, at the offered commit: `atCommit` checks again that it is the latest scanned one and descends
+    // from the installed one. Without, the commit the marketplace lists, after a sync.
+    shown = await call(updatePreview, { id: pluginId, ...(scans ? { sha } : {}) }, { context });
   } catch (err) {
     return refused(err);
   }
-  if (shown.additions.length || shown.removals.length || shown.tables.length || shown.changes.some((c) => c.class === "widening")) return { waits: "rights" };
-  if (shown.changes.some((c) => c.class === "wording" && c.kind !== "skill")) return { waits: "instructions" };
-  if (shown.conflicts.length) return { waits: "edited" };
-  const next = shown.scan;
-  if (next?.status !== "scanned" || !("report" in next)) return { waits: "scan" };
-  if (worse(installed, next)) return { waits: "warning" };
+  if (shown.sha === row.sha) return "current";
+  const step = { from: row.sha, to: shown.sha };
+  const waits = (wait: AutoWait): AutoOutcome => ({ waits: wait, ...step });
+  // With plugin scans `atCommit` checked it already.
+  if (!scans && !(row.sha && row.url && (await isDescendant(row.url, row.sha, shown.sha, !!app.gitFileUrls)))) return waits("history");
+  if (shown.additions.length || shown.removals.length || shown.tables.length || shown.changes.some((c) => c.class === "widening")) return waits("rights");
+  if (shown.changes.some((c) => c.class === "wording" && c.kind !== "skill")) return waits("instructions");
+  if (shown.conflicts.length) return waits("edited");
+  let scan: { scanId: string } | undefined;
+  if (installed) {
+    const next = shown.scan;
+    if (next?.status !== "scanned" || !("report" in next)) return waits("scan");
+    if (worse(installed, next)) return waits("warning");
+    scan = { scanId: next.scanId };
+  } else if (shown.runsNatively.code || shown.changes.some((c) => c.kind === "tool")) return waits("code");
   try {
-    // What was looked at, and nothing else: its token, and its digest's scan, checked again at use.
-    await call(update, { id: pluginId, sha, reviewed: shown.reviewed, scan: { scanId: next.scanId } }, { context });
+    // What was looked at, and nothing else: its commit, its token, and with plugin scans its digest's scan, checked again at use.
+    await call(
+      update,
+      { id: pluginId, ...(scans ? { sha } : {}), reviewed: shown.reviewed, ...(scan ? { scan } : {}) },
+      {
+        context: { ...context, autoUpdate: { ...auto, to: shown.sha } },
+      },
+    );
   } catch (err) {
     return refused(err);
   }
-  return "moved";
+  return { moved: true, ...step };
 }
 
 const resultOf = (outcome: AutoOutcome | undefined) =>
-  outcome === undefined ? "error" : typeof outcome === "string" ? outcome : "waits" in outcome ? `waits.${outcome.waits}` : "failed";
+  outcome === undefined
+    ? "error"
+    : typeof outcome === "string"
+      ? outcome
+      : "waits" in outcome
+        ? `waits.${outcome.waits}`
+        : "moved" in outcome
+          ? "moved"
+          : "failed";
 
 /**
- * Moves an installed plugin set to update by itself to `sha`, the latest scanned version its install's `pluginScans`
- * offers after the installed commit, when nothing about it needs a decision; else says why it waits. Run per workspace
- * by the install, outside any request. A span and a counter per move, by outcome only.
+ * Moves an installed plugin set to update by itself to its newer version, when nothing about it needs a decision; else
+ * says why it waits. With plugin scans that is `sha`, the latest scanned version they offer after the installed commit
+ * (none: `current`); without, `sha` is not used and the version is the one its marketplace lists now. Run per workspace by
+ * the sweep (`plugins/follow.ts`'s `followPlugins`), outside any request. A span and a counter per move, by outcome only.
  */
-export function quietUpdate(app: App, place: Place, pluginId: string, sha: string): Promise<AutoOutcome> {
+export function quietUpdate(app: App, place: Place, pluginId: string, sha?: string): Promise<AutoOutcome> {
   return traces.startActiveSpan("plugins.autoUpdate", { attributes: { "dispand.plugin.id": pluginId } }, async (span) => {
     let outcome: AutoOutcome | undefined;
     try {
@@ -149,21 +190,20 @@ export function quietUpdate(app: App, place: Place, pluginId: string, sha: strin
 }
 
 /**
- * Turns a plugin's update by itself on or off, a manager's own act. On needs plugin scans, a marketplace's versions (not
- * a skill site's, not a generated plugin's) and a finished scan of the installed version that isn't malware.
+ * Turns a plugin's update by itself on or off, a manager's own act. On needs a marketplace's versions (not a skill site's,
+ * not a generated plugin's) and, with plugin scans, a finished scan of the installed version that isn't malware.
  */
 export const setAutoUpdate = managerProcedure
   .use(notJob)
   .input(Id.extend({ on: z.boolean() }))
   .handler(async ({ input, context }) => {
     const scans = context.pluginScans;
-    if (!scans) throw new ORPCError("BAD_REQUEST", message("plugins.auto.unavailable"));
     const row = await findPlugin(context.db, context.access.workspaceId, input.id);
     if (input.on) {
       if (row.source === "generated" || !row.marketplaceId) throw new ORPCError("BAD_REQUEST", message("plugins.update.generated", { plugin: row.name }));
       if ((await findMarketplace(context.db, context.access.workspaceId, row.marketplaceId)).kind === "well-known")
         throw new ORPCError("BAD_REQUEST", message("plugins.auto.site", { plugin: row.name }));
-      if (!followable(await installedScan(scans, row))) throw new ORPCError("BAD_REQUEST", message("plugins.auto.needsScan", { plugin: row.name }));
+      if (scans && !followable(await installedScan(scans, row))) throw new ORPCError("BAD_REQUEST", message("plugins.auto.needsScan", { plugin: row.name }));
     }
     await context.db.transaction(async (tx) => {
       const locked = await findPlugin(tx, context.access.workspaceId, row.id, true);
@@ -184,17 +224,24 @@ export const setAutoUpdate = managerProcedure
   });
 
 /**
- * A plugin's update by itself as its row shows it, with plugin scans only: who turned it on, and why it can't be turned
- * on (a skill site or a generated plugin has no versions; the installed version has no finished scan, or malware).
+ * A plugin's update by itself as its row shows it: who turned it on; `scanned`, whether the versions it follows are
+ * scanned (false: nobody checks them, the switch says so); and why it can't be turned on (a skill site or a generated
+ * plugin has no versions; with plugin scans, the installed version has no finished scan, or malware).
  */
-export async function autoUpdateOf(scans: PluginScans, row: PluginRow, siteOrGenerated: boolean, names: Map<string, string>) {
-  const scan = await installedScan(scans, row);
+export async function autoUpdateOf(scans: PluginScans | undefined, row: PluginRow, siteOrGenerated: boolean, names: Map<string, string>) {
+  const scan = scans && !siteOrGenerated ? await installedScan(scans, row) : null;
   const unavailable = siteOrGenerated
     ? "site"
-    : scan?.status === "scanned" && scan.verdict === "malicious"
-      ? "stopped"
-      : followable(scan)
-        ? undefined
-        : "needsScan";
-  return { by: row.autoUpdateBy ? { id: row.autoUpdateBy, name: names.get(row.autoUpdateBy) ?? "" } : null, ...(unavailable ? { unavailable } : {}) };
+    : !scans
+      ? undefined
+      : scan?.status === "scanned" && scan.verdict === "malicious"
+        ? "stopped"
+        : followable(scan)
+          ? undefined
+          : "needsScan";
+  return {
+    by: row.autoUpdateBy ? { id: row.autoUpdateBy, name: names.get(row.autoUpdateBy) ?? "" } : null,
+    scanned: !!scans,
+    ...(unavailable ? { unavailable } : {}),
+  };
 }

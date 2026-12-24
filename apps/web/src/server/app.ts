@@ -40,6 +40,7 @@ import {
   sweepConversations,
   sweepGrants,
   purgeArchivedPeople,
+  followPlugins,
   syncPlatformSkills,
   SYSTEM,
   type Auth,
@@ -259,7 +260,7 @@ async function startBackground(app: App): Promise<void> {
   // Fires what fell due while the app was down (once per schedule, for the latest time), then every 15 s.
   // Runs fired now start their sessions when their runner says hello (the engine's reconcile).
   app.scheduler.start();
-  // Removes files no cell uses any more, Audit rows past their retention and content past its own, and ends connector grants gone stale and their conversations: on boot, then hourly. The timer never keeps the process alive.
+  // Removes files no cell uses any more, Audit rows past their retention and content past its own, ends connector grants gone stale and their conversations, and follows installed plugins' new versions (each at most daily): on boot, then hourly. The timer never keeps the process alive.
   const sweep = () => {
     void sweepAttachments(db, files, new Date()).catch((err: unknown) => logError("files.sweep failed", err));
     void sweepAudit(db, new Date()).catch((err: unknown) => logError("audit.sweep failed", err));
@@ -268,6 +269,7 @@ async function startBackground(app: App): Promise<void> {
     void sweepGrants(app, new Date())
       .then(() => sweepConversations(app, new Date()))
       .catch((err: unknown) => logError("connector.sweep failed", err));
+    void followPlugins(app, new Date()).catch((err: unknown) => logError("plugins.follow failed", err));
   };
   sweep();
   setInterval(sweep, SWEEP_EVERY_MS).unref();

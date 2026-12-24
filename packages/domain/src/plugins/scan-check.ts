@@ -56,7 +56,7 @@ export async function checkScan(context: ScanContext, read: EntryRead, where: Wh
  * first seen after the installed commit that descends from it, so it never goes back or onto another line. A skill site
  * has no commits; without the option, nothing is offered.
  */
-async function offered(context: ScanContext, market: MarketplaceRow, entry: MarketplaceEntry, installed?: Installed) {
+export async function offered(context: ScanContext, market: MarketplaceRow, entry: MarketplaceEntry, installed?: Installed) {
   if (!context.pluginScans || entry.source.type === "well-known" || installed?.sha === null) return null;
   const after = installed ? { sha: installed.sha, at: installed.at } : undefined;
   const latest = await context.pluginScans.latestScanned(market.url, entry.name, after);

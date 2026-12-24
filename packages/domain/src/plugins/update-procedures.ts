@@ -4,7 +4,7 @@ import { call, ORPCError } from "@orpc/server";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { type Db } from "../db/client.ts";
-import { managerProcedure, memberProcedure } from "../rpc/context.ts";
+import { type InitialContext, managerProcedure, memberProcedure } from "../rpc/context.ts";
 import {
   agents as agentsTable,
   agentSkills,
@@ -37,6 +37,7 @@ import { fileValue, forgetConflicts, type HandedTable, partsOf, reopenChanged, s
 import { STEM_PROMPT } from "../engine/job-def.ts";
 import { lockAgents, lockTriggers } from "../engine/step-rows.ts";
 import { DATA_OVERHEAD, TEXT } from "@dispand/runner-protocol";
+import { contentDigest } from "@dispand/runner-protocol/digest";
 import { findAssistant } from "../agents/builtin.ts";
 import { componentsOf, type PluginContents } from "./read-plugin.ts";
 import { movesNativePin, nativePin, pinnedFiles, pluginServers, storePluginFiles } from "./runner-servers.ts";
@@ -453,6 +454,20 @@ export const applyTableChange = managerProcedure
     }),
   );
 
+/**
+ * An update by itself (`context.autoUpdate`) applies only while, under the plugin's lock, it is still on as its manager,
+ * from the installed content and to the commit its preview read, and that person still manages the workspace, their role
+ * read in the transaction that writes: a demotion during the read stops it.
+ */
+async function checkAutoUpdate(tx: Tx, context: UpdateContext & Pick<InitialContext, "autoUpdate">, locked: PluginRow, sha: string) {
+  const auto = context.autoUpdate;
+  if (!auto) return;
+  if (locked.autoUpdateBy !== auto.by || locked.contentDigest !== auto.contentDigest || (auto.to && sha !== auto.to))
+    throw new ORPCError("CONFLICT", message("plugins.auto.moved", { plugin: locked.name }));
+  const role = await authorize(tx, auto.by, context.access.organizationId, context.access.workspaceId);
+  if (role !== "owner" && role !== "manager") throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
+}
+
 const tableOf = (kind: UpdatableKind) => (kind === "agent" ? agentsTable : kind === "tool" ? toolsTable : triggersTable);
 
 export const updatePreview = memberProcedure
@@ -474,7 +489,13 @@ export const updatePreview = memberProcedure
       tables: shownTables,
       reviewed,
       releaseNotes,
-      runsNatively: { before: runsNatively.before, after: runsNatively.after, changed: runsNatively.changed },
+      runsNatively: {
+        before: runsNatively.before,
+        after: runsNatively.after,
+        changed: runsNatively.changed,
+        /** Whether code that runs on runners changes: the native revision beyond markdown no hook or server names, or its stdio servers' files (`plugins.digest`). */
+        code: runsNatively.code || (plan.files?.length ? contentDigest(plan.files) : null) !== row.digest,
+      },
       names: await namesIn(context.db, context.access.workspaceId, [conflicts, changes]),
     };
   });
@@ -598,13 +619,7 @@ export const update = managerProcedure
         const locked = await findPlugin(tx, context.access.workspaceId, row.id, true);
         // Offered as a descendant of the commit installed when it was read: another update since would be undone.
         if (input.sha && locked.sha !== row.sha) throw new ORPCError("CONFLICT", message("plugins.scan.notOffered", { plugin: row.name }));
-        // An update by itself: still set to update as its manager, from the installed content its scan was compared with.
-        const auto = context.autoUpdate;
-        if (auto && (locked.autoUpdateBy !== auto.by || locked.contentDigest !== auto.contentDigest))
-          throw new ORPCError("CONFLICT", message("plugins.auto.moved", { plugin: row.name }));
-        // And as a manager still, read in the transaction that writes: a demotion during the read stops it.
-        const role = auto && (await authorize(tx, auto.by, context.access.organizationId, context.access.workspaceId));
-        if (auto && role !== "owner" && role !== "manager") throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
+        await checkAutoUpdate(tx, context, locked, sha);
         // What leaves, worked out again with the plugin's elements locked: removed only as the screen showed it.
         let out: Awaited<ReturnType<typeof removeElements>> = [];
         if (shown.leaving.size) {
@@ -669,6 +684,7 @@ export const update = managerProcedure
             notImported: contents.notImported,
             digest: await storePluginFiles(tx, row.id, files),
             contentDigest: scanned.digest,
+            availableSha: null,
             ...pin,
             updatedAt: sql`now()`,
           })
@@ -677,8 +693,7 @@ export const update = managerProcedure
           if (now !== servers.get(toolId)) await recordToolUpdated(tx, context, toolId, { content: "changed" });
         await markCommunity(tx, row, url);
         if (scanned.unscanned) await recordUnscanned(tx, context, row.id, "update");
-        // One row for the update: counts, never names or content (what it removes writes its own rows too).
-        // An update by itself (`plugins/auto-update.ts`) says so, as the manager who turned it on.
+        // One row for the update: counts, never names or content (what it removes writes its own rows); `plugin.autoUpdated` by itself.
         await recordPluginLife(tx, context, context.autoUpdate ? "plugin.autoUpdated" : "plugin.updated", row.id, {
           added: shown.additions.length,
           dropped: shown.removals.filter((e) => input.choices[e.key] !== "keep").length,

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
@@ -5,7 +6,9 @@ import * as schema from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { jobIdentity, ownerContext, personContext } from "../runners/test-support.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
+import { inScope, SYSTEM } from "../db/scope.ts";
 import { quietUpdate, worse } from "./auto-update.ts";
+import { followPlugins, FOLLOW_EVERY_MS } from "./follow.ts";
 import type { NotChecked, PluginScans, ScanFinding, ScanState } from "./scans.ts";
 import { installReviewed, lawFirm, lawFirmMarket } from "./test-support.ts";
 
@@ -104,7 +107,7 @@ async function setUp() {
       .select({ actor: schema.audit.actor, details: schema.audit.details })
       .from(schema.audit)
       .where(and(eq(schema.audit.action, action as never), eq(schema.audit.resourceId, pluginId)));
-  return { ctx, plain, pluginId, files, row, publish, move, rows, states, during, offer, remove: () => (fx.remove(), void server.close()) };
+  return { ctx, plain, pluginId, files, row, publish, move, rows, states, during, offer, fixture: fx.plugin, remove: () => (fx.remove(), void server.close()) };
 }
 
 const edited = (file: string, from: string, to: string) => {
@@ -112,16 +115,37 @@ const edited = (file: string, from: string, to: string) => {
   return file.replace(from, to);
 };
 
-test("without plugin scans there is no update by itself", async () => {
+test("without plugin scans it follows the listed commit: skill text moves, runner code, rights and instructions wait", async () => {
   const s = await setUp();
   try {
     const { pluginScans: _, ...plain } = s.ctx;
-    await expect(call(router.plugins.setAutoUpdate, { id: s.pluginId, on: true }, { context: plain })).rejects.toMatchObject({
-      code: "BAD_REQUEST",
-      data: { key: "plugins.auto.unavailable" },
-    });
-    expect((await call(router.plugins.list, undefined, { context: plain }))[0]).not.toHaveProperty("autoUpdate");
-    expect(await quietUpdate(plain, { organizationId: plain.organizationId, workspaceId: plain.workspaceId }, s.pluginId, "a".repeat(40))).toBe("off");
+    const place = { organizationId: plain.organizationId, workspaceId: plain.workspaceId };
+    const move = () => quietUpdate(plain, place, s.pluginId);
+    // Off by default: the switch says nobody checks the versions it would follow.
+    expect((await call(router.plugins.list, undefined, { context: plain }))[0]!.autoUpdate).toEqual({ by: null, scanned: false });
+    const before = (await s.row()).sha!;
+    const skill = s.fixture.commit({ [SKILL]: `${s.files[SKILL]}\nCite the court and the date.\n` });
+    expect(await move()).toBe("off");
+    await call(router.plugins.setAutoUpdate, { id: s.pluginId, on: true }, { context: plain });
+    expect(await move()).toEqual({ moved: true, from: before, to: skill });
+    // Its native revision stays the one a manager approved: nobody checked the new one.
+    expect(await s.row()).toMatchObject({ sha: skill, autoUpdateBy: plain.ownerId, nativeSha: before });
+    expect(await s.rows("plugin.autoUpdated")).toHaveLength(1);
+    expect(await move()).toBe("current");
+    // Code that runs on runners: the native revision waits for a manager, nothing scanned it.
+    const native = s.fixture.commit({ "run.sh": "echo new\n" });
+    expect(await move()).toEqual({ waits: "code", from: skill, to: native });
+    const billing = "---\nname: Billing\ndescription: Prepares each matter's invoice.\n---\n\nPrepare the invoice.\n";
+    const rights = s.fixture.commit({ "com.dispand/agents/billing.md": billing });
+    expect(await move()).toEqual({ waits: "rights", from: skill, to: rights });
+    expect((await s.row()).sha).toBe(skill);
+    // History rewritten under it: the listed commit isn't built on the installed one.
+    execFileSync("git", ["reset", "-q", "--hard", before], { cwd: s.fixture.dir });
+    const other = s.fixture.commit({ [SKILL]: `${s.files[SKILL]}\nCite the date.\n` });
+    expect(await move()).toEqual({ waits: "history", from: skill, to: other });
+    // A Job never turns it on.
+    const job = { ...plain, job: await jobIdentity(plain) };
+    await expect(call(router.plugins.setAutoUpdate, { id: s.pluginId, on: false }, { context: job })).rejects.toMatchObject({ code: "FORBIDDEN" });
   } finally {
     s.remove();
   }
@@ -135,8 +159,9 @@ test("quietUpdate moves skill text and native changes, as the manager who turned
     expect(await s.move(sha)).toBe("off");
     expect(await call(router.plugins.setAutoUpdate, { id: s.pluginId, on: true }, { context: s.ctx })).toEqual({ on: true });
     const [listed] = await call(router.plugins.list, undefined, { context: s.ctx });
-    expect(listed!.autoUpdate).toEqual({ by: { id: s.ctx.ownerId, name: expect.any(String) } });
-    expect(await s.move(sha)).toBe("moved");
+    expect(listed!.autoUpdate).toEqual({ by: { id: s.ctx.ownerId, name: expect.any(String) }, scanned: true });
+    const from = (await s.row()).sha;
+    expect(await s.move(sha)).toEqual({ moved: true, from, to: sha });
     const row = await s.row();
     expect(row).toMatchObject({ sha, nativeSha: sha, autoUpdateBy: s.ctx.ownerId });
     expect(await s.rows("plugin.autoUpdated")).toEqual([{ actor: { type: "user", userId: s.ctx.ownerId }, details: expect.objectContaining({ added: 0 }) }]);
@@ -157,13 +182,13 @@ test("quietUpdate waits when an agent's or a trigger's instructions change, on a
       "Draft the reply to the client from the research recorded, as a draft in the mailbox.",
       "Draft the reply, briefly.",
     );
-    expect(await s.move(await s.publish({ [DRAFTING]: reworded }))).toEqual({ waits: "instructions" });
+    expect(await s.move(await s.publish({ [DRAFTING]: reworded }))).toMatchObject({ waits: "instructions" });
     const trigger = edited(s.files[CHANGED]!, "Update the conclusions.", "Rewrite the conclusions.");
-    expect(await s.move(await s.publish({ [DRAFTING]: s.files[DRAFTING]!, [CHANGED]: trigger }))).toEqual({ waits: "instructions" });
+    expect(await s.move(await s.publish({ [DRAFTING]: s.files[DRAFTING]!, [CHANGED]: trigger }))).toMatchObject({ waits: "instructions" });
     const billing = "---\nname: Billing\ndescription: Prepares each matter's invoice.\n---\n\nPrepare the invoice.\n";
-    expect(await s.move(await s.publish({ [CHANGED]: s.files[CHANGED]!, "com.dispand/agents/billing.md": billing }))).toEqual({ waits: "rights" });
+    expect(await s.move(await s.publish({ [CHANGED]: s.files[CHANGED]!, "com.dispand/agents/billing.md": billing }))).toMatchObject({ waits: "rights" });
     const worseScan = scanned("worse", [warning("fetched")]);
-    expect(await s.move(await s.publish({ "run.sh": "echo again\n" }, worseScan, ["com.dispand/agents/billing.md"]))).toEqual({ waits: "warning" });
+    expect(await s.move(await s.publish({ "run.sh": "echo again\n" }, worseScan, ["com.dispand/agents/billing.md"]))).toMatchObject({ waits: "warning" });
     expect((await s.row()).sha).toBe(before);
   } finally {
     s.remove();
@@ -183,14 +208,14 @@ test("quietUpdate turns auto-update off when its manager left; setAutoUpdate nee
     await expect(call(router.plugins.setAutoUpdate, { id: s.pluginId, on: true }, { context: manager })).rejects.toMatchObject({
       data: { key: "plugins.auto.needsScan" },
     });
-    expect((await call(router.plugins.list, undefined, { context: s.ctx }))[0]!.autoUpdate).toEqual({ by: null, unavailable: "needsScan" });
+    expect((await call(router.plugins.list, undefined, { context: s.ctx }))[0]!.autoUpdate).toEqual({ by: null, scanned: true, unavailable: "needsScan" });
     s.states[digest] = installed;
     // A skill site has no versions to follow.
     await s.ctx.db.update(schema.marketplaces).set({ kind: "well-known" });
     await expect(call(router.plugins.setAutoUpdate, { id: s.pluginId, on: true }, { context: manager })).rejects.toMatchObject({
       data: { key: "plugins.auto.site" },
     });
-    expect((await call(router.plugins.list, undefined, { context: s.ctx }))[0]!.autoUpdate).toEqual({ by: null, unavailable: "site" });
+    expect((await call(router.plugins.list, undefined, { context: s.ctx }))[0]!.autoUpdate).toEqual({ by: null, scanned: true, unavailable: "site" });
     await s.ctx.db.update(schema.marketplaces).set({ kind: "marketplace" });
     await call(router.plugins.setAutoUpdate, { id: s.pluginId, on: true }, { context: manager });
     expect((await s.row()).autoUpdateBy).toBe("user_manager");
@@ -234,6 +259,46 @@ test("a move applies only while auto-update is still on as its manager, from the
     };
     expect(await s.move(sha)).toBe("off");
     expect(await s.row()).toMatchObject({ sha: before, autoUpdateBy: null });
+  } finally {
+    s.remove();
+  }
+});
+
+test("the sweep records a newer listed commit at most once a day, nothing for the installed one, and keeps it when a read fails", async () => {
+  const s = await setUp();
+  try {
+    const { pluginScans: _, ...plain } = s.ctx;
+    let now = Date.parse("2026-12-24T10:00:00Z");
+    const follow = (after = 0) => ((now += after), inScope(SYSTEM, () => followPlugins(plain, new Date(now))));
+    expect(await follow()).toEqual([]);
+    expect(await s.row()).toMatchObject({ availableSha: null, checkedAt: new Date(now) });
+    const newer = s.fixture.commit({ [SKILL]: `${s.files[SKILL]}\nCite the court.\n` });
+    // Looked at an hour ago: not again until a day has passed.
+    await follow(60 * 60 * 1000);
+    expect((await s.row()).availableSha).toBeNull();
+    await follow(FOLLOW_EVERY_MS);
+    expect((await s.row()).availableSha).toBe(newer);
+    // The plugin's repository unreachable: the value found before stays.
+    s.fixture.remove();
+    await follow(FOLLOW_EVERY_MS + 1);
+    expect(await s.row()).toMatchObject({ availableSha: newer, checkedAt: new Date(now) });
+  } finally {
+    s.remove();
+  }
+});
+
+test("the sweep records the latest scanned version with plugin scans, and moves a plugin set to update by itself", async () => {
+  const s = await setUp();
+  try {
+    const sha = await s.publish({ [SKILL]: `${s.files[SKILL]}\nCite the court.\n` });
+    // Listed after the scanned one, never scanned: not what it offers.
+    s.fixture.commit({ "run.sh": "echo later\n" });
+    await call(router.plugins.setAutoUpdate, { id: s.pluginId, on: true }, { context: s.ctx });
+    const from = (await s.row()).sha;
+    const moves = await inScope(SYSTEM, () => followPlugins(s.ctx, new Date()));
+    expect(moves).toEqual([{ place: expect.anything(), pluginId: s.pluginId, outcome: { moved: true, from, to: sha } }]);
+    // Installed: what the check found is cleared, until it looks again.
+    expect(await s.row()).toMatchObject({ sha, availableSha: null });
   } finally {
     s.remove();
   }

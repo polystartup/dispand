@@ -28,9 +28,10 @@ export async function storePluginFiles(tx: Tx, pluginId: string, files: PluginFi
  * `manager` check passed on their role), or a Job's call that makes a proposal item a person
  * approved (`approvedBy`, whose role `manager` re-checks). A Job's own call never does, whatever
  * its person's role: the revision it leaves behind keeps running until a manager approves the new one.
+ * Nor does an update by itself without plugin scans (`autoUpdate`): nobody checked the new revision.
  */
-export function movesNativePin(context: { job?: unknown; approvedBy?: string }): boolean {
-  return !context.job || !!context.approvedBy;
+export function movesNativePin(context: { job?: unknown; approvedBy?: string; autoUpdate?: unknown; pluginScans?: unknown }): boolean {
+  return (!context.job || !!context.approvedBy) && !(context.autoUpdate && !context.pluginScans);
 }
 
 /**

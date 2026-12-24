@@ -16,7 +16,7 @@ const noChange: import("../../test/fake-api.ts").Outputs["plugins"]["updatePrevi
   removals: [],
   tables: [],
   releaseNotes: { from: null, to: "b".repeat(40), version: null, text: null },
-  runsNatively: { before: [], after: [], changed: false },
+  runsNatively: { before: [], after: [], changed: false, code: false },
   names: {},
   reviewed: "r".repeat(64),
 };
@@ -47,6 +47,7 @@ const base = {
   notImported: [],
   nativeBehind: false,
   community: false,
+  autoUpdate: { by: null, scanned: false },
 };
 
 function mount(plugin: Parameters<typeof PluginRow>[0]["plugin"]) {
@@ -145,7 +146,7 @@ test("an update that changes only what runs natively stops on its screen, with t
   const hook = (text: string) => ({ key: "hook:hooks/hooks.json:Stop:0:0", kind: "hook" as const, label: "Stop", text });
   fake.plugins.updatePreview.mockResolvedValue({
     ...noChange,
-    runsNatively: { before: [hook("echo one")], after: [hook("echo two")], changed: true },
+    runsNatively: { before: [hook("echo one")], after: [hook("echo two")], changed: true, code: true },
     sha: "b".repeat(40),
     conflicts: [],
     changes: [],
@@ -167,7 +168,7 @@ test("an update that changes only what runs natively stops on its screen, with t
 test("an update with nothing to look at applies at once", async () => {
   fake.plugins.updatePreview.mockResolvedValue({
     ...noChange,
-    runsNatively: { before: [], after: [], changed: false },
+    runsNatively: { before: [], after: [], changed: false, code: false },
     sha: "b".repeat(40),
     conflicts: [],
     additions: [],
@@ -187,7 +188,7 @@ test("an update with nothing to look at applies at once", async () => {
 test("an update that rewords an agent or meets the owner's own change stops on its screen, and applies what they confirm", async () => {
   fake.plugins.updatePreview.mockResolvedValue({
     ...noChange,
-    runsNatively: { before: [], after: [], changed: false },
+    runsNatively: { before: [], after: [], changed: false, code: false },
     sha: "b".repeat(40),
     conflicts: [
       { key: "agent:a:systemPrompt", kind: "agent", id: "a", name: "Drafting", field: "systemPrompt", old: "Draft.", mine: "Mine.", next: "Draft well." },
@@ -226,7 +227,7 @@ test("an update that rewords an agent or meets the owner's own change stops on i
 test("after an update that adds elements, Set up opens: they are made from there, not by the update", async () => {
   fake.plugins.updatePreview.mockResolvedValue({
     ...noChange,
-    runsNatively: { before: [], after: [], changed: false },
+    runsNatively: { before: [], after: [], changed: false, code: false },
     sha: "b".repeat(40),
     conflicts: [],
     changes: [],
@@ -250,7 +251,7 @@ test("after an update that adds elements, Set up opens: they are made from there
 test("what a new version drops is on the update's screen with the removal's choices, and they are what is sent", async () => {
   fake.plugins.updatePreview.mockResolvedValue({
     ...noChange,
-    runsNatively: { before: [], after: [], changed: false },
+    runsNatively: { before: [], after: [], changed: false, code: false },
     sha: "b".repeat(40),
     conflicts: [],
     changes: [],
@@ -319,6 +320,7 @@ test("a plugin whose code moved past its native revision says so; a manager appr
     sha: "0123456789abcdef",
     nativeBehind: true,
     community: false,
+    autoUpdate: { by: null, scanned: false },
   };
   fake.plugins.approveNative.mockResolvedValue({ ok: true });
   const hook = (text: string) => ({ key: "hook:hooks/hooks.json:Stop:0:0", kind: "hook" as const, label: "Stop", text });

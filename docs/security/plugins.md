@@ -333,10 +333,13 @@
   commit is under today's listing and checked on its own digest like any other: content that reads
   differently from what was scanned is unscanned. Its scan is asked as not listed, so a commit a
   client named never becomes a marketplace's listed version.
-- **An update by itself moves only what needs no decision, as the manager who turned it on.** With
-  plugin scans, a manager may set an installed plugin to follow its latest scanned version
-  (`setAutoUpdate`, a person's own act: never a Job). It is refused for a skill site or a generated
-  plugin, and while the installed version has no finished scan or one found malicious. Each move
+- **An update by itself moves only what needs no decision, as the manager who turned it on.** A
+  manager may set an installed plugin to update by itself, off by default (`setAutoUpdate`, a
+  person's own act: never a Job). It is refused for a skill site or a generated plugin and, with
+  plugin scans, while the installed version has no finished scan or one found malicious. The
+  server's hourly sweep (`followPlugins`, `plugins/follow.ts`) looks at each installed plugin at most
+  once a day: it syncs its marketplace, records the version a person would update to
+  (`plugins.available_sha`), and moves those set to update by themselves. Each move
   (`quietUpdate`, `plugins/auto-update.ts`) runs as that manager through `updatePreview` and
   `update` themselves, under the server-owned `autoUpdate` identity (`rpc/context.ts`): no session,
   the workspace given by the server, the person's role read live at each call, and `notJob`
@@ -350,7 +353,14 @@
   instructions, and a finished scan no worse than the installed one's (`worse`: malware, more
   findings of any kind and severity, a file the model didn't read, or a file not scanned whose
   bytes are new). Skill text, silent changes and the native revision move without anyone reading
-  them: that is what turning it on accepts. Each move is a `plugin.autoUpdated` row.
+  them: that is what turning it on accepts. Without plugin scans it follows the commit its
+  marketplace lists, which nobody checked (the switch says so): only one built on the installed
+  commit (`isDescendant`), and the update applies only that commit, the one its preview read. The
+  same rules hold, but anything that runs on runners waits for a manager: a native revision that
+  changes more than markdown no hook or server names (hooks included), a stdio server's files, or a
+  server's definition. The native approval stays the gate there: such a move never moves the native
+  revision (`movesNativePin`), so a markdown file a hook reads runs as approved until a manager
+  approves the new one. Only skill text and silent changes move. Each move is a `plugin.autoUpdated` row.
 
 Native installation identity records the resolved Git root, and a subdirectory plugin's folder, at
 import and update. An import made before that must be updated before a native install. An explicit native-install intent requires the
