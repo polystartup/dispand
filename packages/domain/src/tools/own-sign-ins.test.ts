@@ -678,6 +678,19 @@ test("a catalog tool's new accounts start with the entry's actions, and one priv
   }
 });
 
+test("a new account keeps its first tool's catalog entry, gone from the catalog too, and its actions turned off and polled", async () => {
+  const { mcp } = await server();
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url, "shared");
+  const kept = { catalogId: "gone-entry", disabled: ["send"], pollable: ["echo"] };
+  await owner.db.update(tools).set(kept).where(eq(tools.id, id));
+  const own = await add(pat, id);
+  const support = await add(pat, id, { account: "shared", name: "Support" });
+  for (const made of [own, support]) expect(await toolRow(owner, made)).toMatchObject(kept);
+  // Found again by its entry.
+  expect(await add(sam, id)).toBe(own);
+});
+
 test("a member connects no account on a tool no manager added, nor where one can't sign in", async () => {
   const { mcp } = await server();
   const { owner, pat } = await people();

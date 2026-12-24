@@ -605,7 +605,7 @@ async function startSignIn(context: Pick<InitialContext, "db" | "secrets" | "too
   });
 }
 
-/** Another tool of the server `from` calls, at its address and transport, with its client and no sign-in: its catalog entry's actions, or none listed yet. */
+/** Another tool of the server `from` calls, at its address and transport, with its client, its entry, what is turned off or polled, and no sign-in: its catalog entry's actions, or none listed yet. */
 async function toolLike(tx: Tx, context: Pick<InitialContext, "secrets" | "job"> & Admitted, from: Row, name: string, mode: SignInMode): Promise<Row> {
   const entry = catalogEntry(from.catalogId);
   const made = await insertTool(tx, context.secrets, context.actorId, context.access.workspaceId, {
@@ -616,6 +616,10 @@ async function toolLike(tx: Tx, context: Pick<InitialContext, "secrets" | "job">
     headers: {},
     oauth: true,
     signInMode: mode,
+    // The first tool's own, whatever its entry says now, or if the catalog has it no more.
+    catalogId: from.catalogId ?? undefined,
+    disabled: from.disabled,
+    pollable: from.pollable ?? undefined,
   });
   const [row] = await tx
     .update(toolsTable)
