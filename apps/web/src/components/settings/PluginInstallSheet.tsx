@@ -71,7 +71,7 @@ export function PluginInstallSheet({
       <SheetContent className="w-full overflow-y-auto bg-surface sm:max-w-lg">
         <SheetHeader className="px-6 pt-6">
           <SheetTitle className="text-[20px] tracking-tight">
-            {at ? t("install.titleAt", { name: entryName, sha: at.slice(0, 7) }) : t("install.title", { name: entryName })}
+            {at ? t("install.titleAt", { name: visibleText(entryName), sha: at.slice(0, 7) }) : t("install.title", { name: visibleText(entryName) })}
           </SheetTitle>
           <SheetDescription>{t("install.description")}</SheetDescription>
         </SheetHeader>
