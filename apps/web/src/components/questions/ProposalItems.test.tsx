@@ -110,7 +110,7 @@ test("deletions and asking flags read as what they do, with names; a value that 
   };
   render(<ProposalItems proposal={more} />);
   const [table, field, flag] = screen.getAllByRole("listitem");
-  expect(within(table!).getByText("Delete a table, with its rows")).toBeTruthy();
+  expect(within(table!).getByText("Delete a table, with its rows and its memory")).toBeTruthy();
   expect(within(table!).getByText("This can't be undone.")).toBeTruthy();
   expect(within(flag!).queryByText("This can't be undone.")).toBeNull();
   expect(table!.textContent).toContain("Clients");
@@ -734,7 +734,7 @@ const sentences: [string, Record<string, unknown>, string[], string][] = [
   ["tables_rename", { id: "t1", name: "People" }, ["id"], "Rename Clients to People."],
   ["tables_set_primitive", { id: "t1", primitive: true }, ["id"], "Make Clients a primitive table."],
   ["tables_set_primitive", { id: "t1", primitive: false }, ["id"], "Stop Clients being a primitive table."],
-  ["tables_delete", { id: "t1" }, ["id"], "Delete the table Clients and its rows."],
+  ["tables_delete", { id: "t1" }, ["id"], "Delete the table Clients, its rows and its memory."],
   ["fields_update", { id: "f1", name: "Mobile" }, ["id"], "Change the field Phone."],
   ["fields_reorder", { tableId: "t1", fieldIds: ["f1"] }, ["tableId", "fieldIds"], "Reorder the fields of Clients."],
   ["fields_delete", { id: "f1" }, ["id"], "Delete the field Phone and its values."],
@@ -995,7 +995,7 @@ test("ProposalItems › before and after lines", () => {
           item(
             "triggers_delete",
             { id: "trg_new" },
-            { forms: 3, budget: { period: "day", cents: 4000, reached: true, resetsAt: "2026-12-05T00:00:00Z", jobs: 2, items: 5 } },
+            { forms: 3, built: 2, budget: { period: "day", cents: 4000, reached: true, resetsAt: "2026-12-05T00:00:00Z", jobs: 2, items: 5 } },
           ),
           item(
             "spending_set_job_limit",
@@ -1022,6 +1022,7 @@ test("ProposalItems › before and after lines", () => {
   expect(rows[5]).toMatch(/Its \$40 a day budget is reached: its 2 paused Jobs stay paused until .+\./);
   expect(rows[5]).toContain("5 items waiting for it go with it.");
   expect(rows[5]).toContain("3 forms on pages start it, and are deleted with it.");
+  expect(rows[5]).toContain("2 pages built by agents start it: their buttons stop working.");
   // A removed override says the limit its Jobs go from and to, and what that pauses.
   expect(rows[6]).toContain(
     "Remove the limit per Job of the trigger New invoice of the agent Mail triage: its Jobs' limit goes from $20 to $5, the one they inherit. trg_new",

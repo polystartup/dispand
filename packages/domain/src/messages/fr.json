@@ -330,7 +330,7 @@
       "changed": "Vous l’avez modifié.",
       "changedTrigger": "Vous avez modifié son déclencheur « {{name}} ».",
       "ownTrigger": "Il a un déclencheur à vous, « {{name}} ».",
-      "dashboardTrigger": "Un tableau de bord lance son déclencheur « {{name}} ».",
+      "pageTrigger": "Une page lance son déclencheur « {{name}} ».",
       "job": "Il a un Job en cours ou en attente.",
       "memory": "Il a des entrées de mémoire.",
       "consulted": "L’agent « {{agent}} » peut le consulter.",
@@ -348,12 +348,12 @@
       "fieldNamesFirst": "Le champ « {{field}} » de votre table « {{table}} » désigne ses lignes : supprimez d’abord ce champ pour supprimer cette table.",
       "agentWorks": "L’agent « {{agent}} » travaille dessus.",
       "triggerWatches": "Le déclencheur « {{trigger}} » la surveille.",
-      "dashboardShows": "Un tableau de bord l’affiche.",
+      "pageUses": "Une page l’utilise.",
       "workflowTable": "Un workflow utilise cette table.",
       "triggerJob": "Un Job qu’il a lancé est en cours ou en attente.",
       "held_one": "Il a {{count}} changement mis en attente de son tour.",
       "held_other": "Il a {{count}} changements mis en attente de leur tour.",
-      "dashboardStarts": "Un tableau de bord le lance."
+      "pageStarts": "Une page le lance."
     },
     "auto": {
       "moved": "{{plugin}} a changé pendant sa mise à jour automatique : elle sera retentée.",
@@ -396,6 +396,8 @@
       "notFound": "Cette table n’existe pas.",
       "nameTaken": "Une table s’appelle déjà « {{name}} ».",
       "usedByWorkflow": "Un workflow utilise cette table.",
+      "watched_one": "« {{table}} » est surveillée par le déclencheur {{triggers}}. Changez d’abord ce qu’il surveille, ou désactivez-le.",
+      "watched_other": "« {{table}} » est surveillée par ces déclencheurs : {{triggers}}. Changez d’abord ce qu’ils surveillent, ou désactivez-les.",
       "referredBy": "Le champ « {{field}} » de la table « {{table}} » fait référence à cette table : supprimez-le d’abord.",
       "referredByOther": "Un champ d’une autre table fait référence à cette table : il doit d’abord être supprimé.",
       "parentNeedsPrimitive": "Seule une table primitive a un parent.",
@@ -415,6 +417,8 @@
       "choiceRemoval": "Retirer un choix vide les lignes qui l’utilisent : seul le propriétaire peut le faire.",
       "retypeToReference": "Créez plutôt un champ de référence : il nomme la table à laquelle il renvoie.",
       "isParent": "« {{field}} » est le parent de la table : changez d’abord le parent.",
+      "watched_one": "« {{field}} » est surveillé par le déclencheur {{triggers}}. Changez d’abord ce qu’il surveille, ou désactivez-le.",
+      "watched_other": "« {{field}} » est surveillé par ces déclencheurs : {{triggers}}. Changez d’abord ce qu’ils surveillent, ou désactivez-les.",
       "ofTable": "de la table {{table}}"
     },
     "row": {

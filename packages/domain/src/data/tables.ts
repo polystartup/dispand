@@ -1,8 +1,19 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, eq, inArray, isNull, sql, ne } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, type SQL, sql, ne } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
-import { agentTables, attachments, fields as fieldsTable, rows as rowsTable, runs, tables as tablesTable, workflows, workflowVersions } from "../db/schema.ts";
+import {
+  agents,
+  agentTables,
+  attachments,
+  fields as fieldsTable,
+  rows as rowsTable,
+  runs,
+  tables as tablesTable,
+  triggers,
+  workflows,
+  workflowVersions,
+} from "../db/schema.ts";
 import { beforeRemoval } from "../agents/audit.ts";
 import { calledBy } from "../audit/record.ts";
 import { newId } from "../ids.ts";
@@ -12,6 +23,7 @@ import { tableIdsOf, type TableSchema } from "../workflows/data-steps.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { StorableText } from "../workflows/model.ts";
 import type { DataEvent } from "./events.ts";
+import { returnAttachments } from "./files.ts";
 import { refuseOwnDelete } from "../plugins/overrides.ts";
 import { joinCreatedTable, tablesOfCaller } from "../platform/rights.ts";
 import { type Cell, Choice, convertCells, FIELD_TYPES, type FieldSchema, type FieldType, MAX_CHOICES } from "./fields.ts";
@@ -244,13 +256,41 @@ const rename = memberProcedure.input(z.object({ id: z.string(), name: Name })).h
   return table;
 });
 
-/** Deletes the table, its fields and rows; refused while a workflow uses it. */
+/** Triggers as a refusal names them, each with its agent: the web app lists them per agent, and two may share a name. */
+export const namedTriggers = (list: { name: string; agent: string }[]) => ({
+  count: list.length,
+  triggers: list.map((t) => `${t.name} (${t.agent})`).join(", "),
+});
+
+/** The triggers that are on and match `where`, each with its agent's name. */
+const triggersOn = (tx: Tx, where: SQL) =>
+  tx
+    .select({ name: triggers.name, agent: agents.name })
+    .from(triggers)
+    .innerJoin(agents, eq(agents.id, triggers.agentId))
+    .where(and(eq(triggers.enabled, true), where))
+    .orderBy(asc(triggers.createdAt), asc(triggers.id));
+
+/**
+ * Refuses deleting these tables, or turning off their row events, while a trigger that is on watches one: it would stay on
+ * and start nothing. Called under the tables' locks by every path that does either, but a whole workspace's deletion.
+ */
+export async function refuseIfTablesWatched(tx: Tx, tableIds: string[]) {
+  const watched = await tx.select({ id: tablesTable.id, name: tablesTable.name }).from(tablesTable).where(inArray(tablesTable.id, tableIds));
+  for (const { id, name } of watched) {
+    const watching = await triggersOn(tx, and(eq(triggers.kind, "primitive"), sql`${triggers.config} ->> 'tableId' = ${id}`)!);
+    if (watching.length > 0) throw new ORPCError("CONFLICT", message("data.table.watched", { ...namedTriggers(watching), table: name }));
+  }
+}
+
+/** Deletes the table, its fields and rows; refused while a workflow uses it or a trigger that is on watches it. */
 const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   await context.db.transaction(async (tx) => {
     await lockTable(tx, context.access.workspaceId, input.id);
     const [own] = await tx.select({ pluginId: tablesTable.pluginId }).from(tablesTable).where(eq(tablesTable.id, input.id));
     await refuseOwnDelete(tx, own?.pluginId ?? null);
     if (await tableInUse(tx, context.access.workspaceId, input.id)) throw new ORPCError("CONFLICT", message("data.table.usedByWorkflow"));
+    await refuseIfTablesWatched(tx, [input.id]);
     // A reference field of another table names its rows: that field goes first.
     const [referring] = await tx
       .select({ field: fieldsTable.name, table: tablesTable.name, tableId: tablesTable.id })
@@ -268,6 +308,7 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
     // cascade reaches its files' organization row. No agent is locked.
     const recordLoss = await beforeRemoval(tx, { tables: [input.id] });
     await tx.delete(agentTables).where(eq(agentTables.tableId, input.id));
+    await returnAttachments(tx, [input.id]);
     await tx.delete(tablesTable).where(eq(tablesTable.id, input.id));
     await recordLoss(calledBy(context));
     await context.auditCall?.(tx);
@@ -314,6 +355,7 @@ const setPrimitive = memberProcedure
         ? await lockNaming(tx, context.access.workspaceId, input.id, input.parent.tableId)
         : { table: await lockTable(tx, context.access.workspaceId, input.id), named: null };
       const table = locked.table;
+      if (!input.primitive) await refuseIfTablesWatched(tx, [table.id]);
       let parentFieldId: string | null = null;
       if (input.parent) {
         const parentTable = locked.named!;
@@ -601,6 +643,13 @@ async function refuseIfParent(tx: Tx, field: FieldRow) {
   if (table?.parentFieldId === field.id) throw new ORPCError("CONFLICT", message("data.field.isParent", { field: field.name }));
 }
 
+/** A field can't go while a trigger that is on names it among those it watches: the trigger would stay on and start nothing. */
+async function refuseIfWatched(tx: Tx, field: FieldRow) {
+  // Its fields count for changed rows only: a trigger saved before they were dropped may still hold some.
+  const watching = await triggersOn(tx, sql`${triggers.config} @> ${JSON.stringify({ operations: ["updated"], fields: [field.id] })}::jsonb`);
+  if (watching.length > 0) throw new ORPCError("CONFLICT", message("data.field.watched", { ...namedTriggers(watching), field: field.name }));
+}
+
 const removeField = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const tableId = await context.db.transaction(async (tx) => {
     const removed = await removeFieldIn(tx, await lockField(tx, context.access.workspaceId, input.id));
@@ -613,6 +662,7 @@ const removeField = memberProcedure.input(z.object({ id: z.string() })).handler(
 /** `fields.delete`'s change of a field already read under its table's lock, in the caller's transaction. */
 export async function removeFieldIn(tx: Tx, field: FieldRow): Promise<string> {
   await refuseIfParent(tx, field);
+  await refuseIfWatched(tx, field);
   const rest = (await fieldsOf(tx, field.tableId)).filter((f) => f.id !== field.id);
   if (rest.length === 0) throw new ORPCError("BAD_REQUEST", message("data.table.lastField"));
   await tx.delete(fieldsTable).where(eq(fieldsTable.id, field.id));

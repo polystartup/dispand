@@ -108,12 +108,13 @@ test("TriggerSheet edits a trigger without changing its kind, and deletes it", a
     config: { kind: "manual", placement: "button" },
   });
   // Deleting asks first, with the forms that go with it, whoever's pages they are on.
-  fake.triggers.forms.mockResolvedValue({ forms: 2, others: 1 });
+  fake.triggers.forms.mockResolvedValue({ forms: 2, others: 1, built: 1 });
   await user.click(screen.getByRole("button", { name: "Delete trigger" }));
   const dialog = await screen.findByRole("dialog", { name: "Delete Go?" });
   expect(fake.triggers.delete).not.toHaveBeenCalled();
   expect(fake.triggers.forms.mock.calls[0]![0]).toEqual({ id: "trigger_1" });
   expect(await within(dialog).findByText("2 forms on pages start it, and are deleted with it. 1 of them is on someone else's page.")).toBeTruthy();
+  expect(within(dialog).getByText("1 page built by an agent starts it: its button stops working.")).toBeTruthy();
   // The safe choice comes first and has the focus.
   const buttons = within(dialog).getAllByRole("button");
   expect(buttons.map((b) => b.textContent)).toEqual(["Cancel", "Turn off instead", "Delete trigger"]);
@@ -123,7 +124,7 @@ test("TriggerSheet edits a trigger without changing its kind, and deletes it", a
 });
 
 test("TriggerSheet › the delete confirmation cancels, or turns the trigger off with nothing else of the form", async () => {
-  fake.triggers.forms.mockResolvedValue({ forms: 0, others: 0 });
+  fake.triggers.forms.mockResolvedValue({ forms: 0, others: 0, built: 0 });
   fake.triggers.update.mockResolvedValue(triggerRow());
   const trigger = triggerRow({ id: "trigger_1", name: "Go", enabled: true, config: { kind: "manual", placement: "button" } });
   const { user, onClose } = mount(trigger);
@@ -147,7 +148,7 @@ test("TriggerSheet › the delete confirmation cancels, or turns the trigger off
 });
 
 test("TriggerSheet › a trigger already off offers no turning off, and deleting waits for the count", async () => {
-  let counted: (value: { forms: number; others: number }) => void = () => {};
+  let counted: (value: { forms: number; others: number; built: number }) => void = () => {};
   fake.triggers.forms.mockReturnValue(new Promise((resolve) => (counted = resolve)) as never);
   const trigger = triggerRow({ id: "trigger_1", name: "Go", enabled: false, config: { kind: "manual", placement: "button" } });
   const { user } = mount(trigger);
@@ -156,7 +157,7 @@ test("TriggerSheet › a trigger already off offers no turning off, and deleting
   expect(within(dialog).getByText("Checking which pages use it…")).toBeTruthy();
   expect(within(dialog).getByRole("button", { name: "Delete trigger" }).hasAttribute("disabled")).toBe(true);
   expect(within(dialog).queryByRole("button", { name: "Turn off instead" })).toBeNull();
-  counted({ forms: 1, others: 0 });
+  counted({ forms: 1, others: 0, built: 0 });
   expect(await within(dialog).findByText("1 form on a page starts it, and is deleted with it.")).toBeTruthy();
   expect(within(dialog).getByRole("button", { name: "Delete trigger" }).hasAttribute("disabled")).toBe(false);
 });

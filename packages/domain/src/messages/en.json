@@ -330,7 +330,7 @@
       "changed": "You changed it.",
       "changedTrigger": "You changed its trigger “{{name}}”.",
       "ownTrigger": "It has a trigger of yours, “{{name}}”.",
-      "dashboardTrigger": "A dashboard starts its trigger “{{name}}”.",
+      "pageTrigger": "A page starts its trigger “{{name}}”.",
       "job": "It has a Job running or waiting.",
       "memory": "It has memory entries.",
       "consulted": "The agent “{{agent}}” may consult it.",
@@ -348,12 +348,12 @@
       "fieldNamesFirst": "The field “{{field}}” of your table “{{table}}” names its rows: delete that field first to delete this table.",
       "agentWorks": "The agent “{{agent}}” works on it.",
       "triggerWatches": "The trigger “{{trigger}}” watches it.",
-      "dashboardShows": "A dashboard shows it.",
+      "pageUses": "A page uses it.",
       "workflowTable": "A workflow uses this table.",
       "triggerJob": "A Job it started is running or waiting.",
       "held_one": "It has {{count}} change held back for its turn.",
       "held_other": "It has {{count}} changes held back for its turn.",
-      "dashboardStarts": "A dashboard starts it."
+      "pageStarts": "A page starts it."
     },
     "auto": {
       "moved": "{{plugin}} changed while it was updating by itself: it will try again.",
@@ -396,6 +396,8 @@
       "notFound": "This table doesn't exist.",
       "nameTaken": "A table is already called “{{name}}”.",
       "usedByWorkflow": "A workflow uses this table.",
+      "watched_one": "“{{table}}” is watched by the trigger {{triggers}}. Change what it watches or turn it off first.",
+      "watched_other": "“{{table}}” is watched by these triggers: {{triggers}}. Change what they watch or turn them off first.",
       "referredBy": "The field “{{field}}” of the table “{{table}}” refers to this table: delete it first.",
       "referredByOther": "A field of another table refers to this table: that field must be deleted first.",
       "parentNeedsPrimitive": "Only a primitive table has a parent.",
@@ -415,6 +417,8 @@
       "choiceRemoval": "Removing a choice clears the rows that use it: only the owner does that.",
       "retypeToReference": "Create a reference field instead: it names the table it refers to.",
       "isParent": "“{{field}}” is the table's parent: change the parent first.",
+      "watched_one": "“{{field}}” is watched by the trigger {{triggers}}. Change what it watches or turn it off first.",
+      "watched_other": "“{{field}}” is watched by these triggers: {{triggers}}. Change what they watch or turn them off first.",
       "ofTable": "of the table {{table}}"
     },
     "row": {

@@ -344,6 +344,17 @@ export async function adoptAttachments(tx: Tx, tableId: string, ids: string[]): 
 }
 
 /**
+ * Before these tables are deleted, whose files go by cascade: a Job's files are only the Job's again, so a conversation
+ * that carries one still opens it, and the sweep removes those no message carries.
+ */
+export async function returnAttachments(tx: Tx, tableIds: string[]): Promise<void> {
+  await tx
+    .update(attachments)
+    .set({ tableId: null })
+    .where(and(inArray(attachments.tableId, tableIds), isNotNull(attachments.jobId)));
+}
+
+/**
  * The views of these attachments of the workspace, by id. `runId`: only those any reader of a table may open, and that
  * run's own; left out, the ids come from a table's rows.
  */

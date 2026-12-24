@@ -119,10 +119,10 @@ test("a page that can lose data says so first, then the rest, whom it starts, an
   const view = proposal([item]);
   show(<ProposalSummary proposal={{ ...view, names: { ...view.names, agent_1: { kind: "agent", name: "Buyer" } } }} />);
   expect(screen.getByText("This page can destroy data").parentElement!.textContent).toBe(
-    "This page can destroy dataDelete every table in this workspace, tables made later included, with all their rowsDelete rows in StockThis can't be undone.",
+    "This page can destroy dataDelete every table in this workspace, tables made later included, with all their rows and their memoryDelete rows in StockThis can't be undone.",
   );
   expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-    "Delete every table in this workspace, tables made later included, with all their rows",
+    "Delete every table in this workspace, tables made later included, with all their rows and their memory",
     "Delete rows in Stock",
     "Create tables",
     "Add rows to Stock",

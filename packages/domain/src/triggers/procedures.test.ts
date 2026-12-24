@@ -2,6 +2,8 @@ import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { agents, audit, organizations, runs, triggers, user, workspaceMembers, workspaces } from "../db/schema.ts";
+import { buildPage } from "../pages/build.ts";
+import { addVersion } from "../pages/versions.ts";
 import { router } from "../rpc/router.ts";
 import { forced } from "../db/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
@@ -58,17 +60,35 @@ test("forms counts the trigger's forms on everyone's pages, and those on other p
     { agentId: agent.id, name: "Go", instructions: "Do it.", config: { kind: "manual", placement: "button" } },
     { context },
   );
-  expect(await call(router.triggers.forms, { id: trigger.id }, { context })).toEqual({ forms: 0, others: 0 });
+  expect(await call(router.triggers.forms, { id: trigger.id }, { context })).toEqual({ forms: 0, others: 0, built: 0 });
   const mine = await call(router.pages.create, { title: "Mine" }, { context });
   await call(router.widgets.create, { pageId: mine.id, type: "trigger-form", triggerId: trigger.id }, { context });
   const bob = await personContext(context, "bob", "member");
   const his = await call(router.pages.create, { title: "His" }, { context: bob });
   await call(router.widgets.create, { pageId: his.id, type: "trigger-form", triggerId: trigger.id }, { context: bob });
-  expect(await call(router.triggers.forms, { id: trigger.id }, { context })).toEqual({ forms: 2, others: 1 });
-  expect(await call(router.triggers.forms, { id: trigger.id }, { context: bob })).toEqual({ forms: 2, others: 1 });
+  expect(await call(router.triggers.forms, { id: trigger.id }, { context })).toEqual({ forms: 2, others: 1, built: 0 });
+  expect(await call(router.triggers.forms, { id: trigger.id }, { context: bob })).toEqual({ forms: 2, others: 1, built: 0 });
   // Another workspace's request finds no such trigger.
   const { b } = await secondWorkspace(context);
   await expect(call(router.triggers.forms, { id: trigger.id }, { context: b })).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+test("forms counts the built pages whose latest version starts the trigger", async () => {
+  const { context, agent } = await setup();
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Go", instructions: "Do it.", config: { kind: "manual", placement: "button" } },
+    { context },
+  );
+  const by = { code: "<p>Go</p>", agentId: agent.id, approvedBy: context.ownerId };
+  const build = (startAgents: string[]) =>
+    context.db.transaction((tx) => buildPage(tx, { workspaceId: context.workspaceId, title: "Desk", powers: { startAgents }, ...by }));
+  const page = await build([trigger.id]);
+  await build([trigger.id]);
+  await build(["trigger_other"]);
+  expect(await call(router.triggers.forms, { id: trigger.id }, { context })).toEqual({ forms: 0, others: 0, built: 2 });
+  await context.db.transaction((tx) => addVersion(tx, { pageId: page.id, version: 2, powers: {}, ...by }));
+  expect(await call(router.triggers.forms, { id: trigger.id }, { context })).toEqual({ forms: 0, others: 0, built: 1 });
 });
 
 test("an automatic trigger names whose its Jobs are, which stays its owner's whoever saves it, until someone takes it over; a manual one names no one", async () => {

@@ -870,7 +870,9 @@ test("a trigger's table is primitive by the time it is made, as the items before
     { agentId: s.agent.id, name: "Changed", instructions: "Look.", config: { kind: "primitive", tableId: clients.id, operations: ["created"] } },
     as,
   );
-  await call(router.tables.setPrimitive, { id: clients.id, primitive: false }, as);
+  // Refused while the trigger is on; a table changed before that refusal existed is as this leaves it.
+  await expect(call(router.tables.setPrimitive, { id: clients.id, primitive: false }, as)).rejects.toMatchObject({ code: "CONFLICT" });
+  await s.context.db.update(tablesTable).set({ primitive: false }).where(eq(tablesTable.id, clients.id));
   const update = (input: Record<string, unknown>) => ({ tool: "triggers_update", input: { id: trigger.id, ...input } });
   expect(await s.propose([update({ name: "Renamed" })])).toMatchObject(refused(clients.id));
   expect(await s.propose([update({ name: "Paused", enabled: false })])).toMatchObject({ ok: true });

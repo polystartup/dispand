@@ -34,7 +34,7 @@ A trigger keeps its kind for life: to change it, create another trigger. A **Cha
 
 To edit a trigger, select it in the list, change it and select **Save**. A trigger that comes from a [plugin](../tools/plugins.md) can be edited but not deleted from here.
 
-To delete one, select **Delete trigger**. Dispand asks first, and says how many forms on [pages](../data/pages.md) start the trigger, everyone's pages included, and how many of them are on other people's pages, without naming them: those forms are deleted with the trigger. **Cancel** keeps everything. While the trigger is on, **Turn off instead** only switches it off, so it starts nothing and its forms stay. Deleting can't be undone. When an agent proposes deleting a trigger, its approval card counts these forms the same way.
+To delete one, select **Delete trigger**. Dispand asks first, and says how many forms on [pages](../data/pages.md) start the trigger, everyone's pages included, and how many of them are on other people's pages, without naming them: those forms are deleted with the trigger. It also says how many pages built by agents start it: those pages stay, but their button for it stops working. **Cancel** keeps everything. While the trigger is on, **Turn off instead** only switches it off, so it starts nothing and its forms stay. Deleting can't be undone. When an agent proposes deleting a trigger, its approval card counts these forms and pages the same way.
 
 Every member can create and edit triggers. Only managers set the trigger's budget (see [Budgets and spending](budgets.md)).
 
@@ -89,10 +89,12 @@ The Job starts when a row of a table changes, and is told the change.
 
 1. Under **Table**, pick the table. Only **primitive** tables are listed, plus **Another agent's Job**.
 2. Under **Starts when**, tick **A row is created**, **A row is changed** and **A row is deleted** as needed (at least one).
-3. For changes, **A change to** lets you tick **Any field** or only some fields.
+3. For changes, **A change to** lets you tick **Any field** or only some fields. A field ticked here can't be deleted from its table while the trigger is on.
 4. Set **At most, Jobs an hour**: a whole number from 1 to 1000, default 60. Past it, changes wait their turn and none is lost.
 
 A table is primitive when someone turns on **Changes to its rows are events** in its menu, under **Events and parent** (see [Tables](../data/tables.md)). If no table is primitive yet, the list says "No table's changes are events yet: open a table's menu, Events and parent."
+
+While the trigger is on, its table can't be deleted, and **Changes to its rows are events** can't be turned off. Turn the trigger off or change its table first.
 
 The agent must be able to read the table. If it can't, saving fails with "The agent can't read this table: give it data on the table first." If the table isn't primitive: "Only a primitive table's changes start Jobs: make the table primitive first." A change made by this same agent's own Job doesn't fire it again: it shows "Skipped: this agent's own Job made the change".
 

@@ -25,7 +25,7 @@
     "delete": "Delete table",
     "tabs": "Table",
     "confirm": "Delete “{{name}}”?",
-    "confirmText": "Its fields, rows and files are deleted too. This can't be undone.",
+    "confirmText": "Its fields, rows, files and memory are deleted too. This can't be undone.",
     "cancel": "Cancel"
   },
   "fieldType": {
