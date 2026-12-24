@@ -1,8 +1,8 @@
 # The browser and the network, to the app
 
 - **Every API procedure checks authorization**: it admits its caller through a gate (`signedIn`,
-  `reader`, `member`, `manager`, `orgOwner`), but the five meant to be public (`auth.setup`, `auth.resetPassword`, `auth.status`,
-  `workspace.registerInvitation`, `workspace.registrationPreview`).
+  `reader`, `member`, `manager`, `orgOwner`), but the seven meant to be public (`auth.setup`, `auth.resetPassword`, `auth.status`,
+  `workspace.registerInvitation`, `workspace.registrationPreview`, `workspace.invitationProvider`, `workspace.invitationReturn`).
 - **The read API (`/api/v1`) takes an access token and nothing else.** Its router (`packages/domain/src/api/`) is apart from
   the app's, holds only `GET` calls that read, and admits a caller through one gate of its own (`api/gate.ts`), which reads the
   `Authorization` header: no session, no cookie, no CSRF header (a browser sends no bearer by itself) and no header naming a
@@ -187,7 +187,7 @@
   and no nonce is sent to them. An ID token
   sent by the browser itself (`idToken` to `/sign-in/social`) is refused. A sign-in finds
   its person by an `account` row alone (the provider's id and the subject, with the issuer for an OpenID Connect provider, so another
-  provider set in its place signs in nobody it didn't link), never by address, and a provider makes no
+  provider set in its place signs in nobody it didn't link), never by address, and a provider's sign-in makes no
   account: an unknown identity, or one whose address is an account's that hasn't linked it, gets no session and no row.
   Linking by address (implicit linking) is off because whoever can set an address at the provider, an administrator there
   or someone given a reused mailbox, would open the account that has it. For the same reason no provider is trusted (`trustedProviders`).
@@ -197,9 +197,21 @@
     be set to emit `email` and `verified_primary_email` in the ID token (Better Auth reads that claim, `verified_secondary_email`
     and `email_verified`, not `xms_edov`), or every Microsoft link is refused. Better Auth's own `/link-social`, which asks for no
     password, isn't served. The browser comes back to `/profile?linked=<provider>` or `/profile?link=<provider>&error=<code>`, and Your profile says what came of it. The address holds our provider id, an error code (Better Auth's or the provider's) and sometimes an `error_description` (Better Auth's or the provider's own words, never shown). All of it is read once, then removed from the address. Your profile says a provider is linked only when the account has it, whatever the address says. A sign-in's error comes back to `/login?provider=<id>&error=<code>`, with an `error_description` in the same cases; that address isn't cleaned, its description is never shown, and an unknown code only gets the general text.
+  - **An account is made with a provider only from an invitation, and with a password.** `workspace.invitationProvider` (public) starts
+    it for a token and address that `workspace.registrationPreview` accepts: a pending invitation, vouched for by the organization's owner, to
+    an address with no account. It is Better Auth's link to the invitation's address, so its callback makes a link's checks (the provider
+    says the address is verified, and it is that one), stopped before anything is written (`invitation-provider.ts`): no account, no link and no session yet.
+    The mark that makes a callback an invitation's is in the server's own part of the `state`, which no request can set. What the provider confirmed (its subject and
+    the name it gives), with the invitation's token and address, waits in an `HttpOnly` cookie, encrypted under a key derived from
+    `BETTER_AUTH_SECRET`, for 30 minutes at most: the token is in no address, and not in the database. The browser comes back to
+    `/invitation?provider=<id>`, with `&error=<code>` when refused; `workspace.invitationReturn` (public) reads that browser's own cookie, and the page then
+    puts the address back to the invitation's link. `workspace.registerInvitation` checks the invitation again and, with `provider`, that the
+    cookie is for this token, address and provider; it makes the person (their address marked verified), their password and the link in one transaction, and accepts the invitation
+    in the same one (after it, where identities are on another login). An identity already linked, or an address that has an account by then, makes nothing.
+  - **Ownership goes to an account with a password only** (`organization.transferOwnership`): the provider alone never opens an organization.
   - **Every account keeps its password**: unlinking it is refused. A provider can be unlinked, by a session under a day old (Better Auth's `freshAge`); an older one is asked to sign in again. Each link and unlink writes a
     `profile.providerLinked` or `profile.providerUnlinked` Audit row in each workspace the person can open, saying only which provider.
-  - **The provider changes nothing on the person**: not their name, their address or whether it is marked verified. Its
+  - **The provider changes nothing on a person who exists**: not their name, their address or whether it is marked verified. Its
     access and refresh tokens are stored encrypted ([cryptography.md](cryptography.md)), its ID token isn't stored, nothing
     reads them, and the Better Auth paths that would answer them aren't served. The callback's code is in its URL: its requests make no span (`telemetry-requests.mjs`).
   - **A provider that is down locks nobody out**: its discovery document is read at the first request that names it, for 10
