@@ -116,6 +116,25 @@ function heldByEditor(grid: HTMLElement | null) {
   return !!editor;
 }
 
+/**
+ * The active cell and its open editor. `active` is a position, and a sort, a filter, a moved field
+ * or a deleted row can put another cell there: the editor follows its own cell, and closes when
+ * that cell is gone.
+ */
+function useActiveCell(rows: Row[], fields: FieldSchema[]) {
+  const [active, setActive] = useState<GridPos | null>(null);
+  const [editing, setEditing] = useState<{ rowId: string; fieldId: string; initialText?: string } | null>(null);
+  if (editing) {
+    const row = rows.findIndex((r) => r.id === editing.rowId);
+    const col = fields.findIndex((f) => f.id === editing.fieldId);
+    if (row < 0 || col < 0) {
+      setEditing(null);
+      setActive(null);
+    } else if (active?.row !== row || active.col !== col) setActive({ row, col });
+  }
+  return { active, setActive, editing, setEditing };
+}
+
 export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, onQueryChange, onOpenRow, requiredParent }: Props) {
   const { t } = useTranslation(["data", "common"]);
   const typeLabel = useFieldTypeLabel();
@@ -140,8 +159,7 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
   // Every row, for "N of M rows" while a filter hides some.
   const all = useQuery({ ...orpc.rows.list.queryOptions({ input: { tableId, limit: 1 } }), enabled: filtered });
 
-  const [active, setActive] = useState<GridPos | null>(null);
-  const [editing, setEditing] = useState<{ initialText?: string } | null>(null);
+  const { active, setActive, editing, setEditing } = useActiveCell(rows, fields);
   const [error, setError] = useState<string | null>(null);
   const [selection, setSelection] = useState<RowSelectionState>({});
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -295,7 +313,7 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
     if (!field || !row) return;
     if (field.type === "checkbox") return commit(pos, row.values[field.id] !== true);
     if (field.type === "attachment") return onOpenRow(row.id);
-    setEditing({ initialText });
+    setEditing({ rowId: row.id, fieldId: field.id, initialText });
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTableElement>) => {
@@ -332,7 +350,10 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
         </p>
       )}
       <div className="flex min-h-9 flex-wrap items-center gap-3">
-        <ViewBar fields={fields} query={query} onChange={onQueryChange} shown={total} total={filtered ? (all.data?.total ?? total) : total} />
+        {/* Sorting or filtering reads the rows again, which would lose the text of an editor held open. */}
+        <div className="contents" onClickCapture={(e) => heldByEditor(gridRef.current) && e.stopPropagation()}>
+          <ViewBar fields={fields} query={query} onChange={onQueryChange} shown={total} total={filtered ? (all.data?.total ?? total) : total} />
+        </div>
         {selectedIds.length > 0 && (
           <Button variant="outline" size="sm" onClick={() => setConfirmDelete(true)}>
             <Trash2 /> {t("grid.deleteRows", { count: selectedIds.length })}

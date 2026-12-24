@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import "../../test/jsdom-shims.ts";
 import type { FieldSchema } from "@dispand/domain/data/fields";
+import type { RowQuery } from "@dispand/domain/data/query";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, configure, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, configure, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
@@ -11,7 +13,7 @@ const { fake } = await import("../../test/fake-api.ts");
 type Outputs = import("../../test/fake-api.ts").Outputs;
 // The header's field menus have their own tests.
 vi.mock("./FieldMenu.tsx", () => ({ FieldMenu: () => null }));
-vi.mock("./NewFieldPopover.tsx", () => ({ NewFieldPopover: () => null }));
+vi.mock("./NewFieldPopover.tsx", () => ({ NewFieldPopover: () => null, selectClass: "" }));
 // jsdom has no layout.
 Element.prototype.scrollIntoView = () => {};
 const { Grid } = await import("./Grid.tsx");
@@ -263,4 +265,90 @@ test("a click elsewhere keeps the editor open on a value that doesn't fit, until
   await user.click(other!);
   expect(fake.rows.update.mock.calls[0]![0]).toEqual({ id: "row_1", values: { f_amount: 1234 } });
   expect(screen.queryByRole("textbox", { name: "Amount" })).toBeNull();
+});
+
+// The rows, the sort and the fields can change under an open editor: what was typed never reaches another cell.
+describe("a value that doesn't fit, still in its editor", () => {
+  const amount: FieldSchema = { id: "f_amount", name: "Amount", type: "number", choices: [] };
+  const count: FieldSchema = { id: "f_count", name: "Count", type: "number", choices: [] };
+  const row = (id: string, n: number) => ({ ...saved, id, values: { f_amount: n, f_count: n * 10 } });
+  const [nine, five] = [row("row_a", 9), row("row_b", 5)];
+  const editor = () => screen.queryByRole<HTMLInputElement>("textbox", { name: "Amount" });
+  const cells = () => screen.getAllByRole("gridcell").map((c) => c.getAttribute("data-field"));
+
+  /** The grid with its query in state, as the page keeps it in the URL; 1,234 is typed in the cell of `at`, then left. */
+  async function typed(at: string) {
+    fake.rows.list.mockImplementation(async (input) => page(input.query?.sort?.length ? [five, nine] : [nine, five]));
+    fake.rows.stream.mockResolvedValue((async function* () {})());
+    fake.rows.update.mockResolvedValue(nine);
+    let change!: (next: { sorted?: boolean; fields?: FieldSchema[] }) => void;
+    function Page() {
+      const [state, setState] = useState({ fields: [amount, count], query: { sort: [], filters: [] } as RowQuery });
+      change = ({ sorted, fields }) =>
+        setState((s) => ({ fields: fields ?? s.fields, query: sorted ? { sort: [{ fieldId: "f_amount", dir: "asc" }], filters: [] } : s.query }));
+      const onQueryChange = (query: RowQuery) => setState((s) => ({ ...s, query }));
+      return <Grid tableId="tbl_1" fields={state.fields} onSchemaChanged={() => {}} query={state.query} onQueryChange={onQueryChange} onOpenRow={() => {}} />;
+    }
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Page />
+      </QueryClientProvider>,
+    );
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.click(await screen.findByRole("gridcell", { name: at }));
+    await user.keyboard("1,234");
+    return { user, change: (next: Parameters<typeof change>[0]) => act(() => change(next)) };
+  }
+
+  test.each(["Sort", "Filter"])("is gone back to when %s is clicked, which opens once it is cancelled", async (name) => {
+    const { user } = await typed("9");
+    await user.click(screen.getByRole("button", { name }));
+    expect(screen.queryByRole("button", { name: `Add ${name.toLowerCase()}` })).toBeNull();
+    expect(editor()?.value).toBe("1,234");
+    expect(document.activeElement).toBe(editor());
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name }));
+    expect(screen.getByRole("button", { name: `Add ${name.toLowerCase()}` })).toBeTruthy();
+    expect(fake.rows.update).not.toHaveBeenCalled();
+  });
+
+  test("is dropped when the page's address changes the sort, and saved in no row", async () => {
+    const { user, change } = await typed("9");
+    change({ sorted: true });
+    await waitFor(() => expect(screen.getAllByRole("gridcell").map((c) => c.textContent)).toEqual(["5", "50", "9", "90"]));
+    await user.click(screen.getByRole("gridcell", { name: "90" }));
+    expect(editor()).toBeNull();
+    expect(fake.rows.update).not.toHaveBeenCalled();
+  });
+
+  test("follows its field when the field moves", async () => {
+    const { user, change } = await typed("9");
+    change({ fields: [count, amount] });
+    expect(cells()).toEqual(["Count", "Amount", "Count", "Amount"]);
+    expect(editor()?.value).toBe("1,234");
+    await user.clear(editor()!);
+    await user.keyboard("1234{Enter}");
+    expect(fake.rows.update.mock.calls.map(([input]) => input)).toEqual([{ id: "row_a", values: { f_amount: 1234 } }]);
+  });
+
+  test("is dropped with its field", async () => {
+    const { user, change } = await typed("9");
+    change({ fields: [count] });
+    expect(screen.queryByRole("textbox")).toBeNull();
+    await user.click(screen.getByRole("gridcell", { name: "50" }));
+    expect(fake.rows.update).not.toHaveBeenCalled();
+  });
+
+  test("follows its row when a row above is deleted", async () => {
+    const { user } = await typed("5");
+    fake.rows.delete.mockResolvedValue({ deleted: 1 } as never);
+    await user.click(screen.getAllByRole("checkbox")[1]!);
+    await user.click(screen.getByRole("button", { name: /Delete 1 row/ }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(cells()).toEqual(["Amount", "Count"]));
+    expect(editor()?.value).toBe("1,234");
+    await user.clear(editor()!);
+    await user.keyboard("1234{Enter}");
+    expect(fake.rows.update.mock.calls.map(([input]) => input)).toEqual([{ id: "row_b", values: { f_amount: 1234 } }]);
+  });
 });
