@@ -196,8 +196,9 @@ export function createQueryClient(config: QueryClientConfig = {}): QueryClient {
       onSuccess: (_data, variables, _context, mutation) =>
         (variables as { dryRun?: boolean } | undefined)?.dryRun ? undefined : invalidatePaths(client, staleQueries(mutation.options.mutationKey)),
       // Not awaited: what went wrong shows at once, however long the read takes.
-      onError: (error, _variables, _context, mutation) => {
-        noteChangeRefused(error);
+      onError: (error, variables, _context, mutation) => {
+        // A refused preview loses nothing.
+        if (!(variables as { dryRun?: boolean } | undefined)?.dryRun) noteChangeRefused(error);
         const [path] = mutation.options.mutationKey ?? [];
         if (Array.isArray(path)) void invalidatePaths(client, staleOnFailure[path.join(".") as OrpcPath] ?? []);
       },

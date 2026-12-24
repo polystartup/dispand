@@ -2,7 +2,10 @@ import { ORPCError } from "@orpc/client";
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
 import { MutationObserver, QueryObserver } from "@tanstack/react-query";
 import { expect, test, vi } from "vitest";
+import * as roleChange from "./role-change.ts";
 import { createQueryClient, forgetRun, PLUGIN_WORK, staleQueries } from "./query-client.ts";
+
+vi.mock("./role-change.ts", async (original: () => Promise<object>) => ({ ...(await original()), noteChangeRefused: vi.fn() }));
 
 const fake = {
   skills: { list: vi.fn(async () => []), get: vi.fn(async () => ({})), create: vi.fn(async () => ({})), delete: vi.fn(async () => ({})) },
@@ -271,4 +274,18 @@ test("a run refused leaves nothing in the page but its refusal, and the sidebar'
     .setState({ status: "error", error: new Error("down") });
   forgetRun(client, "run_2");
   expect(client.getQueryState(list)).toMatchObject({ status: "error", data: [] });
+});
+
+test("a refused dry run isn't a lost change, a refused change is", async () => {
+  const { client } = setup();
+  const refuse = (variables: unknown) =>
+    new MutationObserver(client, { mutationKey: [["skills", "create"], { type: "mutation" }], mutationFn: () => Promise.reject(new Error("no")) })
+      .mutate(variables as never)
+      .catch(() => {});
+  const noted = vi.mocked(roleChange.noteChangeRefused);
+  noted.mockClear();
+  await refuse({ dryRun: true });
+  expect(noted).not.toHaveBeenCalled();
+  await refuse({});
+  expect(noted).toHaveBeenCalledOnce();
 });
