@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import type { SignInProviders } from "@dispand/domain";
 
 /**
  * The only place the server reads `process.env`. The mode comes from the build
@@ -45,6 +46,8 @@ export type ServerConfig = {
   googleClient?: { client_id: string; client_secret: string };
   /** The same for the catalog's Microsoft mail tool (`MICROSOFT_OAUTH_CLIENT_ID` and `MICROSOFT_OAUTH_CLIENT_SECRET`). */
   microsoftClient?: { client_id: string; client_secret: string };
+  /** Who may sign people in besides their password (`OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_NAME`, all or none). */
+  providers?: SignInProviders;
   /** Whether mailboxes connected by IMAP may send (`DISPAND_MAIL_SMTP`, `on` by default, `off` where the network blocks SMTP). */
   mailSmtp: boolean;
 };
@@ -102,6 +105,13 @@ export function loadServerConfig(
   const microsoftSecret = env.MICROSOFT_OAUTH_CLIENT_SECRET?.trim() || undefined;
   if ((microsoftId === undefined) !== (microsoftSecret === undefined))
     throw new Error("MICROSOFT_OAUTH_CLIENT_ID and MICROSOFT_OAUTH_CLIENT_SECRET must be set together, or neither");
+  const [issuer, clientId, clientSecret, name] = [env.OIDC_ISSUER, env.OIDC_CLIENT_ID, env.OIDC_CLIENT_SECRET, env.OIDC_NAME].map(
+    (value) => value?.trim() || undefined,
+  );
+  const oidc = issuer && clientId && clientSecret && name ? { issuer, clientId, clientSecret, name } : undefined;
+  if (!oidc && (issuer || clientId || clientSecret || name))
+    throw new Error("OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET and OIDC_NAME must be set together, or none of them");
+  if (oidc && URL.parse(oidc.issuer)?.protocol !== "https:") throw new Error("OIDC_ISSUER must be an https URL");
   const smtp = env.DISPAND_MAIL_SMTP?.trim() || "on";
   if (smtp !== "on" && smtp !== "off") throw new Error("DISPAND_MAIL_SMTP must be on or off");
   const skillsDirectory = parsed ? `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}` : null;
@@ -123,6 +133,7 @@ export function loadServerConfig(
     ...(traceUrl ? { traceUrl } : {}),
     skillsDirectory,
     mailSmtp: smtp === "on",
+    ...(oidc ? { providers: { oidc } } : {}),
     ...(googleId && googleSecret ? { googleClient: { client_id: googleId, client_secret: googleSecret } } : {}),
     ...(microsoftId && microsoftSecret ? { microsoftClient: { client_id: microsoftId, client_secret: microsoftSecret } } : {}),
   };

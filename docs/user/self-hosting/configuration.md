@@ -69,6 +69,10 @@ These go in `.env`.
 | `GOOGLE_OAUTH_CLIENT_SECRET` | no | unset | The secret of that client. It is sent only to Google, never shown in the app. |
 | `MICROSOFT_OAUTH_CLIENT_ID` | no | unset | The application (client) id of a Microsoft Entra app this install provides for the **Microsoft mail** and **Microsoft calendar** tools, so people can connect it without registering their own. Set it with `MICROSOFT_OAUTH_CLIENT_SECRET`, or neither. See [Microsoft mail](../tools/microsoft-mail.md#a-client-the-install-provides). |
 | `MICROSOFT_OAUTH_CLIENT_SECRET` | no | unset | A client secret of that app. It is sent only to Microsoft's sign-in, never shown in the app. |
+| `OIDC_ISSUER` | no | unset | The issuer of an OpenID Connect provider people may sign in with besides their password: its `https` address, such as `https://id.example.com`. Set the four `OIDC_` variables, or none. See [Sign in with an identity provider](#sign-in-with-an-identity-provider). |
+| `OIDC_CLIENT_ID` | no | unset | The id of the client you registered for Dispand at that provider. |
+| `OIDC_CLIENT_SECRET` | no | unset | The secret of that client. It is sent only to the provider, never shown in the app. |
+| `OIDC_NAME` | no | unset | The provider's name, as people know it. |
 | `DISPAND_GRAFANA_PASSWORD` | only with the telemetry example | none | The Grafana admin password of the [example stack](telemetry.md#example-stack). |
 
 Compose maps these names onto the app's: `DISPAND_HOST` becomes `BETTER_AUTH_URL`,
@@ -94,6 +98,7 @@ Compose-level variable above instead.
 | `DISPAND_TRACE_URL` | no | unset | As above. A wrong value fails the start with `DISPAND_TRACE_URL must be an http(s) URL with {traceId} in it`. |
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | no | unset | As above. Set only one of them and the start fails with `GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET must be set together, or neither`. Empty values count as unset. |
 | `MICROSOFT_OAUTH_CLIENT_ID`, `MICROSOFT_OAUTH_CLIENT_SECRET` | no | unset | As above. Set only one of them and the start fails with `MICROSOFT_OAUTH_CLIENT_ID and MICROSOFT_OAUTH_CLIENT_SECRET must be set together, or neither`. Empty values count as unset. |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NAME` | no | unset | As above. Set only some of them and the start fails with `OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET and OIDC_NAME must be set together, or none of them`. An issuer that isn't an `https` address fails it with `OIDC_ISSUER must be an https URL`. Empty values count as unset. |
 | `DISPAND_MAIL_SMTP` | no | `on` | As above. A value other than `on` or `off` fails the start with `DISPAND_MAIL_SMTP must be on or off`. |
 | `DISPAND_SKILLS_DIRECTORY` | no | `https://skills.sh` | As above. A wrong value fails the start with `DISPAND_SKILLS_DIRECTORY must be an https address with no credentials, query or fragment, or empty to turn the skill search off`. |
 
@@ -104,6 +109,32 @@ again until the value is there.
 The image sets `NODE_ENV=production`, but the app's mode comes from how it was built, not from
 that variable: a published image always behaves as production. A few variables that exist only for
 Dispand's own tests are ignored in the image.
+
+## Sign in with an identity provider
+
+The four `OIDC_` variables name one OpenID Connect provider. In this version the app's server
+accepts it, but the sign-in page and **Your profile** have no button for it.
+
+At the provider, register a confidential web client that uses the authorization code flow, with this
+callback URL:
+
+```text
+https://dispand.example.com/api/auth/callback/oidc
+```
+
+It is `BETTER_AUTH_URL` followed by `/api/auth/callback/oidc`. The provider must:
+
+- publish its discovery document at `<OIDC_ISSUER>/.well-known/openid-configuration`;
+- accept the client's secret in the body of the token request (`client_secret_post`);
+- answer the scopes `openid email profile` with `email` and `email_verified`.
+
+A provider never creates an account. A person who already has one links the provider to it with their
+password, and the provider must give the same address as the account's, marked verified. Everyone
+keeps their password, so they can still sign in while the provider is down or after you remove the
+variables. A sign-in through the provider doesn't ask for Dispand's two-factor code.
+
+Removing someone at the provider doesn't sign them out of Dispand. To end their access, remove them
+in [People](../workspace/people.md).
 
 ## Telemetry variables
 

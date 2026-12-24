@@ -24,6 +24,7 @@ import {
   ownAddresses,
   platformToolCaller,
   pollCaller,
+  providerNames,
   PushSender,
   pushVia,
   resealSecrets,
@@ -72,7 +73,9 @@ export type App = {
   setup: boolean;
   /** Whether the organization's owner may delete one of its workspaces (`buildApp`'s `deleteWorkspaces`). */
   deleteWorkspaces: boolean;
-  /** Where `/mcp`'s sign-in answers are counted: `buildApp`'s `rateLimitStorage`, or this process's memory. */
+  /** The identity providers people may sign in with (`config.providers`), by id and name. */
+  providers: ReturnType<typeof providerNames>;
+  /** Where `/mcp`'s sign-in answers and `profile.linkProvider`'s password guesses are counted: `buildApp`'s `rateLimitStorage`, or this process's memory. */
   rateLimits: BetterAuthRateLimitStorage;
   /** Where attachment files' bytes live: `buildApp`'s `files`, or `DISPAND_FILES_DIR` on local disk. */
   files: FileStore;
@@ -142,6 +145,7 @@ const globalForApp = globalThis as { __dispandApp?: Promise<App>; __dispandBuilt
 export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {}): App {
   const authDb = options.authDb ?? db;
   const auth = createAuth(authDb, {
+    // `providers` with it: the identity providers people may sign in with.
     ...config,
     rateLimitStorage: options.rateLimitStorage,
     resetEmail: options.resetEmail,
@@ -198,6 +202,7 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
     setupCode: config.setupCode,
     setup: options.setup ?? true,
     deleteWorkspaces: options.deleteWorkspaces ?? false,
+    providers: providerNames(config.providers),
     rateLimits: options.rateLimitStorage ?? memoryRateLimits(),
     files,
     gitFileUrls: config.gitFileUrls,

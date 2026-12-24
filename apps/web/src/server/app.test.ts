@@ -62,6 +62,7 @@ vi.mock("@dispand/domain", () => ({
   imapServer: () => ({}),
   graphCalendarServer: () => ({}),
   memoryRateLimits: () => ({}),
+  providerNames: () => [],
   guardedFetch: () => fetch,
   ownAddresses: () => ({}),
   // Recovery may already need a tool (a cloud session cut during a tool call): it reads the app then.
