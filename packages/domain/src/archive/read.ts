@@ -39,7 +39,7 @@ import {
 } from "./format.ts";
 import { checkChange, checkHeld, checkReferences, NUMBERED, recordChecker, SkillTexts, type TableOfRow } from "./checks.ts";
 import { Ids, TableSchema } from "./held.ts";
-import { checkIds, type Has, idsInCode, MAX_MARK } from "./ids.ts";
+import { checkIds, type Has, idsInCode, MAX_MARK, SIGNED } from "./ids.ts";
 import { JsonReader } from "./json.ts";
 import { KEPT_KINDS, Known } from "./known.ts";
 import { LONG } from "./long.ts";
@@ -503,7 +503,7 @@ function textChecker(archive: EntryReader, texts: Stream<{ id: string; size: num
             length += piece.length;
             if (length > max) refuse("archive.limit", { record: of, at, max });
             if (piece.includes("\0") || reader?.push(piece) === false) wrong();
-            if (!isHistory(kind)) continue;
+            if (!isHistory(kind) || at === SIGNED) continue;
             const seen = before + piece;
             for (const named of idsInCode(seen))
               if (!named.kind || !has(named.kind, named.id)) refuse("archive.noRecord", { record: of, at: "texts", id: named.id });

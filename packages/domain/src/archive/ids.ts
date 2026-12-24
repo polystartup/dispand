@@ -551,15 +551,18 @@ export const MAX_MARK = 32;
 /** The ids a page's code names, with the kind each is of. */
 export const idsInCode = (code: string) => [...code.matchAll(IN_CODE)].map(([, id]) => ({ id: id!, kind: markedKind(id!) }));
 
+/** Where a turn is as its provider signed it, which takes no other: nothing in it is a mark. */
+export const SIGNED = "raw";
 /** The ids the texts of a record of the history name, as a page's code does, whatever their depth in it. */
 export function idsInTexts(value: unknown): ReturnType<typeof idsInCode> {
   if (typeof value === "string") return value.includes("{{dispand:") ? idsInCode(value) : [];
-  return typeof value === "object" && value !== null ? Object.values(value).flatMap(idsInTexts) : [];
+  if (Array.isArray(value)) return value.flatMap(idsInTexts);
+  return typeof value === "object" && value !== null ? Object.entries(value).flatMap(([key, item]) => (key === SIGNED ? [] : idsInTexts(item))) : [];
 }
 /** A record of the history, the marks of its texts that name nothing left as text (`withoutMarks`). */
 export function unmarked<T>(value: T, has: Has): T {
   if (idsInTexts(value).every(({ id, kind }) => kind && has(kind, id))) return value;
   if (typeof value === "string") return withoutMarks(value, has) as T;
   if (Array.isArray(value)) return value.map((item) => unmarked(item, has)) as T;
-  return Object.fromEntries(Object.entries(value as object).map(([key, item]) => [key, unmarked(item, has)])) as T;
+  return Object.fromEntries(Object.entries(value as object).map(([key, item]) => [key, key === SIGNED ? item : unmarked(item, has)])) as T;
 }

@@ -186,6 +186,21 @@ test("a text names what is there by its mark, in JSON too; the writer leaves one
   expect(await forged("transcript", "ti2", (r) => (r.raw = "{"))).toEqual([{ key: "archive.record", values: { record: "ti2", at: "raw" } }]);
 });
 
+test("what a provider signed is read as it is written, a mark in it that names nothing too, in its record or in a text of its own", async () => {
+  const [, turn] = history().transcript;
+  for (const length of [10, 1_100_000]) {
+    const raw = JSON.stringify([{ type: "thinking", thinking: `${"x".repeat(length)} ${inCode("t999")}`, signature: "c2ln" }]);
+    const repairs: Repair[] = [];
+    const over = { transcript: history().transcript.with(1, { ...turn!, text: inCode("t999"), raw } as typeof turn & object) };
+    const archive = await withHistory(over, memoryArchive(), repairs);
+    const read = (await readHistory(archive)).transcript[1] as { text: string; raw: unknown };
+    expect((typeof read.raw === "string" ? read.raw : await textOf(archive, read.raw)) === raw, `${length}`).toBe(true);
+    // Its words are a text as any other.
+    expect(read.text).toBe("dispand:t999");
+    expect(repairs.map((r) => `${r.id} ${r.at}`)).toEqual(["ti2 text"]);
+  }
+});
+
 test("what the database has one of is refused twice", async () => {
   const past = history();
   const cases: [HistoryKind, { id: string }, string][] = [
@@ -297,18 +312,18 @@ test("whatever the product stores travels whole, however long: a row twice, a mo
 
   // Each is held to what its place takes, and to what it names, wherever its pieces are cut.
   const raw = (read.transcript[1] as { raw: { textId: string } }).raw.textId;
-  const [at, record] = [{ record: "ti2", at: "raw" }, `texts/${raw}`];
-  const forgedText = async (text: string) => {
+  const forgedText = async (id: string, text: string) => {
     const copy = { ...archive, bytes: new Map(archive.bytes) };
     const other = memoryArchive();
     for (const [name, bytes] of copy.bytes) other.bytes.set(name, bytes);
-    forge(other, record, () => text);
+    forge(other, `texts/${id}`, () => text);
     return problems(other);
   };
-  expect(await forgedText('{"a":1,}')).toEqual([{ key: "archive.record", values: at }]);
+  expect(await forgedText(raw, '{"a":1,}')).toEqual([{ key: "archive.record", values: { record: "ti2", at: "raw" } }]);
+  const { textId: result } = (read.transcript[2] as { result: unknown }).result as { textId: string };
   for (const shift of [0, 5, 20])
-    expect(await forgedText(JSON.stringify("x".repeat(65_520 + shift) + inCode("t99")))).toEqual([
-      { key: "archive.noRecord", values: { record: "ti2", at: "texts", id: "t99" } },
+    expect(await forgedText(result, "x".repeat(65_520 + shift) + inCode("t99"))).toEqual([
+      { key: "archive.noRecord", values: { record: "ti3", at: "texts", id: "t99" } },
     ]);
 });
 

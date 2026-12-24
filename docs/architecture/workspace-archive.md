@@ -239,7 +239,7 @@ transcripts and setup steps, that is the only order there is.
   places name the same thing. A place where the database itself clears the name is `null`.
 - **A text names a thing by its mark**, as a page's code does: an import puts the new id there, so that a session goes on with ids that
   are. JSON that an agent, a tool or a model made is the text of it. A cell that an event keeps is a value, as in a row. What a provider signed (`raw`: a model's reasoning) and the
-  name of a session's folder on its runner (`runKey`) are exported as they are: changed, neither would be taken.
+  name of a session's folder on its runner (`runKey`) are exported as they are: changed, neither would be taken. Nothing in `raw` is a mark, for the writer or the reader.
 - **What only the old install can compute** is said, not copied: `current`, whether a permission was given for the tool as it is
   here; `marked`, for the address and account it has here; `agentChanged`, whether an agent changed since its person last wrote.
 - **A Job goes on from where it was**: its root's count, its queue, the question it waits on, the call that was running, which is never
