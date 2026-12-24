@@ -546,16 +546,24 @@ function finished(kind: HistoryKind, made: { id: string }, before: number, has: 
 /** A record whose texts too long for it are given to `take`, whose ids it names in their places (`LONG`): what stays is within a record's ceiling. */
 function takenApart(kind: Kind, record: { id: string }, take: (text: string) => string): { id: string } {
   const places = [...longTexts(kind, record)].filter(({ at, of, key }) => LONG[kind]![at]!.apart && typeof of[key] === "string");
+  /** Those taken, by their places: the longest go first, and are named in the order of their places all the same. */
+  const taken = new Map<number, string>();
   // Below `MAX_INLINE` only where a record has many.
   for (let most = MAX_INLINE; places.length > 0 && (most === MAX_INLINE || heldCharacters(kind, record) > MAX_RECORD_CHARACTERS) && most >= 100; most /= 10)
-    for (const { at, of, key } of places) {
+    for (const [i, { at, of, key }] of places.entries()) {
       const text = of[key];
       if (typeof text !== "string" || text.length <= most) continue;
       const { max = Infinity, json } = LONG[kind]![at]!;
       if (text.length > max) refuse("archive.limit", { record: record.id, at, max });
       if (!storable(text) || (json && !isJson(text, json === "object"))) refuse("archive.record", { record: record.id, at });
-      of[key] = { textId: take(text) };
+      taken.set(i, text);
+      // As long as any id.
+      of[key] = { textId: "tx000000000000" };
     }
+  for (const [i, { of, key }] of places.entries()) {
+    const text = taken.get(i);
+    if (text !== undefined) of[key] = { textId: take(text) };
+  }
   return record;
 }
 /** How many lines a record is, refused past what one may hold. */
