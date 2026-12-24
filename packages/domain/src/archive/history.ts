@@ -1002,11 +1002,13 @@ const RevisionRecord = only({
 
 /** A page of a person's own, with the widgets that name it. */
 const OwnPageRecord = only({ id: Id("ownPages"), ownerId: Id("people"), title: PageTitle, createdAt: Time });
+/** As low as it is: a new one goes below every other, past what a person may drag one to. */
+const Position = only({ ...GridPos.shape, y: Count });
 const widget = {
   id: Id("widgets"),
   pageId: Id("ownPages"),
   title: PageTitle,
-  layout: only({ lg: only(GridPos.shape), md: only(GridPos.shape), sm: only(GridPos.shape) } satisfies Record<Breakpoint, z.ZodType>),
+  layout: only({ lg: Position, md: Position, sm: Position } satisfies Record<Breakpoint, z.ZodType>),
   createdAt: Time,
 };
 /** Those of its fields still there: maybe none. */
