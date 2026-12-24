@@ -119,15 +119,24 @@ function WindowRow({
           <span className="text-right text-[14px] font-medium sm:text-left">
             {shown.percent === undefined ? <span className="font-normal text-muted">{shown.text}</span> : t("mine.left", { percent: percent(left) })}
           </span>
-          <span aria-hidden className="relative col-span-2 h-2 rounded-full bg-active sm:col-span-1" data-slot="window-bar">
-            {shown.percent !== undefined && <span className="absolute inset-y-0 left-0 rounded-full bg-[var(--accent)]" style={{ width: `${left}%` }} />}
-            {shown.percent !== undefined && pace !== undefined && (
-              <span data-slot="even-pace" className="absolute -inset-y-1 w-0.5 rounded-full bg-fg" style={{ left: `${pace}%` }} />
+          <span className="relative col-span-2 h-2 rounded-full bg-active sm:col-span-1" data-slot="window-bar">
+            {shown.percent !== undefined && <span aria-hidden className="absolute inset-y-0 left-0 rounded-full bg-[var(--accent)]" style={{ width: `${left}%` }} />}
+            {/* One mark: the limit where the row has one (taller and wider than the pace mark), else the even pace. */}
+            {shown.percent !== undefined && cap !== undefined ? (
+              <span
+                role="img"
+                aria-label={t("mine.limit.mark", { percent: percent(cap) })}
+                data-slot="limit-mark"
+                className="absolute -inset-y-2 w-1 -translate-x-1/2 rounded-sm bg-fg"
+                style={{ left: `${100 - cap}%` }}
+              />
+            ) : (
+              shown.percent !== undefined &&
+              pace !== undefined && <span aria-hidden data-slot="even-pace" className="absolute -inset-y-1 w-0.5 rounded-full bg-fg" style={{ left: `${pace}%` }} />
             )}
           </span>
           <span className="col-span-2 text-[13px] text-muted sm:col-span-1 sm:text-right">
             {shown.percent !== undefined && ahead !== undefined && t("mine.resets", { when: text.resets(w) })}
-            {past && <span className="block font-medium text-danger">{t("mine.limit.past", { reset: format.dateTime(w.resetsAt!, EXACT) })}</span>}
           </span>
         </summary>
         <div className="mt-1 space-y-1 text-[13px] text-muted">
@@ -143,7 +152,7 @@ function WindowRow({
           <p>{t("mine.outside")}</p>
         </div>
       </details>
-      <div className="flex flex-col gap-1 pb-2 sm:flex-row sm:items-center sm:gap-3">
+      <div className="flex flex-col gap-1 pb-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-3">
         <label htmlFor={`limit-${enrollmentId}-${windowKey(w)}`} className="text-[13px] text-muted">
           {t("mine.limit.label")}
         </label>
@@ -164,6 +173,7 @@ function WindowRow({
               </option>
             ))}
         </select>
+        {past && <span className="text-[13px] font-medium text-danger">{t("mine.limit.past", { reset: format.dateTime(w.resetsAt!, EXACT) })}</span>}
         {noReset && <span className="text-[13px] text-muted">{t("mine.limit.noReset")}</span>}
       </div>
     </li>

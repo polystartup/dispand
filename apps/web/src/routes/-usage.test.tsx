@@ -179,6 +179,58 @@ test("Limit › a select per reported window and only those; saving, removing an
   expect(document.activeElement).toBe(five);
 });
 
+test("Limit › a row with a limit shows one mark, the limit at its place on the bar's scale, named; a row without keeps the even-pace mark", async () => {
+  open(
+    mineOf({
+      enrollments: [
+        enrollment({
+          caps: { "300": 80 },
+          limits: {
+            windows: [
+              { minutes: 300, usedPercent: 86, resetsAt: NOW + 82 * 60_000, reportedAt: new Date(NOW).toISOString() },
+              { minutes: 10_080, usedPercent: 40, resetsAt: NOW + 3 * 24 * HOUR, reportedAt: new Date(NOW).toISOString() },
+            ],
+            reached: false,
+            reportedAt: new Date(NOW).toISOString(),
+          },
+        }),
+      ],
+    }),
+  );
+  const ws = await block("Claude Code on Workstation");
+  const [five, week] = Array.from(ws.querySelectorAll("li"));
+  // 80% used is 20% left on a bar that shows what is left.
+  const mark = within(five!).getByRole("img", { name: "Dispand stops at 80%" });
+  expect(mark.style.left).toBe("20%");
+  expect(mark.getAttribute("data-slot")).toBe("limit-mark");
+  expect(five!.querySelector("[data-slot='even-pace']")).toBeNull();
+  expect(week!.querySelector("[data-slot='limit-mark']")).toBeNull();
+  expect(week!.querySelector("[data-slot='even-pace']")).toBeTruthy();
+});
+
+test("Limit › the past-the-limit line sits on the Dispand stops at line, after the select, not under the reset", async () => {
+  open(
+    mineOf({
+      enrollments: [
+        enrollment({
+          caps: { "300": 80 },
+          limits: {
+            windows: [{ minutes: 300, usedPercent: 86, resetsAt: NOW + 82 * 60_000, reportedAt: new Date(NOW).toISOString() }],
+            reached: false,
+            reportedAt: new Date(NOW).toISOString(),
+          },
+        }),
+      ],
+    }),
+  );
+  const ws = await block("Claude Code on Workstation");
+  const select = within(ws).getByRole("combobox", { name: "Dispand stops at, 5-hour" });
+  const line = within(ws).getByText(/^Past your limit/);
+  expect(select.parentElement!.contains(line)).toBe(true);
+  expect(select.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(line.closest("summary")).toBeNull();
+});
+
 test("Limit › a window at or past its limit says so in words; one with no reset time can't hold work", async () => {
   open(
     mineOf({
