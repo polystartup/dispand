@@ -60,8 +60,8 @@ written, and checks it with the reader's schemas. It splits a row only when its 
 line.
 
 It stops at the first problem the reader would find, so an owner learns it while the workspace can still be changed.
-The tables and fields are checked against each other before any entry is added: an install on PGlite tells apart names
-(`Ⓐ` and `ⓐ`) that every reader takes for the same. Each row is checked as it is written: its table, its files, and
+The number of files is checked, and the tables and fields against each other, before any entry is added: an install on
+PGlite tells apart names (`Ⓐ` and `ⓐ`) that every reader takes for the same. Each row is checked as it is written: its table, its files, and
 its parent where its table requires one. Only two checks are left to the caller, as they would take every row's id:
 that no two rows have the same one, and that the row a reference names is there.
 
@@ -83,7 +83,7 @@ The ceilings (`format.ts`) are checked from the manifest, then again while readi
 
 | Ceiling | Value |
 | --- | --- |
-| Entries besides the manifest | 100,000 |
+| Entries besides the manifest | 100,000: `README.txt`, the four of records, and up to 99,995 files |
 | Tables | 10,000 |
 | Fields, all tables together | 100,000 |
 | Rows | 2,000,000 |
