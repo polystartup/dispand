@@ -179,7 +179,11 @@
   origin doesn't open and is never sent there. Headers sealed before this binding are sealed
   again once, at server start, with the origin their tool calls then (`tools/reseal.ts`); MCP calls follow a redirect only
   within the tool's origin, and a failure reaches the owner as a short reason made by
-  Dispand (host, status), never the server's answer. Whatever the server sends back (action
+  Dispand (host, status), never the server's answer as it came: when a listing or a call is refused
+  with a status, the reason may quote the message its body gives, as one line of plain text of at
+  most 300 characters, attributed to the server, redacted like what it returns (its secret headers,
+  URL secrets and the OAuth tokens the connection sent), and never a page nor a message longer than
+  4,096 characters. A sign-in's failure quotes nothing, and the Audit keeps only the failure's kind. Whatever the server sends back (action
   names and descriptions, results) has the header values, and each word of them but a scheme
   name, replaced by "••••" before it is stored or shown. **Out of scope:** a server that sends
   them back transformed (encoded, split, reversed): it already holds them, and only the owner
