@@ -10,12 +10,13 @@ vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiMo
 const { fake } = await import("../test/fake-api.ts");
 // The graph and its side panel aren't what's under test.
 vi.mock("../components/workflow/Canvas.tsx", () => ({ Canvas: () => null }));
-// Its schedule's "Make it mine" stands in for the panel's ownership controls, "Change the steps" for any of its edits.
+// Its schedule's "Make it mine" stands in for the panel's ownership controls, "Change the steps" and "Change them again" for any of its edits.
 vi.mock("../components/workflow/StepPanel.tsx", () => ({
   StepPanel: ({ ownership, onChange }: { ownership?: { apply: (ask: { takeOver: true }) => void }; onChange: (def: unknown) => void }) => (
     <>
       {ownership && <button onClick={() => ownership.apply({ takeOver: true })}>Make it mine</button>}
       <button onClick={() => onChange(manual("Run now"))}>Change the steps</button>
+      <button onClick={() => onChange(manual("Go"))}>Change them again</button>
     </>
   ),
 }));
@@ -189,6 +190,62 @@ test("an edit of a workflow changed elsewhere while it is open says so", async (
   expect(
     await screen.findByText("Not saved: this workflow changed elsewhere. Reload the page to edit its newest version.", {}, { timeout: 5000 }),
   ).toBeTruthy();
+});
+
+/** `id` on a server that keeps its steps and refuses a save made from an older version, as `workflows.update` does; `fate` loses the next save or its answer. */
+function serve(id: string) {
+  const server = { stored: saved(id, 1, "Start"), fate: "answered" as "answered" | "answer lost" | "lost" };
+  // The database doesn't keep the order of the steps' keys.
+  const reordered = (def: ReturnType<typeof manual>) => ({ edges: def.edges, steps: def.steps, trigger: def.trigger });
+  fake.workflows.get.mockImplementation(async () => ({ ...server.stored, def: reordered(server.stored.def) }) as never);
+  fake.workflows.update.mockReset().mockImplementation(async ({ name, def, version }) => {
+    const fate = server.fate;
+    server.fate = "answered";
+    if (fate === "lost") throw new TypeError("Failed to fetch");
+    const label = (def as ReturnType<typeof manual>).trigger.field.label;
+    const { stored } = server;
+    if (label !== stored.def.trigger.field.label) {
+      if (version !== stored.version) throw Object.assign(new Error("changed"), { code: "CONFLICT" });
+      server.stored = saved(id, version + 1, label);
+    }
+    server.stored = { ...server.stored, name };
+    if (fate === "answer lost") throw new TypeError("Failed to fetch");
+    return server.stored as never;
+  });
+  return server;
+}
+const status = (text: string) => vi.waitFor(() => expect(screen.getByRole("status").textContent).toBe(text), { timeout: 5000 });
+
+test("an edit made after a save whose answer was lost is saved", async () => {
+  const user = userEvent.setup();
+  const server = serve("wf_lost");
+  show("wf_lost");
+  server.fate = "answer lost";
+  await user.click(await screen.findByRole("button", { name: "Change the steps" }));
+  await status("Couldn't save");
+  expect(server.stored).toMatchObject({ version: 2, def: manual("Run now") });
+  // Another one that never reached the server doesn't make it forget the first.
+  server.fate = "lost";
+  await user.click(screen.getByRole("button", { name: "Change them again" }));
+  await vi.waitFor(() => expect(fake.workflows.update).toHaveBeenCalledTimes(2), { timeout: 5000 });
+  await status("Couldn't save");
+
+  await user.type(screen.getByRole("textbox", { name: "Workflow name" }), " 2");
+  await status("Saved");
+  expect(server.stored).toMatchObject({ name: "Invoices 2", version: 3, def: manual("Go") });
+});
+
+test("an edit made after a save whose answer was lost is not saved over someone else's steps", async () => {
+  const user = userEvent.setup();
+  const server = serve("wf_lost_theirs");
+  show("wf_lost_theirs");
+  server.fate = "answer lost";
+  await user.click(await screen.findByRole("button", { name: "Change the steps" }));
+  await status("Couldn't save");
+  server.stored = saved("wf_lost_theirs", 3, "Theirs");
+  await user.click(screen.getByRole("button", { name: "Change them again" }));
+  await status("Not saved: this workflow changed elsewhere. Reload the page to edit its newest version.");
+  expect(server.stored).toMatchObject({ version: 3, def: manual("Theirs") });
 });
 
 test("steps changed while the name is empty are saved under the last name", async () => {

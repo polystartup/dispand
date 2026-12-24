@@ -485,3 +485,30 @@ test("the keyboard opens a step's settings and removes a link", async ({ page })
   await link.press("Delete");
   await expect(link).toHaveCount(0);
 });
+
+test("an edit made after a save whose answer was lost is saved", async ({ page }) => {
+  await openApp(page);
+  await page.goto("/settings/workflows");
+  await hydrated(page);
+  await page.getByRole("button", { name: "New workflow" }).click();
+  await expect(page).toHaveURL(/\/settings\/workflows\/wf_/);
+  const name = page.getByRole("complementary", { name: "Step settings" }).getByLabel("Name");
+  const status = page.getByRole("status");
+  // The server saves the first edit, but its answer never arrives.
+  await page.route(
+    "**/api/rpc/workflows/update",
+    async (route) => {
+      expect((await route.fetch()).status()).toBe(200);
+      await route.abort("connectionreset");
+    },
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Add a step after Start" }).click();
+  await page.getByRole("menuitem", { name: "Agent" }).click();
+  await expect(status).toHaveText("Couldn't save");
+
+  await name.fill("Plan");
+  await expect(status).toHaveText(/^Saved/);
+  await page.reload();
+  await expect(page.getByRole("group", { name: "Plan", exact: true })).toBeVisible();
+});

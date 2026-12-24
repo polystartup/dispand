@@ -1,7 +1,7 @@
 import { tableIdsOf, validateDataSteps, type TableSchema } from "@dispand/domain/workflows/data-steps";
 import { deriveExpectedOutputs, validateAgents, validateWorkflow } from "@dispand/domain/workflows/derive";
 import { addStep, type AddAt, type StepType, type WorkflowDef } from "@dispand/domain/workflows/model";
-import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { hashKey, useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ChevronLeft, Ellipsis, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -56,10 +56,35 @@ type Ask = { takeOver?: true; workspaceKey?: boolean };
 type SaveInput = { id: string; name: string; def: WorkflowDef } & Ask;
 /** The version each workflow's edits are made from: the one opened, then what each save made. */
 const editedFrom = new Map<string, number>();
+/** Each workflow's steps sent since its last answered save without hearing back: the server may hold any of them. */
+const unheard = new Map<string, Set<string>>();
+/** Equal for equal steps, whatever their key order, which the database doesn't keep. */
+const stepsKey = (def: WorkflowDef) => hashKey([def]);
+const refusedAsOlder = (error: unknown) => (error as { code?: string }).code === "CONFLICT";
+
+async function send(input: SaveInput): Promise<Workflow> {
+  try {
+    const saved = await api.workflows.update({ ...input, version: editedFrom.get(input.id) });
+    editedFrom.set(input.id, saved.version);
+    unheard.delete(input.id);
+    return saved;
+  } catch (error) {
+    if (!refusedAsOlder(error)) unheard.set(input.id, (unheard.get(input.id) ?? new Set()).add(stepsKey(input.def)));
+    throw error;
+  }
+}
+/** Saves; refused over a newer version that is this page's own, from a save whose answer was lost, it goes on from that one. */
 async function save(input: SaveInput): Promise<Workflow> {
-  const saved = await api.workflows.update({ ...input, version: editedFrom.get(input.id) });
-  editedFrom.set(input.id, saved.version);
-  return saved;
+  try {
+    return await send(input);
+  } catch (error) {
+    const own = unheard.get(input.id);
+    if (!own || !refusedAsOlder(error)) throw error;
+    const newest = await api.workflows.get({ id: input.id });
+    if (!own.has(stepsKey(newest.def))) throw error;
+    editedFrom.set(input.id, newest.version);
+    return send(input);
+  }
 }
 /** What a save still waiting asks of the schedule's owner and key: an edit queued after it carries it on. */
 const askOf = (pending: SaveInput | null): Ask => ({
