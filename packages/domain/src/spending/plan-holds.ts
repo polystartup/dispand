@@ -1,8 +1,9 @@
 import type { PlanWindow } from "@dispand/runner-protocol";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import type { PendingAction } from "../db/jsonb.ts";
-import { type JobCause, runs, subscriptionEnrollments, subscriptionLimits, subscriptionPlanCaps, workspaces } from "../db/schema.ts";
+import { type JobCause, runs, stepRuns, subscriptionEnrollments, subscriptionLimits, subscriptionPlanCaps, workspaces } from "../db/schema.ts";
+import { limitHeldStep } from "../engine/discovery.ts";
 import { liveEnrollments } from "../runners/enrollments.ts";
 import { spanEvent } from "../telemetry/index.ts";
 
@@ -143,4 +144,23 @@ async function continuedPast(db: Db | Tx, runId: string, now: Date): Promise<boo
 export async function inChainOf(db: Db | Tx, runId: string, top: string): Promise<boolean> {
   for await (const { id } of chainOf(db, runId)) if (id === top) return true;
   return false;
+}
+
+/** The steps marked held at their person's plan limit in `run` and in the consults whose chain goes up to it, each with its mark. */
+export async function planHeldIn(db: Db | Tx, run: Pick<typeof runs.$inferSelect, "id" | "workspaceId">) {
+  const held = await db
+    .select({ stepId: stepRuns.id, runId: stepRuns.runId, plan: sql<PlanHold>`${stepRuns.pendingAction}->'plan'` })
+    .from(stepRuns)
+    .innerJoin(runs, eq(runs.id, stepRuns.runId))
+    .where(and(eq(runs.workspaceId, run.workspaceId), eq(stepRuns.pendingPaused, "planLimit"), limitHeldStep));
+  const under: typeof held = [];
+  for (const h of held) if (await inChainOf(db, h.runId, run.id)) under.push(h);
+  return under;
+}
+
+/** What a consult under `run` waits for at its person's plan limit, as its own page says it: of several, the one that resets last. */
+export async function consultPlanHold(db: Db | Tx, run: Parameters<typeof planHeldIn>[1]): Promise<PlanHold | undefined> {
+  const plans = (await planHeldIn(db, run)).filter((h) => h.runId !== run.id).map((h) => h.plan);
+  const last = plans.reduce<PlanHold | undefined>((a, b) => (!a || b.until > a.until ? b : a), undefined);
+  return last && { harness: last.harness, window: last.window, until: last.until };
 }

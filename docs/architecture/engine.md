@@ -549,10 +549,12 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   [Runners and harnesses](runners-and-harnesses.md)), held as at a budget: no slot, out of the queue, `pending_action` marked
   `paused: planLimit` with `plan` (CLI, window, reset; never the figures), told once by its Job's `job.paused`, and let go by
   `releaseBudgets` at the reset. A Job or chat its person started by hand may go on past it (`jobs.continuePastPlanLimit`):
-  `runs.plan_override_until` is set to the reset it waits for, and until then the check passes for that run and for the
-  consults whose chain goes up to it. Everything else waits. What going on past it
-  releases is told as `continue`, anything else found released then as `reset`. A Match tags rule passes a subscription held so over for its next
-  candidate (`models/match.ts`, `planLimit`), as one waiting on a sign-in; with none free, it waits on them all and takes the first a slot, a raised budget or a reset
+  when the limit holds it or a consult whose chain goes up to it (the chat itself may be mid-turn), `runs.plan_override_until`
+  is set to the latest reset among them, and until then the check passes for that run and for those consults. Everything else
+  waits. `runs.access`, which the open page polls, says what such a consult waits for (`consultPlan`: its mark, never the
+  figures), since nothing of the asking run changes. What going on past it releases is told as `continue`, anything else found
+  released then as `reset`. A Match tags rule passes a subscription held so over for its next candidate (`models/match.ts`,
+  `planLimit`), as one waiting on a sign-in; with none free, it waits on them all and takes the first a slot, a raised budget or a reset
   frees, and pauses on the first only when plan limits hold every one. Counted by `dispand.plan_limit.holds`.
 - **Usage reads** (`spending/usage.ts`): over a range of days in the budget time zone (both ends included, at
   most 400), grouped by the day each call started on in that zone, daylight saving changes included. Days

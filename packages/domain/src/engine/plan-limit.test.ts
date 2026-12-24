@@ -387,6 +387,34 @@ test("a consult under a chat that continued goes, one under a Job that didn't wa
   expect(s.startsOf(scheduled)[0]!.grant).toBeUndefined();
 });
 
+test("a consult held under a chat mid-turn shows on the chat, and goes on once its person continues there, whoever else asks", async () => {
+  const s = await setup();
+  const chat = await s.chat();
+  await s.on(chat, { type: "turn-start", turnId: "t1", interruptible: true });
+  const until = (await s.report(95))!;
+  const asked = await s.consult(chat);
+  const deeper = await s.consult(asked);
+  const other = await s.job();
+  expect([...s.startsOf(asked), ...s.startsOf(deeper)]).toEqual([]);
+  // The chat's own turn goes on: the chat isn't held, what waits in it is told, never the figures.
+  expect(await s.step(chat)).toMatchObject({ working: true, pendingAction: null });
+  const waits = async (runId: string, person: typeof s.mia = s.mia) => (await call(router.runs.access, { runId }, { context: person })).consultPlan;
+  expect(await waits(chat)).toEqual({ harness: "codex", window: "300", until: new Date(until).toISOString() });
+  expect(await waits(other)).toBeUndefined();
+  const zoe = await personContext(s.context, "zoe", "member");
+  for (const person of [zoe, s.max]) await expect(s.goOn(chat, person)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(s.startsOf(asked)).toEqual([]);
+  await s.goOn(chat);
+  expect(s.startsOf(asked)).toHaveLength(1);
+  expect(s.startsOf(deeper)).toHaveLength(1);
+  expect(s.startsOf(other)).toEqual([]);
+  expect(await waits(chat)).toBeUndefined();
+  const [run] = await s.db.select({ at: runs.planOverrideUntil }).from(runs).where(eq(runs.id, chat));
+  expect(run!.at!.getTime()).toBe(until);
+  expect((await s.rows("budget.answered")).map((r) => r.jobId)).toEqual([chat]);
+  expect((await s.rows("budget.resumed")).map((r) => r.details)).toEqual([{ setting: "plan-limit", harnessKind: "codex", why: "continue", jobs: 2 }]);
+});
+
 test("continuing says so of that run and its consults alone: another person's work whose window reset meanwhile went on at its reset", async () => {
   const s = await setup();
   const t = await captureTelemetry();

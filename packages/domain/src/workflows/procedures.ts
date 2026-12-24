@@ -51,6 +51,7 @@ import { inScope } from "../db/scope.ts";
 import { authorize, hasRole, placeOfRun, type Role } from "../workspace/authorize.ts";
 import { loadTableSchemas } from "../data/tables.ts";
 import { runMarks } from "../spending/job.ts";
+import { consultPlanHold } from "../spending/plan-holds.ts";
 import { mayStopRun } from "../spending/waits.ts";
 import { consultMarks } from "../jobs/consults.ts";
 import { JOB } from "../triggers/model.ts";
@@ -688,7 +689,8 @@ const runInput = z.object({ runId: z.string() });
  * checks: its person, or a person who manages its workspace, `mayStopRun`), and see to its failure (`jobs/failures.ts`): when it was acknowledged and by whom, and
  * whether they may acknowledge it now (`mayAcknowledge`), and its links to its run again (`rerunLinks`). `startedBy`: the name of its person to anyone else,
  * null once they may no longer open its workspace.
- * With who reads the conversation it is in (`sharingOf`). Polled by the run page and the chat page, so what changed
+ * With who reads the conversation it is in (`sharingOf`), and `consultPlan`, what a consult under it waits for at its
+ * person's plan limit, as that consult's own step says it (`consultPlanHold`): no change of the run itself tells it. Polled by the run page and the chat page, so what changed
  * elsewhere shows there. `workspaceId`: the run's own, which the page that opened it may not be in.
  */
 const access = signedInProcedure.input(runInput).handler(async ({ input, context }) => {
@@ -705,6 +707,7 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
             .from(user)
             .where(and(eq(user.id, run.ownerId), hasRole(context.db, run.ownerId, place.workspaceId)))
         : [];
+    const consultPlan = await consultPlanHold(context.db, run);
     return {
       workspaceId: place.workspaceId,
       canManage: run.ownerId === context.ownerId,
@@ -714,6 +717,7 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
       canAcknowledge: may && !!failure?.open,
       rerun: await rerunLinks(context, run, may),
       conversation: await sharingOf(context.db, run, context.ownerId),
+      ...(consultPlan ? { consultPlan } : {}),
     };
   });
 });

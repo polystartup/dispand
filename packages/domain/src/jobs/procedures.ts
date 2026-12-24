@@ -351,8 +351,8 @@ const did = signedInProcedure.input(z.object({ runId: z.string() })).handler(({ 
 );
 
 /**
- * The person lets a Job or a conversation they started by hand go on past the limit they set on their own subscription,
- * until the reset it waits for (`Engine.continuePastPlanLimit`): theirs alone, never a Job's nor a manager's.
+ * The person lets a Job or a conversation they started by hand, with what it consults, go on past the limit they set on
+ * their own subscription, when it holds one of them, until the reset they wait for (`Engine.continuePastPlanLimit`): theirs alone, never a Job's nor a manager's.
  */
 const continuePastPlanLimit = memberProcedure
   .use(notJob)

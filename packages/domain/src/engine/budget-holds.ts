@@ -19,7 +19,7 @@ import {
   subjectKey,
 } from "../spending/audit.ts";
 import { callHeld, type Held, heldBy, type StepHold } from "../spending/holds.ts";
-import { inChainOf } from "../spending/plan-holds.ts";
+import { inChainOf, planHeldIn } from "../spending/plan-holds.ts";
 import { closeRelieved } from "../spending/items.ts";
 import { callCost, decide, type Gate, type HeldCall, jobLimitOf } from "../spending/reservations.ts";
 import { agentNameOf, type Applying, exceeds, stepOf } from "../spending/scopes.ts";
@@ -162,24 +162,24 @@ export class BudgetHolds {
   }
 
   /**
-   * `userId` lets a run of theirs, started by hand and held at their own plan limit, go on past it until the reset it
-   * waits for (`runs.plan_override_until`), with what it consults (`planHold`): it goes on as a release lets it. False,
-   * changing nothing, for anyone else, any other run, or one that limit doesn't hold now.
+   * `userId` lets a run of theirs, started by hand, go on past their own plan limit with what it consults (`planHold`),
+   * when that limit holds the run or a consult whose chain goes up to it: until the latest reset they wait for
+   * (`runs.plan_override_until`), each going on as a release lets it. False, changing nothing, for anyone else, any
+   * other run, or one with nothing held there now.
    */
   async continuePastPlanLimit(runId: string, userId: string): Promise<boolean> {
     const workspaceId = await this.db.transaction(async (tx) => {
       const run = await lockRun(tx, runId);
       if (!run || run.ownerId !== userId || !byHand(run)) return null;
-      const [step] = await tx
-        .select({ id: stepRuns.id })
-        .from(stepRuns)
-        .innerJoin(runs, eq(runs.id, stepRuns.runId))
-        .where(and(eq(runs.id, runId), eq(stepRuns.pendingPaused, "planLimit"), limitHeldStep));
-      const held = step && (await heldBy(tx, step.id));
-      if (held?.hold !== "planLimit") return null;
+      const resets: number[] = [];
+      for (const { stepId } of await planHeldIn(tx, run)) {
+        const held = await heldBy(tx, stepId);
+        if (held?.hold === "planLimit") resets.push(Date.parse(held.plan.until));
+      }
+      if (!resets.length) return null;
       await tx
         .update(runs)
-        .set({ planOverrideUntil: new Date(held.plan.until) })
+        .set({ planOverrideUntil: new Date(Math.max(...resets)) })
         .where(eq(runs.id, runId));
       await recordAudit(tx, {
         workspaceId: run.workspaceId,
