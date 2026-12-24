@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { syncPlatformSkills } from "../assistant/skill.ts";
 import { sweepAudit } from "../audit/sweep.ts";
+import { readNewTexts } from "../data/file-text.ts";
 import { sweepAttachments } from "../data/files.ts";
 import { sweepContent } from "../retention/sweep.ts";
 import { Engine } from "../engine/engine.ts";
@@ -15,7 +16,7 @@ import { router } from "../rpc/router.ts";
 import { runnerWithClis, jobIdentity, launchedStep, ownerContext, recordScopes, secondWorkspace } from "../runners/test-support.ts";
 import { secretAad } from "../secrets.ts";
 import { resealToolHeaders } from "../tools/reseal.ts";
-import { attachments, audit, questions, runs, stepRuns, tools, triggers, workspaces } from "./schema.ts";
+import { attachments, audit, questions, runs, stepRuns, tables, tools, triggers, workspaces } from "./schema.ts";
 import { inScope, setTenancy, shared, SYSTEM, type Tenancy } from "./scope.ts";
 
 // The app's startup and background work spans every workspace. Each job lists its workspaces under
@@ -91,6 +92,18 @@ async function background(tenancy: Tenancy) {
     image: true,
     createdAt: new Date(now.getTime() - 2 * DAY),
   });
+  // And a file a table keeps, not read for search yet.
+  await base.db.insert(tables).values({ id: "table_bg", workspaceId: a.workspaceId, ownerId: base.ownerId, name: "Scans" });
+  await base.db.insert(attachments).values({
+    id: "att_kept",
+    workspaceId: a.workspaceId,
+    ownerId: base.ownerId,
+    tableId: "table_bg",
+    name: "b.png",
+    mime: "image/png",
+    size: 1,
+    image: true,
+  });
   await mkdir(join(base.filesDir, base.ownerId), { recursive: true });
   await writeFile(join(base.filesDir, base.ownerId, "att_held"), "x");
 
@@ -153,6 +166,7 @@ async function background(tenancy: Tenancy) {
     ["header reseal", () => resealToolHeaders(recorder.db, base.secrets)],
     ["recover", () => engine.recover()],
     ["scheduler tick", () => new Scheduler(recorder.db, engine, { now: () => now }).tick()],
+    ["files read for search", () => readNewTexts(recorder.db, base.files)],
     ["attachment sweep", () => sweepAttachments(recorder.db, base.files, now)],
     ["audit sweep", () => sweepAudit(recorder.db, now)],
     ["content sweep", () => sweepContent(recorder.db, now)],
@@ -173,24 +187,29 @@ async function background(tenancy: Tenancy) {
   return { a, b, writes, send, idle };
 }
 
-test("startup, a scheduler tick, the attachment, audit and content sweeps and a push flush write nothing under SYSTEM", { tags: ["pglite-only"] }, async () => {
-  const { a, b, writes, send, idle } = await background(splitting);
-  expect(idle).toEqual([]);
-  expect(writes.filter((s) => s.scope === SYSTEM).map((s) => s.sql)).toEqual([]);
-  expect(new Set(writes.map((s) => (s.scope === SYSTEM ? "SYSTEM" : s.scope.workspaceId)))).toEqual(new Set([a.workspaceId, b.workspaceId]));
-  // Each job did write: the work ran, not only its listing.
-  const wrote = (pattern: RegExp) => writes.some((s) => pattern.test(s.sql));
-  for (const pattern of [
-    /^update "tools"/,
-    /^delete from "attachments"/,
-    /^delete from "audit"/,
-    /^update "runs" set .*"content_removed_at"/,
-    /^insert into "push_deliveries"/,
-    /^update "triggers"/,
-  ])
-    expect(wrote(pattern), String(pattern)).toBe(true);
-  expect(send).toHaveBeenCalled();
-});
+test(
+  "startup, a scheduler tick, the files read for search, the attachment, audit and content sweeps and a push flush write nothing under SYSTEM",
+  { tags: ["pglite-only"] },
+  async () => {
+    const { a, b, writes, send, idle } = await background(splitting);
+    expect(idle).toEqual([]);
+    expect(writes.filter((s) => s.scope === SYSTEM).map((s) => s.sql)).toEqual([]);
+    expect(new Set(writes.map((s) => (s.scope === SYSTEM ? "SYSTEM" : s.scope.workspaceId)))).toEqual(new Set([a.workspaceId, b.workspaceId]));
+    // Each job did write: the work ran, not only its listing.
+    const wrote = (pattern: RegExp) => writes.some((s) => pattern.test(s.sql));
+    for (const pattern of [
+      /^update "tools"/,
+      /^insert into "attachment_texts"/,
+      /^delete from "attachments"/,
+      /^delete from "audit"/,
+      /^update "runs" set .*"content_removed_at"/,
+      /^insert into "push_deliveries"/,
+      /^update "triggers"/,
+    ])
+      expect(wrote(pattern), String(pattern)).toBe(true);
+    expect(send).toHaveBeenCalled();
+  },
+);
 
 test("on a single-tenant database the same work writes under SYSTEM, as is: the check above can tell", { tags: ["pglite-only"] }, async () => {
   const { writes } = await background(shared);

@@ -1835,6 +1835,13 @@
       "when": 1798293436239,
       "tag": "0261_action_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 262,
+      "version": "7",
+      "when": 1798300719970,
+      "tag": "0262_attachment_texts",
+      "breakpoints": true
     }
   ]
 }

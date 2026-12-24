@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import {
   attachments,
+  attachmentTexts,
   messages,
   organizations,
   rows as rowsTable,
@@ -365,6 +366,15 @@ export async function returnAttachments(tx: Tx, tableIds: string[]): Promise<voi
     .update(attachments)
     .set({ tableId: null })
     .where(and(inArray(attachments.tableId, tableIds), isNotNull(attachments.jobId)));
+  // Their text was kept for the table's search only. A statement of its own, so it sees a text an extraction wrote while the update waited.
+  await tx
+    .delete(attachmentTexts)
+    .where(
+      and(
+        inArray(attachmentTexts.workspaceId, tx.select({ id: tablesTable.workspaceId }).from(tablesTable).where(inArray(tablesTable.id, tableIds))),
+        sql`exists (select 1 from ${attachments} where ${attachments.id} = ${attachmentTexts.attachmentId} and ${attachments.tableId} is null)`,
+      ),
+    );
 }
 
 /**

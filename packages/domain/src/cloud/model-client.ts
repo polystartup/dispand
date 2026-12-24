@@ -207,7 +207,7 @@ process.stdout.write(JSON.stringify({ text: text.slice(0, maxChars), cut }), () 
 
 /**
  * The text of a PDF's first 300 pages, at most `maxChars` of it, and whether there is more; null for one it can't read. Read as
- * `pdfPages` reads its pages, in a child process with no environment and no network, a 128 MB heap (384 MB of memory in all,
+ * `pdfPages` reads its pages, in a child process with no environment and no network, a 128 MB heap (512 MB of memory in all,
  * since what a page inflates to is held outside the heap) and 20 seconds. `signal` ends it early, as null.
  */
 export async function pdfText(bytes: Uint8Array, maxChars: number, signal?: AbortSignal): Promise<{ text: string; cut: boolean } | null> {
