@@ -353,6 +353,24 @@ test("an Office file is opened once per attachment, not at every call", async ()
   expect(t.spans().filter((s) => s.name === "office.read")).toHaveLength(1);
 });
 
+test("a read that failed for a passing reason is tried again: only what the file's bytes say is kept", async () => {
+  const node = process.execPath;
+  onTestFinished(() => void (process.execPath = node));
+  process.execPath = "/nowhere/node";
+  expect(await sentAs("retry_1", "a.docx", OFFER)).toEqual({
+    kind: "note",
+    text: "The attached file “a.docx” can't be read: Dispand couldn't open it just now, so try again in a moment.",
+  });
+  process.execPath = node;
+  expect((await sentAs("retry_1", "a.docx", OFFER)).kind).toBe("text");
+
+  const t = await captureTelemetry();
+  onTestFinished(t.stop);
+  for (const bytes of [bomb("word", 600, true), ole(true)]) for (const _ of [1, 2]) await sentAs(`retry_${bytes.length}`, "a.docx", bytes);
+  const results = t.spans().filter((s) => s.name === "office.read");
+  expect(results.map((s) => s.attributes["dispand.result"])).toEqual(["too-complex", "too-complex", "protected"]);
+});
+
 test("the texts kept of Office files are bounded: past 20 million characters, the one used longest ago is read again", async () => {
   const t = await captureTelemetry();
   onTestFinished(t.stop);

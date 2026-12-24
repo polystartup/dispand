@@ -209,9 +209,13 @@ const MAX_OFFICES_READ = 200;
 const MAX_OFFICE_CHARS_READ = 20_000_000;
 const heldChars = (read: OfficeText | OfficeRefusal) => ("text" in read ? read.text.length : 0);
 
-/** An attachment's `officeRead`: its bytes never change, so it is read once, not at every call. */
+/** Refusals a later read may not repeat, as a busy server's: never kept. */
+const PASSING: OfficeReason[] = ["too-complex", "not-started"];
+
+/** An attachment's `officeRead`: its bytes never change, so what they say is read once, not at every call. */
 async function officeOf(id: string, bytes: Uint8Array): Promise<OfficeText | OfficeRefusal> {
   const read = officesRead.get(id) ?? (await officeRead(bytes, { text: true }));
+  if ("reason" in read && PASSING.includes(read.reason)) return read;
   officesRead.delete(id);
   officesRead.set(id, read);
   let chars = [...officesRead.values()].reduce((n, r) => n + heldChars(r), 0);
@@ -366,6 +370,7 @@ const OFFICE_REFUSED: Partial<Record<OfficeReason, string>> = {
   protected: "it is protected by a password",
   "too-complex": "it takes more time or memory than Dispand gives one file",
   unreadable: "it is damaged, or made in a way Dispand doesn't read",
+  "not-started": "Dispand couldn't open it just now, so try again in a moment",
 };
 
 export function fileInput(file: ChatFile, options: { pdf: boolean } = { pdf: true }): FileInput {
