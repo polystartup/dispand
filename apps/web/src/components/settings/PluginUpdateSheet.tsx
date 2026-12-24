@@ -32,7 +32,8 @@ export function PluginUpdateSheet({
   description?: string | null;
   preview: UpdatePreview;
   onClose: () => void;
-  onUpdated: (result: Awaited<ReturnType<typeof api.plugins.update>>) => void;
+  /** With the preview it applied, which a reread may have replaced. */
+  onUpdated: (result: Awaited<ReturnType<typeof api.plugins.update>>, applied: UpdatePreview) => void;
 }) {
   const { t } = useTranslation(["plugins", "messages"]);
   // Read again by Scan again, or when its scan finished under a press: the same plan with its scan now.
@@ -72,7 +73,7 @@ export function PluginUpdateSheet({
       const tables = Object.fromEntries(Object.entries(ticked).filter(([tableId]) => !stem.includes(`table:${tableId}`)));
       const scanned = unscanned ? { scan: "unscanned" as const } : acceptedScan(scan);
       try {
-        onUpdated(await api.plugins.update({ id, reviewed: preview.reviewed, ...scanned, take, choices: plan.choices, tables, stem }));
+        onUpdated(await api.plugins.update({ id, reviewed: preview.reviewed, ...scanned, take, choices: plan.choices, tables, stem }), preview);
         onClose();
       } catch (e) {
         if (!scanChanged(e)) throw e;

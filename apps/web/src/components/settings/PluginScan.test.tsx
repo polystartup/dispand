@@ -372,3 +372,35 @@ test("every finding kind has its words in English and French", async () => {
   const fr: Record<ScanKind, string> = (await import("../../locales/fr/plugins.json")).default.scan.kind;
   expect(Object.keys(fr).sort()).toEqual(Object.keys(en).sort());
 });
+
+test("an update after Scan again hands back the preview it applied, not the one the sheet opened with", async () => {
+  const added = [{ key: "agent:Billing", kind: "agent", name: "Billing", detail: { text: "Prepares invoices." } }];
+  const first = updatePreview({ status: "failed" });
+  fake.plugins.updatePreview.mockResolvedValue({ ...first, reviewed: "v".repeat(64), additions: added, scan: scanned([], "clean") } as UpdatePreview);
+  fake.plugins.update.mockResolvedValue({ sha: "b".repeat(40) });
+  const onUpdated = vi.fn();
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <PluginUpdateSheet id="plugin_1" name="Acme" preview={first} onClose={vi.fn()} onUpdated={onUpdated} />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Scan again" }));
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Update" }).disabled).toBe(false));
+  await userEvent.click(screen.getByRole("button", { name: "Update" }));
+  await waitFor(() => expect(onUpdated.mock.calls[0]![1]).toMatchObject({ reviewed: "v".repeat(64), additions: added }));
+});
+
+test("Scan again that reads other content closes the unscanned warning opened on the old one", async () => {
+  fake.plugins.scanOf.mockResolvedValue({ scan: { status: "pending" } });
+  fake.plugins.updatePreview.mockResolvedValue({ ...updatePreview({ status: "pending" }), digest: "e".repeat(64) } as UpdatePreview);
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <PluginUpdateSheet id="plugin_1" name="Acme" preview={updatePreview({ status: "failed" })} onClose={vi.fn()} onUpdated={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Update without a scan…" }));
+  expect(screen.getByRole("button", { name: "Update without a scan" })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Scan again" }));
+  await screen.findByText("Update turns on when the scan finishes.");
+  expect(screen.queryByRole("button", { name: "Update without a scan" })).toBeNull();
+});

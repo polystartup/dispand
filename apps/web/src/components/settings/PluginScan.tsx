@@ -142,6 +142,7 @@ export function PluginScan({
           onBlurCapture={(e) => (choiceHadFocus.current = e.relatedTarget === null || e.currentTarget.contains(e.relatedTarget))}
         >
           <Waiting
+            key={digest}
             status={scan.status}
             action={action}
             manages={manages}

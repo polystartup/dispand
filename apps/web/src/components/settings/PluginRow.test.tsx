@@ -380,3 +380,18 @@ test("with plugin scans, Update applies at once only with a finished scan and no
   await screen.findByText("Being scanned");
   expect(fake.plugins.update).not.toHaveBeenCalled();
 });
+
+test("a member's Update with a finished clean scan opens the scan to read, never the manager's update", async () => {
+  workspace.role = "member";
+  try {
+    const report = { facts: { hooks: 0, servers: 0, contacts: [], reads: [], installs: [], scripts: [] }, findings: [], lookedFor: [], notChecked: [], partial: false };
+    const clean = { status: "scanned" as const, scanId: "s1", verdict: "clean" as const, scanner: 1, scannedAt: "2026-12-23T00:00:00.000Z", report };
+    fake.plugins.updatePreview.mockResolvedValue({ ...noChange, scan: clean, digest: "d".repeat(64), by: { name: "Scanner", contact: "scans@example.com" } });
+    mount(installed);
+    await userEvent.click(screen.getByRole("button", { name: "Update law-firm" }));
+    await screen.findByRole("dialog");
+    expect(fake.plugins.update).not.toHaveBeenCalled();
+  } finally {
+    workspace.role = "owner";
+  }
+});

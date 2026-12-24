@@ -18,18 +18,19 @@ import { PluginUpdateSheet, type UpdatePreview } from "./PluginUpdateSheet.tsx";
 import { acceptedScan, asScan } from "./PluginScan.tsx";
 
 /**
- * Reads what updating would change: applied at once when nothing needs a look and its scan (if any) is finished with no
+ * Reads what updating would change: applied at once, for a manager, when nothing needs a look and its scan (if any) is finished with no
  * warning, else handed to the update sheet.
  */
 async function lookThenUpdate(
   id: string,
   review: (preview: UpdatePreview) => void,
   apply: (input: { id: string; reviewed: string; scan?: { scanId: string } }) => Promise<void>,
+  manages: boolean,
 ) {
   const preview = await api.plugins.updatePreview({ id });
   const scan = asScan(preview.scan);
   const quiet = !scan || (scan.status === "scanned" && (scan.verdict === "clean" || scan.verdict === "notes"));
-  if (needsReview(preview) || !quiet) review(preview);
+  if (needsReview(preview) || !quiet || !manages) review(preview);
   else await apply({ id, reviewed: preview.reviewed, ...acceptedScan(scan) });
 }
 
@@ -129,7 +130,7 @@ export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: 
                 void run(async () => {
                   setLooking(true);
                   try {
-                    await lookThenUpdate(p.id, setReviewing, async (input) => updated(await update.mutateAsync(input)));
+                    await lookThenUpdate(p.id, setReviewing, async (input) => updated(await update.mutateAsync(input)), manages);
                   } finally {
                     setLooking(false);
                   }
@@ -313,10 +314,10 @@ export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: 
           description={p.description}
           preview={reviewing}
           onClose={() => setReviewing(null)}
-          onUpdated={(result) => {
+          onUpdated={(result, applied) => {
             updated(result);
             // What the version adds is made from Set up, which shows what each would be allowed to do: opened once the row holds the new definitions.
-            if (reviewing.additions.length) void refresh().then(() => setSettingUp(true));
+            if (applied.additions.length) void refresh().then(() => setSettingUp(true));
           }}
         />
       )}
