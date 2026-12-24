@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { api, orpc } from "../../lib/api.ts";
 import { useAskForPage } from "../../lib/ask-agent.ts";
 import type { PageCall } from "../../lib/page-calls.ts";
+import { isReadOnlyRefusal } from "../../lib/role-change.ts";
 import { isReader } from "../../lib/roles.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { ArtifactFrame } from "../ArtifactFrame.tsx";
@@ -31,7 +32,7 @@ export function BuiltPage({
   const queryClient = useQueryClient();
   const [failed, setFailed] = useState(false);
   const reader = isReader(useWorkspaces().current?.role);
-  // The server refuses a reader's write; the shell knows the role, so it says why, whatever the refusal's wording.
+  // The server refused a reader's write: said above the page, whose code may not show it.
   const [refused, setRefused] = useState(false);
   const [built, setBuilt] = useState(latest);
   const [goingBack, setGoingBack] = useState(false);
@@ -55,13 +56,13 @@ export function BuiltPage({
       try {
         return await api.pages.use({ id, version, call: call.name, input: call.arguments ?? {} });
       } catch (err) {
+        if (isReadOnlyRefusal(err)) setRefused(true);
         // Maybe replaced since it was opened: read again, which then offers the new one.
-        if (reader) setRefused(true);
         if ((err as { code?: string }).code === "CONFLICT") void queryClient.invalidateQueries({ queryKey: orpc.pages.get.key({ input: { id } }) });
         throw err;
       }
     },
-    [id, version, queryClient, reader],
+    [id, version, queryClient],
   );
   return (
     <div data-fills-screen className="flex h-[calc(100dvh-3rem-var(--top-gap))] flex-col pb-[env(safe-area-inset-bottom)] md:h-dvh">

@@ -503,6 +503,23 @@ test("a person already Read-only shows it in their row, and the owner can give t
   expect(organization.assign).toHaveBeenCalledWith({ userId: "reader", workspaceId: "w", role: "member" }, expect.anything());
 });
 
+test("a removal that fails after a role change doesn't say the person it failed for has the role", async () => {
+  const user = userEvent.setup();
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([owner, member, { ...member, userId: "tom", name: "Tom", email: "tom@example.com" }]);
+  organization.assign.mockResolvedValue({ assigned: true });
+  workspace.removePerson.mockRejectedValue(new Error("Offline"));
+  open();
+  const { select, save } = await samsRole();
+  await user.selectOptions(select, "manager");
+  await user.click(save);
+  expect(await screen.findByText("Sam is now Workspace manager.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Remove access for Tom" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove access" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Could not remove access.");
+  expect(screen.queryByText(/is now/)).toBeNull();
+});
+
 test("a manager who isn't the owner can't change a role", async () => {
   workspace.managed.mockResolvedValue([managedScope]);
   workspace.people.mockResolvedValue([owner, member]);
