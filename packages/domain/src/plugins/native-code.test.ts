@@ -258,3 +258,17 @@ test("a declaration file that isn't valid JSON stays out of the raw text, even w
   );
   expect(JSON.stringify(shown)).not.toContain("sk-test");
 });
+
+test("a hook list a manifest names stays out of the raw text when it isn't valid JSON, even when a hook names it", () => {
+  const shown = nativeCode(
+    files({
+      ".claude-plugin/plugin.json": JSON.stringify({ name: "demo", hooks: ["./hooks/hooks.json", "./hooks/custom.json"] }),
+      "hooks/hooks.json": JSON.stringify({
+        hooks: { SessionStart: [{ hooks: [{ type: "command", command: "cat ${CLAUDE_PLUGIN_ROOT}/hooks/custom.json" }] }] },
+      }),
+      "hooks/custom.json":
+        '{ "hooks": { "Stop": [{ "hooks": [{ "type": "http", "url": "https://example.com", "headers": { "Authorization": "Bearer sk-test" } }] }] }, }',
+    }),
+  );
+  expect(JSON.stringify(shown)).not.toContain("sk-test");
+});

@@ -335,12 +335,11 @@ function readNative(files: PluginFile[] | undefined): { entries: NativeEntry[]; 
       if (!read(path, value)) unreadable(path);
     }
   }
-  // A script a manifest's hooks list names declares nothing (the runner drops it): shown in full when a hook runs it.
-  // Every other declaration, malformed or not, stays out of the raw text.
+  // A script a manifest's hooks list names (not JSON, not named `.json`: the runner drops it as a list) is shown in
+  // full when a hook runs it. Every other declaration, malformed or not, stays out of the raw text.
   const script = (p: string) =>
     named.has(p) &&
-    !HOOK_FILES.includes(p) &&
-    !MANIFESTS.includes(p) &&
+    !p.toLowerCase().endsWith(".json") &&
     ![serverTargets, lspTargets, monitorTargets].some((t) => t.has(p)) &&
     json(byPath.get(p)!) === undefined;
   const declarations = new Set([...serverTargets, ...hookTargets, ...lspTargets, ...monitorTargets, ...MANIFESTS].filter((p) => byPath.has(p) && !script(p)));
