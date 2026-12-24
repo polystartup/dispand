@@ -1,9 +1,9 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { audit, session, twoFactor, user, verification } from "./db/schema.ts";
 import { router } from "./rpc/router.ts";
-import { cookiesOf, enrollTwoFactor, ownerContext, totpCode } from "./runners/test-support.ts";
+import { cookiesOf, enrollTwoFactor, failingAudit, ownerContext, totpCode } from "./runners/test-support.ts";
 
 const PASSWORD = "correct horse battery";
 const EMAIL = "ada@example.com";
@@ -99,4 +99,28 @@ test("turning two-factor on and off writes one Audit row in each workspace the p
   await owner.auth.api.disableTwoFactor({ headers: new Headers({ cookie: cookiesOf(off.headers) }), body: { password: PASSWORD } });
   expect(await auditOf(owner)).toEqual([turned("profile.twoFactorEnabled"), turned("profile.twoFactorDisabled")]);
   expect((await passwordStep(owner)).response).toMatchObject({ token: expect.any(String) });
+});
+
+test("the setup code's reset turns two-factor off with the old password: the new one signs in alone", async () => {
+  const owner = await ownerContext();
+  await enrollTwoFactor(owner, PASSWORD);
+  await call(router.auth.resetPassword, { email: EMAIL, setupCode: owner.setupCode, password: "a brand new one" }, { context: owner });
+  expect(await owner.db.select().from(twoFactor)).toEqual([]);
+  expect(await flagOf(owner, owner.ownerId)).toBe(false);
+  expect(await owner.db.$count(session, eq(session.userId, owner.ownerId))).toBe(0);
+  expect((await passwordStep(owner, "a brand new one")).response).toMatchObject({ token: expect.any(String) });
+});
+
+test("a reset that fails leaves the password, the sessions and two-factor as they were", async () => {
+  const owner = await ownerContext();
+  const { headers } = await enrollTwoFactor(owner, PASSWORD);
+  const failing = failingAudit(owner.db, "profile.passwordReset");
+  onTestFinished(() => failing.mockRestore());
+  await expect(
+    call(router.auth.resetPassword, { email: EMAIL, setupCode: owner.setupCode, password: "a brand new one" }, { context: owner }),
+  ).rejects.toBeDefined();
+  expect(await flagOf(owner, owner.ownerId)).toBe(true);
+  expect(await owner.db.select().from(twoFactor)).toHaveLength(1);
+  expect(await owner.auth.api.getSession({ headers })).toBeTruthy();
+  expect((await passwordStep(owner)).response).toMatchObject({ twoFactorRedirect: true });
 });

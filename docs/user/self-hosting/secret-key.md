@@ -11,8 +11,9 @@ API keys of harnesses, tool headers and tool address parameters you named as sec
 sign-ins, the signing secrets of webhook triggers, the install's push keys and the tokens of Jobs. Rotate the key when it leaked or when
 someone who knew it left.
 
-`DISPAND_AUTH_SECRET` is a different secret: it only signs session cookies. Changing it signs
-everyone out and loses nothing else.
+`DISPAND_AUTH_SECRET` is a different secret: it signs session cookies and encrypts the
+authenticator secrets of two-factor sign-in. Changing it signs everyone out and locks out everyone
+who turned two-factor sign-in on (see [Configuration](configuration.md)).
 
 ## Rotate the key
 

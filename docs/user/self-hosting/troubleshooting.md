@@ -91,6 +91,8 @@ address, which the app reads from the `X-Real-IP` header your proxy sets: see
 [HTTPS and reverse proxy](reverse-proxy.md#what-the-proxy-must-do).
 
 **Everyone was signed out.** `DISPAND_AUTH_SECRET` changed or was lost. People sign in again.
+Codes of two-factor sign-in no longer work after that: whoever turned it on needs a
+[reset with the setup code](../workspace/account.md#what-an-account-cant-do).
 
 ## Through the reverse proxy
 
