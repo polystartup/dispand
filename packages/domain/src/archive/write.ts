@@ -227,7 +227,8 @@ export async function planArchive(given: Model, signal?: AbortSignal): Promise<P
   counts.texts = long.length;
   checkHeld(counts, choices);
   const texts = new SkillTexts();
-  for (const skill of held.skills.values()) texts.add(skill);
+  // By its name, for its owner to find it.
+  for (const skill of held.skills.values()) texts.add({ ...skill, id: skill.name });
   for (const file of model.files) if (texts.has(file.id)) texts.check(file.id, await bytesOfFile(file));
 
   const records = { tables, fields, files, rows, ...held, items, changes };

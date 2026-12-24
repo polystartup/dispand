@@ -51,6 +51,7 @@ Write short answers. Start with the fix, then the reason.
 - `name` must equal the folder name.
 - `description` is required.
 - The Markdown after the frontmatter is the instructions.
+- An export of the workspace refuses a skill whose frontmatter holds more than 50,000 values: it names the skill before it writes anything, so that you can shorten it.
 
 When Dispand reads a package (from a plugin or a skill site) it refuses it with a message that names the file: "“`<path>`” is not a safe path.", "“`<path>`” is missing: every skill folder needs a SKILL.md.", "The frontmatter's name in “`<path>`” must be “`<folder>`”, its folder.", "The frontmatter of “`<path>`” needs a description.", "The frontmatter of “`<path>`” is longer than 8192 characters, or the package's frontmatters are too long together." or "“`<path>`” isn't UTF-8 text."
 
