@@ -10,10 +10,10 @@ export function linkReturn(searchStr: string, email: string): LinkReturn | null 
   return refused && error ? { provider: refused, error, email } : null;
 }
 
-/** The address without what `linkReturn` read, so a reload doesn't open Your profile again. */
+/** The address without what `linkReturn` read, nor the provider's own words (`error_description`), so a reload doesn't open Your profile again. */
 export function withoutLinkReturn(path: string, searchStr: string) {
   const query = new URLSearchParams(searchStr);
-  for (const key of ["linked", "link", "error"]) query.delete(key);
+  for (const key of ["linked", "link", "error", "error_description"]) query.delete(key);
   const rest = query.toString();
   return rest ? `${path}?${rest}` : path;
 }
