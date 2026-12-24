@@ -123,7 +123,7 @@ async function quill() {
   };
   const start = async (context: As = carol) => (await call(router.jobs.start, { triggerId }, { context })).runId;
   const updated = async (runId: string, context: As = carol) => (await call(router.runs.agentUpdated, { runId }, { context })) !== null;
-  const save = (changes: Partial<typeof fields> & { model?: string; description?: string; dataTables?: string[] }, context: As = ben) =>
+  const save = (changes: Partial<typeof fields> & { model?: string | null; description?: string; dataTables?: string[] }, context: As = ben) =>
     call(router.agents.update, { ...fields, id: agent.id, ...changes }, { context });
   const ask = (permission: "run" | "ask" | "off", context: As = ben) =>
     call(router.agents.setToolPermission, { agentId: agent.id, toolId: tool.id, action: "post", permission }, { context });
@@ -179,7 +179,7 @@ test("what an agent is made of is said once changed, and no more once put back; 
   const changes: [string, () => Promise<unknown>, (() => Promise<unknown>) | "kept"][] = [
     ["its instructions", () => q.save({ systemPrompt: "Write, and tell Ben." }), () => q.save({})],
     ["its chat's instructions", () => chat("Greet."), () => chat("")],
-    ["its model", () => q.save({ model: "opus" }), () => q.save({})],
+    ["its model", () => q.save({ model: "opus" }), () => q.save({ model: null })],
     ["its harness's model", () => q.setHarness("default", q.ben, { model: "opus" }), () => q.setHarness("default")],
     ["its harness's permission mode", () => q.setHarness("plan"), () => q.setHarness("default")],
     ["a skill given", () => q.save({ skillPackageIds: [q.packageId, more.packageId] }), () => q.save({})],
