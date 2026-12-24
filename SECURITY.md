@@ -339,6 +339,28 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a call that ran without asking is declined: nothing is sent, and the reason is Dispand's, never the server's words",
   "an approved call whose form asks for more (%s) is declined", "a second confirmation after the first is declined: one approval answers one, and the first stays recorded";
   [`tools-mcp.test.ts`](packages/domain/src/platform/tools-mcp.test.ts): "a server's confirmation is given for a call the owner approved, and declined for one that runs unasked, each in its Audit row".
+- **A person's own sign-in on a tool is used only for their own work: never another person's, and never falling back to anyone's or the tool's.**
+  [`own-sign-in-calls.test.ts`](packages/domain/src/tools/own-sign-in-calls.test.ts): "%s uses its person's sign-in or none, at every site" (each kind of work, on the Job endpoint, in a cloud session and in a Tool step, a shared conversation and what it consulted among those that use none),
+  "a poll uses its trigger's owner's account once they allow it for triggers, and is skipped with why otherwise";
+  [`own-work.test.ts`](packages/domain/src/runners/own-work.test.ts): "a consult is its asker chain's person's, when every Job up the chain is theirs and they started the first by hand".
+- **No call of a tool skips that choice**: each says whose work it is.
+  [`call-sites.test.ts`](packages/domain/src/tools/call-sites.test.ts): "every call of an installed tool, and every choice of its sign-in, is listed with whose work it passes".
+- **A person's sealed sign-in opens only for its tool and that person.**
+  [`own-sign-ins.test.ts`](packages/domain/src/tools/own-sign-ins.test.ts): "a person's sealed sign-in doesn't open from another person's row, nor from the tool's".
+- **An approval of a call with a person's own sign-in holds only for that sign-in, and only from that person.**
+  [`own-sign-in-calls.test.ts`](packages/domain/src/tools/own-sign-in-calls.test.ts): "an approval given with one sign-in covers neither the next one of that person nor another person's",
+  "a call someone else approved is refused, on the Job endpoint and in a cloud session";
+  [`own-sign-ins.test.ts`](packages/domain/src/tools/own-sign-ins.test.ts): "connecting again is another sign-in: no agent has used it, and it goes by an id of its own".
+- **An agent asks before its first call with a person's own sign-in, and again once what it is made of changed, whatever its settings say.**
+  [`own-sign-in-calls.test.ts`](packages/domain/src/tools/own-sign-in-calls.test.ts): "an agent's first call with a person's own account asks them, whatever its settings, with no always; approved, it asks no more",
+  "an agent someone edited since asks its person again, once, in the Jobs made before as in the next ones",
+  "%s changed since asks the agent's person again before the next call with their account" (each kind of change), "a skill it uses, rewritten since, asks its person again; its name or its description doesn't",
+  "an approval given before the agent changed allows nothing of it as changed",
+  "in a trigger's Job the first call asks the trigger's owner, and the Job waits; the poll before it asks no one".
+- **What a server says of an action a person's own account doesn't have goes no further.**
+  [`own-sign-in-calls.test.ts`](packages/domain/src/tools/own-sign-in-calls.test.ts): "an action the person's own account doesn't have says so, at every site, with none of the server's words".
+- **Someone who may no longer open the workspace has no sign-in there from the next call on.**
+  [`own-sign-in-calls.test.ts`](packages/domain/src/tools/own-sign-in-calls.test.ts): "someone %s has no sign-in from the next call on: their triggers' calls fail and their polls are skipped".
 - **A tool's headers never follow it to another origin or transport.** A change of path or query keeps them.
   [`procedures.test.ts`](packages/domain/src/tools/procedures.test.ts): "a tool's headers never follow it to another address: a new origin starts without them".
 - **In production the server never calls its own addresses for a tool.**

@@ -98,7 +98,8 @@ they were removed gets nothing more, and an organization's refusal tells them no
 - every tool's credentials in use, never to read: a workflow's Tool step calls an action with no
   Approval, and a member may set an agent's action to run unasked. A member also turns a tool's
   actions on or off for the whole workspace, chooses what polls may read, and connects a tool by
-  OAuth, which shares that account with everyone in it, with the client the tool already has;
+  OAuth, which shares that account with everyone in it, with the client the tool already has. Where each person signs in, they
+  connect only their own, and another person's serves nothing of theirs;
 - the machine of a runner the workspace has, through its agents: the permission questions of a Job a
   member started go to that member, and answering one asks for no role. An approved command runs as
   the runner machine's user on the bare install, and inside the session's worker in the container
@@ -114,7 +115,10 @@ an OAuth tool's entered client id and secret included (changing or removing them
 connection for everyone);
 registering, renaming, revoking or updating runners; plugins, marketplaces and native plugin grants;
 the workspace's settings, its Audit and its memberships; another person's widget pages and
-Inbox; any stored secret's value; other workspaces.
+Inbox; another person's own account on a tool where each person signs in, through any call of theirs. An agent they edit
+asks that person before its next call with their account ([services.md](services.md)), an action set to run unasked or a skill
+rewritten included; not after a change of what the agent only reads, as the workspace's memory or a table's rows, nor of a workflow that person starts. What a trigger's Job reads with its owner's
+account, once they allowed it for their triggers, members read as any trigger's Job; any stored secret's value; other workspaces.
 A Job held at a budget tells whoever may read the Job whom the budget's Inbox item went to and
 whether they chose to wait (`spending.job`): so a member knows whom to ask. That is the item's
 outcome for the Job, never the item itself, which only its addressee reads and answers.

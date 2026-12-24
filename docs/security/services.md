@@ -125,6 +125,29 @@
   (`tools.tickSetupStep`, their own conversation only) approves nothing and grants nothing. A tool whose refresh is refused is marked "re-authorize": its calls fail before
   any request until someone in the workspace signs in again; a call never starts a flow. The client metadata
   document (`/oauth/metadata`) is public on purpose: it holds the app's name and callback only.
+- **On a tool where each person signs in, a person's own account serves only their own work.** Every call goes through one
+  choice (`signInFor`, `tools/sign-in-for.ts`), read at the call from whose work it is, and never from what the caller
+  says of a person: with none to use, nothing is sent, and it never falls back to another person's sign-in or the tool's.
+  Theirs serves:
+  - a chat with an agent, a Job they started by hand, a Stem conversation in an AI app they connected, and a workflow run they
+    started themselves, its Tool steps included;
+  - a consult, only when every Job up its chain is theirs and they started the first by hand;
+  - the Jobs and polls of a trigger they own, and the runs of a workflow schedule they own, only once they allowed their account
+    for their triggers. What such a Job reads, the workspace reads, as any trigger's Job.
+
+  It serves no shared conversation nor what that one consulted (everyone reads them), no consult under a trigger, no page's
+  code, no workflow run a page or a Job started, and no one who may not open the workspace now: archived, removed or out of
+  the organization, they stop at the next call, their polls included.
+
+  The sealed sign-in opens only for its tool and person: both are in what it is sealed with ([secrets-and-telemetry.md](secrets-and-telemetry.md)). An approval, and an answer
+  remembered for a run, hold only for the sign-in they were given with: not for anyone else's, nor for the same person's next
+  one. "Always" isn't offered for such a call, as it would be the agent's for everyone, and only the sign-in's person may
+  approve it. An agent asks them before its first call with their account, and again once it changed since their last
+  approved call, whatever its settings or remembered answers say; a poll and a Tool step ask no one. "Changed" is a hash of what the agent is
+  made of now (`printOf`, `engine/agent-print.ts`): its instructions and its triggers', its model, harness, where that runs and at what address, its skills and
+  what they say, its tools and what each action may do unasked, its tables and rights, and whom it may ask. An approval holds for that hash only: a change made between
+  the approval and the call asks again. The hash leaves out what isn't the agent's own: the memory it reads, the content of its tables, how the agents
+  it consults are made, a workflow's own text, what a trigger watches, a tool's words about its actions, a model provider's key, and what a runner's machine holds.
 - **A Web Push carries the item's kind, the name of its agent or workflow when there is one, a count and the newest item's id, nothing else.** What
   agents wait on reaches the browsers the item's addressee allowed (`push_subscriptions`, from the Inbox) through
   the browser vendor's push service: the payload is exactly `{ text, count, itemId }`, `text` a
