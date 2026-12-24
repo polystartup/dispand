@@ -1,3 +1,4 @@
+import type { Message } from "@dispand/domain/messages/index.ts";
 import type { Answer, QuestionPayload } from "@dispand/runner-protocol";
 import { useId, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -5,12 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useFormat } from "../../lib/format.ts";
+import { useText } from "../../lib/message.ts";
 import { pageOf } from "./PageProposal.tsx";
 import type { ProposalView } from "./ProposalItems.tsx";
 import { ProposalSummary } from "./ProposalSummary.tsx";
 
-/** For a call of one of an agent's tools: the tool and the action it is for, in full (the name it is asked under is cut short). */
-export type About = { tool: string; action: string; description: string };
+/** For a call of one of an agent's tools: the tool and the action it is for, in full (the name it is asked under is cut short). `note`: what else allowing it means. */
+export type About = { tool: string; action: string; description: string; note?: Message };
 
 export type QuestionFormProps = {
   /**
@@ -253,6 +255,7 @@ function Permission({
   offer?: { scopes: ("run" | "always")[]; label: string; decisions?: ("allow" | "deny")[] };
 }) {
   const { t } = useTranslation("questions");
+  const text = useText();
   const [scope, setScope] = useState<"run" | "always" | "">("");
   const radio = useId();
   const [message, setMessage] = useState("");
@@ -309,6 +312,7 @@ function Permission({
                 />
               </p>
               {about.description && <p className="mt-1 text-[13px] text-muted">{about.description}</p>}
+              {about.note && <p className="mt-2 text-[13px]">{text(about.note)}</p>}
             </div>
           ) : (
             <p className="text-[15px]">

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { say } from "@dispand/domain/messages/index.ts";
 import type { Answer, QuestionPayload } from "@dispand/runner-protocol";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -230,4 +231,27 @@ test("a checkpoint is one whole French sentence per root kind, the generic one f
     expect(screen.getByText("Agents : Clerk et Auditor")).toBeTruthy();
     cleanup();
   }
+});
+
+test.each([
+  ["en", "You haven't allowed this agent to use your Mail account yet. If you allow this call, it can use the account from now on, in your own conversations."],
+  [
+    "fr",
+    "Vous n’avez pas encore autorisé cet agent à utiliser votre compte Mail. Si vous autorisez cet appel, il pourra utiliser le compte désormais, dans vos propres conversations.",
+  ],
+] as const)("an agent's first use of a private account says what Allow means, under the action's description (%s)", async (language, said) => {
+  const payload: QuestionPayload = { kind: "permission", toolName: "mcp__job_tools__mail_send", input: {}, canAlwaysAllow: false };
+  const about = { tool: "Mail", action: "send", description: "Sends an email.", note: say("questions.ownAccount", { name: "Mail" }) };
+  const i18n = createI18n(language);
+  const form = (question: Parameters<typeof QuestionForm>[0]["question"]) => (
+    <I18nextProvider i18n={i18n}>
+      <QuestionForm question={question} onAnswer={vi.fn()} />
+    </I18nextProvider>
+  );
+  const { rerender } = render(form({ payload, about }));
+  const note = screen.getByText(said);
+  expect(screen.getByText("Sends an email.").compareDocumentPosition(note)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  // Any other question of the tool has none.
+  rerender(form({ payload, about: { ...about, note: undefined } }));
+  expect(screen.queryByText(said)).toBeNull();
 });
