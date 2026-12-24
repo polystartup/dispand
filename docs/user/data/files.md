@@ -55,7 +55,7 @@ Stem doesn't have the tool, so neither has an AI app connected to the workspace.
 An agent gets the text of a Word or Excel file, on every harness:
 
 - **Word (`.docx`).** The paragraphs, one per line, and the tables, a line per row with tabs between the cells. The text is the document as it reads now: comments, deleted text of tracked changes, images, headers, footers and footnotes are left out, and nothing in the text says so.
-- **Excel (`.xlsx`, and `.xlsm` without its macros).** Each sheet in turn: a line "Sheet: " and its name, then a line per row with tabs between the cells. A date reads as `yyyy-mm-dd`, without its time of day, and a number as it is stored, not as it is formatted. A formula reads as the value saved with it, and as nothing when none is. Links to other workbooks are not followed.
+- **Excel (`.xlsx`, and `.xlsm` without its macros).** Each sheet in turn: a line "Sheet: " and its name, then a line per row with tabs between the cells. A date reads as `yyyy-mm-dd`, followed by its time of day when it has one other than midnight (`2026-01-08 09:30`). A cell formatted as a time reads as `hh:mm`, or `hh:mm:ss` when its format shows seconds, and one formatted as a duration as its total hours and minutes (`38:30`), with its seconds when its format shows them and there are some. A number reads as it is stored, not as it is formatted. A formula reads as the value saved with it, and as nothing when none is. Links to other workbooks are not followed.
 
 The text is cut at 100,000 characters, with a line saying how much more there is. Reading one file may take 10 seconds, 384 MB of memory and give 8 MB of text at most.
 

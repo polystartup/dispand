@@ -33,17 +33,24 @@ const wordParts = (body: string): Parts => ({
 export const docx = (body: string) => zipOf(wordParts(body));
 
 /**
- * A workbook of `sheets`, each its name and its `<row>`s: style 1 is a date. `macros`: an `.xlsm`'s content type.
+ * A workbook of `sheets`, each its name and its `<row>`s: style 1 is a date, and the styles from 2 on are `formats` (a built-in
+ * format's id, or a format's code). `macros`: an `.xlsm`'s content type. `date1904`: its days count from 1904.
  * `extra`: more parts, and `links` their relationships from the workbook.
  */
-export function xlsx(sheets: [name: string, rows: string][], options: { macros?: boolean; extra?: Parts; links?: string } = {}) {
+export function xlsx(
+  sheets: [name: string, rows: string][],
+  options: { macros?: boolean; extra?: Parts; links?: string; formats?: (number | string)[]; date1904?: boolean } = {},
+) {
+  const formats = options.formats ?? [];
+  const codes = formats.map((f, i) => (typeof f === "string" ? `<numFmt numFmtId="${164 + i}" formatCode="${f.replaceAll('"', "&quot;")}"/>` : "")).join("");
+  const styles = formats.map((f, i) => `<xf numFmtId="${typeof f === "string" ? 164 + i : f}" applyNumberFormat="1"/>`).join("");
   const sheetRels = sheets.map((_, i) => `<Relationship Id="s${i}" Type="${REL}/worksheet" Target="worksheets/sheet${i}.xml"/>`).join("");
   return zipOf({
     "[Content_Types].xml": types("xl/workbook.xml", options.macros ? XLSM_MAIN : SHEET_MAIN),
     "_rels/.rels": rels(`<Relationship Id="r1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/>`),
-    "xl/workbook.xml": `${XML}<workbook xmlns="${MAIN}" xmlns:r="${REL}"><sheets>${sheets.map(([name], i) => `<sheet name="${name}" sheetId="${i + 1}" r:id="s${i}"/>`).join("")}</sheets></workbook>`,
+    "xl/workbook.xml": `${XML}<workbook xmlns="${MAIN}" xmlns:r="${REL}">${options.date1904 ? '<workbookPr date1904="1"/>' : ""}<sheets>${sheets.map(([name], i) => `<sheet name="${name}" sheetId="${i + 1}" r:id="s${i}"/>`).join("")}</sheets></workbook>`,
     "xl/_rels/workbook.xml.rels": rels(`${sheetRels}<Relationship Id="st" Type="${REL}/styles" Target="styles.xml"/>${options.links ?? ""}`),
-    "xl/styles.xml": `${XML}<styleSheet xmlns="${MAIN}"><cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="14" applyNumberFormat="1"/></cellXfs></styleSheet>`,
+    "xl/styles.xml": `${XML}<styleSheet xmlns="${MAIN}"><numFmts>${codes}</numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="14" applyNumberFormat="1"/>${styles}</cellXfs></styleSheet>`,
     ...Object.fromEntries(
       sheets.map(([, rows], i) => [`xl/worksheets/sheet${i}.xml`, `${XML}<worksheet xmlns="${MAIN}"><sheetData>${rows}</sheetData></worksheet>`]),
     ),

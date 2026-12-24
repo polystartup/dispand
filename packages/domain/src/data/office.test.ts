@@ -53,6 +53,37 @@ test("a workbook reads sheet by sheet, its dates as yyyy-mm-dd, a formula as its
   });
 });
 
+test.each([
+  ["a time", 0.75, "h:mm", "18:00"],
+  ["a time, built in", 0.75, 20, "18:00"],
+  ["a time with AM/PM and a language", 0.75, "[$-409]h:mm AM/PM;@", "18:00"],
+  ["a time with seconds", 0.7502199074, "h:mm:ss", "18:00:19"],
+  ["minutes and seconds, built in", 0.00381944444, 45, "00:05:30"],
+  ["a duration", 38.5 / 24, "[h]:mm", "38:30"],
+  ["a duration with seconds, built in", 38.5 / 24, 46, "38:30"],
+  ["a duration in minutes", 38.5 / 24, "[mm]:ss", "38:30"],
+  ["a duration of odd seconds", 330 / 86_400, "[mm]:ss", "00:05:30"],
+  ["a duration with a unit", 38.5 / 24, '[h]:mm" days"', "38:30"],
+  ["a long duration", 2000 / 24, "[h]:mm", "2000:00"],
+  ["a negative duration", -1.5 / 24, "[h]:mm;-[h]:mm", "-01:30"],
+  ["a date", 46030, "dd/mm/yyyy", "2026-01-08"],
+  ["a month", 46030, "mmm yy", "2026-01-08"],
+  ["a date with a time", 46030 + 9.5 / 24, "dd/mm/yyyy hh:mm", "2026-01-08 09:30"],
+  ["a date with a time, built in", 46030 + 9.5 / 24, 22, "2026-01-08 09:30"],
+  ["a date with a time its format hides", 46030 + 9.5 / 24, 14, "2026-01-08 09:30"],
+  ["a date with seconds", 46030 + 34_215 / 86_400, "yyyy-mm-dd h:mm:ss", "2026-01-08 09:30:15"],
+  ["a plain number", 38.5, "0.00", "38.5"],
+])("%s in a workbook (%s as %s) reads as %s", async (_, serial, format, read) => {
+  const row = `<row r="1"><c s="2"><v>${serial}</v></c></row>`;
+  expect(await text(xlsx([["Hours", row]], { formats: [format] }))).toEqual({ kind: "excel", text: `Sheet: Hours\n${read}\n` });
+});
+
+test("a workbook whose days count from 1904 reads the same times and durations", async () => {
+  const row = `<row r="1"><c s="2"><v>${38.5 / 24}</v></c><c s="2"><v>${2000 / 24}</v></c><c s="3"><v>0.75</v></c><c s="1"><v>${46030 - 1462}</v></c></row>`;
+  const file = xlsx([["Hours", row]], { formats: ["[h]:mm", "h:mm"], date1904: true });
+  expect(await text(file)).toEqual({ kind: "excel", text: "Sheet: Hours\n38:30\t2000:00\t18:00\t2026-01-08\n" });
+});
+
 test("one sheet reads as its header and rows, with the names of them all: the first, or the one named", async () => {
   const file = xlsx([
     ["Invoices", INVOICES],
