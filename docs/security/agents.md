@@ -405,7 +405,10 @@
   go (`addresseeOf`). The answerer is still the addressee, and only them: the passer no longer lists or answers it. Only a routed Question or an Approval of a run in no conversation moves: what a
   conversation asks (private or shared, a manager's setup step included), a checkpoint, a notice, a consult and what a step on a
   personal subscription asks are refused, and so is a proposal only its addressee may approve: one that takes their schedule off
-  the workspace's model key, onto their own subscription (`ownerAlone`, `runners/grants.ts`). An item the caller can't see is not found. Both procedures refuse a Job and are no
+  the workspace's model key, onto their own subscription (`ownerAlone`, `runners/grants.ts`). An item the caller can't see is not found.
+  A take over refused changes nothing: an item whose addressee fails that check is left for its next use to move on. Only someone
+  who manages the workspace is told, with the run, since when an item waits (its last move's time is the Audit's) and whether they
+  may take it over. Both procedures refuse a Job and are no
   tool. Each move writes `question.rerouted`, its actor the person, with the ids it left and reached and `passed` or `taken`. A
   decision is never offered to be remembered on a moved item: that stays the run's person's (`agents/remember.ts`).
 - **Long work waits for a person; it is never cut.** The Jobs from one root cause pause at the
