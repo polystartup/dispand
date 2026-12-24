@@ -52,7 +52,7 @@ export function MyLimits({ enrollments }: { enrollments: Enrollment[] }) {
                     {e.limits.windows.length === 0 && !text.reached(e.limits) && <p className="mt-2 text-[14px] text-muted">{t("mine.noWindows")}</p>}
                     <ul className="mt-2 divide-y divide-[var(--line)]">
                       {e.limits.windows.map((w) => (
-                        <WindowRow key={`${w.minutes}:${w.model ?? ""}`} w={w} reportedAt={e.limits!.reportedAt} />
+                        <WindowRow key={`${w.minutes}:${w.model ?? ""}`} w={w} />
                       ))}
                     </ul>
                   </>
@@ -66,8 +66,8 @@ export function MyLimits({ enrollments }: { enrollments: Enrollment[] }) {
   );
 }
 
-/** One window: what is left, a bar with the even-pace mark, and when it resets; its exact times on expand. */
-function WindowRow({ w, reportedAt }: { w: Window; reportedAt: string }) {
+/** One window: what is left, a bar with the even-pace mark, and when it resets; on expand its exact times, its own report's included. */
+function WindowRow({ w }: { w: Window }) {
   const { t } = useTranslation("spending");
   const format = useFormat();
   const text = usePlanText();
@@ -105,7 +105,7 @@ function WindowRow({ w, reportedAt }: { w: Window; reportedAt: string }) {
             </p>
           )}
           {w.resetsAt !== undefined && <p>{t("mine.resetsAt", { time: format.dateTime(w.resetsAt, EXACT) })}</p>}
-          <p>{t("mine.reportedAt", { time: format.dateTime(reportedAt, EXACT) })}</p>
+          <p>{t("mine.reportedAt", { time: format.dateTime(w.reportedAt, EXACT) })}</p>
           <p>{t("mine.outside")}</p>
         </div>
       </details>

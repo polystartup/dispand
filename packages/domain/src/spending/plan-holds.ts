@@ -34,8 +34,8 @@ export function planHolds(windows: PlanWindow[], caps: PlanCaps, now: Date): Pla
 
 type Enrollment = Awaited<ReturnType<typeof liveEnrollments>>[number];
 
-/** A provider's windows as its account's runners last reported them, `reached` and `reportedAt` from the latest report. */
-export type AccountLimits = { windows: PlanWindow[]; reached: boolean; reportedAt: string };
+/** A provider's windows as its account's runners last reported them, each with when; `reached` and the row's own `reportedAt` from the latest report. */
+export type AccountLimits = { windows: (PlanWindow & { reportedAt: string })[]; reached: boolean; reportedAt: string };
 
 /**
  * Each of `live`'s accounts: its windows, per key the latest report across its enrollments (null: none reported yet), and
@@ -60,16 +60,17 @@ export async function planAccounts(db: Db | Tx, workspaceId: string, userId: str
     const same = (e: Pick<Enrollment, "harness" | "identity">) => e.harness === of.harness && e.identity === of.identity;
     const own = new Set(live.filter(same).map((e) => e.id));
     const rows = reports.filter((r) => own.has(r.enrollmentId));
-    const latest = new Map<string, { at: number; window: PlanWindow }>();
+    const latest = new Map<string, AccountLimits["windows"][number]>();
     for (const r of rows)
-      for (const { reportedAt, ...window } of r.limits.windows) {
-        const at = reportedAt ? Date.parse(reportedAt) : r.reportedAt.getTime();
-        const key = windowKey(window);
-        if (at > (latest.get(key)?.at ?? -Infinity)) latest.set(key, { at, window });
+      for (const w of r.limits.windows) {
+        const reportedAt = w.reportedAt ?? r.reportedAt.toISOString();
+        const key = windowKey(w);
+        // ISO times in UTC sort as they are.
+        if (reportedAt > (latest.get(key)?.reportedAt ?? "")) latest.set(key, { ...w, reportedAt });
       }
     const [last] = rows;
     return {
-      limits: last ? { windows: [...latest.values()].map((l) => l.window), reached: last.limits.reached, reportedAt: last.reportedAt.toISOString() } : null,
+      limits: last ? { windows: [...latest.values()], reached: last.limits.reached, reportedAt: last.reportedAt.toISOString() } : null,
       caps: set.find((c) => c.harness === of.harness)?.caps ?? {},
     };
   };

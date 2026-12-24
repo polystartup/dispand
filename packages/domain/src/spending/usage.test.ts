@@ -158,7 +158,7 @@ test("my usage: my enrollments with their windows, a replaced one by its calls, 
       live: true,
       provider: "anthropic",
       runnerName: "Lea's laptop",
-      limits: { windows: [{ minutes: 300, usedPercent: 42 }], reached: false, reportedAt: NOW.toISOString() },
+      limits: { windows: [{ minutes: 300, usedPercent: 42, reportedAt: NOW.toISOString() }], reached: false, reportedAt: NOW.toISOString() },
     }),
     expect.objectContaining({ enrollmentId: "enr_lea_old", live: false, runnerId: null, limits: null }),
   ]);
@@ -182,20 +182,26 @@ test("my usage: an account's windows are the latest of its runners' reports, wit
   const identity = `sha256:${"a".repeat(64)}`;
   await db.insert(subscriptionEnrollments).values({ id: "enr_desk", workspaceId, runnerId, userId: "lea", harness: "claude-code", identity });
   const later = new Date(NOW.getTime() + 60_000);
+  // Kept from an earlier report than its row's.
+  const opus = { minutes: 10080, model: "Opus", usedPercent: 3, resetsAt: NOW.getTime() + 86_400_000, reportedAt: "2026-12-20T08:00:00.000Z" };
   const weekly = { minutes: 10080, usedPercent: 7, resetsAt: NOW.getTime() + 86_400_000 };
   await db
     .insert(subscriptionLimits)
-    .values({ enrollmentId: "enr_desk", workspaceId, userId: "lea", limits: { windows: [weekly], reached: true }, reportedAt: later });
+    .values({ enrollmentId: "enr_desk", workspaceId, userId: "lea", limits: { windows: [weekly, opus], reached: true }, reportedAt: later });
   const cap = (userId: string, caps: Record<string, number>) => ({ workspaceId, userId, harness: "claude-code" as const, caps });
   await db.insert(subscriptionPlanCaps).values([cap("lea", { "300": 80 }), cap("max", { "300": 33 })]);
   const read = async (context: Owner) => (await call(router.spending.mine, RANGE, { context: at(context) })).enrollments;
-  const limits = { windows: [weekly, { minutes: 300, usedPercent: 42 }], reached: true, reportedAt: later.toISOString() };
+  // Each window says when it was reported itself.
+  const windows = [{ ...weekly, reportedAt: later.toISOString() }, opus, { minutes: 300, usedPercent: 42, reportedAt: NOW.toISOString() }];
+  const limits = { windows, reached: true, reportedAt: later.toISOString() };
   expect((await read(lea)).map((e) => [e.enrollmentId, e.limits, e.caps])).toEqual([
     ["enr_lea", limits, { "300": 80 }],
     ["enr_desk", limits, { "300": 80 }],
     ["enr_lea_old", null, {}],
   ]);
-  expect((await read(max)).map((e) => [e.enrollmentId, e.limits?.windows, e.caps])).toEqual([["enr_max", [{ minutes: 300, usedPercent: 99 }], { "300": 33 }]]);
+  expect((await read(max)).map((e) => [e.enrollmentId, e.limits?.windows, e.caps])).toEqual([
+    ["enr_max", [{ minutes: 300, usedPercent: 99, reportedAt: NOW.toISOString() }], { "300": 33 }],
+  ]);
   // The digest itself is never sent.
   expect(JSON.stringify(await read(lea))).not.toContain("sha256");
 });
