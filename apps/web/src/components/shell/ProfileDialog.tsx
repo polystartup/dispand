@@ -6,13 +6,24 @@ import { SaveButton } from "@/components/ui/save";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { orpc } from "../../lib/api.ts";
-import { PasswordForm } from "./PasswordForm.tsx";
+import { type LinkReturn, SignInMethods } from "./SignInMethods.tsx";
 import { TwoFactorForm } from "./TwoFactorForm.tsx";
 
 const MAX = 1000;
 
 /** What the person knows and can answer: one text, shown to agents in every workspace they belong to. */
-export function ProfileDialog({ open, onOpenChange, returnFocus }: { open: boolean; onOpenChange: (open: boolean) => void; returnFocus?: () => void }) {
+export function ProfileDialog({
+  open,
+  onOpenChange,
+  returnFocus,
+  returned,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  returnFocus?: () => void;
+  /** Where a provider's link just ended: what to say about it. */
+  returned?: LinkReturn;
+}) {
   const { t } = useTranslation("shell");
   const codesShown = useRef(false);
   const onCodes = useCallback((shown: boolean) => void (codesShown.current = shown), []);
@@ -37,7 +48,7 @@ export function ProfileDialog({ open, onOpenChange, returnFocus }: { open: boole
         <DialogTitle>{t("profile.title")}</DialogTitle>
         <DialogDescription>{t("profile.hint")}</DialogDescription>
         <ProfileForm onDone={() => change(false)} />
-        <PasswordForm />
+        <SignInMethods returned={returned} />
         <TwoFactorForm onCodes={onCodes} />
         <Dialog open={leaving} onOpenChange={setLeaving}>
           <DialogContent onCloseAutoFocus={() => (before.current as HTMLElement | null)?.focus()}>

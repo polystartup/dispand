@@ -121,6 +121,27 @@
     "wrong": "Votre mot de passe actuel est incorrect.",
     "done": "Mot de passe changé. Vos autres appareils ont été déconnectés."
   },
+  "signInMethods": {
+    "title": "Méthodes de connexion",
+    "password": "Mot de passe",
+    "notLinked": "{{provider}} : non lié",
+    "linked": "{{provider}} : lié depuis le {{date}}",
+    "link": "Lier {{provider}}",
+    "linkTitle": "Saisissez votre mot de passe pour lier {{provider}}",
+    "continue": "Continuer vers {{provider}}",
+    "checking": "Vérification du mot de passe…",
+    "wrongPassword": "Ce mot de passe n’est pas le bon.",
+    "unlink": "Délier",
+    "unlinkTitle": "Délier {{provider}} ? Vous vous connecterez avec votre mot de passe.",
+    "unlinkConfirm": "Délier {{provider}}",
+    "unlinking": "Déliaison…",
+    "tooOld": "Reconnectez-vous pour retirer ce fournisseur.",
+    "signOut": "Se déconnecter",
+    "linkedNow": "{{provider}} est lié. La prochaine fois, vous pourrez appuyer sur Continuer avec {{provider}} sur la page de connexion.",
+    "unconfirmed": "{{provider}} n’a pas confirmé {{email}} comme adresse de ce compte, donc il n’a pas été lié.",
+    "taken": "Ce compte {{provider}} est déjà lié à un autre compte Dispand.",
+    "notLinkedNow": "{{provider}} n’a pas été lié. Réessayez."
+  },
   "twoFactor": {
     "title": "Connexion en deux étapes",
     "off": "Désactivée. Vous vous connectez avec votre seul mot de passe.",

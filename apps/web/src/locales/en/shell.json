@@ -121,6 +121,27 @@
     "wrong": "Your current password is wrong.",
     "done": "Password changed. Your other devices were signed out."
   },
+  "signInMethods": {
+    "title": "Sign-in methods",
+    "password": "Password",
+    "notLinked": "{{provider}}: not linked",
+    "linked": "{{provider}}: linked, since {{date}}",
+    "link": "Link {{provider}}",
+    "linkTitle": "Enter your password to link {{provider}}",
+    "continue": "Continue to {{provider}}",
+    "checking": "Checking password…",
+    "wrongPassword": "That password isn't right.",
+    "unlink": "Unlink",
+    "unlinkTitle": "Unlink {{provider}}? You'll sign in with your password.",
+    "unlinkConfirm": "Unlink {{provider}}",
+    "unlinking": "Unlinking…",
+    "tooOld": "Sign in again to remove this provider.",
+    "signOut": "Sign out",
+    "linkedNow": "{{provider}} is linked. Next time, you can press Continue with {{provider}} on the sign-in page.",
+    "unconfirmed": "{{provider}} didn't confirm {{email}} as this account's address, so it wasn't linked.",
+    "taken": "This {{provider}} account is already linked to another Dispand account.",
+    "notLinkedNow": "{{provider}} wasn't linked. Try again."
+  },
   "twoFactor": {
     "title": "Two-factor sign-in",
     "off": "Off. You sign in with your password only.",

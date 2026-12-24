@@ -100,6 +100,7 @@ const NOT_SAVES = [
   "components/questions/NoticeItem.tsx",
   "components/questions/QuestionForm.tsx",
   "components/settings/CloudKeyStep.tsx",
+  "components/shell/SignInMethods.tsx",
   "components/shell/TwoFactorForm.tsx",
   "routes/_app.pair.tsx",
   "routes/connect/-consent.tsx",

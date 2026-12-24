@@ -18,6 +18,7 @@ import { WorkspaceSwitcherSlot } from "../components/shell/WorkspaceSwitcher.tsx
 import { forgetHandover } from "../lib/handover-notice.ts";
 import { useSessionChange } from "../lib/sign-out-signal.ts";
 import { forgetRefusals, safeLink, useOrganizationRefusal, type OrganizationRefusal } from "../lib/organization-refusal.ts";
+import { linkReturn, withoutLinkReturn } from "../lib/link-return.ts";
 import { useWorkspaces } from "../lib/workspace.tsx";
 
 export const Route = createFileRoute("/_app")({
@@ -87,8 +88,14 @@ function Shell() {
   const leaveDrawerForResult = useRef(false);
   const [search, setSearch] = useState<{ opener?: HTMLElement } | null>(null);
   const openSearch = (opener: HTMLElement) => setSearch({ opener });
-  const [profile, setProfile] = useState(false);
   const profileOpener = useRef<HTMLElement>(null);
+  // Back from linking a provider: Your profile opens with what came of it, once.
+  const [returned] = useState(() => linkReturn(router.state.location.searchStr, user.email));
+  const [profile, setProfile] = useState(!!returned);
+  useEffect(() => {
+    if (!returned) return;
+    window.history.replaceState(null, "", withoutLinkReturn(window.location.pathname, window.location.search));
+  }, [returned]);
   const openProfile = (opener: HTMLElement) => {
     profileOpener.current = opener;
     setProfile(true);
@@ -130,7 +137,7 @@ function Shell() {
         }}
       />
       {/* Outside the drawer, which closes itself when a phone is rotated: the profile may be showing backup codes. */}
-      <ProfileDialog open={profile} onOpenChange={setProfile} returnFocus={() => profileOpener.current?.focus()} />
+      <ProfileDialog open={profile} onOpenChange={setProfile} returnFocus={() => profileOpener.current?.focus()} returned={returned ?? undefined} />
       <Sheet open={open} onOpenChange={setOpen}>
         <div className="min-h-dvh md:pl-[calc(16rem+env(safe-area-inset-left))]">
           <header
