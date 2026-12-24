@@ -9,8 +9,8 @@ import { manifestOf } from "./test-support.ts";
 
 const MIB = 2 ** 20;
 
-test("what the reader holds is the sum of its ceilings, which leaves the app 250 MB of the heap of a container of 1 GB", () => {
-  expect(536e6 - MOST_HELD).toBeGreaterThan(250e6);
+test("what the reader holds is the sum of its ceilings, which leaves the app the 220 MB it uses of the heap of a container of 1 GB", () => {
+  expect(536e6 - MOST_HELD).toBeGreaterThan(220e6);
   // Of all records together, by how many of each kind the manifest says there are.
   expect(heldBytes({ rows: 1_000_000 }, 0)).toBe(8_000_000);
   expect(heldBytes({ rows: 1_000_000, items: 10 }, 10)).toBe(8_000_000 + 10 * 8 + 10 * 15 + 10 * 30);

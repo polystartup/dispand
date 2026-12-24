@@ -3,9 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { isDeepStrictEqual } from "node:util";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { z } from "zod";
 import { MAX_CONSULTS } from "../agents/consults.ts";
+import { MAX_JSON_BYTES } from "../plugins/fs.ts";
 import { type EntryManifest, MAX_MARKETPLACE_BYTES } from "../plugins/marketplace.ts";
 import { readPlugin } from "../plugins/read-plugin.ts";
 import { MAX_REQUIRED_TOOLS, rebaseFiles } from "../skills/procedures.ts";
@@ -13,6 +14,7 @@ import { CELL_LIMITS } from "../data/fields.ts";
 import { TRIGGER_KINDS } from "../db/schema.ts";
 import { english, type Message, SayError } from "../messages/index.ts";
 import { MAX_ITEM_BYTES } from "../tools/poll.ts";
+import { splitSecretUrl } from "../tools/store.ts";
 import { MAX_POLL_ARGUMENTS } from "../triggers/model.ts";
 import { MAX_WEBHOOK_BODY_BYTES } from "../triggers/webhooks.ts";
 import { type MemoryArchive, memoryArchive } from "./entries.ts";
@@ -30,7 +32,7 @@ import {
 } from "./format.ts";
 import { DISTINCT, IDS, inCode } from "./ids.ts";
 import { LONG } from "./long.ts";
-import { joined } from "./parts.ts";
+import { joined, partsOf } from "./parts.ts";
 import { readArchive } from "./read.ts";
 import type { Repair } from "./repairs.ts";
 import { DATA as DATA_RECORDS, SETUP, type SetupRecord } from "./setup.ts";
@@ -1125,6 +1127,40 @@ test("an entry's manifest is as long as its marketplace's file may give, and one
   expect(await problems(twice)).toEqual([{ key: "archive.textTwice", values: { record: "pl4", at: "entry.manifest", id: "tx1" } }]);
   for (const manifest of ["[]", "{", JSON.stringify({ hooks: "\0" })])
     expect(await forged("plugins", "pl1", (r) => put(r, "entry.manifest", manifest))).toEqual([{ key: "archive.record", values: at }]);
+});
+
+test("a plugin's address is held to what the product reads before it is parsed, and its longer template to what that one shows", async () => {
+  const [tool, whole] = [(over: Setup) => over.tools.find((t) => t.id === "tl7")!, (over: Setup) => over.secrets.find((s) => s.id === "s10")!];
+  const long = (length: number) => `https://docs.example.com/${"\u6F22".repeat(length - 31)}?key=1`;
+  // As long as any file gives, each character nine once encoded: the template is past what the whole one may be.
+  const most = setup();
+  Object.assign(whole(most), { value: long(MAX_JSON_BYTES) });
+  put(tool(most), "plugin.upstream.url", splitSecretUrl(long(MAX_JSON_BYTES)).url);
+  const read = await readBack(await written(most));
+  expect(whole(read)).toEqual(whole(most));
+  expect(tool(read)).toEqual(tool(most));
+
+  const limit = (record: string, at: string) => [{ key: "archive.limit", values: { record, at, max: MAX_JSON_BYTES } }];
+  /** The problems once the record of a kind is this one, in its parts. */
+  const refused = async (kind: Kind, record: { id: string }) => {
+    const archive = await written();
+    forge(archive, recordsEntry(kind), (text) =>
+      text.replace(new RegExp(`^{"id":"${record.id}",.*$`, "m"), () => [...partsOf(kind, record)].map((part) => JSON.stringify(part)).join("\n")),
+    );
+    return problems(archive);
+  };
+  Object.assign(whole(most), { value: long(MAX_JSON_BYTES + 1) });
+  expect(await refused("secrets", whole(most))).toEqual(limit("s10", "value"));
+  expect(await refusal({ secrets: most.secrets })).toEqual(limit("s10", "value")[0]);
+  const upstream = (url: string) => (put(tool(most), "plugin.upstream.url", url), refused("tools", tool(most)));
+  expect(await upstream(long(MAX_JSON_BYTES + 1))).toEqual([{ key: "archive.record", values: { record: "tl7", at: "plugin.upstream.url" } }]);
+  expect(await upstream(`https://docs.example.com/${"x".repeat(MAX_JSON_BYTES)}`)).toContainEqual(limit("tl7", "plugin.upstream.url")[0]);
+  // A marketplace's own file may be longer: a server at a longer address there isn't imported.
+  const root = await mkdtemp(join(tmpdir(), "dispand-archive-test-"));
+  onTestFinished(() => rm(root, { recursive: true }));
+  const servers = { long: { url: `https://docs.example.com/${"x".repeat(MAX_JSON_BYTES)}` }, docs: { url: "https://docs.example.com" } };
+  const plugin = await readPlugin(root, { name: "docs", source: { type: "path", path: "." }, manifest: { mcpServers: servers } });
+  expect([plugin.mcpServers.map((s) => s.name), plugin.notImported.map((n) => n.name)]).toEqual([["docs"], ["long"]]);
 });
 
 /** Places of a list's items that name a record, or a path, more than once may: what the items say of it differs. */

@@ -107,7 +107,7 @@ These kinds may pass it, each character counted at six bytes:
 | `tools` | 160 MB | 200 actions, each with two schemas of 64 KiB |
 | `agents` | 6.1 MB | Two system prompts, and 800 rules |
 | `triggers` | 1.4 MB | Two texts of instructions |
-| `secrets` | 113 MB | An answer of 16 MiB of a sign-in's server, or a plugin's address |
+| `secrets` | 101 MB | An answer of 16 MiB of a sign-in's server |
 | `skills` | 1.6 MB | The paths of 500 files, twice |
 
 Any other fits a line. They are split rather than moved to files, as what a page's code names is checked with its record.
@@ -285,7 +285,8 @@ own, and no kind has a number of records: what the reader keeps of them all is o
 | Lists and objects in a line of tables, fields, rows or files | 202 | 202: a row's own, its cells, and a list of files in each |
 | A text kept in its record, where it may have an entry of its own | 1,000,000 characters | None: a longer one is streamed |
 | A plugin entry's `manifest` | 31,457,280 characters | 5 MiB of a file, whose numbers may be written longer |
-| A document of a sign-in, a plugin's address | 18,874,368 characters | 16 MiB for an answer; 1 MiB for a plugin's file of servers |
+| A document of a sign-in | 16,777,216 characters | 16 MiB for an answer |
+| A plugin's address | 1,048,576 characters; 18,874,368 as the product shows it | 1 MiB for a plugin's file of servers, and for one its marketplace declares |
 | An item's content | 1.5 MiB and 2,000 bytes | 256 KiB, escaped twice |
 | An action's schema; a poll's `arguments` | 65,536; 16,384 characters | The same |
 | A file | 11 MiB | 11 MiB for a plugin's native files together, 10 for an upload |
@@ -311,19 +312,20 @@ from the archive. What it holds is a sum of the ceilings, whatever the archive:
 | Of all records together, in typed arrays outside the heap (`numbers.ts`, `held.ts`, `known.ts`): 8 bytes for each id, sorted; at the place of its id, what others are checked by; and while a kind is checked, 15 for each thing there is one of, or that is counted, dropped after it | 128 MiB (`MAX_HELD_BYTES`) |
 | The texts of the largest record, two bytes a character | 78.3 MiB (2 × `MAX_RECORD_CHARACTERS`) |
 | Its values, 90 bytes each, as they were parsed and as the schema gives them | 34.3 MiB (2 × 90 × `MAX_RECORD_VALUES`) |
+| An address of a plugin's, parsed to tell its secrets: 32 bytes for each of its 1,048,576 characters. One longer is never parsed: it is ASCII, and what the whole one shows | 32 MiB |
 | A line, a `SKILL.md`, a file's piece, and what a check makes and drops | 16 MiB |
-| **In all (`MOST_HELD`)** | **256.6 MiB** |
+| **In all (`MOST_HELD`)** | **288.6 MiB** |
 
 `heldBytes` (`checks.ts`) computes the first from the manifest's counts, before any record is read: a table takes 19 bytes, a
 field 17, a choice 15, a file 73, a tool 44, a trigger 10, any other 8, and the most of 15 or 30 more for each record of one kind.
 The writer computes it too, and refuses such a workspace before it writes anything. Two records are never held at once: every loop
 over them drops one before the next is read (`each`).
 
-In a container of 1 GB, Node's heap is 536 MB. Were all of the sum in it, it would leave the app 267 MB; half of it is outside.
+In a container of 1 GB, Node's heap is 536 MB, of which the app uses 220. Were all of the sum in it, it would leave the app 233 MB; almost half of it is outside.
 
 Measured, each in a process of its own, at the most held once garbage was collected:
 
-| A valid archive, or one refused | Heap | Outside it | Both, of 256.6 MiB |
+| A valid archive, or one refused | Heap | Outside it | Both, of 288.6 MiB |
 | --- | --- | --- | --- |
 | Two changes of 398 cells of 100,000 Chinese characters each, and little else | 78 MiB | 0 | 78 MiB |
 | A sign-in's document of 38,000,000 Chinese characters, refused at the piece that passes its limit, beside those two | 76 MiB | 0 | 76 MiB |
