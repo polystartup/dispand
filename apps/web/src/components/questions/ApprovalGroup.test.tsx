@@ -245,6 +245,21 @@ test("more than 10 show 10, and the buttons answer only those", async () => {
   expect(fake.questions.answerTogether.mock.calls[0]![0].questionIds).toEqual(Array.from({ length: 10 }, (_, i) => `q_${i + 1}`));
 });
 
+test("a long tool input counts as seen once its end was shown inside its own box", async () => {
+  const body = Array.from({ length: 80 }, (_, i) => `Line ${i + 1}`).join("\n");
+  mount([approval(1), approval(2, { payload: { kind: "permission", toolName: "mcp__gmail__send_message", input: { body }, canAlwaysAllow: false } })]);
+  const [first, second] = within(await group("2 waiting: Gmail send_message, by Support agent")).getAllByRole("listitem");
+  scrollTo(first!);
+  // The card's own top and bottom were on screen; the end of its input is still below the fold of its box.
+  for (const edge of second!.querySelectorAll(":scope > [data-edge]")) scrollTo(edge);
+  expect(button("Allow these 2").disabled).toBe(true);
+  const box = within(second!).getByLabelText("Tool input");
+  const end = box.querySelector("[data-edge]")!;
+  expect(box.lastChild).toBe(end);
+  scrollTo(end);
+  expect(button("Allow these 2").disabled).toBe(false);
+});
+
 test("one answered on its card of a group, the next card takes the focus", async () => {
   mount(several(3), several(3).slice(1));
   const g = await group("3 waiting: Gmail send_message, by Support agent");

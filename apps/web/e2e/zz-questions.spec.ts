@@ -1,5 +1,5 @@
 // Its "zz" prefix is historical: it asserts only the questions it makes, so it passes anywhere in its chain.
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 import type { HarnessEvent } from "@dispand/runner-protocol";
 import { shoot } from "./budget-setup.ts";
 import { FakeRunner } from "./fake-runner.ts";
@@ -240,6 +240,8 @@ test("Approvals of one agent for one action are answered in one go, once each wa
       config: { kind: "manual", placement: "button" },
     });
     const sessions: string[] = [];
+    // The last one's input is longer than the box that shows it.
+    const long = Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of the message.`);
     for (const [index, to] of ["ana@example.com", "bo@example.com", "cleo@example.com"].entries()) {
       await rpc(page, "jobs/start", { triggerId: trigger.id });
       const { start } = await local.waitFor("session.start");
@@ -248,7 +250,12 @@ test("Approvals of one agent for one action are answered in one go, once each wa
       local.emit(start.sessionId, {
         type: "question",
         questionId: `rq_group_${index}`,
-        payload: { kind: "permission", toolName: `mcp__${server.name}__send_message`, input: { to, subject: "Your order" }, canAlwaysAllow: false },
+        payload: {
+          kind: "permission",
+          toolName: `mcp__${server.name}__send_message`,
+          input: { to, subject: "Your order", ...(index === 2 ? { long } : {}) },
+          canAlwaysAllow: false,
+        },
       });
     }
 
@@ -271,8 +278,21 @@ test("Approvals of one agent for one action are answered in one go, once each wa
     await expect(allow).toBeDisabled();
     await page.screenshot({ path: test.info().outputPath("approvals-together-phone.png"), animations: "disabled" });
 
-    for (const card of await group.getByRole("listitem").all())
-      for (const edge of await card.locator("[data-edge]").all()) await edge.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    // Every card's top and end, then the end of each input that fits its box: the long one's stays hidden in its own.
+    const show = (edge: Locator) =>
+      edge.evaluate((el) => {
+        el.scrollIntoView({ block: "center" });
+        // The browser tells what is on screen after the next frame.
+        return new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done, 50)));
+      });
+    const cards = group.getByRole("listitem");
+    for (const edge of await cards.locator("> [data-edge]").all()) await show(edge);
+    const input = group.getByLabel("Tool input").filter({ hasText: "Line 40 of the message." });
+    for (const edge of await group.getByLabel("Tool input").filter({ hasNotText: "Line 40" }).locator("[data-edge]").all()) await show(edge);
+    await show(input);
+    expect(await input.evaluate((el) => el.scrollTop)).toBe(0);
+    await expect(allow).toBeDisabled();
+    await input.evaluate((el) => el.scrollTo(0, el.scrollHeight));
     await expect(allow).toBeEnabled();
     await page.setViewportSize({ width: 1100, height: 900 });
     await page.evaluate(() => scrollTo(0, 0));

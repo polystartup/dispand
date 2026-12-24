@@ -34,20 +34,26 @@ type Result = Awaited<ReturnType<typeof api.questions.answerTogether>>[number]["
 /** What one go at a group did: how many it answered, and each item it didn't, with why. */
 export type Answered = { decision: "allow" | "deny"; answered: number; refused: { item: InboxEntry; why: Exclude<Result, "answered"> }[] };
 
-/** Which cards of `list` were on screen, by id: their top and their end, so a card longer than the screen counts once it was scrolled through. */
+/**
+ * Which cards of `list` were seen, by id: every `data-edge` in them was on screen. Their top, their end and the end of
+ * their tool's input, which the browser counts only once it shows inside the box that scrolls it: a card longer than the
+ * screen, or an input longer than its box, counts once it was scrolled through.
+ */
 function useSeen(ids: string[]) {
   const list = useRef<HTMLUListElement>(null);
-  const [edges, setEdges] = useState<string[]>([]);
+  const [seen, setSeen] = useState<string[]>([]);
+  const shown = useRef(new WeakSet<Element>());
   const cards = ids.join(" ");
   useEffect(() => {
     const observer = new IntersectionObserver((entries) => {
-      const on = entries.flatMap((e) => (e.isIntersecting ? [(e.target as HTMLElement).dataset.edge!] : []));
-      if (on.length > 0) setEdges((prev) => [...new Set([...prev, ...on])]);
+      for (const e of entries) if (e.isIntersecting) shown.current.add(e.target);
+      const through = [...list.current!.children].filter((li) => [...li.querySelectorAll("[data-edge]")].every((edge) => shown.current.has(edge)));
+      setSeen((prev) => [...new Set([...prev, ...through.map((li) => li.id)])]);
     });
     for (const edge of list.current!.querySelectorAll("[data-edge]")) observer.observe(edge);
     return () => observer.disconnect();
   }, [cards]);
-  return { list, seen: (id: string) => edges.includes(`${id} top`) && edges.includes(`${id} end`) };
+  return { list, seen: (id: string) => seen.includes(`item-${id}`) };
 }
 
 /**
@@ -129,9 +135,9 @@ export function ApprovalGroup({
       <ul ref={list} className={`flex flex-col gap-4 ${grouped ? "max-md:[&_:is(a,button,input,textarea)]:scroll-mt-72" : ""}`}>
         {shown.map((item) => (
           <li key={item.id} id={`item-${item.id}`} className="relative">
-            <span aria-hidden data-edge={`${item.id} top`} className="absolute top-0 size-px" />
+            <span aria-hidden data-edge className="absolute top-0 size-px" />
             {show(item)}
-            <span aria-hidden data-edge={`${item.id} end`} className="absolute bottom-0 size-px" />
+            <span aria-hidden data-edge className="absolute bottom-0 size-px" />
           </li>
         ))}
       </ul>

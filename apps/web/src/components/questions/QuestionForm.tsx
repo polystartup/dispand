@@ -407,6 +407,8 @@ function Permission({
           {input && (
             <pre aria-label={t("toolInput")} className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-hover p-3 font-mono text-[12.5px]">
               {input}
+              {/* Its end, for a group of Approvals to know it was scrolled to (`ApprovalGroup`): over the last line, so it takes no room. */}
+              <span aria-hidden data-edge className="-mt-px block h-px" />
             </pre>
           )}
         </>
