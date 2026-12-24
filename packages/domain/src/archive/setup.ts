@@ -252,6 +252,13 @@ const PluginRecord = oneOf("source", [
   }),
 ]);
 
+/** What an update keeps for a table: the fields of the plugin's new definition, and each of the old one's still to be removed, which the table has. */
+const KeptDefinition = PrimitiveDefinition.extend({
+  fields: z
+    .array(PrimitiveDefinition.shape.fields.unwrap().element)
+    .max(2 * MAX_FIELDS)
+    .default([]),
+});
 /** A table of a plugin's, whose own record says nothing of it: its name in the plugin, and the definition it was last merged with. */
 const PluginTableRecord = only({
   id: Id("pluginTables"),
@@ -259,7 +266,7 @@ const PluginTableRecord = only({
   tableId: Id("tables"),
   component: StorableText(MAX_NAME).nullable(),
   /** As the product keeps it: its parent may wait for a field, or a table, that an update adds. */
-  definition: PrimitiveDefinition.nullable(),
+  definition: KeptDefinition.nullable(),
   fields: z.array(only({ fieldId: Id("fields"), name: StorableText(MAX_NAME) })).max(MAX_FIELDS),
 });
 

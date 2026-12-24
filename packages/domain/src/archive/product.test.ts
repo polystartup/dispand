@@ -1,6 +1,7 @@
 import { call } from "@orpc/server";
 import { asc, eq, isNull } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
+import { MAX_CHOICES, MAX_FIELDS } from "../data/fields.ts";
 import { detectImage, sweepAttachments } from "../data/files.ts";
 import * as db from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
@@ -817,6 +818,58 @@ test("a plugin's table whose new parent waits for a table the update adds, updat
   const old = await exported(context);
   expect(old.pluginTables.find((t) => t.tableId === old.its("tables", made.Deals!))!.definition).toEqual(before);
   expect(old.repairs).toEqual([]);
+});
+
+test("a plugin's table of 200 fields whose update names another parent, of which a manager ticks only the old one's removal", async () => {
+  const { context } = await workspace();
+  const others = Array.from({ length: MAX_FIELDS - 2 }, (_, i) => ({ name: `F${i}`, type: "text" as const }));
+  const definition = (parent: string, references: string) =>
+    JSON.stringify({
+      ...{ name: "Deals", primitive: true, parent: { field: parent, required: false } },
+      fields: [{ name: "Name", type: "text" }, { name: parent, type: "reference", references }, ...others],
+    });
+  const own = (name: string) => JSON.stringify({ name, primitive: true, fields: [{ name: "Name", type: "text" }] });
+  const file = (name: string) => `com.dispand/primitives/${name}.json`;
+  const standard = JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: "crm", version: "1.0.0" });
+  const { plugin, ref } = await market(context, {
+    ...{ "plugin.json": standard, [file("companies")]: own("Companies"), [file("accounts")]: own("Accounts") },
+    [file("deals")]: definition("Company", "Companies"),
+  });
+  const { pluginId } = await installReviewed(context, { ...ref });
+  const [stored] = await context.db.select().from(db.plugins).where(eq(db.plugins.id, pluginId));
+  const made: Record<string, string> = {};
+  for (const table of stored!.definitions.primitives.toSorted((a, b) => a.fields.length - b.fields.length)) {
+    const pluginElement = { pluginId, component: table.name, definition: table };
+    const { id, fields } = await call(router.tables.create, { name: table.name }, { context: { ...context, pluginElement } as never });
+    made[table.name] = id;
+    await context.db.update(db.fields).set({ pluginField: "Name" }).where(eq(db.fields.id, fields[0]!.id));
+    await call(router.tables.setPrimitive, { id, primitive: true }, { context });
+  }
+  const field = (name: string, more: object) =>
+    call(router.fields.create, { tableId: made.Deals!, name, ...more } as never, {
+      context: { ...context, pluginElement: { pluginId, component: name } } as never,
+    });
+  await field("Company", { type: "reference", referencesTableId: made.Companies! });
+  for (const { name, type } of others) await field(name, { type });
+  await call(router.tables.setPrimitive, { id: made.Deals!, primitive: true, parent: { tableId: made.Companies!, required: false } }, { context });
+
+  plugin.commit({ [file("deals")]: definition("Account", "Accounts") });
+  const { reviewed } = await call(router.plugins.updatePreview, { id: pluginId }, { context });
+  // Refused, as it is still the parent: it is offered again.
+  await call(router.plugins.update, { id: pluginId, reviewed, tables: { [made.Deals!]: ["remove:Company"] } }, { context });
+  const [deals] = await context.db.select().from(db.tables).where(eq(db.tables.id, made.Deals!));
+  expect(deals!.definition!.fields).toHaveLength(MAX_FIELDS + 1);
+  const { pluginTables, repairs, its } = await exported(context);
+  expect(pluginTables.find((t) => t.tableId === its("tables", made.Deals!))!.definition).toEqual(deals!.definition);
+  expect(repairs).toEqual([]);
+
+  // The most one may keep: each field of the old one beside as many new ones, all with as many choices as a field has.
+  const choices = Array.from({ length: MAX_CHOICES }, (_, i) => ({ id: `c${i}`, label: `Choice ${i}` }));
+  const fields = Array.from({ length: 2 * MAX_FIELDS }, (_, i) => ({ name: `F${i}`, type: "single-select" as const, choices }));
+  const most = { name: "Deals", primitive: true, fields };
+  await context.db.update(db.tables).set({ definition: most }).where(eq(db.tables.id, made.Deals!));
+  const full = await exported(context);
+  expect(full.pluginTables.find((t) => t.tableId === full.its("tables", made.Deals!))!.definition).toEqual(most);
 });
 
 const AS_MADE = "Every procedure that makes or changes one parses it with this same schema, and nothing else writes it";
