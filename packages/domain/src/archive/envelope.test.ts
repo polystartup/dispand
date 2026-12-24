@@ -243,7 +243,7 @@ function raw(name: string, size: string, body = "", type = "0"): Buffer {
   const block = Buffer.alloc(512);
   block.write(name, 0);
   block.write("0000644\0", 100);
-  block.write(size, 124);
+  block.write(size, 124, "latin1");
   block.write("        ", 148);
   block.write(type, 156);
   block.write("ustar\0" + "00", 257);
@@ -269,13 +269,15 @@ async function tarOf(...entries: (Partial<Header> & { name: string })[]): Promis
   return Buffer.concat((await all(tar)) as Uint8Array[]);
 }
 
-test("a tar made to harm, encrypted as it should be, is refused at the entry it lies about", async () => {
+/** The problems of a tar, encrypted as it should be. */
+async function refused(tar: Uint8Array): Promise<Message[]> {
   const { identity, recipient } = await moveKey();
-  const refused = async (tar: Uint8Array) => {
-    const encrypter = new Encrypter();
-    encrypter.addRecipient(recipient);
-    return problems(await encrypter.encrypt(tar), { identity });
-  };
+  const encrypter = new Encrypter();
+  encrypter.addRecipient(recipient);
+  return problems(await encrypter.encrypt(tar), { identity });
+}
+
+test("a tar made to harm, encrypted as it should be, is refused at the entry it lies about", async () => {
   const entryType = (entry: string) => [{ key: "archive.entryType", values: { entry } }];
   const entryName = (entry: string) => [{ key: "archive.entryName", values: { entry } }];
   expect(await refused(await tarOf({ name: "files/a1", type: "symlink", linkname: "/etc/passwd" }))).toEqual(entryType("files/a1"));
@@ -309,6 +311,15 @@ test("a tar made to harm, encrypted as it should be, is refused at the entry it 
   expect(await refused(Buffer.concat([raw("pax", octal(13), "13 path=../x\n", "g"), plain, END]))).toEqual([
     { key: "archive.missing", values: { entry: "manifest.json" } },
   ]);
+});
+
+test("a size that is no whole number is refused, in an entry's header and in an extended one's", { timeout: 10_000 }, async () => {
+  const rest = "\0".repeat(11);
+  // A first byte that is neither octal nor one of base-256's two, a negative size, one past the safe integers, and no number.
+  for (const size of [`\x81${rest}`, `\xc0${rest}`, `\xfe${rest}`, "\xff".repeat(12), `\x80${"\xff".repeat(11)}`, "zzzzzzzzzzz"]) {
+    for (const type of ["0", "x", "g", "L", "K"])
+      expect(await refused(Buffer.concat([raw("files/a1", size, "x", type), raw("files/a2", octal(1), "x"), END]))).toEqual([{ key: "archive.container" }]);
+  }
 });
 
 test("100,000 rows and some files go through a file on disk with bounded memory", { timeout: 180_000 }, async () => {
