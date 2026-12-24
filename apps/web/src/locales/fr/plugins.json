@@ -117,7 +117,7 @@
     "addSite": "Ajouter le site de compétences",
     "sitePlaceholder": "https://example.com",
     "fromLink": "Un lien a rempli cette source. Vérifiez son adresse, puis ajoutez-la.",
-    "linkManagerOnly": "Seul un responsable de cet espace de travail peut ajouter une source. Ouvrez le lien dans un espace que vous gérez, ou demandez à un responsable.",
+    "linkManagerOnly": "Seul un gestionnaire de cet espace de travail peut ajouter une source. Ouvrez le lien dans un espace que vous gérez, ou demandez à un gestionnaire.",
     "linkWorkspace": "Ajouter à",
     "fetchedFrom": "Elle est récupérée depuis <0>{{host}}</0>."
   },

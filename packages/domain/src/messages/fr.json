@@ -2,8 +2,8 @@
   "workspace": {
     "invitationNotFound": "Invitation indisponible.",
     "membershipNotFound": "Espace de travail ou adhésion introuvable.",
-    "managerOnly": "Seul un responsable de cet espace de travail peut faire cela.",
-    "approverOnly": "Seul un responsable de l’espace de travail peut approuver ceci, et la personne qui l’a approuvé ne l’est plus : proposez à nouveau, et vous saurez qui l’est.",
+    "managerOnly": "Seul un gestionnaire de cet espace de travail peut faire cela.",
+    "approverOnly": "Seul un gestionnaire de l’espace de travail peut approuver ceci, et la personne qui l’a approuvé ne l’est plus : proposez à nouveau, et vous saurez qui l’est.",
     "jobOnly": "Seul le Job d’un agent peut faire cela, par une proposition qu’il a faite.",
     "checkpointBefore": "Donnez before : le point de contrôle actuel (workspace_checkpoint).",
     "checkpointMoved": "Le point de contrôle vaut maintenant {{checkpoint}}, pas la valeur que la proposition modifie : proposez à nouveau.",
@@ -154,7 +154,7 @@
       "runnerOffline": "Le runner est hors ligne.",
       "notOnRunner": "Cet outil n’est pas encore sur un runner.",
       "pollNeedsSignIn": "L’outil a besoin d’une connexion : son propriétaire saisit ses réglages, ou le connecte, sur sa page, dans Plugins › Outils.",
-      "confirmUnasked": "{{host}} a demandé une confirmation pendant cet appel. Dispand n’en donne que pour un appel qu’une personne a approuvé : il l’a refusée. Faites demander cette action avant usage sur la page de l’agent, puis relancez-la. L’étape Outil d’un flux ne peut pas utiliser cette action.",
+      "confirmUnasked": "{{host}} a demandé une confirmation pendant cet appel. Dispand n’en donne que pour un appel qu’une personne a approuvé : il l’a refusée. Faites demander cette action avant usage sur la page de l’agent, puis relancez-la. L’étape Outil d’un workflow ne peut pas utiliser cette action.",
       "confirmRefused": "{{host}} a demandé plus qu’un oui pendant cet appel (des informations à remplir, un lien à ouvrir ou une deuxième confirmation). Seule une personne peut le donner, sur {{host}} directement : Dispand l’a refusé.",
       "needsCapability": "{{host}} demande pour cet appel quelque chose que Dispand ne propose pas, comme un lien qu’une personne doit ouvrir : faites-le directement sur {{host}}.",
       "mailSignIn": "{{host}} a refusé la connexion. Vérifiez le nom d’utilisateur et le mot de passe d’application, puis réessayez.",
@@ -183,9 +183,9 @@
       "answeredNothing": "L’outil a répondu par une erreur."
     },
     "managerStep": {
-      "notFound": "Aucune étape de responsable de cette conversation n’attend avec cet identifiant.",
-      "sent": "Elle a déjà été envoyée, et attend la réponse de ce responsable.",
-      "notManager": "Envoyez-la à un responsable de l’espace de travail : {{managers}}.",
+      "notFound": "Aucune étape de gestionnaire de cette conversation n’attend avec cet identifiant.",
+      "sent": "Elle a déjà été envoyée, et attend la réponse de ce gestionnaire.",
+      "notManager": "Envoyez-la à un gestionnaire de l’espace de travail : {{managers}}.",
       "needsSetup": "Elle a besoin de ce que fait la proposition de la configuration : approuvez-la et appliquez-la d’abord, puis envoyez-la.",
       "over": "Cette conversation est terminée. Envoyez-y un message pour la reprendre, puis envoyez cette étape.",
       "overInHost": "Cette conversation est terminée."
@@ -209,10 +209,10 @@
     "notFound": "Ce plugin n’existe pas.",
     "ownerSession": "Cette action demande une session de propriétaire.",
     "marketplace": {
-      "notFound": "Cette place de marché n’existe pas.",
+      "notFound": "Cette marketplace n’existe pas.",
       "noPlugin": "{{marketplace}} ne propose aucun plugin nommé « {{plugin}} ».",
-      "duplicate": "Cette place de marché est déjà ajoutée.",
-      "builtIn": "Les places de marché intégrées ne peuvent pas être retirées.",
+      "duplicate": "Cette marketplace est déjà ajoutée.",
+      "builtIn": "Les marketplaces intégrées ne peuvent pas être retirées.",
       "removeFirst": "Retirez d’abord ses plugins : {{plugins}}."
     },
     "install": {
@@ -387,7 +387,7 @@
       "cannotRemember": "Cette décision ne peut pas être retenue : l’outil ou son autorisation a changé depuis. Choisissez Autoriser ou Refuser sans la retenir ; l’agent pourra alors demander à nouveau.",
       "notPending": "Cette question n’attend plus de réponse.",
       "answeredBy": "{{name}} a déjà répondu.",
-      "managerOnly": "Seul un responsable de l’espace de travail peut approuver ceci. Demandez à l’un d’eux ({{managers}}) de faire ce changement, ou refusez-le.",
+      "managerOnly": "Seul un gestionnaire de l’espace de travail peut approuver ceci. Demandez à l’un d’eux ({{managers}}) de faire ce changement, ou refusez-le.",
       "itemByItem": "Répondez à cette approbation élément par élément, dans la boîte de réception."
     }
   },
@@ -707,7 +707,7 @@
   "auth": {
     "signIn": "Connectez-vous pour continuer.",
     "setupRefused": "La configuration initiale n’est pas autorisée.",
-    "setupThrottled": "Trop de codes de configuration erronés : patientez quelques minutes et réessayez.",
+    "setupThrottled": "Trop de codes d’installation erronés : patientez quelques minutes et réessayez.",
     "ownerOnly": "Seul le propriétaire peut faire cela.",
     "personOnly": "Seule une personne peut faire cela, pas un agent."
   },
@@ -1020,7 +1020,7 @@
   },
   "connector": {
     "notFound": "Cette connexion n’existe pas, ou ce n’est pas à vous d’y mettre fin.",
-    "noStem": "Cet espace de travail n’a pas de Stem avec qui parler. Demandez à un responsable de l’espace de le configurer dans Dispand.",
+    "noStem": "Cet espace de travail n’a pas de Stem avec qui parler. Demandez à un gestionnaire de l’espace de le configurer dans Dispand.",
     "failed": "Dispand n’a pas pu le faire pour l’instant. Réessayez dans un moment.",
     "slowDown": "Dispand reçoit trop d’appels de cette connexion. Réessayez dans {{seconds}} secondes."
   }

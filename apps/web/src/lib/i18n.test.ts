@@ -109,3 +109,19 @@ test('French dates read as dates: budget states, "le" before a date, plural and 
   expect(t("workflows:describeSchedule.monthly", { day: 1, time: "09:00" })).toBe("Chaque mois, jour 1, à 09:00");
   expect(t("spending:usage.tokensTotal", { total: 0 })).toBe("Jetons traités : 0");
 });
+
+test("French uses one word per thing: the manager role, a poll, tokens, the setup code, a subscription's enrolment", () => {
+  const t = createI18n("fr").getFixedT("fr") as unknown as (key: string, options?: object) => string;
+  expect(t("chat:setup.pickManager")).toBe("Choisir un gestionnaire");
+  expect(t("tools:pollable.title")).toBe("Ce que les interrogations peuvent lire");
+  expect(t("spending:mine.removedNote")).toContain("sous Jetons");
+  expect(t("auth:reset.wrongCode")).toBe("Le code d’installation est incorrect.");
+  expect(t("harnesses:subscription.start")).toBe("Inscrire mon abonnement");
+  expect(t("questions:setup.entry", { title: "X" })).toBe("Mise en place : X");
+  expect(t("spending:shares.brief", { tokens: 5, value: "$1", range: "7 jours" })).toBe("5 jetons · $1 au prix catalogue · 7 jours");
+});
+
+test('no French text calls the manager role "responsable"', () => {
+  const all = Object.values(resources.fr).flatMap((ns) => JSON.stringify(ns).match(/responsable/gi) ?? []);
+  expect(all).toEqual([]);
+});

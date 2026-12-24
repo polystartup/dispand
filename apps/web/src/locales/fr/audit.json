@@ -137,7 +137,7 @@
       "runnerRevoked": "Runner révoqué",
       "runnerPairingRefused": "Appairage de runner refusé",
       "harnessMoved": "Harnais déplacé vers un autre runner",
-      "subscriptionEnrolled": "Abonnement personnel enrôlé",
+      "subscriptionEnrolled": "Abonnement personnel inscrit",
       "subscriptionEnded": "Abonnement personnel terminé",
       "invited": "Invitation à l’espace de travail créée",
       "invitationRevoked": "Invitation à l’espace de travail révoquée",
@@ -159,7 +159,7 @@
     },
     "profile": {
       "updated": "Profil mis à jour",
-      "passwordReset": "Mot de passe réinitialisé avec le code de configuration"
+      "passwordReset": "Mot de passe réinitialisé avec le code d’installation"
     },
     "budget": {
       "set": "Réglage des dépenses modifié",

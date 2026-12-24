@@ -495,7 +495,7 @@
     "replace": "Remplacer l’URL",
     "keep": "La garder",
     "replaceConfirm": "Remplacer l’URL ? L’URL actuelle cesse de fonctionner aussitôt. Mettez à jour chaque service qui l’appelle.",
-    "notPublic": "Cette adresse n’est joignable que depuis votre réseau : un service sur internet ne peut pas l’appeler. Donnez une adresse publique à Dispand, ou utilisez une Interrogation.",
+    "notPublic": "Cette adresse n’est joignable que depuis votre réseau : un service sur internet ne peut pas l’appeler. Donnez une adresse publique à Dispand, ou utilisez une interrogation.",
     "latest": "Dernières livraisons",
     "noDelivery": "Aucune livraison pour l’instant. Envoyez-en une depuis le service, ou avec la commande ci-dessus.",
     "signature": {
