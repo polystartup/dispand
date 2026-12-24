@@ -2,6 +2,7 @@ import { and, eq, gte, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { type JobCause, questions, runs, spendingCalls } from "../db/schema.ts";
 import { STOPPED } from "../engine/errors.ts";
+import { notTrial } from "../engine/kept-input.ts";
 import { type Reader, spendColumns, spendOf, total } from "../spending/rows.ts";
 
 // Jobs counted, by the week they started or over a whole range: how they ended, what they asked and
@@ -32,7 +33,7 @@ export type CountedJobs = {
   agentId?: string;
   triggerId?: string;
   ownerId?: string;
-  /** Only the Jobs a schedule, a poll, a webhook or a table change started. */
+  /** Only the Jobs a schedule, a poll, a webhook or a table change started: not a trial, which a person did. */
   unattended?: boolean;
   /** The runs the reader may read (`readableRun`). */
   readable: Reader["readable"];
@@ -49,7 +50,7 @@ export const countedJobs = (workspaceId: string, of: Omit<CountedJobs, "bucket" 
     of.agentId ? eq(runs.agentId, of.agentId) : undefined,
     of.triggerId ? eq(runs.triggerId, of.triggerId) : undefined,
     of.ownerId ? eq(runs.ownerId, of.ownerId) : undefined,
-    of.unattended ? inArray(cause, UNATTENDED) : undefined,
+    of.unattended ? and(inArray(cause, UNATTENDED), notTrial) : undefined,
   );
 
 /**

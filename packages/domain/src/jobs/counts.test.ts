@@ -5,7 +5,7 @@ import { STOPPED } from "../engine/errors.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
 import { readableRun } from "../workspace/access.ts";
-import { jobCounts } from "./counts.ts";
+import { ended, jobCounts, RUN_ENDS } from "./counts.ts";
 
 // The Jobs of an agent counted by the week they started. It runs on a PostgreSQL server too (`DISPAND_TEST_DATABASE_URL`).
 
@@ -79,6 +79,10 @@ const count = (as: Owner, over: Partial<Parameters<typeof jobCounts>[2]> = {}) =
   jobCounts(as.db, { workspaceId: as.workspaceId }, { ...RANGE, bucket: "none", readable: readableRun({ db: as.db, ownerId: as.ownerId }), ...over });
 /** How many Jobs of Clerk's are counted. */
 const jobsOf = async (as: Owner, over: Partial<Parameters<typeof jobCounts>[2]> = {}) => (await count(as, { agentId: "agent_clerk", ...over }))[0]?.jobs ?? 0;
+
+test("each way a run ends has its condition", () => {
+  expect(Object.keys(ended)).toEqual([...RUN_ENDS]);
+});
 
 test("a Job counts in the week it started in the zone asked for", async () => {
   const owner = await setup();
@@ -188,10 +192,15 @@ test("unattended keeps the Jobs a schedule, a poll, a webhook or a table change 
   await job(owner, "run_page", at, { cause: { kind: "page", pageId: "p", depth: 0 } });
   await job(owner, "run_stem", at, { cause: { kind: "stem", pluginId: "p", depth: 0 }, triggerId: null });
   await job(owner, "run_schedule", at, { cause: { kind: "schedule", scheduledFor: at, depth: 0 } });
+  // A trial of a schedule: its person pressed it.
+  await job(owner, "run_trial", at, {
+    cause: { kind: "schedule", scheduledFor: at, depth: 0 },
+    trigger: { type: "schedule", scheduledFor: at, trial: true } as never,
+  });
   await job(owner, "run_event", at, { cause: { kind: "event", eventId: "e", depth: 0 } });
   await job(owner, "run_poll", at, { cause: { kind: "poll", ...item }, triggerId: "trg_b" });
   await job(owner, "run_webhook", at, { cause: { kind: "webhook", ...item }, triggerId: "trg_b", ownerId: "user_bob" });
-  expect(await jobsOf(owner)).toBe(7);
+  expect(await jobsOf(owner)).toBe(8);
   expect(await jobsOf(owner, { unattended: true })).toBe(4);
   expect(await jobsOf(owner, { triggerId: "trg_b" })).toBe(2);
   expect(await jobsOf(owner, { ownerId: "user_bob" })).toBe(1);
