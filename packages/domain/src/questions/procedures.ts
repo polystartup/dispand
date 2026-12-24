@@ -40,17 +40,11 @@ import { message } from "../messages/index.ts";
 import { inStreamScope, untilRefused, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
 import { type Access, authorize, hasRole } from "../workspace/authorize.ts";
-import { awaitingPersonalConsent } from "./consent.ts";
 import { failingPolls, heldRunners, lostSignIns } from "./stuck.ts";
 import { answerItem, inbox, ofWorkspace } from "./answer.ts";
+import { awaitingConsentOf, waitingFor, waitingTotal } from "./waiting.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
 import { JOB } from "../triggers/model.ts";
-
-/**
- * Another person's answers to the caller's own personal actions, waiting for their consent
- * (`awaitsConsentOf`, the same rule as `Engine.consent`). Read on a query that joins each question's step.
- */
-const awaitingConsentOf = (db: Db, userId: string, workspaceId: string) => and(awaitingPersonalConsent(userId), ofWorkspace(db, workspaceId));
 
 type ListingContext = {
   db: Db;
@@ -91,25 +85,6 @@ async function escalationOf(db: Db, workspaceId: string, q: typeof questionsTabl
     : [];
   // `left`: why that person was passed, for "can no longer be asked" or "didn't answer in 72 h".
   return { addresseeId: q.addresseeId, hop: q.route.hop, reason: q.route.reason, previous: previous?.name ?? null, left: q.route.left ?? null };
-}
-
-/**
- * Questions that wait for the owner. Chat questions count too: a chat the owner isn't looking at
- * would block silently. They show inline in their chat as well; answering in either place works.
- */
-const waiting = (db: Db, userId: string, workspaceId: string) => and(inbox(db, userId, workspaceId), eq(questionsTable.status, "pending"));
-
-/** What waits for the person, as the Inbox lists it and the bell counts it: their pending items, and the answers awaiting their consent. */
-const waitingFor = (db: Db, userId: string, workspaceId: string) => or(waiting(db, userId, workspaceId), awaitingConsentOf(db, userId, workspaceId));
-
-/** How many items wait for the person in the workspace, the Inbox's own items only (no failures, no setups): a push's badge. */
-export async function waitingTotal(db: Db, userId: string, workspaceId: string): Promise<number> {
-  const [row] = await db
-    .select({ n: count() })
-    .from(questionsTable)
-    .leftJoin(stepRuns, eq(stepRuns.id, questionsTable.stepRunId))
-    .where(waitingFor(db, userId, workspaceId));
-  return row!.n;
 }
 
 /**

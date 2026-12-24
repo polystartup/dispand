@@ -74,6 +74,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/questions/consent.ts", PERSON],
   ["packages/domain/src/questions/own-inbox.ts", RULE],
   ["packages/domain/src/questions/procedures.ts", RULE],
+  ["packages/domain/src/questions/waiting.ts", PERSON],
   ["packages/domain/src/questions/stuck.ts", "counts only the Jobs its manager may open (`readableRun`), never a run's words"],
   ["packages/domain/src/rpc/context.ts", OWN_JOB],
   ["packages/domain/src/runners/grants.ts", RUNNER],

@@ -12,7 +12,7 @@ import { type NoticeEmail, pushes } from "../notifications/settings.ts";
 import { errorKind, logError } from "../log.ts";
 import { type Language, rendered } from "../messages/index.ts";
 import type { SecretBox } from "../secrets.ts";
-import { waitingTotal } from "../questions/procedures.ts";
+import { waitingTotal } from "../questions/waiting.ts";
 import { isFor, mayBeFor } from "../spending/items.ts";
 import { asked, itemText, ofItem, toldKinds } from "./items.ts";
 import { inSpan, meter, recordError, tracer } from "../telemetry/index.ts";
