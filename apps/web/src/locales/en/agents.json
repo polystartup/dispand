@@ -44,6 +44,7 @@
     "saveFailed": "Could not save the agent. Check the details and try again.",
     "builtIn": "{{assistant}} is the workspace's built-in agent: it can't be renamed or deleted.",
     "resetFailed": "Could not reset the field. Try again.",
+    "permissionFailed": "Could not change “{{action}}”: it still works as shown. Try again.",
     "name": "Name",
     "description": "Description",
     "descriptionHint": "What it is for and when to consult it: agents that may consult it read this.",

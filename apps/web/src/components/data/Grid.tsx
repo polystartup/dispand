@@ -434,7 +434,7 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
                           })()}
                           <span className="truncate text-fg">{field.name}</span>
                           <span className="ml-auto" />
-                          <FieldMenu field={field} fields={fields} tableId={tableId} onChanged={onSchemaChanged} />
+                          <FieldMenu field={field} fields={fields} tableId={tableId} onChanged={onSchemaChanged} onMoveFailed={setError} />
                         </div>
                       ) : (
                         flexRender(header.column.columnDef.header, header.getContext())

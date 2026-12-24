@@ -26,6 +26,7 @@
     "issues_one": "{{status}} · {{count}} issue to fix before it can run",
     "issues_other": "{{status}} · {{count}} issues to fix before it can run",
     "agentsFailed": "Could not load the agents: steps can't be given one until the page is reloaded.",
+    "pauseFailed": "Could not pause or resume the schedule. Try again.",
     "stepSettings": "Step settings",
     "menu": "Workflow menu",
     "delete": "Delete workflow",

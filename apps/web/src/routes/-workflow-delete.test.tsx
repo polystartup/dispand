@@ -13,9 +13,18 @@ const { fake } = await import("../test/fake-api.ts");
 vi.mock("../components/workflow/Canvas.tsx", () => ({ Canvas: () => null }));
 // Its schedule's "Make it mine" stands in for the panel's ownership controls, "Change the steps" and "Change them again" for any of its edits.
 vi.mock("../components/workflow/StepPanel.tsx", () => ({
-  StepPanel: ({ ownership, onChange }: { ownership?: { apply: (ask: { takeOver: true }) => void }; onChange: (def: unknown) => void }) => (
+  StepPanel: ({
+    ownership,
+    onChange,
+    onPause,
+  }: {
+    ownership?: { apply: (ask: { takeOver: true }) => void };
+    onChange: (def: unknown) => void;
+    onPause: (enabled: boolean) => void;
+  }) => (
     <>
       {ownership && <button onClick={() => ownership.apply({ takeOver: true })}>Make it mine</button>}
+      {ownership && <button onClick={() => onPause(false)}>Pause</button>}
       <button onClick={() => onChange(manual("Run now"))}>Change the steps</button>
       <button onClick={() => onChange(manual("Go"))}>Change them again</button>
     </>
@@ -101,6 +110,24 @@ test("Back after deleting a workflow doesn't reopen it from the cache", async ()
   await act(async () => refuse(new Error("Not found")));
   expect((await screen.findByRole("alert")).textContent).toBe("Could not load the workflow.");
   expect(screen.queryByRole("textbox", { name: "Workflow name" })).toBeNull();
+});
+
+test("a schedule that couldn't be paused says so: it goes on starting runs", async () => {
+  const field = { id: "start", key: "start", type: "schedule" as const, label: "Every day", cron: "0 9 * * *", timezone: "UTC" };
+  fake.workflows.get.mockResolvedValue({
+    id: "wf_1",
+    name: "Invoices",
+    version: 1,
+    def: { trigger: { type: "schedule", field }, steps: [], edges: [] },
+    updatedAt: new Date(),
+    archived: false,
+    fires: [],
+    schedule: { enabled: true, nextFireAt: null, workspaceKey: false, owner: { name: "Ada", you: true } },
+  } as never);
+  fake.workflows.setScheduleEnabled.mockRejectedValue(new Error("offline"));
+  show();
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Pause" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Could not pause or resume the schedule. Try again.");
 });
 
 test("taking a workflow's schedule over goes through the autosave queue, and an edit made meanwhile keeps asking it", async () => {

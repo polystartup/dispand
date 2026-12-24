@@ -110,6 +110,7 @@
     "choices": "Modifier les choix",
     "left": "Déplacer à gauche",
     "right": "Déplacer à droite",
+    "moveFailed": "Impossible de déplacer « {{name}} » : {{message}}",
     "delete": "Supprimer le champ",
     "renameTitle": "Renommer « {{name}} »",
     "name": "Nom du champ",

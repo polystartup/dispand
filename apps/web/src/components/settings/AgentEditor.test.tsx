@@ -11,6 +11,7 @@ vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts"))
 const { fake } = await import("../../test/fake-api.ts");
 const { cliHarness } = await import("../../test/fixtures.ts");
 type Rules = import("../../test/fake-api.ts").Outputs["agents"]["cliRules"];
+type Asks = import("../../test/fake-api.ts").Outputs["agents"]["toolAsk"];
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to, target }: { children: React.ReactNode; to: string; target?: string }) => (
     <a href={to} target={target}>
@@ -62,7 +63,7 @@ const agent = {
   plugin: null,
 } as unknown as Agent;
 
-function mount(shown: Agent | undefined, rules: Rules = [], harness = cliHarness({ id: "harness_1" }), skills = [platform, writing]) {
+function mount(shown: Agent | undefined, rules: Rules = [], harness = cliHarness({ id: "harness_1" }), skills = [platform, writing], asks: Asks = []) {
   fake.harnesses.list.mockResolvedValue([harness]);
   fake.harnesses.models.mockResolvedValue([{ id: "sonnet", label: "Sonnet" }]);
   fake.skills.list.mockResolvedValue(skills);
@@ -70,7 +71,7 @@ function mount(shown: Agent | undefined, rules: Rules = [], harness = cliHarness
   fake.tables.list.mockResolvedValue([]);
   fake.agents.list.mockResolvedValue([]);
   fake.agents.people.mockResolvedValue([{ id: "user_ann", name: "Ann", profile: true }]);
-  fake.agents.toolAsk.mockResolvedValue([]);
+  fake.agents.toolAsk.mockResolvedValue(asks);
   fake.agents.cliRules.mockResolvedValue(rules);
   fake.agents.nativePlugins.mockResolvedValue([]);
   fake.plugins.list.mockResolvedValue([]);
@@ -109,6 +110,18 @@ test("a failed CLI removal keeps the rule visible and gives a retry message", as
   expect((await screen.findByRole("alert")).textContent).toBe("Could not remove the CLI permission. Try again.");
   expect(screen.getByRole("button", { name: "Remove Claude Code Deny Bash" })).toBeTruthy();
   expect(fake.agents.update).not.toHaveBeenCalled();
+});
+
+test("a refused change to Ask before use says so, by its tool, and leaves the switch as it is saved", async () => {
+  const asks: Asks = [{ toolId: "tool_mail", name: "Mail", actions: [{ name: "send", description: "", readOnly: false, permission: "run" }] }];
+  const mail = { ...agent, tools: [{ toolId: "tool_mail", name: "Mail", explicit: true }] } as unknown as Agent;
+  const user = mount(mail, undefined, undefined, undefined, asks);
+  fake.agents.setToolPermission.mockRejectedValue(new Error("private failure"));
+  const ask = () => screen.findByRole<HTMLInputElement>("switch", { name: "Ask before Mail send", hidden: true });
+  await user.click(await ask());
+  expect(fake.agents.setToolPermission.mock.calls[0]![0]).toEqual({ agentId: agent.id, toolId: "tool_mail", action: "send", permission: "ask" });
+  expect((await screen.findByRole("alert")).textContent).toBe("Could not change “send”: it still works as shown. Try again.");
+  expect((await ask()).checked).toBe(false);
 });
 
 test("Stem's page is an agent's, escalation and the prefer switch included, without renaming; what it changes is saved", async () => {

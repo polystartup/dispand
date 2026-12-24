@@ -32,16 +32,25 @@ async function openChoices(
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
 ) {
   const onChanged = vi.fn();
+  const onMoveFailed = vi.fn();
   render(
     <QueryClientProvider client={client}>
-      <FieldMenu field={field} fields={[field]} tableId="t_1" onChanged={onChanged} />
+      <FieldMenu field={field} fields={[field, { ...status, id: "f_last" }]} tableId="t_1" onChanged={onChanged} onMoveFailed={onMoveFailed} />
     </QueryClientProvider>,
   );
   const user = userEvent.setup();
   screen.getByRole("button", { name: "Field menu: " + field.name }).focus();
   await user.keyboard("{Enter}");
-  return { user, onChanged };
+  return { user, onChanged, onMoveFailed };
 }
+
+test("a move that fails says so", async () => {
+  fake.fields.reorder.mockRejectedValue(new Error("offline"));
+  const { user, onChanged, onMoveFailed } = await openChoices();
+  await user.click(await screen.findByRole("menuitem", { name: "Move right" }));
+  await vi.waitFor(() => expect(onMoveFailed).toHaveBeenCalledWith("Could not move “Status”: offline"));
+  expect(onChanged).not.toHaveBeenCalled();
+});
 
 test("a renamed choice keeps its id, so the rows that hold it keep it", async () => {
   fake.fields.update.mockResolvedValue({} as never);

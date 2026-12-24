@@ -392,6 +392,11 @@ export function AgentEditor({
                   ) : (
                     tool.lockedBy.length === 0 && agent && toolAsk.isSuccess && <p className="text-[12px] text-faint">{t("editor.saveToChoose")}</p>
                   )}
+                  {setPermission.error && setPermission.variables.toolId === tool.toolId && (
+                    <p role="alert" className="text-[13px] text-danger">
+                      {reason(setPermission.error, t("editor.permissionFailed", { action: setPermission.variables.action }))}
+                    </p>
+                  )}
                 </li>
               ))}
             </ul>

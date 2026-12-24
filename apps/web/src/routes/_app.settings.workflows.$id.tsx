@@ -18,6 +18,7 @@ import { Autosaver, saverFor, unsaved, type SaveState } from "../components/work
 import { qualifiedName } from "@dispand/domain/plugins/names";
 import { api, orpc } from "../lib/api.ts";
 import { refused } from "../lib/run-watch.ts";
+import { refusal } from "../lib/refusal.ts";
 
 export const Route = createFileRoute("/_app/settings/workflows/$id")({ component: WorkflowPage });
 
@@ -248,6 +249,11 @@ function Editor({ workflow, gone }: { workflow: Workflow; gone: boolean }) {
       {agents.error && !agents.data && (
         <p role="alert" className="mb-4 text-[14px] text-danger">
           {t("editor.agentsFailed")}
+        </p>
+      )}
+      {pause.error && (
+        <p role="alert" className="mb-4 text-[14px] text-danger">
+          {refusal(pause.error, t("editor.pauseFailed"))}
         </p>
       )}
       <div className="overflow-hidden rounded-2xl bg-surface/60 shadow-card md:flex md:h-[640px]">

@@ -26,6 +26,7 @@
     "issues_one": "{{status}} · {{count}} problème à corriger avant de pouvoir le lancer",
     "issues_other": "{{status}} · {{count}} problèmes à corriger avant de pouvoir le lancer",
     "agentsFailed": "Impossible de charger les agents : aucune étape ne peut en recevoir un avant de recharger la page.",
+    "pauseFailed": "Impossible de mettre la planification en pause ou de la reprendre. Réessayez.",
     "stepSettings": "Réglages de l’étape",
     "menu": "Menu du workflow",
     "delete": "Supprimer le workflow",

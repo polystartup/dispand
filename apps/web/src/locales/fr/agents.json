@@ -44,6 +44,7 @@
     "saveFailed": "Impossible d’enregistrer l’agent. Vérifiez les détails et réessayez.",
     "builtIn": "{{assistant}} est l’agent intégré de l’espace de travail : il ne peut être ni renommé ni supprimé.",
     "resetFailed": "Impossible de rétablir le champ. Réessayez.",
+    "permissionFailed": "Impossible de modifier « {{action}} » : elle fonctionne toujours comme affiché. Réessayez.",
     "name": "Nom",
     "description": "Description",
     "descriptionHint": "À quoi il sert et quand le consulter : les agents qui peuvent le consulter lisent ceci.",
