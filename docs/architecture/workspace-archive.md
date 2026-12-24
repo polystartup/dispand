@@ -112,11 +112,12 @@ The ceilings (`format.ts`) are checked from the manifest, then again while readi
 | A line: one record | 1 MiB |
 | Lists and objects in a line | 202: a row's own, its cells, and a list of files in each of 200 |
 | The manifest | 32 MiB |
-| Lists and objects in the manifest | One for each of the 100,000 entries, and 100 |
+| Lists, objects and commas in the manifest | Four for each of the 100,000 entries, and 100 |
 
 A line is parsed at once, so its ceiling bounds how long one parse holds the process. Its bytes don't bound the memory: 32 MiB
-of nested brackets take about 900 MB once parsed. So the lists and objects, brackets in strings not counted, are counted
-before each parse.
+of nested brackets take about 900 MB once parsed, and as many of flat keys over 300 MB. So the lists and
+objects are counted before each parse, and in the manifest the commas too, which bounds its keys and values. Those in
+strings don't count.
 
 ## The format's version
 

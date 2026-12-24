@@ -852,8 +852,9 @@ test("a record as long as it may be, of keys the format doesn't have, is refused
   const cells = await written();
   forge(cells, "workspace/rows.jsonl", (text) => text.replace('"cells":{}', `"cells":{${manyKeys(MAX_LINE_BYTES)}}`));
   expect(await soon(cells)).toEqual([{ key: "archive.noField", values: { record: "r4", id: "k00000000000" } }]);
+  // A manifest has room for fewer: more are refused before it is parsed, below.
   const manifest = await written();
-  manifest.bytes.set("manifest.json", encode(`{"format":1,${manyKeys(MAX_MANIFEST_BYTES)}}`));
+  manifest.bytes.set("manifest.json", encode(`{"format":1,${manyKeys(17 * 4 * MAX_ENTRIES)}}`));
   expect(await soon(manifest)).toEqual([{ key: "archive.unknownKey", values: { record: "manifest.json", key: "k00000000000" } }]);
 });
 
@@ -866,6 +867,18 @@ async function heapTaken(archive: MemoryArchive): Promise<[Message[], number]> {
   if (read.ok) throw new Error("the archive was accepted");
   return [read.problems, megabytes];
 }
+
+test("a manifest of more keys or values than its entries need is refused before it is parsed", { timeout: 120_000 }, async () => {
+  const room = MAX_MANIFEST_BYTES;
+  for (const flat of [`{"format":1,${manyKeys(room)}}`, `{"format":1,"entries":${zeros(room)}}`]) {
+    const archive = await written();
+    archive.bytes.set("manifest.json", encode(flat));
+    const [found, megabytes] = await heapTaken(archive);
+    expect(found).toEqual([{ key: "archive.tooManyEntries", values: { max: MAX_ENTRIES } }]);
+    // Parsed, the keys take hundreds.
+    expect(megabytes).toBeLessThan(10);
+  }
+});
 
 test("a manifest of more lists and objects than its entries need is refused before it is parsed", { timeout: 120_000 }, async () => {
   const nested = (n: number) => "[".repeat(n) + "]".repeat(n);

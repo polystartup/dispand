@@ -93,7 +93,7 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
       if (n < listed) refuse("archive.count", { entry: entry.name, listed });
     }
     const parse = <T>(kind: Kind, schema: z.ZodType<T>, { line, at }: { line: Uint8Array; at: string }): T => {
-      if (listsPass(line, MAX_LINE_LISTS)) refuse("archive.tooManyLists", { record: at, max: MAX_LINE_LISTS });
+      if (marksPass(line, MAX_LINE_LISTS)) refuse("archive.tooManyLists", { record: at, max: MAX_LINE_LISTS });
       const raw = upgraded(kind, parseJson(line, at), format);
       const id = (raw as { id?: unknown } | null)?.id;
       return parseRecord(schema, raw, isArchiveId(id) ? id : at);
@@ -233,8 +233,8 @@ async function readManifest(archive: EntryReader, held: Map<string, number>): Pr
     chunks.push(chunk);
   }
   const bytes = Buffer.concat(chunks);
-  // One for each entry, and a few of its own: room for what a newer format may add.
-  if (listsPass(bytes, MAX_ENTRIES + 100)) refuse("archive.tooManyEntries", { max: MAX_ENTRIES });
+  // Each entry is an object of three members, with a comma after it: four. And a few of its own, with room for what a newer format may add.
+  if (marksPass(bytes, 4 * MAX_ENTRIES + 100, true)) refuse("archive.tooManyEntries", { max: MAX_ENTRIES });
   const raw = parseJson(bytes, MANIFEST);
   // Its format first: a newer one may differ in everything else.
   const { format } = parseRecord(z.object({ format: z.int().min(1) }), raw, MANIFEST);
@@ -304,10 +304,11 @@ async function* lines(bytes: AsyncIterable<Uint8Array>, name: string): AsyncGene
 /**
  * Whether JSON opens more than `max` lists and objects, those in its strings not counted. Asked before each parse: an empty
  * one takes two or three bytes of text and up to sixty of memory, so a ceiling of bytes alone doesn't bound what a parse takes.
+ * With `commas`, they count too: every value but the first of its list or object follows one, so this bounds all values and keys.
  */
-function listsPass(bytes: Uint8Array, max: number): boolean {
+function marksPass(bytes: Uint8Array, max: number, commas = false): boolean {
   if (bytes.length <= max) return false;
-  let opened = 0;
+  let marks = 0;
   let inString = false;
   for (let i = 0; i < bytes.length; i++) {
     const byte = bytes[i];
@@ -315,7 +316,7 @@ function listsPass(bytes: Uint8Array, max: number): boolean {
     else if (inString) {
       // The character after a backslash never ends the string.
       if (byte === 0x5c) i++;
-    } else if ((byte === 0x5b || byte === 0x7b) && ++opened > max) return true;
+    } else if ((byte === 0x5b || byte === 0x7b || (commas && byte === 0x2c)) && ++marks > max) return true;
   }
   return false;
 }
