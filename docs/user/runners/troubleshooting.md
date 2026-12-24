@@ -59,7 +59,7 @@ The sandbox self-test failed, did not run, or the runner cannot learn the machin
 - `dispand-runner: the sandbox self-test didn't run, every session is refused: …`.
 - On rootless Docker or Docker Desktop, `DISPAND_HOST_ADDRESSES` is missing. See [Docker Compose](docker-compose.md).
 
-Dispand shows `this runner image starts no session, CLI or tool until its sandbox is available`. The check runs once at each start: after you fix its cause, restart the runner, or recreate its container if you changed its environment. See [Sandbox and what a runner may do](sandbox.md).
+Dispand shows `this runner image starts no session, CLI or tool until its sandbox is available`. The check runs at each start. When the names are `host-addresses` or `probe-worker`, or the disk is full, it couldn't run, and the runner tries again every 30 seconds. After you fix any other cause, restart the runner. If you changed its container's environment, recreate the container. See [Sandbox and what a runner may do](sandbox.md).
 
 ## A Codex session is refused under runc
 

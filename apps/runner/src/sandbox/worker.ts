@@ -119,6 +119,9 @@ export async function detectRuntime(image: string, docker = "docker", waitMs = 2
   }
 }
 
+/** What `Sandbox.selfTest` names when it couldn't run its checks, not when the host failed one. */
+export const NOT_RUN = { hosts: "host-addresses", worker: "probe-worker" };
+
 /** Every worker carries it. */
 export const WORKER_LABEL = "dispand.runner.worker";
 /** Each CLI's home in a worker: a tmpfs of its own at each launch, with only its transcripts bound in. */
@@ -510,7 +513,7 @@ export class Sandbox {
       (list) => list.filter((a) => !LOOPBACK.check(a, isIP(a) === 6 ? "ipv6" : "ipv4")).map((a) => `${a}:22`),
       () => undefined,
     );
-    if (!hosts) return ["host-addresses"];
+    if (!hosts) return [NOT_RUN.hosts];
     const script = `
       [ "$(id -u)" != 0 ] && echo pass:non-root
       [ "$(awk '/CapEff/{print $2}' /proc/self/status)" = 0000000000000000 ] && echo pass:no-capability
@@ -537,14 +540,15 @@ export class Sandbox {
       const child = worker.probe(["sh", "-c", script]);
       child.stdout.on("data", (d: Buffer) => (out += d.toString()));
       child.stderr.resume();
-      await new Promise((resolve) => child.once("exit", resolve));
+      await new Promise((resolve) => child.once("close", resolve));
     } catch {
-      return ["probe-worker"];
+      return [NOT_RUN.worker];
     } finally {
       await worker?.remove().catch(() => undefined);
     }
     const passed = new Set([...out.matchAll(/^pass:(\S+)$/gm)].map((m) => m[1]));
-    return expected.filter((check) => !passed.has(check));
+    // Not one line: the worker didn't start (a full disk), which says nothing of the host.
+    return passed.size === 0 ? [NOT_RUN.worker] : expected.filter((check) => !passed.has(check));
   }
 
   /** A tool URL the supervisor would connect to: refused as a worker's CONNECT would be, then fetched only through checked sockets. */
