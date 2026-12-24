@@ -1,0 +1,62 @@
+import { expect, test } from "@playwright/test";
+import { hydrated } from "./hydrated.ts";
+
+// The main project shares the owner its setup created, whom the page is signed in as.
+test("a Read-only person invited by the owner opens on Data, reads a table and has no way to change it", async ({ page, browser, baseURL }) => {
+  const headers = { "x-csrf-token": "orpc" };
+  const managed = await page.request.post("/api/rpc/workspace/managed", { headers, data: {} });
+  const [scope] = (await managed.json()).json;
+  const email = "reader@example.test";
+  const created = await page.request.post("/api/rpc/tables/create", {
+    headers,
+    data: { json: { name: "Clients" } },
+  });
+  expect(created.ok()).toBe(true);
+  const invited = await page.request.post("/api/rpc/workspace/invite", { headers, data: { json: { ...scope, email, role: "reader" } } });
+  expect(invited.ok()).toBe(true);
+  const token = (await invited.json()).json.token as string;
+
+  const ctx = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+  try {
+    const reader = await ctx.newPage();
+    await reader.goto("/invitation#" + token);
+    await reader.getByRole("button", { name: "Create an account" }).click();
+    await reader.getByLabel("Email").fill(email);
+    await reader.getByRole("button", { name: "Review invitation" }).click();
+    await expect(reader.getByText("You’re invited as Read-only: you can read Data and Pages.")).toBeVisible();
+    await reader.getByLabel("Name").fill("Robin");
+    await reader.getByLabel("Password").fill("read-only-person-password");
+    await reader.getByRole("button", { name: "Create account and accept" }).click();
+    await expect(reader.getByText("Invitation accepted")).toBeVisible();
+
+    // Signed in, they land on Data, and the sidebar holds Data and Pages only.
+    await reader.goto("/");
+    await hydrated(reader);
+    await expect(reader).toHaveURL(/\/settings\/data/);
+    await expect(reader.getByRole("heading", { name: "Data" })).toBeVisible();
+    await expect(reader.getByText("You have read-only access. Ask a manager if you need to change something.")).toBeVisible();
+    const nav = reader.getByRole("navigation", { name: "Main" }).first();
+    await expect(nav.getByRole("link")).toHaveText(["Data", "Pages"]);
+    await expect(reader.getByRole("link", { name: /Inbox/ })).toHaveCount(0);
+    await expect(reader.getByRole("button", { name: "New table" })).toHaveCount(0);
+
+    await reader.getByRole("link", { name: /Clients/ }).click();
+    await expect(reader.getByRole("heading", { name: "Clients" })).toBeVisible();
+    await expect(reader.getByText("Read-only", { exact: true })).toBeVisible();
+    await expect(reader.getByRole("button", { name: /New row/ })).toHaveCount(0);
+    await expect(reader.getByRole("textbox", { name: "Table name" })).toHaveCount(0);
+    await expect(reader.getByRole("button", { name: "Table menu" })).toHaveCount(0);
+
+    await reader.getByRole("link", { name: "Pages" }).first().click();
+    await expect(reader.getByText("A manager or member can create one.")).toBeVisible();
+    await expect(reader.getByRole("button", { name: /Ask an agent|New page/ })).toHaveCount(0);
+
+    // Anything else is a state with the way back, never a crash.
+    await reader.goto("/settings/agents");
+    await expect(reader.getByText("Read-only access opens Data and Pages only.")).toBeVisible();
+    await reader.getByRole("link", { name: "Go to Data" }).click();
+    await expect(reader).toHaveURL(/\/settings\/data/);
+  } finally {
+    await ctx.close();
+  }
+});
