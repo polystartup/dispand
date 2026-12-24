@@ -42,12 +42,13 @@ import { componentsOf, type PluginContents } from "./read-plugin.ts";
 import { movesNativePin, nativePin, storePluginFiles } from "./runner-servers.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 import { canonicalHash } from "../platform/approvals.ts";
-import { acted, recordPluginLife, chosenSkills, PluginRow } from "./common.ts";
+import { acted, recordPluginLife, recordUnscanned, chosenSkills, PluginRow } from "./common.ts";
 import { readEntry, packageName, EntryRef, findMarketplace, findEntry, discover } from "./marketplace-procedures.ts";
 import { uninstallPreview, uninstall } from "./uninstall-procedures.ts";
 import { tableChangesOf, applyTableChange, updatePreview, update, handToStem, approveNative, nativePreview } from "./update-procedures.ts";
 import { nativeReview } from "./native-code.ts";
 import { fromDirectory } from "./community.ts";
+import { checkScan, ScanChoice, shownScan } from "./scan-check.ts";
 
 /**
  * What the owner reviewed of a plugin at that commit: its MCP servers as read (the marketplace's
@@ -90,9 +91,12 @@ export async function readForReview(db: Db, workspaceId: string, input: z.infer<
   };
 }
 
-const preview = memberProcedure
-  .input(EntryRef)
-  .handler(async ({ input, context }) => (await readForReview(context.db, context.access.workspaceId, input, !!context.gitFileUrls)).preview);
+const preview = memberProcedure.input(EntryRef.extend({ scanAgain: z.boolean().default(false) })).handler(async ({ input, context }) => {
+  const { market, read, preview } = await readForReview(context.db, context.access.workspaceId, input, !!context.gitFileUrls);
+  // The stored listing, not one read now: no commit of it counts as listed.
+  const where = { marketplaceUrl: market.url, entryName: input.entryName, sha: read.sha, listed: false, ...(input.scanAgain ? { again: true } : {}) };
+  return { ...preview, ...(await shownScan(context, read, where)) };
+});
 
 /** One MCP server's settings: `${VAR}` name → value. */
 const ServerSettings = z.record(z.string().max(100), HeaderValue).refine((s) => Object.keys(s).length <= 50, "At most 50 settings per MCP server");
@@ -107,6 +111,8 @@ const InstallInput = EntryRef.extend({
   harnessId: z.string().max(64).optional(),
   /** `preview`'s `reviewed`: the install makes what the owner saw at that commit, else `CONFLICT`. */
   reviewed: z.string().max(64).optional(),
+  /** With plugin scans: the scan `preview` showed, or the manager's choice to install without one (`plugins/scan-check.ts`). */
+  scan: ScanChoice.optional(),
   /** The definitions to set up once installed, as `setUp` takes them; needs `reviewed`. */
   setup: SetupPick.optional(),
   /** MCP server name → its settings. */
@@ -144,7 +150,8 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
     }
     const market = await findMarketplace(context.db, context.access.workspaceId, input.marketplaceId);
     const entry = findEntry(market, input.entryName);
-    const { contents, files, nativeFiles, url, sha, nativeRoot } = await readEntry(market, entry, !!context.gitFileUrls);
+    const read = await readEntry(market, entry, !!context.gitFileUrls);
+    const { contents, files, nativeFiles, url, sha, nativeRoot } = read;
     // A plugin with definitions is worth installing for them alone: they are registered, and set up later.
     const { agents: agentDefs, primitives, triggers } = contents.definitions;
     if (nothingPicked && !input.nativeInstall && !agentDefs.length && !primitives.length && !triggers.length) {
@@ -154,6 +161,7 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
     if (reviewToken({ sha, url, contents, ...(nativeRoot ? { nativeRoot } : {}) }, nativeReview(undefined, nativeFiles).digest) !== input.reviewed) {
       throw new ORPCError("CONFLICT", message("plugins.install.changed", { plugin: entry.name }));
     }
+    const scanned = await checkScan(context, read, { marketplaceUrl: market.url, entryName: entry.name, sha, listed: false }, input.scan, entry.name);
     const chosen = picked.skills.length ? chosenSkills(contents, picked.skills) : null;
     const community = await fromDirectory(context.db, context.access.workspaceId, [market.url, url]);
     const pluginId = newId("plugin");
@@ -192,7 +200,9 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
           components: componentsOf(contents),
           definitions: contents.definitions,
           notImported: contents.notImported,
+          contentDigest: scanned.digest,
         });
+        if (scanned.unscanned) await recordUnscanned(tx, context, pluginId, "install");
         // The whole plugin was asked for, for its agents' CLI sessions.
         if (input.nativeInstall)
           await recordAudit(tx, {

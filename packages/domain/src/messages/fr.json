@@ -355,6 +355,12 @@
       "held_other": "Il a {{count}} changements mis en attente de leur tour.",
       "dashboardStarts": "Un tableau de bord le lance."
     },
+    "scan": {
+      "changed": "L’analyse de {{plugin}} a changé depuis que vous l’avez vue : regardez-la à nouveau.",
+      "blocked": "{{plugin}} a été reconnu comme un logiciel malveillant : il ne peut pas être installé.",
+      "wait": "L’analyse de {{plugin}} n’est pas encore terminée : un manager peut l’installer lui-même en attendant.",
+      "jobUnscanned": "Seul un manager peut installer ou mettre à jour {{plugin}} sans analyse."
+    },
     "native": {
       "moved": "{{plugin}} a changé depuis : mettez-le à jour pour exécuter sa dernière révision en natif.",
       "none": "{{plugin}} n’a pas de révision native à approuver : il est trop volumineux pour un runner, ou ne peut pas s’exécuter en natif."

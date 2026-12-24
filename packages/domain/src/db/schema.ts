@@ -2209,6 +2209,8 @@ export const plugins = pgTable(
     created: jsonb("created").$type<PluginCreated>().notNull().default({}),
     /** The content digest of its `plugin_files` (`@dispand/runner-protocol/digest`), what a runner allows; null when none are kept. */
     digest: text("digest"),
+    /** The content digest of the read it was installed or last updated from (`plugins/scans.ts`'s `readDigest`); null before it was kept. */
+    contentDigest: text("content_digest"),
     /**
      * The content digest of its native revision (`@dispand/runner-protocol/digest`), over
      * `plugin_native_files`: what a conversation granted it mounts in the container runner. Moved by

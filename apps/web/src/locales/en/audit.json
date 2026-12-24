@@ -124,7 +124,8 @@
       "nativeApproved": "Native revision of a plugin approved",
       "nativeWanted": "Native install of a plugin requested",
       "nativeDeclined": "Native plugin removed from a CLI: no longer ticked there",
-      "nativeDeclineCleared": "Native plugin installed again on a CLI it was removed from"
+      "nativeDeclineCleared": "Native plugin installed again on a CLI it was removed from",
+      "unscanned": "Plugin installed or updated before its scan finished"
     },
     "workspace": {
       "created": "Workspace created",

@@ -59,6 +59,22 @@ export { resealSecrets } from "./secrets-reseal.ts";
 export { guardedFetch, ownAddresses } from "./tools/network.ts";
 export { imapServer, type MailServerOptions } from "./tools/mail/imap.ts";
 export type { SkillsDirectory } from "./plugins/skills-directory.ts";
+export { readDigest, forJob, SCAN_KINDS } from "./plugins/scans.ts";
+export type {
+  EntryRead,
+  NotChecked,
+  PluginScans,
+  ScanAccepted,
+  ScanArea,
+  ScanAsk,
+  ScanFacts,
+  ScanFinding,
+  ScanKind,
+  ScanReport,
+  ScanSeverity,
+  ScanState,
+  ScanVerdict,
+} from "./plugins/scans.ts";
 export { clientDocument, handleToolOAuthCallback } from "./tools/oauth.ts";
 export { setRefreshLock, type RefreshLock } from "./tools/oauth-provider.ts";
 export { packageForRunner } from "./skills/runner-access.ts";

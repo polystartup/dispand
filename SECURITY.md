@@ -411,6 +411,11 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`plugin-servers.test.ts`](apps/runner/src/plugin-servers.test.ts): "a plugin reference the record doesn't hold is refused before anything is fetched; files under another name are refused".
   On the bare install, Dispand installs a native plugin only where the runner's own config opted in. In the container runner, it runs instead on its agent's grant:
   [`native-plugins.test.ts`](packages/domain/src/agents/native-plugins.test.ts): "a member, a Job, another workspace's or a generated plugin can't be granted; nothing is saved".
+- **With plugin scans, every write checks the scan of the content it stores; without them, nothing changes.**
+  [`scans.test.ts`](packages/domain/src/plugins/scans.test.ts): "an install stores the digest of its own read, and needs that read's scan as shown",
+  "updates check the scan of the read they store, a silent one included; a native approval needs a finished scan",
+  "a Job's write never carries unscanned, and passes only with a finished scan that isn't malware",
+  "without plugin scans, previews show no scan and every write goes on as before".
 - **Skill files never name a path outside their skill.**
   [`package.test.ts`](packages/domain/src/skills/package.test.ts): "refuses unsafe paths";
   [`skills.test.ts`](apps/runner/src/skills.test.ts): "an unsafe path is refused before anything is written".

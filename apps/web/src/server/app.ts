@@ -52,6 +52,7 @@ import {
   type RunnerAdmission,
   type SecretBox,
   type SkillsDirectory,
+  type PluginScans,
   type ToolConnector,
 } from "@dispand/domain";
 import type { BetterAuthRateLimitStorage } from "better-auth";
@@ -80,6 +81,8 @@ export type App = {
   traceUrl?: string;
   /** The skill directory Stem searches, with the fetch that reaches it; absent when the setting turns it off. */
   skillsDirectory?: SkillsDirectory;
+  /** What plugin content was found to do (`buildApp`'s `pluginScans`); absent, plugins install as without scans. */
+  pluginScans?: PluginScans;
   /** The commit this build was made from, if it recorded one: Settings names the runner image built from it. */
   commit?: string;
   /** The app's public URL: OAuth tools' callback and client metadata document are there. */
@@ -115,6 +118,11 @@ export type BuildOptions = {
    * where an organization holds several. Off by default: an install of one workspace never offers it.
    */
   deleteWorkspaces?: boolean;
+  /**
+   * Scans of plugin content: previews show the scan of what they read, and installs, updates and native approvals check the
+   * scan of what they store (`plugins/scans.ts`). By default none: plugins install as they always have.
+   */
+  pluginScans?: PluginScans;
   /** Where sign-in throttling counts attempts, for processes that share them; by default Better Auth's memory store. */
   rateLimitStorage?: BetterAuthRateLimitStorage;
   /** Password reset by e-mail, for an edition that sends mail (`AuthOptions.resetEmail`); by default reset requests are refused. */
@@ -202,6 +210,7 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
     setupCode: config.setupCode,
     setup: options.setup ?? true,
     deleteWorkspaces: options.deleteWorkspaces ?? false,
+    ...(options.pluginScans ? { pluginScans: options.pluginScans } : {}),
     rateLimits: options.rateLimitStorage ?? memoryRateLimits(),
     files,
     gitFileUrls: config.gitFileUrls,
