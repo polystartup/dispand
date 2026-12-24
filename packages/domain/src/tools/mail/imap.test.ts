@@ -347,6 +347,34 @@ describe("sending", () => {
     const refused = failing.callAction(target(), "send_message", { to: mail.user, subject: "Failing", body: "x" }, signal());
     await expect(refused).rejects.toMatchObject({ say: { key: "tools.fail.unreachable" } });
     await expect(refused).rejects.not.toThrow(/own words/);
+    // The opener's own certificate failure (its relay's, say) is not the mail server's.
+    const relayCert = Object.assign(new Error("relay"), { code: "UNABLE_TO_VERIFY_LEAF_SIGNATURE" });
+    await expect(
+      connector({ openSmtp: async () => Promise.reject(relayCert) }).tools.callAction(
+        target(),
+        "send_message",
+        { to: mail.user, subject: "Failing", body: "x" },
+        signal(),
+      ),
+    ).rejects.toMatchObject({ say: { key: "tools.fail.unreachable" } });
+    // A relay that accepts, then closes before 465's TLS is unreachable, as a direct connection would say, not "no encryption".
+    const closing = createServer((socket: Socket) => socket.destroy());
+    await new Promise<void>((resolve) => closing.listen(0, "127.0.0.1", resolve));
+    onTestFinished(() => void closing.close());
+    const closingPort = (closing.address() as { port: number }).port;
+    const closed = connector({
+      openSmtp: async (to) => {
+        const socket = connectTcp(closingPort, to.ip);
+        await new Promise((resolve, reject) => socket.once("connect", resolve).once("error", reject));
+        return socket;
+      },
+    }).tools.callAction(
+      target({ url: "mail+imap://mail.test:993?smtp=mail.test:465" }),
+      "send_message",
+      { to: mail.user, subject: "Closed", body: "x" },
+      signal(),
+    );
+    await expect(closed).rejects.toMatchObject({ say: { key: "tools.fail.unreachable" } });
     // A call that ends while the opener works ends there: the opener gets the call's signal.
     const call = new AbortController();
     let reached = false;

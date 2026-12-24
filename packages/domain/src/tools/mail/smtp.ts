@@ -46,8 +46,9 @@ export async function sendSmtp(
   if (signal.aborted) throw new ToolError("tools.fail.timeout", { host: server.host });
   // The install's own way there, if it has one: a byte stream to the checked IP, over which TLS runs as on a direct connection.
   const connection = options.openSmtp
-    ? await options.openSmtp({ host: server.host, ip, port: server.port }, signal).catch((error: unknown) => {
-        throw signal.aborted ? new ToolError("tools.fail.timeout", { host: server.host }) : smtpReason(error, server.host);
+    ? await options.openSmtp({ host: server.host, ip, port: server.port }, signal).catch(() => {
+        // The opener's own failure (its relay's certificate included) is not the mail server's: it was never reached.
+        throw new ToolError(signal.aborted ? "tools.fail.timeout" : "tools.fail.unreachable", { host: server.host });
       })
     : undefined;
   const transport = createTransport({
@@ -68,7 +69,12 @@ export async function sendSmtp(
     const info = await transport.sendMail({ envelope: built.envelope, raw: built.raw, signal });
     return info.rejected.map(String);
   } catch (error) {
-    throw signal.aborted ? new ToolError("tools.fail.timeout", { host: server.host }) : smtpReason(error, server.host);
+    if (signal.aborted) throw new ToolError("tools.fail.timeout", { host: server.host });
+    const reason = smtpReason(error, server.host);
+    // Over a given connection nodemailer runs 465's TLS as an upgrade, so a close there reads as a refused STARTTLS.
+    throw connection && server.port === 465 && reason.say.key === "tools.fail.mailNoTls"
+      ? new ToolError("tools.fail.unreachable", { host: server.host })
+      : reason;
   } finally {
     transport.close();
     connection?.destroy();
