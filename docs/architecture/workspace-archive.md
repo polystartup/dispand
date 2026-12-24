@@ -196,14 +196,14 @@ The ceilings (`format.ts`) are checked from the manifest, then again while readi
 | Items, and changes | 1,000,000 records and 4 GiB each |
 | Decisions | 500,000 |
 | Any other kind of the setup | 100,000 records and 64 MiB, the pages entry 256 MiB |
-| The setup's entries but items and changes, together | 512 MiB |
+| The setup's entries but items and changes, together | 512 MiB, and 5,000,000 values |
 | An item's content; its key | 1.5 MiB and 2,000 bytes; 16 KiB |
 | A poll's arguments; a sign-in's client, tokens or discovery | 48 KiB; 256 KiB each, as JSON |
 | A file | 10 MiB, as an upload |
 | All entries together | 16 GiB |
 | A line: one record, or a part of one | 1 MiB |
 | Lists and objects in a line of tables, fields, rows or files | 202: a row's own, its cells, and a list of files in each of 200 |
-| A record, its parts together | 256 MiB |
+| A record, its parts together | 256 MiB, and 1,000,000 values |
 | The manifest | 32 MiB |
 | Lists, objects and commas in the manifest | Four for each of the 100,000 entries, and 100 |
 
@@ -213,6 +213,11 @@ A line is parsed at once, so its ceiling bounds how long one parse holds the pro
 of nested brackets take about 900 MB once parsed, and as many of flat keys over 300 MB. So the lists and
 objects are counted before each parse, and in the manifest the commas too, which bounds its keys and values. Those in
 strings don't count.
+
+The values of a record, and of the setup held whole, are counted the same way: the lists, objects and commas of each line,
+before it is parsed and before a part is joined to those before it. The largest setup taken holds about 300 MB of memory at
+most; without that ceiling, three valid entries of 64 MiB held over 3 GB. A key that no form of a kind has is refused at the
+part that has it, so nothing is kept of it.
 
 ## The encrypted container
 

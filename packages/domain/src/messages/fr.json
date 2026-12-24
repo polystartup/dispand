@@ -1145,6 +1145,8 @@
     "partEmpty": "Une partie de {{record}} n’ajoute rien : chaque partie ajoute au moins une valeur.",
     "partTwice": "{{record}} a « {{at}} » dans deux parties.",
     "recordTooLarge": "{{record}} dépasse les {{max}} octets auxquels un enregistrement a droit, toutes ses parties comprises.",
+    "tooManyValues": "{{record}} contient plus de {{max}} valeurs, le maximum d’un enregistrement, toutes ses parties comprises.",
+    "tooManySetupValues": "La configuration de l’archive, tout sauf ses tables, lignes et fichiers, contient plus de {{max}} valeurs, le maximum auquel elle a droit.",
     "fieldLimit": "{{record}} a plus de {{max}} champs, le maximum d’une table.",
     "noFields": "{{record}} n’a aucun champ : une table en garde au moins un.",
     "nameTwice": "{{record}} : dans la table « {{table}} », le champ « {{name}} » a le nom d’un autre, aux majuscules près. Renommez l’un des deux là d’où vient l’archive.",

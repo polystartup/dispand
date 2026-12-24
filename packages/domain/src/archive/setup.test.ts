@@ -19,7 +19,9 @@ import {
   KINDS,
   MAX_LINE_BYTES,
   MAX_RECORD_BYTES,
+  MAX_RECORD_VALUES,
   MAX_SETUP_BYTES,
+  MAX_SETUP_VALUES,
   recordsEntry,
   RowRecord,
   SETUP_KINDS,
@@ -1227,13 +1229,80 @@ test("the parts of one record have a ceiling together, and JSON nested deep in t
       found.push(err.say);
     }
   };
-  const part = (raw: object, size: number) => ({ read: () => raw, size, at: "x:1" });
+  const part = (raw: object, size: number) => ({ read: () => raw, size, values: 1, at: "x:1" });
   const half = MAX_RECORD_BYTES / 2;
-  const parts = [part({ id: "ch1", a: 1, more: true }, half), part({ id: "ch1", b: 1, more: true }, half), part({ id: "ch1", c: 1 }, 1)];
-  expect(await all(joined("changes", each(parts.slice(0, 2).map((p, i) => (i === 1 ? part({ id: "ch1", b: 1 }, half) : p))), attempt))).toHaveLength(1);
+  const [one, two, last] = [
+    { id: "ch1", matched: true },
+    { id: "ch1", operation: "created" },
+    { id: "ch1", createdAt: T(1) },
+  ];
+  const parts = [part({ ...one, more: true }, half), part({ ...two, more: true }, half), part(last, 1)];
+  expect(await all(joined("changes", each([parts[0]!, part(two, half)]), attempt))).toHaveLength(1);
   expect(await all(joined("changes", each(parts), attempt))).toEqual([]);
   const deep = `{"d":`.repeat(50_000) + "1" + "}".repeat(50_000);
   const nested = (more: object) => part({ id: "s1", value: JSON.parse(deep) as object, ...more }, 1);
   expect(await all(joined("secrets", each([nested({ more: true }), nested({})]), attempt))).toEqual([]);
   expect(found.map((p) => p.key)).toEqual(["archive.recordTooLarge", "archive.partTwice"]);
+});
+
+/** A list of empty objects, of about this many bytes: each takes three, and fifty of memory. */
+const empties = (bytes: number) => `[${"{},".repeat(bytes / 3 - 1)}{}]`;
+
+test("a record of more values than one may have is refused before its parts are joined, in every kind", { timeout: 60_000 }, async () => {
+  const list = empties(MAX_LINE_BYTES - 100);
+  const key = { changes: "waitingTriggerIds", tools: "actions", rows: "cells" };
+  for (const kind of ["changes", "tools", "rows"] as const) {
+    const archive = await written();
+    const id = ID[kind].source.slice(1, 3).replace("[", "") + "1";
+    const head = kind === "rows" ? `"id":"${id}","tableId":"t1"` : `"id":"${id}"`;
+    // A row's lists are fewer: flat keys.
+    const value = (i: number) => (kind === "rows" ? `{${Array.from({ length: 70_000 }, (_, n) => `"k${i}_${n}":0`).join()}}` : list);
+    const times = `"createdAt":${JSON.stringify(T(1))},"updatedAt":${JSON.stringify(T(1))},`;
+    // Under what the setup may hold in all, where the kind counts towards it.
+    const parts = kind === "tools" ? 5 : 16;
+    const lines = Array.from(
+      { length: parts },
+      (_, i) => `{${head},${kind === "rows" && i === 0 ? times : ""}"${key[kind]}":${value(i)}${i < parts - 1 ? ',"more":true' : ""}}\n`,
+    );
+    forge(archive, recordsEntry(kind), () => lines.join(""));
+    // Joined, it is refused for something else: a value its schema doesn't take.
+    expect(await problems(archive), kind).toEqual([{ key: "archive.tooManyValues", values: { record: id, max: MAX_RECORD_VALUES } }]);
+  }
+  // The writer, given such a record.
+  const actions = Array.from({ length: 26 }, (_, i) => ({ name: `a${i}`, description: "", inputSchema: { a: Array(20_000).fill({}) } }));
+  expect(await refusal({ tools: [{ ...setup().tools[0]!, actions }, ...setup().tools.slice(1)] })).toEqual({
+    key: "archive.tooManyValues",
+    values: { record: "tl1", max: MAX_RECORD_VALUES },
+  });
+});
+
+test("the setup held whole has a ceiling of values together, each entry and record within its own", { timeout: 60_000 }, async () => {
+  const schema = { a: Array(19_000).fill({}) };
+  const tools = Array.from({ length: 140 }, (_, i) => ({
+    ...(setup().tools[0] as Extract<SetupRecord<"tools">, { kind: "http" }>),
+    ...{ id: `tl${i + 10}`, name: `t${i}`, actions: [{ name: "a", description: "", inputSchema: schema }] },
+  }));
+  const archive = await written();
+  forge(archive, recordsEntry("tools"), (text) => `${text}${tools.map((t) => `${JSON.stringify(t)}\n`).join("")}`);
+  const say = { key: "archive.tooManySetupValues", values: { max: MAX_SETUP_VALUES } };
+  expect(await problems(archive)).toEqual([say]);
+  expect(await refusal({ tools: [...setup().tools, ...tools] })).toEqual(say);
+  // Each trigger's arguments and each sign-in's JSON count too: together they pass it, alone none does.
+  const half = Math.ceil(MAX_SETUP_VALUES / 2 / 38_000);
+  expect(await refusal({ tools: [...setup().tools, ...tools.slice(0, half)], triggers: manyArguments(half) })).toEqual(say);
+});
+/** Triggers whose arguments hold about 31,000 values each. */
+const manyArguments = (tools: number) => [
+  ...setup().triggers,
+  ...Array.from({ length: Math.ceil((tools * 38_000) / 31_000) }, (_, i) =>
+    trigger(`tr${i + 100}`, { config: { ...poll, arguments: { a: Array(15_500).fill({}) } } }),
+  ),
+];
+
+test("a key no form of the record has is refused at the part that has it, whatever the parts after it hold", async () => {
+  const archive = await written();
+  forge(archive, recordsEntry("tools"), (text) =>
+    text.replace(/^{"id":"tl1",/m, (start) => `${start}"extra":[],"kind":"http","more":true}\n${start}"kind":"http",`),
+  );
+  expect(await problems(archive)).toEqual([{ key: "archive.unknownKey", values: { record: "tl1", key: "extra" } }]);
 });

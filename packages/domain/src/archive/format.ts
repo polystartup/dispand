@@ -42,6 +42,12 @@ export const MAX_LINE_BYTES = MIB;
 export const MAX_LINE_LISTS = 2 + MAX_FIELDS;
 /** One record, its parts together. The largest is a change, whose cells before and after take 240 MB: twice 200 of the largest. */
 export const MAX_RECORD_BYTES = 256 * MIB;
+/**
+ * The values of one record, its parts together, counted as its lists, objects and commas. An empty object takes three bytes
+ * of text and fifty of memory, so a ceiling of bytes alone doesn't bound what a record takes. The product's largest is a
+ * change that waits for `MAX_RECORDS` triggers, about 110,000.
+ */
+export const MAX_RECORD_VALUES = 1_000_000;
 /** The manifest is one line, of about 15 MB for `MAX_ENTRIES`. */
 export const MAX_MANIFEST_BYTES = 32 * MIB;
 /** The reader holds every row's id, to check what names it: about 200 MB of memory for this many. */
@@ -53,6 +59,8 @@ export const MAX_ALL_FIELDS = 100_000;
 
 /** Of the setup, all together, but its items and changes: the reader holds them whole too. */
 export const MAX_SETUP_BYTES = 512 * MIB;
+/** Its values, counted as a record's: `MAX_DECISIONS` have three million. They take about 300 MB of memory. */
+export const MAX_SETUP_VALUES = 5_000_000;
 /** The pages entry: `MAX_PAGES` pages of `KEPT_VERSIONS` versions, each a full 200,000 characters. */
 const MAX_PAGES_BYTES = 256 * MIB;
 /** Of each kind of the setup but those below. The product sets no limit, and lists each of them at once. */
@@ -197,6 +205,13 @@ export const only = <S extends z.ZodRawShape>(shape: S) => known(z.strictObject(
 /** An object of one of these forms, told apart by `key`, with that form's keys only. */
 export const oneOf = <const O extends readonly [z.core.$ZodTypeDiscriminable, ...z.core.$ZodTypeDiscriminable[]]>(key: string, forms: O) =>
   known(z.discriminatedUnion(key, forms));
+
+/** Every key a record of `schema` may have at its top, of any of its forms: which form it is may be said in a later part. */
+export function topKeys(schema: z.core.$ZodType): string[] {
+  if (schema instanceof z.core.$ZodPipe) return topKeys(schema._zod.def.out);
+  if (schema instanceof z.core.$ZodUnion) return schema._zod.def.options.flatMap(topKeys);
+  return schema instanceof z.core.$ZodObject ? Object.keys(schema._zod.def.shape) : [];
+}
 
 /** `value` made of the keys `schema` has, at every depth, so nothing else an object carries is written. Not checked. */
 export function pick(schema: z.core.$ZodType, value: unknown): unknown {
