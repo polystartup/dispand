@@ -15,7 +15,19 @@ import { parse } from "../test-support-source.ts";
 const ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const DIRS = ["packages/domain/src", "apps/web/src"];
 
-const TABLES = ["messages", "messageParts", "artifacts", "chatQueue", "stepRuns", "questions", "proposals", "cloudSessions", "attachments", "setupSteps"];
+const TABLES = [
+  "messages",
+  "messageParts",
+  "artifacts",
+  "chatQueue",
+  "stepRuns",
+  "questions",
+  "proposals",
+  "cloudSessions",
+  "attachments",
+  "attachmentTexts",
+  "setupSteps",
+];
 const COLUMNS = ["def", "snapshot", "trigger", "cause", "error", "remembered"];
 
 /** What runs a run or removes it, and answers no reader: reads by the run, step or session it works on. */
@@ -39,6 +51,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/auth.ts", "hands Better Auth the schema; it reads its own tables"],
   ["packages/domain/src/connector/approvals.ts", "asks the grant's own person, in a conversation of theirs its caller checked"],
   ["packages/domain/src/connector/conversations.ts", "reads the grant's own person's conversations, by the grant, in their scope"],
+  ["packages/domain/src/data/file-text.ts", "keeps the text of tables' files, never one only a run holds, and answers no one"],
   ["packages/domain/src/data/files.ts", RULE],
   ["packages/domain/src/data/tables.ts", COUNTS],
   ["packages/domain/src/harnesses/procedures.ts", COUNTS],

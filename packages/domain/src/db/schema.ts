@@ -2562,6 +2562,40 @@ export const tools = pgTable(
   ],
 );
 
+const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
+
+/** How a table's file was read for search: whole, cut at a limit, nothing to read in it, not readable, or past what reading or indexing it may take. */
+export const TEXT_STATES = ["ok", "cut", "none", "unreadable", "too-large"] as const;
+export type TextState = (typeof TEXT_STATES)[number];
+
+/**
+ * The text of a file a table keeps, for search (`data/file-text.ts`): one row per file read, whatever came of it, so none is
+ * read twice. It goes with its file. The vectors are of the text folded (`foldText`), as a query must be.
+ */
+export const attachmentTexts = pgTable(
+  "attachment_texts",
+  {
+    attachmentId: text("attachment_id")
+      .primaryKey()
+      .references(() => attachments.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    /** As read, for passages; empty when nothing was. */
+    text: text("text").notNull(),
+    vectorEn: tsvector("vector_en").notNull(),
+    vectorFr: tsvector("vector_fr").notNull(),
+    state: text("state", { enum: TEXT_STATES }).notNull(),
+    extractedAt: timestamp("extracted_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("attachment_texts_workspace_idx").on(t.workspaceId),
+    index("attachment_texts_en_idx").using("gin", t.vectorEn),
+    index("attachment_texts_fr_idx").using("gin", t.vectorFr),
+    oneOf(t.state, TEXT_STATES),
+  ],
+);
+
 const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({ dataType: () => "bytea" });
 
 /**

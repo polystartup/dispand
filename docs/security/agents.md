@@ -544,6 +544,10 @@
   The child tells what the file is by its content types, never by its name. No macro is opened, no formula computed, no
   external link followed, no embedded object opened. Its text is outside text like any file's. The child may read the server's files, as its libraries
   need: it is a bound on what a crafted file costs, not a sandbox for a hole in the JavaScript engine.
+- **A PDF is parsed only in a child process too.** `pdfPages` counts its pages and `pdfText` (`cloud/model-client.ts`) reads
+  its text for search. The second inflates what a page holds, so its child has the Office reader's permissions and bound on
+  memory in all (512 MB), with 128 MB of heap, 20 seconds and 300 pages. Files are read for search one at a time in a process
+  (`data/file-text.ts`), so crafted ones cost one child at once. A plain text file is only decoded, in the server's process.
 - **A Job hands over only a file of its own, and only in its own chat.** `files_save` (`platform/files-save.ts`)
   stores a name and text as a file of the Job, within the Job's limits and the organization's (`storeJobFiles`), or hands
   over a file of the Job's own it may read now (`readableFiles`, the same "Not found" as `files_read` for any other). The tool
