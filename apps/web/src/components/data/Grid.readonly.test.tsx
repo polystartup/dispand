@@ -33,6 +33,7 @@ async function setup(language: "en" | "fr", rows = [row], onOpenRow = vi.fn()) {
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <Grid
           tableId="tbl_1"
+          personId="user_1"
           fields={fields}
           onSchemaChanged={() => {}}
           query={{ sort: [], filters: [] }}

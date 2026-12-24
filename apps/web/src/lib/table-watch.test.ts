@@ -37,6 +37,7 @@ afterEach(async () => {
   cleanup();
   await tick(REOPEN_MS);
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.resetAllMocks();
 });
 
@@ -114,4 +115,55 @@ test(`past ${MAX_STREAM_TABLES} tables, the others are polled`, async () => {
   extra.mockClear();
   await tick(POLL_MS + DEBOUNCE_MS);
   expect(extra).toHaveBeenCalledTimes(1);
+});
+
+/** The tab hidden or shown, as the browser tells the page. */
+const setHidden = (hidden: boolean) => {
+  vi.spyOn(document, "hidden", "get").mockReturnValue(hidden);
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+};
+
+test("with a minimum interval, constant changes call it at once, then at most once per interval", async () => {
+  const emit = openStreams();
+  const onChange = vi.fn();
+  renderHook(() => useTableWatch("tbl_a", onChange, { every: 10_000 }));
+  // The stream opening reads once.
+  await tick(REOPEN_MS + DEBOUNCE_MS);
+  expect(onChange).toHaveBeenCalledTimes(1);
+  // Changes closer together than the debounce, for 25 seconds: they never put the call off.
+  for (let ms = 0; ms < 25_000; ms += 100) {
+    emit(change("tbl_a"));
+    await tick(100);
+  }
+  expect(onChange).toHaveBeenCalledTimes(3);
+  // The last changes are read too, once.
+  await tick(10_000);
+  expect(onChange).toHaveBeenCalledTimes(4);
+  await tick(30_000);
+  expect(onChange).toHaveBeenCalledTimes(4);
+  emit(change("tbl_a"));
+  await tick(DEBOUNCE_MS);
+  expect(onChange).toHaveBeenCalledTimes(5);
+});
+
+test("with a minimum interval, a hidden tab calls nothing and catches up once when shown", async () => {
+  const emit = openStreams();
+  const onChange = vi.fn();
+  renderHook(() => useTableWatch("tbl_a", onChange, { every: 10_000 }));
+  await tick(REOPEN_MS + DEBOUNCE_MS);
+  onChange.mockClear();
+  setHidden(true);
+  for (let i = 0; i < 3; i++) {
+    emit(change("tbl_a"));
+    await tick(15_000);
+  }
+  expect(onChange).not.toHaveBeenCalled();
+  setHidden(false);
+  await tick(DEBOUNCE_MS);
+  expect(onChange).toHaveBeenCalledTimes(1);
+  // Nothing changed since: shown again, it reads nothing.
+  setHidden(true);
+  setHidden(false);
+  await tick(20_000);
+  expect(onChange).toHaveBeenCalledTimes(1);
 });

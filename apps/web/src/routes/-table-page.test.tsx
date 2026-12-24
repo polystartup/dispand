@@ -18,6 +18,7 @@ vi.mock("@tanstack/react-router", async (original) => ({
     options,
     useSearch: () => search,
     useParams: () => ({ tableId: "table_1" }),
+    useRouteContext: () => ({ user: { id: "user_1" } }),
     fullPath: "/settings/data/$tableId",
   }),
   useNavigate: () => navigate,

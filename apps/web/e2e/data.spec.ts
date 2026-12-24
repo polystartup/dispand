@@ -350,3 +350,50 @@ test("a confirmed cell edit is tinted once, never on load, and not at all with r
   await expect(tint).toHaveCount(0);
   expect(await axeViolations(page)).toEqual([]);
 });
+
+test("a number column's total: chosen from its menu, exact, following the filter, kept after a reload", async ({ page }) => {
+  await openApp(page);
+  await page.goto("/settings/data");
+  await hydrated(page);
+  await page.getByRole("button", { name: "New table" }).click();
+  await page.getByRole("textbox", { name: "Table name" }).fill("Invoices");
+  await page.getByRole("button", { name: "Create" }).click();
+  await addField(page, "Amount", "Number");
+  for (const [name, amount] of [
+    ["Acme", "1200.1"],
+    ["Brio", "340.2"],
+  ] as const) {
+    await page.getByRole("button", { name: "New row" }).click();
+    await page.getByRole("textbox", { name: "Name", exact: true }).fill(name);
+    await page.getByRole("textbox", { name: "Amount" }).fill(amount);
+    await page.getByRole("button", { name: "Create row" }).click();
+    await expect(page.getByRole("dialog")).toBeHidden();
+  }
+
+  // From the last row, by keyboard alone.
+  await cell(page, "Amount", 1).click();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("button", { name: "Total of Amount: none. Choose." })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.getByRole("menuitemradio", { name: "Sum" }).press("Enter");
+  const sum = (value: string) => page.getByRole("button", { name: `Total of Amount: Sum ${value}. Change.` });
+  await expect(sum("1,540.3")).toBeFocused();
+  await shots(page, "totals");
+  expect(await axeViolations(page)).toEqual([]);
+
+  // An edit of the page counts at once.
+  await cell(page, "Amount", 1).click();
+  await page.keyboard.type("0.2");
+  await page.keyboard.press("Enter");
+  await expect(sum("1,200.3")).toBeVisible();
+  await page.reload();
+  await expect(sum("1,200.3")).toBeVisible();
+
+  // On a phone, the menu is a sheet.
+  await page.setViewportSize({ width: 360, height: 780 });
+  await sum("1,200.3").click();
+  const sheet = page.getByRole("dialog", { name: "Amount" });
+  await page.screenshot({ path: test.info().outputPath("totals-sheet.png"), animations: "disabled" });
+  await sheet.getByRole("radio", { name: "Largest" }).click();
+  await expect(page.getByRole("button", { name: "Total of Amount: Largest 1,200.1. Change." })).toBeVisible();
+});

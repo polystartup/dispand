@@ -21,6 +21,7 @@ vi.mock("@tanstack/react-router", async (original) => ({
   createFileRoute: () => (options: { component: () => unknown }) => ({
     options,
     useParams: () => ({ pageId: "page_1", tableId: "table_1" }),
+    useRouteContext: () => ({ user: { id: "user_1" } }),
     useSearch: () => ({}),
   }),
   Link: ({ to, params, children }: { to: string; params?: { pageId: string }; children: React.ReactNode }) => (

@@ -72,6 +72,7 @@ function TablePage() {
   const { t } = useTranslation("data");
   const { tableId } = Route.useParams();
   const search = Route.useSearch();
+  const { user } = Route.useRouteContext();
   const { query, row } = useMemo(() => parseDataSearch(search), [search]);
   const queryClient = useQueryClient();
   const reader = isReader(useWorkspaces().current?.role);
@@ -125,6 +126,7 @@ function TablePage() {
     <>
       <Grid
         tableId={tableId}
+        personId={user.id}
         name={table.data.name}
         fields={table.data.fields}
         selectedField={search.field}

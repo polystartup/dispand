@@ -1,5 +1,5 @@
 import type { Cell } from "@dispand/domain/data/fields";
-import type { InfiniteData, QueryClient } from "@tanstack/react-query";
+import type { InfiniteData, MutationFunctionContext, QueryClient } from "@tanstack/react-query";
 import type { api } from "../../lib/api.ts";
 import { orpc } from "../../lib/api.ts";
 
@@ -12,7 +12,20 @@ import { orpc } from "../../lib/api.ts";
 // The cache: no write re-asks the list. Each one patches only its own cell in the cached pages,
 // so rows never reorder under the grid's cursor and a keyboard edit can't land on another row.
 
-export const rowWrites = (tableId: string) => ({ scope: { id: `rows:${tableId}` } });
+//
+// The totals under the grid are read again as soon as a write ends, a failed one included: it may have been applied.
+
+/** The queue alone, for a read that waits for the writes made before it. */
+export const rowQueue = (tableId: string) => ({ scope: { id: `rows:${tableId}` } });
+
+export const summaryKey = (tableId: string) => orpc.rows.summary.key({ input: { tableId } });
+
+export const rowWrites = (tableId: string) => ({
+  ...rowQueue(tableId),
+  onSettled: (_data: unknown, _error: Error | null, _input: unknown, _result: unknown, { client }: MutationFunctionContext) =>
+    // Not awaited: the queue's next write doesn't wait for a total.
+    void client.invalidateQueries({ queryKey: summaryKey(tableId) }),
+});
 
 type Page = Awaited<ReturnType<typeof api.rows.list>>;
 export type ListRow = Page["rows"][number];

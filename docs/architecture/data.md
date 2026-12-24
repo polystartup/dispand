@@ -128,7 +128,10 @@
   both alike for a Job or a page. The statement runs under a `statement_timeout` of 5 seconds, local
   to its transaction; past it the answer is `data.summary.tooSlow`. PGlite doesn't honour it. The
   procedure's span carries `dispand.table.id` and `dispand.summary.*` (`measure`, `grouping`,
-  `rows`, `too_slow`), never a value or a label. `DISPAND_MEASURE_ROWS` times it on PostgreSQL (`data/summary.test.ts`).
+  `rows`, `too_slow`), never a value or a label. The grid's footer (`TotalCell.tsx`,
+  `use-totals.ts`) reads it: every row write of the page refreshes it at once (`rowWrites`), and
+  changes from elsewhere at most every 10 seconds while the tab is visible (`useTableWatch`'s
+  `every`). `DISPAND_MEASURE_ROWS` times it on PostgreSQL (`data/summary.test.ts`).
 - **Data screens:** `/settings/data` lists the tables; `/settings/data/<tableId>` is the grid
   (`apps/web/src/components/data/Grid.tsx`, TanStack Table in manual mode, 100 rows a page). A
   cell edit shows at once and is sent as `rows.update` of that one cell. Every row write of a

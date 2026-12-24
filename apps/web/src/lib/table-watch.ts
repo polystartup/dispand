@@ -73,29 +73,53 @@ function reopen() {
 /**
  * Calls `onChange` (debounced) when rows or the schema of the table change. Every widget and the
  * Data grid share one `rows.stream` per tab, over the union of the tables they watch.
+ * `every` (a summary, dear to read): at most one call in that many milliseconds, however many
+ * changes come, and none while the tab is hidden, which catches up once when it is shown.
  */
-export function useTableWatch(tableId: string, onChange: () => void): void {
+export function useTableWatch(tableId: string, onChange: () => void, { every }: { every?: number } = {}): void {
   const latest = useRef(onChange);
   useEffect(() => {
     latest.current = onChange;
   });
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let last = -Infinity;
+    let missed = false;
+    const spaced = (interval: number) => {
+      // Never put off by the next change: constant ones would hold it back for good.
+      timer ??= setTimeout(
+        () => {
+          timer = undefined;
+          if (document.hidden) return void (missed = true);
+          last = performance.now();
+          latest.current();
+        },
+        Math.max(DEBOUNCE_MS, last + interval - performance.now()),
+      );
+    };
     const listener: Listener = {
       tableId,
       fire: () => {
+        if (every !== undefined) return spaced(every);
         clearTimeout(timer);
         timer = setTimeout(() => latest.current(), DEBOUNCE_MS);
       },
     };
+    const shown = () => {
+      if (document.hidden || !missed) return;
+      missed = false;
+      listener.fire();
+    };
+    document.addEventListener("visibilitychange", shown);
     listeners.add(listener);
     clearTimeout(reopenTimer);
     reopenTimer = setTimeout(reopen, REOPEN_MS);
     return () => {
       clearTimeout(timer);
+      document.removeEventListener("visibilitychange", shown);
       listeners.delete(listener);
       clearTimeout(reopenTimer);
       reopenTimer = setTimeout(reopen, REOPEN_MS);
     };
-  }, [tableId]);
+  }, [tableId, every]);
 }

@@ -1,6 +1,6 @@
 ---
 title: Tables
-description: Store structured data your agents and people share. Create tables and fields, link rows, filter and sort the grid, and let a table start agents.
+description: Store structured data your agents and people share. Create tables and fields, link rows, filter, sort and total the grid, and let a table start agents.
 sidebar:
   order: 1
 ---
@@ -75,6 +75,18 @@ Use **Filter** and **Sort** above the grid.
 - Empty values sort last.
 
 The filter and the sort live in the address of the page, and nowhere else. Copy the address to share the same view. There are no saved views.
+
+### Totals
+
+Under the last row, each **Number** column has a cell that reads **Total**. Select it and pick **Sum**, **Average**, **Smallest** or **Largest**. Pick **None** to take the figure away. A Read-only person can total a table too.
+
+- The figure covers every row that matches the filter, including the rows you haven't loaded yet. It changes with the filter, not with **Load more**.
+- Sums are exact: no cent is lost to rounding. An average shows at most two more decimals than the values of the field have. Empty cells don't count, and a dash means that no row has a number.
+- Your choice is kept for you in this browser, for this table and field. Other people don't see it.
+- Your own edits change the figure at once. Changes by other people or agents reach it within about 10 seconds, while the tab is visible.
+- With the keyboard, press the down arrow from a number cell of the last row to reach its total, then Enter to open the menu. The left and right arrows go to the other totals, and the up arrow goes back to the rows.
+
+A total that takes more than 5 seconds is refused with "Too many rows to total here. Filter the table to total fewer rows." It can happen on a table with a great many rows that hold long texts.
 
 ## Link tables together
 
