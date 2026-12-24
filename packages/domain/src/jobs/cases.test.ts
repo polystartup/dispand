@@ -171,8 +171,8 @@ test("only who works in the agent's workspace, and so may edit it, keeps, lists 
   await expect(deleteAs(b)).rejects.toMatchObject({ code: "NOT_FOUND", ...refused("cases.notFound") });
   // Taken out of the workspace, she may no longer edit its agents.
   await s.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "ana"));
-  for (const attempt of [s.keep(runId), s.list(), deleteAs(s.ana)])
-    await expect(attempt).rejects.toMatchObject({ code: expect.stringMatching(/^(NOT_FOUND|FORBIDDEN)$/) });
+  for (const attempt of [() => s.keep(runId), () => s.list(), () => deleteAs(s.ana)])
+    await expect(attempt()).rejects.toMatchObject({ code: expect.stringMatching(/^(NOT_FOUND|FORBIDDEN)$/) });
   expect(await s.kept(id)).toBeDefined();
 });
 
