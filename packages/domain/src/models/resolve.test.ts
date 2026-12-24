@@ -168,9 +168,7 @@ test("with the budget spent, a Job waits for the busy endpoint that doesn't char
 
 test("a subscription at its person's own limit is passed over for the key, and a subscription-only rule waits for it, never on a key", async () => {
   const { context, codex, api, setRule, job } = await setup();
-  await context.db
-    .insert(subscriptionPlanCaps)
-    .values({ workspaceId: context.workspaceId, userId: "mia", harness: "codex", caps: { "300": 80 } });
+  await context.db.insert(subscriptionPlanCaps).values({ workspaceId: context.workspaceId, userId: "mia", harness: "codex", caps: { "300": 80 } });
   await context.db.insert(subscriptionLimits).values({
     enrollmentId: "enr_1",
     workspaceId: context.workspaceId,
