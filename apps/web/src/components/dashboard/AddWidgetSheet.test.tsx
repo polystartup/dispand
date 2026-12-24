@@ -263,7 +263,7 @@ test("Chart, under Data after Number: a grouping, its step for a date, and a lin
   await user.selectOptions(await combo("Table"), "Invoices");
   const groupBy = await combo("Group by");
   expect(options(groupBy)).toEqual(["Choose", "Due", "Paid", "Creation time"]);
-  expect(screen.getByText("Text fields can't be grouped.")).toBeTruthy();
+  expect(screen.getByText("Group by a single select, a checkbox, a link to a row, a date or the creation time.")).toBeTruthy();
   const add = screen.getByRole<HTMLButtonElement>("button", { name: "Add widget" });
   expect(add.disabled).toBe(true);
   const radio = (name: string) => screen.getByRole<HTMLInputElement>("radio", { name });

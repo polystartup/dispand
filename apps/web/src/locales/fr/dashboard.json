@@ -128,7 +128,7 @@
     "measureField": "Champ",
     "noNumberField": "Cette table n’a aucun champ nombre.",
     "groupBy": "Regrouper par",
-    "groupHint": "Les champs texte ne peuvent pas être regroupés.",
+    "groupHint": "Regroupez par un choix unique, une case à cocher, un lien vers une ligne, une date ou la date de création.",
     "creationTime": "Date de création",
     "step": "Par",
     "day": "Jour",

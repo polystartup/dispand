@@ -128,7 +128,7 @@
     "measureField": "Field",
     "noNumberField": "This table has no number field.",
     "groupBy": "Group by",
-    "groupHint": "Text fields can't be grouped.",
+    "groupHint": "Group by a single select, a checkbox, a link to a row, a date or the creation time.",
     "creationTime": "Creation time",
     "step": "By",
     "day": "Day",
