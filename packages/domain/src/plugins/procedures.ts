@@ -43,12 +43,13 @@ import { movesNativePin, nativePin, storePluginFiles } from "./runner-servers.ts
 import { uniqueConstraint } from "../db/unique.ts";
 import { canonicalHash } from "../platform/approvals.ts";
 import { acted, recordPluginLife, recordUnscanned, chosenSkills, PluginRow } from "./common.ts";
-import { readEntry, packageName, EntryRef, findMarketplace, findEntry, discover } from "./marketplace-procedures.ts";
+import { readEntry, packageName, EntryRef, findMarketplace, findEntry, discover, type MarketplaceRow } from "./marketplace-procedures.ts";
+import type { MarketplaceEntry } from "./marketplace.ts";
 import { uninstallPreview, uninstall } from "./uninstall-procedures.ts";
 import { tableChangesOf, applyTableChange, updatePreview, update, handToStem, approveNative, nativePreview } from "./update-procedures.ts";
 import { nativeReview } from "./native-code.ts";
 import { fromDirectory } from "./community.ts";
-import { checkScan, ScanChoice, shownScan } from "./scan-check.ts";
+import { atCommit, checkScan, Commit, ScanChoice, scannedVersion, shownScan } from "./scan-check.ts";
 
 /**
  * What the owner reviewed of a plugin at that commit: its MCP servers as read (the marketplace's
@@ -69,15 +70,24 @@ function reviewToken(read: { sha: string; url: string; nativeRoot?: string; cont
  * A marketplace entry read as installing it would: `preview`, what a person or a Job reads of it, and the read itself,
  * whose commit and files the preview's token binds (a proposed install's card, `communityCard`).
  */
-export async function readForReview(db: Db, workspaceId: string, input: z.infer<typeof EntryRef>, allowFile: boolean) {
+export async function readForReview(
+  db: Db,
+  workspaceId: string,
+  input: z.infer<typeof EntryRef>,
+  allowFile: boolean,
+  at?: (market: MarketplaceRow, entry: MarketplaceEntry) => Promise<string | undefined>,
+) {
   const market = await findMarketplace(db, workspaceId, input.marketplaceId);
-  const read = await readEntry(market, findEntry(market, input.entryName), allowFile);
+  const entry = findEntry(market, input.entryName);
+  // The commit asked for, checked on the same listing the read uses.
+  const read = await readEntry(market, entry, allowFile, await at?.(market, entry));
   const { contents, nativeRoot, nativeFiles } = read;
   // A community plugin is never installed whole (`plugins/community.ts`).
   const community = await fromDirectory(db, workspaceId, [market.url, read.url]);
   const runsNatively = nativeReview(undefined, nativeFiles);
   return {
     market,
+    entry,
     read,
     preview: {
       ...componentsOf(contents),
@@ -91,12 +101,21 @@ export async function readForReview(db: Db, workspaceId: string, input: z.infer<
   };
 }
 
-const preview = memberProcedure.input(EntryRef.extend({ scanAgain: z.boolean().default(false) })).handler(async ({ input, context }) => {
-  const { market, read, preview } = await readForReview(context.db, context.access.workspaceId, input, !!context.gitFileUrls);
-  // The stored listing, not one read now: no commit of it counts as listed.
-  const where = { marketplaceUrl: market.url, entryName: input.entryName, sha: read.sha, listed: false, ...(input.scanAgain ? { again: true } : {}) };
-  return { ...preview, ...(await shownScan(context, read, where)) };
-});
+const preview = memberProcedure
+  .input(
+    EntryRef.extend({ scanAgain: z.boolean().default(false), /** The latest scanned version's commit, as a preview offered it. */ sha: Commit.optional() }),
+  )
+  .handler(async ({ input, context }) => {
+    const { sha } = input;
+    const at = sha ? (market: MarketplaceRow, entry: MarketplaceEntry) => atCommit(context, market, entry, sha) : undefined;
+    const { market, entry, read, preview } = await readForReview(context.db, context.access.workspaceId, input, !!context.gitFileUrls, at);
+    const where = { marketplaceUrl: market.url, entryName: entry.name, sha: read.sha, listed: listed(entry, sha), ...(input.scanAgain ? { again: true } : {}) };
+    const shown = await shownScan(context, read, where);
+    return { ...preview, ...shown, ...(sha ? {} : await scannedVersion(context, market, entry, { sha: read.sha, ...shown })) };
+  });
+
+/** A read's commit came from the marketplace's own listing (the stored one) or the tip of its ref: not a commit asked for, not a skill site. */
+const listed = (entry: { source: { type: string } }, sha: string | undefined) => !sha && entry.source.type !== "well-known";
 
 /** One MCP server's settings: `${VAR}` name → value. */
 const ServerSettings = z.record(z.string().max(100), HeaderValue).refine((s) => Object.keys(s).length <= 50, "At most 50 settings per MCP server");
@@ -113,6 +132,8 @@ const InstallInput = EntryRef.extend({
   reviewed: z.string().max(64).optional(),
   /** With plugin scans: the scan `preview` showed, or the manager's choice to install without one (`plugins/scan-check.ts`). */
   scan: ScanChoice.optional(),
+  /** The commit `preview` was read at, when it offered the latest scanned version: checked again as the one offered now. */
+  sha: Commit.optional(),
   /** The definitions to set up once installed, as `setUp` takes them; needs `reviewed`. */
   setup: SetupPick.optional(),
   /** MCP server name → its settings. */
@@ -150,7 +171,8 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
     }
     const market = await findMarketplace(context.db, context.access.workspaceId, input.marketplaceId);
     const entry = findEntry(market, input.entryName);
-    const read = await readEntry(market, entry, !!context.gitFileUrls);
+    const at = await atCommit(context, market, entry, input.sha);
+    const read = await readEntry(market, entry, !!context.gitFileUrls, at);
     const { contents, files, nativeFiles, url, sha, nativeRoot } = read;
     // A plugin with definitions is worth installing for them alone: they are registered, and set up later.
     const { agents: agentDefs, primitives, triggers } = contents.definitions;
@@ -161,7 +183,13 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
     if (reviewToken({ sha, url, contents, ...(nativeRoot ? { nativeRoot } : {}) }, nativeReview(undefined, nativeFiles).digest) !== input.reviewed) {
       throw new ORPCError("CONFLICT", message("plugins.install.changed", { plugin: entry.name }));
     }
-    const scanned = await checkScan(context, read, { marketplaceUrl: market.url, entryName: entry.name, sha, listed: false }, input.scan, entry.name);
+    const scanned = await checkScan(
+      context,
+      read,
+      { marketplaceUrl: market.url, entryName: entry.name, sha, listed: listed(entry, at) },
+      input.scan,
+      entry.name,
+    );
     const chosen = picked.skills.length ? chosenSkills(contents, picked.skills) : null;
     const community = await fromDirectory(context.db, context.access.workspaceId, [market.url, url]);
     const pluginId = newId("plugin");

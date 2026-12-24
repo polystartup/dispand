@@ -139,7 +139,7 @@ test("a preview asks for the scan of what it read, from the stored listing; a Jo
     expect(asked).toEqual([
       {
         digest: shown.digest,
-        ask: { organizationId: m.ctx.organizationId, marketplaceUrl: m.repo.url, entryName: "law-firm", sha: m.plugin.sha, listed: false },
+        ask: { organizationId: m.ctx.organizationId, marketplaceUrl: m.repo.url, entryName: "law-firm", sha: m.plugin.sha, listed: true },
       },
     ]);
     await m.preview(true);

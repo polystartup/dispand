@@ -1,9 +1,10 @@
+import { execFileSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { lstat, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vitest";
-import { fetchGit, MAX_CLONES } from "./git.ts";
+import { fetchGit, isDescendant, MAX_CLONES } from "./git.ts";
 import { fixtureRepo } from "./test-support.ts";
 
 test("fetchGit refuses http://, ssh, credentials and file:// unless allowed", async () => {
@@ -112,4 +113,22 @@ test("a limit kills git and every helper it started, and settles at once", async
   const helper = Number(readFileSync(pidFile, "utf8"));
   await new Promise((r) => setTimeout(r, 200));
   expect(() => process.kill(helper, 0)).toThrow();
+});
+
+test("isDescendant holds for a later commit of the same line only", async () => {
+  const repo = fixtureRepo({ "a.txt": "one" });
+  onTestFinished(() => repo.remove());
+  const second = repo.commit({ "a.txt": "two" });
+  const third = repo.commit({ "a.txt": "three" });
+  // A line reset to the first commit and moved on from there: not a descendant of the second.
+  execFileSync("git", ["checkout", "-q", "-b", "reset", repo.sha], { cwd: repo.dir });
+  const other = repo.commit({ "a.txt": "other" });
+  const unrelated = fixtureRepo({ "b.txt": "x" });
+  onTestFinished(() => unrelated.remove());
+  expect(await isDescendant(repo.url, second, third, true)).toBe(true);
+  expect(await isDescendant(repo.url, repo.sha, other, true)).toBe(true);
+  expect(await isDescendant(repo.url, third, second, true)).toBe(false);
+  expect(await isDescendant(repo.url, second, other, true)).toBe(false);
+  expect(await isDescendant(repo.url, unrelated.sha, third, true)).toBe(false);
+  expect(await isDescendant(repo.url, second, "f".repeat(40), true)).toBe(false);
 });
