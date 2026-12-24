@@ -478,14 +478,15 @@ export type ManagerStepMade = { stepId: string; title: string } & Pick<LeftOut, 
  *
  * When its Approval goes to someone who doesn't manage the workspace, the agent's proposal leaves out what only a manager
  * may make, for a manager's step on the conversation's setup card (`leaveOut`): with nothing else, there is no proposal
- * (`proposalId` null), only the step. `{ to }`: Dispand's words, asked of `to` rather than the Job's addressee (a manager's step sent).
+ * (`proposalId` null), only the step. `{ to }`: Dispand's words, asked of `to` rather than the Job's addressee (a manager's step sent);
+ * `over`: by item, the workflow its save was first proposed over, refused once changed.
  */
 export async function createProposal(
   app: PlatformApp,
   job: JobIdentity,
   { tools, scope }: Reach,
   input: unknown,
-  as: "agent" | "server" | { to: string } = "agent",
+  as: "agent" | "server" | { to: string; over: ManagerStep["items"][number]["current"][] } = "agent",
 ): Promise<{ proposalId: string | null; managerStep?: ManagerStepMade } | { error: string }> {
   const { db } = app;
   const words = as === "agent" ? "agent" : "server";
@@ -575,6 +576,8 @@ export async function createProposal(
     if (typeof prepared === "string") return { error: `${at}: ${prepared}` };
     const shown = tool.shown ? await tool.shown(app, job, kept) : undefined;
     if (typeof shown === "string") return { error: `${at}: ${shown}` };
+    const over = typeof as === "object" ? as.over[i] : undefined;
+    if (over && canonical(over) !== canonical((shown as { current?: unknown } | undefined)?.current)) return { error: `${at}: ${english("workflows.moved")}` };
     items.push(shown === undefined ? prepared : { ...prepared, shown });
     walk.apply(prepared, i);
   }

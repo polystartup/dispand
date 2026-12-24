@@ -435,3 +435,61 @@ test("manager steps › an agent kept as a draft keeps whom it asks, and what a 
   // An agent a draft holds whole says nothing more.
   expect((await w.propose([GMAIL, { tool: "agents_create", input: mailer }])).managerStep).toMatchObject({ drafted: ["Mailer"], notKept: [] });
 });
+
+/** A workflow of the owner's, "Refunds" at version 2 ("Refund."), and a member's proposal of its save with Gmail, for a manager. */
+async function savedThroughStep() {
+  const w = await world();
+  const { id } = await call(router.workflows.create, { name: "Refunds" }, { context: w.owner });
+  const def = (prompt: string, toolId?: unknown) => ({
+    trigger: { type: "manual" as const, field: { id: "n_start", key: "start", type: "button" as const, label: "Start" } },
+    steps: [
+      { id: "n_agent", key: "refund", type: "agent" as const, name: "Refund", agentId: w.job.agentId, prompt },
+      ...(toolId ? [{ id: "n_mail", key: "mail", type: "tool" as const, name: "Mail", toolId: toolId as string, action: "list_labels", inputs: [] }] : []),
+    ],
+    edges: [{ from: "n_start", to: "n_agent" }, ...(toolId ? [{ from: "n_agent", to: "n_mail" }] : [])],
+  });
+  const save = (prompt: string) => call(router.workflows.update, { id, name: "Refunds", def: def(prompt) }, { context: w.owner });
+  const now = async () => {
+    const { version, def } = await call(router.workflows.get, { id }, { context: w.owner });
+    return { version, prompt: (def.steps[0] as { prompt: string }).prompt };
+  };
+  await save("Refund.");
+  const items = [GMAIL, { tool: "workflows_save", input: { id, name: "Refunds", def: def("Refund at once.", { $item: 0 }) } }];
+  const { stepId } = (await w.propose(items)).managerStep!;
+  const send = () => w.tool("setup_steps", { send: { stepId, to: "mia" } });
+  const approve = async () => {
+    const [approval] = await w.db.select({ id: questions.id }).from(questions).where(eq(questions.status, "pending"));
+    await call(router.questions.answer, { questionId: approval!.id, answer: { kind: "permission", decision: "allow" } }, { context: w.mia });
+  };
+  return { ...w, items, stepId, save, now, send, approve };
+}
+
+test("manager steps › a workflow's save goes through a manager's step while nobody changed the workflow", async () => {
+  const w = await savedThroughStep();
+  expect(await w.send()).toMatchObject({ ok: true });
+  await w.approve();
+  expect(await w.now()).toEqual({ version: 3, prompt: "Refund at once." });
+});
+
+test("manager steps › a workflow changed between a save's proposal and its sending keeps that change: the step isn't sent until proposed again", async () => {
+  const w = await savedThroughStep();
+  await w.save("Never refund more than 50 euros.");
+  expect(await w.send()).toMatchObject({ ok: false, error: expect.stringContaining("changed since") });
+  expect(await w.db.select().from(questions)).toEqual([]);
+  // Proposed again, over the workflow as it is now, it goes through.
+  const again = (await w.propose(w.items)).managerStep!.stepId;
+  expect(await w.tool("setup_steps", { send: { stepId: again, to: "mia" } })).toMatchObject({ ok: true });
+  await w.approve();
+  expect(await w.now()).toEqual({ version: 4, prompt: "Refund at once." });
+});
+
+test("manager steps › a workflow changed while its save's Approval waits keeps that change, however often the step is sent", async () => {
+  const w = await savedThroughStep();
+  expect(await w.send()).toMatchObject({ ok: true });
+  await w.save("Never refund more than 50 euros.");
+  await w.approve();
+  // Gmail was made, the save refused: what is left is still the save of the version it was proposed over.
+  expect(await w.now()).toEqual({ version: 3, prompt: "Never refund more than 50 euros." });
+  expect(await w.send()).toMatchObject({ ok: false, error: expect.stringContaining("changed since") });
+  expect(await w.now()).toEqual({ version: 3, prompt: "Never refund more than 50 euros." });
+});

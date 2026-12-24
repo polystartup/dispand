@@ -30,7 +30,8 @@ step's `source` is `{ "type": "value", "value": "…" }` or
 
 `workflows_save` is a proposal item: without `id` it creates a workflow, with an `id` it saves
 the next version, from the whole `def` (read the current one with `workflows_get` and change
-it). If someone changes the workflow while the approval waits, the save is refused: read it
+it). If someone changes the workflow while the approval waits, or before a manager's step
+holding the save is sent, the save is refused: read it
 again and propose your change on it. It is checked as the editor's save is: links that lead somewhere, no cycle, a schedule
 that can fire, and agents, tables and tools of this workspace. Items before it may create
 those: name them with `{ "$item": n }`. The card tells the person what it does with nobody

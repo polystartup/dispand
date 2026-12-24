@@ -152,10 +152,14 @@ export async function leaveOut(
         : {}),
     } as ProposalItem;
   });
-  const step = [...stepAt.keys()].map((i) => ({
-    tool: items[i]!.tool,
-    input: mapRefs(items[i]!.input, (ref) => (stepAt.has(ref.$item) ? { ...ref, $item: stepAt.get(ref.$item)! } : { $kept: keptAt.get(ref.$item)! })),
-  }));
+  const step = [...stepAt.keys()].map((i) => {
+    const { current } = (items[i]!.shown ?? {}) as Pick<ManagerStep["items"][number], "current">;
+    return {
+      tool: items[i]!.tool,
+      input: mapRefs(items[i]!.input, (ref) => (stepAt.has(ref.$item) ? { ...ref, $item: stepAt.get(ref.$item)! } : { $kept: keptAt.get(ref.$item)! })),
+      ...(current ? { current } : {}),
+    };
+  });
   const regrouped = groups?.map((g) => ({ ...g, items: g.items.flatMap((n) => (keptAt.has(n) ? [keptAt.get(n)!] : [])) })).filter((g) => g.items.length > 0);
   return {
     items: kept,

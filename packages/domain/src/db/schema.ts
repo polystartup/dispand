@@ -1616,9 +1616,12 @@ export const proposals = pgTable(
  * `{ "$kept": n }` to an item of the member's proposal (`from`), resolved when it is sent; the setup's business name; and,
  * once sent, the proposal asked of that manager (`proposalId`, `to`).
  */
-/** `stopped`: its approved items were not all made (one refused): it may be sent again. */
+/**
+ * `stopped`: its approved items were not all made (one refused): it may be sent again. `current`: the workflow a
+ * `workflows_save` was proposed over, which must still be the one saved when it is sent and when it is made.
+ */
 export type ManagerStep = {
-  items: { tool: string; input: unknown }[];
+  items: { tool: string; input: unknown; current?: { version: number; name: string } }[];
   from: string | null;
   plugin: string | null;
   proposalId?: string;

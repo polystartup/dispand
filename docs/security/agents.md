@@ -357,7 +357,8 @@
   items go to a manager's step on the conversation's setup card (`platform/manager-steps.ts`), which
   no tick completes. Its person sends it to a manager they pick (`tools.sendSetupStep`, or the agent's
   `setup_steps` for them): the items, references to what the member's proposal made resolved, are
-  proposed again as Dispand's and checked against the workspace then, and asked of that manager as an
+  proposed again as Dispand's and checked against the workspace then (a workflow's save against the version the member's
+  proposal was made over: once a colleague changed it, the step is refused until the agent proposes again), and asked of that manager as an
   Approval no session waits on, which lists the items and nothing of the conversation. Only that
   manager's approval through the one answer path (below) makes them, each through `callPlatformTool`
   as an item they approved (the write checks the role again as it would for any approved item: a

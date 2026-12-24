@@ -79,7 +79,7 @@ export function sendManagerStep(
       job,
       { tools: ALL_TOOLS.filter((t) => allowed(t, rights)), scope: rights.tables },
       { items, ...(held.plugin ? { plugin: held.plugin } : {}) },
-      { to },
+      { to, over: items.map((i) => i.current) },
     );
     if ("error" in made) return { text: made.error };
     const proposalId = made.proposalId!;
@@ -168,7 +168,7 @@ async function resolved(db: PlatformApp["db"], held: ManagerStep): Promise<Manag
     }
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolve(v)]));
   };
-  const items = left.map((i) => ({ tool: held.items[i]!.tool, input: resolve(held.items[i]!.input) }));
+  const items = left.map((i) => ({ ...held.items[i]!, input: resolve(held.items[i]!.input) }));
   return missing ? null : items;
 }
 
