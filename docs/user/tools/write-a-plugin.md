@@ -364,7 +364,7 @@ Not imported:
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Everything would be imported. |
-| 1 | Something wouldn't be imported, the plugin would be refused, a folder in it can't be read, or the folder isn't a plugin. |
+| 1 | Something wouldn't be imported, the plugin would be refused, a file or folder in it can't be read, or the folder isn't a plugin. |
 | 2 | The command was used wrong. |
 
 It doesn't look at a workspace: a table that a trigger names and the plugin doesn't hold is looked for when a person sets the plugin up. It reads every file in the folder, also those Git ignores, which an install never sees. If a build or a package manager left files there, check a fresh clone.

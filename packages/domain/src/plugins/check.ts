@@ -20,11 +20,18 @@ const MANIFEST = { standard: "plugin.json", claude: ".claude-plugin/plugin.json"
 /** The notes that name a skill's file from the `skills` folder (`skillFiles`); every other one names it from the plugin's root. */
 const IN_SKILLS = new Set(["notImported.skillPath", "notImported.notRegular", "notImported.larger"]);
 
-/** A folder of the plugin its reader has no permission to list or to enter; an install's checkout never has one. */
+/** A folder of the plugin its reader has no permission to list or to enter, or a file it has none to read; an install's checkout never has one. */
 export class UnreadableFolder extends Error {
-  constructor(folder: string) {
-    super(`${folder} can't be read: check its permissions.`);
+  constructor(path: string) {
+    super(`${path} can't be read: check its permissions.`);
   }
+}
+
+/** Throws `UnreadableFolder` when the file or folder at `path` (the root: empty) can't be read. */
+async function checkReadable(root: string, path: string, folder: boolean): Promise<void> {
+  await access(join(root, path), folder ? constants.R_OK | constants.X_OK : constants.R_OK).catch((err: NodeJS.ErrnoException) => {
+    throw err.code === "EACCES" || err.code === "EPERM" ? new UnreadableFolder(path || basename(root)) : err;
+  });
 }
 
 /** The symbolic links under `root`, as `fetchGit` lists a checkout's; its `.git` aside. Throws `UnreadableFolder`. */
@@ -32,13 +39,13 @@ async function linksIn(root: string): Promise<string[]> {
   const links: string[] = [];
   // Folder by folder: `readdir`'s own `recursive` goes through links.
   const walk = async (prefix: string) => {
-    await access(join(root, prefix), constants.R_OK | constants.X_OK).catch((err: NodeJS.ErrnoException) => {
-      throw err.code === "EACCES" || err.code === "EPERM" ? new UnreadableFolder(prefix.slice(0, -1) || basename(root)) : err;
-    });
+    await checkReadable(root, prefix.slice(0, -1), true);
     for (const d of await readdir(join(root, prefix), { withFileTypes: true })) {
       const path = `${prefix}${d.name}`;
       if (d.isSymbolicLink()) links.push(path);
-      else if (d.isDirectory() && path !== ".git") await walk(`${path}/`);
+      else if (path === ".git") continue;
+      else if (d.isDirectory()) await walk(`${path}/`);
+      else await checkReadable(root, path, false);
     }
   };
   await walk("");
@@ -121,11 +128,14 @@ async function triggerFile(root: string, name: string): Promise<string> {
 
 /**
  * What installing the plugin at `folder` would offer and leave out, a trigger Set up would refuse
- * and skills too large together included, or null when it has no manifest. Throws `PluginError` when an install would refuse the plugin whole, `UnreadableFolder` when it can't be read.
+ * and skills too large together included, or null when it has no manifest. Throws `PluginError` when an install would refuse the plugin whole, `UnreadableFolder` when something in it can't be read.
  */
 export async function checkFolder(folder: string): Promise<{ components: PluginComponents; notImported: Problem[] } | null> {
   const root = await realpath(folder).catch(() => null);
-  if (root === null || ((await kindAt(root, MANIFEST.standard)) === "absent" && (await kindAt(root, MANIFEST.claude)) === "absent")) return null;
+  if (root === null) return null;
+  // Before looking for a manifest: one in a folder that can't be read would look missing.
+  for (const path of ["", ".claude-plugin"]) if ((await kindAt(root, path)) === "dir") await checkReadable(root, path, true);
+  if ((await kindAt(root, MANIFEST.standard)) === "absent" && (await kindAt(root, MANIFEST.claude)) === "absent") return null;
   const { contents } = await readForInstall(root, { name: "", source: { type: "path", path: "." } }, await linksIn(root));
   const notImported: Problem[] = [];
   const triggers: TriggerDefinition[] = [];

@@ -1,4 +1,4 @@
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -100,6 +100,37 @@ test.skipIf(!process.getuid?.())("a folder that can't be read is named, whether 
     }
   } finally {
     chmodSync(locked, 0o700);
+  }
+});
+
+test.skipIf(!process.getuid?.())("a file, the plugin or its manifest's folder that can't be read is named, and nothing false said of it", async () => {
+  const mcp = JSON.stringify({
+    $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+    mcpServers: { "case-law": { type: "stdio", command: "./run" } },
+  });
+  const dir = copy({ run: "x", "mcp.json": mcp, "skills/legal-research/a.txt": "x" });
+  const claude = copy({});
+  rmSync(join(claude, "plugin.json"));
+  mkdirSync(join(claude, ".claude-plugin"));
+  writeFileSync(join(claude, ".claude-plugin/plugin.json"), "{}");
+  const cases: [root: string, path: string, named?: string][] = [
+    [dir, "skills/legal-research/a.txt"],
+    [dir, "run"],
+    [dir, "plugin.json"],
+    [dir, "mcp.json"],
+    [dir, ".", "law-firm"],
+    [claude, ".claude-plugin"],
+    [claude, ".claude-plugin/plugin.json"],
+  ];
+  for (const [root, path, named = path] of cases) {
+    const locked = join(root, path);
+    const { mode } = statSync(locked);
+    chmodSync(locked, 0o000);
+    try {
+      expect(await check(root)).toEqual({ ok: false, text: `${named} can't be read: check its permissions.` });
+    } finally {
+      chmodSync(locked, mode);
+    }
   }
 });
 
