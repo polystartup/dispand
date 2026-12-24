@@ -51,12 +51,13 @@ const mine = {
   ],
 } as Mine;
 
-function mount(person?: string, p: typeof plan | undefined = plan, onContinued = vi.fn()) {
+function mount(person?: string, p: typeof plan | null = plan, onContinued = vi.fn(), consultPlan?: typeof plan) {
   fake.spending.mine.mockResolvedValue(mine);
+  fake.runs.access.mockResolvedValue(consultPlan ? { consultPlan } : {});
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <ConversationPerson.Provider value={person}>
-        <ChatPlanLimit runId="run_1" plan={p} onContinued={onContinued} />
+        <ChatPlanLimit runId="run_1" plan={p ?? undefined} onContinued={onContinued} />
       </ConversationPerson.Provider>
     </QueryClientProvider>,
   );
@@ -97,6 +98,30 @@ test("someone else who reads the chat gets no buttons and no figure", async () =
 });
 
 test("a chat that isn't held shows nothing", () => {
-  mount(undefined, undefined);
+  mount(undefined, null);
   expect(document.body.textContent).toBe("");
+});
+
+test("a consult held under the chat gives the same notice, with the window and reset of the consult; Continue anyway goes on the chat's run", async () => {
+  const user = userEvent.setup();
+  fake.jobs.continuePastPlanLimit.mockResolvedValue(undefined);
+  const onContinued = mount(undefined, null, vi.fn(), plan);
+  const notice = await screen.findByRole("region", {
+    name: "Work in this chat waits: your Claude subscription's 5-hour window is past the 80% you set for Dispand.",
+  });
+  expect(notice.textContent).toMatch(/It goes on when the window resets at .+\./);
+  expect(within(notice).getByRole("link", { name: "Change the limit" }).getAttribute("href")).toBe("/usage");
+  await user.click(within(notice).getByRole("button", { name: "Continue anyway" }));
+  expect(fake.jobs.continuePastPlanLimit.mock.calls[0]![0]).toEqual({ runId: "run_1" });
+  expect(onContinued).toHaveBeenCalledOnce();
+  expect((await screen.findByRole("status")).textContent).toMatch(/^This conversation uses your subscription until .+, past your limit\.$/);
+});
+
+test("someone else who reads the chat sees a held consult as a line, with no buttons and no figure", async () => {
+  mount("Ada", null, vi.fn(), plan);
+  const line = await screen.findByRole("status");
+  expect(line.textContent).toMatch(/^Waiting: its owner's subscription limit\. It goes on by /);
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(document.body.textContent).not.toMatch(/%/);
+  expect(fake.spending.mine).not.toHaveBeenCalled();
 });
