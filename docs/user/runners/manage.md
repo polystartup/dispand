@@ -1,13 +1,13 @@
 ---
 title: Manage runners
-description: Rename a runner, refresh its CLIs, move its harnesses to another runner, or delete it. Where each action is and what it does.
+description: Rename a runner, refresh its CLIs, check its disk, move its harnesses to another runner, or delete it. Where each action is and what it does.
 sidebar:
   order: 15
 ---
 
-Open the account menu, then **Harnesses**, then the **Runners** tab, and choose a runner. The sheet titled **Edit runner** holds everything below. Every member can open it and see the runner's CLIs. Renaming, refreshing, updating, moving and deleting are for managers and the organization owner.
+Open the account menu, then **Harnesses**, then the **Runners** tab, and choose a runner. The sheet titled **Edit runner** holds everything below. Every member can open it and see the runner's CLIs and disk. Renaming, refreshing, updating, moving and deleting are for managers and the organization owner.
 
-The runners list shows each runner's name with its status (**Online**, **Offline** or **Needs an update**), the CLIs it reports, **Subscription enrolled** when someone's subscription is enrolled on it, **Sign-in needed** when an enrolled subscription needs a fresh sign-in, and **Update available** or **Updating…** for a bare install that can update from Dispand.
+The runners list shows each runner's name with its status (**Online**, **Offline** or **Needs an update**), the CLIs it reports, `Disk almost full: <size> free` when less than 10 % of its disk is free, **Subscription enrolled** when someone's subscription is enrolled on it, **Sign-in needed** when an enrolled subscription needs a fresh sign-in, and **Update available** or **Updating…** for a bare install that can update from Dispand.
 
 ## Rename a runner
 
@@ -26,6 +26,19 @@ The summary line shows each CLI with its version, as `Claude Code <version>` and
 - **No CLIs detected** or **No CLI reported yet**.
 
 If the check fails, Dispand says `Could not check the CLIs. Make sure the runner is online and try again.`
+
+## Disk
+
+The **Disk** block shows what the runner last reported about its machine. It reports each time it connects and after each daily cleanup sweep, so the figures can be up to a day old while it stays connected.
+
+- `<free> free of <total>`: the disk that holds the runner's first root, where its sessions work. Sizes are decimal: 1 GB is 1,000,000,000 bytes.
+- `Run folders: <size>`: what the sessions' run folders hold, as the last sweep counted them. It reads `0 kB` after the runner starts, until its first sweep ends. The CLIs' transcripts are not counted.
+- `Run folders unused for <days> days are removed.`: cleanup is on.
+- `Cleanup is off: old run folders stay on the machine.`: nothing is removed. To turn cleanup on, set [`keepRunsDays`](config.md#keeprunsdays) in the runner's `config.json`, for example to `90`, and restart the runner.
+- `Reported <time>`: the runner isn't connected, and these are its last figures.
+- `This runner hasn't reported its disk. Update it to see it.`: the runner is older than this block, or hasn't connected since you updated Dispand. See [Update a runner](update.md).
+
+When less than 10 % of the disk is free, the free line turns red, the block says `Jobs on this runner may fail when the disk is full.` and the runners list shows `Disk almost full: <size> free`. Free some space on the machine, or turn cleanup on.
 
 ## Update
 
