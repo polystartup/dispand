@@ -67,3 +67,17 @@ test("redact masks the URL's secrets with the headers', the longest first", () =
   const headers = { "x-api-version": "v1", authorization: "Bearer sk-123456789" };
   expect(redact(["at v1_s3cret-url-token/x", "vsk-123456789"], headers, ["v1_s3cret-url-token", "v1_s3cret-url-token"])).toEqual(["at ••••/x", "v••••"]);
 });
+
+test("a settings header's value comes back as it is, unless a credential holds it too", () => {
+  const settings = { "X-MCP-Toolsets": "issues", "x-mcp-readonly": "true" };
+  expect(redact({ name: "list_issues", text: '{"private":true}' }, { ...settings, authorization: "Bearer s3cret" })).toEqual({
+    name: "list_issues",
+    text: '{"private":true}',
+  });
+  expect(redact("list_issues", { ...settings, "x-api-key": "issues" })).toBe("list_••••");
+  expect(redact("true", { "x-mcp-other": "true" })).toBe("••••");
+});
+
+test("a header value a server sends back as a number is masked; other numbers stay numbers", () => {
+  expect(redact({ pin: 48213377, count: 3, items: [48213377] }, { "x-pin": "48213377" })).toEqual({ pin: "••••", count: 3, items: ["••••"] });
+});

@@ -33,12 +33,16 @@ const echo: FakeAction = {
 };
 
 /** A fake authorization server, and an MCP server it protects. */
-async function servers(options: Parameters<typeof startFakeAuthServer>[0] = {}, actions: FakeAction[] = [echo]) {
+async function servers(
+  options: Parameters<typeof startFakeAuthServer>[0] = {},
+  actions: FakeAction[] = [echo],
+  transport: Parameters<typeof startFakeMcp>[1] = "streamable-http",
+) {
   const as = await startFakeAuthServer(options);
   closers.push(as.close);
   // Changed by a test to have the server name another authorization server.
   const protection = { authorizationServer: as.url, accepts: (t: string) => as.accepts(t) };
-  const mcp = await startFakeMcp(actions, "streamable-http", { oauth: protection });
+  const mcp = await startFakeMcp(actions, transport, { oauth: protection });
   closers.push(mcp.close);
   return { as, mcp, protection };
 }
@@ -51,8 +55,8 @@ async function context() {
 
 type Ctx = Awaited<ReturnType<typeof context>>;
 
-async function oauthTool(ctx: Ctx, url: string) {
-  return call(router.tools.create, { name: "Mail", url, transport: "streamable-http", headers: {}, auth: "oauth" }, { context: ctx });
+async function oauthTool(ctx: Ctx, url: string, transport: Parameters<typeof startFakeMcp>[1] = "streamable-http") {
+  return call(router.tools.create, { name: "Mail", url, transport, headers: {}, auth: "oauth" }, { context: ctx });
 }
 
 /** What the owner's browser does: follows the authorization URL to the server, which sends it back to the callback. */
@@ -231,6 +235,48 @@ test("a refresh refused marks the tool re-authorize, fails its calls with that r
   // Re-authorize connects it again.
   await connect(ctx, tool.id);
   expect((await row(ctx, tool.id)).oauthStatus).toBe("connected");
+});
+
+/** A server that wants more scope than the sign-in has, for the requests that hold `text`, or every one. */
+const wantsScope =
+  (text?: string): typeof fetch =>
+  async (input, init) =>
+    text === undefined || (typeof init?.body === "string" && init.body.includes(text))
+      ? new Response(null, { status: 403, headers: { "www-authenticate": 'Bearer error="insufficient_scope", scope="admin"' } })
+      : // A test's fake network (a Semgrep SSRF false positive).
+        // nosemgrep
+        fetch(input, init);
+
+test.each([
+  ["without a refresh token", true, "streamable-http"],
+  ["with one", false, "streamable-http"],
+  ["over SSE", false, "sse"],
+] as const)("a call or listing that needs more scope is refused alone, and the tool stays connected (%s)", async (_, withoutRefreshToken, transport) => {
+  const { as, mcp } = await servers({ metadataDocuments: true, withoutRefreshToken }, [echo, { ...echo, name: "admin" }], transport);
+  const ctx = await context();
+  const tool = await oauthTool(ctx, mcp.url, transport);
+  await connect(ctx, tool.id);
+  const exchanges = as.tokenRequests.length;
+  const refused = keyed("tools.fail.needsScope", { host: new URL(mcp.url).host, status: 403 });
+  const installed = new InstalledTools(ctx.db, ctx.secrets, createMcpConnector({ appUrl: APP, fetch: wantsScope('"admin"') }));
+  const signal = new AbortController().signal;
+  expect(await installed.call(await row(ctx, tool.id), "admin", {}, signal)).toEqual({ ok: false, error: refused });
+  expect(await installed.call(await row(ctx, tool.id), "echo", { text: "after" }, signal)).toMatchObject({ ok: true, result: { text: "after" } });
+  const listing = { ...ctx, tools: createMcpConnector({ appUrl: APP, fetch: wantsScope("tools/list") }) };
+  expect(await call(router.tools.refresh, { id: tool.id }, { context: listing })).toMatchObject({ oauthStatus: "connected", actionsError: refused });
+  // The refusal keeps its setup step, as any refused listing does.
+  expect(blocksSetup(await row(ctx, tool.id))).toBe(true);
+  expect(as.tokenRequests).toHaveLength(exchanges);
+});
+
+test.each(["streamable-http", "sse"] as const)("a tool without a sign-in whose server wants more scope says it was refused (%s)", async (transport) => {
+  const mcp = await startFakeMcp([echo], transport);
+  closers.push(mcp.close);
+  const target = { url: mcp.url, transport, headers: {} };
+  const refused = { say: { key: "tools.fail.refusedHeaders", values: { status: 403 } } };
+  await expect(createMcpConnector({ fetch: wantsScope("tools/list") }).listActions(target)).rejects.toMatchObject(refused);
+  // Refused from the first request on: an SSE server's stream itself.
+  await expect(createMcpConnector({ fetch: wantsScope() }).listActions(target)).rejects.toMatchObject(refused);
 });
 
 test("a connected tool whose listing was refused keeps that refusal when signing in again is refused, so its setup step stays", async () => {
@@ -639,6 +685,40 @@ test("a call cancelled while it waits for another's refresh gives its turn back,
   // Once the first refresh ended, the cancelled call refreshed nothing and holds nothing.
   await new Promise((resolve) => setTimeout(resolve, 100));
   expect(as.tokenRequests.filter((r) => r.form.grant_type === "refresh_token")).toHaveLength(1);
+  expect(refreshTurns()).toBe(0);
+});
+
+/** A call stopped once its refresh reached the server, while another call of the tool waits. */
+async function stoppedDuringRefresh(options: Parameters<typeof startFakeAuthServer>[0]) {
+  const { as, mcp } = await servers({ metadataDocuments: true, revokesOnReuse: true, refreshDelayMs: 300, ...options });
+  const ctx = await context();
+  const tool = await oauthTool(ctx, mcp.url);
+  await connect(ctx, tool.id);
+  as.expireAccessTokens();
+  const installed = new InstalledTools(ctx.db, ctx.secrets, ctx.tools);
+  const current = await row(ctx, tool.id);
+  const stop = new AbortController();
+  const refreshes = () => as.tokenRequests.filter((r) => r.form.grant_type === "refresh_token").map((r) => r.form.refresh_token!.slice(0, 4));
+  const stopped = installed.call(current, "echo", { text: "a" }, stop.signal);
+  await vi.waitFor(() => expect(refreshes()).toHaveLength(1));
+  const waiting = installed.call(current, "echo", { text: "b" }, new AbortController().signal);
+  stop.abort();
+  expect(await stopped).toEqual({ ok: false, error: keyed("tools.fail.cancelled") });
+  return { waited: await waiting, refreshes, status: async () => (await row(ctx, tool.id)).oauthStatus };
+}
+
+test("a call stopped during its refresh keeps its turn until the tokens are saved: the one waiting never sends the same refresh token", async () => {
+  const { waited, refreshes, status } = await stoppedDuringRefresh({});
+  expect(waited).toEqual({ ok: true, result: { text: "b", isError: false } });
+  expect(refreshes()).toEqual(["rt-1", "rt-2"]);
+  expect(await status()).toBe("connected");
+  expect(refreshTurns()).toBe(0);
+});
+
+test("a call stopped during a refresh that is then refused gives its turn back at once", async () => {
+  const { waited, status } = await stoppedDuringRefresh({ refusesRefresh: true });
+  expect(waited).toEqual({ ok: false, error: keyed("tools.fail.reauthorize") });
+  expect(await status()).toBe("reauthorize");
   expect(refreshTurns()).toBe(0);
 });
 
