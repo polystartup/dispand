@@ -163,7 +163,9 @@ Before any entry is added, it checks:
   which record has which secret, and the ceilings of its entries.
 
 So items and changes are read more than once, and the rows once more when a page or a change names one: these streams must
-give their records again. Only the tables of the rows and files so named are kept. Each row is checked as it is written: its
+give their records again, and the same: each pass is counted and hashed, and one that differs from the first stops the writer.
+So the caller reads the whole workspace inside one `REPEATABLE READ` transaction, where every query sees the same data, a
+row deleted or an item added meanwhile included. Only the tables of the rows and files so named are kept. Each row is checked as it is written: its
 table, its files, and its parent where its table requires one. Only two checks are left to the caller, as they would take
 every row's id: that no two rows have the same one, and that the row a reference in another row names is there.
 

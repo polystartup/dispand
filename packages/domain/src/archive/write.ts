@@ -75,7 +75,9 @@ The ids are the archive's own. It holds no one's account, password to Dispand or
  * Writes the model as an archive, its manifest last. Each record is made of the keys the format has, one by one, and
  * checked as the reader will check it, so nothing else an object carries is written. Tables and fields are checked against
  * each other, and the setup against everything it names, before anything is written. That a row's id is its own, and that a
- * row another one names is there, is the caller's to ensure: it would take every row's id. A secret is written as the caller
+ * row another one names is there, is the caller's to ensure: it would take every row's id. Rows, items and changes may be
+ * read more than once, so the caller must read the whole model inside one `REPEATABLE READ` transaction: a stream whose
+ * passes give different records throws. A secret is written as the caller
  * opened it: the archive is only ever written inside an encrypted container. Throws a `SayError` on what the reader would
  * refuse; what was added by then is no archive.
  */
