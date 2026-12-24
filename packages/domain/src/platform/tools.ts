@@ -252,7 +252,7 @@ async function deletedTriggerBudget(app: PlatformApp, job: JobIdentity, input: u
   };
 }
 
-/** How many of an agent's Jobs a budget or their limit per Job pauses now, among the runs `readable` names: deleting the agent stops them. */
+/** How many of an agent's Jobs a budget, their limit per Job or their person's plan limit pauses now, among the runs `readable` names: deleting the agent stops them. */
 async function pausedJobsOf(db: Db, workspaceId: string, agentId: string, readable: SQL | undefined): Promise<number> {
   const [row] = await db
     .select({ n: countDistinct(runs.id) })
@@ -263,7 +263,7 @@ async function pausedJobsOf(db: Db, workspaceId: string, agentId: string, readab
         eq(runs.workspaceId, workspaceId),
         eq(runs.agentId, agentId),
         inArray(runs.status, ACTIVE_RUN),
-        sql`${stepRuns.pendingAction}->>'paused' in ('budget', 'jobLimit')`,
+        sql`${stepRuns.pendingAction}->>'paused' in ('budget', 'jobLimit', 'planLimit')`,
         readable,
       ),
     );
