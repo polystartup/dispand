@@ -129,7 +129,7 @@ An HTTP catalog tool added without its key (for example one an agent proposed) s
 | Microsoft calendar | HTTP, OAuth | Outlook.com and Microsoft 365 calendars through Microsoft Graph, called by Dispand; changes ask first | The install's Microsoft client, or your own Entra app. See [Microsoft calendar](microsoft-calendar.md) |
 | Mail (IMAP) | HTTP, run by Dispand | Search, read, draft and send mail in any mailbox that offers IMAP: iCloud, Yahoo, Fastmail, company servers and others. Under **Mail**, **Other provider** | The address and an app password. See [Mail by IMAP](imap.md) |
 | Microsoft 365 mail | Runner | Outlook mail, reply drafts only | A sign-in on the runner's machine. See [Microsoft 365](microsoft-365.md) |
-| Fetch | Runner | Fetches a web page as Markdown | A runner |
+| Fetch | Runner | Fetches a web page as Markdown | A bare-install runner with `uv` (it runs `uvx`, which the container runner's image doesn't have) |
 | Brave Search | Runner | Web, news, image and local search | A runner and a `BRAVE_API_KEY` |
 
 GitHub acts as the token's account, with the token's permissions, for every agent you give the tool to. Give the token access only to the repositories and with the permissions those agents need: read access for what they read, write access for what they change, such as labels or comments on issues. See GitHub's [documentation on personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens).
