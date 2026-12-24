@@ -215,7 +215,10 @@
   `fetchGit` (`packages/domain/src/plugins/git.ts`): `https://` only (no credentials in the URL;
   `file://` only in a development build with `DISPAND_GIT_FILE_URLS=1`, for e2e fixtures),
   redirects not followed, no prompts, hooks, submodules, LFS or system and user git config,
-  60 s and 200 MiB on disk at most (a limit kills git's whole process group), into a temp folder removed afterwards. A plugin in the
+  60 s and 200 MiB on disk at most (a limit kills git's whole process group), into a temp folder removed afterwards. Reading
+  it is bounded too, since the server has one event loop for everyone: a frontmatter is parsed only up to 8 KiB, and one
+  read's frontmatters (a plugin's skills and agents, a package's skills) up to 128 KiB together; the regular expressions
+  run on its text are linear (`parse-time.test.ts`). A plugin in the
   Agent Plugins layout (a root `plugin.json`) is read with that standard's rules. A schema-less root object may use the Claude loader when a named Claude manifest exists; explicit schemas never fall back. Both loaders run under the same
   limits: its `$schema` ids are known, never fetched; a linked `plugin.json` rejects it; its
   stdio servers are read (a `./` command and `cwd` that stay inside the plugin, or a `cwd` in

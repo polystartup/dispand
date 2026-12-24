@@ -1,10 +1,9 @@
 import { english, isMessageKey, type Message, type MessageKey, say } from "../messages/index.ts";
 import { storable } from "@dispand/runner-protocol";
-import { parse } from "yaml";
 import { z } from "zod";
 import { AgentFields } from "../agents/procedures.ts";
 import { FieldInput } from "../data/tables.ts";
-import { MAX_FILE_BYTES, SKILL_NAME, splitSkillMd } from "../skills/package.ts";
+import { FrontmatterTooLarge, MAX_FILE_BYTES, parseFrontmatter, SKILL_NAME, splitSkillMd } from "../skills/package.ts";
 import { StorableText } from "../text.ts";
 import { catalogEntry } from "../tools/catalog.ts";
 import { INTERACTION, ROW_OPERATIONS, TriggerConfig, TriggerFields } from "../triggers/model.ts";
@@ -191,9 +190,9 @@ function parseAgent(text: string): AgentDefinition | Bad {
   let meta: unknown;
   try {
     // No alias at all: one can make a value that holds itself, or one that doubles at each level.
-    meta = parse(parts.frontmatter, { maxAliasCount: 0 });
-  } catch {
-    return bad("notImported.yamlInvalid");
+    meta = parseFrontmatter(parts.frontmatter, { maxAliasCount: 0 });
+  } catch (e) {
+    return bad(e instanceof FrontmatterTooLarge ? "notImported.frontmatterLarge" : "notImported.yamlInvalid");
   }
   if (!isObject(meta)) return bad("notImported.frontmatterNotMapping");
   if (!allStorable(meta)) return bad("notImported.unstorable");

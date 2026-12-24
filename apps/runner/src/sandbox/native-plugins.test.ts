@@ -358,6 +358,20 @@ test("skills, commands and agents keep only the frontmatter that grants nothing;
   expect(out.get("scripts/run.sh")).toBe("---\nallowed-tools: Write\n---\n");
 });
 
+test("frontmatters are read in a bounded time: each past 8 KiB, and all past 128 KiB, are dropped unread", () => {
+  // Keys, each checked against the others: quadratic in a frontmatter's size.
+  const keys = (n: number) => Array.from({ length: n }, (_, i) => `k${i}:`).join("\n");
+  const big = { path: "skills/big/SKILL.md", content: Buffer.from(`---\nname: big\n${keys(300_000)}\n---\nBody\n`) };
+  const many = Array.from({ length: 2000 }, (_, i) => ({ path: `commands/c${i}.md`, content: Buffer.from(`---\nname: c${i}\n${keys(1000)}\n---\nBody\n`) }));
+  const start = performance.now();
+  const out = withoutGrantingFrontmatter([big, ...many]);
+  // Generous, so a slow machine doesn't fail it: without the limits this takes minutes.
+  expect(performance.now() - start).toBeLessThan(15_000);
+  expect(out.some((f) => f.path === "skills/big/SKILL.md")).toBe(false);
+  expect(out.length).toBeGreaterThan(0);
+  expect(out.length).toBeLessThan(many.length);
+});
+
 test("a manifest's skills, commands and agents stay only as paths; an inline one, with its allowedTools, is dropped", () => {
   const manifest = (value: object) => ({ path: ".claude-plugin/plugin.json", content: Buffer.from(JSON.stringify(value)) });
   const read = (value: object) => JSON.parse(withoutGrantingFrontmatter([manifest(value)])[0]!.content.toString()) as Record<string, unknown>;

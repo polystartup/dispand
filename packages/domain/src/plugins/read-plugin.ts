@@ -3,8 +3,7 @@ import type { Message } from "../messages/index.ts";
 import { say } from "../messages/index.ts";
 import { storable } from "@dispand/runner-protocol";
 import type { PluginEntry } from "@dispand/runner-protocol/digest";
-import { parse } from "yaml";
-import { MAX_FILE_BYTES, splitSkillMd } from "../skills/package.ts";
+import { MAX_FILE_BYTES, parseFrontmatter, splitSkillMd } from "../skills/package.ts";
 import {
   isDir,
   kindAt,
@@ -22,6 +21,7 @@ import {
   spend,
   withBudget,
 } from "./fs.ts";
+import { throughLastBrace } from "./components.ts";
 import { NO_DEFINITIONS, type PluginDefinitions } from "./definitions.ts";
 import { allStorable, type MarketplaceEntry } from "./marketplace.ts";
 import { readStandardPlugin } from "./standard.ts";
@@ -105,7 +105,7 @@ async function readSkills(root: string, entry: MarketplaceEntry, notImported: No
 /** `${VAR}` names in a server's strings, `CLAUDE_PLUGIN_ROOT` aside. */
 function settingsOf(strings: string[]): string[] {
   const names = new Set<string>();
-  for (const s of strings) for (const m of s.matchAll(VARIABLE)) if (m[1] !== PLUGIN_ROOT_VAR) names.add(m[1]!);
+  for (const s of strings) for (const m of throughLastBrace(s).matchAll(VARIABLE)) if (m[1] !== PLUGIN_ROOT_VAR) names.add(m[1]!);
   return [...names].sort();
 }
 
@@ -202,7 +202,7 @@ async function readAgents(root: string, notImported: Notes): Promise<PluginAgent
     const parts = splitSkillMd(text);
     let meta: Record<string, unknown> = {};
     try {
-      const parsed: unknown = parts ? parse(parts.frontmatter) : {};
+      const parsed: unknown = parts ? parseFrontmatter(parts.frontmatter) : {};
       if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) meta = parsed as Record<string, unknown>;
     } catch {
       // the file name and body still make an agent

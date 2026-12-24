@@ -2,9 +2,18 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { lstat, readdir, readFile, realpath } from "node:fs/promises";
 import { basename, isAbsolute, join, normalize, relative, sep } from "node:path";
 import { isSafeRelativePath, storable } from "@dispand/runner-protocol";
-import { parse } from "yaml";
 import { type Message, say, SayError } from "../messages/index.ts";
-import { MAX_FILE_BYTES, MAX_FILES, PackageError, SKILL_NAME, type SkillFile, splitSkillMd, validatePackage } from "../skills/package.ts";
+import {
+  MAX_FILE_BYTES,
+  MAX_FILES,
+  PackageError,
+  parseFrontmatter,
+  SKILL_NAME,
+  type SkillFile,
+  splitSkillMd,
+  validatePackage,
+  withFrontmatterBudget,
+} from "../skills/package.ts";
 
 /** What both plugin readers share: the root, the read's budget, regular files and skill folders. */
 
@@ -46,9 +55,9 @@ export function spend(entries: number, bytes = 0): void {
   }
 }
 
-/** Runs one read of a plugin under a fresh budget. */
+/** Runs one read of a plugin under a fresh budget, its frontmatters' included. */
 export function withBudget<T>(read: () => Promise<T>): Promise<T> {
-  return budget.run({ entries: 0, bytes: 0 }, read);
+  return budget.run({ entries: 0, bytes: 0 }, () => withFrontmatterBudget(read));
 }
 
 /**
@@ -208,7 +217,7 @@ async function rootSkillName(root: string): Promise<string> {
   // Decoded as the package's check decodes it (a byte-order mark dropped).
   const parts = bytes && splitSkillMd(new TextDecoder().decode(bytes));
   try {
-    const meta: unknown = parts ? parse(parts.frontmatter) : null;
+    const meta: unknown = parts ? parseFrontmatter(parts.frontmatter) : null;
     const name = typeof meta === "object" && meta !== null ? (meta as Record<string, unknown>).name : undefined;
     return typeof name === "string" ? name : "";
   } catch {

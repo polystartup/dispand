@@ -118,6 +118,16 @@ export async function fetchPackages(
 
 export const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 
+/** The server's limits on a frontmatter and on one read's together (`MAX_FRONTMATTER`, `MAX_FRONTMATTERS`): past them, some YAML would take the runner too long to parse. */
+export const MAX_FRONTMATTER = 8 * 1024;
+export const MAX_FRONTMATTERS = 128 * 1024;
+
+/** A frontmatter's YAML; throws past `MAX_FRONTMATTER`, else as `parse` does. Warnings (an unknown tag...) would print one line each. */
+export function parseFrontmatter(frontmatter: string): unknown {
+  if (frontmatter.length > MAX_FRONTMATTER) throw new RangeError("frontmatter too long");
+  return parse(frontmatter, { logLevel: "error" });
+}
+
 /**
  * Every `@` becomes `＠` (U+FF20, which reads the same): with no `@` left, the CLI finds no file
  * mention to expand, whatever characters it takes as a mention's start or end.
@@ -132,13 +142,14 @@ const noMentions = (text: string) => text.replaceAll("@", "\uff20");
  * runner's own frontmatter, which the CLI reads first and can't end early (no `---` in it). The file
  * holds no `@` at all, so no file mention.
  */
-export function canonicalSkillMd(folder: string, content: Buffer): Buffer {
+export function canonicalSkillMd(folder: string, content: Buffer, budget = { left: MAX_FRONTMATTERS }): Buffer {
   const text = content.toString("utf8");
   const match = FRONTMATTER.exec(text);
   let description = "";
-  if (match) {
+  // Past the budget of the files written together, a frontmatter is still replaced, unread.
+  if (match && match[1]!.length <= MAX_FRONTMATTER && (budget.left -= match[1]!.length) >= 0) {
     try {
-      const meta: unknown = parse(match[1]!);
+      const meta: unknown = parseFrontmatter(match[1]!);
       if (typeof meta === "object" && meta !== null && typeof (meta as { description?: unknown }).description === "string") {
         description = (meta as { description: string }).description;
       }
@@ -190,6 +201,8 @@ export async function removeSkills(dir: string): Promise<void> {
  */
 export async function writeSkills(dir: string, packages: SkillPackage[]): Promise<string[]> {
   const names = new Set<string>();
+  // Every SKILL.md of the session's packages, nested ones too, read within one budget.
+  const budget = { left: MAX_FRONTMATTERS };
   for (const pkg of packages) {
     if (!PACKAGE_NAME.test(pkg.name) || names.has(pkg.name.toLowerCase())) throw new SkillsRefused(`skill package name ${pkg.name} can't be used`);
     names.add(pkg.name.toLowerCase());
@@ -240,7 +253,7 @@ export async function writeSkills(dir: string, packages: SkillPackage[]): Promis
         at = join(at, segment);
         await folder(at);
       }
-      const content = isSkillMd(file.path) ? canonicalSkillMd(segments.at(-2)!, file.content) : file.content;
+      const content = isSkillMd(file.path) ? canonicalSkillMd(segments.at(-2)!, file.content, budget) : file.content;
       await write(join(at, segments.at(-1)!), content).catch((err: NodeJS.ErrnoException) => {
         throw new SkillsRefused(`skill package ${pkg.name} couldn't be written (${err.code ?? "error"})`);
       });

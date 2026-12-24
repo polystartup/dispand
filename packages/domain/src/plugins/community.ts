@@ -1,8 +1,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { parse } from "yaml";
 import type { Db, Tx } from "../db/client.ts";
 import { directorySkills } from "../db/schema.ts";
-import { splitSkillMd } from "../skills/package.ts";
+import { parseFrontmatter, splitSkillMd, withFrontmatterBudget } from "../skills/package.ts";
 import type { PluginContents } from "./read-plugin.ts";
 import { marketplaceUrl } from "./names.ts";
 import type { Audit, SearchResult } from "./skills-directory.ts";
@@ -129,7 +128,7 @@ function licenseOf(files: { path: string; content: Uint8Array }[], skill: string
   const parts = md ? splitSkillMd(new TextDecoder().decode(md.content)) : null;
   if (!parts) return null;
   try {
-    const license = (parse(parts.frontmatter) as { license?: unknown } | null)?.license;
+    const license = (parseFrontmatter(parts.frontmatter) as { license?: unknown } | null)?.license;
     return typeof license === "string" && license.trim() ? visibleText(new TextEncoder().encode(license.trim().slice(0, 200))) : null;
   } catch {
     return null;
@@ -163,18 +162,20 @@ export function communityCard(
     sha: read.sha,
     path,
     tree: treeOf(read.url, read.sha, path),
-    skills: read.contents.skills
-      .filter((s) => picked.includes(s.name))
-      .map((s) => {
-        // The numbers of this very repository's skill: a marketplace's own listing says nothing of a source it points to.
-        const listed = found.find((f) => f.repository === repositoryKey(read.url) && f.name.toLowerCase() === s.name.toLowerCase());
-        return {
-          name: s.name,
-          license: licenseOf(s.files, s.name),
-          scripts: s.files.some((f) => SCRIPT.test(f.path) || (f.content[0] === SHEBANG[0] && f.content[1] === SHEBANG[1])),
-          files: s.files.map((f) => ({ path: f.path, size: f.content.byteLength, text: visibleText(f.content) })),
-          directory: listed ? { page: listed.page, installs: listed.installs, audits: listed.audits, readAt: listed.readAt.toISOString() } : null,
-        };
-      }),
+    skills: withFrontmatterBudget(() =>
+      read.contents.skills
+        .filter((s) => picked.includes(s.name))
+        .map((s) => {
+          // The numbers of this very repository's skill: a marketplace's own listing says nothing of a source it points to.
+          const listed = found.find((f) => f.repository === repositoryKey(read.url) && f.name.toLowerCase() === s.name.toLowerCase());
+          return {
+            name: s.name,
+            license: licenseOf(s.files, s.name),
+            scripts: s.files.some((f) => SCRIPT.test(f.path) || (f.content[0] === SHEBANG[0] && f.content[1] === SHEBANG[1])),
+            files: s.files.map((f) => ({ path: f.path, size: f.content.byteLength, text: visibleText(f.content) })),
+            directory: listed ? { page: listed.page, installs: listed.installs, audits: listed.audits, readAt: listed.readAt.toISOString() } : null,
+          };
+        }),
+    ),
   };
 }

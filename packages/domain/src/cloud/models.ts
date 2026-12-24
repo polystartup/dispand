@@ -56,11 +56,14 @@ export function outputCap(h: { kind: CloudKind; model: string; maxTokens?: numbe
 /** The words of a provider's 400 for a prompt longer than the model takes (`contextTooLong`), which names no output cap. */
 export const CONTEXT_TOO_LONG = /prompt is too long|context(?:[ _](?:length|window|size))|maximum context|input token count/i;
 
+/** The start of a provider's message, all its words are read from: any server can be a provider, and `maximum.*` on a long one is quadratic. */
+const head = (message: string) => message.slice(0, 2000);
+
 type ProviderError = { status?: number | undefined; message: string; code?: string | null | undefined };
 
 /** Whether `err` is a provider refusing a request longer than the model's context, its prompt and its cap together. */
 export function promptTooLong(err: ProviderError): boolean {
-  return err.status === 400 && (err.code === "context_length_exceeded" || CONTEXT_TOO_LONG.test(err.message));
+  return err.status === 400 && (err.code === "context_length_exceeded" || CONTEXT_TOO_LONG.test(head(err.message)));
 }
 
 /**
@@ -68,7 +71,7 @@ export function promptTooLong(err: ProviderError): boolean {
  * A prompt too long is never one ("maximum context length is … tokens"): the runner shrinks it.
  */
 export function capRefused(err: ProviderError): boolean {
-  return err.status === 400 && !promptTooLong(err) && /max_(?:completion_|output_)?tokens|maximum.*(?:output|completion|tokens)/i.test(err.message);
+  return err.status === 400 && !promptTooLong(err) && /max_(?:completion_|output_)?tokens|maximum.*(?:output|completion|tokens)/i.test(head(err.message));
 }
 
 /** A short, safe reason: never the provider's body, which may echo the key. */

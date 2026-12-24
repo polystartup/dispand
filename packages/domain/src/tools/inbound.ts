@@ -106,6 +106,11 @@ function checkEvents() {
   };
   return {
     push(chunk: string, emit: Emit) {
+      // A chunk with no line end only grows the line: splitting all of it again at each chunk would be quadratic.
+      if (!/[\r\n]/.test(chunk)) {
+        pending += chunk;
+        return;
+      }
       const split = (pending + chunk).split(/\r\n|\r|\n/);
       pending = split.pop() ?? "";
       for (const text of split) line(text, emit);

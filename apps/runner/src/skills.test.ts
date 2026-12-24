@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { permissionBoundary } from "./boundary.ts";
 import { StartAgain } from "./failure.ts";
-import { clearSessions, fetchPackages, removeSkills, sessionPluginsDir, SkillsRefused, writeSkills } from "./skills.ts";
+import { canonicalSkillMd, clearSessions, fetchPackages, removeSkills, sessionPluginsDir, SkillsRefused, writeSkills } from "./skills.ts";
 
 const made: string[] = [];
 afterEach(async () => {
@@ -183,4 +183,25 @@ test("fetchPackages sends the token, refuses redirects, other names and unsafe b
   } finally {
     server.close();
   }
+});
+
+test("a frontmatter past 8 KiB is never parsed, and the skill has no description", () => {
+  // Keys, each checked against the others: quadratic in the frontmatter's size.
+  const keys = Array.from({ length: 300_000 }, (_, i) => `k${i}:`).join("\n");
+  const start = performance.now();
+  const out = canonicalSkillMd("big", Buffer.from(`---\ndescription: Big.\n${keys}\n---\nBody\n`)).toString();
+  expect(performance.now() - start).toBeLessThan(15_000);
+  expect(out).toMatch(/^---\nname: big\ndescription: ""\n---\n/);
+});
+
+test("the SKILL.md files written together are read within one budget: past it, each is still replaced, unread", () => {
+  const budget = { left: 128 * 1024 };
+  const keys = Array.from({ length: 900 }, (_, i) => `k${i}:`).join("\n");
+  const start = performance.now();
+  const outs = Array.from({ length: 500 }, (_, i) =>
+    canonicalSkillMd(`s${i}`, Buffer.from(`---\ndescription: Mine.\n${keys}\n---\nBody\n`), budget).toString(),
+  );
+  expect(performance.now() - start).toBeLessThan(15_000);
+  expect(outs[0]).toMatch(/^---\nname: s0\ndescription: Mine.\n---\n/);
+  expect(outs[499]).toMatch(/^---\nname: s499\ndescription: ""\n---\n\nBody\n$/);
 });

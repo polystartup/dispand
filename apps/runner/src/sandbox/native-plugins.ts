@@ -7,9 +7,9 @@ import { contentDigest } from "@dispand/runner-protocol/digest";
 import { isNativePluginPath } from "@dispand/runner-protocol";
 import { z } from "zod";
 import { checkFiles, MAX_BYTES, PluginRefused, writeReadOnly } from "../plugin-servers.ts";
-import { parse, stringify } from "yaml";
+import { stringify } from "yaml";
 import { StartAgain } from "../failure.ts";
-import { FRONTMATTER, readCapped, unlock } from "../skills.ts";
+import { FRONTMATTER, MAX_FRONTMATTER, MAX_FRONTMATTERS, parseFrontmatter, readCapped, unlock } from "../skills.ts";
 import { NATIVE_PLUGINS } from "./worker.ts";
 
 type Files = { path: string; content: Buffer }[];
@@ -328,6 +328,8 @@ const COMPONENT_KEYS = ["commands", "agents", "skills"];
  * manifest puts the file. Fails closed: a file that opens a frontmatter this can't read is dropped.
  */
 export function withoutGrantingFrontmatter(files: Files): Files {
+  // Past what one read's frontmatters may hold together, a file is unreadable.
+  let left = MAX_FRONTMATTERS;
   return files.flatMap((f) => {
     // A manifest's components only as paths, which this rule then reads: inline ones (with their
     // own `allowedTools` or frontmatter) are dropped. A manifest it can't read is left to the CLI.
@@ -349,7 +351,8 @@ export function withoutGrantingFrontmatter(files: Files): Files {
     const match = FRONTMATTER.exec(text);
     let meta: unknown;
     try {
-      meta = match ? parse(match[1]!) : undefined;
+      if (match && match[1]!.length <= MAX_FRONTMATTER && (left -= match[1]!.length) < 0) return [];
+      meta = match ? parseFrontmatter(match[1]!) : undefined;
     } catch {
       return [];
     }
