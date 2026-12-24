@@ -21,7 +21,9 @@ import {
   MANIFEST,
   Manifest,
   MAX_ENTRIES,
+  MAX_RECORD_VALUES,
   MAX_SETUP_BYTES,
+  MAX_SETUP_VALUES,
   MAX_TOTAL_BYTES,
   maxBytes,
   parseRecord,
@@ -37,7 +39,7 @@ import {
 } from "./format.ts";
 import { checkChange, checkTables, type Held, once, setupChecker } from "./checks.ts";
 import { idsInCode } from "./ids.ts";
-import { bytesOf, partsOf } from "./parts.ts";
+import { bytesOf, partsOf, valuesOf } from "./parts.ts";
 import { HELD_KINDS, SETUP, type SetupModel, type SetupRecord, type StreamedKind } from "./setup.ts";
 
 const README_TEXT = `This is an archive of a Dispand workspace. Load it into an empty workspace of another Dispand install.
@@ -184,16 +186,25 @@ function readAgain(stream: AsyncIterable<unknown> | undefined) {
 /** Refuses a kind's records past what its entry may have, or the setup's together. */
 function measurer() {
   let setup = 0;
+  let setupValues = 0;
   return (kind: SetupKind) => {
     const entry = recordsEntry(kind);
     let count = 0;
     let size = 0;
     return (record: { id: string }) => {
+      let values = 0;
       for (const part of partsOf(kind, record)) {
         checkCount(kind, ++count);
         const bytes = bytesOf(part) + 1;
         size += bytes;
-        if (isHeldSetup(entry)) setup += bytes;
+        const more = valuesOf(part);
+        values += more;
+        if (isHeldSetup(entry)) {
+          setup += bytes;
+          setupValues += more;
+        }
+        if (values > MAX_RECORD_VALUES) refuse("archive.tooManyValues", { record: record.id, max: MAX_RECORD_VALUES });
+        if (setupValues > MAX_SETUP_VALUES) refuse("archive.tooManySetupValues", { max: MAX_SETUP_VALUES });
         if (size > maxBytes(entry)) refuse("archive.tooLarge", { entry, max: maxBytes(entry) });
         if (setup > MAX_SETUP_BYTES) refuse("archive.tooLargeSetup", { max: MAX_SETUP_BYTES });
       }

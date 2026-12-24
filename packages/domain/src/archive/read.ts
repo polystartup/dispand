@@ -24,7 +24,9 @@ import {
   MAX_LINE_BYTES,
   MAX_LINE_LISTS,
   MAX_MANIFEST_BYTES,
+  MAX_RECORD_VALUES,
   MAX_SETUP_BYTES,
+  MAX_SETUP_VALUES,
   MAX_TOTAL_BYTES,
   maxBytes,
   parseRecord,
@@ -195,7 +197,8 @@ async function readManifest(archive: EntryReader, held: Map<string, number>): Pr
   }
   const bytes = Buffer.concat(chunks);
   // Each entry is an object of three members, with a comma after it: four. And a few of its own, with room for what a newer format may add.
-  if (marksPass(bytes, 4 * MAX_ENTRIES + 100, true)) refuse("archive.tooManyEntries", { max: MAX_ENTRIES });
+  const { lists, commas } = marksOf(bytes);
+  if (lists + commas > 4 * MAX_ENTRIES + 100) refuse("archive.tooManyEntries", { max: MAX_ENTRIES });
   const raw = parseJson(bytes, MANIFEST);
   // Its format first: a newer one may differ in everything else.
   const { format } = parseRecord(z.object({ format: z.int().min(1) }), raw, MANIFEST);
@@ -276,13 +279,13 @@ async function* lines(bytes: AsyncIterable<Uint8Array>, name: string): AsyncGene
 }
 
 /**
- * Whether JSON opens more than `max` lists and objects, those in its strings not counted. Asked before each parse: an empty
- * one takes two or three bytes of text and up to sixty of memory, so a ceiling of bytes alone doesn't bound what a parse takes.
- * With `commas`, they count too: every value but the first of its list or object follows one, so this bounds all values and keys.
+ * The lists and objects JSON opens, and its commas, those in its strings not counted. Asked before each parse: an empty list
+ * or object takes two or three bytes of text and up to sixty of memory, so a ceiling of bytes alone doesn't bound what a parse
+ * takes. Every value but the first of its list or object follows a comma, so the two together bound all values and keys.
  */
-function marksPass(bytes: Uint8Array, max: number, commas = false): boolean {
-  if (bytes.length <= max) return false;
-  let marks = 0;
+function marksOf(bytes: Uint8Array): { lists: number; commas: number } {
+  let lists = 0;
+  let commas = 0;
   let inString = false;
   for (let i = 0; i < bytes.length; i++) {
     const byte = bytes[i];
@@ -290,9 +293,10 @@ function marksPass(bytes: Uint8Array, max: number, commas = false): boolean {
     else if (inString) {
       // The character after a backslash never ends the string.
       if (byte === 0x5c) i++;
-    } else if ((byte === 0x5b || byte === 0x7b || (commas && byte === 0x2c)) && ++marks > max) return true;
+    } else if (byte === 0x5b || byte === 0x7b) lists++;
+    else if (byte === 0x2c) commas++;
   }
-  return false;
+  return { lists, commas };
 }
 
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -307,6 +311,8 @@ function parseJson(bytes: Uint8Array, record: string): unknown {
 
 /** Reads the records of an archive whose entries are checked. */
 function recordReader(archive: EntryReader, { counts }: Manifest, entries: Map<string, Entry>, format: number) {
+  /** The values of the setup's held entries so far: each is read once. */
+  let setup = 0;
   async function* linesOf(kind: Kind): AsyncGenerator<Line> {
     const listed = counts[kind];
     if (listed === undefined) return;
@@ -315,12 +321,16 @@ function recordReader(archive: EntryReader, { counts }: Manifest, entries: Map<s
     for await (const line of lines(contents(archive, entry), entry.name)) {
       if (++n > listed) refuse("archive.count", { entry: entry.name, listed });
       const at = `${entry.name}:${n}`;
+      const { lists, commas } = marksOf(line);
+      const values = lists + commas;
+      if (isHeldSetup(entry.name) && (setup += values) > MAX_SETUP_VALUES) refuse("archive.tooManySetupValues", { max: MAX_SETUP_VALUES });
       const read = () => {
+        if (values > MAX_RECORD_VALUES) refuse("archive.tooManyValues", { record: at, max: MAX_RECORD_VALUES });
         // The setup's records have lists of their own, each with its limit.
-        if (isData(kind) && marksPass(line, MAX_LINE_LISTS)) refuse("archive.tooManyLists", { record: at, max: MAX_LINE_LISTS });
+        if (isData(kind) && lists > MAX_LINE_LISTS) refuse("archive.tooManyLists", { record: at, max: MAX_LINE_LISTS });
         return upgraded(kind, parseJson(line, at), format);
       };
-      yield { read, size: line.length, at };
+      yield { read, size: line.length, values, at };
     }
     if (n < listed) refuse("archive.count", { entry: entry.name, listed });
   }

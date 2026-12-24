@@ -1,5 +1,6 @@
 import { oneLine } from "../text.ts";
-import { type Attempt, checkTimes, isObject, type Kind, kindOf, MAX_LINE_BYTES, MAX_RECORD_BYTES, refuse } from "./format.ts";
+import { type Attempt, checkTimes, isObject, type Kind, kindOf, MAX_LINE_BYTES, MAX_RECORD_BYTES, MAX_RECORD_VALUES, refuse } from "./format.ts";
+import { unknownKey } from "./setup.ts";
 
 // A record too large for a line is several, its parts, one after the other. Each repeats the id and adds
 // at least one key or list item; all but the last have `more`. A list goes on where the part before left it, and so
@@ -23,6 +24,15 @@ export function bytesOf(value: unknown): number {
   else for (const [key, item] of Object.entries(value)) size += bytesOf(key) + bytesOf(item) + 2;
   // Its brackets, less the comma its last one doesn't have.
   return size === 0 ? 2 : size + 1;
+}
+
+/** The lists, objects and commas of a value as JSON, which bound how many values it holds: as the reader counts them in a line. */
+export function valuesOf(value: unknown): number {
+  if (typeof value !== "object" || value === null) return 0;
+  const items: unknown[] = Array.isArray(value) ? value : Object.values(value);
+  let count = Math.max(items.length, 1);
+  for (const item of items) count += valuesOf(item);
+  return count;
 }
 
 function* pieces(text: string) {
@@ -127,8 +137,8 @@ function join(whole: Json, part: Json, record: string, path = "", depth = 0): nu
   return added;
 }
 
-/** A line of an entry: what reads its JSON, its bytes, and its place, which names it in a problem when its id can't. */
-export type Line = { read: () => unknown; size: number; at: string };
+/** A line of an entry: what reads its JSON, its bytes, its values (`valuesOf`), and its place, which names it in a problem when its id can't. */
+export type Line = { read: () => unknown; size: number; values: number; at: string };
 /** A record in one piece, unchecked but for its parts, with the name its problems give it. */
 export type Whole = { raw: unknown; record: string };
 
@@ -142,9 +152,9 @@ export async function* joined(
   attempt: Attempt,
   begin: (id: string, raw: Json) => void = () => {},
 ): AsyncGenerator<Whole> {
-  type Open = { id: unknown; record: string; whole: Json; size: number; wrong: boolean };
+  type Open = { id: unknown; record: string; whole: Json; size: number; values: number; wrong: boolean };
   let open = undefined as Open | undefined;
-  for await (const { read, size, at } of lines) {
+  for await (const { read, size, values, at } of lines) {
     let done = undefined as Whole | undefined;
     attempt(() => {
       const raw = read();
@@ -158,13 +168,17 @@ export async function* joined(
       const first = !open;
       const known = kindOf(json.id) !== undefined;
       const head = headOf(kind, json);
-      const now = open ?? { id: json.id, record: known ? (json.id as string) : at, whole: { ...head }, size: 0, wrong: false };
+      const now = open ?? { id: json.id, record: known ? (json.id as string) : at, whole: { ...head }, size: 0, values: 0, wrong: false };
       open = more === true ? now : undefined;
       const { record, whole, wrong } = now;
       if (wrong) return;
       now.wrong = true;
       if (more !== undefined && more !== true) refuse("archive.record", { record, at: "more" });
       if (first && known) begin(json.id as string, json);
+      const unknown = unknownKey(kind, part);
+      if (unknown !== undefined) refuse("archive.unknownKey", { record, key: oneLine(unknown) });
+      now.values += values;
+      if (now.values > MAX_RECORD_VALUES) refuse("archive.tooManyValues", { record, max: MAX_RECORD_VALUES });
       if (first && !more) {
         done = { raw, record };
         return;

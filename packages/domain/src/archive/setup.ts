@@ -59,7 +59,22 @@ import {
 import { SaveInput } from "../workflows/procedures.ts";
 import { Email, PersonName } from "../workspace/invitations.ts";
 import { Checkpoint } from "../workspace/procedures.ts";
-import { type ArchiveModel, Cells, Id, MAX_RECORDS, oneOf, only, SETUP_KINDS, type SetupKind } from "./format.ts";
+import {
+  type ArchiveModel,
+  Cells,
+  FieldRecord,
+  FileRecord,
+  Id,
+  type Kind,
+  MAX_RECORDS,
+  oneOf,
+  only,
+  RowRecord,
+  SETUP_KINDS,
+  type SetupKind,
+  TableRecord,
+  topKeys,
+} from "./format.ts";
 
 // The records of a workspace's setup, one kind per thing a person recognises. Every place that holds
 // an archive id is in `IDS` (`ids.ts`). A key is null when the thing has none, never left out, but
@@ -644,6 +659,17 @@ export const SETUP = {
   decisions: DecisionRecord,
   secrets: SecretRecord,
 } satisfies Record<SetupKind, z.ZodType>;
+
+const KEYS = Object.fromEntries(
+  Object.entries({ tables: TableRecord, fields: FieldRecord, rows: RowRecord, files: FileRecord, ...SETUP } satisfies Record<Kind, z.ZodType>).map(
+    ([kind, schema]) => [kind, new Set(topKeys(schema))],
+  ),
+) as Record<Kind, Set<string>>;
+/** The first key of a record, or of a part of one, that its kind doesn't have. */
+export function unknownKey(kind: Kind, part: Record<string, unknown>): string | undefined {
+  for (const key in part) if (!KEYS[kind].has(key)) return key;
+  return undefined;
+}
 
 export type SetupRecord<K extends SetupKind> = z.infer<(typeof SETUP)[K]>;
 export type StreamedKind = "items" | "changes";
