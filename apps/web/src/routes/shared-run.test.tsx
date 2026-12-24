@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ORPCError } from "@orpc/client";
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -14,6 +14,8 @@ vi.mock("@tanstack/react-router", async (original) => ({
   createFileRoute: () => (options: unknown) => ({ options, useParams: () => ({ runId: "job" }) }),
   useNavigate: () => vi.fn(),
 }));
+const { failedRead } = await import("../test/failed-read.ts");
+const { orpc } = await import("../lib/api.ts");
 const { WorkspaceScope } = await import("../lib/workspace.tsx");
 const { Route } = await import("./_app.settings.workflows.runs.$runId.tsx");
 const { agentRow, workflowView } = await import("../test/fixtures.ts");
@@ -103,10 +105,41 @@ test("someone else's Job opens read-only, says whose it is, and a denied refetch
   // Its spend is read in the reader's workspace: a run of another one shows none, and no alert.
   expect(fake.spending.job).toHaveBeenCalled();
   expect(screen.queryByRole("alert")).toBeNull();
-  fake.runs.access.mockRejectedValue(new Error("Job unavailable"));
+  fake.runs.access.mockRejectedValue(new ORPCError("NOT_FOUND", { message: "Not found" }));
   await act(() => client.invalidateQueries());
   expect(await screen.findByRole("alert")).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "Engineering build" })).toBeNull();
+});
+
+test("one failed check keeps the run as it was: its page, a Stop being confirmed and its stream; a first one that fails says so", async () => {
+  fake.runs.access.mockResolvedValue({ ...hers, canManage: true, canStop: true });
+  fake.runs.conversations.mockResolvedValue([]);
+  fake.runs.stream.mockClear();
+  streamJob();
+  fake.spending.job.mockRejectedValue(new Error("Not found"));
+  fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "New mail" } }, steps: [], edges: [] });
+  const Page = Route.options.component as () => React.JSX.Element;
+  const open = () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <Page />
+      </QueryClientProvider>,
+    );
+    return client;
+  };
+  const client = open();
+  fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+  const access = orpc.runs.access.queryKey({ input: { runId: "job" } });
+  fake.runs.access.mockRejectedValue(new ORPCError("BAD_GATEWAY", { status: 502 }));
+  await failedRead(client, access);
+  expect(screen.getByRole("heading", { name: "New mail" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Stop this run" })).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(fake.runs.stream).toHaveBeenCalledTimes(1);
+  cleanup();
+  open();
+  expect((await screen.findByRole("alert")).textContent).toBe("Could not load this run.");
 });
 
 test.each([

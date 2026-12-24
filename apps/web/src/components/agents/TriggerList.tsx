@@ -42,7 +42,7 @@ export function TriggerList({ agentId }: { agentId: string }) {
   // undefined: closed; null: a new trigger.
   const [open, setOpen] = useState<Trigger | null | undefined>(undefined);
 
-  if (triggers.error)
+  if (triggers.error && !triggers.data)
     return (
       <p role="alert" className="text-[14px] text-danger">
         {t("triggers.failed")}

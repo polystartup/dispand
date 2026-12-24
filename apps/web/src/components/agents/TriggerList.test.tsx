@@ -14,6 +14,8 @@ vi.mock("@tanstack/react-router", async (original) => ({
   Link: ({ children, params }: { children: ReactNode; params?: { pageId?: string } }) => <a href={params?.pageId}>{children}</a>,
   useNavigate: () => navigate,
 }));
+const { failedRead } = await import("../../test/failed-read.ts");
+const { orpc } = await import("../../lib/api.ts");
 const { TriggerList } = await import("./TriggerList.tsx");
 
 afterEach(() => {
@@ -30,13 +32,13 @@ const daily = triggerRow({
 });
 const ask = triggerRow({ id: "trigger_2", name: "Ask the clerk", kind: "manual", config: { kind: "manual", placement: "chat" } });
 
-function mount() {
+function mount(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   fake.pages.list.mockResolvedValue([
     { id: "page_1", title: "Support", built: false, builtBy: null, builtById: null, pinnedAt: null },
     { id: "page_9", title: "Refunds", built: true, builtBy: "Clerk", builtById: "agent_1", pinnedAt: null },
   ]);
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <TriggerList agentId="agent_1" />
     </QueryClientProvider>,
   );
@@ -134,4 +136,15 @@ test("TriggerList › a trigger whose work a budget holds says it waits for a bu
   const row = (await screen.findByText("Morning mail")).closest("li")!;
   expect(within(row).getByText("Waiting for a budget")).toBeTruthy();
   expect(within(row).queryByText(/Paused/)).toBeNull();
+});
+
+test("a later read that fails keeps the triggers already shown", async () => {
+  fake.triggers.list.mockResolvedValue([daily]);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  mount(client);
+  await screen.findByText("Morning mail");
+  fake.triggers.list.mockRejectedValue(new Error("offline"));
+  await failedRead(client, orpc.triggers.list.key());
+  expect(screen.getByText("Morning mail")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
 });

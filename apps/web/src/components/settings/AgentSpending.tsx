@@ -44,7 +44,7 @@ export function SpendingLimits({ subject, name }: { subject: SpendingSubject; na
   const { current } = useWorkspaces();
   const manages = current !== undefined && current.role !== "member";
   const [outcome, setOutcome] = useState<Outcome>(null);
-  if (read.error)
+  if (read.error && !read.data)
     return (
       <p role="alert" className="text-[13px] text-danger">
         {t("spending.failed")}

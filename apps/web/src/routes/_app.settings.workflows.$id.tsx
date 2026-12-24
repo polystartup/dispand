@@ -30,7 +30,7 @@ function EditWorkflow({ id }: { id: string }) {
   // Read again on every visit, except while edits of the last one wait to be saved: the cache holds them.
   const [waiting] = useState(() => unsaved(id));
   const workflow = useQuery(orpc.workflows.get.queryOptions({ input: { id }, staleTime: Infinity, refetchOnMount: waiting || "always" }));
-  if (workflow.error)
+  if (workflow.error && !workflow.data)
     return (
       <p role="alert" className="text-[14px] text-danger">
         {t("editor.failed")}

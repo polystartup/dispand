@@ -8,6 +8,8 @@ const { fake } = await import("../../test/fake-api.ts");
 const { runRow, triggerRow } = await import("../../test/fixtures.ts");
 type Run = import("../../test/fake-api.ts").Outputs["runs"]["list"][number];
 vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: unknown }) => children }));
+const { failedRead } = await import("../../test/failed-read.ts");
+const { orpc } = await import("../../lib/api.ts");
 const { JobList } = await import("./JobList.tsx");
 
 afterEach(() => {
@@ -25,9 +27,9 @@ const job = (id: string, triggerId: string | null, status: Run["status"], create
     title,
   });
 
-function mount() {
+function mount(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <JobList agentId="agent_1" />
     </QueryClientProvider>,
   );
@@ -93,4 +95,16 @@ test("JobList shows each Job's spend, and paused, at a step or at a checkpoint",
   expect(rows[1]!.textContent).toContain("Estimated cost: $0.19 · ");
   expect(rows[2]!.textContent).toContain("Subscription use: $0.02 · ");
   expect(rows[2]!.textContent).toContain("succeeded");
+});
+
+test("a later read that fails keeps the Jobs already shown", async () => {
+  fake.runs.list.mockResolvedValue([job("run_1", "trigger_1", "running", "2026-11-05T10:00:00Z")]);
+  fake.triggers.list.mockResolvedValue([triggerRow({ id: "trigger_1", name: "Chat" })]);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  mount(client);
+  await screen.findByText("Chat");
+  fake.runs.list.mockRejectedValue(new Error("offline"));
+  await failedRead(client, orpc.runs.list.key());
+  expect(screen.getByText("Chat")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
 });

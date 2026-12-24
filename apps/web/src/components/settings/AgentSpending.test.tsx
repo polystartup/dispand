@@ -12,6 +12,8 @@ const workspace = { role: "manager" };
 vi.mock("../../lib/workspace.tsx", () => ({
   useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: workspace.role } }),
 }));
+const { failedRead } = await import("../../test/failed-read.ts");
+const { orpc } = await import("../../lib/api.ts");
 const { AgentSpending } = await import("./AgentSpending.tsx");
 type Read = import("../../test/fake-api.ts").Outputs["spending"]["agent"];
 
@@ -43,9 +45,9 @@ const read = (over: Partial<Read> = {}): Read =>
     ...over,
   }) as Read;
 
-function mount() {
+function mount(client = createQueryClient({ defaultOptions: { queries: { retry: false } } })) {
   render(
-    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <AgentSpending agentId="agent_1" name="Mail triage" />
     </QueryClientProvider>,
   );
@@ -174,4 +176,15 @@ test("members read the values as text", async () => {
   expect(screen.getByText("None")).toBeTruthy();
   expect(screen.getByText("Workspace default ($5)")).toBeTruthy();
   workspace.role = "manager";
+});
+
+test("a later read that fails keeps the section, with what is typed in it", async () => {
+  fake.spending.agent.mockResolvedValue(read());
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
+  mount(client);
+  await userEvent.setup().click(await screen.findByRole("radio", { name: "Per month" }));
+  fake.spending.agent.mockRejectedValue(new Error("offline"));
+  await failedRead(client, orpc.spending.agent.key());
+  expect(screen.getByRole("radio", { name: "Per month" }).getAttribute("aria-checked")).toBe("true");
+  expect(screen.queryByRole("alert")).toBeNull();
 });

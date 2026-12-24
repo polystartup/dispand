@@ -7,6 +7,7 @@ vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts"))
 const { fake } = await import("../../test/fake-api.ts");
 const { agentRow, runRow } = await import("../../test/fixtures.ts");
 vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: unknown }) => children }));
+const { failedRead } = await import("../../test/failed-read.ts");
 const { RunList } = await import("./Runs.tsx");
 const { orpc } = await import("../../lib/api.ts");
 
@@ -151,6 +152,22 @@ test("a refresh that fails says the runs could not load, as before", async () =>
     </QueryClientProvider>,
   );
   expect(await screen.findByRole("alert")).toBeTruthy();
+});
+
+test("a later read that fails keeps the runs already shown", async () => {
+  fake.runs.list.mockResolvedValue([job("run_1", "agent_1", null)]);
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", name: "Clerk" })]);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <RunList />
+    </QueryClientProvider>,
+  );
+  await screen.findByText("Clerk");
+  fake.runs.list.mockRejectedValue(new Error("offline"));
+  await failedRead(client, orpc.runs.list.key());
+  expect(screen.getByText("Clerk")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("a conversation is named by its first message, and a page may say its own words when nothing ran", async () => {

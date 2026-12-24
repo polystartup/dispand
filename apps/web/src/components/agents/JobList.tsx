@@ -23,7 +23,7 @@ export function JobList({ agentId }: { agentId: string }) {
   const triggers = useQuery(orpc.triggers.list.queryOptions({ input: { agentId } }));
   const names = new Map(triggers.data?.map((t) => [t.id, t.name]));
 
-  if (jobs.error)
+  if (jobs.error && !jobs.data)
     return (
       <p role="alert" className="text-[14px] text-danger">
         {t("agents:jobs.failed")}

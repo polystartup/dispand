@@ -115,7 +115,7 @@ export function RunList({ workflowId, mine, empty }: { workflowId?: string; mine
   const agents = useQuery({ ...orpc.agents.list.queryOptions(), enabled: !workflowId });
   const agentNames = new Map(agents.data?.map((a) => [a.id, qualifiedName(a.plugin?.name ?? null, a.name)]));
 
-  if (runs.error)
+  if (runs.error && !runs.data)
     return (
       <p role="alert" className="text-[14px] text-danger">
         {t("list.failed")}
