@@ -1,5 +1,5 @@
 import { unzipSync, strFromU8 } from "fflate";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import type { FieldSchema } from "@dispand/domain/data/fields";
 import { sheetName, toXlsx } from "./xlsx.ts";
 
@@ -60,4 +60,26 @@ test("the sheet is named after the table, cut to 31 characters, without forbidde
   expect(sheetName("")).toBe("Sheet1");
   const { text } = await build("Q1: Sales/2026");
   expect(text("xl/workbook.xml")).toContain('name="Q1- Sales-2026"');
+});
+
+test("a leading or trailing apostrophe is dropped, also after the cut, and nothing left falls back", async () => {
+  expect(sheetName("Clients'")).toBe("Clients");
+  expect(sheetName("'Quoted' clients")).toBe("Quoted' clients");
+  expect(sheetName(`${"x".repeat(30)}'y`)).toBe("x".repeat(30));
+  expect(sheetName("'''")).toBe("Sheet1");
+  expect(sheetName("History")).toBe("History");
+  const { text } = await build("Clients'");
+  expect(text("xl/workbook.xml")).toContain('name="Clients"');
+});
+
+test("the file is built without a worker, which the page's policy would block", async () => {
+  vi.resetModules();
+  const options: unknown[] = [];
+  vi.doMock("write-excel-file/browser", () => ({
+    default: (_data: unknown, _s: unknown, o: unknown) => (options.push(_s, o), { toBlob: async () => new Blob() }),
+  }));
+  const { toXlsx: mocked } = await import("./xlsx.ts");
+  await mocked(fields, rows, { files: {}, rows: {} }, "T");
+  expect(options[1]).toMatchObject({ worker: false });
+  vi.doUnmock("write-excel-file/browser");
 });
