@@ -132,7 +132,7 @@ function PasswordSignIn({ email, onSuccess, providers = [], returnTo, failed }: 
             <button
               key={provider.id}
               type="button"
-              className="min-h-11 w-full rounded-xl border border-input bg-bg py-2.5 text-[15px] font-medium transition hover:bg-hover"
+              className="min-h-11 w-full rounded-xl border border-input bg-bg px-4 py-2.5 text-[15px] font-medium transition hover:bg-hover"
               onClick={async () => {
                 setError(null);
                 setReturned(undefined);

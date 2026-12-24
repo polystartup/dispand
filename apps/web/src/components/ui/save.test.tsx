@@ -102,6 +102,7 @@ const NOT_SAVES = [
   "components/questions/QuestionForm.tsx",
   "components/settings/CloudKeyStep.tsx",
   "components/settings/SetupExportDialog.tsx",
+  "components/shell/SignInMethods.tsx",
   "components/shell/TwoFactorForm.tsx",
   "routes/_app.pair.tsx",
   "routes/connect/-consent.tsx",
