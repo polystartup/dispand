@@ -18,6 +18,7 @@ import {
 import { beforeRemoval } from "../agents/audit.ts";
 import { endRunsLostIn } from "../agents/tool-ask.ts";
 import { calledBy } from "../audit/record.ts";
+import { returnAttachments } from "../data/files.ts";
 import { message } from "../messages/index.ts";
 import { lockConsults } from "../engine/consults.ts";
 import { lockAgents, lockTables, lockTriggers } from "../engine/step-rows.ts";
@@ -169,6 +170,7 @@ export async function removeElements(
     // their files' organization row.
     await tx.delete(agentTables).where(inArray(agentTables.tableId, goneTables));
     await tx.delete(fieldsTable).where(and(inArray(fieldsTable.tableId, goneTables), sql`${fieldsTable.referencesTableId} is not null`));
+    await returnAttachments(tx, goneTables);
     await tx.delete(tablesTable).where(inArray(tablesTable.id, goneTables));
   }
   const tableNames = await names(tablesTable);

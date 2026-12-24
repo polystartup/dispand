@@ -242,6 +242,28 @@ test("an uninstall applies only what was shown: a stale review is refused and no
   }
 });
 
+test("deleting a plugin's table with it keeps the files a conversation carries", async () => {
+  const { ctx, named, uninstall, remove } = await setUp();
+  try {
+    const { db, ownerId, workspaceId } = ctx;
+    const matters = await named("Matters");
+    const receipt = await call(router.files.hold, { file: new File(["x"], "receipt.txt") }, { context: ctx });
+    await db.insert(schema.runs).values({ id: "chat", workspaceId, ownerId, version: 0, status: "succeeded", source: "agent" });
+    await db.insert(schema.stepRuns).values({ id: "step", runId: "chat", nodeId: "chat", status: "succeeded" });
+    await db
+      .insert(schema.messages)
+      .values({ id: "m", ownerId, runId: "chat", stepRunId: "step", role: "user", text: "", files: [{ id: receipt.id, name: receipt.name }] });
+    await db.update(schema.attachments).set({ jobId: "chat", tableId: matters.id }).where(eq(schema.attachments.id, receipt.id));
+    await uninstall();
+    expect(await db.select().from(schema.tables).where(eq(schema.tables.id, matters.id))).toEqual([]);
+    expect(await db.select({ id: schema.attachments.id, tableId: schema.attachments.tableId }).from(schema.attachments)).toEqual([
+      { id: receipt.id, tableId: null },
+    ]);
+  } finally {
+    remove();
+  }
+});
+
 test("choices are checked as a whole", () => {
   const element = (key: string, more: Partial<Element> = {}): Element => ({
     key,

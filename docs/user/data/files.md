@@ -29,7 +29,7 @@ Files go into a row that exists: the **New row** dialog says "Files are added fr
 
 A cell holds at most 20 files. Remove a file with the cross beside it. In the grid, a **Files** cell shows image thumbnails and the names of other files.
 
-Deleting a row, a field or a table deletes its files. Dispand checks for unused files every hour and removes them from the disk once they are more than an hour old.
+Deleting a row, a field or a table deletes its files, except those a conversation still holds, such as a file you sent in a chat that an agent then put in the table: those still open there. Dispand checks for unused files every hour and removes them from the disk once they are more than an hour old.
 
 ## Files returned by tools
 

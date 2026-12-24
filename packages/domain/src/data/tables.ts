@@ -12,6 +12,7 @@ import { tableIdsOf, type TableSchema } from "../workflows/data-steps.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { StorableText } from "../workflows/model.ts";
 import type { DataEvent } from "./events.ts";
+import { returnAttachments } from "./files.ts";
 import { refuseOwnDelete } from "../plugins/overrides.ts";
 import { joinCreatedTable, tablesOfCaller } from "../platform/rights.ts";
 import { type Cell, Choice, convertCells, FIELD_TYPES, type FieldSchema, type FieldType, MAX_CHOICES } from "./fields.ts";
@@ -268,6 +269,7 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
     // cascade reaches its files' organization row. No agent is locked.
     const recordLoss = await beforeRemoval(tx, { tables: [input.id] });
     await tx.delete(agentTables).where(eq(agentTables.tableId, input.id));
+    await returnAttachments(tx, [input.id]);
     await tx.delete(tablesTable).where(eq(tablesTable.id, input.id));
     await recordLoss(calledBy(context));
     await context.auditCall?.(tx);
