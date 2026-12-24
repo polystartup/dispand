@@ -145,7 +145,7 @@ const counted = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`
  * One sweep of `<root>/runs`: each run folder last used more than `keepDays` days before `now` goes, with its transcripts
  * (`<root>/cli/<run key>`). One a live session uses stays, and one whose last use isn't known is dated now (`LastUse.date`). With
  * `keepDays` 0, it only says what it would remove. It removes nothing either as the runner starts (`atStart`), nor when the dates
- * can't be saved. `removing` wraps each removal with that of the key's other records.
+ * can't be saved. `removing` wraps each removal with that of the key's other records. Returns the bytes `runs` holds after it.
  */
 export async function sweepRuns(o: {
   root: string;
@@ -155,7 +155,7 @@ export async function sweepRuns(o: {
   inUse: (runKey: string) => boolean;
   removing: (runKey: string, remove: () => Promise<void>) => Promise<void>;
   now: number;
-}): Promise<void> {
+}): Promise<number> {
   const { lastUse, now } = o;
   const days = o.keepDays || DEFAULT_KEEP_RUNS_DAYS;
   const root = o.root;
@@ -181,7 +181,7 @@ export async function sweepRuns(o: {
     keys.filter((key) => !o.inUse(key) && lastUse.of(key) === undefined),
     now,
   );
-  if (o.keepDays && (o.atStart || !saved)) return;
+  if (o.keepDays && (o.atStart || !saved)) return sizeOf(runs);
   const old = (key: string) => {
     const used = lastUse.of(key);
     return used !== undefined && !o.inUse(key) && now - used > days * DAY_MS;
@@ -218,6 +218,7 @@ export async function sweepRuns(o: {
   }
   // Not one a session took up since: its mark stays.
   lastUse.forget(gone.filter(old));
+  const runsBytes = await sizeOf(runs);
 
   const what = counted(folders, "run folder");
   if (!o.keepDays) {
@@ -225,8 +226,9 @@ export async function sweepRuns(o: {
       console.log(
         `Cleanup is off: ${what} (${sized(bytes)}) ${folders === 1 ? "was" : "were"} last used more than ${days} days ago. Set keepRunsDays in config.json to remove them (0 keeps everything).`,
       );
-    return;
+    return runsBytes;
   }
   if (folders > 0) console.log(`Cleanup: removed ${what} unused for ${counted(days, "day")} (${sized(bytes)}).`);
   if (failed > 0) console.error(`Cleanup: couldn't remove everything of ${counted(failed, "run folder")}, trying again at the next sweep.`);
+  return runsBytes;
 }

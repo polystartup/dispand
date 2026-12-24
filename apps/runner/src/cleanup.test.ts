@@ -764,3 +764,21 @@ test("no folder goes while live, within the period of a use, or after a refused 
   if (seeds >= 40)
     expect(Object.keys(stats).sort()).toEqual(["first start behind", "new", "refused, being removed", "refused, not saved", "removed", "resumed"]);
 }, 600_000);
+
+test("each sweep sums what the run folders left hold, without their transcripts, cleanup on or off; one that fails keeps the last sum", async () => {
+  const on = await machine(90, { old: 91, recent: 1, today: 0 });
+  const runner = on.runner();
+  expect(runner.runsBytes).toBe(0);
+  // The sweep at the runner's start removes nothing, and sums all the same.
+  await runner.cleanUpRuns(NOW);
+  expect(runner.runsBytes).toBe(2_100_000);
+  await runner.cleanUpRuns(NOW);
+  expect(runner.runsBytes).toBe(1_400_000);
+  await rm(join(on.root, "runs"), { recursive: true });
+  await symlink(on.state, join(on.root, "runs"));
+  await runner.cleanUpRuns(NOW);
+  expect(runner.runsBytes).toBe(1_400_000);
+  const off = (await machine(undefined, { old: 91, recent: 1 })).runner();
+  await off.cleanUpRuns(NOW);
+  expect(off.runsBytes).toBe(1_400_000);
+});

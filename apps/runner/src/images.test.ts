@@ -86,7 +86,11 @@ test("› every server-triggered launch is refused by the image until the sandbo
   wss.on("connection", (ws) => {
     ws.once("message", (data) => {
       hello = String(data);
-      ws.on("message", (data) => received.push(parseRunnerMessage(String(data))));
+      ws.on("message", (data) => {
+        const msg = parseRunnerMessage(String(data));
+        // Its disk answers no launch.
+        if (msg.type !== "runner.disk") received.push(msg);
+      });
       for (const msg of launches) ws.send(JSON.stringify(msg));
       const start: ServerToRunner = {
         type: "session.start",
