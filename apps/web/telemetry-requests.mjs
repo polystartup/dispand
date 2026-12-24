@@ -27,7 +27,9 @@ const IGNORED = [
 
 /** Whether an incoming request (`url`: its path and query) is left out. */
 export function ignoredIncoming(url) {
-  const path = String(url ?? "").split("?", 1)[0];
+  const path = String(url ?? "")
+    .split("?", 1)[0]
+    .replace(/\/{2,}/g, "/");
   return IGNORED.some((re) => re.test(path));
 }
 

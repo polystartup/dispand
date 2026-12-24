@@ -9,6 +9,10 @@ test("a password reset link, pairing, the runner socket, a delivery's key on the
     "/runner/pair-collect",
     "/hooks/Jq3bWm0x5wqfQhY1yXnP2rT8kLz4vA6sE9dG7cB0uIo",
     "/api/v1/triggers/trg_1/deliveries/order-42",
+    // A base address ending in `/`: redirected, after a first request that holds the key too.
+    "//api/v1/triggers/trg_1/deliveries/order-42",
+    "/api//v1/triggers/trg_1/deliveries/order-42",
+    "//hooks/x",
     "/pair?code=ABCD-EFGH",
     "/runner/ws",
     "/oauth/callback?code=x&state=y",
