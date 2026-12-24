@@ -11,8 +11,8 @@
     "rows_one": "{{count}} ligne",
     "rows_other": "{{count}} lignes",
     "emptyReaderTitle": "Aucune table pour l’instant",
-    "emptyReaderText": "Un manager ou un membre peut en créer une.",
-    "readOnlyBanner": "Vous avez un accès en lecture seule. Demandez à un manager si vous devez modifier quelque chose."
+    "emptyReaderText": "Un gestionnaire ou un membre peut en créer une.",
+    "readOnlyBanner": "Vous avez un accès en lecture seule. Demandez à un gestionnaire si vous devez modifier quelque chose."
   },
   "table": {
     "tab": {

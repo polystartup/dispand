@@ -49,8 +49,8 @@ test.each([
   {
     language: "fr",
     heading: "Données",
-    banner: "Vous avez un accès en lecture seule. Demandez à un manager si vous devez modifier quelque chose.",
-    empty: "Un manager ou un membre peut en créer une.",
+    banner: "Vous avez un accès en lecture seule. Demandez à un gestionnaire si vous devez modifier quelque chose.",
+    empty: "Un gestionnaire ou un membre peut en créer une.",
   },
 ] as const)(
   "the $language Data list of a Read-only person opens with the banner, and offers no table to make",

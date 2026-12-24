@@ -223,7 +223,7 @@
   },
   "roleChoice": {
     "legend": "Rôle",
-    "manager": "Manager",
+    "manager": "Gestionnaire",
     "member": "Membre",
     "reader": "Lecture seule",
     "managerHelp": "Modifie les réglages, les personnes et les dépenses.",
