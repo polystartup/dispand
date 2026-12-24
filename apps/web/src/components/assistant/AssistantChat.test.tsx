@@ -678,6 +678,23 @@ test("first run: each refusal reads in the page's words, and a save the server r
   expect(fake.agents.ensureAssistant).not.toHaveBeenCalled();
 });
 
+test("first run: a model server that can't be reached is named by its address, with no advice to wait", async () => {
+  fake.agents.assistant.mockResolvedValue(null);
+  fake.harnesses.list.mockResolvedValue([]);
+  fake.harnesses.detect.mockRejectedValue(
+    new ORPCError("BAD_REQUEST", {
+      message: "Couldn't reach localhost:11434.",
+      data: { key: "harness.models.unreachable", values: { host: "localhost:11434" } },
+    }),
+  );
+  const { user } = mount(undefined, "owner");
+  await user.click(await screen.findByRole("combobox", { name: "Provider" }));
+  await user.click(await screen.findByRole("option", { name: "OpenAI-compatible" }));
+  await user.type(screen.getByLabelText("Base URL"), "http://localhost:11434/v1");
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Couldn't reach localhost:11434.");
+});
+
 test("first run: the models that fail to load can be asked for again, and the runner link opens the CLI harness sheet", async () => {
   fake.agents.assistant.mockResolvedValue(null);
   fake.harnesses.list.mockRejectedValueOnce(new Error("down")).mockResolvedValue([]);

@@ -44,9 +44,11 @@ Rules to know:
 - A key is sent only to an `https://` address.
 - The address can't contain a user name or password: the key has its own field.
 - Changing the base URL drops the stored key and the prices set for it.
-- If the check fails, the form says why ("The provider refused the key.", "The provider accepted the key but refuses its calls.", or that it couldn't reach the host) and that nothing was filled in: complete the fields yourself, or correct the key.
+- If the check fails, the form says why ("The provider refused the key.", "The provider accepted the key but refuses its calls.", that it couldn't reach the host, or what the host answered instead of its models: a 404 often means the base URL lacks `/v1`) and that nothing was filled in: complete the fields yourself, or correct the key.
 
 :::self-hosted
+In a Docker install, `localhost` in a base URL is Dispand's own container, not the machine. For a model server on the same machine, use `http://host.docker.internal:<port>/v1` with Docker Desktop, or the address of the machine's `docker0` interface on Linux (`ip -4 addr show docker0`). The server must listen on that address, not only on `127.0.0.1`.
+
 A key goes over plain `http://` only to an address on the Dispand server itself: `localhost`, a `127.x.x.x` address or `[::1]`.
 :::
 

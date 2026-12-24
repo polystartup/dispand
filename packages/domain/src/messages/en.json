@@ -700,6 +700,9 @@
     },
     "models": {
       "unreachable": "Couldn't reach {{host}}.",
+      "notFound": "{{host}} answered 404: check the path of the base URL, often /v1.",
+      "answered": "{{host}} answered {{status}} instead of its list of models.",
+      "notList": "{{host}} didn't answer with a list of models: check the path of the base URL, often /v1.",
       "keyRefused": "The provider refused the key.",
       "keyNoAccess": "The provider accepted the key but refuses its calls."
     }

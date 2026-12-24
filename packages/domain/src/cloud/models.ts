@@ -111,15 +111,16 @@ export async function listModels(
   }
   if (response.status === 401) throw new ModelListError("harness.models.keyRefused");
   if (response.status === 403) throw new ModelListError("harness.models.keyNoAccess");
-  if (!response.ok) throw new ModelListError("harness.models.unreachable", { host: url.host });
+  if (response.status === 404) throw new ModelListError("harness.models.notFound", { host: url.host });
+  if (!response.ok) throw new ModelListError("harness.models.answered", { host: url.host, status: response.status });
   let body: unknown;
   try {
     body = await response.json();
   } catch {
-    throw new ModelListError("harness.models.unreachable", { host: url.host });
+    throw new ModelListError("harness.models.notList", { host: url.host });
   }
   const parsed = Listing.safeParse(body);
-  if (!parsed.success) throw new ModelListError("harness.models.unreachable", { host: url.host });
+  if (!parsed.success) throw new ModelListError("harness.models.notList", { host: url.host });
   return parsed.data.data.map((m) => ({ id: m.id, label: m.display_name || m.id }));
 }
 

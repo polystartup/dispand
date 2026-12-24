@@ -20,8 +20,9 @@ function keyError(t: TFunction<["assistant", "harnesses"]>, key: CloudKey): stri
       return elsewhere ? t("otherProvider", { provider }) : t("keyRefused", { provider });
     case "harness.models.keyNoAccess":
       return t("keyNoAccess", { provider });
+    // A server of the person's own: its address is what to check, not the time.
     case "harness.models.unreachable":
-      return t("unreachable", { provider });
+      return key.kind === "openai-compatible" && key.failure ? key.failure : t("unreachable", { provider });
     default:
       return key.failure ?? t("connectFailed");
   }
