@@ -86,7 +86,24 @@ export type LeftOut = {
   /** Names of the agents kept as drafts, and the tools of the items dropped. */
   drafted: string[];
   dropped: string[];
+  /** The settings given that a draft can't hold, by agent, each by its key in `agents_create`. */
+  notKept: { agent: string; fields: string[] }[];
 };
+
+/** What `draftOf` keeps of an `agents_create`. */
+const DRAFT_KEEPS = new Set([
+  "name",
+  "description",
+  "harnessId",
+  "systemPrompt",
+  "bundles",
+  "selfLearning",
+  "toolIds",
+  "dataTables",
+  "consultMode",
+  "escalateMode",
+  "preferAgents",
+]);
 
 /**
  * Splits a proposal whose Approval goes to a member: the items `managerOnly` says only a manager may make go to the step,
@@ -117,7 +134,7 @@ export async function leaveOut(
     // A step item may refer to kept ones, never the other way: what refers to it goes with it.
     else fates.push("step");
   }
-  if (!fates.includes("step")) return { items, groups, step: [], drafted: [], dropped: [] };
+  if (!fates.includes("step")) return { items, groups, step: [], drafted: [], dropped: [], notKept: [] };
   const keptAt = new Map<number, number>();
   const stepAt = new Map<number, number>();
   for (const [i, fate] of fates.entries()) {
@@ -146,13 +163,17 @@ export async function leaveOut(
     step,
     drafted: [...drafts.values()].map((d) => String((d.input as { name: unknown }).name)),
     dropped: fates.flatMap((f, i) => (f === "dropped" ? [items[i]!.tool] : [])),
+    notKept: [...drafts.values()].flatMap((d) => {
+      const { notKept } = (d.shown ?? {}) as { notKept?: string[] };
+      return notKept ? [{ agent: String((d.input as { name: unknown }).name), fields: notKept }] : [];
+    }),
   };
 }
 
 /**
  * An `agents_create` item as the `agents_draft` item that keeps it for later, in the setup's plugin: its tools by catalog id
  * (`catalog:<id>`) or name, its tables by name, parsed by `agents_draft`'s own input (`draftInput`). Null when it can't be
- * one: the Job can't draft, or a field a draft can't hold.
+ * one: the Job can't draft, or its input is refused. What it can't hold (`shown.notKept`) is said to the agent and on the card.
  */
 async function draftOf(
   db: Db,
@@ -198,6 +219,9 @@ async function draftOf(
     ...(input.description !== undefined ? { description: input.description } : {}),
     ...(input.bundles !== undefined ? { bundles: input.bundles } : {}),
     ...(input.selfLearning !== undefined ? { selfLearning: input.selfLearning } : {}),
+    ...(input.consultMode !== undefined ? { consultMode: input.consultMode } : {}),
+    ...(input.escalateMode !== undefined ? { escalateMode: input.escalateMode } : {}),
+    ...(input.preferAgents !== undefined ? { preferAgents: input.preferAgents } : {}),
     harness: harness?.type === "cloud" ? "cloud" : "cli",
     systemPrompt: input.systemPrompt,
     tools: toolIds.map(toolName).filter((n): n is string => n !== null),
@@ -207,5 +231,8 @@ async function draftOf(
         ? { tables: dataTables.map(tableName).filter((n): n is string => n !== null) }
         : {}),
   });
-  return draft.success ? { tool: "agents_draft", input: draft.data } : null;
+  if (!draft.success) return null;
+  const given = (v: unknown) => v !== undefined && v !== null && !(Array.isArray(v) && v.length === 0);
+  const notKept = Object.keys(input).filter((key) => !DRAFT_KEEPS.has(key) && given(input[key]));
+  return { tool: "agents_draft", input: draft.data, ...(notKept.length ? { shown: { notKept } } : {}) };
 }

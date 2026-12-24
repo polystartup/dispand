@@ -418,3 +418,20 @@ test("manager steps › outside a chat, a member's Job is refused every item onl
   // A manager's own Job proposes it as before.
   expect(await callPlatformTool(w.mia, await start(w.mia), "propose", ask)).toMatchObject({ ok: true });
 });
+
+test("manager steps › an agent kept as a draft keeps whom it asks, and what a draft can't hold is named in the result and on the card", async () => {
+  const w = await world();
+  const routing = { consultMode: "auto", escalateMode: "auto", preferAgents: true };
+  const mailer = { name: "Mailer", harnessId: w.harness.id, systemPrompt: "Answer mail.", toolIds: [{ $item: 0 }], skillPackageIds: [], ...routing };
+  const made = (await w.tool("propose", {
+    outcome: "Mail",
+    difference: "Mail is answered.",
+    items: [GMAIL, { tool: "agents_create", input: { ...mailer, model: "opus", effort: null, consults: [{ agentId: w.job.agentId }] } }],
+  })) as { output: { proposalId: string; next: string } };
+  expect(made).toMatchObject({ output: { managerStep: { drafted: ["Mailer"], notKept: [{ agent: "Mailer", fields: ["model", "consults"] }] } } });
+  expect(made.output.next).toContain("Mailer's model, consults");
+  const [item] = (await proposalView(w.db, w.lea.ownerId, made.output.proposalId))!.items;
+  expect(item).toMatchObject({ tool: "agents_draft", input: routing, shown: { notKept: ["model", "consults"] } });
+  // An agent a draft holds whole says nothing more.
+  expect((await w.propose([GMAIL, { tool: "agents_create", input: mailer }])).managerStep).toMatchObject({ drafted: ["Mailer"], notKept: [] });
+});

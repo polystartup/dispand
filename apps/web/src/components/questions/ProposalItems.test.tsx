@@ -875,6 +875,17 @@ test("a self-learning change keeps the words and the workspace warning", () => {
   expect(container.textContent).toContain("What it writes steers every agent of the workspace.");
 });
 
+test("a drafted agent's card names the settings its draft can't hold", () => {
+  const input = { plugin: "Mail desk", name: "Mailer", harness: "cli", systemPrompt: "Answer mail." };
+  const draft = (shown?: unknown) => (
+    <ProposalItems proposal={{ id: "p", status: "asked", names: {}, items: [{ tool: "agents_draft", input, shown, refs: [], used: false }] }} />
+  );
+  const { container, rerender } = render(draft({ notKept: ["model", "skillPackageIds"] }));
+  expect(container.textContent).toContain("The draft doesn't keep: Model and Skills. Add them once the agent is made.");
+  rerender(draft());
+  expect(container.textContent).not.toContain("The draft doesn't keep");
+});
+
 test("an in-flight item does not claim completion", () => {
   render(<ProposalItems proposal={{ ...proposal, items: [{ ...proposal.items[0]!, used: true, pending: true }] }} />);
   expect(screen.queryByText("done")).toBeNull();

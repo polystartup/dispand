@@ -260,6 +260,7 @@
     "refused": "refused",
     "done": "done",
     "undone": "This can't be undone.",
+    "notKept": "The draft doesn't keep: {{fields}}. Add them once the agent is made.",
     "runsWithout": "Runs without asking: {{runs}}",
     "othersAsk": "Other enabled actions ask",
     "titles": {
@@ -431,7 +432,11 @@
       "consultMode": "Consult mode",
       "selfLearning": "Learns",
       "escalateMode": "May escalate",
-      "preferAgents": "Prefers agents"
+      "preferAgents": "Prefers agents",
+      "effort": "Effort",
+      "modelRule": "Model rule",
+      "toolPermissions": "Tool permissions",
+      "escalations": "People it may ask"
     },
     "sentences": {
       "workspace_set_checkpoint": "Pause the work one start leads to after {{checkpoint}} Jobs, until someone says it goes on (now {{before}}).",

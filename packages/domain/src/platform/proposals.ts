@@ -54,7 +54,7 @@ import { toolIdsOf } from "../workflows/tool-steps.ts";
 import { readableRun } from "../workspace/access.ts";
 import { manages, placeOfRun } from "../workspace/authorize.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
-import { isConversation, leaveOut, managerStepTitle } from "./manager-items.ts";
+import { isConversation, leaveOut, type LeftOut, managerStepTitle } from "./manager-items.ts";
 import type { JobIdentity, PlatformApp } from "./call.ts";
 import type { PlatformTool } from "./tools.ts";
 
@@ -468,7 +468,7 @@ export const proposable = (tool: PlatformTool): boolean =>
 type Reach = { tools: PlatformTool[]; scope: TableScope };
 
 /** What a member's proposal left for a manager (`platform/manager-items.ts`): the step that holds it, and what it changed. */
-export type ManagerStepMade = { stepId: string; title: string; drafted: string[]; dropped: string[] };
+export type ManagerStepMade = { stepId: string; title: string } & Pick<LeftOut, "drafted" | "dropped" | "notKept">;
 
 /**
  * Stores the writes a Job's agent proposes, as a draft. Each must be a configuration write the
@@ -625,7 +625,10 @@ export async function createProposal(
       });
     }
   });
-  return { proposalId: id, ...(step ? { managerStep: { stepId: step.id, title: step.title, drafted: left!.drafted, dropped: left!.dropped } } : {}) };
+  return {
+    proposalId: id,
+    ...(step ? { managerStep: { stepId: step.id, title: step.title, drafted: left!.drafted, dropped: left!.dropped, notKept: left!.notKept } } : {}),
+  };
 }
 
 /**

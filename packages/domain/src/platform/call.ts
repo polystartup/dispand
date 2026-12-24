@@ -103,6 +103,7 @@ const managerStepNext = (step: ManagerStepMade) =>
   [
     `Only a person who manages the workspace can approve some of it, and this person doesn't: those items are left out, on the setup card as the step "${step.title}" (id ${step.stepId}).`,
     step.drafted.length ? `Kept as drafts, since they need them: ${step.drafted.join(", ")}.` : "",
+    ...step.notKept.map(({ agent, fields }) => `A draft doesn't hold ${agent}'s ${fields.join(", ")}: give them again in its agents_create.`),
     step.dropped.length
       ? `Left out as they need those: ${step.dropped.join(", ")}: propose them again once the step is done (an agent's with agents_create under its draft's name).`
       : "",
