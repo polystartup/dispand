@@ -10,7 +10,7 @@ import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, harnessIn, ownerContext, personContext, recordingHub } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
-import { MAX_MEMORY_ENTRIES, type MemoryTarget } from "./model.ts";
+import { MAX_MEMORY_ENTRIES, memoryPlace, type MemoryTarget } from "./model.ts";
 import { jobMemoryFiles, jobMemoryPrompt } from "./read.ts";
 
 // A person's private memory with an agent (`docs/security/agents.md`): only their private conversations with it read it,
@@ -82,6 +82,8 @@ async function setup(selfLearning: MemoryTarget[] = ["agent", "data", "workspace
 test("private memory › a private conversation writes its person's with its agent, and their next one with it reads it, recorded", async () => {
   const s = await setup();
   expect(s.row).toMatchObject({ scope: "person", personId: "ana", agentId: s.quill.id, tableId: null });
+  // Where a card of it would say it lands.
+  expect(memoryPlace({ scope: "person" })).toEqual({ scope: s.row.scope });
   // Its own entry is nothing it learned elsewhere.
   expect(await s.tool(s.chat, "memory_read", { scope: "person" })).toMatchObject({ ok: true, output: { entries: 1 } });
   // A model sends an empty path for none: the index, not "no entry".

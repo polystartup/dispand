@@ -36,6 +36,22 @@ export type MemoryTarget = (typeof MEMORY_TARGETS)[number];
 export type MemoryScope =
   { scope: "workspace" } | { scope: "table"; tableId: string } | { scope: "agent"; agentId: string } | { scope: "person"; personId: string; agentId: string };
 
+/** The memory a write names: its `scope`, and the table for the table scope. */
+export type MemoryPlace = { scope: "workspace" } | { scope: "agent" } | { scope: "person" } | { scope: "table"; tableId: string };
+
+/**
+ * The memory a memory tool's `scope` and `tableId` name, or why they contradict each other. The proposal card says this place and the
+ * write lands there, so one can't differ from the other.
+ */
+export function memoryPlace(input: { scope?: unknown; tableId?: unknown }): MemoryPlace | { error: string } {
+  const { scope, tableId } = input;
+  if (scope === "table") return typeof tableId === "string" && tableId ? { scope, tableId } : { error: "The table scope needs a tableId." };
+  if (scope !== "workspace" && scope !== "agent" && scope !== "person") return { error: "The scope is one of workspace, agent, table, person." };
+  if (tableId !== undefined)
+    return { error: `A tableId names a table's memory: use the table scope for it, or leave tableId out to write the ${scope} scope.` };
+  return { scope };
+}
+
 /** Who wrote a revision: a person, or a Job (its agent and run, and whether it had `configure`). */
 export type MemoryAuthor = { type: "user" } | { type: "agent"; agentId: string; runId: string; configure: boolean };
 

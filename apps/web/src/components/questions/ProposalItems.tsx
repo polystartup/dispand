@@ -12,6 +12,7 @@ import { PluginInstallItem } from "./PluginInstallItem.tsx";
 import { useFieldTypeLabel } from "../data/field-types.ts";
 import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import type { FieldType } from "@dispand/domain/data/fields";
+import { memoryPlace } from "@dispand/domain/memory/model";
 
 /** A proposal as the server gives it to its owner: every write, and a name for each id a write points at. */
 export type ProposalView = {
@@ -307,7 +308,11 @@ function variantOf(item: Items[number]): string {
   if (item.tool === "fields_create") return input.referencesTableId ? "_names" : "";
   if (item.tool === "plugins_add_server") return input.url ? "" : "_runner";
   if (item.tool === "workflows_save") return input.id ? "_version" : "";
-  if (item.tool === "memory_add" || item.tool === "memory_update" || item.tool === "memory_remove") return input.tableId ? "_table" : "";
+  // The place the write lands, from the same function (`memoryPlace`): none when scope and table contradict (refused when proposed).
+  if (item.tool === "memory_add" || item.tool === "memory_update" || item.tool === "memory_remove") {
+    const place = memoryPlace(input);
+    return "error" in place ? "" : `_${place.scope}`;
+  }
   return "";
 }
 
