@@ -120,10 +120,10 @@ No telemetry is sent unless you set `OTEL_EXPORTER_OTLP_ENDPOINT` (or a per-sign
 
 ## Sign-in and accounts
 
-There is no password reset, and no screen to set up two-factor authentication: see [Your account](../workspace/account.md).
+There is no screen to set up two-factor authentication: see [Your account](../workspace/account.md).
 
 :::self-hosted
-The first account is made on the first visit with the setup code, once, and wrong codes are rate limited: see [Install with Docker Compose](../self-hosting/install.md#create-the-owner-account). Dispand terminates no HTTPS itself: the reverse proxy does, so serve it over HTTPS. See [HTTPS and reverse proxy](../self-hosting/reverse-proxy.md).
+The first account is made on the first visit with the setup code, once, and wrong codes are rate limited: see [Install with Docker Compose](../self-hosting/install.md#create-the-owner-account). The setup code also sets a new password for any account, from **Forgot password?**, so whoever holds it can sign in as anyone: keep it as secret as the owner's password. Dispand terminates no HTTPS itself: the reverse proxy does, so serve it over HTTPS. See [HTTPS and reverse proxy](../self-hosting/reverse-proxy.md).
 :::
 
 ## Things to do

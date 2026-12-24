@@ -14,7 +14,7 @@ Open `/login` on your Dispand address, enter your **Email** and **Password**, an
 
 | Message | What to do |
 | --- | --- |
-| Wrong email or password. | Check both. There is no password reset (see below). |
+| Wrong email or password. | Check both. A forgotten password is set again with the setup code (see below). |
 | Too many attempts. Wait a moment and try again. | Wait, then retry. Attempts are limited per client address. |
 | Could not reach the server. Try again. | Check your connection or whether the server is up. |
 | Something went wrong. Try again. | Retry. |
@@ -78,10 +78,10 @@ Browser notifications are switched on from the Inbox. See [Notifications](../inb
 
 ## What an account can't do
 
-There is no screen to change your password, name or e-mail address, to reset a forgotten password, to set up two-factor authentication, to list your sessions, or to delete your own account.
+There is no screen to change your password, name or e-mail address, to set up two-factor authentication, to list your sessions, or to delete your own account.
 
 :::self-hosted
-Nothing in the app or the image resets a password, so a lost password, the owner's included, can't be recovered. Keep the owner's password in a password manager.
+Whoever runs the server sets a new password for any account, the owner's included: on the sign-in page, choose **Forgot password?**, then enter the account's **Email**, a **New password** and the **Setup code** (`DISPAND_SETUP_CODE` in the server's settings), and choose **Set new password**. The account's devices are signed out, and each workspace it can open records the change in its Audit. The answer is the same whether or not an account uses the address, and wrong codes are limited as at setup. A person who forgot their password asks whoever runs the server.
 :::
 
 :::hosted

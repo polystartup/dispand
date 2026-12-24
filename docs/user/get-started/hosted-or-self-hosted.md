@@ -17,7 +17,7 @@ Dispand runs in two editions from the same public code. The app you use every da
 | Workspaces | One per install. | Basic 1, Premium up to 10, Enterprise unlimited. |
 | Organizations | One, created by setup. | Your sign-up creates one, unless an invitation already waits for your address. An account can belong to several through invitations. |
 | E-mail | The app sends none. | Sign-up links and a notice when an address already has an account. Invitations are never e-mailed. |
-| Forgot a password | No reset exists. | No reset exists. |
+| Forgot a password | Whoever runs the server sets a new one with the setup code. | No reset exists. |
 | Push notifications | Need HTTPS. | Always HTTPS. |
 | HTTPS, upgrades, backups | Yours. | Dispand's. |
 | Billing | None. | A Billing page for the organization owner. |
@@ -44,7 +44,7 @@ There is no public sign-up. On a fresh install, the first visit opens a setup sc
 Anyone can sign up at `app.dispand.com/signup`: you enter your e-mail address, open the link Dispand e-mails you (it works for 24 hours), choose a name and a password, and then pick a plan on the Billing page. Sign-in and sign-up are protected by a robot check. See [Sign up](sign-up.md).
 :::
 
-In both editions, sign-in uses an e-mail address and a password. There is no single sign-on, no passkey and no password reset. Changing a password isn't possible from the app either.
+In both editions, sign-in uses an e-mail address and a password. There is no single sign-on and no passkey. Changing a password isn't possible from the app; on a self-hosted install, whoever runs the server can set a new one with the setup code.
 
 ## E-mail
 
