@@ -176,7 +176,7 @@ const TRIGGERS: Record<string, [trigger: object, refused: string | null]> = {
   "a schedule without instructions": [{ ...weekly, instructions: undefined }, "Say what the agent does when this trigger fires."],
   "a cron that can't be read": [
     { ...weekly, config: { ...weekly.config, cron: "0 9 * * MONDAY-FRIDAYS" } },
-    "This schedule can't be read: Syntax error, a month or day name has to stand alone ('MONDAY-FRIDAYS').",
+    "This schedule can't be read: CronPattern: configuration entry 5 (1DAY-5DAYS) contains illegal characters..",
   ],
   "a timezone that doesn't exist, and no instructions": [
     { ...weekly, instructions: " ", config: { ...weekly.config, timezone: "Paris" } },

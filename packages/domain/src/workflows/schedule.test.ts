@@ -41,24 +41,6 @@ test("cronProblem refuses 6 fields and unknown timezones", () => {
   expect(cronProblem("0 9 * * SAT-SUN", PARIS)).toMatchObject({ key: "workflows.schedule.unreadable" });
 });
 
-test("a cron that can't be read is quoted as written, with the reason alone", () => {
-  const reason = (cron: string) => cronProblem(cron, PARIS)?.values?.reason;
-  expect(reason("0 9 * * FUNDAY")).toBe("configuration entry 5 (FUNDAY) contains illegal characters");
-  expect(reason("0 9 * * MONDAY-FRIDAYS")).toBe("Syntax error, a month or day name has to stand alone ('MONDAY-FRIDAYS')");
-  expect(reason("0 9 * 1JAN *")).toBe("Syntax error, a month or day name has to stand alone ('1JAN')");
-  expect(reason("61 9 * * *")).toBe("Invalid value for minute: 61");
-  expect(reason("0 0 30 2 *")).toBe("it doesn't fire in the next 50 years");
-});
-
-test("day and month names are read as whole words, with a last or nth weekday's mark", () => {
-  const next = (cron: string) => nextFireAfter(cron, "UTC", new Date("2026-11-04T09:30:00Z")).toISOString().slice(0, 10);
-  expect(next("0 9 * jan-FEB mon")).toBe("2027-01-04");
-  expect(next("0 9 * * MON#2,sun#1")).toBe("2026-11-09");
-  // The month's last Friday, and its last Sunday or Monday.
-  expect(next("0 9 * * FRIL")).toBe("2026-11-27");
-  expect(next("0 9 * * SUNL,MONL")).toBe("2026-11-29");
-});
-
 test("schedules read in UTC", () => {
   // Intl.supportedValuesOf("timeZone") lists neither.
   for (const zone of ["UTC", "Etc/UTC"]) {

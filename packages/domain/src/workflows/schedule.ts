@@ -53,8 +53,7 @@ function asSaved(cron: string): string {
     .map((field, i) =>
       field
         .replace(/^[*?]#/, "0-6#")
-        // Whole words, so what isn't a name is refused as written; an `L` after one is croner's "last" (`FRIL`).
-        .replace(/\b[a-z]{3}(?=l?\b)/gi, (name) => {
+        .replace(/[a-z]{3}/gi, (name) => {
           const n = NAMES[i]!.indexOf(name.toLowerCase());
           return n < 0 ? name : String(i === 3 ? n + 1 : n);
         })
@@ -101,9 +100,7 @@ export function cronProblem(cron: string, timezone: string): Message | null {
     nextFireAfter(cron, timezone, new Date());
     return null;
   } catch (error) {
-    // croner's words, without its own name and full stop: the message has them in a sentence.
-    const reason = (error instanceof Error ? error.message : String(error)).replace(/^CronPattern: /, "").replace(/\.$/, "");
-    return say("workflows.schedule.unreadable", { reason });
+    return say("workflows.schedule.unreadable", { reason: error instanceof Error ? error.message : String(error) });
   }
 }
 
