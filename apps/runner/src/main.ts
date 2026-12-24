@@ -286,6 +286,26 @@ async function enroll(args: string[]) {
   console.log(answer.message);
 }
 
+/** Does this host give what the sandbox contract needs? Checked at each start, in a probe worker under `root`. */
+async function selfTest(sandbox: Sandbox, root: string, configPath: string, done: (passed: boolean) => void): Promise<void> {
+  try {
+    const key = `self-test-${randomUUID()}`;
+    const workspace = join(root, "runs", key);
+    const cliHome = join(root, "cli", key);
+    await mkdir(workspace, { recursive: true, mode: 0o700 });
+    const failed = await withCleanup(sandbox.selfTest(workspace, cliHome, configPath), () =>
+      Promise.all([workspace, cliHome].map((d) => rm(d, { recursive: true, force: true }))),
+    );
+    if (failed.length > 0) console.error(`dispand-runner: this host failed the sandbox self-test (${failed.join(", ")}): every session is refused`);
+    else console.log(`dispand-runner: sandbox self-test passed on ${sandbox.runtime}`);
+    done(failed.length === 0);
+  } catch (err) {
+    console.error(`dispand-runner: the sandbox self-test didn't run, every session is refused: ${(err as Error).message}`);
+    // A full disk: run again until there is room, as nothing else lifts the refusal.
+    if ((err as NodeJS.ErrnoException).code === "ENOSPC") setTimeout(() => void selfTest(sandbox, root, configPath, done), 30_000).unref();
+  }
+}
+
 async function run(args: string[]) {
   const { values } = parseArgs({ args, options: { config: { type: "string" } } });
   const dir = values.config ? resolve(values.config) : configDir();
@@ -567,21 +587,12 @@ async function run(args: string[]) {
       (swept) => swept > 0 && console.log(`dispand-runner: removed ${swept} worker(s) a previous run left`),
       (err: unknown) => console.error(`dispand-runner: can't clear the workers of a previous run, no worker will start: ${(err as Error).message}`),
     )
-    .then(async () => {
-      // Does this host give what the sandbox contract needs? Checked at each start, in a probe worker.
-      const key = `self-test-${randomUUID()}`;
-      const workspace = join(config.roots[0]!, "runs", key);
-      const cliHome = join(config.roots[0]!, "cli", key);
-      await mkdir(workspace, { recursive: true, mode: 0o700 });
-      const failed = await withCleanup(sandbox.selfTest(workspace, cliHome, join(dir, "config.json")), () =>
-        Promise.all([workspace, cliHome].map((d) => rm(d, { recursive: true, force: true }))),
-      );
-      if (failed.length > 0) console.error(`dispand-runner: this host failed the sandbox self-test (${failed.join(", ")}): every session is refused`);
-      else console.log(`dispand-runner: sandbox self-test passed on ${sandbox.runtime}`);
-      verified = failed.length === 0;
-      sandbox.pullTools(Object.values(local), verified);
-    })
-    .catch((err: unknown) => console.error(`dispand-runner: the sandbox self-test didn't run, every session is refused: ${(err as Error).message}`));
+    .then(() =>
+      selfTest(sandbox, config.roots[0]!, join(dir, "config.json"), (passed) => {
+        verified = passed;
+        sandbox.pullTools(Object.values(local), passed);
+      }),
+    );
   // `dispand-runner enroll` on this machine reaches Dispand through this runner's connection.
   await serveControl(controlSocket(dir), ({ harness, challenge }) =>
     personalHost()

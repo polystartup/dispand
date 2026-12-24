@@ -103,6 +103,10 @@ On a bare install, `Sign in to Codex on <runner>: run codex login there, then re
 
 The runner keeps events it could not send. Past 20,000 events or 32 MiB, every running session ends with `Dispand unreachable: the runner's backlog is full`, and none starts until the backlog drains below half. Restore the connection and the runner catches up.
 
+## The runner's disk is full
+
+The sessions already running go on: the runner keeps their events in memory, and sends them to Dispand as before. No session starts until the runner can write again: a new one ends with `this runner can't keep a new session's events: its disk is full, or Dispand was unreachable and its backlog is full. Try again later`. The runner's log says `can't write` with the file's name. Free space on the machine, for example by removing old run folders. The runner tries again every 5 seconds and needs no restart, but events Dispand hasn't received yet are lost if it stops before then.
+
 ## The model list fails on a CLI harness
 
 The CLI harness form says `Could not list models. Use “Custom model…” to type an ID.` The runner is offline, or its CLI could not list its models. Choose **Custom model…** and type a model ID.
