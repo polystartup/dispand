@@ -86,7 +86,7 @@ The switch shows only where it can reach you. Otherwise the section says why:
 
 ## Morning summary
 
-Turn on **A morning summary, at** *8:00* under **Tell me when** to get one notice a day in each of your workspaces, only when there is something to say. Choose an hour from 5:00 to 11:00. It is read in your browser's time zone when you turn it on, shown below the switch, such as "8:00, Europe/Paris". Select **Change** to choose another. If your browser is in another time zone later, the section says so and offers it: nothing changes by itself.
+Turn on **A morning summary, at** *8:00* under **Tell me when** to get one notice a day in each of your workspaces, only when there is something to say. Choose an hour from 5:00 to 11:00. It is read in your browser's time zone when you turn it on, shown below the switch, such as "8:00, Europe/Paris". Select **Change** to choose another, then **Save**. If your browser is in another time zone later, the section says so and offers it: nothing changes by itself.
 
 The notice says "Your morning summary is ready." and nothing else, on what you chose under **Tell me by**. An e-mail for it comes on top of the one an hour of [E-mail](#e-mail). Selecting it opens **Your morning summary**:
 

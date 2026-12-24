@@ -172,3 +172,11 @@ test("summary › in French", async () => {
   expect(textOf(ran)).toContain("15 de vos Jobs ont tourné : 13 terminés, 1 échoué, 1 en cours.");
   expect(textOf(ran)).toContain("Les conversations ne sont pas comptées ici.");
 });
+
+test("summary › in French, a period a week old or more reads as a sentence", async () => {
+  vi.setSystemTime(at(20, 9));
+  fake.questions.summary.mockResolvedValue({ since: at(6, 8), until: at(12, 8) });
+  fake.questions.away.mockResolvedValue(away({ since: at(6, 8) }, [row({})]));
+  show("fr");
+  expect(textOf(await screen.findByRole("heading", { level: 2 }))).toBe("Entre le 6 mars à 08:00 et le 12 mars à 08:00");
+});

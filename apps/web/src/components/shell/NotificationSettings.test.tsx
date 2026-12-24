@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { I18nextProvider } from "react-i18next";
@@ -160,8 +160,67 @@ test("Notifications › the summary's zone: changed by hand, and this browser's 
   expect(screen.queryByText(/Your browser is in/)).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Change" }));
   await userEvent.selectOptions(screen.getByRole("combobox", { name: "Time zone" }), "Asia/Tokyo");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.notifications.update.mock.lastCall![0]).toEqual({ summaryTimeZone: "Asia/Tokyo" });
   expect(await screen.findByText("8:00, Asia/Tokyo")).toBeTruthy();
+});
+
+test("Notifications › the summary's zone from the keyboard: saved only once confirmed, and focus is never lost", async () => {
+  inZone("Europe/Paris");
+  kept({ summaryHour: 8, summaryTimeZone: "Europe/Paris" });
+  show();
+  const change = await screen.findByRole("button", { name: "Change" });
+  await userEvent.click(change);
+  const zones = screen.getByRole<HTMLSelectElement>("combobox", { name: "Time zone" });
+  zones.focus();
+  // Each arrow or letter on a closed list is a change.
+  fireEvent.change(zones, { target: { value: "Africa/Abidjan" } });
+  fireEvent.change(zones, { target: { value: "Asia/Tokyo" } });
+  expect(fake.notifications.update).not.toHaveBeenCalled();
+  expect(zones.value).toBe("Asia/Tokyo");
+  expect(document.activeElement).toBe(zones);
+
+  // Refused: the list and the choice stay.
+  fake.notifications.update.mockRejectedValueOnce(new Error("offline"));
+  await userEvent.tab();
+  const save = screen.getByRole("button", { name: "Save" });
+  expect(document.activeElement).toBe(save);
+  await userEvent.keyboard("{Enter}");
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(zones.value).toBe("Asia/Tokyo");
+  expect(document.activeElement).toBe(save);
+
+  let answer = () => {};
+  const update = fake.notifications.update.getMockImplementation()!;
+  fake.notifications.update.mockImplementationOnce(async (...args) => {
+    await new Promise<void>((resolve) => (answer = resolve));
+    return update(...args);
+  });
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(save.getAttribute("aria-disabled")).toBe("true"));
+  // While it saves, neither control is disabled, which would drop the focus, and a second Enter saves nothing more.
+  expect(document.activeElement).toBe(save);
+  expect(zones.disabled).toBe(false);
+  await userEvent.keyboard("{Enter}");
+  expect(fake.notifications.update).toHaveBeenCalledTimes(2);
+  expect(fake.notifications.update.mock.lastCall![0]).toEqual({ summaryTimeZone: "Asia/Tokyo" });
+  answer();
+  expect(await screen.findByText("8:00, Asia/Tokyo")).toBeTruthy();
+  expect(screen.queryByRole("combobox", { name: "Time zone" })).toBeNull();
+  expect(document.activeElement).toBe(change);
+});
+
+test("Notifications › a zone picked but not saved is forgotten once the list is closed", async () => {
+  inZone("Europe/Paris");
+  kept({ summaryHour: 8, summaryTimeZone: "Europe/Paris" });
+  show();
+  const change = await screen.findByRole("button", { name: "Change" });
+  await userEvent.click(change);
+  await userEvent.selectOptions(screen.getByRole("combobox", { name: "Time zone" }), "Asia/Tokyo");
+  await userEvent.click(change);
+  await userEvent.click(change);
+  expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Time zone" }).value).toBe("Europe/Paris");
+  expect(fake.notifications.update).not.toHaveBeenCalled();
 });
 
 test("Notifications › the morning summary in French", async () => {

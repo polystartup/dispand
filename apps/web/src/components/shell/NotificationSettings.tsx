@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { box } from "../settings/parts.tsx";
 import { orpc } from "../../lib/api.ts";
@@ -57,7 +58,7 @@ export function NotificationSettings() {
           hour={settings.data?.summaryHour ?? null}
           zone={settings.data?.summaryTimeZone ?? null}
           disabled={!settings.data || save.isPending}
-          onChange={(change) => save.mutate(change)}
+          onChange={(change, onSuccess) => save.mutate(change, { onSuccess })}
         />
       </fieldset>
       <fieldset>
@@ -124,11 +125,13 @@ function SummaryRow({
   hour: number | null;
   zone: string | null;
   disabled: boolean;
-  onChange: (change: { summaryHour?: number | null; summaryTimeZone?: string }) => void;
+  onChange: (change: { summaryHour?: number | null; summaryTimeZone?: string }, onSaved?: () => void) => void;
 }) {
-  const { t } = useTranslation("shell");
+  const { t } = useTranslation(["shell", "common"]);
   const id = useId();
-  const [changing, setChanging] = useState(false);
+  /** The zone picked in the open list, not saved yet; undefined while it is closed. */
+  const [picked, setPicked] = useState<string>();
+  const change = useRef<HTMLButtonElement>(null);
   const time = (h: number) => `${h}:00`;
   const at = hour ?? 8;
   const here = localTimezone();
@@ -168,30 +171,50 @@ function SummaryRow({
           <p className="flex flex-wrap items-center gap-x-1.5">
             <span>{t("notifications.summaryAt", { time: time(hour), zone })}</span>
             <span aria-hidden>·</span>
-            <button type="button" aria-expanded={changing} className={link} onClick={() => setChanging(!changing)}>
+            <button
+              ref={change}
+              type="button"
+              aria-expanded={picked !== undefined}
+              className={link}
+              onClick={() => setPicked(picked === undefined ? zone : undefined)}
+            >
               {t("notifications.changeZone")}
             </button>
           </p>
-          {changing && (
-            <select
-              aria-label={t("notifications.zone")}
-              className={`${selectClass} max-w-xs text-fg`}
-              value={zone}
-              disabled={disabled}
-              onChange={(e) => {
-                setChanging(false);
-                onChange({ summaryTimeZone: e.target.value });
-              }}
-            >
-              {timezones(zone).map((z) => (
-                <option key={z}>{z}</option>
-              ))}
-            </select>
+          {picked !== undefined && (
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Saved by the button only: from the keyboard, each arrow or letter on the closed list is a change. */}
+              <select
+                aria-label={t("notifications.zone")}
+                className={`${selectClass} max-w-xs text-fg`}
+                value={picked}
+                onChange={(e) => setPicked(e.target.value)}
+              >
+                {timezones(zone).map((z) => (
+                  <option key={z}>{z}</option>
+                ))}
+              </select>
+              {/* Never `disabled`, which would drop the focus while it saves. */}
+              <Button
+                type="button"
+                variant="outline"
+                aria-disabled={disabled}
+                onClick={() => {
+                  if (disabled) return;
+                  onChange({ summaryTimeZone: picked }, () => {
+                    setPicked(undefined);
+                    change.current?.focus();
+                  });
+                }}
+              >
+                {t("common:actions.save")}
+              </Button>
+            </div>
           )}
           {zone !== here && (
             <p className="flex flex-wrap items-center gap-x-1.5">
               <span>{t("notifications.browserZone", { zone: here })}</span>
-              <button type="button" disabled={disabled} className={link} onClick={() => onChange({ summaryTimeZone: here })}>
+              <button type="button" disabled={disabled} className={link} onClick={() => onChange({ summaryTimeZone: here }, () => setPicked(undefined))}>
                 {t("notifications.useZone")}
               </button>
             </p>

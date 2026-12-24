@@ -1145,7 +1145,7 @@
     "waiting_other": "{{count}} éléments vous attendent dans la boîte de réception, le plus ancien depuis {{day}}.",
     "openInbox": "Ouvrir la boîte de réception",
     "since": "Depuis {{when}}",
-    "period": "De {{from}} à {{to}}",
+    "period": "Entre {{from}} et {{to}}",
     "jobs_one": "{{count}} de vos Jobs a tourné : {{ends}}.",
     "jobs_other": "{{count}} de vos Jobs ont tourné : {{ends}}.",
     "finished_one": "{{count}} terminé",
