@@ -54,7 +54,7 @@ const NOT_HERE = [undefined, /yz-axe\.spec\.ts (light |the sign-in page)/, /yz-a
 const main = [
   {
     name: "main-1",
-    testIgnore: specs("custom-setup", "consent-escalation", "invitation-workspaces", "plugin-scan", "assistant", "harness-choice", ...CHAINS.flat()),
+    testIgnore: specs("custom-setup", "consent-escalation", "inbox-pass", "invitation-workspaces", "plugin-scan", "assistant", "harness-choice", ...CHAINS.flat()),
     port: 3100,
   },
   ...CHAINS.map((chain, i) => ({
@@ -66,16 +66,16 @@ const main = [
 ];
 
 /**
- * The own app of consent-escalation.spec.ts and invitation-workspaces.spec.ts, started with the
+ * The own app of consent-escalation.spec.ts, inbox-pass.spec.ts and invitation-workspaces.spec.ts, started with the
  * "custom-setup" project: there the person who started a run has a second before its question
- * escalates, which would move any other spec's questions, and an organization may have several
+ * escalates, which would move any other spec's questions, a manager may take over an item after 4 seconds, not a day, and an organization may have several
  * workspaces, where the other apps keep one as a self-hosted install does, and plugins are scanned by a stand-in
  * scanner, which plugin-scan.spec.ts reads (all development only).
  */
 const CONSENT_APP = {
   project: "custom-setup",
   port: 3107,
-  env: { DISPAND_STARTER_HOP_MS: "1000", DISPAND_UNLIMITED_WORKSPACES: "1", DISPAND_DEV_PLUGIN_SCANS: "1" },
+  env: { DISPAND_STARTER_HOP_MS: "1000", DISPAND_UNLIMITED_WORKSPACES: "1", DISPAND_DEV_PLUGIN_SCANS: "1", DISPAND_TAKE_OVER_MS: "4000" },
 };
 
 const projects = [
@@ -85,10 +85,10 @@ const projects = [
     { name: `setup-${name}`, testMatch: /auth\.setup\.ts$/, use: { baseURL: `http://localhost:${port}` } },
     { name, ...match, dependencies: [`setup-${name}`], use: { baseURL: `http://localhost:${port}`, storageState: authFile(name) } },
   ]),
-  // consent-escalation.spec.ts, invitation-workspaces.spec.ts and plugin-scan.spec.ts run here, on an app of their own (`CONSENT_APP`).
+  // consent-escalation.spec.ts, inbox-pass.spec.ts, invitation-workspaces.spec.ts and plugin-scan.spec.ts run here, on an app of their own (`CONSENT_APP`).
   {
     name: "custom-setup",
-    testMatch: specs("custom-setup", "consent-escalation", "invitation-workspaces", "plugin-scan"),
+    testMatch: specs("custom-setup", "consent-escalation", "inbox-pass", "invitation-workspaces", "plugin-scan"),
     use: { baseURL: "http://localhost:3101" },
   },
   { name: "assistant", testMatch: specs("assistant"), use: { baseURL: "http://localhost:3102" } },
