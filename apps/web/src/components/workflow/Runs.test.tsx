@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ORPCError } from "@orpc/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
@@ -227,4 +228,21 @@ test("following a run still going reads the first page and its page again, not t
   fake.runs.list.mockClear();
   await act(() => client.invalidateQueries({ queryKey: orpc.runs.list.key() }));
   expect(read()).toEqual(["first", "cursor_2", "cursor_3"]);
+});
+
+test.each(["a refresh", "Load more"])("%s that is refused takes the runs off the page", async (how) => {
+  fake.runs.list.mockResolvedValue([{ ...job("run_1", "agent_1", null), next: "cursor_1" }]);
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", name: "Clerk" })]);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <RunList />
+    </QueryClientProvider>,
+  );
+  await screen.findByText("Clerk");
+  fake.runs.list.mockRejectedValue(new ORPCError("NOT_FOUND", { message: "Not found" }));
+  if (how === "Load more") fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+  else await failedRead(client, orpc.runs.list.key());
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(screen.queryByText("Clerk")).toBeNull();
 });

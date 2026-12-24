@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ORPCError } from "@orpc/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
@@ -107,4 +108,16 @@ test("a later read that fails keeps the Jobs already shown", async () => {
   await failedRead(client, orpc.runs.list.key());
   expect(screen.getByText("Chat")).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a later read that is refused takes the Jobs off the page", async () => {
+  fake.runs.list.mockResolvedValue([job("run_1", "trigger_1", "running", "2026-11-05T10:00:00Z")]);
+  fake.triggers.list.mockResolvedValue([triggerRow({ id: "trigger_1", name: "Chat" })]);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  mount(client);
+  await screen.findByText("Chat");
+  fake.runs.list.mockRejectedValue(new ORPCError("NOT_FOUND", { message: "Not found" }));
+  await failedRead(client, orpc.runs.list.key());
+  expect(screen.queryByText("Chat")).toBeNull();
+  expect(screen.getByRole("alert")).toBeTruthy();
 });

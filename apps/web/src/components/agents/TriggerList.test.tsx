@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ORPCError } from "@orpc/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -147,4 +148,15 @@ test("a later read that fails keeps the triggers already shown", async () => {
   await failedRead(client, orpc.triggers.list.key());
   expect(screen.getByText("Morning mail")).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a later read that is refused takes the triggers off the page", async () => {
+  fake.triggers.list.mockResolvedValue([daily]);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  mount(client);
+  await screen.findByText("Morning mail");
+  fake.triggers.list.mockRejectedValue(new ORPCError("NOT_FOUND", { message: "Not found" }));
+  await failedRead(client, orpc.triggers.list.key());
+  expect(screen.queryByText("Morning mail")).toBeNull();
+  expect(screen.getByRole("alert")).toBeTruthy();
 });

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ORPCError } from "@orpc/client";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -187,4 +188,15 @@ test("a later read that fails keeps the section, with what is typed in it", asyn
   await failedRead(client, orpc.spending.agent.key());
   expect(screen.getByRole("radio", { name: "Per month" }).getAttribute("aria-checked")).toBe("true");
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a later read that is refused takes the section off the page", async () => {
+  fake.spending.agent.mockResolvedValue(read());
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
+  mount(client);
+  await screen.findByRole("radio", { name: "Per month" });
+  fake.spending.agent.mockRejectedValue(new ORPCError("NOT_FOUND", { message: "Not found" }));
+  await failedRead(client, orpc.spending.agent.key());
+  expect(screen.queryAllByRole("radio")).toHaveLength(0);
+  expect(screen.getByRole("alert")).toBeTruthy();
 });

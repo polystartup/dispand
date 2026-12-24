@@ -17,6 +17,7 @@ import { StepPanel } from "../components/workflow/StepPanel.tsx";
 import { Autosaver, saverFor, unsaved, type SaveState } from "../components/workflow/autosave.ts";
 import { qualifiedName } from "@dispand/domain/plugins/names";
 import { api, orpc } from "../lib/api.ts";
+import { refused } from "../lib/run-watch.ts";
 
 export const Route = createFileRoute("/_app/settings/workflows/$id")({ component: WorkflowPage });
 
@@ -26,18 +27,21 @@ function WorkflowPage() {
 }
 
 function EditWorkflow({ id }: { id: string }) {
-  const { t } = useTranslation("workflows");
   // Read again on every visit, except while edits of the last one wait to be saved: the cache holds them.
   const [waiting] = useState(() => unsaved(id));
   const workflow = useQuery(orpc.workflows.get.queryOptions({ input: { id }, staleTime: Infinity, refetchOnMount: waiting || "always" }));
-  if (workflow.error && !workflow.data)
-    return (
-      <p role="alert" className="text-[14px] text-danger">
-        {t("editor.failed")}
-      </p>
-    );
+  if (workflow.error && !workflow.data) return <Failed />;
   if (!workflow.data || !(waiting || workflow.isFetchedAfterMount)) return null;
-  return <Editor workflow={workflow.data} />;
+  return <Editor workflow={workflow.data} gone={refused(workflow.error)} />;
+}
+
+function Failed() {
+  const { t } = useTranslation("workflows");
+  return (
+    <p role="alert" className="text-[14px] text-danger">
+      {t("editor.failed")}
+    </p>
+  );
 }
 
 type Workflow = Awaited<ReturnType<typeof api.workflows.get>>;
@@ -92,7 +96,8 @@ const askOf = (pending: SaveInput | null): Ask => ({
   ...(pending?.workspaceKey !== undefined ? { workspaceKey: pending.workspaceKey } : {}),
 });
 
-function Editor({ workflow }: { workflow: Workflow }) {
+/** `gone`: the last read was refused, so the editor leaves the page, unless it holds edits that aren't saved: they would be lost with it. */
+function Editor({ workflow, gone }: { workflow: Workflow; gone: boolean }) {
   const { t } = useTranslation("workflows");
   const [name, setName] = useState(workflow.name);
   const [def, setDef] = useState<WorkflowDef>(workflow.def);
@@ -160,7 +165,10 @@ function Editor({ workflow }: { workflow: Workflow }) {
     () => () => {
       // Coming back before the saves land must show these edits, not the cached older version.
       const now = current.current;
-      queryClient.setQueryData(getKey, (old: Workflow | undefined) => old && { ...old, ...now });
+      // The data alone: a refused read stays refused.
+      const read = queryClient.getQueryCache().find<Workflow>({ queryKey: getKey });
+      const old = read?.state.data;
+      if (old) read.setState({ ...read.state, data: { ...old, ...now } });
       // Saves still queued go on without this editor; their results keep the cache current.
       saver.listen({ state: () => {}, saved: cache });
       void saver.flush();
@@ -193,6 +201,7 @@ function Editor({ workflow }: { workflow: Workflow }) {
   const status = t(`editor.status.${state}`);
   const failed = state === "error" || state === "conflict";
 
+  if (gone && state === "saved") return <Failed />;
   return (
     <>
       <Link to="/settings/workflows" className="mb-1 inline-flex min-h-11 items-center gap-1 text-[13px] text-muted transition hover:text-fg">

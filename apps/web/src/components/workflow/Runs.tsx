@@ -10,6 +10,7 @@ import { Tabs } from "../settings/Tabs.tsx";
 import { useAmount } from "../spending/ThisMonth.tsx";
 import { type api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
+import { refused } from "../../lib/run-watch.ts";
 import { qualifiedName } from "@dispand/domain/plugins/names";
 
 type Run = Awaited<ReturnType<typeof api.runs.list>>[number];
@@ -110,12 +111,12 @@ export function RunList({ workflowId, mine, empty }: { workflowId?: string; mine
     // Follows the runs still going.
     refetchInterval: (q) => (q.state.data?.pages.some((page) => page.some((r: Run) => !r.finishedAt)) ? 5000 : false),
   });
-  // A page that fails to load more keeps the pages already shown, and its button to try again.
+  // A page that fails to load more keeps the pages already shown, and its button to try again, unless it was refused.
   const runs = { error: pages.isFetchNextPageError ? null : pages.error, data: pages.data?.pages.flat() };
   const agents = useQuery({ ...orpc.agents.list.queryOptions(), enabled: !workflowId });
   const agentNames = new Map(agents.data?.map((a) => [a.id, qualifiedName(a.plugin?.name ?? null, a.name)]));
 
-  if (runs.error && !runs.data)
+  if (refused(pages.error) || (runs.error && !runs.data))
     return (
       <p role="alert" className="text-[14px] text-danger">
         {t("list.failed")}
