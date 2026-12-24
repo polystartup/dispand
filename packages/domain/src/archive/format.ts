@@ -1,7 +1,7 @@
 import { MAX_FILE_BYTES } from "@dispand/runner-protocol";
 import { z } from "zod";
-import { type Cell, CELL_LIMITS, cellSchema, Choices, FIELD_TYPES, type FieldType, IMAGE_TYPES, MAX_FILE_NAME, Name } from "../data/fields.ts";
-import { type MessageKey, type MessageValues, SayError } from "../messages/index.ts";
+import { type Cell, CELL_LIMITS, cellSchema, Choices, FIELD_TYPES, type FieldType, IMAGE_TYPES, MAX_CHOICES, MAX_FILE_NAME, Name } from "../data/fields.ts";
+import { isMessageKey, type MessageKey, type MessageValues, SayError } from "../messages/index.ts";
 import { DisplayName, oneLine, StorableText } from "../text.ts";
 
 // The workspace archive's layout, records and ceilings (`docs/architecture/workspace-archive.md`).
@@ -64,11 +64,16 @@ export function checkCount(kind: Kind, count: number): void {
   if (count > max) refuse(key, { max });
 }
 
-/** An object with these keys only. Zod drops a `__proto__` key without a word: it is refused here like any other. */
+/** An object with these keys only, refused at its first other key: Zod lists them all, however many, and drops a `__proto__` without a word. */
 const only = <S extends z.ZodRawShape>(shape: S) =>
   z.preprocess((value, ctx) => {
-    if (typeof value === "object" && value !== null && Object.hasOwn(value, "__proto__"))
-      ctx.addIssue({ code: "unrecognized_keys", keys: ["__proto__"], input: value as Record<string, unknown> });
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+    for (const key in value) {
+      if (Object.hasOwn(shape, key)) continue;
+      ctx.addIssue({ code: "unrecognized_keys", keys: [key], input: value as Record<string, unknown> });
+      // Zod goes on to the schema below after this issue: with nothing to read, it lists no key.
+      return undefined;
+    }
     return value;
   }, z.strictObject(shape));
 
@@ -86,7 +91,10 @@ export const FieldRecord = only({
   tableId: z.string().regex(ID.table),
   name: Name,
   type: z.enum(FIELD_TYPES),
-  choices: z.array(only({ id: z.string(), label: z.string() })).pipe(Choices),
+  choices: z
+    .array(only({ id: z.string(), label: z.string() }))
+    .max(MAX_CHOICES)
+    .pipe(Choices),
   position: z.int().min(0),
   referencesTableId: z.string().regex(ID.table).nullable(),
 })
@@ -113,7 +121,9 @@ export const Manifest = only({
   createdAt: z.iso.datetime(),
   workspace: DisplayName,
   counts: only({ tables: Count, fields: Count, rows: Count, files: Count } satisfies Record<Kind, typeof Count>),
-  entries: z.array(only({ name: z.string(), size: Count, sha256: z.string().regex(/^[0-9a-f]{64}$/) })),
+  entries: z
+    .array(only({ name: z.string(), size: Count, sha256: z.string().regex(/^[0-9a-f]{64}$/) }))
+    .max(MAX_ENTRIES, "archive.tooManyEntries" satisfies MessageKey),
 });
 export type Manifest = z.infer<typeof Manifest>;
 
@@ -137,6 +147,7 @@ export function parseRecord<T>(schema: z.ZodType<T>, raw: unknown, record: strin
   const at = issue.path.join(".");
   if (issue.code === "unrecognized_keys") return refuse("archive.unknownKey", { record, key: oneLine(issue.keys[0]!) });
   if (at === "") return refuse("archive.notJson", { record });
+  if (issue.code === "too_big" && isMessageKey(issue.message)) return refuse(issue.message, { max: Number(issue.maximum) });
   if (issue.code === "too_big") return refuse("archive.limit", { record, at, max: Number(issue.maximum) });
   return refuse("archive.record", { record, at });
 }
