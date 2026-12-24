@@ -56,3 +56,27 @@ test("a host that failed a check isn't tested again", async () => {
   await new Promise((r) => setTimeout(r, 300));
   expect(results).toEqual([false]);
 });
+
+test.each([
+  ["a full disk", "ENOSPC", true],
+  ["any other error", "EACCES", false],
+])("a self-test that threw on %s (%s) is run again: %s", async (_name, code, again) => {
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  onTestFinished(() => void vi.restoreAllMocks());
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "self-test-")));
+  onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  let runs = 0;
+  const sandbox = {
+    runtime: "runsc",
+    selfTest: async () => {
+      if (runs++ === 0) throw Object.assign(new Error("no space left"), { code });
+      return [];
+    },
+  } as unknown as Sandbox;
+  const results: boolean[] = [];
+  await selfTest(sandbox, dir, join(dir, "config.json"), (passed) => results.push(passed), 20);
+  expect(errors.mock.calls[0]![0]).toContain("didn't run");
+  await new Promise((r) => setTimeout(r, 300));
+  expect(results).toEqual(again ? [true] : []);
+});

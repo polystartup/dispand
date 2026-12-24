@@ -169,11 +169,12 @@ export function runProxy(spec: ProxySpec, token: string | undefined, input: Read
     output.write(`${JSON.stringify({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: CALL_TIMED_OUT }], isError: true } })}\n`);
     child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id, reason: "timeout" } })}\n`);
   };
+  const limit = (id: unknown, ms: number) => setTimeout(() => cut(id), ms);
   const fromCli = createInterface({ input, crlfDelay: Infinity });
   fromCli.on("line", (line) => {
     const msg = watch ? parse(line) : null;
     if (msg?.method === "tools/call" && msg.id !== undefined)
-      calls.set(JSON.stringify(msg.id), spec.callTimeoutMs ? setTimeout(() => cut(msg.id), spec.callTimeoutMs) : undefined);
+      calls.set(JSON.stringify(msg.id), spec.callTimeoutMs ? limit(msg.id, spec.callTimeoutMs) : undefined);
     child.stdin.write(`${line}\n`);
   });
   fromCli.on("close", () => child.stdin.end());
