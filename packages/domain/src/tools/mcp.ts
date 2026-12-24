@@ -157,7 +157,7 @@ export const nullIsAbsent = <S extends z.ZodObject>(fields: S) =>
       typeof args === "object" && args !== null
         ? Object.fromEntries(
             Object.entries(args).filter(
-              ([key, value]) => value !== null || !Object.hasOwn(fields.shape, key) || !z.safeParse(fields.shape[key]!, undefined).success,
+              ([key, value]) => value !== null || !Object.hasOwn(fields.shape, key) || !z.safeParse(fields.shape[key], undefined).success,
             ),
           )
         : args,

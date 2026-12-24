@@ -13,7 +13,10 @@ export async function compose(message: Parameters<ReturnType<typeof createTransp
   const built = await createTransport({ streamTransport: true, buffer: true }) // NOSONAR: builds the message in memory, connects to nothing
     .sendMail(message)
     // Every address refused: nodemailer throws, with the same list.
-    .catch((error: { rejected?: unknown[] }) => Promise.reject(error.rejected?.length ? refuse(error.rejected) : error));
+    .catch((error: unknown) => {
+      const { rejected } = error as { rejected?: unknown[] };
+      throw rejected?.length ? refuse(rejected) : error;
+    });
   if (built.rejected?.length) throw refuse(built.rejected);
   // Its sender is always set: every message here has a From.
   return { raw: built.message as Buffer, envelope: built.envelope as Built["envelope"] };
