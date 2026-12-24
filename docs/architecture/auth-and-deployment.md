@@ -2,7 +2,8 @@
 
 - **Authentication and authorization:** Better Auth (email + password) at `/api/auth`. The
   organization has one owner; two-factor sign-in is each person's choice (Better Auth's `twoFactor` plugin; the flag
-  `user.two_factor_enabled` and the table `two_factor`; what it holds to: `docs/security/browser.md`). The owner invites the other people, as managers or members of
+  `user.two_factor_enabled` and the table `two_factor`; what it holds to: `docs/security/browser.md`). An install may name identity providers (`createAuth`'s `providers`,
+  Better Auth's `genericOAuth` and social providers; their ids and names are in `auth.status`), which a person links with `profile.linkProvider`. The owner invites the other people, as managers or members of
   a workspace (self-hosted installs have one workspace, migration 0109). Sign-up is disabled:
   the first-run screen calls `auth.setup`, which creates the owner only while no user exists. Route guards (`getAuthState` server function) send fresh installs
   to `/setup` and signed-out visitors to `/login`, with the page's path and search in

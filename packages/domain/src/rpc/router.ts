@@ -192,9 +192,10 @@ const resetPassword = base
 // `enrollsAccounts`: whether this server makes accounts itself (first setup, invitations), which an
 // embedding server started with `setup: false` does its own way.
 const status = base.handler(async ({ context }) => {
-  if (context.setup === false) return { needsSetup: false, enrollsAccounts: false };
+  const providers = context.providers ?? [];
+  if (context.setup === false) return { needsSetup: false, enrollsAccounts: false, providers };
   const [row] = await inScope(SYSTEM, () => context.db.select({ n: count() }).from(user));
-  return { needsSetup: !row || row.n === 0, enrollsAccounts: true };
+  return { needsSetup: !row || row.n === 0, enrollsAccounts: true, providers };
 });
 
 const me = signedInProcedure.handler(async ({ context }) => ({ ownerId: context.ownerId }));

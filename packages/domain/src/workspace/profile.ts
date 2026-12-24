@@ -1,11 +1,14 @@
+import { ORPCError } from "@orpc/server";
+import { isAPIError } from "better-auth/api";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { withIdentity } from "../auth.ts";
-import type { AuditAction, AuditDetails } from "../audit/model.ts";
+import { type AuditAction, type AuditDetails, PROVIDER_IDS } from "../audit/model.ts";
 import { recordAuditAfter } from "../audit/record.ts";
 import type { Db } from "../db/client.ts";
 import { currentScope, eachScope, inScope, refusalOf, SYSTEM } from "../db/scope.ts";
 import { user } from "../db/schema.ts";
+import { message } from "../messages/index.ts";
 import { StorableText } from "../text.ts";
 import { mine } from "./authorize.ts";
 import { signedInProcedure, notJob } from "../rpc/context.ts";
@@ -58,4 +61,35 @@ export const update = signedInProcedure
     return { description };
   });
 
-export const profile = { get, update };
+/** Guesses of a person's password through a link: Better Auth's own limit where it asks one, per person here. */
+const PASSWORD_TRIES = { window: 10, max: 3 };
+
+/**
+ * Starts linking an identity provider to the person's account, their password asked first: the address to send the
+ * browser to. Better Auth ends the link at its callback, for this session only and for the account's own verified address,
+ * then sends the browser to `/`, with `?error` when it refused.
+ */
+export const linkProvider = signedInProcedure
+  .use(notJob)
+  .input(z.object({ provider: z.enum(PROVIDER_IDS), password: z.string().min(1).max(128) }))
+  .handler(async ({ context, input }) => {
+    const { auth, headers } = context;
+    const tries = await context.rateLimits?.consume(`password:${context.ownerId}`, PASSWORD_TRIES);
+    if (tries && !tries.allowed) throw new ORPCError("TOO_MANY_REQUESTS", message("auth.passwordThrottled"));
+    await auth.api.verifyPassword({ headers, body: { password: input.password } }).catch((err: unknown) => {
+      if (isAPIError(err) && err.body?.code === "INVALID_PASSWORD") throw new ORPCError("FORBIDDEN", message("auth.wrongPassword"));
+      throw err;
+    });
+    const started = await auth.api
+      .linkSocialAccount({ headers, body: { provider: input.provider, callbackURL: "/", errorCallbackURL: "/", disableRedirect: true }, returnHeaders: true })
+      .catch((err: unknown) => {
+        // Not set on this install, or its discovery can't be read now.
+        if (isAPIError(err) && err.body?.code === "PROVIDER_NOT_FOUND") throw new ORPCError("SERVICE_UNAVAILABLE", message("auth.providerUnavailable"));
+        throw err;
+      });
+    // The callback only takes the browser that holds this cookie.
+    for (const cookie of started.headers.getSetCookie()) context.resHeaders.append("set-cookie", cookie);
+    return { url: started.response.url };
+  });
+
+export const profile = { get, update, linkProvider };

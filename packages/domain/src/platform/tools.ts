@@ -1467,6 +1467,8 @@ export const NOT_TOOLS: string[] = [
   // The notes Jobs left a person, and marking one read: theirs, never an agent's.
   "notes.list",
   "notes.markRead",
+  // Linking a sign-in to their account, with their password.
+  "profile.linkProvider",
   // The AI apps a person connected, and ending one: theirs or a manager's to see and end, never an agent's.
   "connectedApps.list",
   "connectedApps.disconnect",

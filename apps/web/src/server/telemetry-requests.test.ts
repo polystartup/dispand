@@ -4,6 +4,7 @@ import { ignoredIncoming, ignoredOutgoing } from "../../telemetry-requests.mjs";
 test("a password reset link, pairing, the runner socket, a delivery's key on the read API, OAuth callbacks, a host's authorization request, health and the dev server's own files make no span", () => {
   for (const url of [
     "/api/auth/reset-password/tok_123?callbackURL=/reset",
+    "/api/auth/callback/oidc?code=x&state=y",
     "/runner/pair",
     "/runner/pair?code=x",
     "/runner/pair-collect",

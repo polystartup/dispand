@@ -200,7 +200,9 @@
       "twoFactorDisabled": "Two-factor sign-in turned off",
       "signedIn": "Signed in",
       "signedOut": "Signed out",
-      "passwordChanged": "Changed their password"
+      "passwordChanged": "Changed their password",
+      "providerLinked": "Identity provider linked",
+      "providerUnlinked": "Identity provider unlinked"
     },
     "budget": {
       "set": "Spending setting changed",
@@ -389,6 +391,7 @@
     "addedUserIds": "User IDs added",
     "removedUserIds": "User IDs removed",
     "by": "By",
+    "provider": "Identity provider",
     "why": "Went on after",
     "answer": "Answer",
     "via": "Through"
