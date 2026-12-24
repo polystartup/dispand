@@ -65,6 +65,8 @@ export type StartParams = Omit<ClaudeSessionStart, "harness" | "cwd" | "permissi
   jobMemory?: JobMemory;
   /** A Job limited to some tools of Dispand's (a Stem Job): it runs only where nothing else is offered, a cloud harness. */
   restricted?: true;
+  /** A release-notes Job, whose input is a stranger's text: it asks no person in its own words (no `ask_user`, no `request_approval`). */
+  asksNobody?: true;
   /**
    * `prompt` is a chat's conversation so far, for a fresh session on a runner that doesn't have it: no turn of its
    * own. What it is to answer is decided as the start goes (`SessionStarts.launchHere`). Never sent to the runner.

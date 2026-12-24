@@ -843,8 +843,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       const { specs, names } = await this.specs(row.id);
       // The agent's skills as they are now, read at every turn like its tools.
       const skills = await sessionSkills(this.db, id);
-      // A restricted session (a Stem Job's) asks no person in its own words: what it does is asked by Dispand.
-      const asksPeople = start.restricted !== true;
+      // A release-notes Job asks no person in its own words: what it drafts is asked by Dispand.
+      const asksPeople = start.asksNobody !== true;
       const tools = [
         ...(asksPeople ? [askUserSpec] : []),
         // A chat ends with it; elsewhere it is offered only with values to hand back, and a step
@@ -1016,7 +1016,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     ];
     const offered = offersAsk(row.start);
     // `read_skill` is reserved (`tool-names.ts`): no other tool can take its name.
-    const asksPeople = row.start.restricted !== true;
+    const asksPeople = row.start.asksNobody !== true;
     const builtin =
       (call.name === ASK_USER && asksPeople) ||
       (call.name === SUBMIT_OUTPUTS && offersSubmit(row.start)) ||

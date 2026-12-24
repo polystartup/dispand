@@ -70,8 +70,9 @@ async function setUp(...script: Script[]) {
 test("handed to Stem, a conflict stays the owner's until the Stem Job, which has plugin_decide alone, resets it", async () => {
   const s = await setUp(
     (input) => {
-      // Its one tool of Dispand's: no row, configuration, proposal or memory tool.
-      expect(input.tools.map((t) => t.name).filter((n) => !["ask_user", "request_approval"].includes(n))).toEqual(["plugin_decide"]);
+      // Its one tool of Dispand's: no row, configuration, proposal or memory tool. It may still ask its owner, as it
+      // always could: only a release-notes Job loses ask_user and request_approval.
+      expect(input.tools.map((t) => t.name)).toEqual(["ask_user", "request_approval", "plugin_decide"]);
       const [c] = conflictsIn(input);
       return { toolCalls: [{ id: "d", name: "plugin_decide", args: { conflictId: c!.id, decision: { kind: "reset" } } }] };
     },
