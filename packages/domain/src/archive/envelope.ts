@@ -1,0 +1,242 @@
+import { Decrypter, Encrypter, generateX25519Identity, identityToRecipient } from "age-encryption";
+import { createReadStream, createWriteStream } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { pipeline } from "node:stream/promises";
+import { ReadableStream } from "node:stream/web";
+import { extract, type Header, pack } from "tar-stream";
+import { type MessageKey, SayError } from "../messages/index.ts";
+import { oneLine } from "../text.ts";
+import type { EntryReader, EntryWriter } from "./entries.ts";
+import { isEntryName, MANIFEST, MAX_LINE_BYTES, MAX_TOTAL_BYTES, maxBytes, refuse } from "./format.ts";
+
+// The archive as one encrypted stream of bytes: a tar of its entries inside an age file
+// (`docs/architecture/workspace-archive.md`). Nothing here is ever on disk unencrypted.
+
+/**
+ * scrypt's cost for a passphrase, as a power of two: what this writer uses (age's own default) and the most the reader
+ * accepts. It takes 256 MiB of memory; the library itself would accept 20, four times the memory and the time.
+ */
+export const SCRYPT_LOG_N = 18;
+/** An age header for one recipient is about 200 bytes. The library reads one of any length into memory, so it is bounded here. */
+const MAX_HEADER_BYTES = 1024 * 1024;
+/** What age encrypts and authenticates at a time. */
+const PIECE = 64 * 1024;
+
+/** Who can open the archive: whoever knows the passphrase, or holds the identity of this X25519 recipient (`age1…`). */
+export type ArchiveLock = { passphrase: string } | { recipient: string };
+export type ArchiveKey = { passphrase: string } | { identity: string };
+
+/** A key pair for one direct move: the receiving install keeps `identity`, the sender encrypts to `recipient`. */
+export async function moveKey(): Promise<{ identity: string; recipient: string }> {
+  const identity = await generateX25519Identity();
+  return { identity, recipient: await identityToRecipient(identity) };
+}
+
+/** The same characters typed on two systems may come as different code points: both ends read them as one form. */
+const typed = (passphrase: string) => passphrase.normalize("NFC");
+
+type Spooled = { size: number; open(): AsyncGenerator<Uint8Array>; remove(): Promise<void> };
+type Spool = { put(source: Uint8Array | AsyncIterable<Uint8Array>): Promise<Spooled>; remove(): Promise<void> };
+
+/** Files in a new folder of `dir`, each encrypted to a key that only this process's memory holds, under names made here. */
+async function spoolIn(dir: string): Promise<Spool> {
+  const { identity, recipient } = await moveKey();
+  const encrypter = new Encrypter();
+  encrypter.addRecipient(recipient);
+  const decrypter = new Decrypter();
+  decrypter.addIdentity(identity);
+  const folder = await mkdtemp(join(dir, "archive-"));
+  let files = 0;
+  return {
+    async put(source) {
+      const path = join(folder, String(++files));
+      let size = 0;
+      async function* measured() {
+        for await (const chunk of source instanceof Uint8Array ? [source] : source) {
+          size += chunk.length;
+          yield chunk;
+        }
+      }
+      await pipeline(await encrypter.encrypt(ReadableStream.from(measured())), createWriteStream(path, { flags: "wx", mode: 0o600 }));
+      return {
+        size,
+        async *open() {
+          const file = createReadStream(path);
+          try {
+            yield* await decrypter.decrypt(ReadableStream.from<Uint8Array>(file));
+          } finally {
+            file.destroy();
+          }
+        },
+        remove: () => rm(path),
+      };
+    },
+    remove: () => rm(folder, { recursive: true, force: true }),
+  };
+}
+
+/**
+ * The encrypted bytes of the archive `write` writes (with `writeArchive`), made as they are read. What `write` throws is
+ * thrown here, and the bytes given by then are no archive. A tar entry starts with its size, which a stream's end gives:
+ * each entry waits in `dir`, encrypted, until it is known, so `dir` needs room for the largest entry.
+ */
+export async function* sealArchive(lock: ArchiveLock, dir: string, write: (out: EntryWriter) => Promise<void>): AsyncGenerator<Uint8Array> {
+  const encrypter = new Encrypter();
+  if ("passphrase" in lock) {
+    encrypter.setPassphrase(typed(lock.passphrase));
+    encrypter.setScryptWorkFactor(SCRYPT_LOG_N);
+  } else encrypter.addRecipient(lock.recipient);
+
+  const spool = await spoolIn(dir);
+  const tar = pack();
+  const writing = (async () => {
+    await write({
+      async add(name, bytes) {
+        const held = await spool.put(bytes);
+        await pipeline(held.open(), tar.entry({ name, size: held.size }));
+        await held.remove();
+      },
+    });
+    tar.finalize();
+  })();
+  writing.catch((err: Error) => tar.destroy(err));
+  try {
+    yield* await encrypter.encrypt(ReadableStream.from(tar as AsyncIterable<Uint8Array>));
+    await writing;
+  } finally {
+    tar.destroy();
+    await writing.catch(() => {});
+    await spool.remove();
+  }
+}
+
+/**
+ * The entries of an encrypted archive someone hands over. `entries`, called once, decrypts it and keeps each entry in `dir`,
+ * encrypted again under a key of this read, so `open` reads any of them, in any order, as often as asked: `dir` needs room
+ * for the whole archive. What is wrong with the file is thrown as a `SayError`, which `readArchive` gives as a problem.
+ * `close` deletes what was kept: call it once done with the model, whatever happened.
+ */
+export async function openArchive(source: AsyncIterable<Uint8Array>, key: ArchiveKey, dir: string): Promise<EntryReader & { close(): Promise<void> }> {
+  const spool = await spoolIn(dir);
+  const held = new Map<string, Spooled>();
+  return {
+    async *entries() {
+      let upstream: Error | undefined;
+      async function* authenticated() {
+        try {
+          yield* decrypted(source, key);
+        } catch (err) {
+          upstream = err as Error;
+          throw err;
+        }
+      }
+      const tar = extract();
+      const piped = pipeline(authenticated(), tar);
+      // The loop below meets the same failure; it is awaited after it.
+      piped.catch(() => {});
+      let total = 0;
+      try {
+        for await (const entry of tar) {
+          const { name, size } = checkHeader(entry.header);
+          if (held.has(name)) refuse("archive.twice", { record: name });
+          if (name !== MANIFEST) total += size;
+          if (total > MAX_TOTAL_BYTES) refuse("archive.tooLargeInAll", { max: MAX_TOTAL_BYTES });
+          held.set(name, await spool.put(entry as AsyncIterable<Uint8Array>));
+          yield { name, size };
+        }
+        await piped;
+      } catch (err) {
+        // The cause first: an entry cut off by it may only say that its stream was destroyed.
+        if (upstream) throw upstream;
+        // A full disk is no fault of the archive's. Anything else is what tar-stream says of a broken tar.
+        if (err instanceof SayError || (err as NodeJS.ErrnoException).errno !== undefined) throw err;
+        refuse("archive.container");
+      }
+    },
+    open: (name) => held.get(name)!.open(),
+    close: () => spool.remove(),
+  };
+}
+
+/** An entry's name and size, refused before its bytes are read unless it is a plain file the format writes, within its ceiling. */
+function checkHeader(header: Header): { name: string; size: number } {
+  const { name, type, size } = header;
+  const entry = oneLine(name);
+  // The writer's names and sizes all fit tar's plain header: an extended one could only change them.
+  if (type !== "file" || header.pax) refuse("archive.entryType", { entry });
+  // After tar-stream applied a long-name header, so this is the name the entry goes by.
+  if (name !== MANIFEST && !isEntryName(name)) refuse("archive.entryName", { entry });
+  const max = name === MANIFEST ? MAX_LINE_BYTES : maxBytes(name);
+  if (size > max) refuse("archive.tooLarge", { entry, max });
+  return { name, size };
+}
+
+/** The bytes inside an age file, each piece given only once authenticated. */
+async function* decrypted(source: AsyncIterable<Uint8Array>, key: ArchiveKey): AsyncGenerator<Uint8Array> {
+  let opened = false;
+  let ended = false;
+  let taken = 0;
+  let sourceError: unknown;
+  async function* pieces() {
+    try {
+      for await (const chunk of source) {
+        for (let at = 0; at < chunk.length; at += PIECE) {
+          if (!opened && taken > MAX_HEADER_BYTES) refuse("archive.notArchive");
+          const piece = chunk.subarray(at, at + PIECE);
+          taken += piece.length;
+          yield piece;
+        }
+      }
+    } catch (err) {
+      sourceError = err;
+      throw err;
+    }
+    ended = true;
+  }
+  const fail = (err: unknown, problem: MessageKey): never => {
+    if (err === sourceError || err instanceof SayError) throw err;
+    return refuse(problem);
+  };
+
+  // Identities are tried in order: the first checks the header before any work, the last is reached when the key didn't match.
+  const decrypter = new Decrypter();
+  decrypter.addIdentity({
+    unwrapFileKey(stanzas) {
+      if (stanzas.length !== 1) refuse("archive.notArchive");
+      const [kind, , logN] = stanzas[0]!.args;
+      if ("passphrase" in key && kind === "scrypt" && Number(logN) > SCRYPT_LOG_N) refuse("archive.workFactor");
+      return null;
+    },
+  });
+  if ("passphrase" in key) decrypter.addPassphrase(typed(key.passphrase));
+  else decrypter.addIdentity(key.identity);
+  decrypter.addIdentity({ unwrapFileKey: () => refuse("passphrase" in key ? "archive.wrongPassphrase" : "archive.wrongKey") });
+
+  const bytes = pieces();
+  try {
+    const plain = await decrypter.decrypt(ReadableStream.from(bytes)).catch((err: unknown) => fail(err, "archive.notArchive"));
+    opened = true;
+    let given = 0;
+    /** Whether the piece that failed is the last there is: only the last says so, thus a file cut short fails there. */
+    const atEnd = () => {
+      try {
+        return ended && plain.size(taken) - given <= PIECE;
+      } catch {
+        // No age file has this length.
+        return true;
+      }
+    };
+    try {
+      for await (const piece of plain) {
+        given += piece.length;
+        yield piece;
+      }
+    } catch (err) {
+      fail(err, atEnd() ? "archive.cutShort" : "archive.damaged");
+    }
+  } finally {
+    // Not awaited: a source that stalled would hold the refusal back.
+    bytes.return().catch(() => {});
+  }
+}

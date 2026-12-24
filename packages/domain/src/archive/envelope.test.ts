@@ -1,0 +1,371 @@
+import { Encrypter } from "age-encryption";
+import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pipeline } from "node:stream/promises";
+import { createReadStream, createWriteStream } from "node:fs";
+import { type Header, pack } from "tar-stream";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { FIELD_TYPES } from "../data/fields.ts";
+import { english, type Message, rendered } from "../messages/index.ts";
+import { type ArchiveKey, type ArchiveLock, moveKey, openArchive, SCRYPT_LOG_N, sealArchive } from "./envelope.ts";
+import { type ArchiveField, type ArchiveModel, type ArchiveRow, MAX_ENTRY_BYTES, MAX_LINE_BYTES } from "./format.ts";
+import { readArchive } from "./read.ts";
+import { writeArchive } from "./write.ts";
+
+let dir: string;
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "dispand-envelope-test-"));
+});
+afterEach(async () => {
+  // Whatever happened, nothing decrypted or half-written stays behind.
+  expect((await readdir(dir)).filter((name) => name.startsWith("archive-"))).toEqual([]);
+  await rm(dir, { recursive: true });
+});
+
+const PASSPHRASE = { passphrase: "correct horse battery staple" };
+
+async function* each<T>(items: Iterable<T>): AsyncGenerator<T> {
+  yield* items;
+}
+async function all<T>(items: AsyncIterable<T>): Promise<T[]> {
+  const found: T[] = [];
+  for await (const item of items) found.push(item);
+  return found;
+}
+const bytesOf = async (items: AsyncIterable<Uint8Array>) => new Uint8Array(Buffer.concat(await all(items)));
+
+const field = (id: string, tableId: string, position: number, over: Partial<ArchiveField> = {}): ArchiveField => ({
+  id,
+  tableId,
+  name: `Field ${id}`,
+  type: "text",
+  choices: [],
+  position,
+  referencesTableId: null,
+  ...over,
+});
+const TABLES = [
+  { id: "t1", name: "Companies", primitive: false, parentFieldId: null, parentRequired: false },
+  { id: "t2", name: "Contacts", primitive: true, parentFieldId: "f11", parentRequired: true },
+];
+const FIELDS = [
+  field("f1", "t1", 0),
+  field("f2", "t1", 1, { type: "long-text" }),
+  field("f3", "t1", 2, { type: "number" }),
+  field("f4", "t1", 3, { type: "checkbox" }),
+  field("f5", "t1", 4, { type: "date" }),
+  field("f6", "t1", 5, { type: "url" }),
+  field("f7", "t1", 6, { type: "attachment" }),
+  field("f8", "t1", 7, { type: "single-select", choices: [{ id: "c1", label: "Active" }] }),
+  field("f9", "t1", 8, { type: "reference", referencesTableId: "t2" }),
+  field("f10", "t2", 0),
+  field("f11", "t2", 1, { type: "reference", referencesTableId: "t1" }),
+];
+const ROWS: ArchiveRow[] = [
+  {
+    id: "r1",
+    tableId: "t1",
+    cells: { f1: "Acme", f2: "Two\nlines 🎉", f3: -1.5, f4: true, f5: "2026-02-28", f6: "https://example.com/a", f7: ["a1", "a2"], f8: "c1", f9: "r3" },
+  },
+  { id: "r2", tableId: "t1", cells: { f1: null } },
+  { id: "r3", tableId: "t2", cells: { f10: "Main contact", f11: "r1" } },
+];
+// The first is longer than several of age's pieces, so the archive has a middle.
+const FILES = [
+  { id: "a1", name: "../logo.png", mediaType: "image/png" as const, size: 300_001, bytes: new Uint8Array(300_001).map((_, n) => n * 7) },
+  { id: "a2", name: "empty.txt", mediaType: "application/octet-stream" as const, size: 0, bytes: new Uint8Array() },
+];
+const model = (): ArchiveModel => ({
+  workspace: "Acme",
+  tables: TABLES,
+  fields: FIELDS,
+  rows: each(ROWS),
+  files: FILES.map((f) => ({ ...f, bytes: each([f.bytes]) })),
+});
+const sealed = (lock: ArchiveLock) => bytesOf(sealArchive(lock, dir, (out) => writeArchive(out, model(), "dispand 0.1.0")));
+
+async function problems(bytes: Uint8Array | AsyncIterable<Uint8Array>, key: ArchiveKey): Promise<Message[]> {
+  const archive = await openArchive(bytes instanceof Uint8Array ? each([bytes]) : bytes, key, dir);
+  try {
+    const read = await readArchive(archive);
+    if (read.ok) throw new Error("the archive was accepted");
+    for (const p of read.problems)
+      for (const language of ["en", "fr"] as const) expect(rendered(language, p.key, p.values)).not.toMatch(/undefined|{{|archive\.\w/);
+    return read.problems;
+  } finally {
+    await archive.close();
+  }
+}
+
+test("a workspace reads back as written through the encrypted container, with a passphrase and with a move's key", async () => {
+  expect(new Set(FIELDS.map((f) => f.type))).toEqual(new Set(FIELD_TYPES));
+  const { identity, recipient } = await moveKey();
+  for (const [lock, key] of [
+    [PASSPHRASE, PASSPHRASE],
+    [{ recipient }, { identity }],
+  ] as const) {
+    const bytes = await sealed(lock);
+    expect(Buffer.from(bytes).toString("latin1")).not.toMatch(/Acme|manifest|ustar/);
+    const archive = await openArchive(each([bytes]), key, dir);
+    const read = await readArchive(archive);
+    if (!read.ok) throw new Error(JSON.stringify(read.problems));
+    expect(read.model).toMatchObject({ workspace: "Acme", tables: TABLES, fields: FIELDS });
+    expect(await all(read.model.rows)).toEqual(ROWS);
+    // In another order than the container's, and twice.
+    for (const at of [1, 0, 0]) expect(await bytesOf(read.model.files[at]!.bytes)).toEqual(FILES[at]!.bytes);
+    await archive.close();
+  }
+});
+
+test("what waits on disk, while writing and while reading, is encrypted", async () => {
+  const secret = "a-secret-in-a-row";
+  async function onDisk() {
+    const folder = (await readdir(dir)).find((name) => name.startsWith("archive-"))!;
+    const files = await readdir(join(dir, folder));
+    return Promise.all(
+      files.map(async (name) => ({ name, bytes: await readFile(join(dir, folder, name)), mode: (await stat(join(dir, folder, name))).mode & 0o777 })),
+    );
+  }
+  const { identity, recipient } = await moveKey();
+  let seen = 0;
+  const check = async () => {
+    for (const { name, bytes, mode } of await onDisk()) {
+      seen++;
+      expect(name).toMatch(/^\d+$/);
+      expect(mode).toBe(0o600);
+      expect(bytes.toString("latin1")).not.toContain(secret);
+    }
+  };
+  async function* rows(): AsyncGenerator<ArchiveRow> {
+    for (let n = 1; n <= 3_000; n++) yield { id: `r${n}`, tableId: "t1", cells: { f1: `${secret} ${"x".repeat(100)}` } };
+    await check();
+  }
+  const bytes = await bytesOf(
+    sealArchive({ recipient }, dir, (out) =>
+      writeArchive(out, { ...model(), tables: [TABLES[0]!], fields: [FIELDS[0]!], rows: rows(), files: [] }, "dispand 0.1.0"),
+    ),
+  );
+  expect(seen).toBeGreaterThan(0);
+  seen = 0;
+  const archive = await openArchive(each([bytes]), { identity }, dir);
+  expect((await readArchive(archive)).ok).toBe(true);
+  await check();
+  expect(seen).toBe(6);
+  await archive.close();
+});
+
+test("a passphrase is the same however its accents were typed", async () => {
+  const archive = await openArchive(each([await sealed({ passphrase: "caf\u00e9" })]), { passphrase: "cafe\u0301" }, dir);
+  expect((await readArchive(archive)).ok).toBe(true);
+  await archive.close();
+});
+
+test("a writer or a source that fails gives its own error, and a reader that stops early ends the writing", async () => {
+  const { identity, recipient } = await moveKey();
+  const broken = new Error("the database went away");
+  await expect(bytesOf(sealArchive({ recipient }, dir, () => Promise.reject(broken)))).rejects.toBe(broken);
+  const bytes = await sealed({ recipient });
+  async function* cut() {
+    yield bytes.subarray(0, 200_000);
+    throw broken;
+  }
+  await expect(problems(cut(), { identity })).rejects.toBe(broken);
+  for await (const _ of sealArchive({ recipient }, dir, (out) => writeArchive(out, model(), "dispand 0.1.0"))) break;
+  // A disk that fails is no problem of the archive's.
+  const archive = await openArchive(each([bytes]), { identity }, dir);
+  await archive.close();
+  await expect(readArchive(archive)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+test("a wrong passphrase and a wrong key each say so", async () => {
+  const wrong = await problems(await sealed(PASSPHRASE), { passphrase: "another" });
+  expect(wrong).toEqual([{ key: "archive.wrongPassphrase" }]);
+  expect(english(wrong[0]!.key)).toBe("This passphrase doesn't open this file.");
+  const bytes = await sealed({ recipient: (await moveKey()).recipient });
+  expect(await problems(bytes, { identity: (await moveKey()).identity })).toEqual([{ key: "archive.wrongKey" }]);
+  expect(await problems(bytes, PASSPHRASE)).toEqual([{ key: "archive.wrongPassphrase" }]);
+});
+
+test("a file cut short, one with a changed byte and one that isn't an archive each say so", async () => {
+  const { identity, recipient } = await moveKey();
+  const bytes = await sealed({ recipient });
+  const header = Buffer.from(bytes).indexOf("\n--- ") + 49;
+  const piece = 64 * 1024 + 16;
+  // Within a piece, by one byte, and exactly between two pieces.
+  for (const length of [200_000, bytes.length - 1, header + 16 + 2 * piece]) {
+    expect(await problems(bytes.subarray(0, length), { identity })).toEqual([{ key: "archive.cutShort" }]);
+  }
+  // In every piece but the last.
+  for (const at of [header + 16, bytes.length >> 1, header + 16 + 4 * piece - 1]) {
+    const changed = bytes.slice();
+    changed[at]! ^= 1;
+    expect(await problems(changed, { identity })).toEqual([{ key: "archive.damaged" }]);
+  }
+  const head = bytes.slice();
+  head[header - 10]! ^= 1;
+  // A key share that no key pair has, which the curve's own code refuses.
+  const weak = Buffer.from(
+    Buffer.from(bytes)
+      .toString("latin1")
+      .replace(/X25519 \S+/, `X25519 ${"A".repeat(43)}`),
+    "latin1",
+  );
+  for (const other of [head, weak, new Uint8Array(), new TextEncoder().encode("PK\u0003\u0004 not an archive\n"), bytes.subarray(0, 100)]) {
+    expect(await problems(other, { identity })).toEqual([{ key: "archive.notArchive" }]);
+  }
+});
+
+test("a header that never ends is refused without being held", async () => {
+  let read = 0;
+  async function* endless() {
+    for (;;) {
+      read += 65_536;
+      yield new Uint8Array(65_536).fill(65);
+    }
+  }
+  expect(await problems(endless(), PASSPHRASE)).toEqual([{ key: "archive.notArchive" }]);
+  expect(read).toBeLessThan(2 * 1024 * 1024);
+});
+
+test("a passphrase work factor over the cap is refused before any work", async () => {
+  const text = Buffer.from(await sealed(PASSPHRASE)).toString("latin1");
+  expect(text).toContain(` ${SCRYPT_LOG_N}\n`);
+  for (const logN of [SCRYPT_LOG_N + 1, 20, 30, 99999]) {
+    const started = performance.now();
+    expect(await problems(Buffer.from(text.replace(` ${SCRYPT_LOG_N}\n`, ` ${logN}\n`), "latin1"), PASSPHRASE)).toEqual([{ key: "archive.workFactor" }]);
+    expect(performance.now() - started).toBeLessThan(200);
+  }
+});
+
+/** A tar header and its body, by hand: what the packer wouldn't write. */
+function raw(name: string, size: string, body = "", type = "0"): Buffer {
+  const block = Buffer.alloc(512);
+  block.write(name, 0);
+  block.write("0000644\0", 100);
+  block.write(size, 124);
+  block.write("        ", 148);
+  block.write(type, 156);
+  block.write("ustar\0" + "00", 257);
+  block.write(
+    `${block
+      .reduce((n, byte) => n + byte, 0)
+      .toString(8)
+      .padStart(6, "0")}\0 `,
+    148,
+  );
+  const padded = Buffer.alloc(Math.ceil(body.length / 512) * 512);
+  padded.write(body);
+  return Buffer.concat([block, padded]);
+}
+const octal = (n: number) => n.toString(8).padStart(11, "0");
+const END = Buffer.alloc(1024);
+async function tarOf(...entries: (Partial<Header> & { name: string })[]): Promise<Buffer> {
+  const tar = pack();
+  for (const entry of entries)
+    if (!entry.type || entry.type === "file") tar.entry(entry, "x");
+    else tar.entry(entry);
+  tar.finalize();
+  return Buffer.concat((await all(tar)) as Uint8Array[]);
+}
+
+test("a tar made to harm, encrypted as it should be, is refused at the entry it lies about", async () => {
+  const { identity, recipient } = await moveKey();
+  const refused = async (tar: Uint8Array) => {
+    const encrypter = new Encrypter();
+    encrypter.addRecipient(recipient);
+    return problems(await encrypter.encrypt(tar), { identity });
+  };
+  const entryType = (entry: string) => [{ key: "archive.entryType", values: { entry } }];
+  const entryName = (entry: string) => [{ key: "archive.entryName", values: { entry } }];
+  expect(await refused(await tarOf({ name: "files/a1", type: "symlink", linkname: "/etc/passwd" }))).toEqual(entryType("files/a1"));
+  expect(await refused(await tarOf({ name: "files/a1", type: "link", linkname: "README.txt" }))).toEqual(entryType("files/a1"));
+  expect(await refused(await tarOf({ name: "files", type: "directory" }))).toEqual(entryType("files"));
+  expect(await refused(await tarOf({ name: "files/a1", type: "character-device" }))).toEqual(entryType("files/a1"));
+  // A type tar-stream doesn't know (GNU's sparse file).
+  expect(await refused(Buffer.concat([raw("files/a1", octal(1), "x", "S"), END]))).toEqual(entryType("files/a1"));
+  expect(await refused(await tarOf({ name: "../x" }))).toEqual(entryName("../x"));
+  expect(await refused(await tarOf({ name: "/etc/passwd" }))).toEqual(entryName("/etc/passwd"));
+  expect(await refused(await tarOf({ name: "README.txt" }, { name: "README.txt" }))).toEqual([{ key: "archive.twice", values: { record: "README.txt" } }]);
+
+  // Larger than declared: what is over is read as the next header.
+  expect(await refused(Buffer.concat([raw("files/a1", octal(1), "x".repeat(2_000)), END]))).toEqual([{ key: "archive.container" }]);
+  // Smaller than declared: the tar ends within it.
+  expect(await refused(raw("files/a1", octal(5_000), "x"))).toEqual([{ key: "archive.container" }]);
+  const huge = (entry: string, max: number) => [{ key: "archive.tooLarge", values: { entry, max } }];
+  expect(await refused(raw("workspace/rows.jsonl", octal(MAX_ENTRY_BYTES + 1)))).toEqual(huge("workspace/rows.jsonl", MAX_ENTRY_BYTES));
+  expect(await refused(raw("files/a1", "77777777777"))).toEqual(huge("files/a1", 10 * 1024 * 1024));
+  expect(await refused(raw("manifest.json", octal(MAX_LINE_BYTES + 1)))).toEqual(huge("manifest.json", MAX_LINE_BYTES));
+
+  // GNU's long name, then an extended header's name, size and a global one's: each over a harmless plain header.
+  const plain = raw("files/a1", octal(1), "x");
+  expect(await refused(Buffer.concat([raw("././@LongLink", octal(5), "../x\0", "L"), plain, END]))).toEqual(entryName("../x"));
+  expect(await refused(Buffer.concat([raw("pax", octal(13), "13 path=../x\n", "x"), plain, END]))).toEqual(entryType("../x"));
+  expect(await refused(Buffer.concat([raw("pax", octal(10), "10 size=9\n", "x"), plain, END]))).toEqual(entryType("files/a1"));
+  expect(await refused(Buffer.concat([raw("pax", octal(13), "13 path=../x\n", "g"), raw("pax", octal(8), "8 a=bcd\n", "x"), plain, END]))).toEqual(
+    entryType("../x"),
+  );
+  // The manifest is missing: a global header alone changed nothing.
+  expect(await refused(Buffer.concat([raw("pax", octal(13), "13 path=../x\n", "g"), plain, END]))).toEqual([
+    { key: "archive.missing", values: { entry: "manifest.json" } },
+  ]);
+});
+
+test("100,000 rows and some files go through a file on disk with bounded memory", { timeout: 180_000 }, async () => {
+  const gc = (globalThis as { gc?: () => void }).gc!;
+  const used = () => {
+    gc();
+    const { heapUsed, arrayBuffers } = process.memoryUsage();
+    return heapUsed + arrayBuffers;
+  };
+  const count = 100_000;
+  const before = used();
+  let peak = 0;
+  const sample = (n: number) => {
+    if (n % 10_000 === 0) peak = Math.max(peak, used() - before);
+  };
+  // About 200 MB of rows in all.
+  const filler = "x".repeat(2_000);
+  async function* rows(): AsyncGenerator<ArchiveRow> {
+    for (let n = 1; n <= count; n++) {
+      sample(n);
+      yield { id: `r${n}`, tableId: "t1", cells: { f1: `${n} ${filler}` } };
+    }
+  }
+  const megabyte = new Uint8Array(1024 * 1024);
+  const { identity, recipient } = await moveKey();
+  const path = join(dir, "acme.dispand");
+  const files = [1, 2, 3].map((n) => ({
+    id: `a${n}`,
+    name: "b",
+    mediaType: "application/octet-stream" as const,
+    size: 5 * megabyte.length,
+    bytes: each(Array<Uint8Array>(5).fill(megabyte)),
+  }));
+  await pipeline(
+    sealArchive({ recipient }, dir, (out) =>
+      writeArchive(out, { workspace: "Acme", tables: [TABLES[0]!], fields: [FIELDS[0]!], rows: rows(), files }, "dispand 0.1.0"),
+    ),
+    async function* (bytes: AsyncIterable<Uint8Array>) {
+      let n = 0;
+      for await (const chunk of bytes) {
+        sample(++n * 500);
+        yield chunk;
+      }
+    },
+    createWriteStream(path),
+  );
+  expect((await stat(path)).size).toBeGreaterThan(200_000_000);
+  const archive = await openArchive(createReadStream(path), { identity }, dir);
+  const read = await readArchive(archive);
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  let n = 0;
+  for await (const row of read.model.rows) {
+    sample(++n);
+    if (row.id !== `r${n}`) throw new Error(`${row.id} at ${n}`);
+  }
+  expect(n).toBe(count);
+  for (const file of read.model.files) for await (const _ of file.bytes);
+  await archive.close();
+  expect(peak).toBeLessThan(80 * 1024 * 1024);
+});
