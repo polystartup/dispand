@@ -256,6 +256,13 @@
   read-only tools (`spending_month`, `spending_agent`, `spending_trigger`, `spending_job`) as the person their Job runs for.
   An agent's record (`agents.record`, `agents_record`) counts the Jobs its reader may read, never a conversation nor a consult. When its settings
   changed, every reader is told; what the Audit says changed, only its kind and only to whoever may read the Audit (`manages`, `rpc/context.ts`).
+- **A person's access tokens end with their access to the workspace.** A member or a manager makes tokens for scripts, each
+  for the workspace it was made in; it gives the role its person has there at each use, and none once they only read it
+  (one made a member again finds it working, until its end). Taking them off the workspace or out of the organization, deleting
+  them, or a transfer that leaves the former owner unassigned, deletes their tokens there in the same transaction, each with its
+  `token.ended` row, so a person invited again finds none; a token being made at that moment waits for the removal or is
+  ended by it, as making one holds its person's memberships. A member lists and revokes only their own, in the workspace they are
+  in; a manager also the others' there.
 - **Workspace access to a job is checked against the current membership.** The job belongs to one workspace.
   Its organization owners can read it. Other organization members need an assignment to that workspace.
   Inside the workspace, one condition decides who reads a run (`readableRun`, `workspace/access.ts`, below). A job link allows inspection of an agent job the reader may read and the messages committed to its transcript,
