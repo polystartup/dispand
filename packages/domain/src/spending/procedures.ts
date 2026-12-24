@@ -96,6 +96,8 @@ async function changing(w: Writer, write: (tx: Tx, at: Setter) => Promise<Change
   });
   // Its items close first in the release, letting what they still hold be told reached again (`Engine.budgetChanged`).
   await release();
+  // A change of time zone may have closed an ended period's item in its own transaction (`setTimeZone`).
+  if (made!.setting === "timeZone") w.engine.questionChanged(w.at.workspaceId);
   // A limit per Job changed: the Jobs past it now sit on their source's Approval, and those it let go leave it.
   if (
     (made!.setting === "jobLimit" || made!.setting === "agentJobLimit" || made!.setting === "triggerJobLimit") &&

@@ -305,7 +305,8 @@ export async function budgetZone(db: Db, zone: string, now: Date): Promise<strin
 
 /**
  * Joins to `ended`, a period's row, its subject's row among `current`: its spend, its top-up, the calls under way that
- * reserve on it and its Inbox items. `current`'s reach is the one kept, so the joined period is told reached if it is.
+ * reserve on it and its Inbox items. `current`'s reach is the one kept, so the joined period is told reached if it is;
+ * `ended`'s own item closes at its reset, so one top-up answers the joined period.
  */
 async function joinCurrent(tx: Tx, ended: typeof spending.$inferSelect, current: SQL | undefined) {
   const [row] = await tx
@@ -321,6 +322,9 @@ async function joinCurrent(tx: Tx, ended: typeof spending.$inferSelect, current:
     )
     .for("update");
   if (!row) return;
+  // Imported at use: `items.ts` reads this module.
+  const { closeEnded } = await import("./items.ts");
+  await closeEnded(tx, ended.workspaceId, ended.id, ended.periodEnd!);
   await tx.update(spendingReservations).set({ spendingId: ended.id }).where(eq(spendingReservations.spendingId, row.id));
   await tx.update(questions).set({ spendingId: ended.id }).where(eq(questions.spendingId, row.id));
   await tx.delete(spending).where(eq(spending.id, row.id));
