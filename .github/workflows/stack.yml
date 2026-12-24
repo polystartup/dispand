@@ -1,6 +1,6 @@
 name: Stack position
 
-# Called first by the workflows with heavy jobs (ci.yml, runner-images.yml, runner-sandbox.yml):
+# Called first by ci.yml, which holds every heavy job:
 # `heavy` is "false" only on a lower pull request of a stack without the `full-ci` label
 # (.github/stack-heavy.sh). Those jobs then skip there, and the pull request on top runs them on a
 # head that holds this one's commits; the merge queue runs everything on every pull request. A job

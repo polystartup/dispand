@@ -152,3 +152,44 @@ jobs:
         working-directory: apps/cli
       - run: node test/try-smoke.mjs dispand-*.tgz
         working-directory: apps/cli
+
+  # .github/scrub.sh over the tree: on pull requests, in the merge queue and on main.
+  scrub:
+    uses: ./.github/workflows/scrub.yml
+
+  # The runner's sandbox tests on real gVisor.
+  sandbox:
+    needs: [stack]
+    if: needs.stack.outputs.heavy == 'true'
+    uses: ./.github/workflows/runner-sandbox.yml
+
+  # The runner images, built and checked on both architectures (main publishes them: runner-images.yml).
+  runner-images:
+    needs: [stack]
+    if: needs.stack.outputs.heavy == 'true' && github.event_name != 'push'
+    uses: ./.github/workflows/runner-images-check.yml
+
+  # The one check the merge queue requires for everything above: it fails when any of them failed,
+  # was cancelled or didn't run, and lets a heavy job be skipped only where `stack` succeeded and
+  # said so (a lower pull request of a stack). Add a new job's name to `needs` and to the lists below.
+  all:
+    name: All checks
+    needs: [stack, ci, postgres-check, self-host, packages, try, scrub, sandbox, runner-images]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          jq -e --arg event "$EVENT" '. as $n
+            | (.stack.outputs.heavy == "false") as $light
+            | ["stack", "ci", "postgres-check", "scrub"] as $always
+            | ["self-host", "packages", "try", "sandbox", "runner-images"] as $heavy
+            | (keys - $always - $heavy) == []
+            and all($always[]; $n[.].result == "success")
+            and all($heavy[]; $n[.].result == "success"
+              or ($light and $n[.].result == "skipped")
+              or (. == "runner-images" and $event == "push" and $n[.].result == "skipped"))
+          ' <<<"$NEEDS" || { echo "::error::A check failed, was cancelled or was skipped:"; jq -c 'map_values(.result)' <<<"$NEEDS"; exit 1; }

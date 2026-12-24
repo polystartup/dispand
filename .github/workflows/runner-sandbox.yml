@@ -1,32 +1,15 @@
 name: Runner sandbox
 
-# The runner's sandbox tests on real gVisor (`runsc`), on a GitHub-hosted VM.
+# The runner's sandbox tests on real gVisor (`runsc`), on a GitHub-hosted VM. Called from ci.yml, whose
+# "All checks" needs it.
 on:
-  pull_request:
-  merge_group:
-  push:
-    branches: [main]
+  workflow_call:
 
 permissions:
   contents: read
 
-# A new push to a pull request cancels the run of its older commit; other events (merge queue, main,
-# a release) each get a group of their own, so nothing else is cancelled or held.
-concurrency:
-  group: runner-sandbox-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
-  # Whether this run takes the sandbox tests: not on a lower pull request of a stack (stack.yml).
-  stack:
-    uses: ./.github/workflows/stack.yml
-    permissions:
-      contents: read
-      pull-requests: read
-
   sandbox:
-    needs: [stack]
-    if: needs.stack.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
