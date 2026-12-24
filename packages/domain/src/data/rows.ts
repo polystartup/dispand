@@ -24,7 +24,7 @@ import { StorableText } from "../text.ts";
 import { type Cell, CELL_LIMITS, cellSchema, cellText, type FieldSchema, takes } from "./fields.ts";
 import { adoptAttachments, attachmentBytes, attachmentsById, lockAttachments, MAX_FILE_BYTES, type AttachmentView } from "./files.ts";
 import { ColumnMap, type CsvFile, fieldNames, guessMap, mapProblem, readCsv, rowsOf } from "./import.ts";
-import { type Filter, filterValue, queryProblem, RowQuery, type Sort } from "./query.ts";
+import { type Filter, filterValue, Measure, queryProblem, RowQuery, type Sort, summaryProblem } from "./query.ts";
 import { MAX_FIELDS, publish } from "./tables.ts";
 import { DEFAULT_TIME_ZONE } from "../spending/limits.ts";
 import type { TableScope } from "../platform/bundles.ts";
@@ -481,8 +481,6 @@ const MAX_GROUPS = 200;
 const GROUP_LABEL = 200;
 
 const Step = z.enum(["day", "week", "month"]).default("day");
-// `fieldId`: an agent may give a name, as in a filter.
-const Measure = z.union([z.object({ op: z.literal("count") }), z.object({ op: z.enum(["sum", "average", "min", "max"]), fieldId: z.string().max(100) })]);
 const GroupBy = z.union([
   z.object({ fieldId: z.string().max(100), step: Step.describe("For a date field; a week starts on Monday") }),
   z.object({ createdAt: z.literal(true).describe("When the rows were created, in the workspace's time zone"), step: Step }),
@@ -536,17 +534,11 @@ const summary = readerProcedure
     const table = await requireTable(db, access.workspaceId, input.tableId);
     const fields = await fieldSchemas(db, table.id);
     const filters = input.query?.filters ?? [];
-    const problem = queryProblem({ filters, sort: [] }, fields);
-    if (problem) throw new ORPCError("BAD_REQUEST", message(problem.key, problem.values));
-    const fieldOf = (id: string) => {
-      const field = fields.find((f) => f.id === id);
-      if (!field) throw new ORPCError("BAD_REQUEST", message("data.field.notFound"));
-      return field;
-    };
     const { measure, groupBy } = input;
-    const measured = measure.op === "count" ? undefined : fieldOf(measure.fieldId);
-    if (measured && measured.type !== "number") throw new ORPCError("BAD_REQUEST", message("data.summary.notNumber", { field: measured.name }));
-    const grouped = groupBy && "fieldId" in groupBy ? fieldOf(groupBy.fieldId) : undefined;
+    const problem = summaryProblem(filters, measure, fields);
+    if (problem) throw new ORPCError("BAD_REQUEST", message(problem.key, problem.values));
+    const grouped = groupBy && "fieldId" in groupBy ? fields.find((f) => f.id === groupBy.fieldId) : undefined;
+    if (groupBy && "fieldId" in groupBy && !grouped) throw new ORPCError("BAD_REQUEST", message("data.field.notFound"));
     if (grouped && !["single-select", "checkbox", "reference", "date"].includes(grouped.type))
       throw new ORPCError("BAD_REQUEST", message("data.summary.notGroupable", { field: grouped.name }));
     annotate({
@@ -559,7 +551,7 @@ const summary = readerProcedure
       .select({ zone: workspaceSettings.budgetTimeZone })
       .from(workspaceSettings)
       .where(eq(workspaceSettings.workspaceId, access.workspaceId));
-    const n = measured ? cellAsNumeric(measured.id) : sql`null::numeric`;
+    const n = measure.op === "count" ? sql`null::numeric` : cellAsNumeric(measure.fieldId);
     const key = groupBy ? groupKey(groupBy, grouped, settings?.zone ?? DEFAULT_TIME_ZONE) : sql`null::text`;
     // The whole and its groups in one pass. `offset 0` keeps each cell read once: a long row is read whole for each key.
     const read = sql`

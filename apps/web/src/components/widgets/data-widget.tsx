@@ -1,4 +1,5 @@
 import type { FieldSchema } from "@dispand/domain/data/fields";
+import type { Filter, Measure } from "@dispand/domain/data/query";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
@@ -6,6 +7,7 @@ import { Trans, useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { useFormat } from "../../lib/format.ts";
 import { orpc } from "../../lib/api.ts";
+import { toDataSearch } from "../../lib/data-search.ts";
 import { useTableWatch } from "../../lib/table-watch.ts";
 import { AttachmentCell } from "../data/AttachmentCell.tsx";
 import { CellView } from "../data/CellView.tsx";
@@ -13,6 +15,7 @@ import { WidgetHeader } from "./WidgetHeader.tsx";
 import type { Widget } from "./WorkflowFormWidget.tsx";
 
 export type DataWidget = Extract<Widget, { type: "grid" | "table" }>;
+export type NumberWidgetData = Extract<Widget, { type: "number" }>;
 type Files = Parameters<typeof AttachmentCell>[0]["files"];
 
 /**
@@ -40,7 +43,7 @@ export function DataWidgetFrame({
   notice,
   children,
 }: {
-  widget: DataWidget;
+  widget: { id: string; title: string };
   editing: boolean;
   extra?: ReactNode;
   notice?: string;
@@ -84,8 +87,14 @@ export function WidgetCell({
   return <CellView field={field} value={value} references={references} />;
 }
 
-/** "Showing 100 of N · Open in Data". */
-export function OpenInData({ tableId, shown, total }: { tableId: string; shown: number; total: number }) {
+/** What a summary widget works out, in words: "Sum of Amount", or "Sum" while its field isn't known. */
+export function measureText(t: TFunction<["dashboard", "common", "data"]>, op: Measure["op"], field: string | undefined): string {
+  if (op === "count") return t("widget.measure.count");
+  return field === undefined ? t(`data:total.${op}`) : t(`widget.measure.${op}`, { field });
+}
+
+/** "Showing 100 of N · Open in Data", on the rows `filters` keep. */
+export function OpenInData({ tableId, shown = 0, total = 0, filters = [] }: { tableId: string; shown?: number; total?: number; filters?: Filter[] }) {
   const { t } = useTranslation("dashboard");
   const { number } = useFormat();
   return (
@@ -94,7 +103,9 @@ export function OpenInData({ tableId, shown, total }: { tableId: string; shown: 
         t={t}
         i18nKey={shown < total ? "widget.showingOpenInData" : "widget.openInData"}
         values={{ shown: number(shown), total: number(total) }}
-        components={{ go: <Link to="/settings/data/$tableId" params={{ tableId }} className="text-accent hover:underline" /> }}
+        components={{
+          go: <Link to="/settings/data/$tableId" params={{ tableId }} search={toDataSearch({ filters, sort: [] })} className="text-accent hover:underline" />,
+        }}
       />
     </p>
   );

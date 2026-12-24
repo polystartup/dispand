@@ -15,26 +15,27 @@ import {
   workflowVersions,
 } from "../db/schema.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
-import { queryProblem } from "../data/query.ts";
+import { queryProblem, summaryProblem } from "../data/query.ts";
 import { message, type MessageKey, type MessageValues } from "../messages/index.ts";
 import { newId } from "../ids.ts";
 import type { ReadingRole } from "../workspace/authorize.ts";
 import { type Admitted, memberProcedure, readerProcedure } from "../rpc/context.ts";
 import { StorableText } from "../text.ts";
-import { GridConfig, TableConfig } from "./config.ts";
+import { GridConfig, NumberConfig, TableConfig, type WidgetConfig } from "./config.ts";
 import { BREAKPOINTS, fits, GridPos, placeBelow } from "./layout.ts";
 import { use } from "./use.ts";
 import { missingTable, restore, versions } from "./versions.ts";
 
 const Title = z.string().trim().min(1).max(100);
 
-/** A widget as the client sees it: a workflow form, an agent trigger's form, or a Grid or Table widget with its table and fields. */
+/** A widget as the client sees it: a workflow form, an agent trigger's form, or a widget over a table (Grid, Table, Number) with its config. */
 function toWidget(w: typeof widgetsTable.$inferSelect) {
   const { id, pageId, title, layout } = w;
   const base = { id, pageId, title, layout };
   if (w.type === "workflow-form") return { ...base, type: "workflow-form" as const, workflowId: w.workflowId! };
   if (w.type === "trigger-form") return { ...base, type: "trigger-form" as const, triggerId: w.triggerId! };
   if (w.type === "grid") return { ...base, type: "grid" as const, tableId: w.tableId!, config: w.config as GridConfig };
+  if (w.type === "number") return { ...base, type: "number" as const, tableId: w.tableId!, config: w.config as NumberConfig };
   return { ...base, type: "table" as const, tableId: w.tableId!, config: w.config as TableConfig };
 }
 
@@ -169,9 +170,10 @@ const createForm = z.object({ pageId: z.string(), type: z.literal("workflow-form
 const createTriggerForm = z.object({ pageId: z.string(), type: z.literal("trigger-form"), triggerId: z.string(), title: Title.optional() });
 const createGrid = z.object({ pageId: z.string(), type: z.literal("grid"), tableId: z.string(), config: GridConfig, title: Title.optional() });
 const createTable = z.object({ pageId: z.string(), type: z.literal("table"), tableId: z.string(), config: TableConfig, title: Title.optional() });
+const createNumber = z.object({ pageId: z.string(), type: z.literal("number"), tableId: z.string(), config: NumberConfig, title: Title.optional() });
 
-/** The table's fields, when it is the owner's, in the page's workspace, and the config only uses them (a cover is a files field). */
-export async function checkConfig(db: Db, workspaceId: string, tableId: string, config: GridConfig | TableConfig) {
+/** The table's name, when it is in the page's workspace and the config only uses its fields (a cover is a files field, a measure's a number field). */
+export async function checkConfig(db: Db, workspaceId: string, tableId: string, config: WidgetConfig) {
   const [table] = await db
     .select({ name: tablesTable.name })
     .from(tablesTable)
@@ -185,6 +187,11 @@ export async function checkConfig(db: Db, workspaceId: string, tableId: string, 
   }));
   const byId = new Map(fields.map((f) => [f.id, f]));
   const bad = (key: MessageKey, values?: MessageValues) => new ORPCError("BAD_REQUEST", message(key, values));
+  if ("measure" in config) {
+    const problem = summaryProblem(config.filters, config.measure, fields);
+    if (problem) throw bad(problem.key, problem.values);
+    return table;
+  }
   if (new Set(config.fieldIds).size !== config.fieldIds.length) throw bad("pages.fieldTwice");
   if (config.fieldIds.some((id) => !byId.has(id))) throw bad("pages.fieldNotInTable");
   if ("coverFieldId" in config && config.coverFieldId !== undefined && byId.get(config.coverFieldId)?.type !== "attachment") {
@@ -198,7 +205,7 @@ export async function checkConfig(db: Db, workspaceId: string, tableId: string, 
 }
 
 const create = memberProcedure
-  .input(z.discriminatedUnion("type", [createForm, createTriggerForm, createGrid, createTable]))
+  .input(z.discriminatedUnion("type", [createForm, createTriggerForm, createGrid, createTable, createNumber]))
   .handler(async ({ input, context }) => {
     const page = await requireWidgetPage(context.db, context.actorId, context.access.workspaceId, input.pageId);
     if (input.type === "trigger-form") {
@@ -250,7 +257,7 @@ const create = memberProcedure
           config: input.config,
           layout: placeBelow(
             existing.map((w) => w.layout),
-            "data",
+            input.type === "number" ? "number" : "data",
           ),
         })
         .returning();
@@ -290,20 +297,24 @@ const create = memberProcedure
     return toWidget(row);
   });
 
-const UpdateConfig = GridConfig.extend({ sort: TableConfig.shape.sort });
+const UpdateConfig = z.union([GridConfig.extend({ sort: TableConfig.shape.sort }), NumberConfig]);
 
-/** Renames a widget, or sets what a Grid or Table widget shows (`config`, checked against its table). */
+/** Renames a widget, or sets what a widget over a table shows (`config`, checked against its table). */
 const update = memberProcedure
   .input(z.object({ id: z.string(), title: Title.optional(), config: UpdateConfig.optional() }))
   .handler(async ({ input, context }) => {
     const workspaceId = context.access.workspaceId;
     const widget = await requireWidget(context.db, context.actorId, workspaceId, input.id);
-    let config: GridConfig | TableConfig | undefined;
+    let config: WidgetConfig | undefined;
     if (input.config) {
       if (widget.type === "workflow-form" || widget.type === "trigger-form") throw new ORPCError("BAD_REQUEST", message("pages.formNoFields"));
-      // Only what the widget's type keeps: a Grid has a cover, a Table a sort.
-      const { fieldIds, coverFieldId, sort } = input.config;
-      config = widget.type === "grid" ? { fieldIds, coverFieldId } : { fieldIds, sort };
+      if ("measure" in input.config !== (widget.type === "number")) throw new ORPCError("BAD_REQUEST", message("pages.otherSettings"));
+      if ("measure" in input.config) config = input.config;
+      else {
+        // Only what the widget's type keeps: a Grid has a cover, a Table a sort.
+        const { fieldIds, coverFieldId, sort } = input.config;
+        config = widget.type === "grid" ? { fieldIds, coverFieldId } : { fieldIds, sort };
+      }
       await checkConfig(context.db, workspaceId, widget.tableId!, config);
     }
     const [row] = await context.db

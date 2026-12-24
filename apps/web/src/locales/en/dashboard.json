@@ -94,6 +94,7 @@
     "pick": "A form to start a workflow, or the rows of a table.",
     "pickGrid": "The rows of a table, as cards.",
     "pickTable": "The rows of a table, as a table.",
+    "pickNumber": "One figure worked out from the rows of a table.",
     "back": "Back",
     "workflows": "Workflows",
     "workflow": "Workflow: {{name}}",
@@ -103,6 +104,7 @@
     "data": "Data",
     "grid": "Grid",
     "table": "Table",
+    "number": "Number",
     "noTables": "Create a table first, in <go>Data</go>.",
     "tablesFailed": "Could not load the tables. Close this and try again."
   },
@@ -118,12 +120,17 @@
     "creationOrder": "Creation order",
     "direction": "Direction",
     "asc": "Ascending",
-    "desc": "Descending"
+    "desc": "Descending",
+    "measure": "Measure",
+    "count": "Number of rows",
+    "measureField": "Field",
+    "noNumberField": "This table has no number field."
   },
   "settings": {
     "label": "Settings of {{title}}",
     "title": "Widget settings",
-    "text": "The table's rows are shown with these fields."
+    "text": "The table's rows are shown with these fields.",
+    "textNumber": "The figure is worked out from the rows of the table that match these filters."
   },
   "widget": {
     "titleLabel": "Widget title",
@@ -140,6 +147,18 @@
     "tableGone": "This table no longer exists.",
     "tableFailed": "Could not load this table.",
     "fieldsDeleted": "The fields this widget showed were deleted. Choose others from its settings in Edit mode.",
+    "of_one": "of {{count, number}} row",
+    "of_other": "of {{count, number}} rows",
+    "measure": {
+      "count": "Rows",
+      "sum": "Sum of {{field}}",
+      "average": "Average of {{field}}",
+      "min": "Smallest value of {{field}}",
+      "max": "Largest value of {{field}}"
+    },
+    "noMatch": "No rows match these filters.",
+    "measureGone": "The field this widget totals was deleted. Choose another in its settings, in Edit mode.",
+    "filterGone": "A filter of this widget uses a field that was deleted. Remove it in its settings, in Edit mode.",
     "workflowGone": "This workflow is no longer available.",
     "workflowFailed": "Could not load this workflow.",
     "workflowRunsFailed": "Could not load this workflow's runs.",

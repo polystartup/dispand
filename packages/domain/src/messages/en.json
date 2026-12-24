@@ -910,6 +910,7 @@
     "manualTriggerForm": "Only a manual trigger can have a form.",
     "manualWorkflowForm": "Only a manual workflow can have a form.",
     "formNoFields": "A form has no fields to choose.",
+    "otherSettings": "These settings are for another type of widget.",
     "widgetTooWide": "A widget is wider than the {{grid}} grid."
   },
   "git": {

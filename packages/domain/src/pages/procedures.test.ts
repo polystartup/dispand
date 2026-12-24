@@ -232,6 +232,47 @@ test("grid and table widgets: create with the table's name, fields checked again
   await expect(call(router.widgets.update, { id: form.id, config: { fieldIds: [name.id] } }, { context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
 });
 
+test("a number widget keeps its filters and its measure, checked as a total's are", async () => {
+  const context = await ownerContext();
+  const page = await call(router.pages.create, { title: "Mine" }, { context });
+  const { table, name, price } = await projectsTable(context);
+  const create = (config: object, title?: string) =>
+    call(router.widgets.create, { pageId: page.id, type: "number", tableId: table.id, config, title } as never, { context });
+
+  // A count needs no field and no filter.
+  const count = await create({ measure: { op: "count" } });
+  expect(count).toMatchObject({ type: "number", title: "Projects", tableId: table.id, config: { filters: [], measure: { op: "count" } } });
+  const config = { filters: [{ fieldId: name.id, op: "contains", value: "a" }], measure: { op: "sum", fieldId: price.id } };
+  const sum = await create(config, "Sum of Price");
+  expect(sum).toMatchObject({ type: "number", title: "Sum of Price", config });
+  // It takes a part of the row, below the last widget.
+  expect(sum.layout.lg).toMatchObject({ y: count.layout.lg.y + count.layout.lg.h });
+  expect(sum.layout.lg.w).toBeLessThan(12);
+  expect((await call(router.pages.get, { id: page.id }, { context })).widgets).toEqual([count, sum]);
+
+  const refused = async (what: Promise<unknown>, key: string) => expect(what).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key } });
+  await refused(create({ measure: { op: "sum", fieldId: name.id } }), "data.summary.notNumber");
+  await refused(create({ measure: { op: "average", fieldId: "fld_nope" } }), "data.field.notFound");
+  const gone = await call(router.fields.create, { tableId: table.id, name: "Old", type: "text" }, { context });
+  await call(router.fields.delete, { id: gone.id }, { context });
+  const filtered = { filters: [{ fieldId: gone.id, op: "empty" }], measure: { op: "count" } };
+  await refused(create(filtered), "data.query.fieldGone");
+  await refused(create({ filters: [{ fieldId: price.id, op: ">", value: "abc" }], measure: { op: "count" } }), "data.cell.got.number");
+  await expect(create({ measure: { op: "sum" } })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  await expect(create({ filters: Array(21).fill(config.filters[0]), measure: { op: "count" } })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+  // Its settings change in place, checked the same way.
+  const update = (id: string, next: object) => call(router.widgets.update, { id, config: next } as never, { context });
+  const max = { filters: [], measure: { op: "max", fieldId: price.id } };
+  expect(await update(sum.id, max)).toEqual({ ...sum, config: max });
+  await refused(update(sum.id, filtered), "data.query.fieldGone");
+  await refused(update(sum.id, { filters: [], measure: { op: "min", fieldId: name.id } }), "data.summary.notNumber");
+  // Another type's settings are refused, both ways.
+  await refused(update(sum.id, { fieldIds: [price.id] }), "pages.otherSettings");
+  const grid = await call(router.widgets.create, { pageId: page.id, type: "grid", tableId: table.id, config: { fieldIds: [price.id] } }, { context });
+  await refused(update(grid.id, max), "pages.otherSettings");
+});
+
 test("a cover that isn't an attachment field is refused", async () => {
   const context = await ownerContext();
   const page = await call(router.pages.create, { title: "Mine" }, { context });

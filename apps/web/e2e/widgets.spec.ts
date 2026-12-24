@@ -1,4 +1,5 @@
 import { expect as baseExpect, test, type Page } from "@playwright/test";
+import { axeViolations } from "./axe.ts";
 import { openApp } from "./session.ts";
 import { rpc } from "./fixtures.ts";
 
@@ -15,6 +16,8 @@ async function shots(page: Page, name: string) {
   await page.screenshot({ path: test.info().outputPath(`${name}-dark.png`), animations: "disabled" });
   await page.setViewportSize({ width: 360, height: 780 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  // The widgets move to their places on the phone's grid.
+  await page.waitForTimeout(400);
   await page.screenshot({ path: test.info().outputPath(`${name}-phone-dark.png`), animations: "disabled", fullPage: true });
   await page.emulateMedia({ colorScheme: "light" });
   await page.waitForTimeout(400);
@@ -123,5 +126,83 @@ test("grid and table widgets show a table's rows and follow every change live", 
   await rpc(page, "tables/delete", { id: table.id });
   await page.goto(`/p/${created.id}`);
   await expect(page.getByText("Nothing here yet")).toBeVisible();
+  await rpc(page, "pages/delete", { id: created.id });
+});
+
+test("a number widget totals the rows its filters keep, exactly, and follows them", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await openApp(page);
+  const table = await rpc<{ id: string; fields: { id: string }[] }>(page, "tables/create", { name: "Receivables" });
+  const nameId = table.fields[0]!.id;
+  const amount = await rpc<{ id: string }>(page, "fields/create", { tableId: table.id, name: "Amount", type: "number" });
+  const add = (name: string, value: number) => rpc(page, "rows/create", { tableId: table.id, values: { [nameId]: name, [amount.id]: value } });
+  await add("Open 1", 1540.1);
+  await add("Open 2", 0.2);
+  await add("Paid 1", 99);
+  const created = await rpc<{ id: string }>(page, "pages/create", { title: "Figures" });
+  await page.goto(`/p/${created.id}`);
+
+  // With the keyboard: the sheet, the table, a filter, the measure and its field.
+  const open = page.getByRole("button", { name: "Add widget" });
+  await open.click();
+  const number = page.getByRole("button", { name: "Number", exact: true });
+  await expect(number).toBeEnabled();
+  await number.press("Enter");
+  await page.getByRole("combobox", { name: "Table", exact: true }).selectOption({ label: "Receivables" });
+  await page.getByRole("button", { name: "Add filter" }).press("Enter");
+  await page.getByRole("textbox", { name: "Filter value" }).fill("Open");
+  await page.getByRole("combobox", { name: "Measure" }).selectOption({ label: "Sum" });
+  await page.getByRole("combobox", { name: "Field", exact: true }).selectOption({ label: "Amount" });
+  expect(await axeViolations(page)).toEqual([]);
+  await shots(page, "number-form");
+  await page.getByRole("button", { name: "Add widget" }).press("Enter");
+  const sum = page.getByRole("region", { name: "Sum of Amount" });
+  await expect(sum.getByText("1,540.3", { exact: true })).toBeVisible();
+  await expect(sum.getByText("of 2 rows")).toBeVisible();
+
+  // Its other states beside it: no row kept, a figure too long for its box, a deleted field.
+  const widget = (title: string, config: object) => rpc(page, "widgets/create", { pageId: created.id, type: "number", tableId: table.id, title, config });
+  const measure = { op: "average", fieldId: amount.id };
+  await widget("Nothing matches", { filters: [{ fieldId: nameId, op: "is", value: "Nobody" }], measure });
+  await add("Long", 987654321098765.4);
+  await widget("Long figure", { filters: [{ fieldId: nameId, op: "is", value: "Long" }], measure });
+  const old = await rpc<{ id: string }>(page, "fields/create", { tableId: table.id, name: "Old", type: "number" });
+  await widget("Deleted field", { filters: [], measure: { op: "sum", fieldId: old.id } });
+  await rpc(page, "fields/delete", { id: old.id });
+  await page.reload();
+  await expect(page.getByText("No rows match these filters.")).toBeVisible();
+  await expect(page.getByText("The field this widget totals was deleted.")).toBeVisible();
+  const long = page.getByRole("region", { name: "Long figure" }).getByText("987,654,321,098,765.4");
+  await expect(long).toBeVisible();
+  expect(await axeViolations(page)).toEqual([]);
+  await shots(page, "number-widgets");
+  // On a phone too, a long figure stays in its box, on one line.
+  for (const width of [1280, 360]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await expect.poll(() => long.evaluate((el) => el.scrollWidth <= el.clientWidth && el.clientHeight < 60)).toBe(true);
+  }
+  await page.setViewportSize({ width: 1280, height: 1000 });
+
+  // A row added elsewhere reaches the figure by itself.
+  await add("Open 3", 10);
+  await expect(sum.getByText("1,550.3", { exact: true })).toBeVisible({ timeout: 20_000 });
+
+  // Edit mode: its settings, with the table fixed.
+  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("button", { name: "Settings of Sum of Amount" }).press("Enter");
+  await expect(page.getByRole("combobox", { name: "Table", exact: true })).toBeDisabled();
+  await expect(page.getByRole("textbox", { name: "Filter value" })).toHaveValue("Open");
+  await shots(page, "number-settings");
+  await page.getByRole("combobox", { name: "Measure" }).selectOption({ label: "Number of rows" });
+  await page.getByRole("button", { name: "Save" }).click();
+  const count = page.getByRole("region", { name: "Sum of Amount" });
+  await expect(count.getByText("3", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Done" }).click();
+
+  // Open in Data shows the same rows, by the address.
+  await count.getByRole("link", { name: "Open in Data" }).click();
+  await expect(page.getByRole("button", { name: "Filter (1)" })).toBeVisible();
+  await expect(page.getByText("3 of 3 rows", { exact: true })).toBeVisible();
+  await rpc(page, "tables/delete", { id: table.id });
   await rpc(page, "pages/delete", { id: created.id });
 });

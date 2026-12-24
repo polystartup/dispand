@@ -15,7 +15,7 @@ const MAX_SORTS = 3;
 const opsOf = (field: FieldSchema) => FILTER_OPS[field.type] as readonly FilterOp[];
 const problemOf = (filter: Filter, fields: FieldSchema[]) => queryProblem({ filters: [filter], sort: [] }, fields);
 /** A filter the server can run: the rest stay in the popover until they are complete. */
-const complete = (filter: Filter, fields: FieldSchema[]) => problemOf(filter, fields) === null;
+export const complete = (filter: Filter, fields: FieldSchema[]) => problemOf(filter, fields) === null;
 
 /**
  * Sort (up to 3 fields) and filter (up to 20 conditions, all of which must match) of the grid,
