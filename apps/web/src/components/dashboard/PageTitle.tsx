@@ -7,18 +7,20 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { orpc } from "../../lib/api.ts";
 import { useAskForPage } from "../../lib/ask-agent.ts";
+import { isReader } from "../../lib/roles.ts";
+import { useWorkspaces } from "../../lib/workspace.tsx";
 import { PageMenu } from "./PageMenu.tsx";
 
-/** A page's title as `children` shows it, and its "…" menu: Rename edits the title in place. `pinButton` also shows its pin, where there is room. */
-export function PageTitle({
-  page,
-  built,
-  pinButton,
-  inputClass,
-  menuClass,
-  onRestored,
-  children,
-}: {
+/**
+ * A page's title as `children` shows it, and its "…" menu: Rename edits the title in place. `pinButton` also shows its pin, where there is room.
+ * A Read-only person gets the title alone: renaming, pinning and the versions are a member's.
+ */
+export function PageTitle(props: TitleProps) {
+  const reader = isReader(useWorkspaces().current?.role);
+  return reader ? props.children(props.page.title) : <EditableTitle {...props} />;
+}
+
+type TitleProps = {
   page: { id: string; title: string };
   built: boolean;
   pinButton?: boolean;
@@ -26,7 +28,9 @@ export function PageTitle({
   menuClass?: string;
   onRestored?: (version: number) => void;
   children: (title: string) => ReactNode;
-}) {
+};
+
+function EditableTitle({ page, built, pinButton, inputClass, menuClass, onRestored, children }: TitleProps) {
   const { t } = useTranslation("dashboard");
   const [title, setTitle] = useState<string | null>(null);
   const menu = useRef<HTMLButtonElement>(null);

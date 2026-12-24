@@ -53,5 +53,9 @@
   "notFound": {
     "title": "Page introuvable",
     "link": "Retour à Dispand"
-  }
+  },
+  "readOnlyRefused": "Vous avez un accès en lecture seule : vous ne pouvez pas modifier ceci.",
+  "readOnlyOpens": "L’accès en lecture seule ouvre uniquement les Données et les Pages.",
+  "cantOpen": "Vous ne pouvez pas ouvrir ceci",
+  "goToData": "Aller aux Données"
 }

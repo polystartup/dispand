@@ -17,6 +17,7 @@ import { orpc } from "../lib/api.ts";
 import { useFormat } from "../lib/format.ts";
 import { useStored, useText } from "@/lib/message";
 import { useWorkspaces } from "../lib/workspace.tsx";
+import { managesWorkspace } from "../lib/roles.ts";
 
 const KINDS = ["git", "well-known"] as const;
 type Kind = (typeof KINDS)[number];
@@ -290,7 +291,7 @@ function FromLink({ id, host }: { id: string; host: string | undefined }) {
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-surface px-4 py-3 text-[13px] shadow-card">
       <p id={id} className={`min-w-0 flex-1 basis-60 ${current.role === "member" ? "text-danger" : "text-muted"}`}>
         {current.role === "member" ? t("markets.linkManagerOnly") : t("markets.fromLink")}
-        {current.role !== "member" && host && (
+        {managesWorkspace(current.role) && host && (
           <>
             {" "}
             <Trans t={t} i18nKey="markets.fetchedFrom" values={{ host }} components={[<span className="font-medium break-all text-fg" />]} />

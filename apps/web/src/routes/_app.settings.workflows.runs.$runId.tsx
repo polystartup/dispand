@@ -26,6 +26,7 @@ import { usePageTitle } from "../lib/page-title.ts";
 import { POLL_MS, refused, useRun } from "../lib/run-watch.ts";
 import { useStored } from "@/lib/message";
 import { useWorkspaces } from "../lib/workspace.tsx";
+import { managesWorkspace } from "../lib/roles.ts";
 
 export const Route = createFileRoute("/_app/settings/workflows/runs/$runId")({ component: RunPage });
 
@@ -125,7 +126,7 @@ function RunPage() {
   }).data?.[0];
   const conversation = found?.id === runId ? found : undefined;
   const { current } = useWorkspaces();
-  const manages = current !== undefined && current.role !== "member";
+  const manages = managesWorkspace(current?.role);
 
   const name = workflow.data?.name ?? job.data?.trigger.field.label;
   // Nothing of a run its reader may no longer read stays in the tab's title.

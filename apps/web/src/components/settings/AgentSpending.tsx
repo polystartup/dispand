@@ -7,6 +7,7 @@ import { useFormat } from "../../lib/format.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { refused } from "../../lib/run-watch.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
+import { managesWorkspace } from "../../lib/roles.ts";
 import { Choice } from "../spending/Choice.tsx";
 import { amountText, MAX_CENTS, MoneyInput, parseCents } from "../spending/MoneyInput.tsx";
 import { SpendAmount, useResetDate } from "../spending/ThisMonth.tsx";
@@ -43,7 +44,7 @@ export function SpendingLimits({ subject, name }: { subject: SpendingSubject; na
       : orpc.spending.trigger.queryOptions({ input: { triggerId: subject.triggerId } }),
   );
   const { current } = useWorkspaces();
-  const manages = current !== undefined && current.role !== "member";
+  const manages = managesWorkspace(current?.role);
   const [outcome, setOutcome] = useState<Outcome>(null);
   if (refused(read.error) || (read.error && !read.data))
     return (

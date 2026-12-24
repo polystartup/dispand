@@ -18,6 +18,8 @@ import { type DataSearch, parseDataSearch, toDataSearch } from "../lib/data-sear
 import { orpc } from "../lib/api.ts";
 import { usePageTitle } from "../lib/page-title.ts";
 import { refused } from "../lib/run-watch.ts";
+import { isReader } from "../lib/roles.ts";
+import { useWorkspaces } from "../lib/workspace.tsx";
 
 const TABS = ["rows", "triggers", "memory"] as const;
 
@@ -39,11 +41,13 @@ function TablePage() {
   const search = Route.useSearch();
   const { query, row } = useMemo(() => parseDataSearch(search), [search]);
   const queryClient = useQueryClient();
+  const reader = isReader(useWorkspaces().current?.role);
   const navigate = useNavigate({ from: Route.fullPath });
   const table = useQuery(orpc.tables.get.queryOptions({ input: { id: tableId } }));
   // A refused read keeps the last data: nothing of a table that can't be shown stays in the tab's title.
   usePageTitle(refused(table.error) ? undefined : table.data?.name);
-  const triggers = useQuery(tableTriggers(tableId));
+  // A reader has no Triggers tab: its procedures refuse them.
+  const triggers = useQuery({ ...tableTriggers(tableId), enabled: !reader });
   const [name, setName] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [settingEvents, setSettingEvents] = useState(false);
@@ -84,90 +88,111 @@ function TablePage() {
     );
   if (!table.data) return <p className="text-[14px] text-muted">{t("table.loading")}</p>;
 
+  const rowsView = (
+    <>
+      <Grid
+        tableId={tableId}
+        name={table.data.name}
+        fields={table.data.fields}
+        selectedField={search.field}
+        onSchemaChanged={schemaChanged}
+        query={query}
+        onQueryChange={setQuery}
+        onOpenRow={openRow}
+        requiredParent={table.data.parent?.required ? table.data.fields.find((f) => f.id === table.data.parent!.fieldId) : undefined}
+        readOnly={reader}
+      />
+      {row && <RowDetail key={row} tableId={tableId} rowId={row} fields={table.data.fields} onClose={() => openRow(undefined)} readOnly={reader} />}
+    </>
+  );
+
   return (
     <div data-wide>
       <Link to="/settings/data" className="mb-1 inline-flex min-h-11 items-center gap-1 text-[13px] text-muted hover:text-fg">
         <ChevronLeft size={14} aria-hidden /> {t("table.back")}
       </Link>
       <div className="mb-6 flex items-center gap-2">
-        <input
-          aria-label={t("table.name")}
-          value={name}
-          maxLength={100}
-          onChange={(e) => setName(e.target.value)}
-          onBlur={saveName}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
-            if (e.key === "Escape") {
-              setName(table.data?.name ?? "");
-              e.currentTarget.blur();
-            }
-          }}
-          className="min-h-11 min-w-0 flex-1 rounded-lg bg-transparent px-1 font-heading text-[1.75rem] font-semibold leading-tight tracking-[-0.035em] hover:bg-hover focus:bg-hover sm:text-[2.125rem]"
-        />
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" aria-label={t("table.menu")}>
-              <Ellipsis />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={() => setSettingEvents(true)}>
-              <Zap /> {t("table.events")}
-            </DropdownMenuItem>
-            <DropdownMenuItem variant="destructive" onSelect={() => setConfirmDelete(true)}>
-              <Trash2 /> {t("table.delete")}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {reader ? (
+          <>
+            <h1 className="min-h-11 min-w-0 truncate px-1 font-heading text-[1.75rem] font-semibold leading-tight tracking-[-0.035em] sm:text-[2.125rem]">
+              {table.data.name}
+            </h1>
+            <span className="shrink-0 rounded-full bg-hover px-2.5 py-0.5 text-[13px] font-medium text-muted">{t("table.readOnly")}</span>
+          </>
+        ) : (
+          <input
+            aria-label={t("table.name")}
+            value={name}
+            maxLength={100}
+            onChange={(e) => setName(e.target.value)}
+            onBlur={saveName}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.currentTarget.blur();
+              if (e.key === "Escape") {
+                setName(table.data?.name ?? "");
+                e.currentTarget.blur();
+              }
+            }}
+            className="min-h-11 min-w-0 flex-1 rounded-lg bg-transparent px-1 font-heading text-[1.75rem] font-semibold leading-tight tracking-[-0.035em] hover:bg-hover focus:bg-hover sm:text-[2.125rem]"
+          />
+        )}
+        {!reader && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" aria-label={t("table.menu")}>
+                <Ellipsis />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => setSettingEvents(true)}>
+                <Zap /> {t("table.events")}
+              </DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" onSelect={() => setConfirmDelete(true)}>
+                <Trash2 /> {t("table.delete")}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
       {rename.error && (
         <p role="alert" className="mb-4 text-[13px] text-danger">
           {rename.error.message}
         </p>
       )}
-      <StateTabs
-        label={t("table.tabs")}
-        tabs={TABS.map(
-          (tab) => [tab, tab === "triggers" && triggers.data ? t("table.tab.triggersCount", { count: triggers.data.length }) : t(`table.tab.${tab}`)] as const,
-        )}
-        selected={search.tab ?? "rows"}
-        onSelect={(next) => void navigate({ search: (prev) => ({ ...prev, tab: next === "rows" ? undefined : next, memory: undefined }) })}
-      >
-        <TabsPrimitive.Content value="rows">
-          <Grid
-            tableId={tableId}
-            name={table.data.name}
-            fields={table.data.fields}
-            selectedField={search.field}
-            onSchemaChanged={schemaChanged}
-            query={query}
-            onQueryChange={setQuery}
-            onOpenRow={openRow}
-            requiredParent={table.data.parent?.required ? table.data.fields.find((f) => f.id === table.data.parent!.fieldId) : undefined}
-          />
-          {row && <RowDetail key={row} tableId={tableId} rowId={row} fields={table.data.fields} onClose={() => openRow(undefined)} />}
-        </TabsPrimitive.Content>
-        <TabsPrimitive.Content value="triggers">
-          <TableTriggers
-            tableId={tableId}
-            tableName={table.data.name}
-            fields={table.data.fields}
-            primitive={table.data.primitive}
-            onEvents={() => setSettingEvents(true)}
-          />
-        </TabsPrimitive.Content>
-        <TabsPrimitive.Content value="memory">
-          <MemoryPanel
-            key={tableId}
-            where={{ scope: "table", tableId }}
-            selectedId={search.memory}
-            onDismissLink={() => navigate({ search: (prev) => ({ ...prev, memory: undefined }), replace: true })}
-          />
-        </TabsPrimitive.Content>
-      </StateTabs>
+      {reader ? (
+        rowsView
+      ) : (
+        <StateTabs
+          label={t("table.tabs")}
+          tabs={TABS.map(
+            (tab) =>
+              [tab, tab === "triggers" && triggers.data ? t("table.tab.triggersCount", { count: triggers.data.length }) : t(`table.tab.${tab}`)] as const,
+          )}
+          selected={search.tab ?? "rows"}
+          onSelect={(next) => void navigate({ search: (prev) => ({ ...prev, tab: next === "rows" ? undefined : next, memory: undefined }) })}
+        >
+          <TabsPrimitive.Content value="rows">{rowsView}</TabsPrimitive.Content>
+          <TabsPrimitive.Content value="triggers">
+            <TableTriggers
+              tableId={tableId}
+              tableName={table.data.name}
+              fields={table.data.fields}
+              primitive={table.data.primitive}
+              onEvents={() => setSettingEvents(true)}
+            />
+          </TabsPrimitive.Content>
+          <TabsPrimitive.Content value="memory">
+            <MemoryPanel
+              key={tableId}
+              where={{ scope: "table", tableId }}
+              selectedId={search.memory}
+              onDismissLink={() => navigate({ search: (prev) => ({ ...prev, memory: undefined }), replace: true })}
+            />
+          </TabsPrimitive.Content>
+        </StateTabs>
+      )}
 
-      {settingEvents && <PrimitiveDialog table={table.data} open={settingEvents} onOpenChange={setSettingEvents} onSaved={schemaChanged} />}
+      {!reader && settingEvents && <PrimitiveDialog table={table.data} open={settingEvents} onOpenChange={setSettingEvents} onSaved={schemaChanged} />}
 
       <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <DialogContent>

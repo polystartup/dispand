@@ -19,6 +19,7 @@ import { useSessionChange } from "../lib/sign-out-signal.ts";
 import { forgetRefusals, safeLink, useOrganizationRefusal, type OrganizationRefusal } from "../lib/organization-refusal.ts";
 import { useWorkspaces } from "../lib/workspace.tsx";
 import { useHydratedMark } from "../lib/hydrated-mark.ts";
+import { isReader } from "../lib/roles.ts";
 
 export const Route = createFileRoute("/_app")({
   beforeLoad: ({ context, location }) => {
@@ -81,6 +82,7 @@ function Refused({ refusal }: { refusal: OrganizationRefusal }) {
 function Shell() {
   const { t } = useTranslation(["shell", "search"]);
   const { user } = Route.useRouteContext();
+  const reader = isReader(useWorkspaces().current?.role);
   // From the rendered matches, not `location`: that one changes when a navigation starts, before the next page shows.
   const assistant = useRouterState({ select: (state) => state.matches.some((match) => match.routeId === "/_app/assistant") });
   const router = useRouter();
@@ -90,7 +92,7 @@ function Shell() {
   const openSearch = (opener: HTMLElement) => setSearch({ opener });
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !isWorkspaceSearchShortcut(event)) return;
+      if (reader || event.defaultPrevented || !isWorkspaceSearchShortcut(event)) return;
       event.preventDefault();
       // Search can open from the navigation drawer. Other dialogs keep the keyboard until dismissed.
       if (document.querySelector('[data-state="open"]:is([data-slot="dialog-content"], [data-slot="sheet-content"]):not([data-navigation-drawer])')) return;
@@ -98,8 +100,8 @@ function Shell() {
     };
     document.addEventListener("keydown", shortcut);
     return () => document.removeEventListener("keydown", shortcut);
-  }, []);
-  usePendingQuestionsStream();
+  }, [reader]);
+  usePendingQuestionsStream(!reader);
 
   // The sheet is a mobile-only dialog: close it when the viewport becomes desktop-sized.
   useEffect(() => {
@@ -114,16 +116,18 @@ function Shell() {
   // One Sheet around trigger and content, so Radix returns focus to the trigger on close.
   return (
     <ChatSessionsProvider key={user.email}>
-      <WorkspaceSearch
-        open={!!search}
-        opener={search?.opener}
-        onOpenChange={(next) => !next && setSearch(null)}
-        person={user}
-        onSelectResult={() => {
-          leaveDrawerForResult.current = open;
-          setOpen(false);
-        }}
-      />
+      {!reader && (
+        <WorkspaceSearch
+          open={!!search}
+          opener={search?.opener}
+          onOpenChange={(next) => !next && setSearch(null)}
+          person={user}
+          onSelectResult={() => {
+            leaveDrawerForResult.current = open;
+            setOpen(false);
+          }}
+        />
+      )}
       <Sheet open={open} onOpenChange={setOpen}>
         <div className="min-h-dvh md:pl-[calc(16rem+env(safe-area-inset-left))]">
           <header
@@ -136,15 +140,17 @@ function Shell() {
               </button>
             </SheetTrigger>
             <DispandWordmark className="w-21" />
-            <button
-              type="button"
-              onClick={(event) => openSearch(event.currentTarget)}
-              aria-label={t("search:title")}
-              aria-haspopup="dialog"
-              className="ml-auto grid size-11 place-items-center rounded-lg text-muted hover:bg-hover"
-            >
-              <Search size={17} aria-hidden />
-            </button>
+            {!reader && (
+              <button
+                type="button"
+                onClick={(event) => openSearch(event.currentTarget)}
+                aria-label={t("search:title")}
+                aria-haspopup="dialog"
+                className="ml-auto grid size-11 place-items-center rounded-lg text-muted hover:bg-hover"
+              >
+                <Search size={17} aria-hidden />
+              </button>
+            )}
           </header>
 
           <aside

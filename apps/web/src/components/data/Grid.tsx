@@ -52,7 +52,7 @@ const same = (a: Cell | undefined, b: Cell) => JSON.stringify(a ?? null) === JSO
  */
 type Props = {
   tableId: string;
-  /** The table's name, for the downloaded file. */
+  /** The table's name, for the downloaded file and, for a reader, the label of its scrolling region. */
   name: string;
   fields: FieldSchema[];
   selectedField?: string;
@@ -63,6 +63,8 @@ type Props = {
   onOpenRow: (rowId: string) => void;
   /** The table's required parent field: a new row is created with its parent, picked in its form. */
   requiredParent?: FieldSchema;
+  /** A Read-only person: no edit, no new row, no delete, no field menu; a row opens in a read-only view. */
+  readOnly?: boolean;
 };
 
 /** A row's (or every row's) selection, pressed anywhere in its 44px. */
@@ -86,17 +88,18 @@ function rowName(row: Row, field: FieldSchema | undefined, files: Page["attachme
   return cellText(field, value);
 }
 
-/** A row's checkbox and the button that opens it, both named after the row. */
+/** A row's checkbox and the button that opens it, both named after the row; a reader gets the button alone. */
 function RowControls({
   name,
   selected,
   onSelect,
   onOpen,
-}: Readonly<{ name: string; selected: boolean; onSelect: (event: unknown) => void; onOpen: () => void }>) {
+  readOnly,
+}: Readonly<{ name: string; selected: boolean; onSelect: (event: unknown) => void; onOpen: () => void; readOnly: boolean }>) {
   const { t } = useTranslation("data");
   return (
     <span className="flex items-center gap-1">
-      <SelectBox label={t("grid.select", { name })} checked={selected} onChange={onSelect} />
+      {!readOnly && <SelectBox label={t("grid.select", { name })} checked={selected} onChange={onSelect} />}
       <button
         type="button"
         aria-label={t("grid.open", { name })}
@@ -286,7 +289,7 @@ function useReadWhenLeft(tableId: string, busy: boolean) {
   }, [busy, stale]);
 }
 
-export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, query, onQueryChange, onOpenRow, requiredParent }: Props) {
+export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, query, onQueryChange, onOpenRow, requiredParent, readOnly = false }: Props) {
   const { t } = useTranslation(["data", "common"]);
   const typeLabel = useFieldTypeLabel();
   const [adding, setAdding] = useState(false);
@@ -392,16 +395,15 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
     () => [
       {
         id: "select",
-        header: ({ table }) => (
-          <SelectBox label={t("grid.selectAll")} checked={table.getIsAllRowsSelected()} onChange={table.getToggleAllRowsSelectedHandler()} />
-        ),
+        header: ({ table }) =>
+          readOnly ? null : <SelectBox label={t("grid.selectAll")} checked={table.getIsAllRowsSelected()} onChange={table.getToggleAllRowsSelectedHandler()} />,
       },
       ...fields.map((field): ColumnDef<typeof features, Row> => ({
         id: field.id,
         accessorFn: (r) => r.values[field.id] ?? null,
       })),
     ],
-    [fields, t],
+    [fields, readOnly, t],
   );
 
   const table = useTable({
@@ -437,6 +439,8 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
     const field = fields[pos.col];
     const row = rows[pos.row];
     if (!field || !row) return;
+    // A reader's Enter opens the row: its fields in full, where a long value is read.
+    if (readOnly) return onOpenRow(row.id);
     if (field.type === "checkbox") return commit(pos, row.values[field.id] !== true);
     if (field.type === "attachment") return onOpenRow(row.id);
     setEditing({ initialText });
@@ -459,6 +463,8 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
     } else if (e.key === "Enter" || e.key === "F2" || (e.key === " " && fields[active.col]?.type === "checkbox")) {
       e.preventDefault();
       startEdit(active);
+    } else if (readOnly) {
+      return;
     } else if (e.key === "Backspace" || e.key === "Delete") {
       e.preventDefault();
       if (fields[active.col]?.type !== "attachment") commit(active, null);
@@ -489,8 +495,8 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
           <ViewBar fields={fields} query={query} onChange={onQueryChange} shown={total} total={filtered ? (all.data?.total ?? total) : total} />
         </div>
         <DownloadButton tableId={tableId} name={name} fields={fields} query={query} onMessage={setError} />
-        <ImportButton tableId={tableId} name={name} fields={fields} />
-        {selectedIds.length > 0 && (
+        {!readOnly && <ImportButton tableId={tableId} name={name} fields={fields} />}
+        {!readOnly && selectedIds.length > 0 && (
           <Button
             variant="outline"
             size="sm"
@@ -503,13 +509,18 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
           </Button>
         )}
       </div>
-      <div className="overflow-auto rounded-2xl @xl:scroll-pl-[19.5rem] has-[table:focus-visible]:outline-2 has-[table:focus-visible]:outline-offset-3 has-[table:focus-visible]:outline-accent">
+      <div
+        // A reader reaches the cells the scroll hides: the box takes the focus, and says which table it holds.
+        {...(readOnly && { role: "region", tabIndex: 0, "aria-label": name })}
+        className="overflow-auto rounded-2xl @xl:scroll-pl-[19.5rem] has-[table:focus-visible]:outline-2 has-[table:focus-visible]:outline-offset-3 has-[table:focus-visible]:outline-accent focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent"
+      >
         <table
           ref={gridRef}
           role="grid"
           aria-label={t("grid.rows")}
           aria-rowcount={total + 1}
           aria-activedescendant={activeCell && active ? cellId(activeCell.rowId, activeCell.fieldId) : undefined}
+          aria-readonly={readOnly || undefined}
           tabIndex={0}
           onKeyDown={onKeyDown}
           // The scrolling box around it shows the focus: it would clip the table's own outline.
@@ -542,7 +553,7 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
                           })()}
                           <span className="truncate text-fg">{field.name}</span>
                           <span className="ml-auto" />
-                          <FieldMenu field={field} fields={fields} tableId={tableId} onChanged={onSchemaChanged} onMoveFailed={setError} />
+                          {!readOnly && <FieldMenu field={field} fields={fields} tableId={tableId} onChanged={onSchemaChanged} onMoveFailed={setError} />}
                         </div>
                       ) : (
                         flexRender(header.column.columnDef.header, header.getContext())
@@ -550,9 +561,11 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
                     </th>
                   );
                 })}
-                <th scope="col" className="h-11 w-15 bg-soft px-2">
-                  <NewFieldPopover tableId={tableId} onCreated={onSchemaChanged} />
-                </th>
+                {!readOnly && (
+                  <th scope="col" className="h-11 w-15 bg-soft px-2">
+                    <NewFieldPopover tableId={tableId} onCreated={onSchemaChanged} />
+                  </th>
+                )}
               </tr>
             ))}
           </thead>
@@ -569,6 +582,7 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
                           selected={row.getIsSelected()}
                           onSelect={row.getToggleSelectedHandler()}
                           onOpen={() => onOpenRow(row.id)}
+                          readOnly={readOnly}
                         />
                       </td>
                     );
@@ -584,9 +598,15 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
                       role={c === 0 ? "rowheader" : "gridcell"}
                       data-field={field.name}
                       aria-selected={isActive}
+                      aria-readonly={readOnly || undefined}
                       onClick={(e) => {
                         // A click inside the open editor (caret, text, a choice) stays there.
                         if (e.target instanceof Element && e.target.closest("input, textarea, [role=listbox], button")) return;
+                        if (readOnly) {
+                          setActive({ row: r, col: c });
+                          focusGrid();
+                          return;
+                        }
                         if (heldByEditor(gridRef.current)) return;
                         if (isActive && !editing) startEdit({ row: r, col: c });
                         else if (field.type === "checkbox") commit({ row: r, col: c }, value !== true);
@@ -594,7 +614,7 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
                         if (!isActive) setEditing(null);
                         focusGrid();
                       }}
-                      onDoubleClick={() => !heldByEditor(gridRef.current) && startEdit({ row: r, col: c })}
+                      onDoubleClick={() => !readOnly && !heldByEditor(gridRef.current) && startEdit({ row: r, col: c })}
                       className={cn(
                         "relative h-12 max-w-60 bg-inherit px-2",
                         c === 0 && "@xl:sticky @xl:left-[6.5rem] @xl:z-[5]",
@@ -622,11 +642,14 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
                     </td>
                   );
                 })}
-                <td className="h-12 bg-inherit" />
+                {!readOnly && <td className="h-12 bg-inherit" />}
               </tr>
             ))}
           </tbody>
         </table>
+        {readOnly && !rowsQuery.isPending && !rowsQuery.error && rows.length === 0 && !filtered && (
+          <p className="px-4 py-3 text-[13px] text-muted">{t("grid.empty")}</p>
+        )}
         {rowsQuery.isPending && <p className="px-4 py-3 text-[13px] text-muted">{t("common:loading")}</p>}
         {rowsQuery.error && (
           <p role="alert" className="px-4 py-3 text-[13px] text-danger">
@@ -635,9 +658,11 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="ghost" size="sm" onClick={startAdding}>
-          <Plus /> {t("grid.newRow")}
-        </Button>
+        {!readOnly && (
+          <Button variant="ghost" size="sm" onClick={startAdding}>
+            <Plus /> {t("grid.newRow")}
+          </Button>
+        )}
         {rowsQuery.hasNextPage && (
           <Button variant="outline" size="sm" disabled={rowsQuery.isFetchingNextPage} onClick={() => void rowsQuery.fetchNextPage()}>
             {t("grid.loadMore")}

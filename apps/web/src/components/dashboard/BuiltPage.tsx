@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { api, orpc } from "../../lib/api.ts";
 import { useAskForPage } from "../../lib/ask-agent.ts";
 import type { PageCall } from "../../lib/page-calls.ts";
+import { isReader } from "../../lib/roles.ts";
+import { useWorkspaces } from "../../lib/workspace.tsx";
 import { ArtifactFrame } from "../ArtifactFrame.tsx";
 import { PageVersions } from "./PageVersions.tsx";
 
@@ -26,8 +28,12 @@ export function BuiltPage({
 }) {
   const { id } = page;
   const { t } = useTranslation("dashboard");
+  const { t: tc } = useTranslation("common");
   const queryClient = useQueryClient();
   const [failed, setFailed] = useState(false);
+  const reader = isReader(useWorkspaces().current?.role);
+  // The server refuses a reader's write; the shell knows the role, so it says why, whatever the refusal's wording.
+  const [refused, setRefused] = useState(false);
   const [built, setBuilt] = useState(latest);
   const [goingBack, setGoingBack] = useState(false);
   const askAgent = useAskForPage();
@@ -51,17 +57,23 @@ export function BuiltPage({
         return await api.pages.use({ id, version, call: call.name, input: call.arguments ?? {} });
       } catch (err) {
         // Maybe replaced since it was opened: read again, which then offers the new one.
+        if (reader) setRefused(true);
         if ((err as { code?: string }).code === "CONFLICT") void queryClient.invalidateQueries({ queryKey: orpc.pages.get.key({ input: { id } }) });
         throw err;
       }
     },
-    [id, version, queryClient],
+    [id, version, queryClient, reader],
   );
   return (
     <div data-fills-screen className="flex h-[calc(100dvh-3rem-var(--top-gap))] flex-col pb-[env(safe-area-inset-bottom)] md:h-dvh">
       <header ref={header} tabIndex={-1} data-focus-inset className="outline-none md:px-4 md:py-0.5">
         {heading(restored)}
       </header>
+      {reader && refused && (
+        <p role="status" className="bg-soft px-4 py-3 text-[14px]">
+          {tc("readOnlyRefused")}
+        </p>
+      )}
       {latest.version !== version && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-2 bg-soft py-1 pr-1 pl-4 text-[14px]">
           {t("page.newVersion")}

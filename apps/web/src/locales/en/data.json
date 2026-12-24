@@ -9,7 +9,10 @@
     "emptyTitle": "No table yet",
     "emptyText": "Tables hold what your workflows create and find.",
     "rows_one": "{{count}} row",
-    "rows_other": "{{count}} rows"
+    "rows_other": "{{count}} rows",
+    "emptyReaderTitle": "No tables yet",
+    "emptyReaderText": "A manager or member can create one.",
+    "readOnlyBanner": "You have read-only access. Ask a manager if you need to change something."
   },
   "table": {
     "tab": {
@@ -29,7 +32,8 @@
     "tabs": "Table",
     "confirm": "Delete “{{name}}”?",
     "confirmText": "Its fields, rows, files and memory are deleted too. This can't be undone.",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "readOnly": "Read-only"
   },
   "fieldType": {
     "text": "Text",
@@ -209,7 +213,8 @@
     "downloading": "Preparing…",
     "downloadFailed": "Could not download the rows: {{message}}",
     "downloadCut_one": "Only the first {{count}} row was downloaded.",
-    "downloadCut_other": "Only the first {{count}} rows were downloaded."
+    "downloadCut_other": "Only the first {{count}} rows were downloaded.",
+    "empty": "This table has no rows."
   },
   "import": {
     "open": "Import CSV",

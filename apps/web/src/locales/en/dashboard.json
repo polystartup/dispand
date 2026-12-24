@@ -29,7 +29,9 @@
     "createFailed": "Could not create the page. Try again.",
     "failed": "Could not load your pages.",
     "emptyTitle": "No pages yet",
-    "emptyText": "Ask an agent for a tool your team needs, such as a refund tracker. You approve it before anyone can open it."
+    "emptyText": "Ask an agent for a tool your team needs, such as a refund tracker. You approve it before anyone can open it.",
+    "emptyReaderTitle": "No pages yet",
+    "emptyReaderText": "A manager or member can create one."
   },
   "page": {
     "addWidget": "Add widget",

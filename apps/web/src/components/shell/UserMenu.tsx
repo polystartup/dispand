@@ -24,6 +24,7 @@ import { hasWorkspacePicker, WorkspacePickerDialog } from "./WorkspaceSwitcher.t
 import { useHasConnections } from "../settings/ConnectedApps.tsx";
 import { visibleWorkspaceDestinations } from "./workspace-destinations.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
+import { isReader, managesWorkspace } from "../../lib/roles.ts";
 import { isWorkspaceSearchShortcut } from "./WorkspaceSearch.tsx";
 
 /** One entry of a shell's account menu: a plain link, opened with a full page load. */
@@ -49,12 +50,27 @@ function ShellEntries({ workspace, person }: { workspace: ShellWorkspace | undef
   );
 }
 
+/** The workspace's destinations: a component of its own, so a Read-only person's menu never asks whether they have connections. */
+function Destinations({ workspace, onNavigate }: { workspace: ShellWorkspace; onNavigate: () => void }) {
+  const { t } = useTranslation("shell");
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const connected = useHasConnections();
+  return visibleWorkspaceDestinations(managesWorkspace(workspace.role), connected).map((item) => {
+    const selected = [item, ...item.aliases].some(({ to }) => pathname === to || pathname.startsWith(to + "/"));
+    return (
+      <DropdownMenuItem key={item.to} asChild onSelect={onNavigate}>
+        <Link to={item.to} aria-current={selected ? "page" : undefined} className={selected ? "bg-active font-medium" : undefined}>
+          {t(item.label)}
+        </Link>
+      </DropdownMenuItem>
+    );
+  });
+}
+
 function WorkspaceEntries({ workspace, onNavigate, onSwitch }: { workspace: ShellWorkspace; onNavigate: () => void; onSwitch: () => void }) {
   const { t } = useTranslation("shell");
   const { workspaces } = useWorkspaces();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
   const currentLabel = useId();
-  const connected = useHasConnections();
   return (
     <>
       <DropdownMenuSeparator />
@@ -71,16 +87,7 @@ function WorkspaceEntries({ workspace, onNavigate, onSwitch }: { workspace: Shel
           <ArrowLeftRight className="text-muted-foreground group-focus:text-inherit" aria-hidden />
         </DropdownMenuItem>
       )}
-      {visibleWorkspaceDestinations(workspace.role !== "member", connected).map((item) => {
-        const selected = [item, ...item.aliases].some(({ to }) => pathname === to || pathname.startsWith(to + "/"));
-        return (
-          <DropdownMenuItem key={item.to} asChild onSelect={onNavigate}>
-            <Link to={item.to} aria-current={selected ? "page" : undefined} className={selected ? "bg-active font-medium" : undefined}>
-              {t(item.label)}
-            </Link>
-          </DropdownMenuItem>
-        );
-      })}
+      {!isReader(workspace.role) && <Destinations workspace={workspace} onNavigate={onNavigate} />}
     </>
   );
 }
@@ -98,6 +105,8 @@ export function UserMenu({
   onSearch?: (opener: HTMLElement) => void;
 }) {
   const { t } = useTranslation("shell");
+  // A Read-only person's menu: profile, theme, language, sign out. Usage, Help and the workspace's entries lead where they are refused.
+  const reader = isReader(workspace?.role);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [error, setError] = useState(false);
@@ -163,7 +172,7 @@ export function UserMenu({
               <UserRound aria-hidden /> {t("account.profile")}
             </DropdownMenuItem>
           )}
-          {workspace && onNavigate && (
+          {workspace && onNavigate && !reader && (
             <DropdownMenuItem asChild onSelect={onNavigate}>
               <Link to="/usage">
                 <Gauge aria-hidden />
@@ -178,7 +187,7 @@ export function UserMenu({
           {workspace && onNavigate && <WorkspaceEntries workspace={workspace} onNavigate={onNavigate} onSwitch={() => setPicker(true)} />}
           <ShellEntries workspace={workspace} person={{ name: user.name, email: user.email }} />
           <DropdownMenuSeparator />
-          {onNavigate && (
+          {onNavigate && !reader && (
             <DropdownMenuItem asChild onSelect={onNavigate}>
               <Link to="/help">
                 <CircleHelp aria-hidden />
