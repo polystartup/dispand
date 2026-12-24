@@ -16,7 +16,7 @@ import { permissionsOf } from "../agents/test-support.ts";
 import { ownerContext, runnerWithClis } from "../runners/test-support.ts";
 import type { SetupPick } from "./setup.ts";
 import { unreadTable } from "./fs.ts";
-import { fixtureRepo, installReviewed, lawFirmMarket, removePlugin } from "./test-support.ts";
+import { dyingAfter, fixtureRepo, installReviewed, lawFirmMarket, removePlugin } from "./test-support.ts";
 import { say } from "../messages/index.ts";
 import { catalogEntry } from "../tools/catalog.ts";
 import { type FakeAction, startFakeMcp } from "../tools/test-server.ts";
@@ -588,6 +588,41 @@ test("the fixture's triggers are set up on its agents as the plugin's: its table
     );
     expect(own.overridden).toEqual([]);
     await call(router.triggers.delete, { id: own.id }, { context: ctx });
+  } finally {
+    remove();
+  }
+});
+
+test("a setup cut after any of its writes goes on from there: nothing is refused, and nothing is made twice", async () => {
+  const { ctx, pluginId, remove } = await installed(["legal-research"]);
+  try {
+    const harnessId = await cloudHarness(ctx);
+    const pick = { ...ALL, agents: AGENTS.map((name) => ({ name, harnessId })), triggers: TRIGGERS };
+    // One write per process, however many it takes.
+    for (let started = 0; ; started++) {
+      expect(started).toBeLessThan(40);
+      const { items, reviewed } = await call(router.plugins.setupPreview, { id: pluginId, pick }, { context: ctx });
+      if (!items.length) break;
+      const { outcomes } = await call(router.plugins.setUp, { id: pluginId, pick, reviewed }, { context: { ...ctx, db: dyingAfter(ctx.db, 1) } }).catch(
+        (error: Error) => {
+          expect(error.message).toBe("the process ended");
+          return { outcomes: [] };
+        },
+      );
+      // Only the death itself stops it, never a refusal.
+      expect(outcomes.flatMap((o) => (o.error ? [o.error] : [])).filter((e) => !("key" in e) || e.key !== "plugins.setup.failed")).toEqual([]);
+    }
+    const created = await createdOf(ctx, pluginId);
+    const ids = async (table: typeof tablesTable | typeof agentsTable | typeof triggersTable | typeof toolsTable) =>
+      (await ctx.db.select({ id: table.id }).from(table)).map((r) => r.id).sort();
+    expect(await ids(tablesTable)).toHaveLength(ALL.primitives.length);
+    expect(await ids(agentsTable)).toHaveLength(AGENTS.length);
+    expect(await ids(triggersTable)).toHaveLength(TRIGGERS.length);
+    // Each is the plugin's on record, a server or a catalog tool included.
+    expect(created.table!.toSorted()).toEqual(await ids(tablesTable));
+    expect(created.agent!.toSorted()).toEqual(await ids(agentsTable));
+    expect(created.trigger!.toSorted()).toEqual(await ids(triggersTable));
+    expect(created.tool!.toSorted()).toEqual(await ids(toolsTable));
   } finally {
     remove();
   }

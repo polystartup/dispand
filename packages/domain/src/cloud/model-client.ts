@@ -16,7 +16,8 @@ export type ChatFile = { id: string; name: string; bytes?: Uint8Array; omitted?:
 
 export type ChatItem =
   // `omission`: the line `budgetContext` puts where it left messages out of a call (never stored).
-  | { role: "user"; text: string; files?: ChatFile[]; omission?: true }
+  // `id`: the chat message or answer it is, which a session takes once (`CloudRunner.queue`).
+  | { role: "user"; text: string; files?: ChatFile[]; omission?: true; id?: string }
   // Completed provider-native output is replayed unchanged.
   | { role: "assistant"; text: string; toolCalls: ToolCall[]; raw: unknown }
   // An interrupted stream has text, but no completed provider output or executable tool calls.

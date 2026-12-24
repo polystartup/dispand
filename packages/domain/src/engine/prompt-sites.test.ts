@@ -72,7 +72,7 @@ const CLASSIFIED: Record<string, [Kind, number, string]> = {
   "cloud/runner.ts#CloudRunner.start": ["carried", 3, "the start's prompt, system prompt and initial conversation context"],
   "cloud/runner.ts#CloudRunner.modelCall": [
     "carried",
-    3,
+    2,
     "the queued messages and answers the engine sent, and the platform's reminder of the outputs to give",
   ],
 };

@@ -1,4 +1,5 @@
 import { call } from "@orpc/server";
+import type { Db } from "../db/client.ts";
 import { router } from "../rpc/router.ts";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -96,6 +97,22 @@ export function lawFirmMarket(caseLawUrl?: string) {
       repo.remove();
     },
   };
+}
+
+/** `db` in a process that ends once `n` writes committed: what it sends afterwards never arrives. */
+export function dyingAfter(db: Db, n: number): Db {
+  let left = n;
+  return new Proxy(db, {
+    get(target, key) {
+      const value = Reflect.get(target, key) as unknown;
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        if (left === 0) throw new Error("the process ended");
+        if (["transaction", "insert", "update", "delete"].includes(String(key))) left--;
+        return (value as (...args: unknown[]) => unknown).apply(target, args);
+      };
+    },
+  });
 }
 
 /**

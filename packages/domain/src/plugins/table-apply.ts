@@ -7,7 +7,6 @@ import { fields as fieldsTable, plugins as pluginsTable, rows as rowsTable, tabl
 import { fields, tables, workflowsUsingField } from "../data/tables.ts";
 import { reasonOf, say, type Text } from "../messages/index.ts";
 import { canonical } from "../platform/approvals.ts";
-import { recordCreated } from "../platform/proposals.ts";
 import type { PrimitiveDefinition } from "./definitions.ts";
 import { namesOwnTable, type TableNames } from "./fs.ts";
 import { type ActualTable, type TableChange, tableChanges } from "./table-merge.ts";
@@ -121,7 +120,7 @@ export async function applyTable(
     path: string[],
     procedure: unknown,
     input: object,
-    plugins: Pick<PluginContext, "pluginElement" | "pluginChoices"> = {},
+    plugins: Pick<PluginContext, "pluginElement" | "pluginRecord" | "pluginChoices"> = {},
   ): Promise<unknown> => {
     try {
       return await call(procedure as never, input as never, { context: { ...context, ...plugins } as never, path });
@@ -147,7 +146,7 @@ export async function applyTable(
     const def = change.field ? plan.next.fields.find((f) => lower(f.name) === lower(change.field!)) : undefined;
     const field = change.field ? fieldOf(change.field) : undefined;
     if (change.kind === "add" && def) {
-      const made = await run(
+      await run(
         change.key,
         ["fields", "create"],
         fields.create,
@@ -158,11 +157,9 @@ export async function applyTable(
           ...(def.choices ? { choices: def.choices } : {}),
           ...(def.references ? { referencesTableId: tableNamed(def.references) } : {}),
         },
-        { pluginElement: { pluginId: row.id, component: def.name } },
+        // Recorded as a setup records it: a later setup finds it by id.
+        { pluginElement: { pluginId: row.id, component: def.name }, pluginRecord: { pluginId: row.id, from: `field:${plan.kept.name}.${def.name}` } },
       );
-      // Recorded as a setup records it: a later setup finds it by id.
-      const id = (made as { id?: string } | undefined)?.id;
-      if (id) await recordCreated(context.db, row.id, "field", id, `field:${plan.kept.name}.${def.name}`);
     } else if (change.kind === "remove" && field) await run(change.key, ["fields", "delete"], fields.delete, { id: field.id });
     else if (change.kind === "retype" && field && def)
       await run(change.key, ["fields", "retype"], fields.retype, { id: field.id, type: def.type, dryRun: false }, { pluginChoices: def.choices });

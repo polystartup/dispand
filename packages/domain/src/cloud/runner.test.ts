@@ -278,6 +278,31 @@ test("a send during turn-end delivery starts a fresh identity and rejects the pr
   await vi.waitFor(async () => expect((await session()).status).toBe("idle"));
 });
 
+test("a chat message, a steer or an answer given as words that a restart sends again reaches the model once, its turn over or not", async () => {
+  const model = fakeModel(say("One."), say("Two."), say("Three."), say("Four."));
+  const { runner, sessionId, session } = await cloudChat(model);
+  const idle = () => vi.waitFor(async () => expect(await session()).toMatchObject({ status: "idle", queued: [] }));
+  const first = { table: "messages", id: "msg_1" } as const;
+  // Queued, its delivery never recorded: sent again while its turn runs, then once it is over.
+  expect(await runner.send(sessionId, "CALL one", [], first)).toBe(true);
+  expect(await runner.send(sessionId, "CALL one", [], first)).toBe(true);
+  await idle();
+  expect(await runner.send(sessionId, "CALL one", [], first)).toBe(true);
+  expect(await runner.steer(sessionId, "turn_gone", "msg_1", "CALL one")).toBe(true);
+  await idle();
+  expect(model.inputs).toHaveLength(1);
+  const words = { table: "questions", id: "q_1", orphaned: true } as const;
+  await runner.send(sessionId, "Yes", [], words);
+  await idle();
+  await runner.send(sessionId, "Yes", [], words);
+  await idle();
+  // The same words in another message are another message.
+  await runner.send(sessionId, "CALL one", [], { table: "messages", id: "msg_2" });
+  await idle();
+  expect(model.inputs).toHaveLength(3);
+  expect((await session()).items.flatMap((i) => (i.role === "user" ? [i.text] : []))).toEqual(["CALL one", "Yes", "CALL one"]);
+});
+
 test("a steer during the turn's last model call joins that turn: the turn goes on with it and ends once", async () => {
   let release!: () => void;
   const held = new Promise<void>((resolve) => {
@@ -1992,6 +2017,53 @@ test("a chat with no instructions makes no model call until the owner writes: th
   await whenRun(engine, runId, async () => model.inputs.length >= 1 || undefined);
   expect(model.inputs).toHaveLength(1);
   expect(model.inputs[0]!.items).toEqual([{ role: "user", text: "Hi" }]);
+});
+
+test("a chat message its session took before a restart, its delivery not recorded, is delivered without the model reading it again", async () => {
+  const model = fakeModel(say("Hello there."));
+  const noInstructions = (agentId: string): WorkflowDef => {
+    const def = chat(agentId);
+    return { ...def, trigger: { ...def.trigger, field: { ...def.trigger.field, prompt: "" } } as WorkflowDef["trigger"] };
+  };
+  const { context, engine, workflow } = await setup(noInstructions, { client: model.client });
+  const runId = await engine.startRun(workflow.id);
+  await engine.idle();
+  await engine.sendChat(runId, "Hi");
+  await vi.waitFor(async () => expect((await engine.db.select().from(cloudSessions))[0]).toMatchObject({ status: "idle", items: [{ text: "Hi" }, {}] }));
+  await engine.stop();
+  await engine.db.update(messages).set({ deliveredAt: null }).where(eq(messages.role, "user"));
+  const after = fakeModel(say("Hello again."));
+  const engine2 = createEngine(context.db, context.hub, context.secrets, context.dataEvents, { client: after.client });
+  onTestFinished(() => engine2.stop());
+  await engine2.recover();
+  await vi.waitFor(async () => expect((await engine2.db.select().from(messages).where(eq(messages.role, "user")))[0]!.deliveredAt).toBeTruthy());
+  await engine2.idle();
+  expect(after.inputs).toEqual([]);
+  // No turn runs for it: the chat holds no place of its harness.
+  expect(await stepOf(engine2, runId, "n_chat")).toMatchObject({ working: false, turnStatus: "idle" });
+  // The next message starts the next turn.
+  await engine2.sendChat(runId, "And now?");
+  await vi.waitFor(() => expect(after.inputs).toHaveLength(1));
+  expect(after.inputs[0]!.items.filter((i) => i.role === "user")).toEqual([
+    { role: "user", text: "Hi" },
+    { role: "user", text: "And now?" },
+  ]);
+});
+
+test("a chat message a former session took, owed to the chat's session now, is not marked delivered by the restart", async () => {
+  const model = fakeModel(say("Hello there."), say("Hello again."));
+  const { context, runner, sessionId, session } = await cloudChat(model);
+  await runner.send(sessionId, "Hi", [], { table: "messages", id: "msg_hi" });
+  await vi.waitFor(async () => expect((await session()).status).toBe("idle"));
+  const row = await session();
+  await context.db
+    .insert(cloudSessions)
+    .values({ ...row, id: "cs_former", items: [{ role: "user", text: "Mine", id: "msg_owed" }], status: "done", lastEvent: null });
+  const [step] = await context.db.select().from(stepRuns).where(eq(stepRuns.sessionId, sessionId));
+  await context.db.insert(messages).values({ id: "msg_owed", ownerId: context.ownerId, runId: step!.runId, stepRunId: step!.id, role: "user", text: "Mine" });
+  await new CloudRunner(context.db, context.secrets, { client: model.client, tools: fakeTools().tools }).recover();
+  const [owed] = await context.db.select().from(messages).where(eq(messages.id, "msg_owed"));
+  expect(owed!.deliveredAt).toBeNull();
 });
 
 test("a message the owner writes while a chat with no instructions starts is its first turn, once that start is written", async () => {

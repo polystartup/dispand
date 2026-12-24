@@ -366,7 +366,7 @@ async function showSetup(app: PlatformApp, job: JobIdentity): Promise<void> {
 type Outcome = {
   $item: number;
   tool: string;
-  outcome: "made" | "made before" | "being made" | "refused" | "refused before" | "not made";
+  outcome: "made" | "made before" | "being made" | "refused" | "refused before" | "interrupted" | "not made";
   id?: string;
   error?: string;
 };
@@ -402,7 +402,7 @@ export function applyProposal(app: PlatformApp, job: JobIdentity, proposalId: st
           outcomes.push({
             $item: index,
             tool: item.tool,
-            outcome: item.failed ? "refused before" : "made before",
+            outcome: item.interrupted ? "interrupted" : item.failed ? "refused before" : "made before",
             ...(item.createdId ? { id: item.createdId } : {}),
           });
           continue;
@@ -428,7 +428,12 @@ export function applyProposal(app: PlatformApp, job: JobIdentity, proposalId: st
       for (const [index, item] of first.entries()) if (index >= outcomes.length) outcomes.push({ $item: index, tool: item.tool, outcome: "not made" });
       const made = outcomes.filter((o) => o.outcome === "made" || o.outcome === "made before").length;
       const refusedBefore = outcomes.filter((o) => o.outcome === "refused before").map((o) => o.$item + 1);
-      result = stopped ? "stopped" : refusedBefore.length ? "partial" : "done";
+      const interrupted = outcomes.filter((o) => o.outcome === "interrupted").map((o) => o.$item + 1);
+      // Said however the apply ends: only the agent can find out whether it was made.
+      const check = interrupted.length
+        ? ` But item${interrupted.length > 1 ? "s" : ""} ${interrupted.join(", ")} ${interrupted.length > 1 ? "were" : "was"} cut short by a restart of Dispand and may have been made: check, then say what you found of each with setup_steps (settle, its $item as item). One you settle as not made is made by the next proposal_apply.`
+        : "";
+      result = stopped ? "stopped" : refusedBefore.length || check ? "partial" : "done";
       span.setAttributes({ "dispand.proposal.items": first.length, "dispand.proposal.made": made });
       if (stopped) {
         recordError(span, "stopped");
@@ -442,11 +447,15 @@ export function applyProposal(app: PlatformApp, job: JobIdentity, proposalId: st
         ok: true,
         output: {
           items: outcomes,
-          next: stopped
-            ? `${stopped}. The items after it weren't made. Tell the owner which were made and why it stopped; once the cause is fixed, call proposal_apply again to go on from the first item not made, or propose again what is left.`
-            : refusedBefore.length
-              ? `Every other item is made, but item${refusedBefore.length > 1 ? "s" : ""} ${refusedBefore.join(", ")} ${refusedBefore.length > 1 ? "were" : "was"} refused before and can't be made again: tell the owner, and propose again what is left.`
-              : "Every item is made.",
+          next: `${
+            stopped
+              ? `${stopped}. The items after it weren't made. Tell the owner which were made and why it stopped; once the cause is fixed, call proposal_apply again to go on from the first item not made, or propose again what is left.`
+              : refusedBefore.length
+                ? `Every other item is made, but item${refusedBefore.length > 1 ? "s" : ""} ${refusedBefore.join(", ")} ${refusedBefore.length > 1 ? "were" : "was"} refused before and can't be made again: tell the owner, and propose again what is left.`
+                : check
+                  ? "Every other item is made."
+                  : "Every item is made."
+          }${check}`,
           // What the conversation's setup still needs, as the card in the chat shows it: the done rule reads it.
           setup: await readSetup(app, job).catch((e: unknown) => {
             logError("setup readiness not read", e, { ref: job.runId });

@@ -24,6 +24,7 @@ import type { WorkflowDef } from "../workflows/model.ts";
 import { StorableText } from "../workflows/model.ts";
 import type { DataEvent } from "./events.ts";
 import { returnAttachments } from "./files.ts";
+import { holdPlugin, recordCreated } from "../plugins/created.ts";
 import { refuseOwnDelete } from "../plugins/overrides.ts";
 import { joinCreatedTable, tablesOfCaller } from "../platform/rights.ts";
 import { type Cell, Choice, convertCells, FIELD_TYPES, type FieldSchema, type FieldType, MAX_CHOICES } from "./fields.ts";
@@ -187,6 +188,7 @@ const create = memberProcedure.input(z.object({ name: Name })).handler(async ({ 
   const workspaceId = context.access.workspaceId;
   const table = await context.db
     .transaction(async (tx) => {
+      if (context.pluginRecord) await holdPlugin(tx, context.pluginRecord.pluginId);
       const element = context.pluginElement;
       const [table] = await tx
         .insert(tablesTable)
@@ -201,6 +203,7 @@ const create = memberProcedure.input(z.object({ name: Name })).handler(async ({ 
       await tx.insert(fieldsTable).values({ id: newId("fld"), ownerId: context.actorId, tableId: table!.id, name: "Name", type: "text", position: 0 });
       // Made by a Job: the table joins its rights in the same transaction, or isn't made.
       if (context.job) await joinCreatedTable(tx, context.job, table!.id);
+      if (context.pluginRecord) await recordCreated(tx, context.pluginRecord.pluginId, "table", table!.id, context.pluginRecord.from);
       const view = await tableView(tx, table!);
       await context.auditCall?.(tx, view.id);
       return view;
@@ -423,6 +426,7 @@ const createField = memberProcedure.input(FieldInput).handler(async ({ input, co
   }
   const field = await context.db
     .transaction(async (tx) => {
+      if (context.pluginRecord) await holdPlugin(tx, context.pluginRecord.pluginId);
       // The table it names: the owner's, and kept from being deleted meanwhile.
       if (input.referencesTableId !== undefined && input.referencesTableId !== input.tableId)
         await lockNaming(tx, context.access.workspaceId, input.tableId, input.referencesTableId);
@@ -444,6 +448,7 @@ const createField = memberProcedure.input(FieldInput).handler(async ({ input, co
         })
         .returning();
       await touch(tx, input.tableId);
+      if (context.pluginRecord) await recordCreated(tx, context.pluginRecord.pluginId, "field", field!.id, context.pluginRecord.from);
       await context.auditCall?.(tx, field!.id);
       return field!;
     })

@@ -261,6 +261,7 @@
     "unreadable": "an address that can't be read",
     "recorded": "What these items create is recorded in the plugin <0>{{plugin}}</0>.",
     "refused": "refused",
+    "interrupted": "cut short, may be done",
     "done": "done",
     "undone": "This can't be undone.",
     "notKept": "The draft doesn't keep: {{fields}}. Add them once the agent is made.",

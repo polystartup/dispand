@@ -55,7 +55,7 @@ An agent can ask for approval in its own words. The card shows the agent's text 
 
 An agent that changes how the workspace is set up, such as Stem, proposes changes instead of making them. The card opens on what the changes achieve, in the agent's words, or on "The agent asks you to approve these changes. Approving lets it make exactly these, once each." It shows each change: a table as its fields will be, with what changes marked, triggers on a schedule under **Schedules**, and the rest one by one. In the Inbox you answer with **Approve** or **Deny**; in the chat, with **Approve** or **Decline**.
 
-- Approving grants nothing beyond the listed changes. If one change is refused when the agent makes it, the changes already made stay made.
+- Approving grants nothing beyond the listed changes. If one change is refused when the agent makes it, the changes already made stay made. If the server stops while the agent makes a change, the agent goes on from there once it runs again; a change that may already have been made is marked “cut short, may be done” and isn't made again by itself. Ask the agent to check: if the change was made, the agent records it and goes on; if not, the agent makes it under the approval you gave.
 - If someone changes a workflow while a proposal to change it waits, approving doesn't undo their version: the agent's change is refused, and it proposes again from the workflow as it is.
 - A trigger or a workflow shows only the settings that do something for what starts it. For example, a button shows neither **Jobs at once** nor **Jobs an hour**, since each press starts a Job.
 - A change that can't be undone says "This can't be undone."

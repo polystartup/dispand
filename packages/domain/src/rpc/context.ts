@@ -94,11 +94,21 @@ export type InitialContext = {
   /** The choices a plugin's update gives the field it makes a single select (`plugins/table-apply.ts`). Server-owned; never built from request input. */
   pluginChoices?: Choice[];
   /**
+   * The plugin that lists what a create makes, under its definition's key (`plugins/created.ts`): written in the
+   * transaction that makes it, so a setup cut in between finds it. Server-owned; never built from request input.
+   */
+  pluginRecord?: { pluginId: string; from: string };
+  /**
    * A write that holds only while one field still has this value (a Stem decision,
    * `plugins/resolve.ts`): the element's update checks it under its row lock and refuses with
    * CONFLICT otherwise. Server-owned; never built from request input.
    */
   expectField?: { field: string; value: unknown };
+  /**
+   * The plugin's new values of the element an update changes (`plugins/update-procedures.ts`): kept underneath by that
+   * same write, which reads what differs from them as its owner's. Server-owned; never built from request input.
+   */
+  pluginUpstream?: Record<string, unknown>;
   /** The built page whose code makes the call (`pages/use.ts`): what it starts isn't started by hand. Server-owned; never built from request input. */
   fromPage?: string;
   /** The tables that page's approved version declares for the call (`pages/use.ts`): what it writes is checked against them as it writes (`tablesOfCaller`). Server-owned. */

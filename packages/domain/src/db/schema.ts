@@ -1521,8 +1521,8 @@ export const cloudSessions = pgTable(
     items: jsonb("items").$type<ChatItem[]>().notNull().default([]),
     status: text("status", { enum: CLOUD_SESSION_STATUSES }).notNull(),
     turnId: text("turn_id"),
-    // Chat messages that arrived during a turn: they join the history before the next model call.
-    queued: jsonb("queued").$type<(string | { text: string; files: MessageFile[] })[]>().notNull().default([]),
+    // Chat messages that arrived during a turn: they join the history before the next model call. `id`: the message's or answer's.
+    queued: jsonb("queued").$type<(string | { text: string; files?: MessageFile[]; id?: string })[]>().notNull().default([]),
     // The question the session waits on, for the tool call `callId` of the last assistant item.
     // `key`: the tool a permission question is about, so its answer stays with that tool.
     pending: jsonb("pending").$type<{ questionId: string; callId: string; payload: QuestionPayload; key?: string } | null>(),
@@ -1575,6 +1575,8 @@ export type ProposalItem = {
   /** The Name field a table starts with, once `tables_create` made it: what a later row's “Name” stands for. */
   nameFieldId?: string;
   failed?: true;
+  /** With `failed`: a restart cut its call, which may have made it all the same (`closeInterruptedItems`). */
+  interrupted?: true;
   /** Its row values or memory entry went with its run's content (`retention/runs.ts`): `input` holds only ids and a memory's scope. */
   contentRemoved?: true;
   toolPermissions?: { toolId: string | { $item: number }; unasked: string[]; target: string; strictTarget?: string }[];

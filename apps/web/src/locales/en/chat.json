@@ -304,6 +304,7 @@
     "managerFinishes": "A workspace manager finishes this.",
     "itemNamed": "{{what}}: {{name}}",
     "itemRefused": "Refused when it was made. Ask in this conversation to propose it again.",
+    "itemInterrupted": "Cut short when the server stopped, so it may have been made. Ask in this conversation to check.",
     "itemNotMade": "Not made yet. Ask in this conversation to go on.",
     "aManager": "a manager",
     "sentTo": "Sent to {{name}}: it waits for their approval in their Inbox.",
