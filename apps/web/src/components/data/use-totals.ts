@@ -4,6 +4,7 @@ import { onlineManager, useQueries, useQueryClient } from "@tanstack/react-query
 import { useId, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { orpc } from "../../lib/api.ts";
+import { refusal } from "../../lib/refusal.ts";
 import { useTableWatch } from "../../lib/table-watch.ts";
 import { summaryKey } from "./row-writes.ts";
 
@@ -74,13 +75,15 @@ export function useTotals(personId: string, tableId: string, fields: FieldSchema
     }),
   );
   const missing = queries.filter((q) => q.isError && !q.data).map((q) => q.error);
+  // Of the refreshes that failed, the first the server gave a reason for.
+  const refused = queries.map((q) => refusal(q.error, "")).find(Boolean);
   const tooSlow = missing.find((e) => (e as { data?: { key?: unknown } }).data?.key === "data.summary.tooSlow");
   // `announced`: a person waits for a figure they never had; one that only grew old is said without interrupting.
   let notice: { text: string; announced: boolean } | null = null;
   if (chosen.length > 0 && !online) notice = { text: t("summary.offline"), announced: false };
   else if (tooSlow) notice = { text: tooSlow.message, announced: true };
   else if (missing.length > 0) notice = { text: t("summary.failed"), announced: true };
-  else if (queries.some((q) => q.isError)) notice = { text: t("summary.stale"), announced: false };
+  else if (queries.some((q) => q.isError)) notice = { text: refused ?? t("summary.stale"), announced: false };
   return { offered: fields.some((f) => f.type === "number"), totals, choose, notice, noticeId };
 }
 export type Totals = ReturnType<typeof useTotals>;

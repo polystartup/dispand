@@ -84,6 +84,7 @@ Under the last row, each **Number** column has a cell that reads **Total**. Sele
 - Sums are exact: no cent is lost to rounding. An average shows at most two more decimals than the values of the field have. Empty cells don't count, and a dash means that no row has a number.
 - Your choice is kept for you in this browser, for this table and field. Other people don't see it.
 - Your own edits change the figure at once. Changes by other people or agents reach it within about 10 seconds, while the tab is visible.
+- If a figure can't be refreshed, the last one stays, with a line under the grid that says so, or says why when the figure can no longer be worked out.
 - With the keyboard, press the down arrow from a number cell of the last row to reach its total, then Enter to open the menu. The left and right arrows go to the other totals, and the up arrow goes back to the rows.
 
 A total that takes more than 5 seconds is refused with "Too many rows to total here. Filter the table to total fewer rows." It can happen on a table with a great many rows that hold long texts.

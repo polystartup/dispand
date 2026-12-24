@@ -210,6 +210,23 @@ test("a refresh that fails keeps the last figure and says so, without announcing
   expect((await screen.findByText("Could not work out the figure. Try again.")).getAttribute("role")).toBe("status");
 });
 
+test("a refresh the server refuses keeps the last figure and says why, once, even after a column that failed without a reason", async () => {
+  const words = "“Tax” doesn't hold numbers: only a number field can be totaled.";
+  localStorage.setItem("dispand.totals.user_1.tbl_1", JSON.stringify({ f_amount: "sum", f_tax: "sum" }));
+  fake.rows.summary.mockResolvedValue(total("5"));
+  const { client } = show({ fields: [name, amount, tax] });
+  await cell("Total of Amount: Sum 5. Change.");
+  await cell("Total of Tax: Sum 5. Change.");
+  fake.rows.summary.mockImplementation(({ measure }) =>
+    Promise.reject(measure.op !== "count" && measure.fieldId === "f_tax" ? Object.assign(new Error(words), { code: "BAD_REQUEST" }) : new Error("down")),
+  );
+  await act(() => client.invalidateQueries());
+  const line = await screen.findByText(words);
+  expect(line.getAttribute("role")).toBeNull();
+  expect(screen.queryByText("Could not refresh. Showing the last figure.")).toBeNull();
+  expect((await cell("Total of Tax: Sum 5. Change.")).getAttribute("aria-describedby")).toBe(line.id);
+});
+
 test("a figure that failed is asked again when the tab is shown", async () => {
   fake.rows.summary.mockRejectedValueOnce(new Error("down")).mockResolvedValue(total("7"));
   const { user } = show();
