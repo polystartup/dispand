@@ -64,8 +64,10 @@ function Agents() {
                 <span className="grid size-10 shrink-0 place-items-center">
                   {a.builtIn === "assistant" ? <StemMark size={24} /> : <Bot size={24} className="text-accent" aria-hidden />}
                 </span>
-                <span className="min-w-0 flex-1 truncate font-semibold">{qualifiedName(a.plugin?.name ?? null, a.name)}</span>
-                <span className="max-w-[40%] truncate text-sm text-muted">{harnessName.get(a.harnessId)}</span>
+                <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3">
+                  <span className="truncate font-semibold">{qualifiedName(a.plugin?.name ?? null, a.name)}</span>
+                  <span className="truncate text-sm text-muted">{harnessName.get(a.harnessId)}</span>
+                </span>
               </Link>
             </li>
           ))}

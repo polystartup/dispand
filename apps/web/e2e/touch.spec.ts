@@ -314,4 +314,26 @@ test.describe("a phone 390px wide and 664px high", () => {
     await page.waitForTimeout(700);
     expect(await shown()).toBe(true);
   });
+
+  test("the Workflows, Agents and Data lists: a name has the row's width", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 664 });
+    await openApp(page);
+    const { harnessId } = await writer(page);
+    const names = ["Quarterly customer review", "Quarterly customer report"];
+    for (const name of names) {
+      await rpc(page, "workflows/create", { name });
+      await rpc(page, "agents/create", { name, harnessId, systemPrompt: "" });
+      await rpc(page, "tables/create", { name });
+    }
+    for (const list of ["workflows", "agents", "data"]) {
+      await page.goto(`/settings/${list}`);
+      await hydrated(page);
+      for (const name of names) {
+        const label = page.getByRole("main").getByText(name, { exact: true });
+        await expect(label).toBeVisible();
+        expect(await label.evaluate((el) => el.scrollWidth - el.clientWidth), `${list}: ${name}`).toBe(0);
+      }
+      expect(await sidewaysOverflow(page)).toBe(0);
+    }
+  });
 });
