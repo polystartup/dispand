@@ -3,7 +3,8 @@ import { detectImage, type ImageType } from "../data/files.ts";
 import type { CloudHarnessConfig } from "../harnesses/cloud.ts";
 import { oneLine } from "../text.ts";
 
-export type ToolSpec = { name: string; description: string; inputSchema: Record<string, unknown> };
+/** `strict: false`: sent without strict mode, even when its schema fits it. */
+export type ToolSpec = { name: string; description: string; inputSchema: Record<string, unknown>; strict?: false };
 /** `cut`: its answer stopped before every call in it was finished, so it is answered as cut and never run (`runner.ts`). */
 export type ToolCall = { id: string; name: string; args: unknown; cut?: true };
 

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { MessageKey } from "../messages/index.ts";
 import { StorableText } from "../text.ts";
+import { widensWhenAbsent } from "../platform/strict-input.ts";
 
 // Pure: what a trigger is, for the procedures, the engine and the web app.
 
@@ -70,7 +71,7 @@ export const TriggerConfig = z.discriminatedUnion("kind", [
         .array(z.enum(["created", "updated", "deleted", "finished", "failed"]))
         .min(1)
         .max(3),
-      fields: z.array(z.string().max(100)).min(1).max(100).optional(),
+      fields: widensWhenAbsent(z.array(z.string().max(100)).min(1).max(100).optional()),
     })
     .refine((c) => c.tableId !== INTERACTION, { error: "triggers.invalid.interaction" satisfies MessageKey, path: ["tableId"] })
     .refine((c) => c.operations.every((o) => operationsOf(c.tableId).includes(o)), {
@@ -92,10 +93,12 @@ export const TriggerConfig = z.discriminatedUnion("kind", [
     kind: z.literal("poll"),
     toolId: z.string().max(100),
     action: z.string().min(1).max(200),
-    arguments: z
-      .record(z.string().max(200), z.unknown())
-      .refine((a) => JSON.stringify(a).length <= MAX_POLL_ARGUMENTS, "triggers.invalid.argumentsTooLarge" satisfies MessageKey)
-      .default({}),
+    arguments: widensWhenAbsent(
+      z
+        .record(z.string().max(200), z.unknown())
+        .refine((a) => JSON.stringify(a).length <= MAX_POLL_ARGUMENTS, "triggers.invalid.argumentsTooLarge" satisfies MessageKey)
+        .default({}),
+    ),
     itemsPath: z.string().trim().max(200).default(""),
     idPath: z.string().trim().min(1).max(200),
     interval: z.number().int().min(60).max(86_400).default(300),

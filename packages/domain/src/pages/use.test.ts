@@ -88,6 +88,43 @@ test("a page makes no call its version doesn't declare, whatever its person may 
   });
 });
 
+test("a published page whose code sends a field its call doesn't have goes on working, though an agent's call is refused it", async () => {
+  const s = await setup();
+  const on = [s.stock.id];
+  const id = await s.page({ addRows: on, changeRows: on, deleteRows: on, changeTables: on, createTables: true, deleteTables: on });
+  const more = { madeUp: 1 };
+  const row = (await s.use(id, "rows_create", { tableId: s.stock.id, ...more })) as { id: string };
+  expect(await s.use(id, "rows_update", { id: row.id, values: { [s.stock.nameField]: "Stock 3" }, ...more })).toEqual({ id: row.id });
+  await s.use(id, "rows_delete", { ids: [row.id], ...more });
+  const field = (await s.use(id, "fields_create", { tableId: s.stock.id, name: "Shelf", type: "text", ...more })) as { id: string };
+  await s.use(id, "fields_update", { id: field.id, name: "Rack", ...more });
+  await s.use(id, "fields_reorder", { tableId: s.stock.id, fieldIds: [field.id, s.stock.nameField], ...more });
+  await s.use(id, "fields_retype", { id: field.id, type: "number", dryRun: false, ...more });
+  await s.use(id, "fields_delete", { id: field.id, ...more });
+  await s.use(id, "tables_rename", { id: s.stock.id, name: "Stores", ...more });
+  expect(await s.use(id, "tables_create", { name: "Orders", ...more })).toMatchObject({ name: "Orders" });
+  await s.use(id, "tables_delete", { id: s.stock.id, ...more });
+  // Every call that changes data is above: a new one's page keeps working too.
+  expect(
+    Object.values(PAGE_POWERS)
+      .flatMap((p) => p.calls)
+      .filter((name) => PLATFORM_TOOLS.some((t) => t.name === name && (t.write || t.grant)))
+      .sort(),
+  ).toEqual([
+    "fields_create",
+    "fields_delete",
+    "fields_reorder",
+    "fields_retype",
+    "fields_update",
+    "rows_create",
+    "rows_delete",
+    "rows_update",
+    "tables_create",
+    "tables_delete",
+    "tables_rename",
+  ]);
+});
+
 test("only the page's latest version makes calls, only a built page, and only in its workspace", async () => {
   const s = await setup();
   const id = await s.page({ read: "all" });

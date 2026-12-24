@@ -43,7 +43,7 @@ export function createResponsesClient(h: ClientHarness, deps: ClientDeps): Model
                     name: t.name,
                     description: t.description,
                     parameters: t.inputSchema,
-                    strict: strictCompatible(t.inputSchema),
+                    strict: t.strict !== false && strictCompatible(t.inputSchema),
                   })),
                 }
               : {}),
