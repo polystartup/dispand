@@ -14,7 +14,7 @@ An organization holds people, and each workspace gives them a role. This page co
 | **Organization owner** | Once per organization | Everything, in every workspace of the organization. Needs no workspace role: the owner "Has every right in every workspace." |
 | **Workspace manager** | Per workspace | Everything a member can, plus: invite people to the workspace and revoke invitations, remove someone's access to it, see who has two-factor sign-in on, see **Audit**, **People** and **System**, and change budgets, limits per Job, prices and the time zone, tools, plugins, runners, harnesses and strict permissions. |
 | **Workspace member** | Per workspace | Use agents and chats, create and edit agents, work with tables, pages, memory and the Inbox, and read **Spending**. Members don't see **Audit**, **People** or **System** in the account menu. |
-| **Read-only** | Per workspace | Read **Data** (tables, their rows and their files) and **Pages**, and nothing else. A Read-only person can't change anything, has no agents, conversations, **Inbox** or notifications, and is never asked a question or for an approval: what waits for them goes to the managers. They can't connect AI apps. They keep their profile, language, theme and password. |
+| **Read-only** | Per workspace | Read **Data** (tables, their rows and their files) and **Pages**, and nothing else. A Read-only person can't change anything, has no agents, conversations, **Inbox** or notifications, and is never asked a question or for an approval: see [Change someone's role](#change-someones-role-owner-only) for what already waits for them. They can't connect AI apps. They keep their profile, language, theme and password. |
 
 Only the organization owner can:
 
@@ -118,7 +118,13 @@ Without one, whoever runs the server resets their password with the setup code: 
 
 The organization owner changes the role of a person who already has one in the workspace from their row on **People**, with the selector **Role for ...**: **Manager**, **Member** or **Read-only**. Choose **Change role** to save the role you picked. The owner's own row has no selector.
 
-Making someone **Read-only** asks first: "Make ... Read-only?" They lose access to agents, conversations and the Inbox, and their AI-app connections stop. Questions and approvals waiting for them go on to the people who would get them if they left. Choose **Make Read-only**, or **Keep ...** to leave the role as it is. Once it is saved, the page says "... is now Read-only.", or "... is now ..." for another role.
+Making someone **Read-only** asks first: "Make ... Read-only?" They lose access to agents, conversations and the Inbox, and their AI-app connections stop. Choose **Make Read-only**, or **Keep ...** to leave the role as it is. Once it is saved, the page says "... is now Read-only.", or "... is now ..." for another role.
+
+What waits for a person made Read-only goes where it would if they left the workspace:
+
+- **In their own chats:** the conversation stops, and the Questions and Approvals waiting in it expire. Nobody else gets them, except the Approval of a checkpoint, which goes on as one outside a chat does.
+- **Outside a chat, an Approval** goes on to the agent's creator, or to the organization owner when the creator can't open the workspace.
+- **Outside a chat, a Question** goes on to the agent's creator, then to the organization owner, while the agent's **May escalate** isn't **Disabled**. Otherwise the agent is told to decide without an answer. See [When agents ask agents or people](../agents/asking.md).
 
 ## When your role changes while you are signed in
 
