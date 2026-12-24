@@ -278,7 +278,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "engine/consulting.ts",
     "Consulting.openConsult",
-    'runId = await this.host.createJob(tx, { ownerId: q.ownerId, agentId: consultedId, cause: { kind: "consult", questionId: q.id, jobId: q.runId, depth: (asker!.cause?.depth ?? 0) + 1 }, firing: { type: "consult", questionId: q.id, outputs: consultOutputs({ question: q.payload.question, askingAgent }) }, rootId: asker!.rootId! });',
+    'runId = await this.host.createJob(tx, { ownerId: q.ownerId, agentId: consultedId, cause: { kind: "consult", questionId: q.id, jobId: q.runId, depth: (asker!.cause?.depth ?? 0) + 1 }, firing: { type: "consult", questionId: q.id, outputs: consultOutputs({ question: q.payload.question, askingAgent }) }, rootId: asker!.rootId!, startedBy: q.runId });',
     1,
     "identity",
   ],

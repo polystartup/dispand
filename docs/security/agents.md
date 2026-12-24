@@ -65,7 +65,8 @@
   Stem never opens one: its save refuses the name, a manager's too, and one it named before the table was marked counts for nothing. A connected AI app is Stem for its person.
   A trigger on the table's changes starts a Job only by the same rule for the trigger's owner, asked again as it starts (`lostScope`).
   Every yes to a Job marks its run first (`runs.managers_only`), in `mayOpenTable` itself, so nothing of the table reaches an unmarked run: a tool call, a proposal of an
-  item on it, a label, the table's memory at its start. A Job made from a change of its rows is marked as it is made; one that gets a
+  item on it, a label, the table's memory at its start. A Job made from a change of its rows is marked as it is made, and so is one a marked run
+  starts: a Job it consults, or one that a row it wrote sets off (`createJob`, `startedBy`). One that gets a
   consult's answer from a marked Job, in the transaction that records the answer, which is refused if the asker's person no longer manages the workspace.
   A marked Job writes no memory a member reads: only the table's own (one only managers open) and, in a private conversation, its person's private one.
   Its Questions and Approvals go to people who manage the workspace alone: each hop asks it too, read live, and whoever has one and manages it no more loses it at its next use or

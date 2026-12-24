@@ -13,7 +13,7 @@ A table can be **Managers only**. Then only the workspace's managers and the org
 
 An agent works on a Managers only table when a manager picked that table on the agent, and only for a manager: in a manager's conversation, on a button a manager pressed, or on a trigger a manager owns. **All tables** never includes it. For anyone else, the agent works on its other tables and doesn't find this one. Stem and connected AI apps never use such a table. A workflow's step on it runs only when the person whose run it is manages the workspace.
 
-Once a Job or a workflow run has used a Managers only table, only managers can read it, and its questions and approvals go to managers. A conversation stays yours: if you share it, only managers can open it. Such a Job saves nothing in the workspace's or the agent's memory.
+Once a Job or a workflow run has used a Managers only table, only managers can read it, and its questions and approvals go to managers. The same goes for the Jobs it starts, by asking another agent or by changing a row that a trigger watches. A conversation stays yours: if you share it, only managers can open it. Such a Job saves nothing in the workspace's or the agent's memory.
 
 ## Create a table
 

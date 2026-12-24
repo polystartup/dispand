@@ -53,11 +53,11 @@
   **A run that used it is a managers' record** (`runs.managers_only`, `engine/managers-mark.ts`; its Audit row is `job.managersOnly`): marked before it is told
   anything of the table, or as it writes there, and never unmarked, by the table opened again either. Only those who manage the workspace read it from then on
   (`readableRun`), and an open page of it ends for anyone else; a conversation stays its person's, whatever their role becomes, and sharing it opens it to
-  managers alone. No Job reads one but itself, even for a manager: which tables a run used isn't kept.
+  managers alone. No Job reads one but itself, even for a manager: which tables a run used isn't kept. A Job that such a run starts, by consulting an agent or by a
+  row it writes, is one from its creation (`inheritMark`), since what it is given may hold what that run read.
   Known limits: a table's name is unique in the workspace, so whoever makes a table of that name is told it is taken;
   a plugin's own files say what fields it defines, to every member; the ids of an agent's tables are listed to every member, without names;
-  what a run was told of the table before it was marked stays in its record, which its readers read as before; and a question a marked Job asks another
-  agent is in the consulted Job's record, which is marked only once that Job uses such a table itself.
+  what a run was told of the table before it was marked stays in its record, which its readers read as before.
   Deleting the table deletes its mark: a change of its rows still waiting for a trigger then may start a Job of an agent on every table, unmarked.
 - **A Read-only person has no role, but where the code asks for a reader by name.** The third workspace role (`reader`, shown as
   "Read-only") opens every table of the workspace but those only managers open, with its fields, rows, live view and the files in its cells, and the pages agents

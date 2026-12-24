@@ -3,6 +3,7 @@ import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { agents, eventFires, events, harnesses, roots, runs, tables, triggers, workspaces } from "../db/schema.ts";
 import { forced, settled, waitingSessions } from "../db/test-support.ts";
+import { writeRow } from "../data/rows.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { tableScope } from "../platform/rights.ts";
 import { router } from "../rpc/router.ts";
@@ -12,6 +13,7 @@ import { JOB, type TriggerConfig } from "../triggers/model.ts";
 import { Engine } from "./engine.ts";
 import { newRoot } from "./roots.ts";
 import { lostScope } from "./job-reads.ts";
+import { markManagersOnly } from "./managers-mark.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { Scheduler } from "./scheduler.ts";
 import { stored } from "../messages/index.ts";
@@ -721,4 +723,40 @@ test("managers only › a change of such a table starts a Job, marked as it is m
   await change("Rome");
   expect((await s.firesOf(trigger.id)).map((f) => f.status)).toEqual(["started", "out-of-scope"]);
   expect(await s.jobsOf(trigger.id)).toHaveLength(1);
+});
+
+test("managers only › a Job started by a row change of a managers' record, a Job's or a workflow's step's, is one from its creation", async () => {
+  const s = await setup();
+  const trigger = await s.watch(s.clerk.id);
+  const ada = await s.create({ [s.name.id]: "Ada" });
+  await s.scheduler.tick();
+  const writer = await s.agent("Writer");
+  const button = await call(
+    router.triggers.create,
+    { agentId: writer.id, name: "Go", instructions: "Go.", config: { kind: "manual", placement: "button" } },
+    { context: s.context },
+  );
+  const def = {
+    trigger: { type: "manual" as const, field: { id: "start", key: "start", type: "button" as const, label: "Start" } },
+    steps: [{ id: "ask", key: "ask", type: "agent" as const, name: "Ask", agentId: writer.id, prompt: "Go" }],
+    edges: [{ from: "start", to: "ask" }],
+  };
+  const workflow = await call(router.workflows.save, { name: "Pay", def }, { context: s.context });
+  /** What the write of a run of each kind starts, the run marked before it writes or not. */
+  const started = async (kind: "job" | "step", marked: boolean) => {
+    const runId = kind === "job" ? await s.engine.startJob(button.id, s.context.ownerId) : await s.engine.startRun(workflow.id);
+    if (marked) await markManagersOnly(s.context.db, runId, { tableId: "tbl_pay" });
+    const actor = kind === "job" ? { type: "job" as const, runId } : { type: "step" as const, runId, stepId: "ask" };
+    const { ownerId, workspaceId } = s.context;
+    const values = { [s.city.id]: `${kind} ${marked}` };
+    await s.context.db.transaction((tx) => writeRow(tx, { ownerId, workspaceId, tableId: s.clients.id, rowId: ada.id, values, actor }));
+    await s.scheduler.tick();
+    return (await s.jobsOf(trigger.id)).at(-1)!;
+  };
+  for (const kind of ["job", "step"] as const)
+    for (const marked of [false, true]) {
+      const job = await started(kind, marked);
+      expect(JSON.stringify(job.trigger)).toContain(`${kind} ${marked}`);
+      expect(job.managersOnly, `${kind} ${marked}`).toBe(marked);
+    }
 });

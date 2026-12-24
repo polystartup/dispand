@@ -1236,3 +1236,38 @@ test("managers only › an answer from a managers' record makes its asker one, a
   const again = await s.consult(late.asker.sessionId, s.expert.id);
   expect((await s.run(await s.consulted(again.id))).ownerId).toBe("man");
 });
+
+test("managers only › a managers' record's consult is one from its creation: a member reads neither, and what it asks goes to a manager", async () => {
+  const s = await setup();
+  const member = await personContext(s.context, "mem", "member");
+  const readable = async (runId: string) =>
+    call(router.runs.get, { runId }, { context: member }).then(
+      () => true,
+      (e: { code: string }) => (e.code === "NOT_FOUND" ? false : Promise.reject(e)),
+    );
+  /** A member's Job consults Expert, whose Job asks a person; `marked` first or not. */
+  const ask = async (marked: boolean) => {
+    const runId = await s.engine().startJob(s.trigger.id, "mem");
+    const sessionId = await s.sessionOf(runId);
+    if (marked) await markManagersOnly(s.context.db, runId, { tableId: "tbl_pay" });
+    const q = await s.consult(sessionId, s.expert.id, "Boss earns 9: is it right?");
+    const consultedId = await s.consulted(q.id);
+    const payload = { kind: "choice" as const, questions: [{ question: "Which year?", header: "Year", options: [{ label: "2026" }], multiSelect: false }] };
+    await s.emit(await s.sessionOf(consultedId), { type: "question", questionId: `rq_year_${marked}`, payload });
+    const [asked] = await s.context.db.select().from(questions).where(eq(questions.runId, consultedId));
+    return { runId, q, consultedId, addresseeId: asked!.addresseeId };
+  };
+  const plain = await ask(false);
+  expect(plain.addresseeId).toBe("mem");
+  expect([await readable(plain.runId), await readable(plain.consultedId)]).toEqual([true, true]);
+
+  const used = await ask(true);
+  expect((await s.run(used.consultedId)).managersOnly).toBe(true);
+  expect([await readable(used.runId), await readable(used.consultedId)]).toEqual([false, false]);
+  expect(used.addresseeId).toBe(s.context.ownerId);
+  const rows = await s.context.db
+    .select()
+    .from(audit)
+    .where(and(eq(audit.action, "job.managersOnly"), eq(audit.jobId, used.consultedId)));
+  expect(rows.map((r) => r.details)).toEqual([{ questionId: used.q.id }]);
+});
