@@ -173,6 +173,30 @@ test("a manager tops up the budget holding the chat, promising only what it does
   await vi.waitFor(() => expect(screen.queryByRole("status")).toBeNull());
 });
 
+test("the top-up stays off until the budgets are read again, so a second click can't add it twice; then it is the next budget's own", async () => {
+  const agent = held().holds[0] as Budget;
+  // Reset later, so topped up first.
+  const all: Budget = { ...agent, scope: "workspace", id: null, name: null, cents: 1_000, resetsAt: new Date(2026, 11, 1), period: "month" };
+  const both = (holds: Budget[]) => read({ paused: "step", holds, held: [{ stepRunId: "step_chat", holds, unpriced: false }] });
+  fake.spending.job.mockResolvedValue(both([agent, all]));
+  fake.spending.topUp.mockResolvedValue(undefined as never);
+  mount(true);
+  const first = await screen.findByRole<HTMLButtonElement>("button", { name: "Let it spend $3 more this month" });
+  let answer!: (read: Read) => void;
+  fake.spending.job.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+  const reads = fake.spending.job.mock.calls.length;
+  fireEvent.click(first);
+  await vi.waitFor(() => expect(fake.spending.job.mock.calls.length).toBeGreaterThan(reads));
+  expect(first.disabled).toBe(true);
+  fireEvent.click(first);
+  expect(fake.spending.topUp).toHaveBeenCalledTimes(1);
+  // The agent's holds it still: a quarter of its $500.
+  answer(both([{ ...agent, cents: 50_000 }]));
+  const next = await screen.findByRole<HTMLButtonElement>("button", { name: "Let it spend $125 more today" });
+  expect(screen.getByLabelText<HTMLInputElement>("Top-up for today").value).toBe("125");
+  expect(next.disabled).toBe(false);
+});
+
 test("a top-up refused because the budget changed meanwhile says so, and reads the budget again", async () => {
   fake.spending.job.mockResolvedValue(held());
   fake.spending.topUp.mockRejectedValue(Object.assign(new Error("changed"), { code: "CONFLICT" }));

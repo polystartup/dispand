@@ -53,6 +53,7 @@ export function ChatSpending({
   // The chat step's own limits: another step's, or a pause for another reason, aren't its reply's.
   const own = held.find((h) => h.stepRunId === chatStepId);
   const holds = own?.holds ?? [];
+  const topUp = topUpOf(holds);
   const hold = paused && holds.length > 0 ? holdLines(holds, timeZone) : null;
   const total = spend.estimatedMicros + spend.subscriptionMicros;
   const amount = format.money.spend(total);
@@ -73,7 +74,7 @@ export function ChatSpending({
           {own?.unpriced && <Unpriced unpriced={own.unpriced} manages={manages} />}
         </div>
       )}
-      {hold && manages && topUpOf(holds) && <TopUp hold={topUpOf(holds)!} onDone={() => void refetch()} />}
+      {hold && manages && topUp && <TopUp key={`${topUp.scope}:${topUp.id}`} hold={topUp} onDone={refetch} />}
       {/* Inside the thread's polite region, the estimate isn't read out at each turn. */}
       <div aria-live="off">
         {total > 0 && (
@@ -114,7 +115,7 @@ function topUpOf(holds: Hold[]): Budget | null {
  * prefilled with a quarter of its amount rounded up to a dollar. It promises no more than that: what
  * else this budget holds may still wait at another limit.
  */
-function TopUp({ hold, onDone }: { hold: Budget; onDone: () => void }) {
+function TopUp({ hold, onDone }: { hold: Budget; onDone: () => Promise<unknown> }) {
   const { t, i18n } = useTranslation(["chat", "questions"]);
   const format = useFormat();
   const id = useId();
@@ -133,7 +134,8 @@ function TopUp({ hold, onDone }: { hold: Budget; onDone: () => void }) {
         // Bound to the budget as this form shows it: refused once its kind, amount or period changed.
         seen: { period: hold.period, cents: hold.cents, end: hold.resetsAt },
       }),
-    // Refused or not, the hold is read again: a changed budget shows as it is now.
+    // Refused or not, the hold is read again: a changed budget shows as it is now. Awaited, so the
+    // button stays off until then: a second click would add the amount again.
     onSettled: onDone,
   });
   const amount = cents === null ? "" : format.money.limit(cents);
