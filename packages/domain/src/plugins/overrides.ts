@@ -79,6 +79,7 @@ export const ELEMENT_FIELDS = {
     system: [
       "id",
       "ownerId",
+      "privateOpenedBy",
       "changedBy",
       "agentId",
       "kind",

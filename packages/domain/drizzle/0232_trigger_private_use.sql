@@ -1,0 +1,2 @@
+ALTER TABLE "triggers" ADD COLUMN "private_opened_by" text;--> statement-breakpoint
+ALTER TABLE "triggers" ADD CONSTRAINT "triggers_private_opened_by_user_id_fk" FOREIGN KEY ("private_opened_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;

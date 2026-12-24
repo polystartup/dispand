@@ -1105,6 +1105,9 @@ export const triggers = pgTable(
     name: text("name").notNull(),
     // Who sees, reads, edits, starts and deletes it, and reads its Jobs: read through `openTrigger` only.
     access: text("access", { enum: TRIGGER_ACCESS }).notNull().default("workspace"),
+    // Who opened its use of a private account (`privateUseAfter`, `triggers/private-use.ts`): its Jobs and polls use theirs, while they are
+    // still its owner (`ownTrigger`, `runners/grants.ts`). Null: none is used.
+    privateOpenedBy: text("private_opened_by").references(() => user.id, { onDelete: "set null" }),
     // Added to the Job's prompt for this trigger.
     instructions: text("instructions").notNull().default(""),
     concurrency: text("concurrency", { enum: TRIGGER_CONCURRENCIES }).notNull().default("parallel"),

@@ -40,6 +40,7 @@ const LEFT_OUT: Partial<Record<keyof typeof schema, Record<string, string>>> = {
       ownerId: ROW,
       changedBy: ROW,
       access: "who may open it, not what its agent is told",
+      privateOpenedBy: WORK,
       workspaceKey: WORK,
       kind: ROW,
       enabled: "its instructions are the chat's, on or off",

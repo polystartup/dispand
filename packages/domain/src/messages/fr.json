@@ -477,6 +477,7 @@
     "kindFixed": "Le type d’un déclencheur ne peut pas changer.",
     "ownOnly": "Seule la personne elle-même peut reprendre ceci ou le retirer de la clé de modèle de l’espace de travail : un agent peut le proposer, pour que cette personne l’approuve.",
     "ownAccess": "Seul le propriétaire du déclencheur peut changer qui le voit.",
+    "ownAccount": "Seul le propriétaire du déclencheur peut lui faire lire son compte privé.",
     "invalid": {
       "operations": "Ces changements ne sont pas de ceux de ce que le déclencheur surveille.",
       "interaction": "Les Questions et les Approbations ne lancent plus de Jobs.",

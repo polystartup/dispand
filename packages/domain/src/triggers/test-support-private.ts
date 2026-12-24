@@ -1,0 +1,111 @@
+import { call } from "@orpc/server";
+import { eq } from "drizzle-orm";
+import { pollItems, polls, runs, toolSignIns, tools, triggers } from "../db/schema.ts";
+import { Scheduler } from "../engine/scheduler.ts";
+import { router } from "../rpc/router.ts";
+import { harnessIn, ownerContext, personContext } from "../runners/test-support.ts";
+import type { PollCaller } from "../tools/poll.ts";
+import { signInOwn } from "../tools/test-support-own.ts";
+import type { TriggerConfig } from "./model.ts";
+import { receiveDelivery } from "./webhooks.ts";
+
+// Triggers on an agent with a tool of private accounts, for the tests of who uses which.
+
+type Context = Awaited<ReturnType<typeof ownerContext>>;
+export const MINUTE = 60_000;
+const READ = { name: "list", description: "", inputSchema: { type: "object" }, readOnly: true as const };
+
+/**
+ * Pat and Sam, members, Mia, a manager, and the owner; "Mail", of private accounts, and "Shared", on the agent Clerk (`holds`: which it
+ * has); a primitive table; Pat signed in on Mail; and a scheduler on a clock the test moves, whose polls read `mailbox`.
+ */
+export async function privateMail(holds: ("mail" | "shared")[] = ["mail", "shared"]) {
+  const base = await ownerContext();
+  let at = new Date("2026-11-12T09:00:00Z");
+  const time = { now: () => at, add: (ms: number) => (at = new Date(at.getTime() + ms)) };
+  const owner: Context & { now: () => Date } = { ...base, now: time.now };
+  const { db, workspaceId } = owner;
+  const as = async (id: string, role: "member" | "manager") => ({ ...(await personContext(owner, id, role)), now: time.now });
+  const [pat, sam, mia] = [await as("pat", "member"), await as("sam", "member"), await as("mia", "manager")];
+  const { harnessId } = await harnessIn(db, workspaceId, owner.ownerId);
+  const tool = async (name: string, signInMode: "private" | "shared") => {
+    const fields = { name, url: `https://${name.toLowerCase()}.example.com/mcp`, transport: "streamable-http" as const, headers: {}, auth: "oauth" as const };
+    const { id } = await call(router.tools.create, { ...fields, signInMode }, { context: owner });
+    await db
+      .update(tools)
+      .set({ actions: [READ], ...(signInMode === "shared" ? { oauthStatus: "connected" as const, signedInAt: time.now(), connectedBy: owner.ownerId } : {}) })
+      .where(eq(tools.id, id));
+    return id;
+  };
+  const toolIds = { mail: await tool("Mail", "private"), shared: await tool("Shared", "shared") };
+  const table = await call(router.tables.create, { name: "Clients" }, { context: owner });
+  await call(router.tables.setPrimitive, { id: table.id, primitive: true }, { context: owner });
+  const clerk = { name: "Clerk", harnessId, systemPrompt: "", bundles: ["data" as const] };
+  const agent = await call(router.agents.create, { ...clerk, toolIds: holds.map((h) => toolIds[h]) }, { context: owner });
+  /** Clerk has these tools now, as `by` saves it. */
+  const give = (by: Context, ...held: (keyof typeof toolIds)[]) =>
+    call(router.agents.update, { ...clerk, id: agent.id, toolIds: held.map((h) => toolIds[h]) }, { context: by });
+  const signIn = async (userId: string) => {
+    const id = await signInOwn(owner, toolIds.mail, userId);
+    await db.update(toolSignIns).set({ createdAt: time.now() }).where(eq(toolSignIns.id, id));
+    return id;
+  };
+  await signIn("pat");
+  time.add(MINUTE);
+
+  const poll = (of: keyof typeof toolIds): TriggerConfig => ({
+    ...{ kind: "poll", toolId: toolIds[of], action: "list", arguments: {}, itemsPath: "items", idPath: "id", interval: 300 },
+  });
+  const CONFIGS = {
+    schedule: { kind: "schedule", cron: "* * * * *", timezone: "UTC" },
+    poll: poll("mail"),
+    webhook: { kind: "webhook" },
+    table: { kind: "primitive", tableId: table.id, operations: ["created"] },
+    button: { kind: "manual", placement: "button" },
+  } satisfies Record<string, TriggerConfig>;
+  const make = (by: Context, config: TriggerConfig, extra: { access?: "private" | "workspace" } = {}) =>
+    call(router.triggers.create, { agentId: agent.id, name: "Morning", instructions: "Work.", config, ...extra }, { context: by });
+  const update = (by: Context, id: string, change: object) => call(router.triggers.update, { id, ...change }, { context: by });
+  const row = async (id: string) => (await db.select().from(triggers).where(eq(triggers.id, id)))[0]!;
+
+  const mailbox: { id: string }[] = [];
+  /** The tool and trigger of each poll's call, and what happens while it is under way. */
+  const calls: { toolId: string; work: unknown }[] = [];
+  const during: { call?: () => Promise<unknown> } = {};
+  const caller: PollCaller = {
+    call: async (tool, work) => {
+      calls.push({ toolId: tool.id, work });
+      const data = { items: [...mailbox] };
+      await during.call?.();
+      return { ok: true, data, hasMore: false };
+    },
+  };
+  const scheduler = new Scheduler(db, owner.engine, { now: time.now, polls: caller });
+  const jobsOf = (triggerId: string) => db.select().from(runs).where(eq(runs.triggerId, triggerId));
+  /** Pat's trigger of each kind fires once, by itself or, a button, as Pat presses it: its Job. */
+  const fire = async (kind: keyof typeof CONFIGS, id: string) => {
+    const before = new Set((await jobsOf(id)).map((r) => r.id));
+    if (kind === "button") await call(router.jobs.start, { triggerId: id }, { context: pat });
+    if (kind === "webhook") {
+      const { path } = await call(router.triggers.replaceUrl, { id }, { context: pat });
+      const body = { body: "{}", raw: Buffer.from("{}"), signatures: {} as never, bytes: 2, contentType: "application/json", key: null };
+      await receiveDelivery(db, owner.secrets, { secret: path.replace("/hooks/", ""), ...body }, time.now());
+    }
+    if (kind === "table") await call(router.rows.create, { tableId: table.id, values: {} }, { context: owner });
+    if (kind === "poll") {
+      await scheduler.tick();
+      mailbox.push({ id: `m${mailbox.length + 1}` });
+    }
+    time.add(10 * MINUTE);
+    await scheduler.tick();
+    return (await jobsOf(id)).find((r) => !before.has(r.id))!;
+  };
+  const itemsOf = async (id: string) =>
+    Object.fromEntries((await db.select().from(pollItems).where(eq(pollItems.triggerId, id))).map((i) => [i.itemId, i.status]));
+  const lastPoll = async (id: string) => (await db.select().from(polls).where(eq(polls.triggerId, id)).orderBy(polls.at)).at(-1);
+  return {
+    ...{ owner, db, pat, sam, mia, agent, clerk, toolIds, table, give, signIn, time, poll, CONFIGS, make, update, row },
+    ...{ mailbox, calls, during, scheduler, jobsOf, fire, itemsOf, lastPoll, harnessId },
+  };
+}
+export type PrivateMail = Awaited<ReturnType<typeof privateMail>>;

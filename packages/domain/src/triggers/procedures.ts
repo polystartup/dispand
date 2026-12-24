@@ -32,6 +32,7 @@ import { pages, user, widgets, workspaces } from "../db/schema.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { closedTriggers, openTrigger, recordedName, triggerReader } from "./access.ts";
 import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
+import { privateUseAfter } from "./private-use.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
 import { signingSecretAad } from "./signatures.ts";
 import { ownershipAfter, ownershipChanges, personOfCall } from "../runners/grants.ts";
@@ -349,18 +350,11 @@ async function find(context: Pick<InitialContext, "db" | "job" | "approvedBy"> &
   return row;
 }
 
-/** Who may open it: only its owner says otherwise, in their own name (`accessAfter`). */
+/** Who may open it: only its owner says otherwise, in their own name (`privateUseAfter`). */
 const Access = z
   .enum(TRIGGER_ACCESS)
   .optional()
   .describe("private: only its owner sees, runs or edits it, and its Jobs are theirs alone. workspace: everyone in the workspace. Only its owner changes it");
-
-/** Its access after a save asked for `asked`: as it was (`now`), unless its owner themselves (`person`, or who approved the item) changes it. */
-function accessAfter(now: Row["access"], asked: Row["access"] | undefined, person: string | null, ownerId: string | null): Row["access"] {
-  if (asked === undefined || asked === now) return now;
-  if (person === null || person !== ownerId) throw new ORPCError("FORBIDDEN", message("triggers.ownAccess"));
-  return asked;
-}
 
 /** The explicit acts on its owner and key (`ownershipAfter`): only a schedule is kept on the workspace's key. */
 const Ownership = {
@@ -391,16 +385,18 @@ const create = memberProcedure
       if (context.pluginElement) await tx.select({ id: plugins.id }).from(plugins).where(eq(plugins.id, context.pluginElement.pluginId)).for("key share");
       // Its maker's (a Job's: its item's approver), on the workspace's key when no person approved it.
       const { ownerId, workspaceKey } = await ownershipAfter(tx, context, null, { workspaceKey: input.workspaceKey });
+      const person = personOfCall(context);
+      const use = await privateUseAfter(tx, null, { agentId, config, ownerId, person, asked: input.access });
       const [created] = await tx
         .insert(triggersTable)
         .values({
           id: newId("trigger"),
           ownerId,
           workspaceKey,
-          changedBy: personOfCall(context) ?? context.actorId,
+          changedBy: person ?? context.actorId,
           agentId,
           kind: config.kind,
-          access: accessAfter("workspace", input.access, personOfCall(context), ownerId),
+          ...use,
           name,
           instructions,
           concurrency,
@@ -462,7 +458,13 @@ const update = memberProcedure
       const enabled = input.enabled ?? previous.enabled;
       // Whoever saves it, it stays its owner's, but for the explicit acts (`ownershipAfter`).
       const owned = await ownershipAfter(tx, context, previous, { takeOver: input.takeOver, workspaceKey: input.workspaceKey });
-      const access = accessAfter(previous.access, input.access, personOfCall(context), owned.ownerId);
+      const { access, privateOpenedBy } = await privateUseAfter(tx, previous, {
+        agentId: previous.agentId,
+        config,
+        ownerId: owned.ownerId,
+        person: personOfCall(context),
+        asked: input.access,
+      });
       // Another owner's poll starts from the present, as one that reads something else.
       const pollTaken = config.kind === "poll" && owned.ownerId !== previous.ownerId;
       // Items a poll found waiting under the trigger's old source are never told under the new one.
@@ -484,6 +486,7 @@ const update = memberProcedure
           rateCap: input.rateCap ?? previous.rateCap,
           enabled,
           access,
+          privateOpenedBy,
           config,
           // A plugin's trigger: what now differs from the plugin's values is the owner's override; on or off is their setting.
           overridden: overriddenAfter("trigger", previous, {

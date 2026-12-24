@@ -77,7 +77,7 @@ async function setup({ unasked = true, known = true } = {}) {
   await givePermissions(db, agent.id, toolId, { unasked: unasked ? ["echo"] : [], denied: [], chosen: true });
   const button = await call(
     router.triggers.create,
-    { agentId: agent.id, name: "Go", instructions: "Work.", config: { kind: "manual", placement: "button" } },
+    { agentId: agent.id, name: "Go", instructions: "Work.", config: { kind: "manual", placement: "button" }, access: "workspace" },
     { context },
   );
   const start = async (by: typeof context = pat) => {
