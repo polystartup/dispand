@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import "../test/jsdom-shims.ts";
 import { orpc } from "../lib/api.ts";
@@ -24,25 +25,69 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-test("the agent page opened again edits the agent as it is now, not as it was read before", async () => {
+/** The agent's page, with `client` as earlier visits left it. */
+function open(client = createQueryClient({ defaultOptions: { queries: { retry: false } } })) {
   fake.harnesses.list.mockResolvedValue([cliHarness()]);
   fake.spending.agent.mockResolvedValue({ budget: null, jobLimit: { cents: null, workspaceCents: 500 }, others: [] } as never);
-  for (const read of [fake.skills.list, fake.tools.list, fake.tables.list, fake.agents.list, fake.agents.people, fake.agents.toolAsk])
+  for (const read of [fake.skills.list, fake.tools.list, fake.tables.list, fake.agents.list, fake.agents.people, fake.agents.toolAsk, fake.plugins.list])
     read.mockResolvedValue([] as never);
-  for (const read of [fake.agents.cliRules, fake.agents.nativePlugins, fake.plugins.list]) read.mockResolvedValue([] as never);
-  const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(orpc.agents.get.queryKey({ input: { id: "agent_1" } }), agentDetail({ id: "agent_1", systemPrompt: "Old" }));
-  fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", systemPrompt: "New from Stem" }));
+  for (const read of [fake.agents.cliRules, fake.agents.nativePlugins]) read.mockResolvedValue([] as never);
   const Page = Route.options.component as () => React.JSX.Element;
   render(
     <QueryClientProvider client={client}>
       <Page />
     </QueryClientProvider>,
   );
+  return client;
+}
+
+test("the agent page opened again edits the agent as it is now, not as it was read before", async () => {
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(orpc.agents.get.queryKey({ input: { id: "agent_1" } }), agentDetail({ id: "agent_1", systemPrompt: "Old" }));
+  fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", systemPrompt: "New from Stem" }));
+  open(client);
   const prompt = await screen.findByLabelText<HTMLTextAreaElement>("System prompt");
   expect(prompt.value).toBe("New from Stem");
   // A later read leaves what is being edited alone.
   fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", systemPrompt: "Newer" }));
   await act(() => client.invalidateQueries());
   expect(screen.getByLabelText("System prompt")).toBe(prompt);
+});
+
+const plugin = { id: "plugin_1", name: "law-firm" };
+const conflict = (field: string) => ({
+  id: "c1",
+  field,
+  status: "open" as const,
+  mine: "Mine",
+  next: "Theirs",
+  merged: null,
+  reviewed: "r1",
+  approvalId: null,
+});
+
+test("a field taken back to the plugin's value changes alone: the rest of what is typed stays, and is saved with it", async () => {
+  const mine = agentDetail({ id: "agent_1", plugin, description: "Mine", systemPrompt: "Short.", bundles: ["data"], overridden: ["description", "bundles"] });
+  fake.agents.get.mockResolvedValue(mine);
+  fake.agents.update.mockResolvedValue(mine as never);
+  fake.plugins.conflicts.mockResolvedValue([conflict("description")]);
+  open();
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText("System prompt"), " And long.");
+  fake.plugins.resolveConflict.mockResolvedValue({ ok: true } as never);
+  // Theirs to keep: nothing in the form moves.
+  await user.type(screen.getByLabelText("Description"), " too");
+  await user.click(await screen.findByRole("button", { name: "Keep mine" }));
+  await waitFor(() => expect(fake.plugins.resolveConflict).toHaveBeenCalledTimes(1));
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Description").value).toBe("Mine too");
+  fake.agents.get.mockResolvedValue({ ...mine, description: "The plugin's", overridden: ["bundles"] } as never);
+  await user.click(await screen.findByRole("button", { name: "Take the plugin's" }));
+  await waitFor(() => expect(screen.getByLabelText<HTMLTextAreaElement>("Description").value).toBe("The plugin's"));
+  fake.plugins.resetOverride.mockResolvedValue({ overridden: [] });
+  fake.agents.get.mockResolvedValue({ ...mine, description: "The plugin's", bundles: [], overridden: [] } as never);
+  await user.click(screen.getByRole("button", { name: /^Reset .*Job.* to the plugin's$/ }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: /^Reset / })).toBeNull());
+  expect(screen.getByLabelText<HTMLTextAreaElement>("System prompt").value).toBe("Short. And long.");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.agents.update.mock.calls[0]![0]).toMatchObject({ description: "The plugin's", systemPrompt: "Short. And long.", bundles: [] });
 });

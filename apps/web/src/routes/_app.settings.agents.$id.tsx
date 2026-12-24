@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { z } from "zod";
-import { useState } from "react";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { JobList } from "../components/agents/JobList.tsx";
 import { TriggerList } from "../components/agents/TriggerList.tsx";
@@ -26,8 +25,6 @@ function EditAgent() {
   const { tab, memory } = Route.useSearch();
   const navigate = Route.useNavigate();
   const agent = useQuery(orpc.agents.get.queryOptions({ input: { id } }));
-  // Bumped when a field goes back to its plugin's value: the form starts again from the agent as it is now.
-  const [resets, setResets] = useState(0);
   return (
     <>
       <PageHeader
@@ -55,7 +52,7 @@ function EditAgent() {
             {/* Kept mounted: switching tabs must not drop an unsaved draft. Keyed: moving between two agents (history) must not keep the previous one's. */}
             <TabsPrimitive.Content value="settings" forceMount className="data-[state=inactive]:hidden">
               {/* The form starts from its first read: never from what an earlier visit left in the cache. */}
-              {agent.isFetchedAfterMount && <AgentEditor key={`${agent.data.id}:${resets}`} agent={agent.data} onReset={() => setResets((n) => n + 1)} />}
+              {agent.isFetchedAfterMount && <AgentEditor key={agent.data.id} agent={agent.data} />}
             </TabsPrimitive.Content>
             <TabsPrimitive.Content value="triggers">
               <TriggerList agentId={agent.data.id} />

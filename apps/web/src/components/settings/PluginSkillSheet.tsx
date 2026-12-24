@@ -125,7 +125,7 @@ export function PluginSkillSheet({ pkg, onClose }: { pkg: SkillPackage; onClose:
             detail.data && (
               <>
                 {/* A file an update handed to Stem: where its decision is. */}
-                <StemMarks kind="skill_file" id={packageId} labels={{}} onResolved={() => {}} />
+                <StemMarks kind="skill_file" id={packageId} labels={{}} onTaken={() => {}} />
                 <SkillFiles
                   files={detail.data.files}
                   removed={detail.data.removed}

@@ -7,6 +7,8 @@ import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
+const { orpc } = await import("../../lib/api.ts");
+const { toolRow } = await import("../../test/fixtures.ts");
 const { ToolSheet } = await import("./ToolSheet.tsx");
 const { createI18n } = await import("../../lib/i18n.ts");
 type Tool = Parameters<typeof ToolSheet>[0]["tool"];
@@ -165,6 +167,40 @@ test("a plugin's tool has no Delete, and a field its owner changed goes back to 
   expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
   await userEvent.setup().click(screen.getByRole("button", { name: "Reset URL to the plugin's" }));
   expect(fake.plugins.resetOverride.mock.calls[0]![0]).toEqual({ kind: "tool", id: "tool_mail", field: "url", reviewed: "as-opened" });
+});
+
+test("a field reset to the plugin's value changes alone: the sheet stays with what is typed, and saves it on the tool as it is then", async () => {
+  const mine = {
+    ...toolRow({ url: "https://mine.example.com/mcp", headerNames: ["x-old"], overridden: ["url"] }),
+    plugin: { id: "plugin_1", name: "law-firm" },
+  };
+  const now = { ...mine, url: "https://theirs.example.com/mcp", headerNames: [], overridden: [], reviewed: "after-reset" };
+  fake.tools.pollable.mockResolvedValue([]);
+  const onClose = vi.fn();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ToolSheet tool={mine as never} onClose={onClose} onSaved={() => {}} />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText("Name"), " 2");
+  await user.click(screen.getByRole("button", { name: /Add header/ }));
+  await user.type(screen.getAllByLabelText(/^Header name/).at(-1)!, "x-key");
+  await user.type(screen.getByLabelText("Value of x-key"), "k");
+  // The page reads its tools again before the reset answers.
+  fake.plugins.resetOverride.mockImplementation(async () => {
+    client.setQueryData(orpc.tools.list.queryKey(), [now] as never);
+    return { overridden: [] };
+  });
+  await user.click(screen.getByRole("button", { name: "Reset URL to the plugin's" }));
+  await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>("URL").value).toBe(now.url));
+  expect(onClose).not.toHaveBeenCalled();
+  // A header saved for the other address went with it.
+  expect(screen.queryByText("x-old")).toBeNull();
+  fake.tools.update.mockResolvedValue(now as never);
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.tools.update.mock.calls[0]![0]).toEqual({ id: "tool_mail", name: "Mail 2", headers: { "x-key": "k" }, reviewed: "after-reset" });
 });
 
 test("the owner's own tool keeps its Delete and says nothing of a plugin", () => {
