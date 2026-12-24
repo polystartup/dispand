@@ -49,7 +49,9 @@ export function ChatPlanLimit({
   const go = useMutation({
     mutationFn: () => api.jobs.continuePastPlanLimit({ runId }),
     onSuccess: () => {
-      setContinued(plan?.until);
+      // The server continues until the latest hold in the chain ends, a consult's included.
+      const ends = [plan?.until, access.data?.consultPlan?.until].filter((u): u is string => !!u);
+      setContinued(ends.sort((x, y) => Date.parse(y) - Date.parse(x))[0]);
       onContinued();
     },
   });
@@ -67,9 +69,12 @@ export function ChatPlanLimit({
       </p>
     );
   if (usage.isPending) return null;
-  // Claude keeps figures per sign-in: the one that holds this chat is the one whose window resets when the hold ends.
+  // Claude keeps figures per sign-in: the one that holds this chat is past its limit on the window that resets when the hold ends.
   const enrollment = usage.data?.enrollments.find(
-    (e) => e.live && e.harness === plan.harness && e.limits?.windows.some((w) => windowKey(w) === plan.window && w.resetsAt === Date.parse(plan.until)),
+    (e) =>
+      e.live &&
+      e.harness === plan.harness &&
+      e.limits?.windows.some((w) => windowKey(w) === plan.window && w.resetsAt === Date.parse(plan.until) && w.usedPercent >= (e.caps[plan.window] ?? 0)),
   );
   const cap = enrollment?.caps[plan.window];
   const used = enrollment?.limits?.windows.find((w) => windowKey(w) === plan.window)?.usedPercent;

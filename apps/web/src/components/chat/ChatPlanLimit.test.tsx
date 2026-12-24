@@ -153,6 +153,26 @@ test("two sign-ins of one CLI: the figure is the one whose window resets when th
   expect(await screen.findByRole("region", { name: /\(91% used\)\.$/ })).toBeTruthy();
 });
 
+test("two sign-ins of one account share the reset: the figure is the one past its limit, not an older report under it", async () => {
+  mount(undefined, plan, vi.fn(), undefined, {
+    usage: { ...mine, enrollments: [enrolled("e0", reported(60, Date.parse(until))), enrolled("e1", reported(91, Date.parse(until)))] },
+  });
+  expect(await screen.findByRole("region", { name: /\(91% used\)\.$/ })).toBeTruthy();
+});
+
+test("Continue anyway on a chat and a consult held to a later reset says the later time, and the notice stays gone", async () => {
+  const user = userEvent.setup();
+  fake.jobs.continuePastPlanLimit.mockResolvedValue(undefined);
+  const later = new Date(Date.parse(until) + 86_400_000).toISOString();
+  mount(undefined, plan, vi.fn(), { ...plan, window: "10080", until: later });
+  const notice = await screen.findByRole("region");
+  await user.click(within(notice).getByRole("button", { name: "Continue anyway" }));
+  const after = await screen.findByRole("status");
+  const shown = new Intl.DateTimeFormat("en", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(later));
+  expect(after.textContent).toBe(`This conversation uses your subscription until ${shown}, past your limit.`);
+  expect(screen.queryByRole("region")).toBeNull();
+});
+
 test("the holding enrollment has no report of the window: the notice and its buttons still show, with no figure", async () => {
   mount(undefined, plan, vi.fn(), undefined, {
     usage: { ...mine, enrollments: [enrolled("e0", reported(12, Date.parse(until) + 86_400_000))] },

@@ -26,19 +26,7 @@ export function MyLimits({ enrollments }: { enrollments: Enrollment[] }) {
   const { t } = useTranslation("spending");
   const text = usePlanText();
   const name = useEnrollmentName();
-  const client = useQueryClient();
   const [said, setSaid] = useState("");
-  const save = useMutation({
-    mutationFn: (v: Vars) => api.spending.setPlanLimit(v),
-    // Clearing first makes a repeated result a change the live region announces.
-    onMutate: () => setSaid(""),
-    // Pending until Your usage is read again, so the select shows the saved share, not the old one.
-    onSuccess: async (_, v) => {
-      setSaid(t(v.percent === null ? "mine.limit.removed" : "mine.limit.saved"));
-      await client.invalidateQueries({ queryKey: orpc.spending.mine.key() });
-    },
-    onError: () => setSaid(t("mine.limit.failed")),
-  });
   if (enrollments.length === 0) return <p className="text-[14px] text-muted">{t("mine.noSubscriptions")}</p>;
   return (
     <div className="space-y-5">
@@ -68,7 +56,7 @@ export function MyLimits({ enrollments }: { enrollments: Enrollment[] }) {
                     {e.limits.windows.length === 0 && !text.reached(e.limits) && <p className="mt-2 text-[14px] text-muted">{t("mine.noWindows")}</p>}
                     <ul className="mt-2 divide-y divide-[var(--line)]">
                       {e.limits.windows.map((w) => (
-                        <WindowRow key={`${w.minutes}:${w.model ?? ""}`} w={w} enrollmentId={e.enrollmentId} cap={e.caps[windowKey(w)]} save={save} />
+                        <WindowRow key={`${w.minutes}:${w.model ?? ""}`} w={w} enrollmentId={e.enrollmentId} cap={e.caps[windowKey(w)]} onSaid={setSaid} />
                       ))}
                     </ul>
                   </>
@@ -91,18 +79,21 @@ const windowKey = (w: Pick<Window, "minutes" | "model">) => (w.model === undefin
 const SHARES = [50, 60, 70, 80, 90];
 
 /** One window: what is left, a bar with the even-pace mark, and when it resets; on expand its exact times, its own report's included. */
-function WindowRow({
-  w,
-  enrollmentId,
-  cap,
-  save,
-}: {
-  w: Window;
-  enrollmentId: string;
-  cap: number | undefined;
-  save: { mutate: (v: Vars) => void; isPending: boolean; variables: Vars | undefined };
-}) {
+function WindowRow({ w, enrollmentId, cap, onSaid }: { w: Window; enrollmentId: string; cap: number | undefined; onSaid: (said: string) => void }) {
   const { t } = useTranslation("spending");
+  const client = useQueryClient();
+  // One save per row, so a pick on one window stays while another window saves.
+  const save = useMutation({
+    mutationFn: (v: Vars) => api.spending.setPlanLimit(v),
+    // Clearing first makes a repeated result a change the live region announces.
+    onMutate: () => onSaid(""),
+    // Pending until Your usage is read again, so the select shows the saved share, not the old one.
+    onSuccess: async (_, v) => {
+      onSaid(t(v.percent === null ? "mine.limit.removed" : "mine.limit.saved"));
+      await client.invalidateQueries({ queryKey: orpc.spending.mine.key() });
+    },
+    onError: () => onSaid(t("mine.limit.failed")),
+  });
   const format = useFormat();
   const text = usePlanText();
   const shown = text.window(w);
@@ -114,7 +105,7 @@ function WindowRow({
   const percent = (n: number) => format.number(n / 100, WHOLE);
   const noReset = w.resetsAt === undefined;
   // While a save is pending the select keeps the pick, not the share still saved.
-  const pending = save.isPending && save.variables?.enrollmentId === enrollmentId && save.variables.window === windowKey(w) ? save.variables : undefined;
+  const pending = save.isPending ? save.variables : undefined;
   const shownShare = pending ? pending.percent : (cap ?? null);
   const past = cap !== undefined && w.resetsAt !== undefined && w.resetsAt > now && w.usedPercent >= cap;
   return (

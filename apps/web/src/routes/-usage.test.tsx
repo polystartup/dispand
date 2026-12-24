@@ -388,3 +388,17 @@ test("Limit › a second result with the same words is announced again: the stat
   done();
   expect((await screen.findByRole("status")).textContent).toBe("Limit saved.");
 });
+
+test("Limit › two windows picked before the first save ends each keep their pick", async () => {
+  const user = userEvent.setup();
+  fake.spending.setPlanLimit.mockReturnValue(new Promise<void>(() => {}));
+  const at = (minutes: number) => ({ minutes, usedPercent: 10, resetsAt: NOW + minutes * 30_000, reportedAt: new Date(NOW).toISOString() });
+  open(
+    mineOf({ enrollments: [enrollment({ caps: {}, limits: { windows: [at(300), at(10_080)], reached: false, reportedAt: new Date(NOW).toISOString() } })] }),
+  );
+  const five = (await screen.findByRole("combobox", { name: "Dispand stops at, 5-hour" })) as HTMLSelectElement;
+  const week = screen.getByRole("combobox", { name: "Dispand stops at, Weekly" }) as HTMLSelectElement;
+  await user.selectOptions(five, "80");
+  await user.selectOptions(week, "90");
+  expect([five.value, week.value]).toEqual(["80", "90"]);
+});
