@@ -8,6 +8,7 @@ import {
   checkFiles,
   checkParent,
   checkTables,
+  checkTimes,
   FieldRecord,
   fileEntry,
   FileRecord,
@@ -34,7 +35,7 @@ const README_TEXT = `This is an archive of a Dispand workspace. Load it into an 
 manifest.json           what the archive holds: its format, how many records of each kind, and each entry's size and SHA-256
 workspace/tables.jsonl  the tables, one JSON record per line
 workspace/fields.jsonl  the tables' fields
-workspace/rows.jsonl    the tables' rows, with their cells by field id; a large row is several records, all but its last with "more"
+workspace/rows.jsonl    the tables' rows, with when each was made and last changed, and their cells by field id; a large row is several records, all but its last with "more"
 workspace/files.jsonl   the files in cells: name, media type and size
 files/                  each file's bytes, under its id in the archive
 
@@ -110,6 +111,7 @@ export async function writeArchive(out: EntryWriter, model: ArchiveModel, writte
   async function* rowParts() {
     for await (const row of model.rows) {
       const table = tables.get(row.tableId) ?? refuse("archive.noTable", { record: row.id, id: row.tableId });
+      checkTimes(row, true);
       checkCells(row, fields);
       checkFiles(row, fields, files, tableOfFile);
       checkParent(row, table, fields);
@@ -137,27 +139,31 @@ function byId<T extends { id: string }>(items: T[]): Map<string, T> {
 }
 
 /** The records of a row whose cells are checked: one, or as few as hold it in order when it would pass the ceiling of a line. */
-function* partsOf({ id, tableId, cells }: ArchiveRow): Generator<RowPart> {
+function* partsOf({ id, tableId, createdAt, updatedAt, cells }: ArchiveRow): Generator<RowPart> {
   const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
   // Each cell with its colon, and its comma or the line feed.
   const sized = Object.entries(cells).map(([field, cell]) => ({ field, cell, size: bytes(field) + bytes(cell) + 2 }));
-  if (bytes({ id, tableId, cells: {} }) + sized.reduce((n, c) => n + c.size, 0) <= MAX_LINE_BYTES) {
-    yield { id, tableId, cells };
+  // The first part gives the row's times.
+  let head: Omit<RowPart, "cells"> = { id, tableId, createdAt, updatedAt };
+  if (bytes({ ...head, cells: {} }) + sized.reduce((n, c) => n + c.size, 0) <= MAX_LINE_BYTES) {
+    yield { ...head, cells };
     return;
   }
-  const empty = bytes({ id, tableId, cells: {}, more: true });
+  let empty = bytes({ ...head, cells: {}, more: true });
   let part: ArchiveRow["cells"] = {};
   let size = empty;
   for (const c of sized) {
     if (size > empty && size + c.size > MAX_LINE_BYTES) {
-      yield { id, tableId, cells: part, more: true };
+      yield { ...head, cells: part, more: true };
+      head = { id, tableId };
+      empty = bytes({ ...head, cells: {}, more: true });
       part = {};
       size = empty;
     }
     part[c.field] = c.cell;
     size += c.size;
   }
-  yield { id, tableId, cells: part };
+  yield { ...head, cells: part };
 }
 
 const encode = (text: string) => new TextEncoder().encode(text);

@@ -27,7 +27,7 @@ Ids are `t1`, `f3`, `r120` or `a7`: a table's, a field's, a row's or a file's.
 ```json
 {"id":"t2","name":"Contacts","primitive":true,"parentFieldId":"f11","parentRequired":true}
 {"id":"f8","tableId":"t1","name":"Status","type":"single-select","choices":[{"id":"c1","label":"Active"}],"position":7,"referencesTableId":null}
-{"id":"r1","tableId":"t1","cells":{"f1":"Acme","f7":["a1"],"f8":"c1","f9":"r3"}}
+{"id":"r1","tableId":"t1","createdAt":"2026-01-02T03:04:05.123456Z","updatedAt":"2026-01-05T06:07:08Z","cells":{"f1":"Acme","f7":["a1"],"f8":"c1","f9":"r3"}}
 {"id":"a1","name":"logo.png","mediaType":"image/png","size":8120,"entry":"files/a1"}
 ```
 
@@ -37,21 +37,38 @@ Ids are `t1`, `f3`, `r120` or `a7`: a table's, a field's, a row's or a file's.
 - **Field:** `choices` only for a single select, whose cells hold a choice's id; `referencesTableId` only for a reference.
   Fields of a table have different names, as the database compares them (`databaseLower`), and positions 0 to one
   less than their number; the one at 0 is the primary field.
-- **Row:** `cells` by field id. A reference holds a row's id, an attachment a list of file ids, any other cell its value as
+- **Row:** `createdAt` and `updatedAt`, ISO times in UTC with up to six decimals, as the database keeps them: a row's page
+  shows both, and a table's default order is the first. Rows made in the same microsecond go by id there, so an export
+  writes a table's rows in that order, and an import makes their ids in the archive's. `cells` by field id. A reference holds a row's id, an attachment a list of file ids, any other cell its value as
   the product stores it (`data/fields.ts`). An empty cell is `null` or absent. A row too large for a line is several
   records, below.
 - **File:** `mediaType` is the image type its first bytes gave, else `application/octet-stream`. Cells of one
   table only name it.
 
 A row the product allows may pass the ceiling of a line many times over. It is then written in parts, one record each, one
-after the other: every part repeats `id` and `tableId`, every part but the last has `"more":true`, and each adds at least one cell,
+after the other: every part repeats `id` and `tableId`, the first alone has the two times, every part but the last has `"more":true`, and each adds at least one cell,
 so a row has at most as many parts as its table has fields. The largest cell, a long text of 100,000 characters each
 escaped in six bytes, is 600,002 bytes, so a cell never needs two. `counts` counts records: each part is one.
 
 ```json
-{"id":"r2","tableId":"t1","cells":{"f1":"Acme","f2":"A very long text…"},"more":true}
+{"id":"r2","tableId":"t1","createdAt":"2026-01-02T03:04:05.123456Z","updatedAt":"2026-01-05T06:07:08Z","cells":{"f1":"Acme","f2":"A very long text…"},"more":true}
 {"id":"r2","tableId":"t1","cells":{"f12":"Another…"}}
 ```
+
+### What the database has besides
+
+These columns have no place in a record, and an import fills them in:
+
+| Column | Why |
+| --- | --- |
+| `workspace_id` of tables and attachments | The workspace it is loaded into |
+| `owner_id` of tables, fields, rows and attachments | A person of the other install: the archive names no one |
+| `plugin_id`, `plugin_component` and `definition` of tables, `plugin_field` of fields | The plugin isn't in the archive: its table becomes the workspace's own, as when a plugin is uninstalled and its table kept |
+| `created_at` and `updated_at` of tables | No page shows them. `tables.list` gives when a table or its fields last changed: once loaded, that is the load |
+| `created_at` of attachments | Never shown. The sweep of unused files counts from it, so a file loaded starts anew |
+| `table_id` of attachments | The table whose cells name the file |
+| `job_id` of attachments | Jobs aren't in the archive, and a file in a cell is its table's |
+| `image` of attachments | Whether `mediaType` is an image's |
 
 ## Writing
 
@@ -76,7 +93,7 @@ It trusts nothing in the archive. In order, each only once the one before found 
 3. Each record against its schema, with the limits of the procedures that make those things by hand. A key or kind the
    format doesn't have is damage, and refused.
 4. What records name: tables, fields, rows, files and entries. No id is used twice. The parts of a row are joined, and
-   refused when one names another table, gives a cell again or adds none, when they don't follow each other, or when the
+   refused when one names another table, gives a cell again or adds none, when a time is missing from the first or on a later one, when they don't follow each other, or when the
    last is missing.
 
 The ceilings (`format.ts`) are checked from the manifest, then again while reading:
@@ -113,4 +130,4 @@ It is still 1: no release has written an archive yet, so what a record means may
 ## What it never holds
 
 Passwords, keys, tokens, sessions and people's accounts; the ids of the database, of owners and of workspaces; who did
-something and when. Cells and files hold what people put in them, and are exported as they are.
+something. Of when, it holds only a row's two times and its own. Cells and files hold what people put in them, and are exported as they are.
