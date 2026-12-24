@@ -148,7 +148,7 @@ test("the group's buttons wait until every card was on screen, top and bottom", 
   const g = await group("2 waiting: Gmail send_message, by Support agent");
   expect(button("Allow these 2").disabled).toBe(true);
   expect(button("Decline these 2").disabled).toBe(true);
-  expect(within(g).getByText("Look at all 2 first: the buttons work once each was on screen.")).toBeTruthy();
+  expect(within(g).getByText("Look at all 2 first, scrolling long inputs to their end: the buttons work once each was on screen.")).toBeTruthy();
   const [first, second] = within(g).getAllByRole("listitem");
   scrollTo(first!);
   expect(button("Allow these 2").disabled).toBe(true);
@@ -280,6 +280,37 @@ test("a card with a reply started or Remember changed is left out of the group u
   expect(within(g).queryByText(/left for you/)).toBeNull();
   await userEvent.click(button("Allow these 3"));
   expect(fake.questions.answerTogether.mock.calls[2]![0].questionIds).toEqual(["q_1", "q_2", "q_3"]);
+});
+
+test("while the group's answer is sent, the cards it answers can't be typed on, and one left out still can", async () => {
+  mount(several(3));
+  const g = await group("3 waiting: Gmail send_message, by Support agent");
+  scrollTo(g);
+  const cards = within(g).getAllByRole("listitem");
+  const locked = () => cards.map((card) => card.closest("[inert]") !== null);
+  const reply = within(cards[1]!).getByLabelText("Message to the agent");
+  await userEvent.type(reply, "Not today");
+  let fail: (error: Error) => void = () => {};
+  fake.questions.answerTogether.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+  expect(locked()).toEqual([false, false, false]);
+  await userEvent.click(button("Allow these 2"));
+  await waitFor(() => expect(locked()).toEqual([true, false, true]));
+  // Cleared to be written again, it isn't one of those sent.
+  await userEvent.clear(reply);
+  expect(locked()).toEqual([true, false, true]);
+  await act(async () => fail(new Error("Not sent.")));
+  await waitFor(() => expect(locked()).toEqual([false, false, false]));
+});
+
+test("what is left out of the group is announced politely, in a line there before it has words", async () => {
+  mount(several(2));
+  const g = await group("2 waiting: Gmail send_message, by Support agent");
+  const status = within(g).getByRole("status");
+  expect(status.textContent).toBe("");
+  const reply = within(g).getAllByLabelText("Message to the agent")[0]!;
+  await userEvent.type(reply, "Not today");
+  expect(status.textContent).toBe("1 left for you to answer: you started a reply on it.");
+  expect(document.activeElement).toBe(reply);
 });
 
 test("a card with a reply started stays shown, with its text, when newer ones fill the 10", async () => {

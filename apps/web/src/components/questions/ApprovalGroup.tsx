@@ -118,7 +118,10 @@ export function ApprovalGroup({
               {t("group.title", { count: items.length, tool: about!.tool, action: about!.action, agent: agent!.name })}
             </h3>
             {items.length > shown.length && <p className="text-[13px] text-muted">{t("group.showing", { shown: shown.length, count: items.length })}</p>}
-            {left > 0 && <p className="text-[13px] text-muted">{t("group.left", { count: left })}</p>}
+            {/* Always there, so its words are announced as they come. */}
+            <p role="status" className="text-[13px] text-muted">
+              {left > 0 && t("group.left", { count: left })}
+            </p>
           </div>
           {count > 0 && (
             <div className="flex flex-wrap gap-2 max-md:flex-col">
@@ -145,7 +148,13 @@ export function ApprovalGroup({
       {/* On a phone, a control focused from below stops under the heading, not behind it. */}
       <ul ref={list} className={`flex flex-col gap-4 ${grouped ? "max-md:[&_:is(a,button,input,textarea)]:scroll-mt-84" : ""}`}>
         {shown.map((item) => (
-          <li key={item.id} id={`item-${item.id}`} className="relative">
+          // Locked while the group's answer to it is sent: a reply typed meanwhile would be lost.
+          <li
+            key={item.id}
+            id={`item-${item.id}`}
+            inert={answer.isPending && answer.variables.questionIds.includes(item.id)}
+            className="relative inert:opacity-60"
+          >
             <span aria-hidden data-edge className="absolute top-0 size-px" />
             {show(item, onStarted(item.id))}
             <span aria-hidden data-edge className="absolute bottom-0 size-px" />

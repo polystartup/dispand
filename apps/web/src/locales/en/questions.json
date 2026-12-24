@@ -42,8 +42,8 @@
     "allow_other": "Allow these {{count}}",
     "decline_one": "Decline the other one",
     "decline_other": "Decline these {{count}}",
-    "lookFirst_one": "Look at the other one first: the buttons work once it was on screen.",
-    "lookFirst_other": "Look at all {{count}} first: the buttons work once each was on screen.",
+    "lookFirst_one": "Look at the other one first, scrolling a long input to its end: the buttons work once it was on screen.",
+    "lookFirst_other": "Look at all {{count}} first, scrolling long inputs to their end: the buttons work once each was on screen.",
     "done": {
       "allow_one": "Allowed {{count}}.",
       "allow_other": "Allowed {{count}}.",

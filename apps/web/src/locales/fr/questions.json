@@ -42,8 +42,8 @@
     "allow_other": "Autoriser ces {{count}}",
     "decline_one": "Refuser l’autre",
     "decline_other": "Refuser ces {{count}}",
-    "lookFirst_one": "Regardez d’abord l’autre : les boutons s’activent une fois vue à l’écran.",
-    "lookFirst_other": "Regardez d’abord les {{count}} : les boutons s’activent une fois chacune vue à l’écran.",
+    "lookFirst_one": "Regardez d’abord l’autre, en faisant défiler une longue entrée jusqu’au bout : les boutons s’activent une fois vue à l’écran.",
+    "lookFirst_other": "Regardez d’abord les {{count}}, en faisant défiler les longues entrées jusqu’au bout : les boutons s’activent une fois chacune vue à l’écran.",
     "done": {
       "allow_one": "{{count}} autorisée.",
       "allow_other": "{{count}} autorisées.",
