@@ -142,7 +142,7 @@ function readServer(name: string, raw: unknown): PluginMcpServer | NotImported {
 }
 
 /** The servers of a `.mcp.json`-shaped value: `{ mcpServers: { … } }` or the map itself. */
-function serverMap(value: unknown): Record<string, unknown> | null {
+export function serverMap(value: unknown): Record<string, unknown> | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
   const inner = v.mcpServers;

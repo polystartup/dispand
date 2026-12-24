@@ -1,0 +1,66 @@
+import { readdir, realpath } from "node:fs/promises";
+import { join } from "node:path";
+import { kindAt, type NotImported, readJson } from "./fs.ts";
+import { readForInstall } from "./read-for-install.ts";
+import { componentsOf, type PluginComponents, type PluginContents, serverMap } from "./read-plugin.ts";
+
+// What an install would make of a plugin folder on this computer (`npx dispand plugin check`): the
+// server's own read and summary, with no server, database or network.
+
+/** What a read left out, with where to fix it: `file` from the plugin's root, and `what` in it when it holds more than that. */
+export type Problem = NotImported & { file: string; what?: string };
+
+const MANIFEST = { standard: "plugin.json", claude: ".claude-plugin/plugin.json" };
+/** The notes that name a skill's file from the `skills` folder (`skillFiles`); every other one names it from the plugin's root. */
+const IN_SKILLS = new Set(["notImported.skillPath", "notImported.notRegular", "notImported.larger"]);
+
+/** The symbolic links under `root`, as `fetchGit` lists a checkout's; its `.git` aside. */
+async function linksIn(root: string): Promise<string[]> {
+  const links: string[] = [];
+  // Folder by folder: `readdir`'s own `recursive` goes through links.
+  const walk = async (prefix: string) => {
+    for (const d of await readdir(join(root, prefix), { withFileTypes: true })) {
+      const path = `${prefix}${d.name}`;
+      if (d.isSymbolicLink()) links.push(path);
+      else if (d.isDirectory() && path !== ".git") await walk(`${path}/`);
+    }
+  };
+  await walk("");
+  return links.sort();
+}
+
+/** Where a person fixes what a note is about. */
+async function placeOf(root: string, layout: PluginContents["layout"], { component, name, reason }: NotImported): Promise<{ file: string; what?: string }> {
+  switch (component) {
+    case "manifest":
+      return { file: MANIFEST[layout], what: name };
+    case "mcp-server": {
+      if (layout === "standard") return name === "mcp.json" ? { file: name } : { file: "mcp.json", what: name };
+      const servers = serverMap(await readJson(root, ".mcp.json"));
+      return { file: servers && Object.hasOwn(servers, name) ? ".mcp.json" : MANIFEST.claude, what: name };
+    }
+    case "skill":
+      return { file: reason.key === "notImported.skillsNotFolder" || name.startsWith("skills/") ? name : `skills/${name}` };
+    case "hook":
+      return (await kindAt(root, "hooks")) === "absent" ? { file: MANIFEST.claude, what: name } : { file: name };
+    case "command":
+      return (await kindAt(root, "commands")) === "dir" ? { file: `commands/${name}.md` } : { file: MANIFEST.claude, what: name };
+    case "bin":
+      return { file: "bin" };
+    default:
+      return { file: IN_SKILLS.has(reason.key) ? `skills/${name}` : name };
+  }
+}
+
+/**
+ * What installing the plugin at `folder` would offer and leave out, or null when it has no
+ * manifest. Throws `PluginError` when an install would refuse the plugin whole.
+ */
+export async function checkFolder(folder: string): Promise<{ components: PluginComponents; notImported: Problem[] } | null> {
+  const root = await realpath(folder).catch(() => null);
+  if (root === null || ((await kindAt(root, MANIFEST.standard)) === "absent" && (await kindAt(root, MANIFEST.claude)) === "absent")) return null;
+  const { contents } = await readForInstall(root, { name: "", source: { type: "path", path: "." } }, await linksIn(root));
+  const notImported: Problem[] = [];
+  for (const note of contents.notImported) notImported.push({ ...note, ...(await placeOf(root, contents.layout, note)) });
+  return { components: componentsOf(contents), notImported };
+}
