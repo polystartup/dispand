@@ -11,6 +11,8 @@ const PICTO = String.raw`\p{Extended_Pictographic}`;
 // a line break or tab; a joiner between two letters of a joining script, or between two emoji; one
 // emoji presentation selector after an emoji; one ideographic variation selector after a Han character;
 // a subdivision flag's tag sequence. Anything else hidden is written out.
+// Built from the constant parts above, never from input (a Semgrep false positive).
+// nosemgrep
 const SHOWN = new RegExp(
   [
     String.raw`[\n\t]|\r(?=\n)`,
@@ -43,7 +45,7 @@ export function visibleDeep<T>(value: T): T {
   if (Array.isArray(value)) return value.map((v: unknown) => visibleDeep(v)) as T;
   if (value === null || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) return value;
   const names = new Set<string>();
-  const entries = Object.entries(value).map(([k, v]) => {
+  const entries = Object.entries(value as Record<string, unknown>).map(([k, v]) => {
     let name = visibleText(k);
     for (let n = 2; names.has(name); n++) name = `${visibleText(k)} (${n})`;
     names.add(name);
@@ -52,5 +54,8 @@ export function visibleDeep<T>(value: T): T {
   return Object.fromEntries(entries) as T;
 }
 
+/** `text` as a string literal safe inside an HTML script element: no `<`, `>` or line separator left as is. */
+const inlined = (text: string) => JSON.stringify(text).replace(/[<>\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+
 /** `visibleText` as a script for a page that can't import it (the connector's views). */
-export const visibleTextScript = `const visibleText = (text) => text.replace(new RegExp(${JSON.stringify(SHOWN.source)}, "gu"), (kept, hidden) => hidden === undefined ? kept : "⟨U+" + hidden.codePointAt(0).toString(16).toUpperCase().padStart(4, "0") + "⟩");\n`;
+export const visibleTextScript = `const visibleText = (text) => text.replace(new RegExp(${inlined(SHOWN.source)}, "gu"), (kept, hidden) => hidden === undefined ? kept : "⟨U+" + hidden.codePointAt(0).toString(16).toUpperCase().padStart(4, "0") + "⟩");\n`;

@@ -185,7 +185,7 @@ function Overview({ proposal, grants }: { proposal: ProposalView; grants: NonNul
   const granted = (c: { item: number; kind: Kind }) => c.kind === "access" && grantOf(proposal.items[c.item]!, c.item) !== null;
   // An agent changed without new rights (its instructions, its harness) still gets its own line.
   const retuned = list.filter((c) => c.kind === "access" && !granted(c) && proposal.items[c.item]!.tool.startsWith("agents_"));
-  const plain = (c: { item: number; kind: Kind }) => granted(c) || retuned.includes(c as (typeof retuned)[number]);
+  const plain = (c: { item: number; kind: Kind }) => granted(c) || retuned.includes(c);
   const named = (labels: string[]) => (
     <List
       nodes={labels.map((label) => (
