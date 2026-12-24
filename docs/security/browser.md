@@ -190,7 +190,9 @@
   or someone given a reused mailbox, would open the account that has it. For the same reason no provider is trusted (`trustedProviders`).
   - **Linking asks the password.** `profile.linkProvider` (a signed-in person's, never a Job's) checks it, three tries per
     10 seconds, then starts Better Auth's link for that session. The link ends only if that session is still open and the
-    provider says the address is verified and it is the account's. Better Auth's own `/link-social`, which asks for no
+    provider says the address is verified and it is the account's. Microsoft Entra doesn't say so by default: its app must
+    be set to emit `email` and `verified_primary_email` in the ID token (Better Auth reads that claim, `verified_secondary_email`
+    and `email_verified`, not `xms_edov`), or every Microsoft link is refused. Better Auth's own `/link-social`, which asks for no
     password, isn't served.
   - **Every account keeps its password**: unlinking it is refused. A provider can be unlinked. Each link and unlink writes a
     `profile.providerLinked` or `profile.providerUnlinked` Audit row in each workspace the person can open, saying only which provider.

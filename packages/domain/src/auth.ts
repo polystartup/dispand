@@ -24,7 +24,11 @@ export type SignInProviders = {
   /** An OpenID Connect provider, found by its issuer's discovery document; `name` is what its button says. */
   oidc?: OAuthClient & { issuer: string; name: string };
   google?: OAuthClient;
-  /** `tenantId`: the one Entra tenant to accept; by default Better Auth's `common`. */
+  /**
+   * `tenantId`: the one Entra tenant to accept; by default Better Auth's `common`. The Entra app must be set to emit `email` and
+   * `verified_primary_email` in the ID token, which it doesn't by default: Better Auth counts the address as verified only
+   * by that claim, `verified_secondary_email` or `email_verified`, never by `xms_edov`, and a link needs a verified address.
+   */
   microsoft?: OAuthClient & { tenantId?: string };
 };
 
