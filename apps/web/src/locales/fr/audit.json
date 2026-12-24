@@ -153,6 +153,9 @@
       "autoOff": "Mise à jour automatique désactivée pour un plugin",
       "notesRead": "Stem a lu les notes de version d'un plugin"
     },
+    "setup": {
+      "exported": "Configuration exportée"
+    },
     "workspace": {
       "created": "Espace de travail créé",
       "renamed": "Espace de travail renommé",
@@ -281,6 +284,9 @@
     "tables": "Tables",
     "triggers": "Déclencheurs",
     "kept": "Gardés en propre",
+    "workflows": "Workflows",
+    "leftBehind": "Laissés de côté",
+    "flagged": "Valeurs ressemblant à une clé",
     "added": "Proposés par la nouvelle version",
     "dropped": "Retirés",
     "toolName": "Outil",
@@ -420,6 +426,7 @@
     "trigger": "Déclencheurs",
     "page": "Pages",
     "plugin": "Changements de plugins",
+    "setup": "Exports de configuration",
     "workspace": "Accès à l’espace de travail",
     "profile": "Profil",
     "budget": "Budgets",

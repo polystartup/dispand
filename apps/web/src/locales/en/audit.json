@@ -153,6 +153,9 @@
       "autoOff": "Plugin no longer updates by itself",
       "notesRead": "Stem read a plugin's release notes"
     },
+    "setup": {
+      "exported": "Setup exported"
+    },
     "workspace": {
       "created": "Workspace created",
       "renamed": "Workspace renamed",
@@ -281,6 +284,9 @@
     "tables": "Tables",
     "triggers": "Triggers",
     "kept": "Kept as their own",
+    "workflows": "Workflows",
+    "leftBehind": "Left behind",
+    "flagged": "Values that look like a key",
     "added": "Offered by the new version",
     "dropped": "Dropped",
     "toolName": "Tool",
@@ -420,6 +426,7 @@
     "trigger": "Triggers",
     "page": "Pages",
     "plugin": "Plugin changes",
+    "setup": "Setup exports",
     "workspace": "Workspace access",
     "profile": "Profile",
     "budget": "Budgets",
