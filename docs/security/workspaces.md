@@ -52,7 +52,9 @@
   scope, from a list read under SYSTEM of ids, statuses and times only, and writes nothing else.
   What a runner's CLI keeps on its own machine is outside its reach. The same sweep empties a row
   change's values (`events.before`, `after`) and a polled item's content once recorded before the
-  period, unless a deferred fire or a deferred item still needs them; both rows stay.
+  period, unless a deferred fire or a deferred item still needs them; both rows stay. A case, the copy of a
+  Job's input a person who may edit its agent kept, is deleted when that Job's content would go: its time is
+  set as it is kept and moves with the period, so it never outlives it (`jobs/cases.test.ts`).
   Past its record period, the greater of `audit_retention_days` and 730 days (so the Audit never
   lists a run that is gone, and a shorter Audit period prunes only the Audit), the same sweep
   deletes a run that nothing of it still needs and no Audit row names, with every row of it. What still needs a run keeps

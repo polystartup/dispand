@@ -109,6 +109,8 @@ the rows still holding their content.
 | `events`     | A row change, processed, recorded before the period, and no fire of it deferred (a deferred fire reads its values when it starts). A Job's or a Question's event (`job`, `interaction`) holds ids, kinds and statuses, the record itself: it is kept as it is and only marked, counted in its batch's Audit row and not in the metric | `before`, `after` (emptied) | Its ids, table, row, operation, changed fields' ids, actor, root cause and times                                                                                                                                                           |
 | `poll_items` | Seen before the period, and not deferred (waiting for its Job)                                                                                                                                                                                                                                                                        | `content` (emptied)         | Its ids, status, Job, refusal message and times, and its item id: what the poll knows it by, taken from the tool's answer at the trigger's `idPath` (a trigger that names its items by their content keeps that, as its Jobs' triggers do) |
 
+A case (`cases`, `jobs/cases.ts`) keeps a copy of its Job's input, with a title and a note, until its Job's content would go (`content_until`, moved with the content period when the owner changes it); the same sweep then deletes it (span `retention.cases`, `workspace.contentRemoved` with the count as `cases`).
+
 A started item's Job that fails on an error that may pass hands its item back only while it holds
 its content (`retryPollItem`): another Job would be told nothing of it.
 
