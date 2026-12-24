@@ -255,7 +255,7 @@ test("every state of a plugin's scan: the report, waiting, the unscanned choice,
       await expect(chat.getByText(/This version is blocked\. Nobody can install it/)).toBeVisible();
       await expect(chat.getByRole("button", { name: "Approve" })).toHaveCount(0);
     }
-    await chat.getByText(`Shall I install ${entryName}?`).scrollIntoViewIfNeeded();
+    await card.scrollIntoViewIfNeeded();
     expect(await axeViolations(page, 'section[aria-label="Proposal"]'), shot).toEqual([]);
     await shots(page, shot);
   }
