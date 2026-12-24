@@ -1362,6 +1362,46 @@ test("too many model calls in one turn fail the step", async () => {
   expect(model.inputs).toHaveLength(50);
 });
 
+/** An answer stopped at the output limit inside a call to `GitHub_list_repos`, with what it was given so far. */
+const cutCall =
+  (args: unknown, id: string, stop: "max_tokens" | "refusal" = "max_tokens"): Script =>
+  () => ({ toolCalls: [{ id, name: "GitHub_list_repos", args }], stop, usage: { input: 10, output: 100 } });
+
+test("a call cut at the output limit is answered so without running, and a second cut in a row ends the turn, both counted", async () => {
+  const { tools, calls } = fakeTools();
+  const model = fakeModel(cutCall({ page: 1 }, "a"), cutCall({}, "b"), say("never"));
+  const { engine, workflow } = await setup(buttonStep, { client: model.client, tools });
+  const runId = await engine.startRun(workflow.id);
+  const run = await until(engine, runId, "failed");
+  expect(run.error).toBe(stored("cloud.fail.tokenLimit"));
+  expect(calls).toEqual([]);
+  expect(model.inputs).toHaveLength(2);
+  expect(lastTool(model.inputs[1]!.items)).toMatchObject({ callId: "a", result: TEXTS.cutArgs("GitHub_list_repos"), isError: true });
+  expect(await stepOf(engine, runId, "n_note")).toMatchObject({ inputTokens: 20, outputTokens: 200 });
+});
+
+test("a shorter call after a cut one runs, and the turn goes on", async () => {
+  const { tools, calls } = fakeTools();
+  const model = fakeModel(cutCall({ page: 1 }, "a"), use("GitHub_list_repos", { page: 2 }, "b"), say("Done."));
+  const { engine, workflow } = await setup(buttonStep, { client: model.client, tools });
+  const runId = await engine.startRun(workflow.id);
+  const q = await pendingQuestion(engine, runId);
+  expect(q.payload).toMatchObject({ toolName: "GitHub list_repos", input: { page: 2 } });
+  await engine.answer(q.id, { kind: "permission", decision: "allow" });
+  await until(engine, runId, "succeeded");
+  expect(calls).toEqual([["t1:list_repos", { page: 2 }]]);
+});
+
+test.each(["max_tokens", "refusal"] as const)("a call the answer stopped in before its arguments never runs or asks (%s)", async (stop) => {
+  const { tools, calls } = fakeTools();
+  const model = fakeModel(() => ({ toolCalls: [{ id: "x", name: "GitHub_list_repos", args: {} }], stop }), say("Stopping there."));
+  const { engine, workflow } = await setup(buttonStep, { client: model.client, tools });
+  const runId = await engine.startRun(workflow.id);
+  await until(engine, runId, "succeeded");
+  expect(calls).toEqual([]);
+  expect(lastTool(model.inputs[1]!.items)).toMatchObject({ callId: "x", result: TEXTS.cutArgs("GitHub_list_repos"), isError: true });
+});
+
 test("an empty text delta doesn't stall the session", async () => {
   const model = fakeModel((input) => {
     input.onText("");
