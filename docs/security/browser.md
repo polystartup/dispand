@@ -166,7 +166,8 @@
   `profile.passwordChanged`: ids only, never an IP address, a user agent or an e-mail address. A refused sign-in leaves none, and a
   row that can't be written stops nothing. Managers of those workspaces read them; they may filter the Audit by person and
   download it (`audit.download`, which leaves its own row), and an agent may do neither. An agent that reads the Audit
-  (`audit_list`) reads these rows as any other, by what they are about too (`resourceId`, here the person's id).
+  (`audit_list`) never gets the `profile.signedIn` and `profile.signedOut` rows, whatever it filters by, the person's id as
+  `resourceId` included; it reads a `profile.passwordChanged` row as any other.
 - **The setup code also resets a password.** Whoever runs the server can already change any row of its
   database, so `auth.resetPassword` (public) gives the setup code's holder no new power: with it, an
   address and a new password, it replaces that account's password, ends its sessions and turns its two-factor off, in one transaction. It is the

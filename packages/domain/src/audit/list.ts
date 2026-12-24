@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNotNull, isNull, like, lte, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, like, lte, ne, notInArray, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, audit, runs, user } from "../db/schema.ts";
@@ -109,6 +109,8 @@ function matching(reader: Reader, workspaceId: string, filter: AuditFilter, tabl
     ...jobView(tables),
     ownRows(reader.ownerId, !!reader.job),
     reader.job ? readableRows(readableRun(reader)!) : undefined,
+    // When a person signs in and out is for the managers who read the Audit themselves, never for an agent.
+    reader.job ? notInArray(audit.action, ["profile.signedIn", "profile.signedOut"]) : undefined,
   ];
   if (filter.actorType) where.push(sql`${audit.actor}->>'type' = ${filter.actorType}`);
   if (filter.userId) where.push(sql`${audit.actor}->>'userId' = ${filter.userId}`);
@@ -173,7 +175,7 @@ export async function downloadAudit(db: Db, viewerId: string, workspaceId: strin
  */
 export async function listAudit(
   db: Db | Tx,
-  /** Who reads, and the Job reading for them if any: its rows leave out those of runs it can't read (`readableRows`). */
+  /** Who reads, and the Job reading for them if any: its rows leave out those of runs it can't read (`readableRows`) and people's sign-ins and sign-outs. */
   viewer: string | { id: string; job?: RunReader["job"] },
   workspaceId: string,
   filter: AuditFilter,

@@ -176,7 +176,7 @@
   10,000 newest rows the page's filter keeps, with the page's columns only and whether more matched, and writes
   `audit.downloaded` on the workspace with the count (`items`), never the filter; if that row can't be written, nothing is given.
   `audit.list` (the workspace's rows, each person actor named, "you" for the reader; owner, or a `configure` Job as
-  `audit_list`, which gets only rows naming no table or one of its own and no run it can't read; each row says which of the Jobs it names its reader can open (`openable`), and the page links those alone, and which of the others are in a private conversation (`inPrivate`), which the page says beside the id; keyset pages of 50 on
+  `audit_list`, which gets only rows naming no table or one of its own, no run it can't read and no person's sign-in or sign-out; each row says which of the Jobs it names its reader can open (`openable`), and the page links those alone, and which of the others are in a private conversation (`inPrivate`), which the page says beside the id; keyset pages of 50 on
   `(at, id)`, the cursor carrying `at` to the microsecond) filters by actor type, agent, Job,
   action or family, resource, result and dates, and by the person who acted (`userId`, which `audit_list`'s schema leaves out); `audit.traceUrl` gives the page
   `DISPAND_TRACE_URL`. Each row counts in `dispand.audit.rows` (by action, and `failed` for a

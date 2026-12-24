@@ -250,3 +250,24 @@ test("audit_list is a configure tool; a Job on a list of tables reads no row nam
   const seen = await bare.tool("audit_list", { jobId: "run_other" });
   expect((seen as { output: { rows: { resourceType: string }[] } }).output.rows.map((r) => r.resourceType)).toEqual(["agent"]);
 });
+
+test("audit_list leaves out who signed in and out, whatever it filters by; a manager still sees them", async () => {
+  const { context, tool } = await setup(["configure"]);
+  const { ownerId, workspaceId } = context;
+  const signIns = ["profile.signedIn", "profile.signedOut"] as const;
+  for (const action of [...signIns, "profile.updated"] as const) {
+    await recordAudit(context.db, { workspaceId, ownerId, actor: { type: "user", userId: ownerId }, action, resource: { type: "user", id: ownerId } });
+  }
+  const seen = async (filter: object) => {
+    const listed = (await tool("audit_list", filter)) as { ok: boolean; output: { rows: { action: string }[] } };
+    expect(listed.ok).toBe(true);
+    return listed.output.rows.map((r) => r.action).filter((action) => action.startsWith("profile."));
+  };
+  for (const filter of [{}, { resourceId: ownerId }, { resourceType: "user" }, { actorType: "user" }, { action: "profile" }]) {
+    expect(await seen(filter)).toEqual(["profile.updated"]);
+  }
+  for (const action of signIns) expect(await seen({ action, resourceId: ownerId })).toEqual([]);
+  const all = ["profile.updated", "profile.signedOut", "profile.signedIn"];
+  expect((await call(router.audit.list, { resourceId: ownerId }, { context })).rows.map((r) => r.action)).toEqual(all);
+  expect((await call(router.audit.download, { resourceId: ownerId }, { context })).rows.map((r) => r.action)).toEqual(all);
+});

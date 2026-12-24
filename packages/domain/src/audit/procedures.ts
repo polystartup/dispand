@@ -11,7 +11,7 @@ import { readableRun } from "../workspace/access.ts";
 
 /**
  * The workspace's Audit rows, newest first, a page at a time (`listAudit`), narrowed by any filter.
- * Called by a Job (`audit_list`, `configure`): only rows naming no table or a table of the Job's, and no run it can't read.
+ * Called by a Job (`audit_list`, `configure`): only rows naming no table or a table of the Job's, no run it can't read, and no person's sign-in or sign-out.
  * That tool's own schema leaves out the person (`platform/tools.ts`).
  */
 const list = managerProcedure.input(AuditListInput.extend(PersonAuditFilter.shape)).handler(async ({ input, context }) => {
