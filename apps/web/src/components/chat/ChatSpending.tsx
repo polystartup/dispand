@@ -3,7 +3,7 @@ import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
-import { POLL_MS } from "../../lib/run-watch.ts";
+import { untilRefused } from "../../lib/run-watch.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { type Hold, isBudget, Unpriced, useGoesOn, useHoldLines } from "../runs/JobSpend.tsx";
 import { amountText, MoneyInput, parseCents } from "../spending/MoneyInput.tsx";
@@ -42,7 +42,7 @@ export function ChatSpending({
     retry: false,
     // Followed while it is paused; else read again when a message lands, when its reply's turn starts or ends (its call is
     // recorded before the turn ends), or when the pause changes.
-    refetchInterval: (q) => (paused && !q.state.error ? POLL_MS : false),
+    refetchInterval: (q) => (paused ? untilRefused(q) : false),
   });
   const { refetch } = read;
   useEffect(() => {
@@ -74,7 +74,7 @@ export function ChatSpending({
           {own?.unpriced && <Unpriced unpriced={own.unpriced} manages={manages} />}
         </div>
       )}
-      {hold && manages && topUp && <TopUp key={`${topUp.scope}:${topUp.id}`} hold={topUp} onDone={refetch} />}
+      {hold && manages && topUp && <TopUp key={`${topUp.scope}:${topUp.id}`} hold={topUp} stale={read.isError} onDone={refetch} />}
       {/* Inside the thread's polite region, the estimate isn't read out at each turn. */}
       <div aria-live="off">
         {total > 0 && (
@@ -113,9 +113,10 @@ function topUpOf(holds: Hold[]): Budget | null {
 /**
  * A manager lets the budget holding the chat spend more, this period only (`spending.topUp`),
  * prefilled with a quarter of its amount rounded up to a dollar. It promises no more than that: what
- * else this budget holds may still wait at another limit.
+ * else this budget holds may still wait at another limit. `stale`: the last read failed, so the budget
+ * shown may be from before a top-up, and the button waits for a read that answers.
  */
-function TopUp({ hold, onDone }: { hold: Budget; onDone: () => Promise<unknown> }) {
+function TopUp({ hold, stale, onDone }: { hold: Budget; stale: boolean; onDone: () => Promise<unknown> }) {
   const { t, i18n } = useTranslation(["chat", "questions"]);
   const format = useFormat();
   const id = useId();
@@ -144,7 +145,7 @@ function TopUp({ hold, onDone }: { hold: Budget; onDone: () => Promise<unknown> 
       className="mt-2 flex flex-col gap-2 rounded-xl bg-hover px-4 py-3 sm:flex-row sm:flex-wrap sm:items-end"
       onSubmit={(e) => {
         e.preventDefault();
-        if (cents) top.mutate();
+        if (cents && !stale) top.mutate();
       }}
     >
       <div className="flex flex-col gap-1">
@@ -153,7 +154,7 @@ function TopUp({ hold, onDone }: { hold: Budget; onDone: () => Promise<unknown> 
         </label>
         <MoneyInput id={id} value={text} onChange={setText} aria-invalid={cents === null || cents === 0} />
       </div>
-      <Button type="submit" className="w-full sm:w-auto" disabled={!cents || top.isPending}>
+      <Button type="submit" className="w-full sm:w-auto" disabled={!cents || stale || top.isPending}>
         {t(`questions:budget.topUp.${hold.period}`, { amount })}
       </Button>
       {top.error && (

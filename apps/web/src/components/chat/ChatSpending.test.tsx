@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { ORPCError } from "@orpc/client";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -17,6 +18,7 @@ vi.mock("@tanstack/react-router", async (original) => ({
 }));
 const { ChatSpending } = await import("./ChatSpending.tsx");
 const { ConversationPerson } = await import("./reader.ts");
+const { POLL_MS } = await import("../../lib/run-watch.ts");
 
 afterEach(() => {
   cleanup();
@@ -195,6 +197,25 @@ test("the top-up stays off until the budgets are read again, so a second click c
   const next = await screen.findByRole<HTMLButtonElement>("button", { name: "Let it spend $125 more today" });
   expect(screen.getByLabelText<HTMLInputElement>("Top-up for today").value).toBe("125");
   expect(next.disabled).toBe(false);
+});
+
+test("a top-up whose budgets can't be read again stays off, so a second click can't add it twice, until a read answers", async () => {
+  fake.spending.job.mockResolvedValue(held());
+  fake.spending.topUp.mockResolvedValue(undefined as never);
+  mount(true);
+  const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Let it spend $3 more today" });
+  fake.spending.job.mockRejectedValue(new ORPCError("BAD_GATEWAY", { status: 502 }));
+  const reads = fake.spending.job.mock.calls.length;
+  fireEvent.click(button);
+  await vi.waitFor(() => expect(fake.spending.job.mock.calls.length).toBeGreaterThan(reads));
+  // The failed read has settled, and the page has heard of it.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(button.disabled).toBe(true);
+  fireEvent.click(button);
+  expect(fake.spending.topUp).toHaveBeenCalledTimes(1);
+  // Held still, at another limit: the next poll says so, and the budget may be topped up again.
+  fake.spending.job.mockResolvedValue(held());
+  await vi.waitFor(() => expect(button.disabled).toBe(false), { timeout: POLL_MS + 1000 });
 });
 
 test("a top-up refused because the budget changed meanwhile says so, and reads the budget again", async () => {
