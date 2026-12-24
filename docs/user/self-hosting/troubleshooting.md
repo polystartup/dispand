@@ -63,7 +63,7 @@ the image you ran before (see [Upgrade](upgrade.md#upgrade)) and open an issue o
 ## The first visit
 
 **There is no setup screen: you see the sign-in page.** An owner account already exists. Sign in with it.
-If you forgot its password, reset it with the setup code: see [Your account](../workspace/account.md#what-an-account-cant-do).
+If you forgot its password, reset it with the setup code, which also turns two-factor sign-in off and unlinks the account's identity providers: see [Your account](../workspace/account.md#what-an-account-cant-do).
 
 **"Could not create the account. Check the details and try again."** The setup code doesn't match
 `DISPAND_SETUP_CODE` of the running container, or an account already exists. Check the value:

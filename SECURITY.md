@@ -145,13 +145,14 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "an ID token sent by the browser signs nobody in: a sign-in goes through the provider",
   "a wrong password, no session or a Job starts no link, and no other path links without the password".
 - **The setup code resets a password.** `auth.resetPassword` sets a new
-  password for an account only with the setup code, counted with setup's wrong codes, ends that account's sessions, turns its two-factor off and
+  password for an account only with the setup code, counted with setup's wrong codes, ends that account's sessions, turns its two-factor off, unlinks its identity providers and
   writes an Audit row in each workspace it can open; it answers the same whether or not the address has an account, and is
   refused where the server doesn't make its own accounts (`setup: false`).
   [`auth.test.ts`](packages/domain/src/auth.test.ts): "the setup code resets a password: the new one signs in, the old one doesn't, the sessions end, and each workspace gets an Audit row",
   "a reset gives the same answer whether or not an account uses the address, and hashes either way",
   "a wrong setup code resets nothing and counts with setup's wrong codes; with setup turned off, a reset is refused";
-  [`two-factor.test.ts`](packages/domain/src/two-factor.test.ts): "the setup code's reset turns two-factor off with the old password: the new one signs in alone".
+  [`two-factor.test.ts`](packages/domain/src/two-factor.test.ts): "the setup code's reset turns two-factor off with the old password: the new one signs in alone";
+  [`providers.test.ts`](packages/domain/src/providers.test.ts): "the setup code's reset unlinks every provider: the old link makes no session, and each workspace gets an Audit row per provider".
 - **The app is reachable only through the reverse proxy.** No test enforces this: it is how the
   install is deployed (`docs/user/self-hosting/reverse-proxy.md`). That setup counts its caller by `X-Real-IP` alone is tested in
   [`rpc.test.ts`](apps/web/src/server/rpc.test.ts): "wrong setup codes are counted by X-Real-IP, whatever X-Forwarded-For says".

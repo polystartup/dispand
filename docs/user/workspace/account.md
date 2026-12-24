@@ -133,7 +133,7 @@ Browser notifications are switched on from the Inbox. See [Notifications](../inb
 There is no screen to change your name or e-mail address, to list your sessions, or to delete your own account.
 
 :::self-hosted
-A forgotten password, the owner's included, is reset by whoever runs the server. On the sign-in page, choose **Forgot password?**, enter the account's **Email**, a **New password** and the **Setup code** (the server's `DISPAND_SETUP_CODE`), then choose **Set new password**. The reset signs the account out everywhere and turns its two-factor sign-in off, so the new password alone signs in.
+A forgotten password, the owner's included, is reset by whoever runs the server. On the sign-in page, choose **Forgot password?**, enter the account's **Email**, a **New password** and the **Setup code** (the server's `DISPAND_SETUP_CODE`), then choose **Set new password**. The reset signs the account out everywhere and turns its two-factor sign-in off and unlinks its identity providers, so the new password alone signs in.
 :::
 
 :::hosted

@@ -127,7 +127,7 @@ There is no password reset.
 :::
 
 :::self-hosted
-A forgotten password is reset with the setup code, which also turns the account's two-factor sign-in off: see [Your account](../workspace/account.md#what-an-account-cant-do).
+A forgotten password is reset with the setup code, which also turns the account's two-factor sign-in off and unlinks its identity providers: see [Your account](../workspace/account.md#what-an-account-cant-do).
 
 The first account is made on the first visit with the setup code, once, and wrong codes are rate limited: see [Install with Docker Compose](../self-hosting/install.md#create-the-owner-account). Dispand terminates no HTTPS itself: the reverse proxy does, so serve it over HTTPS. See [HTTPS and reverse proxy](../self-hosting/reverse-proxy.md).
 :::

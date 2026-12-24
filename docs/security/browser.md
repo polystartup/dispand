@@ -188,12 +188,13 @@
     to 7 days, renewed while they use the app, and their password still signs in. Removing them in **People** ends their access; an archived person gets no session through a provider either.
 - **The setup code also resets a password.** Whoever runs the server can already change any row of its
   database, so `auth.resetPassword` (public) gives the setup code's holder no new power: with it, an
-  address and a new password, it replaces that account's password, ends its sessions and turns its two-factor off, in one transaction. It is the
+  address and a new password, it replaces that account's password, ends its sessions, turns its two-factor off and unlinks its identity providers
+  (whoever linked theirs would otherwise still sign in), in one transaction. It is the
   way back in for someone who forgot theirs or lost their authenticator, the owner included. The code is checked in constant time
   and its wrong codes count with setup's, in the same windows, so the two share one budget of guesses.
   The answer is the same whether or not the address has an account, and the password is hashed either
   way. The code travels in the request body only: never in a link, a log or an error. Each workspace
-  the person can open gets a `profile.passwordReset` Audit row, with no details. A server that
+  the person can open gets a `profile.passwordReset` Audit row, with no details, and a `profile.providerUnlinked` one for each provider unlinked. A server that
   doesn't make its own accounts (`setup: false`) refuses it, and its sign-in page doesn't link to it.
   **Accepted:** the setup code stays valid after first-run setup, so anyone who reads the server's
   settings can take over any account; they could already, through the database. Rotate

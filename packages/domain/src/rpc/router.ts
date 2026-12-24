@@ -3,7 +3,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { ORPCError } from "@orpc/server";
 import { getIP } from "better-auth/api";
-import { and, count, eq, sql } from "drizzle-orm";
+import { and, count, eq, inArray, sql } from "drizzle-orm";
 import { account, session, twoFactor, user } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { bootstrapOrganization, DisplayName } from "../workspace/lifecycle.ts";
@@ -38,6 +38,7 @@ import { skills } from "../skills/procedures.ts";
 import { spending } from "../spending/procedures.ts";
 import { runs, workflows } from "../workflows/procedures.ts";
 import { base, type InitialContext, signedInProcedure } from "./context.ts";
+import { PROVIDER_IDS, type ProviderId } from "../audit/model.ts";
 import { recordAudit } from "../audit/record.ts";
 import { mine } from "../workspace/authorize.ts";
 import { message } from "../messages/index.ts";
@@ -138,7 +139,7 @@ const setup = base
 
 /**
  * Sets a new password for an account with the server's setup code, for whoever runs the server (who already holds
- * its database), ends that account's sessions and turns its two-factor off. The answer is the same whether or not an account uses the address.
+ * its database), ends that account's sessions, turns its two-factor off and unlinks its identity providers. The answer is the same whether or not an account uses the address.
  */
 const resetPassword = base
   .input(z.object({ email: z.email(), setupCode: z.string().max(256), password: z.string().min(8).max(128) }))
@@ -152,8 +153,9 @@ const resetPassword = base
     const found = await (await context.auth.$context).internalAdapter.findUserByEmail(input.email.toLowerCase());
     if (!found) return { done: true };
     const userId = found.user.id;
-    // On one database (the only place a reset is offered) the password, two-factor, the ended sessions and the Audit rows commit together.
+    // On one database (the only place a reset is offered) the password, two-factor, the unlinked providers, the ended sessions and the Audit rows commit together.
     // Each workspace the person can open gets its row, none in an organization the install refuses (as `workspace/profile.ts`).
+    let unlinked: { providerId: string }[] = [];
     await withIdentity(
       context,
       async (tx) => {
@@ -161,6 +163,11 @@ const resetPassword = base
           .update(account)
           .set({ password, updatedAt: new Date() })
           .where(and(eq(account.userId, userId), eq(account.providerId, "credential")));
+        // A direct delete skips Better Auth's hook that writes the unlink's Audit row: written below.
+        unlinked = await tx
+          .delete(account)
+          .where(and(eq(account.userId, userId), inArray(account.providerId, [...PROVIDER_IDS])))
+          .returning({ providerId: account.providerId });
         await tx.delete(twoFactor).where(eq(twoFactor.userId, userId));
         await tx.update(user).set({ twoFactorEnabled: false }).where(eq(user.id, userId));
         await tx.delete(session).where(eq(session.userId, userId));
@@ -168,13 +175,10 @@ const resetPassword = base
       async (tx) => {
         for (const { organizationId, workspaceId } of await mine(tx, userId)) {
           if (refusalOf(context.db, organizationId)) continue;
-          await recordAudit(tx, {
-            workspaceId,
-            ownerId: userId,
-            actor: { type: "user", userId },
-            action: "profile.passwordReset",
-            resource: { type: "user", id: userId },
-          });
+          const row = { workspaceId, ownerId: userId, actor: { type: "user", userId }, resource: { type: "user", id: userId } } as const;
+          await recordAudit(tx, { ...row, action: "profile.passwordReset" });
+          for (const { providerId } of unlinked)
+            await recordAudit(tx, { ...row, action: "profile.providerUnlinked", details: { provider: providerId as ProviderId } });
         }
       },
     );
