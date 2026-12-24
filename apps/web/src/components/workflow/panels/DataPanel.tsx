@@ -5,6 +5,7 @@ import { slugify, type DataFilter, type DataStep, type Source, type WorkflowDef 
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { Plus, X } from "lucide-react";
+import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -200,6 +201,8 @@ function Filters({
 }) {
   const { t } = useTranslation("workflows");
   const setFilters = (filters: DataFilter[]) => replace({ ...step, filters });
+  // Filters have no id and a removal renumbers them: the pickers, which keep what is typed, start over from their source.
+  const [removals, setRemovals] = useState(0);
   /** The filter on `fieldId` with `op`, keeping its value only when the op still takes one. */
   const filterOf = (fieldId: string, op: FilterOp, value?: Source): DataFilter =>
     takesValue(op) ? { fieldId, op, value: value ?? { type: "value", value: "" } } : { fieldId, op };
@@ -238,7 +241,10 @@ function Filters({
                   variant="ghost"
                   size="icon-sm"
                   aria-label={t("dataPanel.removeFilter", { n: i + 1 })}
-                  onClick={() => setFilters(step.filters.filter((_, j) => j !== i))}
+                  onClick={() => {
+                    setRemovals(removals + 1);
+                    setFilters(step.filters.filter((_, j) => j !== i));
+                  }}
                 >
                   <X />
                 </Button>
@@ -259,6 +265,7 @@ function Filters({
               )}
               {field && filter.value && (
                 <SourcePicker
+                  key={removals}
                   def={def}
                   stepId={step.id}
                   expected={expected}

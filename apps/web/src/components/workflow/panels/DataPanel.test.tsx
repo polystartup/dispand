@@ -111,3 +111,14 @@ test("resetting the action or the table keeps the step in its loop", async () =>
   await user.selectOptions(screen.getByLabelText("Table"), "Projects");
   expect(dataStep(onChange.mock.lastCall![0] as WorkflowDef)).toMatchObject({ tableId: projects.id, loopId: "n_loop" });
 });
+
+test("removing a filter leaves the next one on the same field with its own source", async () => {
+  const { user } = setup();
+  await user.selectOptions(screen.getByLabelText("Action"), "Find rows");
+  await user.click(screen.getByRole("button", { name: "Add filter" }));
+  await user.click(screen.getByRole("button", { name: "Add filter" }));
+  await user.selectOptions(within(screen.getByRole("group", { name: "Filter 2" })).getByLabelText("From"), "Brief");
+  await user.click(screen.getByRole("button", { name: "Remove filter 1" }));
+  const from = within(screen.getByRole("group", { name: "Filter 1" })).getByLabelText<HTMLSelectElement>("From");
+  expect(from.selectedOptions[0]!.text).toBe("Brief");
+});
