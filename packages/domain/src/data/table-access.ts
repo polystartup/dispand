@@ -97,7 +97,7 @@ export async function opensTable(db: Db | Tx, caller: TableCaller, id: string): 
 }
 
 /** The marks of these tables of the workspace, one with no row left included (`markOf`). */
-async function marksOf(db: Db | Tx, workspaceId: string, ids: string[]): Promise<TableMark[]> {
+export async function marksOf(db: Db | Tx, workspaceId: string, ids: string[]): Promise<TableMark[]> {
   if (ids.length === 0) return [];
   const found = await db
     .select(tableMark)
