@@ -39,3 +39,9 @@ test("the example telemetry stack is in .env, so a plain docker compose keeps it
   expect(read(".env")).toContain("\nCOMPOSE_FILE=compose.yaml:compose.override.yaml:otel/compose.yaml\n");
   for (const page of readdirSync(GUIDE)) expect(readFileSync(join(GUIDE, page), "utf8")).not.toContain("docker compose -f");
 });
+
+test("the example telemetry stack's own file starts it with the guide's files, the loopback-only port included", () => {
+  const stack = readFileSync(join(GUIDE, "../../../deploy/otel/compose.yaml"), "utf8");
+  expect(stack).not.toContain("docker compose -f");
+  expect(stack).toContain("COMPOSE_FILE=compose.yaml:compose.override.yaml:otel/compose.yaml");
+});
