@@ -335,6 +335,21 @@
     "valueNote": "What your subscriptions' work here would cost at list price. Your subscriptions include it: you aren't charged for it, and no budget counts it.",
     "valueBreakdown": "Value breakdown",
     "subscriptionModel": "Subscription and model",
-    "value": "Value"
+    "value": "Value",
+    "limit": {
+      "label": "Dispand stops at",
+      "name": "Dispand stops at, {{window}}",
+      "off": "Off",
+      "saved": "Limit saved.",
+      "removed": "Limit removed.",
+      "failed": "Couldn't save the limit. Try again.",
+      "note": "Dispand stops using this subscription once a window reaches the share you pick. Your provider counts all your use, here and elsewhere, so it keeps the rest for you. A turn already under way finishes first, so use can go a little past it.",
+      "past": "Past your limit: Dispand waits until {{reset}}.",
+      "noReset": "No reset time reported: this limit can't hold work.",
+      "cli": {
+        "claude-code": "Claude",
+        "codex": "ChatGPT"
+      }
+    }
   }
 }

@@ -1,5 +1,7 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { api } from "../../lib/api.ts";
+import { api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { cliLabels } from "../settings/parts.tsx";
 import { usePlanText } from "../settings/PlanLimits.tsx";
@@ -23,6 +25,17 @@ export function MyLimits({ enrollments }: { enrollments: Enrollment[] }) {
   const { t } = useTranslation("spending");
   const text = usePlanText();
   const name = useEnrollmentName();
+  const client = useQueryClient();
+  const [said, setSaid] = useState("");
+  const save = useMutation({
+    mutationFn: (v: { enrollmentId: string; window: string; percent: number | null }) => api.spending.setPlanLimit(v),
+    // Pending until Your usage is read again, so the select shows the saved share, not the old one.
+    onSuccess: async (_, v) => {
+      setSaid(t(v.percent === null ? "mine.limit.removed" : "mine.limit.saved"));
+      await client.invalidateQueries({ queryKey: orpc.spending.mine.key() });
+    },
+    onError: () => setSaid(t("mine.limit.failed")),
+  });
   if (enrollments.length === 0) return <p className="text-[14px] text-muted">{t("mine.noSubscriptions")}</p>;
   return (
     <div className="space-y-5">
@@ -52,7 +65,7 @@ export function MyLimits({ enrollments }: { enrollments: Enrollment[] }) {
                     {e.limits.windows.length === 0 && !text.reached(e.limits) && <p className="mt-2 text-[14px] text-muted">{t("mine.noWindows")}</p>}
                     <ul className="mt-2 divide-y divide-[var(--line)]">
                       {e.limits.windows.map((w) => (
-                        <WindowRow key={`${w.minutes}:${w.model ?? ""}`} w={w} />
+                        <WindowRow key={`${w.minutes}:${w.model ?? ""}`} w={w} enrollmentId={e.enrollmentId} cap={e.caps[windowKey(w)]} save={save} />
                       ))}
                     </ul>
                   </>
@@ -62,12 +75,30 @@ export function MyLimits({ enrollments }: { enrollments: Enrollment[] }) {
           </section>
         );
       })}
+      {enrollments.some((e) => e.live && e.limits) && <p className="text-[13px] text-muted">{t("mine.limit.note")}</p>}
+      <p role="status" className="text-[13px] text-muted empty:hidden">
+        {said}
+      </p>
     </div>
   );
 }
 
+/** What a limit is set on: the window's length, and its model for one model's own; as the server keys it (`windowKey`). */
+const windowKey = (w: Pick<Window, "minutes" | "model">) => (w.model === undefined ? String(w.minutes) : `${w.minutes}:${w.model}`);
+const SHARES = [50, 60, 70, 80, 90];
+
 /** One window: what is left, a bar with the even-pace mark, and when it resets; on expand its exact times, its own report's included. */
-function WindowRow({ w }: { w: Window }) {
+function WindowRow({
+  w,
+  enrollmentId,
+  cap,
+  save,
+}: {
+  w: Window;
+  enrollmentId: string;
+  cap: number | undefined;
+  save: { mutate: (v: { enrollmentId: string; window: string; percent: number | null }) => void };
+}) {
   const { t } = useTranslation("spending");
   const format = useFormat();
   const text = usePlanText();
@@ -78,6 +109,8 @@ function WindowRow({ w }: { w: Window }) {
   // Only a reset ahead, inside the window, says how far through it we are.
   const pace = ahead !== undefined && ahead <= w.minutes * 60_000 ? (100 * ahead) / (w.minutes * 60_000) : undefined;
   const percent = (n: number) => format.number(n / 100, WHOLE);
+  const noReset = w.resetsAt === undefined;
+  const past = cap !== undefined && w.resetsAt !== undefined && w.resetsAt > now && w.usedPercent >= cap;
   return (
     <li>
       <details className="group py-2">
@@ -94,6 +127,7 @@ function WindowRow({ w }: { w: Window }) {
           </span>
           <span className="col-span-2 text-[13px] text-muted sm:col-span-1 sm:text-right">
             {shown.percent !== undefined && ahead !== undefined && t("mine.resets", { when: text.resets(w) })}
+            {past && <span className="block font-medium text-danger">{t("mine.limit.past", { reset: format.dateTime(w.resetsAt!, EXACT) })}</span>}
           </span>
         </summary>
         <div className="mt-1 space-y-1 text-[13px] text-muted">
@@ -109,6 +143,29 @@ function WindowRow({ w }: { w: Window }) {
           <p>{t("mine.outside")}</p>
         </div>
       </details>
+      <div className="flex flex-col gap-1 pb-2 sm:flex-row sm:items-center sm:gap-3">
+        <label htmlFor={`limit-${enrollmentId}-${windowKey(w)}`} className="text-[13px] text-muted">
+          {t("mine.limit.label")}
+        </label>
+        <select
+          id={`limit-${enrollmentId}-${windowKey(w)}`}
+          aria-label={t("mine.limit.name", { window: shown.name })}
+          disabled={noReset}
+          value={noReset || cap === undefined ? "" : String(cap)}
+          onChange={(e) => save.mutate({ enrollmentId, window: windowKey(w), percent: e.target.value === "" ? null : Number(e.target.value) })}
+          className="min-h-11 rounded-lg border border-[var(--line)] bg-surface px-3 text-[14px] sm:w-32"
+        >
+          <option value="">{t("mine.limit.off")}</option>
+          {[...new Set([...SHARES, ...(cap === undefined ? [] : [cap])])]
+            .sort((a, b) => a - b)
+            .map((n) => (
+              <option key={n} value={n}>
+                {percent(n)}
+              </option>
+            ))}
+        </select>
+        {noReset && <span className="text-[13px] text-muted">{t("mine.limit.noReset")}</span>}
+      </div>
     </li>
   );
 }

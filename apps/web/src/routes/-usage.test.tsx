@@ -137,6 +137,77 @@ test("Limits › one block per subscription, two of one provider told apart by r
   expect(within(studio).getByText("No limits reported yet: they show after its next use.")).toBeTruthy();
 });
 
+test("Limit › a select per reported window and only those; saving, removing and announcing it, focus kept", async () => {
+  const user = userEvent.setup();
+  fake.spending.setPlanLimit.mockResolvedValue(undefined);
+  open(
+    mineOf({
+      enrollments: [
+        enrollment({
+          limits: {
+            windows: [
+              { minutes: 300, usedPercent: 86, resetsAt: NOW + 82 * 60_000, reportedAt: new Date(NOW - 4 * 60_000).toISOString() },
+              { minutes: 10_080, model: "Opus", usedPercent: 10, resetsAt: NOW + 30 * HOUR, reportedAt: new Date(NOW - 4 * 60_000).toISOString() },
+            ],
+            reached: false,
+            reportedAt: new Date(NOW - 4 * 60_000).toISOString(),
+          },
+        }),
+        enrollment({ enrollmentId: "e_none", harness: "codex", provider: "openai", runnerName: "Laptop", limits: null }),
+      ],
+    }),
+  );
+  const ws = await block("Claude Code on Workstation");
+  const five = within(ws).getByRole("combobox", { name: "Dispand stops at, 5-hour" }) as HTMLSelectElement;
+  expect(within(ws).getAllByRole("combobox")).toHaveLength(2);
+  expect(within(ws).getByRole("combobox", { name: "Dispand stops at, Weekly · Opus" })).toBeTruthy();
+  expect(screen.getAllByRole("combobox").filter((c) => c.tagName === "SELECT")).toHaveLength(2);
+  expect([...five.options].map((o) => o.textContent)).toEqual(["Off", "50%", "60%", "70%", "80%", "90%"]);
+  expect(five.value).toBe("");
+  expect(screen.getByText(/^Dispand stops using this subscription once a window reaches the share you pick\./)).toBeTruthy();
+
+  fake.spending.mine.mockResolvedValue(mineOf({ enrollments: [enrollment({ caps: { "300": 80 } })] }));
+  await user.selectOptions(five, "80");
+  expect(fake.spending.setPlanLimit.mock.calls[0]![0]).toEqual({ enrollmentId: "e_ws", window: "300", percent: 80 });
+  expect((await screen.findByRole("status")).textContent).toBe("Limit saved.");
+  expect(document.activeElement).toBe(five);
+
+  fake.spending.mine.mockResolvedValue(mineOf({ enrollments: [enrollment()] }));
+  await user.selectOptions(five, "");
+  expect(fake.spending.setPlanLimit.mock.calls[1]![0]).toEqual({ enrollmentId: "e_ws", window: "300", percent: null });
+  expect((await screen.findByText("Limit removed.")).getAttribute("role")).toBe("status");
+  expect(document.activeElement).toBe(five);
+});
+
+test("Limit › a window at or past its limit says so in words; one with no reset time can't hold work", async () => {
+  open(
+    mineOf({
+      enrollments: [
+        enrollment({
+          caps: { "300": 80, "10080": 90 },
+          limits: {
+            windows: [
+              { minutes: 300, usedPercent: 86, resetsAt: NOW + 82 * 60_000, reportedAt: new Date(NOW).toISOString() },
+              { minutes: 10_080, usedPercent: 40, reportedAt: new Date(NOW).toISOString() },
+            ],
+            reached: false,
+            reportedAt: new Date(NOW).toISOString(),
+          },
+        }),
+      ],
+    }),
+  );
+  const ws = await block("Claude Code on Workstation");
+  expect(within(ws).getByText(/^Past your limit: Dispand waits until Tue, Dec 22, \d+:52/)).toBeTruthy();
+  const five = within(ws).getByRole("combobox", { name: "Dispand stops at, 5-hour" }) as HTMLSelectElement;
+  expect(five.value).toBe("80");
+  const week = within(ws).getByRole("combobox", { name: "Dispand stops at, Weekly" }) as HTMLSelectElement;
+  expect(week.disabled).toBe(true);
+  expect(week.value).toBe("");
+  expect(within(ws).getByText("No reset time reported: this limit can't hold work.")).toBeTruthy();
+  expect(within(ws).getAllByText(/Past your limit/)).toHaveLength(1);
+});
+
 test("Filters › provider and subscription narrow the limits and stay as the view turns to Tokens and Costs", async () => {
   const user = userEvent.setup();
   open(
