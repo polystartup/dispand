@@ -180,6 +180,32 @@ function ReferenceEditor({ field, ...rest }: Props) {
 
 function SelectEditor({ field, value, onCommit, onCancel, inline }: Props) {
   const { t } = useTranslation("data");
+  const { choices } = field;
+  // The list is one Tab stop: the option last focused, else the chosen one, else the first.
+  const [focused, setFocused] = useState<string | null>(null);
+  const stop = (choices.find((c) => c.id === focused) ?? choices.find((c) => c.id === value) ?? choices[0])?.id;
+
+  // Moving never chooses: a choice is saved at once, so it takes Enter or Space.
+  const onOptionKeyDown = (e: KeyboardEvent<HTMLLIElement>, i: number) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    let to: number;
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onCommit(choices[i]!.id);
+      return;
+    } else if (e.key === "ArrowDown") to = Math.min(i + 1, choices.length - 1);
+    else if (e.key === "ArrowUp") to = Math.max(i - 1, 0);
+    else if (e.key === "Home") to = 0;
+    else if (e.key === "End") to = choices.length - 1;
+    else if (e.key.length === 1) {
+      // shortcut: one letter at a time, gather letters typed quickly when lists grow past 100 options.
+      const starts = (c: { label: string }) => c.label.toLowerCase().startsWith(e.key.toLowerCase());
+      const next = choices.findIndex((c, n) => n > i && starts(c));
+      to = next >= 0 ? next : choices.findIndex(starts);
+    } else return;
+    e.preventDefault();
+    (e.currentTarget.parentElement?.children[to] as HTMLElement | undefined)?.focus();
+  };
   return (
     // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- Escape from any option closes the inline editor
     <div
@@ -192,18 +218,19 @@ function SelectEditor({ field, value, onCommit, onCancel, inline }: Props) {
       }}
     >
       <ul role="listbox" aria-label={field.name}>
-        {field.choices.map((c, i) => (
+        {choices.map((c, i) => (
           <li
             key={c.id}
             role="option"
             aria-selected={c.id === value}
-            tabIndex={0}
+            tabIndex={c.id === stop ? 0 : -1}
             // `autoFocus` does nothing on an <li>: focus it here, so the keyboard reaches the list.
             ref={(el) => {
-              if (el && inline && (c.id === value || (value === null && i === 0)) && !el.parentElement?.contains(document.activeElement)) el.focus();
+              if (el && inline && c.id === stop && !el.parentElement?.contains(document.activeElement)) el.focus();
             }}
             onClick={() => onCommit(c.id)}
-            onKeyDown={(e) => e.key === "Enter" && onCommit(c.id)}
+            onFocus={() => setFocused(c.id)}
+            onKeyDown={(e) => onOptionKeyDown(e, i)}
             className="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-[14px] hover:bg-hover focus:bg-hover focus-visible:outline-offset-[-2px]"
           >
             {c.label}
@@ -211,7 +238,7 @@ function SelectEditor({ field, value, onCommit, onCancel, inline }: Props) {
           </li>
         ))}
       </ul>
-      {field.choices.length === 0 && <p className="px-2 py-1.5 text-[13px] text-muted">{t(field.type === "reference" ? "cell.noRows" : "cell.noChoices")}</p>}
+      {choices.length === 0 && <p className="px-2 py-1.5 text-[13px] text-muted">{t(field.type === "reference" ? "cell.noRows" : "cell.noChoices")}</p>}
       <button
         type="button"
         onClick={() => onCommit(null)}
