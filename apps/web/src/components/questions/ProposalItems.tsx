@@ -12,6 +12,7 @@ import { LineDiff } from "./LineDiff.tsx";
 import { PagePowers, PagePreview } from "./PageProposal.tsx";
 import { PluginInstallItem } from "./PluginInstallItem.tsx";
 import { SkillProposal } from "./SkillProposal.tsx";
+import { useWindowName } from "../settings/PlanLimits.tsx";
 import { useFieldTypeLabel } from "../data/field-types.ts";
 import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import type { FieldType } from "@dispand/domain/data/fields";
@@ -356,6 +357,7 @@ function variantOf(item: Items[number]): string {
   if (item.tool === "fields_create") return input.referencesTableId ? "_names" : "";
   if (item.tool === "plugins_add_server") return input.url ? "" : "_runner";
   if (item.tool === "workflows_save") return input.id ? "_version" : "";
+  if (item.tool === "spending_set_plan_limit") return input.percent === null ? "_remove" : "";
   if (item.tool === "skills_write") return input.kind === "change" ? "_change" : "_create";
   // The place the write lands, from the same function (`memoryPlace`): none when scope and table contradict (refused when proposed).
   if (item.tool === "memory_add" || item.tool === "memory_update" || item.tool === "memory_remove") {
@@ -370,6 +372,8 @@ function variantOf(item: Items[number]): string {
 export function Sentence({ item, items, names, orTitle }: { item: Items[number]; items: Items; names: ProposalView["names"]; orTitle?: boolean }) {
   const { t, i18n } = useTranslation("questions");
   const word = useWord();
+  const format = useFormat();
+  const windowName = useWindowName();
   const fieldType = useFieldTypeLabel();
   if (item.contentRemoved) return <p className="mt-1 text-[13px] text-muted">{t("proposal.contentRemoved")}</p>;
   const key = `proposal.sentences.${item.tool}${variantOf(item)}`;
@@ -383,6 +387,13 @@ export function Sentence({ item, items, names, orTitle }: { item: Items[number];
     ...(item.tool === "marketplaces_add" && (item.shown as { url?: string } | undefined)?.url ? { url: (item.shown as { url: string }).url } : {}),
   };
   if (typeof input.type === "string" && item.tool.startsWith("fields_")) values.type = fieldType(input.type as FieldType);
+  if (item.tool === "spending_set_plan_limit") {
+    // Its key: a length in minutes, then a model's name, which may hold a colon too.
+    const [, minutes, model] = /^(\d+)(?::(.*))?$/.exec(String(input.window)) ?? [];
+    values.subscription = input.harness === "codex" ? "ChatGPT" : "Claude";
+    values.window = windowName({ minutes: Number(minutes), model });
+    values.percent = format.number(Number(input.percent) / 100, { style: "percent" });
+  }
   return (
     <p className="mt-1 text-[13px]">
       <Trans
@@ -896,7 +907,8 @@ export function ProposalItems({
                 <p className="mt-1 text-[13px] font-medium">{t("proposal.offUntil")}</p>
               )}
               {IRREVERSIBLE.has(item.tool) && <p className="mt-1 text-[13px] font-medium text-danger">{t("proposal.undone")}</p>}
-              {SPENDING.has(item.tool) ? null : item.tool === "plugins_install" ? (
+              {/* A spending change's line, and a limit's on one's own subscription, say the whole item. */}
+              {SPENDING.has(item.tool) || item.tool === "spending_set_plan_limit" ? null : item.tool === "plugins_install" ? (
                 <PluginInstallItem input={asked.items[i]!.input as never} shown={asked.items[i]!.shown as never} />
               ) : item.tool === "skills_write" ? (
                 <SkillProposal input={asked.items[i]!.input as never} shown={asked.items[i]!.shown as never} />
