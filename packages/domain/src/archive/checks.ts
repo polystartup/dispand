@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { databaseLower, MAX_FIELDS } from "../data/fields.ts";
+import { type Cell, databaseLower, MAX_FIELDS, parseCellText } from "../data/fields.ts";
 import { originOf } from "../tools/store.ts";
-import { type ArchiveField, type ArchiveTable, type Attempt, checkCells, checkFiles, refuse, type RowCells, type SetupKind } from "./format.ts";
+import { type ArchiveField, type ArchiveTable, type Attempt, cellIssue, checkCells, checkFiles, refuse, type RowCells, type SetupKind } from "./format.ts";
 import { checkIds, checkRepeats, type Has, idsInCode } from "./ids.ts";
 import type { HeldSetupKind, SetupRecord } from "./setup.ts";
 
@@ -79,6 +79,38 @@ export function checkChange(
     checkFiles({ id, tableId, cells }, fields, files, tableOfFile);
     checkReferences({ id, tableId, cells }, fields, tableOfRow);
   }
+}
+
+/**
+ * A change with its cells as its table's fields are now, which an edit since it was made left as they were: none of a field
+ * that is gone, each other converted as the edit converted its row's (`convertCells`), or null when it no longer fits or
+ * names a row or files that are gone.
+ */
+export function fitChange(
+  change: SetupRecord<"changes">,
+  fields: Map<string, ArchiveField>,
+  files: Map<string, unknown>,
+  tableOfRow: Map<string, string>,
+): SetupRecord<"changes"> {
+  const fit = (field: ArchiveField, value: Cell): Cell => {
+    if (field.type === "attachment" && Array.isArray(value)) {
+      const kept = value.filter((id) => files.has(id));
+      return kept.length === value.length ? value : kept.length > 0 ? kept : null;
+    }
+    if (field.type === "reference") return typeof value === "string" && tableOfRow.get(value) === field.referencesTableId ? value : null;
+    if (!cellIssue(field, value)) return value;
+    // Of what it was, only its text is known: as a retype reads it.
+    const parsed = value === null || Array.isArray(value) ? undefined : parseCellText(field, String(value));
+    return parsed?.ok ? parsed.value : null;
+  };
+  const cells = (values: Record<string, Cell>) =>
+    Object.fromEntries(
+      Object.entries(values).flatMap(([id, value]) => {
+        const field = fields.get(id);
+        return field?.tableId === change.tableId ? [[id, fit(field, value)]] : [];
+      }),
+    );
+  return { ...change, before: cells(change.before), after: cells(change.after) };
 }
 
 /** What a workspace has one of, by what says so in the problem: the database's unique keys, and what an import finds a record by. Null: not held to it. */

@@ -517,8 +517,11 @@ async function readBack(archive: MemoryArchive): Promise<Setup> {
 }
 
 type Forged = Parameters<Parameters<typeof forgeRecord>[3]>[0];
-/** The problems once one record of the setup is changed as `edit` does. The writer, given that record, stops on one of them before it writes anything. */
-async function forged(kind: SetupKind, id: string, edit: (record: Forged) => void) {
+/**
+ * The problems once one record of the setup is changed as `edit` does. The writer, given that record, stops on one of them
+ * before it writes anything; or `mends` it, where the product can store such a one, and what it writes is read.
+ */
+async function forged(kind: SetupKind, id: string, edit: (record: Forged) => void, mends = false) {
   const archive = await written();
   forgeRecord(archive, kind, id, edit);
   const found = await problems(archive);
@@ -526,7 +529,8 @@ async function forged(kind: SetupKind, id: string, edit: (record: Forged) => voi
   const over = JSON.parse(JSON.stringify(setup())) as Setup;
   edit(over[kind].find((record) => record.id === id) as unknown as Forged);
   // It never writes a key the format doesn't have.
-  if (found[0]!.key !== "archive.unknownKey") expect(found).toContainEqual(await refusal(over));
+  if (mends) await readBack(await written(over));
+  else if (found[0]!.key !== "archive.unknownKey") expect(found).toContainEqual(await refusal(over));
   return found;
 }
 /** What the writer says of a setup it refuses, with nothing written. */
@@ -654,7 +658,8 @@ test(
           values: { record: id, at: named[2] ?? named[0], id: named[1] },
         });
       else expect(Object.keys(IDS[kind]), kind).toEqual([]);
-      expect(await forged(kind, id, (r) => put(r, over[0], over[1])), kind).toEqual([
+      // Fields of a change that aren't there are left out, however many.
+      expect(await forged(kind, id, (r) => put(r, over[0], over[1]), kind === "changes"), kind).toEqual([
         { key: "archive.limit", values: { record: id, at: over[0], max: over[2] } },
       ]);
       expect(await forged(kind, id, (r) => (r.somethingElse = 1)), kind).toEqual([{ key: "archive.unknownKey", values: { record: id, key: "somethingElse" } }]);
@@ -691,7 +696,8 @@ test("each id a record holds is checked: every place of the map, set to one that
       const found = (model[kind] as { id: string }[]).map((r) => [r.id, places(r, at.split("."))[0]] as const).find(([, path]) => path !== undefined);
       if (!found) throw new Error(`the fixture holds no id at ${kind} ${at}`);
       const missing = ID[to].source.slice(1, 3).replace("[", "") + "99";
-      expect(await forged(kind, found[0], (r) => put(r, found[1]!, missing)), `${kind} ${at}`).toContainEqual(
+      // An edit of a table leaves the ids of a field that is gone where they are.
+      expect(await forged(kind, found[0], (r) => put(r, found[1]!, missing), to === "fields"), `${kind} ${at}`).toContainEqual(
         to === "tables"
           ? { key: "archive.noTable", values: { record: found[0], id: missing } }
           : { key: "archive.noRecord", values: { record: found[0], at, id: missing } },
@@ -725,15 +731,15 @@ test("each table, field, row and file keeps whose it is, a person of the archive
 });
 
 test("a change's cells and a page's code name what is there", async () => {
-  expect(await forged("changes", "ch1", (r) => put(r, "after.f2", "r9"))).toEqual([
+  expect(await forged("changes", "ch1", (r) => put(r, "after.f2", "r9"), true)).toEqual([
     { key: "archive.noRow", values: { record: "ch1", field: "Parent", id: "r9" } },
   ]);
-  expect(await forged("changes", "ch1", (r) => put(r, "after.f3", ["a9"]))).toEqual([
+  expect(await forged("changes", "ch1", (r) => put(r, "after.f3", ["a9"]), true)).toEqual([
     { key: "archive.noFile", values: { record: "ch1", field: "Logo", id: "a9" } },
   ]);
-  expect(await forged("changes", "ch2", (r) => put(r, "before.f4", "x"))).toEqual([{ key: "archive.noField", values: { record: "ch2", id: "f4" } }]);
+  expect(await forged("changes", "ch2", (r) => put(r, "before.f4", "x"), true)).toEqual([{ key: "archive.noField", values: { record: "ch2", id: "f4" } }]);
   for (const id of ["t9", "f9", "r9", "zz1"])
-    expect(await forged("pages", "pg1", (r) => put(r, "approvals.1.code", inCode(id)))).toEqual([
+    expect(await forged("pages", "pg1", (r) => put(r, "approvals.1.code", inCode(id)), true)).toEqual([
       { key: "archive.noRecord", values: { record: "pg1", at: "approvals[].code", id } },
     ]);
 });

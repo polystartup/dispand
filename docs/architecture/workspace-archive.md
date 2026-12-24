@@ -159,11 +159,23 @@ schema and fails for a place missing from it.
 carries is written, and checks it with the reader's schemas. It splits a record only when it would pass
 the ceiling of a line.
 
-It stops at the first problem the reader would find, so an owner learns it while the workspace can still be changed.
+**What the product can store, the writer writes or repairs; it never refuses it.** An owner can't always change the value
+that would stop their export: nobody edits a change that waits. Only an archive someone else made is refused, by the reader.
+The writer still stops at the first problem the reader would find, since no archive that can't be read is worth writing: such
+a problem is a mistake of its caller, or a workspace past a ceiling below. `product.test.ts` holds the rule: it makes a
+workspace through the product's own procedures, drives it into each state that once broke it, and reads its archive back.
 
-What the product stored before it had the limit it has now is repaired, not refused (`REPAIRS`, `write.ts`): a person's name
-is cut to 200 characters, or taken from their address when it is empty; a tool's `disabled` and `pollable` lose names twice in
-them, and past 200 the oldest its server no longer offers; an id a list holds twice is there once.
+What is repaired (`REPAIRS` and `fitChange`):
+
+- **What an edit of a table left behind.** Removing a choice, retyping or deleting a field converts the rows, but no change
+  that waits for a trigger, nor what names the field. A change's cell is converted as its row's was, as far as its text says,
+  else it is `null`; so is one naming a row that is gone, and a file that is gone leaves its list. A field that is gone is left
+  out of a change, a trigger's `fieldIds` (the plugin's too) and a plugin's lists, and is `null` in a workflow's step. A poll's
+  items hold only text.
+- **What was stored before a limit.** A person's name is cut to 200 characters, or taken from their address when it is empty; a
+  tool's `disabled` and `pollable` lose names twice in them, and past 200 the oldest its server no longer offers; an id a list
+  holds twice is there once.
+- **What only looks like the archive's.** A mark in a page's code (`{{dispand:t9}}`) that names nothing is left as `dispand:t9`.
 
 Before any entry is added, it checks:
 

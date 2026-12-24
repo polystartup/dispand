@@ -383,17 +383,23 @@ export function checkFirst(part: Record<string, unknown>, record: string, first:
   for (const at of FIRST) if ((part[at] !== undefined) !== first) refuse("archive.record", { record, at });
 }
 
+/** What is wrong with a cell for its field: over a limit, or of another form; undefined when the field takes it. */
+export function cellIssue(field: ArchiveField, value: unknown): { max?: number } | undefined {
+  const issue = CELLS[field.type].safeParse(value).error?.issues[0];
+  if (issue?.code === "too_big") return { max: Number(issue.maximum) };
+  const chosen = field.type !== "single-select" || value === null || field.choices.some((c) => c.id === value);
+  return issue || !chosen ? {} : undefined;
+}
+
 /** Checks that each cell is of a field of the row's table, and holds a value that field takes. */
 export function checkCells(row: RowCells, fields: Map<string, ArchiveField>): void {
   // Key by key, never a list of them all: the first that is no field ends it.
   for (const id in row.cells) {
     const field = fields.get(id);
     if (field?.tableId !== row.tableId) return refuse("archive.noField", { record: row.id, id: oneLine(id) });
-    const value = row.cells[id];
-    const issue = CELLS[field.type].safeParse(value).error?.issues[0];
-    if (issue?.code === "too_big") refuse("archive.limit", { record: row.id, at: field.name, max: Number(issue.maximum) });
-    const chosen = field.type !== "single-select" || value === null || field.choices.some((c) => c.id === value);
-    if (issue || !chosen) refuse("archive.cell", { record: row.id, field: field.name });
+    const issue = cellIssue(field, row.cells[id]);
+    if (issue?.max !== undefined) refuse("archive.limit", { record: row.id, at: field.name, max: issue.max });
+    if (issue) refuse("archive.cell", { record: row.id, field: field.name });
   }
 }
 
