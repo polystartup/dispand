@@ -185,7 +185,7 @@ function writeActions(server: McpServer, post: (path: string, body: unknown) => 
         ? await created(`/messages/${segment(m.replyToMessageId)}/createReply`, { comment: m.body, ...(m.to || m.cc ? { message: people(m) } : {}) })
         : await created("/messages", messageOf(m));
       return result({ id, draft: true });
-    }),
+    }, "Microsoft didn't confirm: the draft may have been saved. Check Drafts before saving it again."),
   );
   server.registerTool(
     "send_message",
@@ -195,6 +195,6 @@ function writeActions(server: McpServer, post: (path: string, body: unknown) => 
       if (m.replyToMessageId) await post(`/messages/${segment(m.replyToMessageId)}/reply`, { message: messageOf(m) });
       else await post("/sendMail", { message: messageOf(m), saveToSentItems: true });
       return result({ sent: true });
-    }),
+    }, "Microsoft didn't confirm: the message may have been sent. Check Sent Items before sending it again."),
   );
 }

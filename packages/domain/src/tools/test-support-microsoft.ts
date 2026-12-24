@@ -36,6 +36,8 @@ export function fakeMicrosoft() {
   /** Whether Graph moves an all-day event's midnight into the zone asked (what real Graph does is to be checked). */
   const allDay = { moved: true };
   const refresh = new Map<string, string>();
+  /** What becomes of a write Graph took: its answer is lost on the way, never comes, or an error comes instead. */
+  let answers: "well" | "lost" | "cut" | "never" | number = "well";
   let n = 0;
   const messages = [
     { id: "m2", subject: "Newer", receivedDateTime: "2026-12-20T10:00:00Z", from: { emailAddress: { name: "Ada", address: "ada@example.com" } } },
@@ -98,7 +100,11 @@ export function fakeMicrosoft() {
       if (req.method === "POST") {
         const known = ["/messages", "/messages/m1/createReply", "/messages/m1/reply", "/sendMail"];
         if (!known.includes(path)) return Response.json({ error: { code: "ErrorItemNotFound", message: "nope" } }, { status: 404 });
-        posted.push({ path, body: JSON.parse(body) as unknown });
+        if (answers !== 429) posted.push({ path, body: JSON.parse(body) as unknown });
+        if (answers === "lost") throw new TypeError("fetch failed: other side closed");
+        if (answers === "never") return new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true }));
+        if (answers === "cut") return new Response('{"id":', { status: 201 });
+        if (typeof answers === "number") return Response.json({ error: { code: "x" } }, { status: answers });
         return path.endsWith("/reply") || path === "/sendMail"
           ? new Response(null, { status: 202 })
           : Response.json({ id: `draft-${posted.length}` }, { status: 201 });
@@ -135,6 +141,7 @@ export function fakeMicrosoft() {
     seen,
     allDay,
     posted,
+    answer: (how: typeof answers) => (answers = how),
     expire: () => access.clear(),
     revoke: () => (access.clear(), refresh.clear()),
     /** The person's browser at Microsoft: signs in, and comes back with a code for the client asked for. */
