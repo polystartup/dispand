@@ -45,7 +45,7 @@ export async function moveKey(): Promise<{ identity: string; recipient: string }
 const typed = (passphrase: string) => passphrase.normalize("NFC");
 
 type Spooled = { size: number; open(): AsyncGenerator<Uint8Array>; remove(): Promise<void> };
-type Spool = { put(source: Uint8Array | AsyncIterable<Uint8Array>): Promise<Spooled>; remove(): Promise<void> };
+type Spool = { put(source: Uint8Array | AsyncIterable<Uint8Array>, signal?: AbortSignal): Promise<Spooled>; remove(): Promise<void> };
 
 /** Files in a new folder of `dir`, each encrypted to a key that only this process's memory holds, under names made here. */
 async function spoolIn(dir: string): Promise<Spool> {
@@ -57,7 +57,7 @@ async function spoolIn(dir: string): Promise<Spool> {
   const folder = await mkdtemp(join(dir, "archive-"));
   let files = 0;
   return {
-    async put(source) {
+    async put(source, signal) {
       const path = join(folder, String(++files));
       let size = 0;
       async function* measured() {
@@ -66,7 +66,7 @@ async function spoolIn(dir: string): Promise<Spool> {
           yield chunk;
         }
       }
-      await pipeline(await encrypter.encrypt(ReadableStream.from(measured())), createWriteStream(path, { flags: "wx", mode: 0o600 }));
+      await pipeline(await encrypter.encrypt(ReadableStream.from(measured())), createWriteStream(path, { flags: "wx", mode: 0o600 }), { signal });
       return {
         size,
         async *open() {
@@ -87,9 +87,15 @@ async function spoolIn(dir: string): Promise<Spool> {
 /**
  * The encrypted bytes of the archive `write` writes (with `writeArchive`), made as they are read. What `write` throws is
  * thrown here, and the bytes given by then are no archive. A tar entry starts with its size, which a stream's end gives:
- * each entry waits in `dir`, encrypted, until it is known, so `dir` needs room for the largest entry.
+ * each entry waits in `dir`, encrypted, until it is known, so `dir` needs room for the largest entry. Nothing is given
+ * meanwhile, so a consumer that goes away is only noticed through `signal`: abort it then, or the entry is read to its end.
  */
-export async function* sealArchive(lock: ArchiveLock, dir: string, write: (out: EntryWriter) => Promise<void>): AsyncGenerator<Uint8Array> {
+export async function* sealArchive(
+  lock: ArchiveLock,
+  dir: string,
+  write: (out: EntryWriter) => Promise<void>,
+  signal?: AbortSignal,
+): AsyncGenerator<Uint8Array> {
   const encrypter = new Encrypter();
   if ("passphrase" in lock) {
     encrypter.setPassphrase(typed(lock.passphrase));
@@ -101,7 +107,7 @@ export async function* sealArchive(lock: ArchiveLock, dir: string, write: (out: 
   const writing = (async () => {
     await write({
       async add(name, bytes) {
-        const held = await spool.put(bytes);
+        const held = await spool.put(bytes, signal);
         await pipeline(held.open(), tar.entry({ name, size: held.size }));
         await held.remove();
       },
