@@ -113,7 +113,7 @@ A Job that waits longer than that for an answer to a Question or for an Approval
 
 ## A session is refused because its use cannot be saved
 
-`can't start: this runner can't save when its run folders were last used: the runner's log says why`. The runner starts or resumes a session only once it has saved that the run folder is in use, so cleanup never removes a folder used since. Its log gives the cause, such as `ENOSPC` for a full disk. Free some space, or let the runner's user write its state folder, then try again: the conversation is still there.
+`can't start: this runner can't save when its run folders were last used: the runner's log says why`. The runner starts or resumes a session only once it has saved that the run folder is in use, so cleanup never removes a folder used since. Its log gives the cause, such as `ENOSPC` for a full disk. Free some space, or let the runner's user write its state folder, then try again before you restart the runner: the conversation is still there. After a restart, the runner no longer knows you tried, and if the folder was already unused for longer than [`keepRunsDays`](config.md#keeprunsdays), cleanup can remove it a day later.
 
 ## The runner stops at start on `keepRunsDays`
 

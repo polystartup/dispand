@@ -43,14 +43,14 @@ The runner refuses to start when a root contains, or sits inside, its own config
 
 ### `keepRunsDays`
 
-Every new session gets a run folder of its own, and a finished conversation's folder stays until cleanup removes it. With `keepRunsDays` set, the runner removes what nobody used for that many days, when it starts and then once a day:
+Every new session gets a run folder of its own, and a finished conversation's folder stays until cleanup removes it. With `keepRunsDays` set, the runner removes what nobody used for that many days, once a day. The first removal comes a day after it starts, so a runner restarted every day removes nothing:
 
 ```json
 "keepRunsDays": 90
 ```
 
 - **What goes.** The run folder `<first root>/runs/<run key>` with everything in it, the transcripts a container runner keeps beside it (`<first root>/cli/<run key>`), and the runner's own records of its CLI sessions. On a bare install, the transcripts Claude Code and Codex keep in their own folders (`~/.claude`, `~/.codex`) stay.
-- **How age is counted.** From the last time a session used the folder, never from the dates of its files. A folder a session is using is never removed. A folder the runner has no time for, such as one made before this version, counts as used the first time the runner sees it, so it stays for a whole period from then.
+- **How age is counted.** From the end of the last session that used the folder, never from the dates of its files. A folder a session is using is never removed. When the runner does not know that time, because the folder is from before this version, the runner was killed during a session, the time could not be saved or the machine's clock was behind, the folder counts as used when the runner next checks it with a right clock, so it stays for a whole period from then.
 - **When it is on.** Only pairing a machine that has no `config.json` yet writes `"keepRunsDays": 90`. Pairing again over an existing `config.json`, and updates, keep the key as it is, so on a runner paired before this version cleanup is off until you add the key.
 
 Dispand cannot change it. Restart the runner after you set it.

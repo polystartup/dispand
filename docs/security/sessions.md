@@ -119,17 +119,23 @@
 - **The runner's cleanup removes only run folders nobody used for `keepRunsDays` days** (`apps/runner/src/cleanup.ts`), a key of the
   machine's `config.json`, which the server can't change. Absent or 0, nothing is removed. Only a pairing that creates the file
   writes it (`pair.test.ts`, `main.test.ts`).
-  A sweep, at start then daily, may remove `<roots[0]>/runs/<runKey>`, that key's transcripts (`<roots[0]>/cli/<runKey>`) and its records in
+  A daily sweep may remove `<roots[0]>/runs/<runKey>`, that key's transcripts (`<roots[0]>/cli/<runKey>`) and its records in
   the runner's state (`sessions.json`, `usage/`, `last-use.json`), nothing else: not the transcripts a bare install's CLIs keep in their homes.
   What keeps it there: a name must be a run key (one segment), a file in `runs/` stays, and `runs` and `cli` must be
   at their own real path, checked again before each removal; a link in them, or inside a run folder, is removed, never what it points to.
-  Age counts from the last use the runner recorded (a session's start and end, and each sweep while it is live), never from file dates,
-  which an agent can write; a folder with none on record gets the sweep's time, or the newest use on record if that is later: a clock
-  behind, then corrected, makes no folder older. For the same reason a use never lowers the time on record. A live or starting session's
-  folder stays, and none resumes in a folder being removed, nor in what a runner stopped partway left of it: its CLI sessions are forgotten,
-  and that saved, before its files go. If that can't be saved, the folder stays. A session whose use can't be saved doesn't start, new or
-  resumed: after a restart, a sweep would count from the use before it. A folder that fails is counted and the sweep goes on. Its log lines
-  hold counts and bytes only, and nothing of it goes to Dispand (`cleanup.test.ts`). It can't see that a Job waits on a person: past the
+  Age counts from the last use the runner recorded, never from the dates of files in the folder, which an agent can write. A date counts
+  only if it was written once a session, or a start that failed, had left the folder, with a clock not behind the newest time the runner has
+  on record (with none, its own state files' newest modification time). Any other last use is unknown, and a folder whose last use is unknown
+  stays. A session's start saves a mark (in use, date unknown) that only such a date replaces, so a runner killed meanwhile, or an end that
+  couldn't be saved, leaves the mark. A sweep dates a folder that is marked with no session in it, or has no date, as used now; with the clock
+  behind, it leaves it unknown. The sweep at the runner's start removes nothing, and one that can't save `last-use.json` doesn't either.
+  Two limits: a clock wrong but later than the newest time on record passes for right (far ahead, it makes folders look old, and once
+  corrected nothing is dated until that time has passed), and a resume refused because its use couldn't be saved is only known in
+  memory: a runner restarted before another try counts from the use before it. A live or starting session's folder stays, and none
+  resumes in a folder being removed, nor in what a runner stopped partway left of it: its CLI sessions are forgotten, and that saved,
+  before its files go. If that can't be saved, the folder stays. A session whose mark can't be saved doesn't start, new or resumed. A
+  folder that fails is counted and the sweep goes on. Its log lines hold counts and bytes only, and nothing of it goes to Dispand
+  (`cleanup.test.ts`). It can't see that a Job waits on a person: past the
   period, that Job's next step fails with `cannot-resume`. Nor does it see another runner's sessions: two of one user need a first root
   each.
 - **A personal subscription is spent only on its subscriber's own work, checked at each use, and
