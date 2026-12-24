@@ -22,10 +22,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
           for workflow in ci.yml runner-images.yml runner-sandbox.yml; do
-            id=$(gh run list -R "$REPO" -w "$workflow" -c "$SHA" -e pull_request -L 1 --json databaseId --jq '.[0].databaseId // empty')
+            # This pull request's latest run of the head (another pull request can share the commit).
+            id=$(gh api "repos/$REPO/actions/workflows/$workflow/runs?head_sha=$SHA&event=pull_request&per_page=30" \
+              --jq '[.workflow_runs[]|select(any(.pull_requests[]; .number == (env.PR|tonumber)))][0].id // empty')
             [ -n "$id" ] || continue
             # A run still in progress can't be re-run: stop it first.
             gh run cancel "$id" -R "$REPO" >/dev/null 2>&1 || true
