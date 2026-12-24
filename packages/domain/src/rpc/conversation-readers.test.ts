@@ -277,7 +277,7 @@ test(
         const read = await readBy(s, person);
         expect(telling(read, words), person.ownerId).toEqual([]);
         expect(
-          telling(read, ids).filter((name) => !name.startsWith("audit.list")),
+          telling(read, ids).filter((name) => !/^audit\.(list|download) /.test(name)),
           person.ownerId,
         ).toEqual([]);
       }

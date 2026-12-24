@@ -71,6 +71,7 @@ export const READERS: Record<string, (s: Ids) => unknown[]> = {
     ...s.runs.map((resourceId) => ({ resourceType: "job", resourceId })),
     { action: "memory.written" },
   ],
+  "audit.download": (s) => [{}, ...s.runs.map((jobId) => ({ jobId })), { action: "memory.written" }],
   "audit.daily": () => [{ from: "2020-01-01", to: "2020-01-31", timeZone: "UTC" }],
   "agents.list": once,
   "agents.get": (s) => s.agents.map((id) => ({ id })),

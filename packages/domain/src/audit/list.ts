@@ -9,6 +9,8 @@ import { AUDIT_ACTIONS, AUDIT_FAMILIES, AUDIT_RESOURCES, AUDIT_RESULTS } from ".
 
 /** Rows per page of `listAudit`, newest first. */
 export const AUDIT_PAGE = 50;
+/** Rows a download holds at most, the newest. */
+export const AUDIT_DOWNLOAD = 10_000;
 
 /** What a list is narrowed to: an action is one action or a family (`job`). */
 export const AuditFilter = z.object({
@@ -23,7 +25,11 @@ export const AuditFilter = z.object({
   from: z.iso.datetime({ offset: true }).optional(),
   to: z.iso.datetime({ offset: true }).optional(),
 });
-export type AuditFilter = z.infer<typeof AuditFilter>;
+/** What the agents' `audit_list` takes: never the person filter. */
+export const AuditListInput = AuditFilter.extend({ cursor: z.string().max(1000).optional() });
+/** A person's filter, which may name who acted. */
+export const PersonAuditFilter = AuditFilter.extend({ userId: z.string().max(200).optional() });
+export type AuditFilter = z.infer<typeof PersonAuditFilter>;
 
 /** Where the next page starts: the last row's time (to the microsecond, as stored) and id. */
 const Cursor = z.object({ at: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/), id: z.string().max(200) });
@@ -94,6 +100,70 @@ function decode(cursor: string): z.infer<typeof Cursor> {
   }
 }
 
+type Reader = { db: Db; ownerId: string; job: RunReader["job"] };
+
+/** The rows of the workspace `reader` may read that `filter` keeps, among a Job's `tables`. */
+function matching(reader: Reader, workspaceId: string, filter: AuditFilter, tables: TableScope): (SQL | undefined)[] {
+  const where: (SQL | undefined)[] = [
+    eq(audit.workspaceId, workspaceId),
+    ...jobView(tables),
+    ownRows(reader.ownerId, !!reader.job),
+    reader.job ? readableRows(readableRun(reader)!) : undefined,
+  ];
+  if (filter.actorType) where.push(sql`${audit.actor}->>'type' = ${filter.actorType}`);
+  if (filter.userId) where.push(sql`${audit.actor}->>'userId' = ${filter.userId}`);
+  if (filter.agentId) where.push(eq(audit.actorAgentId, filter.agentId));
+  if (filter.jobId) where.push(eq(audit.jobId, filter.jobId));
+  if (filter.action) where.push(filter.action.includes(".") ? eq(audit.action, filter.action as never) : like(audit.action, `${filter.action}.%`));
+  if (filter.resourceType) where.push(eq(audit.resourceType, filter.resourceType));
+  if (filter.resourceId) where.push(eq(audit.resourceId, filter.resourceId));
+  if (filter.result) where.push(eq(audit.result, filter.result));
+  if (filter.from) where.push(gte(audit.at, new Date(filter.from)));
+  if (filter.to) where.push(lte(audit.at, new Date(filter.to)));
+  return where;
+}
+
+/** The `limit` newest rows of the workspace under `where`, with when to the microsecond and who by name. */
+const newest = (db: Db | Tx, workspaceId: string, where: (SQL | undefined)[], limit: number) =>
+  db
+    .select({
+      row: audit,
+      at: sql<string>`to_char(${audit.at} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+      agentName: jobAgentNameSql,
+      actorName: user.name,
+    })
+    .from(audit)
+    .leftJoin(agents, and(eq(agents.id, audit.actorAgentId), eq(agents.workspaceId, workspaceId)))
+    // A Job actor's run: its agent's name once the agent was deleted (`runs.agent_name`).
+    .leftJoin(runs, and(eq(runs.id, sql`${audit.actor}->>'runId'`), eq(runs.workspaceId, workspaceId)))
+    .leftJoin(user, eq(user.id, sql`${audit.actor}->>'userId'`))
+    .where(and(...where))
+    .orderBy(desc(audit.at), desc(audit.id))
+    .limit(limit);
+
+/**
+ * What the Audit page shows of each row `filter` keeps, for a person's file: the `AUDIT_DOWNLOAD` newest, and whether more
+ * matched. The rows `listAudit` gives them, without the details.
+ */
+export async function downloadAudit(db: Db, viewerId: string, workspaceId: string, filter: AuditFilter) {
+  const where = matching({ db, ownerId: viewerId, job: undefined }, workspaceId, filter, "all");
+  const rows = await newest(db, workspaceId, where, AUDIT_DOWNLOAD + 1);
+  return {
+    rows: rows.slice(0, AUDIT_DOWNLOAD).map(({ row, at, agentName, actorName }) => ({
+      at,
+      actorType: row.actor.type,
+      /** The person's name, or the agent's; null for the scheduler and once they are deleted. */
+      actorName: row.actor.type === "user" ? actorName : agentName,
+      action: row.action,
+      resourceType: row.resourceType,
+      resourceId: row.resourceId,
+      result: row.result,
+      traceId: row.traceId,
+    })),
+    more: rows.length > AUDIT_DOWNLOAD,
+  };
+}
+
 /**
  * The workspace's rows, newest first, `AUDIT_PAGE` at a time, as `filter` narrows them. Pages are
  * keyed on `(at, id)`: a row written meanwhile never shifts a page. The cursor carries `at` as
@@ -112,40 +182,12 @@ export async function listAudit(
 ): Promise<{ rows: AuditRow[]; next: string | null }> {
   const { id: viewerId, job } = typeof viewer === "string" ? { id: viewer, job: undefined } : viewer;
   const reader = { db: db as Db, ownerId: viewerId, job };
-  const where: (SQL | undefined)[] = [
-    eq(audit.workspaceId, workspaceId),
-    ...jobView(tables),
-    ownRows(viewerId, !!job),
-    job ? readableRows(readableRun(reader)!) : undefined,
-  ];
-  if (filter.actorType) where.push(sql`${audit.actor}->>'type' = ${filter.actorType}`);
-  if (filter.agentId) where.push(eq(audit.actorAgentId, filter.agentId));
-  if (filter.jobId) where.push(eq(audit.jobId, filter.jobId));
-  if (filter.action) where.push(filter.action.includes(".") ? eq(audit.action, filter.action as never) : like(audit.action, `${filter.action}.%`));
-  if (filter.resourceType) where.push(eq(audit.resourceType, filter.resourceType));
-  if (filter.resourceId) where.push(eq(audit.resourceId, filter.resourceId));
-  if (filter.result) where.push(eq(audit.result, filter.result));
-  if (filter.from) where.push(gte(audit.at, new Date(filter.from)));
-  if (filter.to) where.push(lte(audit.at, new Date(filter.to)));
+  const where = matching(reader, workspaceId, filter, tables);
   if (cursor) {
     const after = decode(cursor);
     where.push(sql`(${audit.at}, ${audit.id}) < (${after.at}::timestamptz, ${after.id})`);
   }
-  const rows = await db
-    .select({
-      row: audit,
-      at: sql<string>`to_char(${audit.at} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
-      agentName: jobAgentNameSql,
-      actorName: user.name,
-    })
-    .from(audit)
-    .leftJoin(agents, and(eq(agents.id, audit.actorAgentId), eq(agents.workspaceId, workspaceId)))
-    // A Job actor's run: its agent's name once the agent was deleted (`runs.agent_name`).
-    .leftJoin(runs, and(eq(runs.id, sql`${audit.actor}->>'runId'`), eq(runs.workspaceId, workspaceId)))
-    .leftJoin(user, eq(user.id, sql`${audit.actor}->>'userId'`))
-    .where(and(...where))
-    .orderBy(desc(audit.at), desc(audit.id))
-    .limit(AUDIT_PAGE + 1);
+  const rows = await newest(db, workspaceId, where, AUDIT_PAGE + 1);
   const page = rows.slice(0, AUDIT_PAGE);
   const last = page.at(-1);
   const named = ({ row }: (typeof page)[number]) =>

@@ -61,6 +61,7 @@ import { readForReview } from "../plugins/procedures.ts";
 import { type EntryRead, forJob, readDigest } from "../plugins/scans.ts";
 import { wellKnownIndexUrl, WellKnownError } from "../plugins/well-known.ts";
 import { checkGitUrl, GitError } from "../plugins/git.ts";
+import { AuditListInput } from "../audit/list.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
 import { byOf } from "../spending/audit.ts";
 import { limitsOf, triggerLimitsOf } from "../spending/limits.ts";
@@ -454,7 +455,8 @@ function tool(
   path: string,
   bundle: Bundle,
   description: string,
-  rest: Pick<PlatformTool, "tables" | "filter" | "grant" | "manager" | "direct" | "write" | "shown" | "available" | "spending" | "steers">,
+  rest: Pick<PlatformTool, "tables" | "filter" | "grant" | "manager" | "direct" | "write" | "shown" | "available" | "spending" | "steers"> &
+    Partial<Pick<PlatformTool, "input">>,
 ): PlatformTool {
   // `agents.setToolPermission` is `agents_set_tool_permission`: lower case with `_`, like every tool's name.
   const name = path.replace(".", "_").replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
@@ -832,6 +834,8 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     "configure",
     "Lists the Audit, newest first, 50 rows a page (give the next field as cursor for more): what each person, Job, agent acting unattended (a trigger firing, a poll) and the scheduler did, with when, on what (a type and an id), how it ended, and ids, names, counts and kinds as details; never the values, messages or answers. Filter by actor type, agent, Job, action or its family (job, question, platform...), resource, result, or a time range. Rows about a table outside yours are left out.",
     {
+      // The procedure's person filter is for people alone.
+      input: AuditListInput,
       tables: none,
     },
   ),
@@ -1570,6 +1574,8 @@ export const NOT_TOOLS: string[] = [
   // its counts per day, for a person's report.
   "audit.traceUrl",
   "audit.daily",
+  // The rows as a file: a person's act, recorded as theirs.
+  "audit.download",
   // The System page: what its managers check when something seems wrong; nothing an agent acts on.
   "system.status",
   "workspace.mine",
