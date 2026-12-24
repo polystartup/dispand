@@ -54,6 +54,24 @@ test("the agent page opened again edits the agent as it is now, not as it was re
   expect(screen.getByLabelText("System prompt")).toBe(prompt);
 });
 
+test("the agent page opened again while its read fails edits nothing until a read succeeds, then keeps what is typed through a failed one", async () => {
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(orpc.agents.get.queryKey({ input: { id: "agent_1" } }), agentDetail({ id: "agent_1", systemPrompt: "Old" }));
+  fake.agents.get.mockRejectedValueOnce(new Error("offline"));
+  open(client);
+  expect((await screen.findByRole("alert")).textContent).toBe("Could not load the agent.");
+  expect(screen.queryByLabelText("System prompt")).toBeNull();
+  fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", systemPrompt: "New from Stem" }));
+  await act(() => client.invalidateQueries());
+  const prompt = await screen.findByLabelText<HTMLTextAreaElement>("System prompt");
+  expect(prompt.value).toBe("New from Stem");
+  await userEvent.setup().type(prompt, " and mine");
+  fake.agents.get.mockRejectedValue(new Error("offline"));
+  await act(() => client.invalidateQueries());
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(screen.getByLabelText<HTMLTextAreaElement>("System prompt").value).toBe("New from Stem and mine");
+});
+
 const plugin = { id: "plugin_1", name: "law-firm" };
 const conflict = (field: string) => ({
   id: "c1",

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { z } from "zod";
 import { Tabs as TabsPrimitive } from "radix-ui";
+import { type ComponentProps, useState } from "react";
 import { JobList } from "../components/agents/JobList.tsx";
 import { TriggerList } from "../components/agents/TriggerList.tsx";
 import { MemoryPanel } from "../components/memory/MemoryPanel.tsx";
@@ -18,6 +19,13 @@ export const Route = createFileRoute("/_app/settings/agents/$id")({
   component: EditAgent,
   validateSearch: z.object({ tab: z.enum(TABS).optional(), memory: z.string().optional() }),
 });
+
+/** The form, from its first successful read (never from what an earlier visit left in the cache), then kept: a later failed read must not drop the draft. */
+function EditorOnceRead({ agent, read }: ComponentProps<typeof AgentEditor> & { read: boolean }) {
+  const [started, setStarted] = useState(read);
+  if (read && !started) setStarted(true);
+  return started && <AgentEditor agent={agent} />;
+}
 
 function EditAgent() {
   const { t } = useTranslation("agents");
@@ -51,8 +59,7 @@ function EditAgent() {
           >
             {/* Kept mounted: switching tabs must not drop an unsaved draft. Keyed: moving between two agents (history) must not keep the previous one's. */}
             <TabsPrimitive.Content value="settings" forceMount className="data-[state=inactive]:hidden">
-              {/* The form starts from its first read: never from what an earlier visit left in the cache. */}
-              {agent.isFetchedAfterMount && <AgentEditor key={agent.data.id} agent={agent.data} />}
+              <EditorOnceRead key={agent.data.id} agent={agent.data} read={agent.isFetchedAfterMount && agent.isSuccess} />
             </TabsPrimitive.Content>
             <TabsPrimitive.Content value="triggers">
               <TriggerList agentId={agent.data.id} />
