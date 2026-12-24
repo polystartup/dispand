@@ -23,7 +23,7 @@ You also need one of these:
 - A Linux machine you control, to run Claude Code or Codex through a runner, plus an Anthropic API key for Claude Code (or an OpenAI key for Codex) that the runner holds as its model key. See [Runners](../runners/index.md).
 
 :::note
-Scheduled Jobs on a container runner always use the runner's model key. A Claude or ChatGPT subscription enrolled on the runner serves only your own work, such as the Jobs and chats you start by hand: see [Use your Claude or ChatGPT subscription](../runners/subscriptions.md). To run scheduled work on your own CLI login, use a [bare install](../runners/bare-install.md), which has no sandbox.
+A Claude or ChatGPT subscription enrolled on a container runner serves your own work: the Jobs and chats you start by hand, and the Jobs of your own schedules, unless a schedule is kept on the workspace's model key. Other people's schedules and table changes and polls use the runner's model key: see [Use your Claude or ChatGPT subscription](../runners/subscriptions.md). To run scheduled work on the machine's own CLI login, use a [bare install](../runners/bare-install.md), which has no sandbox.
 :::
 
 ## 1. Open the workspace and meet Stem
@@ -93,7 +93,7 @@ A chat is one trigger. To make the agent work on its own, add another.
 5. In **Instructions**, write what the agent is asked to do each time the trigger fires, for example "Summarize this week's activity."
 6. Choose **Create trigger**.
 
-The other choices are **Chat**, **Button**, **Table change** and **Poll**. See [Triggers](../automate/triggers.md). The schedule fires at its next time. To try it now, add a **Button** trigger as well and choose **Start** next to it in the list. On a CLI harness, a Job you start by hand can run on your own enrolled subscription, while the schedule uses the runner's model key: set that key before you rely on the test. See [Model keys and machine logins](../runners/credentials.md).
+The other choices are **Chat**, **Button**, **Table change** and **Poll**. See [Triggers](../automate/triggers.md). The schedule fires at its next time. To try it now, add a **Button** trigger as well and choose **Start** next to it in the list. On a CLI harness, a Job you start by hand runs on your own enrolled subscription, and so does the Job of a schedule you own, unless it is kept on the workspace's model key (**Runs on**): a nightly schedule spends your plan, and pauses, without moving to the model key, when the plan can't be used. See [Use your Claude or ChatGPT subscription](../runners/subscriptions.md). See [Model keys and machine logins](../runners/credentials.md).
 
 A runner must also be online at the scheduled time. A Job for a runner that is off, such as a laptop that sleeps, waits and starts when the runner reconnects: for work on a schedule, use a machine that stays on.
 

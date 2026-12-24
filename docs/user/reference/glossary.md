@@ -191,7 +191,7 @@ On a self-hosted install it is the variable `DISPAND_SECRET_KEY`. See [Rotate th
 
 **Strict permissions**: A setting for managers that makes remembered approvals expire when a tool, plugin or agent changes. See [Tool permissions](../inbox/permissions.md).
 
-**Subscription**: Your own Claude or ChatGPT plan, signed in on a container runner and enrolled. It runs only the Jobs and chats you start by hand with that CLI. See [Use your Claude or ChatGPT subscription](../runners/subscriptions.md).
+**Subscription**: Your own Claude or ChatGPT plan, signed in on a container runner and enrolled. It runs your own work with that CLI: the Jobs and chats you start by hand and the Jobs of your own schedules, unless a schedule is kept on the workspace's model key. See [Use your Claude or ChatGPT subscription](../runners/subscriptions.md).
 
 **Supervisor**: The container runner's main process. It holds the pairing token, the model keys and any subscription sign-ins, and starts a worker for each conversation. See [Sandbox and what a runner may do](../runners/sandbox.md).
 
