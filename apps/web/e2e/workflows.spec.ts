@@ -453,3 +453,35 @@ test("a step inserted on a link makes room along it, never on load, and at once 
   await expect(card("Step 4")).toBeVisible();
   await expect(page.locator(".react-flow__node[style*='opacity']")).toHaveCount(0);
 });
+
+test("the keyboard opens a step's settings and removes a link", async ({ page }) => {
+  await openApp(page);
+  await page.goto("/settings/workflows");
+  await hydrated(page);
+  await page.getByRole("button", { name: "New workflow" }).click();
+  await expect(page).toHaveURL(/\/settings\/workflows\/wf_/);
+  const panel = page.getByRole("complementary", { name: "Step settings" });
+  await page.getByRole("button", { name: "Add a step after Start" }).click();
+  await page.getByRole("menuitem", { name: "Agent" }).click();
+  await panel.getByLabel("Name").fill("Plan");
+
+  // Its "+" and what is in the menu keep their own Enter.
+  const start = page.getByRole("group", { name: "Start", exact: true });
+  await start.getByRole("button", { name: "Add a step after Start" }).press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(panel.getByLabel("Name")).toHaveValue("Plan");
+
+  await start.press("Enter");
+  await expect(panel.getByRole("radio", { name: "Button" })).toBeVisible();
+  await expect(start).toHaveCSS("outline-style", "solid");
+  await expect(start).toHaveAccessibleDescription("Press Enter or Space to open this step's settings.");
+  await page.getByRole("group", { name: "Plan", exact: true }).press("Space");
+  await expect(panel.getByLabel("Name")).toHaveValue("Plan");
+
+  const link = page.getByRole("group", { name: "Link from Start to Plan" });
+  await expect(link).toHaveAccessibleDescription("Press Enter or Space to select this link, then Delete to remove it.");
+  await link.press("Enter");
+  await expect(page.getByRole("button", { name: "Remove the link from Start to Plan" })).toBeVisible();
+  await link.press("Delete");
+  await expect(link).toHaveCount(0);
+});

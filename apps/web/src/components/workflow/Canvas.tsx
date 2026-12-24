@@ -15,7 +15,18 @@ import {
   type ReactFlowInstance,
 } from "@xyflow/react";
 import { Bot, CircleAlert, Clock, Database, GitBranch, MessageCircle, MousePointerClick, Repeat, X } from "lucide-react";
-import { type RefObject, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type KeyboardEvent,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   connect,
@@ -192,6 +203,7 @@ function Link({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPo
 // Not "group": React Flow styles that name itself.
 const nodeTypes = { card: Card, loop: Group };
 const edgeTypes = { link: Link };
+const DELETE_KEYS = ["Backspace", "Delete"];
 // 0.3 in React Flow 12's legacy units is 11.5%: v13 reads a number as pixels.
 const FIT = { maxZoom: 1, padding: "11.5%" } as const;
 const MIN_ZOOM = 0.4;
@@ -293,6 +305,32 @@ function useFitOnShape(
 }
 
 /**
+ * What a click on a step or a link selects, and `keyboard`: Enter and Space on a focused one do the
+ * same, which React Flow leaves out, and screen readers are told so.
+ */
+function useSelection(onSelect: (nodeId: string) => void) {
+  const { t } = useTranslation("workflows");
+  const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
+  const selectNode = (id: string) => {
+    setSelectedEdge(null);
+    onSelect(id);
+  };
+  // React Flow's own say, in English, that a step can be moved and removed.
+  const ariaLabelConfig = useMemo(() => ({ "node.a11yDescription.default": t("canvas.stepHelp"), "edge.a11yDescription.default": t("canvas.linkHelp") }), [t]);
+  const onKeyDown = (e: KeyboardEvent) => {
+    // A button inside a card keeps its own keys.
+    const focused = e.target as Element;
+    const id = focused.getAttribute("data-id");
+    if (!id || (e.key !== "Enter" && e.key !== " ")) return;
+    if (focused.matches(".react-flow__node")) selectNode(id);
+    else if (focused.matches(".react-flow__edge")) setSelectedEdge(id);
+    else return;
+    e.preventDefault();
+  };
+  return { selectedEdge, setSelectedEdge, selectNode, keyboard: { ariaLabelConfig, onKeyDown, deleteKeyCode: DELETE_KEYS } };
+}
+
+/**
  * The workflow as a graph, laid out top to bottom: "+" under every card and on every link adds a
  * step there; dragging from a card's bottom handle to another's top links them.
  */
@@ -318,7 +356,7 @@ export function Canvas({
   const { t } = useTranslation("workflows");
   const describeSchedule = useDescribeSchedule();
   const touch = useCoarse();
-  const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
+  const { selectedEdge, setSelectedEdge, selectNode, keyboard } = useSelection(onSelect);
   const text = useText();
   const [refusal, setRefusal] = useState<string | null>(null);
   useEffect(() => {
@@ -360,13 +398,14 @@ export function Canvas({
             onAdd: (type) => onAdd({ after: n.id }, type),
             onAddInside: (type) => onAdd({ loop: n.id }, type),
           };
-          return { id: n.id, type: "loop", position: layout.nodes[n.id]!, deletable: false, ...known(box), data };
+          return { id: n.id, type: "loop", ariaLabel: data.name, position: layout.nodes[n.id]!, deletable: false, ...known(box), data };
         }
         const parent = n.loopId === undefined ? undefined : layout.groups[n.loopId];
         const at = layout.nodes[n.id]!;
         return {
           id: n.id,
           type: "card",
+          ariaLabel: n.name || t("untitled"),
           // A body card sits relative to its loop's box and can't leave it.
           position: parent ? { x: at.x - parent.x, y: at.y - parent.y } : at,
           ...(parent ? { parentId: n.loopId, extent: "parent" as const } : {}),
@@ -397,6 +436,7 @@ export function Canvas({
     const edges: Edge<LinkData>[] = def.edges.map((e) => ({
       id: edgeId(e),
       type: "link",
+      ariaLabel: t("canvas.link", { from: names.get(e.from), to: names.get(e.to) }),
       source: e.from,
       target: e.to,
       ...(e.branch ? { sourceHandle: e.branch } : {}),
@@ -428,10 +468,7 @@ export function Canvas({
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         onInit={onInit}
-        onNodeClick={(_, node) => {
-          setSelectedEdge(null);
-          onSelect(node.id);
-        }}
+        onNodeClick={(_, node) => selectNode(node.id)}
         onEdgeClick={(_, edge) => setSelectedEdge(edge.id)}
         onPaneClick={() => setSelectedEdge(null)}
         onViewportChange={reach}
@@ -452,6 +489,7 @@ export function Canvas({
         minZoom={MIN_ZOOM}
         maxZoom={1.5}
         aria-label={t("canvas.label")}
+        {...keyboard}
       >
         <Background gap={20} size={1} color="var(--line)" />
       </ReactFlow>

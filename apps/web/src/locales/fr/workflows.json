@@ -88,6 +88,9 @@
   },
   "canvas": {
     "label": "Canevas du workflow",
+    "stepHelp": "Appuyez sur Entrée ou Espace pour ouvrir les réglages de cette étape.",
+    "link": "Lien de {{from}} vers {{to}}",
+    "linkHelp": "Appuyez sur Entrée ou Espace pour sélectionner ce lien, puis sur Suppr pour le retirer.",
     "issues_one": "{{count}} problème",
     "issues_other": "{{count}} problèmes",
     "then": "Alors",

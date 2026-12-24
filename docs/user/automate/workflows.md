@@ -25,6 +25,8 @@ If someone else, or a proposal you approve, changes the steps while you have the
 
 On a touch screen the editor keeps the steps at a readable size and leaves room between them for your finger: a workflow too big for the screen opens at its trigger, and you drag the canvas to reach the rest.
 
+With the keyboard, press Tab to reach a step or a link. Enter or Space opens the step's settings, or selects the link: press Delete to remove it.
+
 To remove a step, select it and choose **Delete step**: the steps before it connect to the steps after it, and a loop goes with the steps inside it. The menu in the editor's header (the three dots) has **Delete workflow**, after a confirmation. A workflow can't be deleted while one of its runs is going. Deleting it also removes its schedule and its widgets. Its past runs stay listed under **Runs**.
 
 ## Triggers of a workflow

@@ -88,6 +88,9 @@
   },
   "canvas": {
     "label": "Workflow canvas",
+    "stepHelp": "Press Enter or Space to open this step's settings.",
+    "link": "Link from {{from}} to {{to}}",
+    "linkHelp": "Press Enter or Space to select this link, then Delete to remove it.",
     "issues_one": "{{count}} issue",
     "issues_other": "{{count}} issues",
     "then": "Then",
