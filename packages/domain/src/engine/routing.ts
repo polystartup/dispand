@@ -4,7 +4,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { agents, type AnsweredBy, type JobCause, organizationMembers, type Route, runs, workflows, workspaces } from "../db/schema.ts";
 import { escalationRights } from "../agents/escalations.ts";
 import { mayReceive, type Received } from "../questions/receive.ts";
-import { authorize } from "../workspace/authorize.ts";
+import { authorize, manages } from "../workspace/authorize.ts";
 import { movedBy } from "./views.ts";
 
 // Routing: a question a run asks a person outside a chat goes to one person, hop by hop. A run a
@@ -36,6 +36,8 @@ type Place = {
   starter: string | null;
   /** In a conversation, its person is the only hop. */
   inConversation: boolean;
+  /** Whether it used a table only managers open: then a hop reaches who manages the workspace alone. */
+  managersOnly: boolean;
 };
 
 async function placeOf(tx: Tx, runId: string): Promise<Place> {
@@ -54,6 +56,7 @@ async function placeOf(tx: Tx, runId: string): Promise<Place> {
       trigger: runs.trigger,
       conversationId: runs.conversationId,
       conversationPerson: conversation.ownerId,
+      managersOnly: runs.managersOnly,
     })
     .from(runs)
     .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
@@ -71,6 +74,7 @@ async function placeOf(tx: Tx, runId: string): Promise<Place> {
     snapshot: (run.snapshot?.escalations ?? []).map((e) => e.userId),
     starter: starterOf(run),
     inConversation: run.conversationId !== null,
+    managersOnly: run.managersOnly,
   };
 }
 
@@ -111,15 +115,18 @@ export async function orgOwner(tx: Db | Tx, organizationId: string): Promise<str
 /** Whether escalation is on for the run: always for a workflow run, which has no agent to set it. */
 const enabled = (place: Place) => place.agentId === null || place.mode !== "disabled";
 
+/** Whether `userId` may be asked what the run asks a person, whatever put them there: in its workspace, and managing it for a managers' record. */
+const admitted = async (tx: Tx, place: Place, userId: string): Promise<boolean> =>
+  place.managersOnly ? manages(tx, place.workspaceId, userId) : (await authorize(tx, userId, place.organizationId, place.workspaceId)) !== null;
+
 /** Whether `userId` may be asked on `hop` now: the same rule that put them there, read live. */
 async function allowed(tx: Tx, place: Place, hop: Route["hop"], userId: string): Promise<boolean> {
+  if (!(await admitted(tx, place, userId))) return false;
   // The starter is asked whatever the mode: they started the run.
-  if (hop === 0) return userId === place.starter && (await authorize(tx, userId, place.organizationId, place.workspaceId)) !== null;
+  if (hop === 0) return userId === place.starter;
   if (!enabled(place)) return false;
   if (hop === 1) return place.agentId !== null && (await escalationRights(tx, place.agentId, userId)).length > 0;
-  if (hop === 2 && userId !== place.creator) return false;
-  if (hop === 3 && userId !== (await orgOwner(tx, place.organizationId))) return false;
-  return (await authorize(tx, userId, place.organizationId, place.workspaceId)) !== null;
+  return userId === (hop === 2 ? place.creator : await orgOwner(tx, place.organizationId));
 }
 
 /** The first hop from `from` on whose person may be asked and wasn't yet, or null when none is left. */
@@ -174,10 +181,15 @@ const holds = async (tx: Tx, q: Escalation & Received & { route: Route }, userId
 
 /**
  * Whether a routed question's addressee may still be asked, read live: the rule that put them on
- * their hop (for an escalation, with escalation still enabled). True for any other question (no route).
+ * their hop (for an escalation, with escalation still enabled). Any other question (no route) is its addressee's, but a
+ * managers' record's outside a conversation: theirs while they manage the workspace.
  */
 export async function qualifies(tx: Tx, q: Escalation & Received): Promise<boolean> {
-  if (!q.route || !q.addresseeId) return true;
+  if (!q.addresseeId) return true;
+  if (!q.route) {
+    const place = await placeOf(tx, q.runId);
+    return !place.managersOnly || place.inConversation || admitted(tx, place, q.addresseeId);
+  }
   return holds(tx, { ...q, route: q.route }, q.addresseeId);
 }
 
@@ -191,7 +203,7 @@ export async function answererHolds(tx: Tx, q: Escalation & Received & { answere
   if (by?.type !== "user" || by.userId !== q.addresseeId) return false;
   if (q.route) return holds(tx, { ...q, route: q.route }, by.userId);
   const place = await placeOf(tx, q.runId);
-  return (await authorize(tx, by.userId, place.organizationId, place.workspaceId)) !== null;
+  return (await authorize(tx, by.userId, place.organizationId, place.workspaceId)) !== null && qualifies(tx, q);
 }
 
 /**

@@ -2413,7 +2413,7 @@ export class Engine {
     // (`firstHop`), or nowhere (null) when its agent may not ask a person. In a chat, the
     // person talking is asked, whatever the mode and whatever `to` names.
     const routed = event.payload.kind === "choice" && !step.start?.interactive ? await firstHop(tx, step.runId, event.payload.to) : undefined;
-    const addressee = routed?.addresseeId ?? (await addresseeOf(tx, step.runId));
+    const addressee = routed?.addresseeId ?? (await addresseeOf(tx, step.runId, { consult: event.payload.kind === "consult" }));
     const [made] = await tx
       .insert(questions)
       .values({

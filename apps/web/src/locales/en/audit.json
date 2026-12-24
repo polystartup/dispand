@@ -39,6 +39,7 @@
       "chatSelection": "Conversation settings changed",
       "woken": "Conversation woken by a setup step",
       "steered": "Job steered: it asks before every change",
+      "managersOnly": "Job marked for managers only: it used a table only managers can open",
       "reopened": "Job reopened",
       "waiting": "Job waiting for an answer",
       "finished": "Job finished",

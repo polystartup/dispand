@@ -235,6 +235,7 @@ function waitingItems(db: Db) {
       payload: questions.payload,
       route: questions.route,
       trial: sql<boolean>`(${runs.trigger}->>'trial') is not null`,
+      managersOnly: runs.managersOnly,
       agentName: jobAgentNameSql,
       workflowName: workflows.name,
       subscriptionId: pushSubscriptions.id,
@@ -589,9 +590,9 @@ export class PushSender {
   private readonly waitingKind: Kind<Waiting> = {
     settle: async (waiting) => {
       // Check at use, on every flush, retries included: an escalation whose addressee may no longer
-      // be asked moves on (`checkEscalation`), and reaches its new addressee on the next flush instead.
+      // be asked moves on (`checkEscalation`), and reaches its new addressee on the next flush instead. All a managers' record asks, too.
       const items: Waiting[] = [];
-      for (const item of waiting) if (!item.route || (await this.stillTheirs(item))) items.push(item);
+      for (const item of waiting) if (!(item.route || item.managersOnly) || (await this.stillTheirs(item))) items.push(item);
       return items;
     },
     theirs: async (items, to) => {

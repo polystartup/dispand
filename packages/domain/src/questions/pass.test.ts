@@ -18,7 +18,8 @@ import {
   user,
   workspaceMembers,
 } from "../db/schema.ts";
-import { HOP_MS, NOBODY_TEXT } from "../engine/routing.ts";
+import { addresseeOf } from "../engine/addressee.ts";
+import { firstHop, HOP_MS, NOBODY_TEXT } from "../engine/routing.ts";
 import type { Bundle } from "../platform/bundles.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { PLUGIN_UPDATE } from "../plugins/resolve.ts";
@@ -592,5 +593,74 @@ describe("what never moves", () => {
     const applied = await tool("proposal_apply", { proposalId });
     expect(applied, JSON.stringify(applied)).toMatchObject({ ok: true, output: { items: [{ outcome: "made" }, { outcome: "made" }] } });
     expect(await schedule()).toMatchObject({ ownerId, workspaceKey: false });
+  });
+});
+
+describe("managers only", () => {
+  const mark = (s: Awaited<ReturnType<typeof setup>>) => s.db.update(runs).set({ managersOnly: true }).where(eq(runs.id, s.runId));
+
+  test("a managers' record's item is passed to and taken over by a manager alone", async () => {
+    const s = await setup();
+    await mark(s);
+    for (const kind of ["question", "approval"] as const) {
+      const id = await s.ask(kind);
+      await expect(s.pass(id, "lea")).rejects.toMatchObject(refusal("questions.move.receiver"));
+      expect((await call(router.questions.receivers, { questionId: id }, { context: s.context })).map((p) => p.id)).toEqual(["noor"]);
+      await s.pass(id, "noor");
+      await s.waited(id);
+      await s.db
+        .update(audit)
+        .set({ at: new Date(Date.now() - DAY) })
+        .where(eq(audit.resourceId, id));
+      await expect(s.take(id, s.lea)).rejects.toMatchObject({ code: "NOT_FOUND" });
+      await s.take(id, s.context);
+      expect(await s.row(id)).toMatchObject({ addresseeId: s.ownerId });
+    }
+  });
+
+  test("whoever has an item of it and manages the workspace no more loses it at its next use: it moves on to a manager", async () => {
+    const s = await setup();
+    await s.db.update(user).set({ description: "Knows the regions" }).where(eq(user.id, "lea"));
+    // Lea was picked before the run was marked; Noor had the Approval while they managed the workspace.
+    const picked = await s.ask("question", { ownerId: "lea", addresseeId: "lea", route: { hop: 1, reason: "picked", tried: ["lea"] } });
+    const approval = await s.ask("approval", { ownerId: "noor", addresseeId: "noor" });
+    expect(await s.listed(s.lea)).toEqual([picked]);
+    await mark(s);
+    expect(await s.listed(s.noor)).toEqual([approval]);
+    await s.role("noor", "member");
+    for (const person of [s.lea, s.noor, s.max]) {
+      expect(await s.listed(person, "all")).toEqual([]);
+      expect(await call(router.questions.count, undefined, { context: person })).toMatchObject({ count: 0 });
+    }
+    for (const id of [picked, approval]) expect(await s.row(id)).toMatchObject({ status: "pending", addresseeId: s.ownerId });
+    await expect(call(router.questions.answer, { questionId: approval, answer: ALLOW }, { context: s.noor })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  test("an answer from whoever manages the workspace no more is refused, and the sweep moves the item on by itself", async () => {
+    const s = await setup();
+    await mark(s);
+    const [answered, swept] = [
+      await s.ask("approval", { ownerId: "noor", addresseeId: "noor" }),
+      await s.ask("approval", { ownerId: "noor", addresseeId: "noor" }),
+    ];
+    await s.context.engine.sweepEscalations(new Date());
+    expect(await s.row(swept)).toMatchObject({ addresseeId: "noor" });
+    await s.role("noor", "member");
+    await expect(call(router.questions.answer, { questionId: answered, answer: ALLOW }, { context: s.noor })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(await s.row(answered)).toMatchObject({ status: "pending", addresseeId: s.ownerId });
+    await s.context.engine.sweepEscalations(new Date());
+    expect(await s.row(swept)).toMatchObject({ status: "pending", addresseeId: s.ownerId });
+  });
+
+  test("a new question of it goes past the member who made its agent, to the organization's owner", async () => {
+    const s = await setup();
+    const hop = () => s.db.transaction((tx) => firstHop(tx, s.runId, undefined));
+    // Started by a member: past them and past Max, its agent's creator.
+    await s.db.update(runs).set({ ownerId: "lea" }).where(eq(runs.id, s.runId));
+    expect(await hop()).toMatchObject({ addresseeId: "lea", route: { hop: 0 } });
+    expect(await addresseeOf(s.db, s.runId)).toBe("lea");
+    await mark(s);
+    expect(await hop()).toMatchObject({ addresseeId: s.ownerId, route: { hop: 3 } });
+    expect(await addresseeOf(s.db, s.runId)).toBe(s.ownerId);
   });
 });

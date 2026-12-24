@@ -1828,6 +1828,13 @@
       "when": 1798295168703,
       "tag": "0262_managers_only_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 261,
+      "version": "7",
+      "when": 1798295183247,
+      "tag": "0263_managers_only_runs",
+      "breakpoints": true
     }
   ]
 }
