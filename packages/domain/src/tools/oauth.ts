@@ -14,7 +14,7 @@ import { ToolError } from "./errors.ts";
 import { refusedListing, type ToolConnector } from "./mcp.ts";
 import { clientDocumentUrl, clientMetadata, fixedDiscovery } from "./oauth-provider.ts";
 import { oauthStep, oauthStore, openState, personStore, sealOwn, sealState, stateHash } from "./oauth-store.ts";
-import { refreshActions, toolTarget } from "./store.ts";
+import { refreshActions, refreshOwn, toolTarget } from "./store.ts";
 import type { Engine } from "../engine/engine.ts";
 import { blocksSetup } from "../platform/readiness.ts";
 
@@ -153,8 +153,9 @@ async function finishFlow(
   // Nothing was saved for a tool pointed elsewhere meanwhile, or whose sign-in was changed: it isn't connected by this one.
   const { connected } = done;
   if (!connected) return { ...back, ok: false };
-  // A fresh connection, with the tokens just saved. A person's own that fails is logged by its kind alone, never the server's words.
-  const fresh = await refreshActions(app.db, app.secrets, app.tools, connected, ownerId).catch((error: unknown) => {
+  // A fresh connection, with the tokens just saved. A person's own only checks their account; one that fails is logged by its kind alone, never the server's words.
+  const listing = mine ? refreshOwn(app, connected, ownerId, false).then((own) => own.row) : refreshActions(app.db, app.secrets, app.tools, connected);
+  const fresh = await listing.catch((error: unknown) => {
     logError("tools.refresh failed", error, { ref: row.id });
     return connected;
   });

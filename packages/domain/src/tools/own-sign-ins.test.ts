@@ -103,7 +103,7 @@ test("each person connects, renews and disconnects their own account only, and t
     ["pat", "connected"],
     ["sam", "connected"],
   ]);
-  expect(await toolRow(owner, id)).toMatchObject({ oauthStatus: "authorize", oauthStateHash: null, signedInAt: null, actions: [{ name: "echo" }] });
+  expect(await toolRow(owner, id)).toMatchObject({ oauthStatus: "authorize", oauthStateHash: null, signedInAt: null, actions: [], refreshedAt: null });
   const [pats, sams] = [await tokenOf(pat, id), await tokenOf(sam, id)];
   expect(pats).not.toBe(sams);
 
@@ -311,6 +311,7 @@ test("every call of a tool where each person signs in fails closed, even for som
   const { owner } = await people();
   const { id } = await make(owner, mcp.url);
   await connect(owner, id);
+  await call(router.tools.refresh, { id }, { context: owner });
   const sent = mcp.requests.length;
   const called = await new InstalledTools(owner.db, owner.secrets, owner.tools).call(await toolRow(owner, id), "echo", {}, AbortSignal.timeout(5000));
   expect(called).toEqual({ ok: false, error: stored("tools.fail.ownAccounts", { name: "Mail" }) });
@@ -322,6 +323,7 @@ test("a poll of a tool where each person signs in is skipped with the same reaso
   const { owner } = await people();
   const { id } = await make(owner, mcp.url);
   await connect(owner, id);
+  await call(router.tools.refresh, { id }, { context: owner });
   const cloud = { type: "cloud" as const, name: "API", kind: "anthropic" as const, apiKey: "sk-ant-test", model: "claude-opus-5-5", systemPrompt: "" };
   const harness = await call(router.harnesses.create, cloud, { context: owner });
   const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "", toolIds: [id] }, { context: owner });
@@ -399,7 +401,7 @@ test("why a person's listing failed is said to them alone: not on the tool, in t
   ]);
   expect(JSON.stringify([t.logs().map((l) => [l.body, l.attributes]), t.spans().map((s) => [s.attributes, s.events])])).not.toContain(SAID);
   // The next that works leaves nothing of it.
-  expect(await call(router.tools.refresh, { id }, { context: pat })).toMatchObject({ mine: { error: null }, actions: [{ name: "echo" }] });
+  expect(await call(router.tools.refresh, { id }, { context: pat })).toMatchObject({ mine: { error: null }, actions: [] });
 });
 
 test("a shared tool keeps why its listing failed for everyone, until it is switched to each person's account", async () => {
@@ -424,42 +426,128 @@ const listing = (ctx: Ctx, names: string[], { leftOut = [], during }: { leftOut?
   },
 });
 
-test.each(["shared", "each"] as const)("a smaller account's listing (%s sign-in): only a shared tool loses actions and agents' Runs", async (mode) => {
-  const { mcp } = await server();
-  const { owner, pat, sam } = await people();
-  const { id } = await make(owner, mcp.url, mode);
-  await connect(listing(pat, ["read", "send"], { leftOut: ["huge"] }), id);
+/** An agent that has the tool and runs `names` without asking; gives the names it still does. */
+async function clerk(owner: Ctx, id: string, names: string[]) {
   const cloud = { type: "cloud" as const, name: "API", kind: "anthropic" as const, apiKey: "sk-ant-test", model: "claude-opus-5-5", systemPrompt: "" };
   const harness = await call(router.harnesses.create, cloud, { context: owner });
   const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "", toolIds: [id] }, { context: owner });
-  await givePermissions(owner.db, agent.id, id, { unasked: ["read", "send"] });
-  const before = await toolRow(owner, id);
+  await givePermissions(owner.db, agent.id, id, { unasked: names });
+  return async () =>
+    (
+      await owner.db
+        .select({ action: agentToolDecisions.action })
+        .from(agentToolDecisions)
+        .where(and(eq(agentToolDecisions.agentId, agent.id), eq(agentToolDecisions.decision, "run")))
+    )
+      .map((r) => r.action)
+      .sort();
+}
+const refresh = (ctx: Ctx, id: string) => call(router.tools.refresh, { id }, { context: ctx });
 
-  await connect(listing(sam, ["read", "archive"]), id);
-  const row = await toolRow(owner, id);
-  const runs = await owner.db
-    .select({ action: agentToolDecisions.action })
-    .from(agentToolDecisions)
-    .where(and(eq(agentToolDecisions.agentId, agent.id), eq(agentToolDecisions.decision, "run")));
-  const each = mode === "each";
-  expect(row.actions.map((a) => [a.name, a.description])).toEqual([
-    ["read", "As sam sees it"],
-    ...(each ? [["send", "As pat sees it"]] : []),
-    ["archive", "As sam sees it"],
-  ]);
-  expect(row.actionsLeftOut).toEqual(each ? ["huge"] : []);
-  expect(runs.map((r) => r.action).sort()).toEqual(each ? ["read", "send"] : ["read"]);
-  expect(row.permissionRevision - before.permissionRevision).toBe(each ? 0 : 1);
+test("where each person signs in, a member's sign-in and Refresh leave the tool's row and agents' Runs as they were", async () => {
+  const { mcp } = await server();
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url);
+  await connect(owner, id);
+  await refresh(listing(owner, ["read", "send"], { leftOut: ["huge"] }), id);
+  const runs = await clerk(owner, id, ["read", "send"]);
+  const before = await toolRow(owner, id);
+  expect(before.actions.map((a) => a.name)).toEqual(["read", "send"]);
+
+  await connect(listing(pat, ["read"]), id);
+  await connect(listing(sam, ["read", "send", "archive"], { leftOut: ["vast"] }), id);
+  for (const ctx of [listing(pat, ["read"]), listing(sam, ["read", "send", "archive"])]) {
+    const shown = await refresh(ctx, id);
+    expect(shown.actions).toEqual(before.actions);
+    expect(shown).not.toHaveProperty("storedFromMine");
+  }
+  expect(await toolRow(owner, id)).toEqual(before);
+  expect(await runs()).toEqual(["read", "send"]);
 });
 
-test("a person's listing under way as the tool becomes shared leaves its actions as they were", async () => {
+test("a manager's Refresh where each person signs in replaces the tool's list with their account's, and says so; their sign-in alone doesn't", async () => {
   const { mcp } = await server();
   const { owner, pat } = await people();
   const { id } = await make(owner, mcp.url);
-  await connect(listing(pat, ["read", "send"]), id);
-  const during = () => call(router.tools.setSignInMode, { id, mode: "shared" }, { context: owner });
-  await call(router.tools.refresh, { id }, { context: listing(pat, ["mine"], { during }) });
-  expect((await toolRow(owner, id)).actions.map((a) => a.name)).toEqual(["read", "send"]);
+  await connect(listing(owner, ["read"]), id);
+  expect(await toolRow(owner, id)).toMatchObject({ actions: [], refreshedAt: null });
+  expect(await refresh(listing(owner, ["read", "send"], { leftOut: ["huge"] }), id)).toMatchObject({ storedFromMine: true });
+  const runs = await clerk(owner, id, ["read", "send"]);
+  const before = await toolRow(owner, id);
+
+  // What a page knows before it asks: the tool's mode, and `people`, which only a manager is given.
+  expect(await get(owner, id)).toMatchObject({ signInMode: "each", people: expect.any(Array) as unknown[] });
+  expect(await get(pat, id)).not.toHaveProperty("people");
+  const shown = await refresh(listing(owner, ["read", "archive"]), id);
+  expect(shown).toMatchObject({ storedFromMine: true, actionsLeftOut: [], actions: [{ name: "read" }, { name: "archive" }] });
+  const row = await toolRow(owner, id);
+  expect(row.actions.map((a) => a.name)).toEqual(["read", "archive"]);
+  expect(row.permissionRevision).toBe(before.permissionRevision + 1);
+  expect(await runs()).toEqual(["read"]);
+});
+
+test.each<[string, (owner: Ctx, max: Ctx, id: string) => Promise<unknown>]>([
+  ["its person disconnects", (_, max, id) => call(router.tools.disconnectMine, { id }, { context: max })],
+  [
+    "its person is removed",
+    (owner) => call(router.workspace.removePerson, { organizationId: owner.organizationId, workspaceId: owner.workspaceId, userId: "max" }, { context: owner }),
+  ],
+  [
+    "its person no longer manages the workspace",
+    (owner) => owner.db.update(workspaceMembers).set({ role: "member" }).where(eq(workspaceMembers.userId, "max")),
+  ],
+  ["the tool becomes shared", (owner, _, id) => call(router.tools.setSignInMode, { id, mode: "shared" }, { context: owner })],
+])("a manager's Refresh under way as %s stores nothing", async (_, change) => {
+  const { mcp } = await server();
+  const { owner } = await people();
+  const max = { ...(await personContext(owner, "max", "manager")), tools: owner.tools };
+  const { id } = await make(owner, mcp.url);
+  await connect(owner, id);
+  await refresh(listing(owner, ["read", "send"]), id);
+  await connect(max, id);
+  const before = await toolRow(owner, id);
+  const during = () => change(owner, max, id);
+  // Someone removed meanwhile may be refused the answer too: only what is stored counts.
+  const shown = await refresh(listing(max, ["mine"], { during }), id).catch(() => null);
+  expect(shown ?? {}).not.toHaveProperty("storedFromMine");
+  const { actions, actionsError, refreshedAt, permissionRevision } = before;
+  expect(await toolRow(owner, id)).toMatchObject({ actions, actionsError, refreshedAt, permissionRevision });
+});
+
+test.each(["works", "fails"])(
+  "a member's listing that %s once they disconnected and started again leaves nothing on the tool nor in their new sign-in",
+  async (how) => {
+    const { mcp } = await server();
+    const { owner, pat } = await people();
+    const { id } = await make(owner, mcp.url);
+    await connect(pat, id);
+    const before = await toolRow(owner, id);
+    let started: unknown;
+    const during = async () => {
+      await call(router.tools.disconnectMine, { id }, { context: pat });
+      await start(pat, id);
+      started = await signIns(owner, id);
+      if (how === "fails") throw saying();
+    };
+    await refresh(listing(pat, ["mine"], { during }), id).catch(() => undefined);
+    expect(await toolRow(owner, id)).toEqual(before);
+    expect(await signIns(owner, id)).toEqual(started);
+  },
+);
+
+test("a catalog tool where each person signs in keeps the catalog's actions through a person's sign-in and Refresh", async () => {
+  const { mcp } = await server();
+  const { owner, pat } = await people();
+  for (const catalogId of ["gmail", "microsoft-mail"]) {
+    const made = await call(router.tools.installFromCatalog, { catalogId, name: catalogId, settings: {}, signInMode: "each" }, { context: owner });
+    const { id, actions } = (made as Extract<typeof made, { tool: unknown }>).tool;
+    expect(actions.length).toBeGreaterThan(0);
+    // The entry's own server is never reached.
+    await owner.db.update(tools).set({ url: mcp.url }).where(eq(tools.id, id));
+    await connect(listing(pat, ["mine"]), id);
+    expect(await refresh(listing(pat, ["mine"]), id)).toMatchObject({ actions, mine: { status: "connected", error: null } });
+    expect(await toolRow(owner, id)).toMatchObject({ actions, refreshedAt: null });
+  }
 });
 
 test("a tool whose address must be replaced still says so once each person signs in", async () => {

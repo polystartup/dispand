@@ -21,6 +21,7 @@ import { message, plainText, stored, type MessageKey, type MessageValues } from 
 import { type RunnerHub, RunnerRequestFailed } from "../runners/hub.ts";
 import { secretAad, type SecretBox, SecretError } from "../secrets.ts";
 import { canonicalHash } from "../platform/approvals.ts";
+import { manages } from "../workspace/authorize.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
 import { catalogEntry, oauthStatusOf, type ProvidesClient, signInOf } from "./catalog.ts";
@@ -377,12 +378,12 @@ export async function signInBy(db: Db | Tx, toolId: string, userId: string) {
   return mine;
 }
 
-/** The target of a listing by `userId`, with their own sign-in: one they lack, or must make again, is theirs alone to make. */
-async function ownTarget(db: Db, secrets: SecretBox, row: Row, userId: string | undefined): Promise<ToolTarget> {
-  const mine = userId === undefined ? undefined : await signInBy(db, row.id, userId);
+/** `userId`'s own sign-in, connected: one they lack, or must make again, is theirs alone to make. */
+async function connectedBy(db: Db, row: Row, userId: string) {
+  const mine = await signInBy(db, row.id, userId);
   if (mine?.oauthStatus === "reauthorize") throw new ReauthorizeError("tools.fail.reauthorize");
   if (mine?.oauthStatus !== "connected") throw new ReauthorizeError("tools.fail.connectYours");
-  return { ...toolTarget(row, secrets), oauth: personStore(db, secrets, row, mine) };
+  return mine;
 }
 
 /**
@@ -400,14 +401,12 @@ export const sameTool = (secrets: SecretBox, a: Row, b: Row) =>
  * Stores what a listing of `row` gave, or why it failed, while the tool still stands for what was asked (a runner's, at the
  * permission revision it was asked at too): an answer from a server it has left since, or to a question older than the last one
  * answered, never overwrites what was listed since, nor ends a Run given since. Dropped, the next refresh asks again. The Runs of
- * the actions the server no longer lists end with it, each agent's in its Audit: no one's doing but the server's. Where each
- * person signs in, a listing is one account's: it adds to the tool's actions and says anew those it lists, and ends nothing.
+ * the actions the server no longer lists end with it, each agent's in its Audit: no one's doing but the server's.
  */
-async function storeListing(db: Db, row: Row, asked: Date, listed: Partial<Row>, same: (now: Row) => boolean): Promise<Row> {
+async function storeListing(db: Db, row: Row, asked: Date, values: Partial<Row>, same: (now: Row, tx: Tx) => boolean | Promise<boolean>): Promise<Row> {
   const updated = await db.transaction(async (tx) => {
     const [now] = await tx.select().from(toolsTable).where(eq(toolsTable.id, row.id)).for("update");
-    if (!now || !same(now) || (now.refreshedAt && now.refreshedAt > asked)) return now;
-    const values = row.signInMode === "each" ? addedTo(now, listed) : listed;
+    if (!now || !(await same(now, tx)) || (now.refreshedAt && now.refreshedAt > asked)) return now;
     // An action it drops is another one if it comes back: a list reviewed before, approved after, is refused (`attach`).
     const dropped = values.actions && now.actions.some((a) => !now.disabled.includes(a.name) && !values.actions!.some((b) => b.name === a.name));
     const listing = dropped ? { ...values, permissionRevision: sql`${toolsTable.permissionRevision} + 1` } : values;
@@ -422,41 +421,59 @@ async function storeListing(db: Db, row: Row, asked: Date, listed: Partial<Row>,
   return updated;
 }
 
-/** One account's listing, added to what `now` has: an action it lists replaces the one of its name, and every other stays. */
-function addedTo(now: Row, listed: Partial<Row>): Partial<Row> {
-  const actions = [...new Map([...now.actions, ...(listed.actions ?? [])].map((a) => [a.name, a])).values()];
-  const leftOut = new Set([...now.actionsLeftOut, ...(listed.actionsLeftOut ?? [])]);
-  return { ...listed, actions, actionsLeftOut: [...leftOut].filter((name) => !actions.some((a) => a.name === name)) };
-}
+/** What a listing asked at `asked` stores. */
+const listedAt = (asked: Date, listed: ToolAction[]): Partial<Row> => ({
+  actions: listed.filter((a) => !a.leftOut),
+  actionsLeftOut: listed.flatMap((a) => (a.leftOut ? [a.name] : [])),
+  actionsError: null,
+  refreshedAt: asked,
+});
 
 /**
  * Lists the tool's actions again and stores them, or the reason it failed (the last actions
  * stay). The reason is a `ToolError`'s short text: at most a bounded, redacted line of the server's answer.
- * Where each person signs in, it is `userId`'s listing, with their own sign-in: why it failed is thrown to them (a
- * `ToolError`) and kept in their sealed sign-in until a listing works, never stored for everyone.
  */
-export async function refreshActions(db: Db, secrets: SecretBox, connector: ToolConnector, row: Row, userId?: string): Promise<Row> {
+export async function refreshActions(db: Db, secrets: SecretBox, connector: ToolConnector, row: Row): Promise<Row> {
   const asked = new Date();
   let values: Partial<Row>;
-  let own: OAuthStore | undefined;
   try {
-    const target = row.signInMode === "each" ? await ownTarget(db, secrets, row, userId) : connectionTarget(db, secrets, row);
-    if (row.signInMode === "each") own = target.oauth;
-    const listed = await connector.listActions(target);
-    const actionsLeftOut = listed.flatMap((a) => (a.leftOut ? [a.name] : []));
-    values = { actions: listed.filter((a) => !a.leftOut), actionsLeftOut, actionsError: null, refreshedAt: asked };
+    values = listedAt(asked, await connector.listActions(connectionTarget(db, secrets, row)));
   } catch (error) {
     if (!(error instanceof ToolError)) logError("tools.refresh failed", error, { ref: row.id });
-    if (row.signInMode === "each") {
-      const why = error instanceof ToolError ? error : new ToolError("tools.fail.listFailed");
-      await own?.change((state) => void (state.failed = why.stored));
-      throw why;
-    }
     values = { actionsError: error instanceof ToolError ? error.stored : stored("tools.fail.listFailed") };
   }
-  if (own && (await own.read()).failed) await own.change((state) => void delete state.failed);
-  // Switched to one account for everyone meanwhile, a person's listing isn't the tool's.
-  return storeListing(db, row, asked, values, (now) => now.signInMode === row.signInMode && sameTool(secrets, now, row));
+  return storeListing(db, row, asked, values, (now) => sameTool(secrets, now, row));
+}
+
+/**
+ * Lists the actions of a tool where each person signs in, with `userId`'s own sign-in, to check that it works: why it failed is
+ * thrown to them (a `ToolError`) and kept in their sealed sign-in until a listing works, never stored for everyone. What it lists
+ * is their account's: only with `store` (their Refresh), and while they manage the workspace, does it become the tool's list, as
+ * `stored` says. A sign-in ended meanwhile (they disconnected, left, or the mode changed) stores nothing: read in the write's transaction.
+ */
+export async function refreshOwn(
+  { db, secrets, tools }: Pick<InitialContext, "db" | "secrets" | "tools">,
+  row: Row,
+  userId: string,
+  store: boolean,
+): Promise<{ row: Row; stored: boolean }> {
+  const asked = new Date();
+  let own: OAuthStore | undefined;
+  let mine: Awaited<ReturnType<typeof connectedBy>>;
+  let values: Partial<Row>;
+  try {
+    mine = await connectedBy(db, row, userId);
+    own = personStore(db, secrets, row, mine);
+    values = listedAt(asked, await tools.listActions({ ...toolTarget(row, secrets), oauth: own }));
+  } catch (error) {
+    if (!(error instanceof ToolError)) logError("tools.refresh failed", error, { ref: row.id });
+    const why = error instanceof ToolError ? error : new ToolError("tools.fail.listFailed");
+    await own?.change((state) => void (state.failed = why.stored));
+    throw why;
+  }
+  const works = (tx: Tx) => personStore(tx, secrets, row, mine).change((state) => void delete state.failed);
+  const now = await storeListing(db, row, asked, values, async (_, tx) => (await works(tx)) && store && manages(tx, row.workspaceId, userId));
+  return { row: now, stored: now.refreshedAt?.getTime() === asked.getTime() };
 }
 
 /**
@@ -511,11 +528,14 @@ export async function discoverUnlisted(db: Db, hub: Pick<RunnerHub, "request">, 
   if (rows.length) emitLog("runners", "info", "runner tools listed on connect", { "dispand.runner.id": runnerId, "dispand.count": listed });
 }
 
-/** Lists the tool's actions again for the caller, however it is reached. */
-export function refreshAny(context: Pick<InitialContext, "db" | "secrets" | "tools" | "hub"> & Pick<Admitted, "actorId">, row: Row): Promise<Row> {
-  return row.kind === "runner"
-    ? refreshRunnerActions(context.db, context.hub, row)
-    : refreshActions(context.db, context.secrets, context.tools, row, context.actorId);
+/** Lists the tool's actions again for the caller, however it is reached. `stored`: the list is now the one their own account gave. */
+export async function refreshAny(
+  context: Pick<InitialContext, "db" | "secrets" | "tools" | "hub"> & Pick<Admitted, "actorId">,
+  row: Row,
+): Promise<{ row: Row; stored: boolean }> {
+  if (row.signInMode === "each") return refreshOwn(context, row, context.actorId, true);
+  const { db, secrets, tools } = context;
+  return { row: await (row.kind === "runner" ? refreshRunnerActions(db, context.hub, row) : refreshActions(db, secrets, tools, row)), stored: false };
 }
 
 /**

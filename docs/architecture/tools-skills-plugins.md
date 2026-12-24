@@ -115,10 +115,14 @@
   anyone: to `each`, the tool starts over (`noSignIn`), its entered client kept, and `reauthorize` too while its address is one to replace (`url_sealed`); to `shared`, every person's row goes. Another address, transport or client ends every person's
   sign-in with the tool's, and so does leaving OAuth, which makes the tool `shared` again. A person's rows in a workspace go
   as they lose it (`endPersonSignIns`), and all of them with the person.
-  The action list stays the tool's: a listing takes the sign-in of whoever asks (`tools.refresh`, or the
-  sign-in just made), and why it failed, a sign-in to make first included, is refused to them (`tools.refresh`),
-  never stored in the tool's `actionsError`, which a switch to `each` clears; after the callback, the log has its kind alone. Each listing is another account's, so it only adds to the tool's actions (one it lists again takes its
-  new description and schema) and ends no agent's Run (`storeListing`).
+  The action list stays the tool's, from its catalog entry or a manager's `tools.refresh`: what a server lists may depend on the
+  account, and every member and agent reads the list. A listing (`refreshOwn`) takes the sign-in of whoever asks (`tools.refresh`, or the
+  sign-in just made) and checks that it works: why it failed, a sign-in to make first included, is refused to them (`tools.refresh`),
+  never stored in the tool's `actionsError`, which a switch to `each` clears; after the callback, the log has its kind alone. A
+  member's listing, and anyone's at the callback, writes nothing on the tool's row. A manager's `tools.refresh` stores theirs as a shared tool's (it
+  replaces the list, and ends the Runs of what it drops) and answers `storedFromMine: true`; a page can say so beforehand, from `signInMode` and
+  `people`, which only a manager is given. The write's transaction reads again that the sign-in is still the one that listed and that its person
+  manages the workspace: ended or changed meanwhile, nothing is stored.
   The tool's own setup is done once its client is in place (`oauthStatusOf`, for `signIn`, `oauthStatus` and the setup card):
   entered or the install's for Google and Microsoft, which register none; any other server is taken to register one. Entering it from a
   setup card wakes that conversation (`tools.authorize`); a person's missing sign-in is theirs (`mine`), never the tool's step.

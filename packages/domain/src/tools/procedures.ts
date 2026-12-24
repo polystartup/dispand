@@ -760,10 +760,12 @@ const postponeSetupOf = memberProcedure
 
 const refresh = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   // Where each person signs in, why the caller's own listing failed is said to them.
-  const row = await refreshAny(context, await find(context.db, context.access.workspaceId, input.id)).catch(refused);
+  const { row, stored } = await refreshAny(context, await find(context.db, context.access.workspaceId, input.id)).catch(refused);
   // A new listing ends the grants of what it no longer lists and, under strict permissions, a failed one ends them all: running sessions lose them too.
   await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
-  return view(context, row);
+  // `storedFromMine`: a manager's, where each person signs in, made their own account's actions the tool's. A page knows it
+  // beforehand from `signInMode` and `people`, which only a manager is given.
+  return { ...(await view(context, row)), ...(stored ? { storedFromMine: true as const } : {}) };
 });
 
 // Agents, skill packages and Tool steps hold a tool: `toolHolder`.
