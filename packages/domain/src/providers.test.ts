@@ -316,6 +316,43 @@ test("Google and Microsoft, where an edition sets them, make no account and link
   expect(trustedProviders).toEqual([]);
 });
 
+test("a Microsoft identity is its tenant and its object there: another tenant's same object signs in as nobody, and one without a tenant links nothing", async () => {
+  const owner = withProviders(await ownerContext(), { microsoft: { clientId: "id", clientSecret: "secret" } });
+  let claims: Record<string, unknown> = {};
+  // Microsoft's token endpoint, whose ID token is only decoded; no photo.
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    if (!String(input instanceof Request ? input.url : input).startsWith("https://login.microsoftonline.com/")) return new Response(null, { status: 404 });
+    const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    return Response.json({ access_token: "access", token_type: "Bearer", id_token: `${part({ alg: "RS256" })}.${part(claims)}.${part("unsigned")}` });
+  });
+  onTestFinished(() => void vi.restoreAllMocks());
+  const back = async (url: string, cookie: string) => {
+    const query = new URLSearchParams({ code: "code", state: new URL(url).searchParams.get("state")! });
+    const response = await owner.auth.handler(new Request(`${APP}/api/auth/callback/microsoft?${query.toString()}`, { headers: { cookie } }));
+    return response.headers.get("location");
+  };
+  const linkMicrosoft = async () => {
+    const resHeaders = new Headers();
+    const { url } = await call(router.profile.linkProvider, { provider: "microsoft", password: PASSWORD }, { context: { ...owner, resHeaders } });
+    return back(url, `${owner.headers.get("cookie")}; ${cookiesOf(resHeaders)}`);
+  };
+  const signInMicrosoft = async () => {
+    const asked = await post(owner, "/sign-in/social", { provider: "microsoft", callbackURL: "/", errorCallbackURL: "/login" });
+    return back(((await asked.json()) as { url: string }).url, cookiesOf(asked.headers));
+  };
+  const links = () => owner.db.select({ accountId: account.accountId }).from(account).where(eq(account.providerId, "microsoft"));
+
+  claims = { oid: "object-1", name: "Ada", email: ADA.email, email_verified: true };
+  expect(await linkMicrosoft()).toBe("/?link=microsoft&error=unable_to_get_user_info");
+  expect(await links()).toEqual([]);
+  claims.tid = "tenant-1";
+  expect(await linkMicrosoft()).toBe("/?linked=microsoft");
+  expect(await links()).toEqual([{ accountId: "tenant-1 object-1" }]);
+  expect(await signInMicrosoft()).toBe("/");
+  claims.tid = "tenant-2";
+  expect(await signInMicrosoft()).toBe("/login?error=account_not_linked");
+});
+
 const NEW = { sub: "subject-new", email: "new@example.com", email_verified: true, name: "New at the provider" };
 const NEW_PASSWORD = "the new person's password";
 

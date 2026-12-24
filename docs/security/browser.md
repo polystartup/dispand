@@ -169,7 +169,8 @@
   and no nonce is sent to them. An ID token
   sent by the browser itself (`idToken` to `/sign-in/social`) is refused. A sign-in finds
   its person by an `account` row alone (the provider's id and the subject, with the issuer for an OpenID Connect provider, so another
-  provider set in its place signs in nobody it didn't link), never by address, and a provider's sign-in makes no
+  provider set in its place signs in nobody it didn't link, and with the tenant for Microsoft (`<tid> <oid>`), whose object ids
+  are unique only within one: a Microsoft identity without either links nothing), never by address, and a provider's sign-in makes no
   account: an unknown identity, or one whose address is an account's that hasn't linked it, gets no session and no row.
   Linking by address (implicit linking) is off because whoever can set an address at the provider, an administrator there
   or someone given a reused mailbox, would open the account that has it. For the same reason no provider is trusted (`trustedProviders`).
