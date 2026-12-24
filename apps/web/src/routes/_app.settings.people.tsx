@@ -26,7 +26,7 @@ function People() {
   const { t } = useTranslation("settings");
   const managed = useQuery(orpc.workspace.managed.queryOptions({ gcTime: 0 }));
   // Only the tab's workspace: another one the person manages is managed from its own tab.
-  const { current, workspaces } = useWorkspaces();
+  const { current, workspaces, applyRoles } = useWorkspaces();
   const scope = managed.data?.find((m) => m.workspaceId === current?.workspaceId);
   // The organization's owner invites to several of its workspaces at once, when it has several.
   const owned = current?.role === "owner" ? workspaces.filter((w) => w.organizationId === current.organizationId) : [];
@@ -36,6 +36,7 @@ function People() {
   const transferred = async (name: string, noWorkspace: boolean) => {
     // With no role left, the invalidation replaces this page with the no-workspace screen, which says it.
     if (noWorkspace) noteHandover(name);
+    applyRoles();
     await router.invalidate();
     setNewOwner(name);
   };

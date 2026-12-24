@@ -329,6 +329,27 @@ test("handing ownership over reads the person's roles again, then says who owns 
   expect(organization.directory).toHaveBeenCalledOnce();
 });
 
+test("the former owner's page follows their new role at once, with no notice of it", async () => {
+  const user = userEvent.setup();
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([owner, member]);
+  organization.transferOwnership.mockResolvedValue({ transferred: true });
+  organization.directory.mockResolvedValue({
+    workspaces: [{ workspaceId: "w", name: "Engineering" }],
+    people: [
+      { userId: "owner", name: "Ada", email: "ada@example.com", role: "owner", elsewhere: false, workspaces: [{ workspaceId: "w", role: "member" }] },
+      { userId: "member", name: "Sam", email: "sam@example.com", role: "member", elsewhere: false, workspaces: [] },
+    ],
+  });
+  invalidate.mockImplementation(async () => readRoles([{ ...scope, name: "Engineering", role: "member" }]));
+  open();
+  await user.click(await screen.findByRole("button", { name: "Make owner: Sam" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Make owner" }));
+  expect(await screen.findByText("Sam now owns the organization.")).toBe(document.activeElement);
+  expect(screen.queryByRole("heading", { name: "Organization members" })).toBeNull();
+  expect(screen.queryByText(/Your role in/)).toBeNull();
+});
+
 test("a workspace manager who doesn't own the organization sees no Delete and no Deleted people", async () => {
   workspace.managed.mockResolvedValue([managedScope]);
   workspace.people.mockResolvedValue([owner, member]);

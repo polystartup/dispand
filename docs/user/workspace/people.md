@@ -127,7 +127,7 @@ If an owner changes your role in a workspace while you have it open, the page st
 - A change you made was refused because your role became Read-only: "Your role in ... changed to Read-only. Your last change was not saved."
 - In any other case: "Your role in ... changed. Reload to see what you can do now."
 
-The page learns of a new role when the server refuses something it asks for, or when you open another page. The notice goes away by itself if you get your role back and then open another page.
+The page learns of a new role when the server refuses something it asks for, or when you open another page. The notice goes away by itself if you get your role back and then open another page. When you hand over the ownership yourself, your new role applies at once, with no notice.
 
 ## Organization members (owner only)
 
