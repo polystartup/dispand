@@ -311,6 +311,11 @@ Status: Prototype
   - A Tool step cut by a restart **fails and is never called again**: the owner checks the tool
     before running it again.
   - A for-each loop over a list longer than its cap **fails before its first iteration**.
+  - A manager may put **every automation of the workspace on hold**, from Settings › Spending, for as long as they want:
+    schedules, polls, webhooks and table changes keep what arrives and start nothing, while chats, the Jobs people
+    start and those already running go on. Every page says so to everyone, with who held them, since when and how much
+    waits; the other managers get one Inbox notice. Released, by a manager too, what waited starts in its usual order,
+    within each trigger's hourly cap. No agent can hold or release them.
   - Every workspace has a **monthly budget** for its cloud model calls, **$50** until a person
     sets another or removes it, counted at list prices (or a manager's) in the budget time zone
     (UTC until set). Once the month's spend reaches it, work **pauses**: a call is never sent past

@@ -78,6 +78,7 @@ See [Create and edit agents](../agents/agents.md), [When agents ask agents or pe
 | Poll **Arguments (JSON)** | 16 KiB | Fixed |
 | One item a poll finds | 256 KiB as JSON; a larger one is recorded and starts no Job | Fixed |
 | Pages one poll reads | 20; the rest comes at the next poll | Fixed |
+| Items waiting for one poll while automations are on hold | 1,000, then it stops reading until the release; the last page it read is kept whole | Fixed |
 | **Gmail** poll preset | 50 threads a page | Fixed |
 | **Gmail (on a runner)** poll preset | The 50 newest threads since the last poll; older ones start no Job | Fixed |
 | **Microsoft 365 mail** poll preset | 25 messages a page | Fixed |

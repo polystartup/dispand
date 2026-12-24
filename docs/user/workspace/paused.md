@@ -9,6 +9,8 @@ The organization's owner can have a workspace paused for a few minutes, for exam
 
 While it is paused, every page of it says at its top: "Acme is paused for a few minutes. Running Jobs are finishing: you can still answer their questions or stop them. You can read everything else, but not change it.", with your workspace's name. Other workspaces of the organization work as usual.
 
+This isn't [Hold all automations](../automate/budgets.md#hold-all-automations), with which a manager stops only what starts by itself, for as long as they want, while people go on working. A pause doesn't end that hold: automations on hold before it still are after it.
+
 ## What you can still do
 
 - Read everything: tables, pages, Jobs, chats, the Inbox.

@@ -26,6 +26,7 @@ Amounts are in US dollars, with up to two decimals, up to $1,000,000.
 
 Open the account menu, then **Spending**. From top to bottom it shows:
 
+- **Hold all automations**, for managers, while they aren't on hold: see [Hold all automations](#hold-all-automations).
 - A pause alert for each budget that holds work now, naming it, with what it spent against its limit and when it resets. It has **See what waits**, and for managers **Top up this period** and **Edit recurring budget**.
 - **Workspace budget**: the percent of this month's budget used, the amount of it, and the dollars left until it resets. Without a budget it says "No monthly budget"; with a budget of $0 it says "$0 budget". Below, the two kinds of spend it counts are labelled apart: **Estimated API cost**, estimated from each model's price (your provider's bill may differ), and **Included in subscriptions, at list price**, which isn't charged. Then the month's tokens: select them to see each harness and model, with its tokens in (of which cached) and out.
 - **Usage**: the workspace's tokens or what budgets counted, over **This month**, **Last 7 days**, **Last 30 days** or **Last 90 days**, for all providers or one. It counts calls on the workspace's keys and runners' shared plans, never a person's own subscription. A chart shows each day by provider: move its **Day** slider, with the arrow keys too, to read a day. Below, the same dates grouped by **Model** (with tokens in, of which cached, and out, the share, and what was counted) or by **Day**. Days no longer kept say **Not kept**, never 0. When personal subscriptions were the only use in these dates, it says nothing was counted toward budgets rather than that nothing was used. These dates and filters change the chart and rows only, never the budgets above.
@@ -116,6 +117,19 @@ On **Spending**, **See what waits** opens **What waits** and lists the Jobs, cha
 
 When a month passes 80% of the workspace's budget, managers get one notice in the Inbox: "This workspace has used 80% of its {month} budget". It comes once a month, with **Change the budget** and **Open Spending**. Agent and trigger budgets send none.
 
+## Hold all automations
+
+To stop everything that starts by itself at once, whatever it spends, open **Spending** and select **Hold all automations**. You must be a manager. Dispand asks first: "Schedules, polls, webhooks and table changes keep what arrives and start nothing. Chats, and Jobs people start themselves, go on. Jobs already running go on: stop them on their page." Select **Hold all automations** again, or **Cancel**.
+
+Every page of the workspace then says at its top, to everyone, since when the automations are on hold, who held them and how many things wait: poll items, webhook deliveries, table changes and schedules that came due. From a week on, it shows the date and the age of the hold. The other managers get one notice in the Inbox. A hold has no end of its own: it lasts until a manager releases it. Nobody is kept from changing anything meanwhile.
+
+From that banner, a manager can select:
+
+- **See what waits**: what waits for each trigger, with the first and the last, and the schedules that are due.
+- **Release them**: it says how many things wait and since when the oldest does. Select **Release**, with that number, and they start in their usual order, within each trigger's hourly cap, or **Keep on hold**. Each costs what a Job of it usually costs.
+
+What each kind of trigger does with what arrives is in [Triggers](triggers.md#hold-all-automations).
+
 ## Prices
 
 By default, Dispand counts each call at the model's list price; a price a manager sets overrides it. For a model that isn't in its price list, it counts at the highest listed rate: the Job's page says "This model has no price set, so it counts at the highest listed rate." with **Set its price**, or **Ask a manager to set its price.** if you aren't a manager.
@@ -137,5 +151,6 @@ An OpenAI-compatible harness also asks for its model's prices when you set it up
 | Stop the workspace's paused Jobs                     | No     | Yes     |
 | Change budgets, limit per Job, time zone, checkpoint | No     | Yes     |
 | Set prices, top up, drop waiting items               | No     | Yes     |
+| Hold all automations, and release them               | No     | Yes     |
 
 Related: [Checkpoints and limits](checkpoints.md), [Jobs](jobs.md), [People and roles](../workspace/people.md), [Limits and defaults](../reference/limits.md).

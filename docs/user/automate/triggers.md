@@ -159,6 +159,19 @@ Dispand never shows the secret again: the sheet says it is set, with **Replace s
 
 If Dispand's address can't be reached from the internet (a computer at home, a private network), the sheet says so: only services on the same network can call the URL. Give Dispand a public address, or use a **Poll**.
 
+## Hold all automations
+
+When something does the wrong thing and you don't know which agent, a manager can put every automation of the workspace on hold: open **Spending** and select **Hold all automations**, then confirm. See [Budgets and spending](budgets.md#hold-all-automations) for the banner and the release.
+
+While they are on hold, **Schedule**, **Table change**, **Poll** and **Webhook** triggers, and workflows on a schedule, start nothing. Chats, **Button** triggers and everything people start themselves go on, and so do Jobs already running: stop one on its page. What arrives waits:
+
+- **Schedule**: a schedule that came due, however many times, starts once after the release, for its latest time.
+- **Table change**: every change is kept.
+- **Poll**: polls keep reading, and new items wait. A poll with 1,000 items waiting stops reading (the last page it read is kept whole), and goes on from there after the release. A poll whose tool lists only recent items may then miss what came while it had stopped.
+- **Webhook**: deliveries are stored up to the usual 100 waiting for each trigger; past it, the service gets `429`.
+
+Turn off the trigger that went wrong before the release: what waits for a trigger that is off starts no Job.
+
 ## Errors you can meet
 
 | Message | What to do |

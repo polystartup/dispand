@@ -12,7 +12,7 @@ An organization holds people, and each workspace gives them a role. This page co
 | Role | Held | What it can do |
 | --- | --- | --- |
 | **Organization owner** | Once per organization | Everything, in every workspace of the organization. Needs no workspace role: the owner "Has every right in every workspace." |
-| **Workspace manager** | Per workspace | Everything a member can, plus: invite people to the workspace and revoke invitations, remove someone's access to it, see **Audit**, **People** and **System**, and change budgets, limits per Job, prices and the time zone, tools, plugins, runners, harnesses and strict permissions. |
+| **Workspace manager** | Per workspace | Everything a member can, plus: invite people to the workspace and revoke invitations, remove someone's access to it, see **Audit**, **People** and **System**, hold all automations, and change budgets, limits per Job, prices and the time zone, tools, plugins, runners, harnesses and strict permissions. |
 | **Workspace member** | Per workspace | Use agents and chats, create and edit agents, work with tables, pages, memory and the Inbox, and read **Spending**. Members don't see **Audit**, **People** or **System** in the account menu. |
 
 Only the organization owner can:
