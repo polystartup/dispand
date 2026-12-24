@@ -11,6 +11,7 @@ import {
   MAX_IMAGE_INPUT_BYTES,
   MAX_TEXT_INPUT_CHARS,
   pdfPages,
+  pdfText,
   type ChatItem,
   type ClientHarness,
 } from "./model-client.ts";
@@ -165,6 +166,14 @@ test("pdf.js counts a PDF's pages in its current revision; one it can't read cou
   expect(await pdfPages(pdfOf(12))).toBe(12);
   expect(await pdfPages(pdfOf(101, 1))).toBe(1);
   expect(await pdfPages(Buffer.from("%PDF-1.7\n" + "/Type /Pages ".repeat(10_000)))).toBeNull();
+});
+
+test("a PDF's text is read on its first 300 pages; one it can't read, or whose reading is stopped, gives none", async () => {
+  expect(await pdfText(pdfOf(300), 100)).toEqual({ text: "\n".repeat(100), cut: true });
+  expect(await pdfText(pdfOf(300), 1_000)).toEqual({ text: "\n".repeat(299), cut: false });
+  expect(await pdfText(pdfOf(301), 1_000)).toEqual({ text: "\n".repeat(299), cut: true });
+  expect(await pdfText(Buffer.from("%PDF-1.7 junk"), 100)).toBeNull();
+  expect(await pdfText(pdfOf(1), 100, AbortSignal.abort())).toBeNull();
 });
 
 test("pdf.js reads a PDF outside the server's process: a slow one never blocks it", async () => {
