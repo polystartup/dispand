@@ -274,6 +274,15 @@ test("only workspaces the person may open are offered, each saying whether it ha
   expect(await app.db.select().from(connectorGrants)).toEqual([]);
 });
 
+test("a workspace the person only reads is not offered, and a press into it grants nothing", async () => {
+  const app = await install();
+  const { headers } = await personContext(app, "rae", "reader");
+  const handle = begin(app, undefined, headers)!;
+  expect(await describeConnect(app.app, handle, headersOf(app, headers))).toMatchObject({ state: "ready", workspaces: [] });
+  expect(await press(app, handle, { workspaceId: app.workspaceId }, headersOf(app, headers))).toEqual({ refused: "workspace" });
+  expect(await app.db.select().from(connectorGrants)).toEqual([]);
+});
+
 test("an organization the install refuses offers no workspace, and a press into it is refused", async () => {
   const app = await install();
   await app.db.insert(organizations).values({ id: "org_b" });

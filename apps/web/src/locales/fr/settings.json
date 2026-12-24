@@ -59,7 +59,8 @@
     "role": {
       "owner": "Propriétaire de l’organisation",
       "manager": "Gestionnaire de l’espace",
-      "member": "Membre de l’espace"
+      "member": "Membre de l’espace",
+      "reader": "Lecture seule"
     },
     "remove": "Retirer l’accès",
     "removePerson": "Retirer l’accès de {{name}}",

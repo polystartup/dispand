@@ -9,7 +9,7 @@ import { placeOfRun } from "./authorize.ts";
 
 export type RunReader = Pick<InitialContext, "db" | "job"> & { ownerId: string };
 
-/** The workspaces this person can open with their current organization and workspace memberships. */
+/** The workspaces where this person has a role now, as `authorize` gives it: none they only read. */
 export function accessibleWorkspaces({ db, ownerId: userId, job }: RunReader) {
   if (job) {
     const caller = alias(runs, "caller_run");
@@ -23,7 +23,7 @@ export function accessibleWorkspaces({ db, ownerId: userId, job }: RunReader) {
     .from(workspaces)
     .innerJoin(organizationMembers, and(eq(organizationMembers.organizationId, workspaces.organizationId), eq(organizationMembers.userId, userId)))
     .leftJoin(workspaceMembers, and(eq(workspaceMembers.workspaceId, workspaces.id), eq(workspaceMembers.userId, userId)))
-    .where(or(eq(organizationMembers.role, "owner"), isNotNull(workspaceMembers.userId)));
+    .where(or(eq(organizationMembers.role, "owner"), ne(workspaceMembers.role, "reader")));
 }
 
 /**

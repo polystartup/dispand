@@ -136,7 +136,8 @@ export const workspaces = pgTable("workspaces", {
   budgetsSince: timestamp("budgets_since", { withTimezone: true }),
 });
 
-const WORKSPACE_ROLES = ["manager", "member"] as const;
+/** The roles a person is given in a workspace; `reader` ("Read-only") opens tables and built pages and does nothing else (`workspace/authorize.ts`). */
+export const WORKSPACE_ROLES = ["manager", "member", "reader"] as const;
 export const workspaceMembers = pgTable(
   "workspace_members",
   {

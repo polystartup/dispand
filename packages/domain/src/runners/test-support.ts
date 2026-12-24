@@ -229,7 +229,7 @@ export async function harnessIn(db: Db, workspaceId: string, ownerId: string, ha
  * Another person of the owner's organization, signed in on the same app: an organization member
  * with `role` in the owner's workspace. Gives the context their requests get.
  */
-export async function personContext(owner: Awaited<ReturnType<typeof ownerContext>>, id: string, role: "manager" | "member") {
+export async function personContext(owner: Awaited<ReturnType<typeof ownerContext>>, id: string, role: "manager" | "member" | "reader") {
   await owner.db.insert(schema.user).values({ id, name: id, email: `${id}@example.com` });
   await owner.db.insert(schema.organizationMembers).values({ organizationId: owner.organizationId, userId: id, role: "member" });
   await owner.db.insert(schema.workspaceMembers).values({ workspaceId: owner.workspaceId, userId: id, role });

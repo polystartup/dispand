@@ -118,6 +118,15 @@ describe("routing", () => {
     });
   });
 
+  test("a reader is asked at no hop: neither the pick the Job was given, nor the agent's creator", async () => {
+    const s = await setup();
+    const { sessionId } = await s.start();
+    await s.context.db.update(workspaceMembers).set({ role: "reader" });
+    for (const payload of [choice("user_ann"), choice()])
+      expect(await s.ask(sessionId, payload)).toMatchObject({ addresseeId: s.context.ownerId, route: { hop: 3, tried: [s.context.ownerId] } });
+    expect((await s.start()).start.askTargets ?? []).toEqual([]);
+  });
+
   test("a deleted creator falls through to the organization owner", async () => {
     const s = await setup();
     // Deleting Bob leaves his agent with no creator (`agents.owner_id` set null).
