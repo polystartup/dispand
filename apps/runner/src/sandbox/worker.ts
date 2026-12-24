@@ -4,8 +4,8 @@
 // mounted, nothing of the supervisor's environment, and teardown confirmed by the runtime.
 import { type ChildProcessWithoutNullStreams, execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdir, realpath } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { availableParallelism, tmpdir } from "node:os";
 import { BlockList, isIP } from "node:net";
@@ -25,6 +25,7 @@ import {
   type ModelKeys,
   openEgress,
 } from "./egress.ts";
+import { writeDurable } from "../durable.ts";
 import { Told } from "../failure.ts";
 
 const run = promisify(execFile);
@@ -589,14 +590,11 @@ export class Sandbox {
   private async owner(): Promise<string> {
     if (this.options.owner) return this.options.owner;
     const path = join(this.options.stateDir, ".supervisor-id");
-    // Created once, exclusively; one that isn't an id stops every worker (its workers couldn't be swept).
-    await writeFile(path, `${randomUUID()}\n`, { mode: 0o600, flag: "wx" }).catch(async (err: NodeJS.ErrnoException) => {
-      if (err.code === "EEXIST") return;
-      // Created but not written, as on a full disk: left there, it would stop every worker for good.
-      await rm(path, { force: true });
-      throw err;
-    });
-    const id = (await readFile(path, "utf8")).trim();
+    // Read and made with no await between, so concurrent callers get one id. An empty file is one a
+    // full disk or a kill left before its id was written: made again. Anything else that isn't an
+    // id stops every worker (its workers couldn't be swept).
+    if (!existsSync(path) || statSync(path).size === 0) writeDurable(path, `${randomUUID()}\n`);
+    const id = readFileSync(path, "utf8").trim();
     if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error(`${path} isn't a supervisor id: no worker starts until it is fixed or removed`);
     return id;
   }

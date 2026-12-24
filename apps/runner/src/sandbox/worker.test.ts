@@ -28,22 +28,46 @@ test("a supervisor id a full disk kept from being written leaves no empty file, 
   const uid = vi.spyOn(process, "getuid").mockReturnValue(1000);
   onTestFinished(() => uid.mockRestore());
   const sandbox = new Sandbox({ image: IMAGE, runtime: "runc", stateDir: dir, stateSource: dir, docker: await dockerDouble(dir, "exit 0") });
-  const { writeFile: write } = fs.promises;
+  const { writeSync } = fs;
   const restore = () => {
-    fs.promises.writeFile = write;
+    fs.writeSync = writeSync;
     syncBuiltinESMExports();
   };
   onTestFinished(restore);
   // As on a full disk: the file is created, its bytes don't fit.
-  fs.promises.writeFile = async (path, _data, options) => {
-    await write(path, "", options);
+  fs.writeSync = () => {
     throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
   };
   syncBuiltinESMExports();
   await expect(sandbox.sweep()).rejects.toThrow("ENOSPC");
   restore();
+  await expect(readFile(join(dir, ".supervisor-id"))).rejects.toThrow("ENOENT");
   expect(await sandbox.sweep()).toBe(0);
   expect((await readFile(join(dir, ".supervisor-id"), "utf8")).trim()).toMatch(/^[0-9a-f-]{36}$/);
+});
+
+test("an empty supervisor id, left by a full disk or a kill, is replaced by one id for every caller", async () => {
+  const dir = await scratch();
+  const uid = vi.spyOn(process, "getuid").mockReturnValue(1000);
+  onTestFinished(() => uid.mockRestore());
+  const path = join(dir, ".supervisor-id");
+  await writeFile(path, "");
+  const docker = await dockerDouble(dir, `[ "$1" != ps ] || echo "$4" >> "${dir}/asked"`);
+  const sandbox = new Sandbox({ image: IMAGE, runtime: "runc", stateDir: dir, stateSource: dir, docker });
+  expect(await Promise.all([sandbox.sweep(), sandbox.sweep()])).toEqual([0, 0]);
+  const id = (await readFile(path, "utf8")).trim();
+  expect(id).toMatch(/^[0-9a-f-]{36}$/);
+  expect(new Set((await readFile(join(dir, "asked"), "utf8")).trim().split("\n"))).toEqual(new Set([`label=dispand.runner.supervisor=${id}`]));
+});
+
+test("a supervisor id that holds something else still stops every worker, untouched", async () => {
+  const dir = await scratch();
+  const uid = vi.spyOn(process, "getuid").mockReturnValue(1000);
+  onTestFinished(() => uid.mockRestore());
+  await writeFile(join(dir, ".supervisor-id"), "not an id\n");
+  const sandbox = new Sandbox({ image: IMAGE, runtime: "runc", stateDir: dir, stateSource: dir, docker: await dockerDouble(dir, "exit 0") });
+  await expect(sandbox.sweep()).rejects.toThrow("isn't a supervisor id");
+  expect(await readFile(join(dir, ".supervisor-id"), "utf8")).toBe("not an id\n");
 });
 
 /** Fails the first `times` runs of `docker <command>` in `dir`. */
