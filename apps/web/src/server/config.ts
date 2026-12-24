@@ -34,6 +34,8 @@ export type ServerConfig = {
    * as long as the database, so a database that outlives the process never gets it.
    */
   unlimitedWorkspaces?: boolean;
+  /** Development only: `DISPAND_DEV_PLUGIN_SCANS=1` gives the app a stand-in plugin scanner (`server/dev-plugin-scans.ts`), for e2e tests. */
+  devPluginScans?: boolean;
   /** Where a trace is opened (`DISPAND_TRACE_URL`, an http(s) URL with `{traceId}`): the Audit page links there. */
   traceUrl?: string;
   /** The skill directory Stem searches (`DISPAND_SKILLS_DIRECTORY`): skills.sh when unset, `null` (off) when set empty. */
@@ -119,6 +121,7 @@ export function loadServerConfig(
     filesDir: settings.DISPAND_FILES_DIR!,
     gitFileUrls: !production && env.DISPAND_GIT_FILE_URLS === "1",
     ...(!production && env.DISPAND_UNLIMITED_WORKSPACES === "1" && settings.DATABASE_URL === "pglite://memory" ? { unlimitedWorkspaces: true } : {}),
+    ...(!production && env.DISPAND_DEV_PLUGIN_SCANS === "1" ? { devPluginScans: true } : {}),
     ...(hopMs ? { starterHopMs: Number(hopMs) } : {}),
     ...(traceUrl ? { traceUrl } : {}),
     skillsDirectory,

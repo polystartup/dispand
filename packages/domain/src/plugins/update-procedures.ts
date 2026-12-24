@@ -869,12 +869,16 @@ const approvalToken = (sha: string, digest: string | null) => canonicalHash({ sh
  * What approving the plugin's installed commit for native execution would run, against its pinned
  * revision: shown before `approveNative`, whose `reviewed` must match it.
  */
-export const nativePreview = memberProcedure.input(Id).handler(async ({ input, context }) => {
+export const nativePreview = memberProcedure.input(Id.extend({ scanAgain: z.boolean().default(false) })).handler(async ({ input, context }) => {
   const row = await findPlugin(context.db, context.access.workspaceId, input.id);
   const { read, where } = await installedRead(context, row);
   const runsNatively = nativeReview(await pinnedFiles(context.db, row.id), read.nativeFiles);
   return {
-    ...(await shownScan(context, read, { ...where, ...(row.contentDigest ? { installed: row.contentDigest } : {}) })),
+    ...(await shownScan(context, read, {
+      ...where,
+      ...(row.contentDigest ? { installed: row.contentDigest } : {}),
+      ...(input.scanAgain ? { again: true } : {}),
+    })),
     sha: read.sha,
     runsNatively: { before: runsNatively.before, after: runsNatively.after, changed: runsNatively.changed },
     reviewed: approvalToken(read.sha, runsNatively.digest),

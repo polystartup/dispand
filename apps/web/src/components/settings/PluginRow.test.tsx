@@ -354,3 +354,50 @@ test("a plugin whose code moved past its native revision says so; a manager appr
     workspace.role = "owner";
   }
 });
+
+test("with plugin scans, Update applies at once only with a finished scan and no warning; any other scan opens the sheet", async () => {
+  const by = { name: "Scanner", contact: "scans@example.com" };
+  const report = {
+    facts: { hooks: 0, servers: 0, contacts: [], reads: [], installs: [], scripts: [] },
+    findings: [],
+    lookedFor: [],
+    notChecked: [],
+    partial: false,
+  };
+  const clean = { status: "scanned" as const, scanId: "s1", verdict: "clean" as const, scanner: 1, scannedAt: "2026-12-23T00:00:00.000Z", report };
+  fake.plugins.update.mockResolvedValue({ sha: "b".repeat(40) });
+  fake.plugins.updatePreview.mockResolvedValue({ ...noChange, scan: clean, digest: "d".repeat(64), by });
+  mount(installed);
+  await userEvent.click(screen.getByRole("button", { name: "Update law-firm" }));
+  await screen.findByText(/Updated to/);
+  expect(fake.plugins.update.mock.calls[0]![0]).toMatchObject({ scan: { scanId: "s1" } });
+  cleanup();
+  fake.plugins.update.mockClear();
+  fake.plugins.scanOf.mockReturnValue(new Promise(() => undefined));
+  fake.plugins.updatePreview.mockResolvedValue({ ...noChange, scan: { status: "pending" }, digest: "d".repeat(64), by });
+  mount(installed);
+  await userEvent.click(screen.getByRole("button", { name: "Update law-firm" }));
+  await screen.findByText("Being scanned");
+  expect(fake.plugins.update).not.toHaveBeenCalled();
+});
+
+test("a member's Update with a finished clean scan opens the scan to read, never the manager's update", async () => {
+  workspace.role = "member";
+  try {
+    const report = {
+      facts: { hooks: 0, servers: 0, contacts: [], reads: [], installs: [], scripts: [] },
+      findings: [],
+      lookedFor: [],
+      notChecked: [],
+      partial: false,
+    };
+    const clean = { status: "scanned" as const, scanId: "s1", verdict: "clean" as const, scanner: 1, scannedAt: "2026-12-23T00:00:00.000Z", report };
+    fake.plugins.updatePreview.mockResolvedValue({ ...noChange, scan: clean, digest: "d".repeat(64), by: { name: "Scanner", contact: "scans@example.com" } });
+    mount(installed);
+    await userEvent.click(screen.getByRole("button", { name: "Update law-firm" }));
+    await screen.findByRole("dialog");
+    expect(fake.plugins.update).not.toHaveBeenCalled();
+  } finally {
+    workspace.role = "owner";
+  }
+});

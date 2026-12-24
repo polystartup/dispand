@@ -52,7 +52,7 @@ import { tableChangesOf, applyTableChange, updatePreview, update, handToStem, ap
 import { nativeReview } from "./native-code.ts";
 import { fromDirectory } from "./community.ts";
 import { autoUpdateOf, setAutoUpdate } from "./auto-update.ts";
-import type { PluginScans } from "./scans.ts";
+import { forJob, type PluginScans } from "./scans.ts";
 import { atCommit, checkScan, Commit, ScanChoice, scannedVersion, shownScan } from "./scan-check.ts";
 
 /**
@@ -104,6 +104,12 @@ export async function readForReview(
     },
   };
 }
+
+/** The scan of a digest a preview showed, asking nothing: what an open card reads while a scan runs. Without plugin scans, none. */
+const scanOf = memberProcedure.input(z.object({ digest: z.string().regex(/^[0-9a-f]{64}$/) })).handler(async ({ input, context }) => {
+  const scan = context.pluginScans ? await context.pluginScans.scanOf(input.digest) : null;
+  return { scan: scan && context.job ? forJob(scan) : scan };
+});
 
 const preview = memberProcedure
   .input(
@@ -719,6 +725,7 @@ const resolveConflict = managerProcedure
 export const plugins = {
   discover,
   preview,
+  scanOf,
   install,
   list,
   uninstallPreview,

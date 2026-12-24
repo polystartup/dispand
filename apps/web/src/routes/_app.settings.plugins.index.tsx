@@ -36,7 +36,7 @@ function Discover() {
   const [query, setQuery] = useState("");
   const deferred = useDeferredValue(query.trim());
   const results = useQuery({ ...orpc.plugins.discover.queryOptions({ input: { query: deferred || undefined } }), placeholderData: (prev) => prev });
-  const [installing, setInstalling] = useState<{ marketplaceId: string; entryName: string } | null>(null);
+  const [installing, setInstalling] = useState<{ marketplaceId: string; entryName: string; description: string | null } | null>(null);
   const { add, kind } = Route.useSearch();
 
   return (
@@ -85,7 +85,7 @@ function Discover() {
                     size="sm"
                     variant="outline"
                     aria-label={t("discover.installLabel", { name: r.entry.name })}
-                    onClick={() => setInstalling({ marketplaceId: r.marketplaceId, entryName: r.entry.name })}
+                    onClick={() => setInstalling({ marketplaceId: r.marketplaceId, entryName: r.entry.name, description: r.entry.description ?? null })}
                   >
                     {t("discover.install")}
                   </Button>

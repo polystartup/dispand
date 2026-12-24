@@ -125,6 +125,22 @@ If you installed natively, the sheet also has a **Native installations** section
 
 An agent is deleted only through a Stem proposal or by removing a plugin that brought it. Removing a plugin and choosing **Delete** for its agent stops the agent's active Jobs and keeps their history.
 
+## Plugin scans
+
+Some Dispand installs scan a plugin before it is installed or updated. Where yours does, the install, update and approve-native sheets open with the scan of exactly the version you are about to install:
+
+- **What it says it does**: the plugin's own description, then what the scan read of it (what runs on your runners, the addresses it contacts, what it reads).
+- **What we found**: each finding as a **Warning** or a **Note**, with its kind ("Sends data to an address its description doesn't mention"…), the file and line, and the line itself.
+- **Possible malware, not confirmed**: a warning, listed first, when the scan saw signs of malware that a second check couldn't confirm. Look closely before going on: the version isn't blocked, so the decision is yours.
+- "We looked for `<n>` risks and didn't find them": open it to see which. This isn't proof that the plugin is safe: you decide.
+- **Not checked**: files that aren't text, files too large to scan, and remote servers, whose code isn't in the plugin.
+
+While the scan runs, the sheet says "Being scanned" and **Install** stays off until it finishes. You can keep the sheet open or come back later. A manager can also choose **Install without a scan…**, read the warning, then confirm with **Install without a scan**. The scan keeps running after you install. If the scan didn't finish, or can't run right now, a manager can press **Scan again**, on any of the three sheets. When **Scan again** on an update reads a newer version, the choices you made on the sheet are cleared: make them again.
+
+A version found to be malware reads "This version is blocked" and can't be installed in any workspace. If you think the scan is wrong, write to the address the sheet gives, with the code it shows.
+
+An update applies at once only when its scan is finished with no warning. Approving a native revision always waits for a finished scan. An agent's proposal never installs a plugin without a scan. Members see the scan, but only managers and the organization owner can install.
+
 ## Safety
 
 Plugins and marketplaces are text from other people. A Job that adds a marketplace, reads a marketplace's list, a plugin preview or a skill search becomes steered: from then on it asks before every change and every tool action ([Steered Jobs](../inbox/permissions.md#steered-jobs)). Agents make these reads only from a conversation on a cloud harness. See [Security model](../reference/security.md).
