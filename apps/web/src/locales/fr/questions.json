@@ -36,7 +36,7 @@
   "openRun": "Ouvrir l’exécution",
   "openJob": "Ouvrir son Job",
   "openAnsweringJob": "Ouvrir le Job qui y répond",
-  "answeredElsewhere": "Cela a déjà reçu une réponse ailleurs.",
+  "answeredElsewhere": "Cet élément a déjà reçu une réponse, ou il est passé à quelqu’un d’autre.",
   "answeredByAgent": "Réponse de l’agent {{name}}",
   "answeredByYou": "Réponse de votre part",
   "answered": "Répondu",

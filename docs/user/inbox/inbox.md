@@ -111,7 +111,7 @@ When Stem merges values for a plugin update, the Inbox lists each value. Answer 
 
 ## Where a card shows
 
-An item asked in a chat shows both in the chat and in the Inbox. Answering in one place updates the other. If it was answered elsewhere you see "This was already answered elsewhere."
+An item asked in a chat shows both in the chat and in the Inbox. Answering in one place updates the other. If it was answered elsewhere you see "This item was already answered, or it moved to someone else."
 
 ## Who receives what
 
@@ -133,7 +133,7 @@ Consults between agents never reach a person's Inbox.
 
 When an item waits on you and a colleague knows the answer, open **More for this item** on its card, in the Inbox or on the Job's page, and choose **Pass to…**. The dialog **Pass this to a colleague** lists the people who may receive it, each with their role. Type in **Search by name** to narrow the list: it shows the first 50 matches, and says **Type to find more people.** when there are more. People who can't open what the item is about aren't listed. When there is nobody, the dialog says **Nobody else can open what this is about.**
 
-Pick a person, then select **Pass to** and their name. The item leaves your Inbox and the page says **Passed to** and their name. No note goes with it: the Job's page already says what it is about. If the item was answered or moved while the dialog was open, the page says "This was already answered elsewhere." If the pass fails, the dialog stays open with a line to try again. When the server refuses it, the dialog says why.
+Pick a person, then select **Pass to** and their name. The item leaves your Inbox and the page says **Passed to** and their name. No note goes with it: the Job's page already says what it is about. If the item was answered or moved while the dialog was open, the page says "This item was already answered, or it moved to someone else." If the pass fails, the dialog stays open with a line to try again. When the server refuses it, the dialog says why.
 
 The person who receives it gets a push, if they set one up, and an Inbox item that says "*name* passed this to you." They answer it as their own, and **Remember this decision** isn't offered. They may pass it on again, to anyone who may receive it but those already asked.
 
@@ -143,7 +143,7 @@ On the Job's page, under **Asked of**, a line says where the item is now: **Pass
 
 A person who manages the workspace sees, on the Job's page, how long an item has waited: "Waiting on *name* since *time*." Once it has waited 24 hours for the same person, **More for this item** offers **Take over**. Before then, the line is shown and the button isn't. A dialog asks **Take over this Approval?** or **Take over this Question?** and says that the item moves to your Inbox and the person can no longer answer it. Focus starts on **Cancel**, and Escape cancels. Select **Take over** to confirm.
 
-If the person answers first, the first saved answer wins, and the other sees "This was already answered elsewhere."
+If the person answers first, the first saved answer wins, and the other sees "This item was already answered, or it moved to someone else."
 
 ## Expiry
 

@@ -36,7 +36,7 @@
   "openRun": "Open the run",
   "openJob": "Open its Job",
   "openAnsweringJob": "Open the Job answering it",
-  "answeredElsewhere": "This was already answered elsewhere.",
+  "answeredElsewhere": "This item was already answered, or it moved to someone else.",
   "answeredByAgent": "Answered by the agent {{name}}",
   "answeredByYou": "Answered by you",
   "answered": "Answered",
