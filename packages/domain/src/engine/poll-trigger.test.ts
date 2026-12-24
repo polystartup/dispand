@@ -854,6 +854,24 @@ test("a first poll the server cut short stays a baseline until its rest is read:
   expect(await scheduler.tick()).toHaveLength(1);
 });
 
+test("a first poll the server always cuts short ends after a few polls, though new items keep coming: the later ones start their Jobs", async () => {
+  const s = await setup();
+  const trigger = await watchPaged(s, 10, { continuation: undefined });
+  s.mailbox.push(...mails("old", 25, "2026-11-12T08:30:00.000Z"));
+  // The latest 10, whatever the query.
+  const { polls } = cutting(s, () => ({ value: s.mailbox.slice(-10), hasMore: true }));
+  const scheduler = s.scheduler(polls);
+  for (let i = 0; i < 20; i++) {
+    await scheduler.tick();
+    s.time.add(SCHEDULER_TICK_MS);
+    s.mailbox.push({ id: `new${i}`, subject: "x", receivedDateTime: s.time.now().toISOString() });
+  }
+  expect((await s.pollsOf(trigger.id)).filter((p) => p.status === "baseline")).toHaveLength(MAX_CUT_SHORT);
+  s.time.add(5 * MINUTE);
+  await scheduler.tick();
+  expect((await s.jobsOf(trigger.id)).length).toBeGreaterThan(0);
+});
+
 test("a poll without a continuation reads one call's result, its next link left alone", async () => {
   const s = await setup();
   const scheduler = s.scheduler();

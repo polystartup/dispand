@@ -223,7 +223,7 @@ const POLLS_KEPT = 20;
 const INSERT_CHUNK = 1000;
 /** Pages one poll reads of a walk; past them, the walk goes on at its next interval. */
 export const MAX_WALK_PAGES = 20;
-/** Polls in a row that the server cut short and that found nothing new, before the walk ends without the rest. */
+/** Polls in a row that the server cut short and that found nothing new (in a first walk, whatever they found), before the walk ends without the rest. */
 export const MAX_CUT_SHORT = 3;
 
 type EventRow = typeof events.$inferSelect;
@@ -795,7 +795,7 @@ export class Scheduler {
    * trigger; one without ends it (the next walk's `{{lastPoll}}` moves only then); one that failed
    * starts it over from its first page; and a result the server cut short (`more`) keeps it too,
    * asked again from its first page on the next tick, until `MAX_CUT_SHORT` such polls in a row
-   * found nothing new. A trigger turned off or changed during the call records nothing. The poll's
+   * found nothing new (in the first walk, whatever they found). A trigger turned off or changed during the call records nothing. The poll's
    * row counts all its pages.
    */
   private async recordPoll(
@@ -872,7 +872,8 @@ export class Scheduler {
     const more = token !== null && walk.last ? { pages: walk.pages } : null;
     // The walk's last page, cut short by the server: what it left out is asked for with the same query.
     const cut = walk.more && token === null;
-    const cutShort = !cut ? c.cutShort : walk.totals.fresh === 0 ? c.cutShort + 1 : 0;
+    // A first read counts each: what keeps arriving would else keep it a baseline for good.
+    const cutShort = !cut ? c.cutShort : baseline || walk.totals.fresh === 0 ? c.cutShort + 1 : 0;
     const again = cut && cutShort < MAX_CUT_SHORT;
     const note = polled.noId
       ? more

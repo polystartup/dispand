@@ -1084,7 +1084,8 @@ export type TriggerConcurrency = (typeof TRIGGER_CONCURRENCIES)[number];
  * A poll's walk under way: `{{lastPoll}}` as it was when the walk began (every page runs that one
  * query), when it began (its items' `first_seen`), and the server's token for the next page (null:
  * the walk starts over from its first page: its continuation changed, a page failed or the server
- * cut its result short). `cutShort`: its polls in a row that were cut short and found nothing new.
+ * cut its result short). `cutShort`: its polls in a row that were cut short and found nothing new
+ * (in a first walk, whatever they found).
  */
 export type PollCursor = { lastPoll: string; startedAt: string; token: string | null; cutShort?: number };
 
