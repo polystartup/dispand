@@ -4,11 +4,10 @@ import { expect, test } from "vitest";
 import { say } from "../messages/index.ts";
 import { audit, tables, workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { failingAudit, jobIdentity, ownerContext, personContext } from "../runners/test-support.ts";
-import { callPlatformTool } from "../platform/call.ts";
+import { failingAudit, ownerContext, personContext } from "../runners/test-support.ts";
 import { narrow } from "../platform/rights.ts";
 import { openAttachment } from "./files.ts";
-import { inScope, mayOpenTable } from "./table-access.ts";
+import { inScope } from "./table-access.ts";
 
 // A table only managers can open, at the doors people have: a member and a Read-only person find, open and receive
 // nothing of it, and get for its ids what they get for an id of nothing.
@@ -225,36 +224,4 @@ test('managers only › a table scope of "all" is every table but those, and a l
   expect(narrow("all", ["a", "b"], ["b"])).toEqual(["a"]);
   expect(narrow(["a", "b"], "all", ["b"])).toEqual(["a"]);
   expect(narrow(["a", "b"], ["b"], ["b"])).toEqual(["b"]);
-});
-
-test("managers only › no Job opens one yet, on every table or given it by name", async () => {
-  const s = await setup();
-  const job = await jobIdentity(s.owner);
-  const { runId, workspaceId } = job;
-  expect(await mayOpenTable(s.owner.db, { type: "job", runId, workspaceId }, { id: s.salaries.id, managersOnly: true })).toBe(false);
-  const tool = (name: string, input: unknown = {}) => callPlatformTool(s.owner, job, name, input);
-  const [agent] = await call(router.agents.list, undefined, { context: s.owner });
-  const { harnessId, name, systemPrompt } = agent!;
-  for (const dataTables of ["all" as const, [s.salaries.id, s.clients.id]]) {
-    await call(
-      router.agents.update,
-      { id: agent!.id, harnessId, name, systemPrompt, skillPackageIds: [], toolIds: [], bundles: ["data", "configure"], dataTables },
-      { context: s.owner },
-    );
-    const { runId } = await jobIdentity(s.owner, agent!.id);
-    job.runId = runId;
-    const listed = await tool("tables_list");
-    expect(listed).toMatchObject({ ok: true, output: [{ name: "Clients" }] });
-    expect(JSON.stringify(listed)).not.toContain("Salaries");
-    for (const [name, input] of [
-      ["tables_get", { id: s.salaries.id }],
-      ["rows_list", { tableId: s.salaries.id }],
-      ["rows_get", { id: s.secret.id }],
-      ["rows_create", { tableId: s.salaries.id, values: {} }],
-      ["tables_rename", { id: s.salaries.id, name: "x" }],
-    ] as const)
-      expect(await tool(name, input), name).toEqual({ ok: false, error: "Not found" });
-    // The label of its row isn't there either.
-    expect(await tool("rows_list", { tableId: s.clients.id })).toMatchObject({ ok: true, output: { references: {} } });
-  }
 });

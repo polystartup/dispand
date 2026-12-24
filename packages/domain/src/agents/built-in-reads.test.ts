@@ -4,8 +4,8 @@ import ts from "typescript";
 import { expect, test } from "vitest";
 import { eachParsed, owner, parse, statementOf, tokens, where } from "../test-support-source.ts";
 
-// Stem is an agent like the others: it can't be deleted or renamed, and it is the one `/assistant` opens. Nothing else
-// depends on its marker (`agents.built_in`), and nothing pairs it with a person. So every read of a `builtIn` is listed
+// Stem is an agent like the others: it can't be deleted or renamed, it is the one `/assistant` opens, and it never opens a table
+// only managers open. Nothing else depends on its marker (`agents.built_in`), and nothing pairs it with a person. So every read of a `builtIn` is listed
 // here with why it is there, the skills' and the marketplaces' own columns of that name included; a new one fails until
 // whoever adds it says why it is no rule of Stem's alone.
 
@@ -21,7 +21,9 @@ const LISTED: [string, string, number, string][] = [
   ["packages/domain/src/agents/builtin.ts", "assistantGuard", 2, "neither deleted nor renamed"],
   ["packages/domain/src/agents/builtin.ts", "findAssistant", 1, "the one `/assistant` opens"],
   ["packages/domain/src/agents/procedures.ts", "toAgent", 1, "shown: its page says why it has no Delete"],
+  ["packages/domain/src/agents/procedures.ts", "update", 1, "it names no table only managers open: every member's agent, and every connected app's"],
   ["packages/domain/src/assistant/skill.ts", "syncPlatformSkill", 1, "a skill's"],
+  ["packages/domain/src/data/table-access.ts", "opened", 1, "nor opens one it named before"],
   ["packages/domain/src/db/schema.ts", "agents", 2, "one per workspace"],
   ["packages/domain/src/db/schema.ts", "skillPackages", 1, "a skill's"],
   [

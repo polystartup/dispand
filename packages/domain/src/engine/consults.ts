@@ -9,6 +9,8 @@ import { stoppedByHand } from "./errors.ts";
 import { JOB_STEP } from "./job-def.ts";
 import { ROOT_STOPPED } from "./roots.ts";
 import { takesSteering } from "./steering.ts";
+import { isManagersOnly } from "./managers-mark.ts";
+import { manages } from "../workspace/authorize.ts";
 
 // Consults: a Job asks an agent its agent may consult one question, and waits for
 // the answer of a Job of that agent. The wait is a `questions` row of kind `consult`; the engine
@@ -23,6 +25,8 @@ export const NOT_LISTED = "Your agent may not consult this agent";
 export const IN_CHAIN = "This agent already waits higher in this chain of consults: consulting it would wait on itself";
 /** A steered Job asks before every change, and consults nobody (`engine/steering.ts`). */
 export const STEERED = "This conversation received text from outside the workspace's settings, so it consults no agent from now on";
+/** An answer of a Job that used a table only managers open, for a Job whose person doesn't manage the workspace any more. */
+export const MANAGERS_ONLY = "This answer uses a table only managers can open, and the person this Job works for doesn't manage the workspace";
 /** An answer that would steer a Job whose session can't run steered (a runner older than protocol 46). */
 export const STEERING_ON_CLI = "This answer can't reach this Claude Code or Codex session: update its runner, or ask from a cloud harness";
 
@@ -98,15 +102,21 @@ export async function consultProblem(db: Db | Tx, askingRunId: string, consulted
 
 /**
  * For a consult row: why its asker may no longer get an answer (`rightsProblem`, as the rights are
- * now); null when it may. Also what ends a consult in flight when a right is taken back (`Engine.endConsults`).
+ * now), or, for one a managers' record answers, why its person may not; null when it may. Also what ends a consult in flight when a right is taken back (`Engine.endConsults`).
  */
-export async function deliveryProblem(db: Db | Tx, q: Pick<QuestionRow, "runId" | "payload">): Promise<string | null> {
+export async function deliveryProblem(
+  db: Db | Tx,
+  q: Pick<QuestionRow, "runId" | "payload"> & Partial<Pick<QuestionRow, "answeredBy">>,
+): Promise<string | null> {
   if (q.payload.kind !== "consult") return null;
   const [run] = await db
-    .select({ id: runs.id, workspaceId: runs.workspaceId, agentId: runs.agentId, snapshot: runs.snapshot })
+    .select({ id: runs.id, workspaceId: runs.workspaceId, agentId: runs.agentId, snapshot: runs.snapshot, ownerId: runs.ownerId })
     .from(runs)
     .where(eq(runs.id, q.runId));
-  return run ? rightsProblem(db, run, q.payload.agentId) : NOT_LISTED;
+  if (!run) return NOT_LISTED;
+  if (q.answeredBy?.type === "agent" && (await isManagersOnly(db, q.answeredBy.runId)) && !(await manages(db, run.workspaceId, run.ownerId)))
+    return MANAGERS_ONLY;
+  return rightsProblem(db, run, q.payload.agentId);
 }
 
 export const failed = (text: string): Extract<Answer, { kind: "consult" }> => ({ kind: "consult", outcome: "failed", text: storableText(text.slice(0, TEXT)) });

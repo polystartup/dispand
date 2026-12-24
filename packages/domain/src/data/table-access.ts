@@ -1,19 +1,25 @@
-import { and, eq, inArray, not, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { and, eq, inArray, isNull, not, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { tables } from "../db/schema.ts";
+import { agents, agentTables, runs, tables } from "../db/schema.ts";
+import { markManagersOnly } from "../engine/managers-mark.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { manages } from "../workspace/authorize.ts";
 
 // Who opens a table: the one place that reads its Managers only mark (`tables.managers_only`). A table with it is open
 // to those who manage the workspace, their role read at each call and never kept; to anyone else it is as if it weren't
-// there. Every other file asks one of these (`table-readers.test.ts` lists who reads tables, rows and fields).
+// there. A Job opens one its agent names, while the person the Job works for (`runs.owner_id`) manages the workspace, and its run
+// is marked (`engine/managers-mark.ts`) before it is told anything of it.
+// Every other file asks one of these (`table-readers.test.ts` lists who reads tables, rows and fields).
 
 /** Which table, and whether only managers open it: read in the statement that reads the table, never kept. */
 export const tableMark = { id: tables.id, managersOnly: tables.managersOnly };
 export type TableMark = { id: string; managersOnly: boolean };
 
-/** Who asks: a person, by their role now, or a Job. */
-export type TableCaller = { type: "user"; userId: string; workspaceId: string } | { type: "job"; runId: string; workspaceId: string };
+/** Who asks: a person, by their role now, a Job, or an agent about to get a Job that works for `personId`. */
+export type TableCaller =
+  | { type: "user"; userId: string; workspaceId: string }
+  | { type: "job"; runId: string; workspaceId: string }
+  | { type: "agent"; agentId: string; personId: string | null; workspaceId: string };
 
 /** A procedure's caller: the Job that called it as a tool, else its person. */
 export const tableCaller = (context: { actorId: string; access: { workspaceId: string }; job?: { runId: string } }): TableCaller =>
@@ -21,12 +27,59 @@ export const tableCaller = (context: { actorId: string; access: { workspaceId: s
     ? { type: "job", runId: context.job.runId, workspaceId: context.access.workspaceId }
     : { type: "user", userId: context.actorId, workspaceId: context.access.workspaceId };
 
-/** Whether the caller opens the tables only managers open. No Job does. */
-const opensMarked = async (db: Db | Tx, caller: TableCaller) => caller.type === "user" && (await manages(db, caller.workspaceId, caller.userId));
+/** Of these tables of the workspace (of all of them, without `ids`), those only managers open. */
+export async function markedTables(db: Db | Tx, workspaceId: string, ids?: string[]): Promise<string[]> {
+  if (ids?.length === 0) return [];
+  const marked = await db
+    .select({ id: tables.id })
+    .from(tables)
+    .where(and(eq(tables.workspaceId, workspaceId), eq(tables.managersOnly, true), ids && inArray(tables.id, ids)));
+  return marked.map((t) => t.id);
+}
 
-/** Whether the caller may open this table of its workspace: its fields, rows, files, and its name. None: no. */
+/**
+ * Of `marked`, tables only managers open, those the caller opens, read now: a person who manages the workspace, all; an agent's
+ * Job, those the agent names one by one, while the person it works for manages it. Stem names none (`agents.update`), and opens
+ * none it named before the table was marked.
+ */
+async function opened(db: Db | Tx, caller: TableCaller, marked: string[]): Promise<string[]> {
+  if (marked.length === 0) return [];
+  const { workspaceId } = caller;
+  if (caller.type === "user") return (await manages(db, workspaceId, caller.userId)) ? marked : [];
+  const [works] =
+    caller.type === "agent"
+      ? [caller]
+      : await db
+          .select({ agentId: runs.agentId, personId: runs.ownerId })
+          .from(runs)
+          .where(and(eq(runs.id, caller.runId), eq(runs.workspaceId, workspaceId)));
+  if (!works?.agentId) return [];
+  const named = await db
+    .select({ id: agentTables.tableId })
+    .from(agentTables)
+    .innerJoin(agents, eq(agents.id, agentTables.agentId))
+    .where(
+      and(
+        eq(agents.id, works.agentId),
+        eq(agents.workspaceId, workspaceId),
+        not(agents.allTables),
+        isNull(agents.builtIn),
+        inArray(agentTables.tableId, marked),
+      ),
+    );
+  return named.length > 0 && (await manages(db, workspaceId, works.personId)) ? named.map((t) => t.id) : [];
+}
+
+/** `opened`, for tables the caller is about to be told of or to write: a Job's run is marked first, so nothing of them reaches an unmarked one. */
+async function used(db: Db | Tx, caller: TableCaller, marked: string[]): Promise<string[]> {
+  const ids = await opened(db, caller, marked);
+  if (ids.length > 0 && caller.type === "job") await markManagersOnly(db, caller.runId, { tableId: ids[0]! });
+  return ids;
+}
+
+/** Whether the caller may open this table of its workspace: its fields, rows, files, and its name. None: no. A Job's yes is a use of it (`used`). */
 export async function mayOpenTable(db: Db | Tx, caller: TableCaller, table: TableMark | undefined): Promise<boolean> {
-  return !!table && (!table.managersOnly || (await opensMarked(db, caller)));
+  return !!table && (!table.managersOnly || (await used(db, caller, [table.id])).length > 0);
 }
 
 /** `mayOpenTable` of the table with this id: no for an id that names none of the workspace. */
@@ -38,19 +91,24 @@ export async function opensTable(db: Db | Tx, caller: TableCaller, id: string): 
   return mayOpenTable(db, caller, table);
 }
 
-/** Of these tables (of all of the workspace's, without `ids`), those the caller may not open. An id of nothing isn't one. */
+/** Of these tables (of all of the workspace's, without `ids`), those the caller may not open; the others are told to it (`used`). An id of nothing isn't one. */
 export async function hiddenTables(db: Db | Tx, caller: TableCaller, ids?: string[]): Promise<Set<string>> {
-  if (ids?.length === 0) return new Set();
-  const marked = await db
-    .select({ id: tables.id })
-    .from(tables)
-    .where(and(eq(tables.workspaceId, caller.workspaceId), eq(tables.managersOnly, true), ids && inArray(tables.id, ids)));
-  return new Set(marked.length && !(await opensMarked(db, caller)) ? marked.map((t) => t.id) : []);
+  const marked = await markedTables(db, caller.workspaceId, ids);
+  const open = await used(db, caller, marked);
+  return new Set(marked.filter((id) => !open.includes(id)));
 }
 
-/** `mayOpenTable` as a condition of a statement that reads `tables`: none for who opens them all. */
-export const openTables = async (db: Db | Tx, caller: TableCaller): Promise<SQL | undefined> =>
-  (await opensMarked(db, caller)) ? undefined : not(tables.managersOnly);
+/** `mayOpenTable` as a condition of a statement that reads `tables`. What it gives a Job is a use once told: `tellTables` on it first. */
+export async function openTables(db: Db | Tx, caller: TableCaller): Promise<SQL> {
+  const open = await opened(db, caller, await markedTables(db, caller.workspaceId));
+  return or(not(tables.managersOnly), inArray(tables.id, open))!;
+}
+
+/** Before the caller is told of these tables, read under `openTables`: one only managers open marks a Job's run, whatever the Job may since have lost. */
+export async function tellTables(db: Db | Tx, caller: TableCaller, told: TableMark[]): Promise<void> {
+  const marked = told.find((t) => t.managersOnly);
+  if (marked && caller.type === "job") await markManagersOnly(db, caller.runId, { tableId: marked.id });
+}
 
 /** Whether a scope of tables holds this one: "all" is every table but those only managers open, a list the tables it names. */
 export const inScope = (scope: TableScope, table: TableMark): boolean => (scope === "all" ? !table.managersOnly : scope.includes(table.id));
@@ -79,9 +137,10 @@ export async function reachOf(db: Db | Tx, caller: TableCaller, scope: TableScop
     .from(tables)
     .where(and(inArray(tables.id, ids), eq(tables.workspaceId, caller.workspaceId)));
   const marks = ids.map((id) => found.find((t) => t.id === id) ?? { id, managersOnly: false });
-  const closed = marks.find((t) => t.managersOnly);
+  const closed = [...new Set(marks.filter((t) => t.managersOnly).map((t) => t.id))];
   return {
-    within: marks.every((t) => inScope(scope, t)) && (!closed || (await mayOpenTable(db, caller, closed))),
+    // Each on its own: a Job may open one and not another.
+    within: marks.every((t) => inScope(scope, t)) && (await hiddenTables(db, caller, closed)).size === 0,
     known: ids.every((id) => found.some((t) => t.id === id)),
   };
 }

@@ -3,7 +3,7 @@ import type { Db } from "../db/client.ts";
 import { AgentSnapshot } from "../db/jsonb.ts";
 import { agents, runs, tables } from "../db/schema.ts";
 import { jobMemoryPrompt } from "../memory/read.ts";
-import { inScope, tableMark } from "../data/table-access.ts";
+import { inScope, mayOpenTable, tableMark } from "../data/table-access.ts";
 import { tableScope } from "../platform/rights.ts";
 import { stored } from "../messages/index.ts";
 import { pollProblem } from "../tools/pollable.ts";
@@ -71,7 +71,7 @@ export async function lostScope(db: Db, runId: string, runnerId: string | null):
   const tableId = row.trigger.outputs.table_id ?? "";
   // Another Job's ids and status: any agent may be told of them, so nothing is lost.
   if (tableId === JOB) return null;
-  return !row.bundles?.includes("data") || !row.dataTables || !inScope(row.dataTables, row.table ?? { id: tableId, managersOnly: false })
-    ? stored("engine.fail.scope.table")
-    : null;
+  const table = row.table ?? { id: tableId, managersOnly: false };
+  const within = row.bundles?.includes("data") && row.dataTables && inScope(row.dataTables, table);
+  return within && (await mayOpenTable(db, { type: "job", runId, workspaceId: row.workspaceId }, table)) ? null : stored("engine.fail.scope.table");
 }

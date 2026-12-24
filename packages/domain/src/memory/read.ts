@@ -1,4 +1,4 @@
-import { idInScope, openTables } from "../data/table-access.ts";
+import { idInScope, openTables, type TableMark, tableMark, tellTables } from "../data/table-access.ts";
 import { MEMORY_INDEX, type MemoryFile } from "@dispand/runner-protocol";
 import { and, asc, eq } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
@@ -53,7 +53,8 @@ export async function memoryForJob(db: Db | Tx, run: RunRow): Promise<JobMemory>
   if (run.source !== "agent" || !run.agentId) return { scopes: [] };
   const rights = await rightsOf(db, { runId: run.id, workspaceId: run.workspaceId, agentId: run.agentId });
   if (!rights) return { scopes: [] };
-  const where: { where: MemoryScope; label: string }[] = [
+  const caller = { type: "job" as const, runId: run.id, workspaceId: run.workspaceId };
+  const where: { where: MemoryScope; label: string; table?: TableMark }[] = [
     { where: { scope: "workspace" }, label: "Workspace" },
     { where: { scope: "agent", agentId: run.agentId }, label: "This agent" },
   ];
@@ -61,20 +62,21 @@ export async function memoryForJob(db: Db | Tx, run: RunRow): Promise<JobMemory>
   if (privacy.kind === "private")
     where.push({ where: { scope: "person", personId: privacy.personId, agentId: run.agentId }, label: "This person's private memory with you" });
   if (rights.bundles.includes("data")) {
-    const caller = { type: "job" as const, runId: run.id, workspaceId: run.workspaceId };
     const within = await db
-      .select({ id: tables.id, name: tables.name })
+      .select({ ...tableMark, name: tables.name })
       .from(tables)
       .where(and(eq(tables.workspaceId, run.workspaceId), idInScope(rights.tables, tables.id), await openTables(db, caller)))
       .orderBy(asc(tables.name), asc(tables.id));
     const first = run.trigger.type === "event" ? run.trigger.outputs.table_id : undefined;
     within.sort((a, b) => Number(b.id === first) - Number(a.id === first));
-    for (const t of within) where.push({ where: { scope: "table", tableId: t.id }, label: `Table ${t.name} (${t.id})` });
+    for (const t of within) where.push({ where: { scope: "table", tableId: t.id }, label: `Table ${t.name} (${t.id})`, table: t });
   }
   const configure = rights.bundles.includes("configure");
   const scopes: JobMemoryScope[] = [];
-  for (const w of where) {
+  for (const { table, ...w } of where) {
     const all = sorted(await listMemory(db, run.workspaceId, w.where));
+    // A table with no entry says nothing (`speaks`): it isn't told.
+    if (table && all.length > 0) await tellTables(db, caller, [table]);
     const entries = configure ? all.filter((e) => !unaccepted(e)) : all;
     scopes.push({ ...w, entries, withheld: all.length - entries.length });
   }

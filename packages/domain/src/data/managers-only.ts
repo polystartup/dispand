@@ -8,20 +8,24 @@ import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
 import { agentIdsOf, type DataStep, type Source, type WorkflowDef } from "../workflows/model.ts";
 import { HIDDEN_TABLE } from "./fields.ts";
-import { hiddenTables, type TableCaller, tableCaller } from "./table-access.ts";
+import { hiddenTables, markedTables, type TableCaller, tableCaller } from "./table-access.ts";
 
 // What names a table only managers open: agents by their tables, triggers by what they watch, workflows by their steps, pages
 // by their powers, fields by their links. To name one, and to change or delete what does, is a manager's act, whoever made it.
 
 type Context = Parameters<typeof tableCaller>[0] & { approvedBy?: string };
 
-/** Whose act a save is: the person's, or, for a proposal item a Job makes, its approver's. A Job's own call is no manager's. */
+/** Whose act a save is: the person's, or, for a proposal item a Job makes, its approver's. A Job's own call is no manager's, whatever it opens (`refuseNaming`). */
 const saverOf = (context: Context): TableCaller =>
   tableCaller(context.job && context.approvedBy ? { ...context, job: undefined, actorId: context.approvedBy } : context);
 
 /** Refuses with `key` a save that names a table the saver may not open, their role read in the transaction that writes (`db`). */
 export async function refuseNaming(db: Db | Tx, context: Context, tableIds: string[], key: MessageKey): Promise<void> {
-  if ((await hiddenTables(db, saverOf(context), tableIds)).size > 0) throw new ORPCError("FORBIDDEN", message(key));
+  const ids =
+    context.job && !context.approvedBy
+      ? await markedTables(db, context.access.workspaceId, tableIds)
+      : [...(await hiddenTables(db, saverOf(context), tableIds))];
+  if (ids.length > 0) throw new ORPCError("FORBIDDEN", message(key));
 }
 
 /** The tables these agents of the workspace name one by one. */
