@@ -50,6 +50,10 @@ export const declared = (powers: Powers): PagePower[] => (Object.keys(PAGE_POWER
 export const tableIdsOf = ({ startAgents: _agents, startWorkflows: _workflows, ...onTables }: Powers): string[] =>
   Object.values(onTables).flatMap((on) => (Array.isArray(on) ? on : []));
 
+/** Whether these powers reach the table, by id or as one of all. */
+export const reachesTable = (powers: Powers, tableId: string): boolean =>
+  tableIdsOf(powers).includes(tableId) || Object.values(powers).some((on) => on === "all");
+
 /** Whether a power can lose data. */
 export const destroys = (power: PagePower): boolean => "destroys" in PAGE_POWERS[power];
 

@@ -6,6 +6,9 @@ import * as schema from "../db/schema.ts";
 import { forced } from "../db/test-support.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { say } from "../messages/index.ts";
+import { buildPage } from "../pages/build.ts";
+import type { Powers } from "../pages/powers.ts";
+import { addVersion } from "../pages/versions.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, recordingDb } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
@@ -259,6 +262,36 @@ test("deleting a plugin's table with it keeps the files a conversation carries",
     expect(await db.select({ id: schema.attachments.id, tableId: schema.attachments.tableId }).from(schema.attachments)).toEqual([
       { id: receipt.id, tableId: null },
     ]);
+  } finally {
+    remove();
+  }
+});
+
+test("a built page that reads a plugin's table or presses its agent's button is a reason to ask, its latest version only", async () => {
+  const { ctx, named, uninstall, remove } = await setUp();
+  try {
+    const [upkeep, matters, clients] = [await named("Matter upkeep"), await named("Matters"), await named("Clients")];
+    const [trigger] = await ctx.db.select().from(schema.triggers).where(eq(schema.triggers.name, "Matter changed"));
+    const build = (powers: Powers) =>
+      ctx.db.transaction((tx) =>
+        buildPage(tx, { workspaceId: ctx.workspaceId, title: "Desk", code: "<p>Desk</p>", powers, agentId: upkeep.id, approvedBy: ctx.ownerId }),
+      );
+    const page = await build({ read: [matters.id], startAgents: [trigger!.id] });
+    expect((await named("Matter upkeep")).reasons).toEqual([say("plugins.reason.dashboardTrigger", { name: "Matter changed" })]);
+    expect((await named("Matters")).reasons).toEqual([say("plugins.reason.dashboardShows")]);
+    expect((await named("Clients")).reasons).toEqual([]);
+    await expect(uninstall()).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+    // Its next version uses neither.
+    await ctx.db.transaction((tx) =>
+      addVersion(tx, { pageId: page.id, version: 2, code: "<p>Desk</p>", powers: { addRows: [clients.id] }, agentId: null, approvedBy: ctx.ownerId }),
+    );
+    expect((await named("Matter upkeep")).reasons).toEqual([]);
+    expect((await named("Matters")).reasons).toEqual([]);
+    expect((await named("Clients")).reasons).toEqual([say("plugins.reason.dashboardShows")]);
+
+    await build({ read: "all" });
+    expect((await named("Matters")).reasons).toEqual([say("plugins.reason.dashboardShows")]);
   } finally {
     remove();
   }

@@ -23,6 +23,8 @@ import {
 import { requiredToolIds } from "../agents/skills-and-tools.ts";
 import { tableScope } from "../platform/rights.ts";
 import { tableInUse } from "../data/tables.ts";
+import { builtPowers } from "../pages/built.ts";
+import { reachesTable } from "../pages/powers.ts";
 import { message, type Message, type MessageKey, type MessageValues, say } from "../messages/index.ts";
 import { filesOverridden } from "../skills/runner-access.ts";
 import { agentInUse } from "../workflows/procedures.ts";
@@ -37,7 +39,8 @@ import { agentInUse } from "../workflows/procedures.ts";
  * element itself, its `history` (kept or gone with it, never asked about), `content` a deletion
  * would destroy (a reason to ask), or a reference something else `needs` it by. A test holds the
  * schema to this list. The ids held in JSON, which no foreign key shows, are followed below too:
- * a trigger's `config.toolId` and `config.tableId`, and a workflow's agent, tool and table steps.
+ * a trigger's `config.toolId` and `config.tableId`, a workflow's agent, tool and table steps, and
+ * the tables and triggers of a built page's powers.
  */
 export const REFERENCES: Record<string, "part" | "history" | "content" | "needs"> = {
   "agent_consults.agent_id": "part",
@@ -198,6 +201,9 @@ export async function inUse(
     .from(widgets)
     .innerJoin(pages, eq(pages.id, widgets.pageId))
     .where(eq(pages.workspaceId, workspaceId));
+  const built = await builtPowers(db, workspaceId);
+  /** Whether a page starts the trigger: a form on it, or a built page's button. */
+  const started = (id: string) => widgetRows.some((w) => w.triggerId === id) || built.some((p) => p.startAgents?.includes(id));
   const pollTool = (t: (typeof allTriggers)[number]) => (t.config.kind === "poll" ? t.config.toolId : null);
   const watched = (t: (typeof allTriggers)[number]) => (t.config.kind === "primitive" ? t.config.tableId : null);
   /** A trigger that stays: on an agent that stays, and not itself leaving. */
@@ -210,7 +216,7 @@ export async function inUse(
     const own = allTriggers.filter((t) => t.agentId === a.id);
     for (const t of own.filter((t) => t.pluginId === pluginId && t.overridden.length)) reasons.push(say("plugins.reason.changedTrigger", { name: t.name }));
     for (const t of own.filter((t) => t.pluginId !== pluginId)) reasons.push(say("plugins.reason.ownTrigger", { name: t.name }));
-    for (const t of own.filter((t) => widgetRows.some((w) => w.triggerId === t.id))) reasons.push(say("plugins.reason.dashboardTrigger", { name: t.name }));
+    for (const t of own.filter((t) => started(t.id))) reasons.push(say("plugins.reason.dashboardTrigger", { name: t.name }));
     const [job] = await db
       .select({ id: runs.id })
       .from(runs)
@@ -357,7 +363,7 @@ export async function inUse(
     const tablesOf = (a: (typeof others)[number]) => (after.get(a.id)?.dataTables ?? a.dataTables) as unknown;
     for (const a of others.filter((a) => listed(tablesOf(a), t.id))) reasons.push(say("plugins.reason.agentWorks", { agent: a.name }));
     for (const tr of staying.filter((tr) => watched(tr) === t.id)) reasons.push(say("plugins.reason.triggerWatches", { trigger: tr.name }));
-    if (widgetRows.some((w) => w.tableId === t.id)) reasons.push(say("plugins.reason.dashboardShows"));
+    if (widgetRows.some((w) => w.tableId === t.id) || built.some((p) => reachesTable(p, t.id))) reasons.push(say("plugins.reason.dashboardShows"));
     if (await tableInUse(db, workspaceId, t.id)) {
       keepOnly = say("plugins.reason.workflowTable");
       reasons.push(keepOnly);
@@ -384,7 +390,7 @@ export async function inUse(
       .from(pollItems)
       .where(and(eq(pollItems.triggerId, t.id), eq(pollItems.status, "deferred")));
     if (held!.n + items!.n) reasons.push(say("plugins.reason.held", { count: held!.n + items!.n }));
-    if (widgetRows.some((w) => w.triggerId === t.id)) reasons.push(say("plugins.reason.dashboardStarts"));
+    if (started(t.id)) reasons.push(say("plugins.reason.dashboardStarts"));
     const needs = [pollTool(t), watched(t)].flatMap((id) => (id && ids.tool.has(id) ? [key("tool", id)] : id && ids.table.has(id) ? [key("table", id)] : []));
     elements.push({ key: key("trigger", t.id), kind: "trigger", id: t.id, name: t.name, reasons, needs, keepOnly: null });
   }

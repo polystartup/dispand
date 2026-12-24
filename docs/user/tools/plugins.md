@@ -115,7 +115,7 @@ Pick **Let Stem deal with it** on a conflict and Stem decides after the update, 
 ## Uninstall a plugin
 
 1. On the **Installed** tab, click **Remove** on the plugin.
-2. The sheet "Remove `<name>`" says what the plugin brought goes with it, and you are asked only about what is **In use**: something you changed, a table with rows, an agent with a Job running or waiting, or anything of yours that uses it. For each element choose **Keep as yours** (it stays, as yours) or **Delete**. Everything starts on **Keep as yours**.
+2. The sheet "Remove `<name>`" says what the plugin brought goes with it, and you are asked only about what is **In use**: something you changed, a table with rows, an agent with a Job running or waiting, or anything of yours that uses it, such as a [page](../data/pages.md) that shows a table or starts an agent, one an agent built included. For each element choose **Keep as yours** (it stays, as yours) or **Delete**. Everything starts on **Keep as yours**.
 3. Read the consequences for each kind, for example for a tool: "Deleting it removes its saved headers and sign-in, and takes it off the agents and skills that use it."
 4. Click **Remove plugin**.
 
