@@ -46,6 +46,9 @@
       "kept": "Entrée d’un Job gardée comme cas",
       "deleted": "Cas supprimé"
     },
+    "cases": {
+      "ran": "Cas lancés"
+    },
     "checkpoint": {
       "reached": "Point de contrôle atteint",
       "answered": "Point de contrôle répondu"
@@ -342,6 +345,7 @@
   "family": {
     "job": "Jobs",
     "case": "Cas",
+    "cases": "Exécutions de cas",
     "checkpoint": "Points de contrôle",
     "question": "Questions et approbations",
     "consult": "Consultations",

@@ -27,6 +27,7 @@ export const AUDIT_ACTIONS = [
   "job.rerun",
   "case.kept",
   "case.deleted",
+  "cases.ran",
   "checkpoint.reached",
   "checkpoint.answered",
   "question.asked",
@@ -297,7 +298,7 @@ export const AuditDetails = z
     item: n,
     items: n,
     jobs: n,
-    /** Cases past their time that retention deleted (`workspace.contentRemoved`). */
+    /** Cases past their time that retention deleted (`workspace.contentRemoved`), or that a person ran (`cases.ran`). */
     cases: n,
     fields: n,
     events: n,

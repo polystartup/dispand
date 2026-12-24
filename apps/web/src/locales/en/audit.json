@@ -46,6 +46,9 @@
       "kept": "Job's input kept as a case",
       "deleted": "Case deleted"
     },
+    "cases": {
+      "ran": "Cases run"
+    },
     "checkpoint": {
       "reached": "Checkpoint reached",
       "answered": "Checkpoint answered"
@@ -342,6 +345,7 @@
   "family": {
     "job": "Jobs",
     "case": "Cases",
+    "cases": "Case runs",
     "checkpoint": "Checkpoints",
     "question": "Questions and Approvals",
     "consult": "Consults",

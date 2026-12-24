@@ -19,7 +19,7 @@ export const RUN_ROWS = [
     runs,
     // `trigger` keeps its type, its ids and its trigger's check (`doneWhen`, a person's settings), and loses its outputs (the change, the item, the question);
     // `error` keeps only a stop's marker, a message key that says who needs to see to it (`jobs/failures.ts`).
-    ["trigger", "error"],
+    ["trigger", "error", "wouldHave"],
     [
       "id",
       "workspaceId",
@@ -266,6 +266,7 @@ export async function removeRunContent(db: Db, runId: string, now: Date): Promis
       .set({
         error: sql`case when ${runs.error} = ${STOPPED} then ${runs.error} else null end`,
         trigger: sql`case when ${runs.trigger} -> 'outputs' is null then ${runs.trigger} else jsonb_set(${runs.trigger}, '{outputs}', '{}'::jsonb) end`,
+        wouldHave: null,
         contentRemovedAt: now,
       })
       .where(eq(runs.id, runId));
