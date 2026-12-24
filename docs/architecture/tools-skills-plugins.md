@@ -110,7 +110,7 @@
   `tools.authorize` then starts the caller's own sign-in, the callback finds its flow in either table, and
   `tools.disconnectMine` and `tools.setForTriggers` change the caller's own row alone. A failed sign-in
   is said to nobody else: nothing of it goes in the tool's `actionsError`. `tools.setSignInMode` (a manager's) ends the sign-ins of the mode left, in its transaction, and gives none to
-  anyone: to `each`, the tool starts over (`noSignIn`, its entered client included); to `shared`, every person's row goes. Another address, transport or client ends every person's
+  anyone: to `each`, the tool starts over (`noSignIn`), its entered client kept; to `shared`, every person's row goes. Another address, transport or client ends every person's
   sign-in with the tool's, and so does leaving OAuth, which makes the tool `shared` again. A person's rows in a workspace go
   as they lose it (`endPersonSignIns`), and all of them with the person.
   The action list stays the tool's: a listing takes the sign-in of whoever asks (`tools.refresh`, or the

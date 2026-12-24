@@ -62,9 +62,19 @@ export function sealOwn(secrets: SecretBox, toolId: string, userId: string, { en
   };
 }
 
-/** The columns of a tool that starts over with no sign-in: told apart from one it had, or never finished, before. */
-export function noSignIn(secrets: SecretBox, toolId: string) {
-  const state = emptyState();
+/** The client a manager entered for the tool, from its sealed state; none when no key opens it. */
+export function enteredClient(secrets: SecretBox, toolId: string, sealed: string | null): OAuthState["entered"] {
+  try {
+    return openState(secrets, toolId, sealed).entered;
+  } catch (error) {
+    if (error instanceof SecretError) return undefined;
+    throw error;
+  }
+}
+
+/** The columns of a tool that starts over with no sign-in, but for its client if `entered`: told apart from one it had, or never finished, before. */
+export function noSignIn(secrets: SecretBox, toolId: string, entered?: OAuthState["entered"]) {
+  const state: OAuthState = { ...emptyState(), ...(entered ? { entered } : {}) };
   newSignIn(state);
   return { ...sealState(secrets, toolId, state), oauthStatus: "authorize" as const };
 }

@@ -188,6 +188,25 @@ test("switching the mode ends the sign-ins of the one left, both ways, and gives
   ]);
 });
 
+test("switching the mode keeps the client a manager entered, bound to its server, and ends every sign-in, both ways", async () => {
+  const { as, mcp } = await server({ client: { id: GIVEN.clientId, secret: GIVEN.clientSecret } });
+  const { owner, pat } = await people();
+  const { id } = await make(owner, mcp.url, "shared");
+  await connect(owner, id, GIVEN);
+  const kept = { client_id: GIVEN.clientId, client_secret: GIVEN.clientSecret, issuer: as.url };
+  const state = async () => openState(owner.secrets, id, (await toolRow(owner, id)).oauthSealed);
+  expect((await state()).entered).toEqual(kept);
+  for (const mode of ["each", "shared"] as const) {
+    const switched = await call(router.tools.setSignInMode, { id, mode }, { context: owner });
+    expect(switched).toMatchObject({ signInMode: mode, enteredClientId: GIVEN.clientId });
+    expect(await state()).toEqual({ issuers: {}, entered: kept, signIn: expect.any(String) as string });
+    expect(await toolRow(owner, id)).toMatchObject({ oauthStatus: "authorize", oauthStateHash: null });
+    expect(await signIns(owner, id)).toEqual([]);
+    // Anyone signs in with it at once, no client asked for again.
+    await connect(pat, id);
+  }
+});
+
 test("only a tool that signs in with OAuth takes each person's sign-in: refused as it is made and at the switch", async () => {
   const { owner } = await people();
   const refused = { code: "BAD_REQUEST", data: { key: "tools.notOauth" } };

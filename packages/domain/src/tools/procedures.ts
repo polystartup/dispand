@@ -20,7 +20,19 @@ import { readableRun, runNotFound, stillReadable } from "../workspace/access.ts"
 import { CATALOG, catalogEntry, declaredActions, defaultDisabled, fillHeaders, MissingSetting, runnerSnippet, searchCatalog } from "./catalog.ts";
 import { IMAP_ENTRY, mailTool } from "./mail/address.ts";
 import { AUTHS, ToolError, TRANSPORTS } from "./mcp.ts";
-import { emptyState, endSignIns, newSignIn, noSignIn, oauthStep, oauthStore, personStore, sameTarget, sealOwn, signInChange } from "./oauth-store.ts";
+import {
+  emptyState,
+  endSignIns,
+  enteredClient,
+  newSignIn,
+  noSignIn,
+  oauthStep,
+  oauthStore,
+  personStore,
+  sameTarget,
+  sealOwn,
+  signInChange,
+} from "./oauth-store.ts";
 import { pollableActions, pollableNames } from "./pollable.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
 import type { SecretBox } from "../secrets.ts";
@@ -643,6 +655,7 @@ const setForTriggers = memberProcedure.input(z.object({ id: z.string(), on: z.bo
 /**
  * Whose account an OAuth tool signs in with: one for everyone (`shared`), or each person's own (`each`). The sign-ins of
  * the mode left end with it, and none is given to anyone: a shared account never becomes a person's, nor theirs everyone's.
+ * The client a manager entered is the tool's, no one's account: it stays.
  */
 const setSignInMode = managerProcedure.input(z.object({ id: z.string(), mode: z.enum(SIGN_IN_MODES) })).handler(({ input, context }) =>
   signInChange("mode", input.id, async () => {
@@ -651,10 +664,11 @@ const setSignInMode = managerProcedure.input(z.object({ id: z.string(), mode: z.
       if (current.auth !== "oauth") bad("tools.notOauth");
       if (current.signInMode === input.mode) return current;
       if (input.mode === "shared") await endSignIns(tx, current.id);
+      const client = enteredClient(context.secrets, current.id, current.oauthSealed);
       const [row] = await tx
         .update(toolsTable)
         // What the shared account's last listing failed on goes with it.
-        .set({ signInMode: input.mode, ...(input.mode === "each" ? { ...noSignIn(context.secrets, current.id), actionsError: null } : {}) })
+        .set({ signInMode: input.mode, ...(input.mode === "each" ? { ...noSignIn(context.secrets, current.id, client), actionsError: null } : {}) })
         .where(eq(toolsTable.id, current.id))
         .returning();
       await recordToolUpdated(tx, context, current.id, { operation: "sign-in-mode", status: input.mode });
