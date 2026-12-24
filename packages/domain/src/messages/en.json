@@ -79,6 +79,7 @@
     "notOauth": "This tool doesn't sign in with OAuth.",
     "notPrivate": "This tool has no private accounts.",
     "notYourAccount": "Only the person who connected this account can disconnect it.",
+    "notYourSignIn": "Only the person who set up this account, or a manager, can sign in to it.",
     "privateOauth": "A tool of private accounts always signs in with OAuth.",
     "privateExists": "The workspace already has a tool of private accounts for this server.",
     "noSignIn": "{{host}} doesn't ask for a sign-in: choose no sign-in instead.",

@@ -44,6 +44,12 @@ export async function authorize(db: Db | Tx, userId: string, organizationId: str
   return row ? roleOf(row) : null;
 }
 
+/** The person's current role in the workspace, whichever its organization: `authorize`, for whoever has only the workspace's id. */
+export async function roleIn(db: Db | Tx, workspaceId: string, userId: string): Promise<Role | null> {
+  const [ws] = await db.select({ organizationId: workspaces.organizationId }).from(workspaces).where(eq(workspaces.id, workspaceId));
+  return ws ? authorize(db, userId, ws.organizationId, workspaceId) : null;
+}
+
 /**
  * Whether the person manages the workspace now: its manager, or its organization's owner. The one
  * gate on what a proposal changes of what the workspace may spend (a budget, a limit per Job, a
@@ -52,8 +58,7 @@ export async function authorize(db: Db | Tx, userId: string, organizationId: str
  */
 export async function manages(db: Db | Tx, workspaceId: string, userId: string | null | undefined): Promise<boolean> {
   if (!userId) return false;
-  const [ws] = await db.select({ organizationId: workspaces.organizationId }).from(workspaces).where(eq(workspaces.id, workspaceId));
-  const role = ws ? await authorize(db, userId, ws.organizationId, workspaceId) : null;
+  const role = await roleIn(db, workspaceId, userId);
   return role === "manager" || role === "owner";
 }
 

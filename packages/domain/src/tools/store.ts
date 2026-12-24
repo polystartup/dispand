@@ -21,7 +21,7 @@ import { message, plainText, stored, type MessageKey, type MessageValues } from 
 import { type RunnerHub, RunnerRequestFailed } from "../runners/hub.ts";
 import { secretAad, type SecretBox, SecretError } from "../secrets.ts";
 import { canonicalHash } from "../platform/approvals.ts";
-import { manages } from "../workspace/authorize.ts";
+import { manages, roleIn } from "../workspace/authorize.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
 import { catalogEntry, oauthStatusOf, type ProvidesClient, signInOf } from "./catalog.ts";
@@ -323,6 +323,17 @@ export async function find(db: Db | Tx, workspaceId: string, id: string, lock = 
   const [row] = await (lock ? query.for("no key update") : query);
   if (!row) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
   return row;
+}
+
+/**
+ * Whether the person may sign in on the shared tool `row` now: a manager always, no one who left the workspace. A member,
+ * where they connected its account; with none connected, where they made the tool, or a manager did.
+ */
+export async function maySignIn(db: Db | Tx, row: Row, userId: string): Promise<boolean> {
+  const role = await roleIn(db, row.workspaceId, userId);
+  if (role !== "member") return role !== null;
+  if (row.oauthStatus !== "authorize") return row.connectedBy === userId;
+  return row.ownerId === userId || manages(db, row.workspaceId, row.ownerId);
 }
 
 export function nameTaken(error: unknown, name: string): never {

@@ -17,6 +17,7 @@ import { blocksSetup, setupReadiness } from "../platform/readiness.ts";
 import { postponeSetup } from "../platform/setup-inbox.ts";
 import { tickStep } from "../platform/setup-steps.ts";
 import { readableRun, runNotFound, stillReadable } from "../workspace/access.ts";
+import { manages } from "../workspace/authorize.ts";
 import { CATALOG, catalogEntry, declaredActions, defaultDisabled, fillHeaders, MissingSetting, runnerSnippet, searchCatalog } from "./catalog.ts";
 import { IMAP_ENTRY, mailTool } from "./mail/address.ts";
 import { AUTHS, ToolError, TRANSPORTS } from "./mcp.ts";
@@ -60,6 +61,7 @@ import {
   normalize,
   checkTarget,
   find,
+  maySignIn,
   nameTaken,
   toolTarget,
   refreshActions,
@@ -505,7 +507,8 @@ const update = managerProcedure
 
 /**
  * Starts an OAuth tool's sign-in (Connect, Re-authorize) and gives the URL to send the owner to.
- * Any member connects: the tool's one sign-in, or, on one of private accounts, their own. `client` is the client id (and secret) the authorization server gave the
+ * Any member connects: a shared tool nobody's account is on yet, or, on one of private accounts, their own. Someone else's
+ * shared account is theirs or a manager's to sign in to again. `client` is the client id (and secret) the authorization server gave the
  * owner, for one that supports neither client metadata documents nor registration; null removes
  * it. Either one erases the tokens the whole workspace uses (everyone's own too), so only a manager sends `client`, as
  * only a manager changes the tool's other settings (`update`). The flow's `state` and verifier
@@ -544,6 +547,7 @@ const authorize = memberProcedure
       throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
     const row = await find(context.db, context.access.workspaceId, input.id);
     requireOauth(row);
+    if (row.signInMode === "shared") await requireOwnShared(context, row);
     let now = row;
     let reviewed: string | undefined;
     if (input.client !== undefined) {
@@ -577,6 +581,19 @@ const authorize = memberProcedure
       throw error;
     });
   });
+
+/** Refuses a shared tool whose account is someone else's (`maySignIn`), or that another member is signing in to, but to a manager. */
+async function requireOwnShared(context: Pick<InitialContext, "db" | "secrets"> & Admitted, row: Row) {
+  if (context.access.role !== "member") return;
+  const { pending } = openState(context.secrets, row.id, row.oauthSealed);
+  // A manager's holds nobody off: entering the tool's client starts one, for others to connect after.
+  const others =
+    pending?.userId !== undefined &&
+    pending.userId !== context.actorId &&
+    pending.expiresAt > Date.now() &&
+    !(await manages(context.db, row.workspaceId, pending.userId));
+  if (others || !(await maySignIn(context.db, row, context.actorId))) throw new ORPCError("FORBIDDEN", message("tools.notYourSignIn"));
+}
 
 /** Refuses a tool that can't sign in with OAuth. */
 function requireOauth(row: Row) {

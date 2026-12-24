@@ -549,6 +549,80 @@ test("a shared account is disconnected only by who connected it: its client stay
   await expect(call(router.tools.disconnectMine, { id: keys.id }, { context: pat })).rejects.toMatchObject({ data: { key: "tools.notOauth" } });
 });
 
+const notTheirs = { code: "FORBIDDEN", data: { key: "tools.notYourSignIn" } };
+const authorize = (context: Ctx, id: string) => call(router.tools.authorize, { id }, { context });
+
+test("a shared account is signed in again by who connected it or a manager, and by no other member", async () => {
+  const { mcp } = await server();
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url, "shared");
+  await connect(pat, id);
+  const before = await toolRow(owner, id);
+  await expect(authorize(sam, id)).rejects.toMatchObject(notTheirs);
+  expect(await toolRow(owner, id)).toEqual(before);
+  await connect(pat, id);
+  expect((await toolRow(owner, id)).connectedBy).toBe("pat");
+  await owner.db.update(tools).set({ oauthStatus: "reauthorize" }).where(eq(tools.id, id));
+  await expect(authorize(sam, id)).rejects.toMatchObject(notTheirs);
+  await connect(owner, id);
+  expect((await toolRow(owner, id)).connectedBy).toBe(owner.ownerId);
+  // A manager's now, no more Pat's.
+  await expect(authorize(pat, id)).rejects.toMatchObject(notTheirs);
+  // Connected before anyone's name was kept: a manager's.
+  await owner.db.update(tools).set({ connectedBy: null }).where(eq(tools.id, id));
+  await expect(authorize(pat, id)).rejects.toMatchObject(notTheirs);
+  await connect(owner, id);
+});
+
+test("a shared sign-in another person started, or a shared account they began, is theirs or a manager's to go on with", async () => {
+  const { mcp } = await server();
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url, "shared");
+  const params = await start(pat, id);
+  await expect(authorize(sam, id)).rejects.toMatchObject(notTheirs);
+  // Cancelled, the tool a manager added is anyone's to connect again.
+  const cancelled = new URLSearchParams({ state: params.get("state")!, error: "access_denied" });
+  expect(await finishToolAuthorization(pat, "pat", cancelled)).toEqual({ toolId: id, ok: false });
+  await connect(sam, id);
+
+  const { toolId, url } = await call(router.tools.connect, { id, account: "shared", name: "Support" }, { context: pat });
+  const state = (await browser(url)).get("state")!;
+  await finishToolAuthorization(pat, "pat", new URLSearchParams({ state, error: "access_denied" }));
+  await expect(authorize(sam, toolId)).rejects.toMatchObject(notTheirs);
+  await start(pat, toolId);
+  await connect(owner, toolId);
+});
+
+test("a new sign-in on someone else's shared account isn't finished by a person who manages the workspace no more", async () => {
+  const { mcp } = await server();
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url, "shared");
+  await connect(pat, id);
+  const manager = and(eq(workspaceMembers.userId, "sam"), eq(workspaceMembers.workspaceId, owner.workspaceId));
+  await owner.db.update(workspaceMembers).set({ role: "manager" }).where(manager);
+  const params = await start(sam, id);
+  await owner.db.update(workspaceMembers).set({ role: "member" }).where(manager);
+  const tokens = async () => openState(owner.secrets, id, (await toolRow(owner, id)).oauthSealed).issuers;
+  const before = await tokens();
+  expect(await finishToolAuthorization(sam, "sam", params)).toEqual({ toolId: id, ok: false });
+  expect(await tokens()).toEqual(before);
+  expect(await toolRow(owner, id)).toMatchObject({ connectedBy: "pat", oauthStatus: "connected", actionsError: null });
+});
+
+test("a person removed while their shared sign-in finishes connects nothing", async () => {
+  const { owner, pat } = await people();
+  const beforeToken = async () => void (await owner.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "pat")));
+  const { mcp } = await server({ metadataDocuments: true, beforeToken });
+  const { id } = await make(owner, mcp.url, "shared");
+  const { toolId, url } = await call(router.tools.connect, { id, account: "shared", name: "Support" }, { context: pat });
+  expect(await finishToolAuthorization(pat, "pat", await browser(url))).toEqual({ toolId, ok: false });
+  const row = await toolRow(owner, toolId);
+  expect(row).toMatchObject({ oauthStatus: "authorize", connectedBy: null, signedInAt: null, actionsError: null });
+  const { issuers } = openState(owner.secrets, toolId, row.oauthSealed);
+  expect(Object.values(issuers).filter((i) => i.tokens)).toEqual([]);
+  expect(await audits(owner, toolId)).toEqual([]);
+});
+
 test("a member can't rename or remove a shared account, their own included; a manager can, and the Audit says so", async () => {
   const { mcp } = await server();
   const { owner, pat, sam } = await people();

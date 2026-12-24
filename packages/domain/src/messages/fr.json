@@ -79,6 +79,7 @@
     "notOauth": "Cet outil ne se connecte pas avec OAuth.",
     "notPrivate": "Cet outil n’a pas de comptes privés.",
     "notYourAccount": "Seule la personne qui a connecté ce compte peut le déconnecter.",
+    "notYourSignIn": "Seule la personne qui a configuré ce compte, ou un responsable, peut s’y connecter.",
     "privateOauth": "Un outil à comptes privés se connecte toujours avec OAuth.",
     "privateExists": "L’espace de travail a déjà un outil à comptes privés pour ce serveur.",
     "noSignIn": "{{host}} ne demande pas de connexion : choisissez plutôt aucune connexion.",

@@ -55,7 +55,7 @@
   guard; redirects only within the request's origin, the SDK's rule). Plain columns say what the
   page shows without opening the seal: `oauth_status` (`authorize`, `connected`,
   `reauthorize`), `oauth_client_id` (`enteredClientId` in views), and `oauth_state_hash` (SHA-256 of the flow's `state`).
-  `tools.authorize` (any member; an entered client, which erases the stored tokens and puts the tool back to `authorize`, a manager's only) starts a flow with fresh discovery and no
+  `tools.authorize` (any member, but on a shared account someone else connected, below; an entered client, which erases the stored tokens and puts the tool back to `authorize`, a manager's only) starts a flow with fresh discovery and no
   token and returns the authorization URL; `GET /oauth/callback` (`handleToolOAuthCallback`,
   the owner's session) finds the flow by its state's hash among the owner's tools, compares the
   state, uses it up (10 minutes at most), hands the parameters to the transport's `finishAuth`,
@@ -114,6 +114,9 @@
   locked, so two first accounts at once make one); a shared one is a new shared tool with the name they give, on no agent until given to one. The
   new tool (`toolLike`) has the first one's address, transport and entered client, and its catalog entry's actions and defaults, or no action until
   one is listed. The entry, the actions turned off and those polls may read are the first one's. A sign-in that can't start leaves no tool made for it. The callback finishes either as below.
+  Who signs in on a shared tool (`maySignIn`): a manager, or the member who connected its account, and only a manager where none is recorded. With no account connected,
+  the member who made the tool, or any member where a manager made it, but while another member's sign-in is under way. Anyone else is refused (`tools.notYourSignIn`). The callback asks again
+  in the transaction that saves the tokens: a person removed from the workspace, or a manager no more, meanwhile connects nothing.
   `tools.authorize` then starts the caller's own sign-in, the callback finds its flow in either table, and
   `tools.disconnectMine` ends the caller's own row alone. On a shared tool it ends the account for the person who connected it (`tools.connected_by`, set by the
   callback or as they shared it, null once the sign-in ends or they are deleted) and for nobody else: the tool stays, on its agents too, with its client; a manager renames

@@ -21,7 +21,7 @@ A runner tool works only for agents on a CLI harness of that runner. A cloud har
 A tool belongs to the workspace, not to a person. Its headers, key or OAuth sign-in act as one account for every agent and workflow of the workspace that uses it. Connect a tool with an account you are happy to share that way.
 
 :::note[Who can do what]
-Any member sees the tools and the catalog, connects an OAuth tool, refreshes a tool's actions, turns actions on or off and chooses what polls may read. Adding, editing and deleting tools, installing from the catalog, saving a catalog tool's settings and entering an OAuth client are for managers and the organization owner. The buttons stay visible to members, but the server refuses them, and the page then shows only a general failure such as "Could not save the tool. Check the details and try again."
+Any member sees the tools and the catalog, connects an OAuth tool that has no account yet, refreshes a tool's actions, turns actions on or off and chooses what polls may read. Adding, editing and deleting tools, installing from the catalog, saving a catalog tool's settings and entering an OAuth client are for managers and the organization owner. The buttons stay visible to members, but the server refuses them, and the page then shows only a general failure such as "Could not save the tool. Check the details and try again."
 :::
 
 :::self-hosted
@@ -88,6 +88,8 @@ To connect:
 2. Sign in and accept. The server sends you back to Dispand, which reopens the tool.
 
 Only the person who started the sign-in can finish it, once, within 10 minutes. After that, the page says "This sign-in isn't valid any more: connect the tool again from its page." If it is refused or cancelled, you see "The sign-in was refused or cancelled: connect the tool again." Click **Connect** again.
+
+Once a tool is connected, only the person who connected it, a manager or the organization owner can sign in to it again. Any other member sees "Only the person who set up this account, or a manager, can sign in to it."
 
 Dispand renews the sign-in on its own. When the server refuses a renewal, the tool becomes **Re-authorize** and its calls fail with "The sign-in to this tool stopped working: re-authorize it on its page in Settings → Tools." In that message, Settings → Tools means the account menu, then **Plugins**, then the **Tools** tab. A call never starts a sign-in by itself. An action that needs more access than the sign-in has fails alone, with "`<host>` refused the request (403): the sign-in lacks a permission it needs. Re-authorize the tool and allow it.", and the tool stays connected. Tokens and the client secret stay encrypted on the server: the page shows only the client id.
 

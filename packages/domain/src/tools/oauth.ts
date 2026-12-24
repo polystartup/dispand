@@ -14,7 +14,7 @@ import { ToolError } from "./errors.ts";
 import { refusedListing, type ToolConnector } from "./mcp.ts";
 import { clientDocumentUrl, clientMetadata, fixedDiscovery } from "./oauth-provider.ts";
 import { oauthStep, oauthStore, openState, personStore, sealOwn, sealState, stateHash } from "./oauth-store.ts";
-import { refreshActions, refreshOwn, toolTarget } from "./store.ts";
+import { find, maySignIn, refreshActions, refreshOwn, toolTarget } from "./store.ts";
 import type { Engine } from "../engine/engine.ts";
 import { blocksSetup } from "../platform/readiness.ts";
 
@@ -107,7 +107,7 @@ async function finishFlow(
   // Back to the conversation it started from, whatever the outcome: its setup card shows it.
   const to = pending.runId ? await conversationPath(app.db, ownerId, pending.runId) : null;
   const back = { toolId: row.id, ...(to ? { to } : {}) };
-  const done: { connected?: typeof row } = {};
+  const done: { connected?: typeof row; refused?: true } = {};
   // What its agents send goes to this person's account from the moment its tokens are saved: it is connected, and told, in that write.
   const by = { workspaceId: row.workspaceId, ownerId, actor: { type: "user" as const, userId: ownerId } };
   const connectMine = async (tx: Tx) => {
@@ -116,6 +116,11 @@ async function finishFlow(
     done.connected = row;
   };
   const connectShared = async (tx: Tx) => {
+    // Removed from the workspace meanwhile, or no more theirs to sign in to: thrown, so the tokens just written aren't kept.
+    if (!(await maySignIn(tx, await find(tx, row.workspaceId, row.id), ownerId))) {
+      done.refused = true;
+      throw new ToolError("tools.fail.signInUnfinished");
+    }
     [done.connected] = await tx
       .update(toolsTable)
       .set({ oauthStatus: "connected", signedInAt: new Date(), connectedBy: ownerId, actionsError: null })
@@ -147,6 +152,8 @@ async function finishFlow(
   try {
     await oauthStep("callback", row.id, () => app.tools.finishAuthorization({ ...toolTarget(row, app.secrets), oauth: store }, pending, params));
   } catch (error) {
+    // Nothing of the tool failed: its page says nothing.
+    if (done.refused) return { ...back, ok: false };
     if (!(error instanceof ToolError)) logError("tools.oauth callback failed", error, { ref: row.id });
     return fail(error instanceof ToolError ? error.stored : stored("tools.fail.signInUnfinished"));
   }
