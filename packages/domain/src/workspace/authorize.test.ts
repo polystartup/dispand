@@ -139,8 +139,8 @@ test("each named procedure base admits whom its name says, and every one is list
   expect(outcomes).toEqual({
     signedInProcedure: anyone,
     readerProcedure: { ...anyone, outsider: "NOT_FOUND" },
-    memberProcedure: { ...anyone, outsider: "NOT_FOUND", reader: "NOT_FOUND" },
-    managerProcedure: { ...anyone, outsider: "NOT_FOUND", member: "FORBIDDEN", reader: "NOT_FOUND" },
+    memberProcedure: { ...anyone, outsider: "NOT_FOUND", reader: "FORBIDDEN" },
+    managerProcedure: { ...anyone, outsider: "NOT_FOUND", member: "FORBIDDEN", reader: "FORBIDDEN" },
     orgOwnerProcedure: { ...anyone, outsider: "NOT_FOUND", job: "NOT_FOUND", member: "NOT_FOUND", manager: "NOT_FOUND", reader: "NOT_FOUND" },
   });
 });

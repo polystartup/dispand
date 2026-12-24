@@ -3,6 +3,7 @@
     "invitationNotFound": "Invitation indisponible.",
     "membershipNotFound": "Espace de travail ou adhésion introuvable.",
     "managerOnly": "Seul un responsable de cet espace de travail peut faire cela.",
+    "readOnly": "Vous avez un accès en lecture seule : vous ne pouvez pas modifier ceci.",
     "approverOnly": "Seul un responsable de l’espace de travail peut approuver ceci, et la personne qui l’a approuvé ne l’est plus : proposez à nouveau, et vous saurez qui l’est.",
     "jobOnly": "Seul le Job d’un agent peut faire cela, par une proposition qu’il a faite.",
     "checkpointBefore": "Donnez before : le point de contrôle actuel (workspace_checkpoint).",
