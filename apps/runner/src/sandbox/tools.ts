@@ -4,7 +4,7 @@
 // servers, to Codex as dynamic tools. No process in the worker holds a tool's address, token or
 // command, so none can call one without the CLI, whose calls the permission broker decides.
 import type { McpSdkServerConfigWithInstance, McpServerConfig } from "@anthropic-ai/claude-agent-sdk";
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { Client, SdkError, SdkErrorCode, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -12,6 +12,8 @@ import { mcpActionName } from "@dispand/runner-protocol";
 import type { DynamicToolSpec } from "../codex/protocol/v2/DynamicToolSpec.ts";
 import type { JsonValue } from "../codex/protocol/serde_json/JsonValue.ts";
 import { Told } from "../failure.ts";
+import { SESSION_CALL_TIMEOUT_MS } from "./egress.ts";
+import { CALL_TIMED_OUT } from "../mcp-proxy.ts";
 
 type Listed = { name: string; description?: string; inputSchema: Record<string, unknown> };
 type Result = Awaited<ReturnType<Client["callTool"]>>;
@@ -29,7 +31,7 @@ export type SessionTools = {
   codex(): DynamicToolSpec[];
   /** Whether a Codex dynamic call names one of these servers' tools. */
   has(server: string, tool: string): boolean;
-  /** Runs a call the broker allowed. */
+  /** Runs a call the broker allowed. A failure's message is the runner's own words, for the agent. */
   call(server: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<Result>;
   /** Keeps only these servers (a narrowing of the session's tools): the others are gone at once. */
   keep(names: Iterable<string>): void;
@@ -37,6 +39,9 @@ export type SessionTools = {
 };
 
 const CALL_FAILED = "the tool call failed";
+
+/** The runner's words for a failed call, without its cause: that may quote the server. */
+const callError = (err: unknown) => new Error(err instanceof SdkError && err.code === SdkErrorCode.RequestTimeout ? CALL_TIMED_OUT : CALL_FAILED);
 
 /**
  * Connects to each of the session's servers (as the CLI would have) and lists their tools.
@@ -85,9 +90,9 @@ export async function connectTools(
   const call = async (server: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<Result> => {
     if (!has(server, tool)) throw new Error(CALL_FAILED);
     try {
-      return await servers.get(server)!.client.callTool({ name: tool, arguments: args }, signal ? { signal } : undefined);
-    } catch {
-      throw new Error(CALL_FAILED);
+      return await servers.get(server)!.client.callTool({ name: tool, arguments: args }, { timeout: SESSION_CALL_TIMEOUT_MS, ...(signal ? { signal } : {}) });
+    } catch (err) {
+      throw callError(err);
     }
   };
   const refusal = (text: string) => ({ content: [{ type: "text" as const, text }], isError: true });
@@ -110,7 +115,7 @@ export async function connectTools(
             if (!offered().some((t) => t.name === req.params.name)) return refusal(CALL_FAILED);
             const decision = await decide(name, req.params.name, args, extra.signal);
             if (!decision.allow) return refusal(decision.message ?? "The owner didn't allow this tool call.");
-            return await call(name, req.params.name, args, extra.signal).catch(() => refusal(CALL_FAILED));
+            return await call(name, req.params.name, args, extra.signal).catch((err: Error) => refusal(err.message));
           });
           return [name, { type: "sdk", name, instance: proxy }];
         }),

@@ -4,8 +4,8 @@
 // mounted, nothing of the supervisor's environment, and teardown confirmed by the runtime.
 import { type ChildProcessWithoutNullStreams, execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdir, realpath } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { availableParallelism, tmpdir } from "node:os";
 import { BlockList, isIP } from "node:net";
@@ -25,6 +25,7 @@ import {
   type ModelKeys,
   openEgress,
 } from "./egress.ts";
+import { writeDurable } from "../durable.ts";
 import { Told } from "../failure.ts";
 
 const run = promisify(execFile);
@@ -90,23 +91,37 @@ const LOOPBACK = new BlockList();
 LOOPBACK.addSubnet("127.0.0.0", 8);
 LOOPBACK.addAddress("::1", "ipv6");
 
+/** How many times a start asks for gVisor before it takes a failure for the host's own. */
+const RUNTIME_TRIES = 5;
+
 /**
  * Whether this host runs gVisor: registered with Docker, and a probe actually runs under it.
- * Otherwise runc, whose sessions are only the verified ones (`verified.ts`).
+ * Otherwise runc, whose sessions are only the verified ones (`verified.ts`). Asked again when Docker
+ * or the probe fails: runc for this whole run ends every subscription enrolled on the runner. A
+ * full disk says nothing of the host, so it is waited out, however long.
  */
-export async function detectRuntime(image: string, docker = "docker"): Promise<"runsc" | "runc"> {
+export async function detectRuntime(image: string, docker = "docker", waitMs = 2000): Promise<"runsc" | "runc"> {
   const env = { PATH: process.env.PATH, ...dockerEnv() };
-  const runtimes = await run(docker, ["info", "--format", "{{json .Runtimes}}"], { env }).then(
-    ({ stdout }) => JSON.parse(stdout || "{}") as Record<string, unknown>,
-    () => ({}),
-  );
-  if (!Object.hasOwn(runtimes, "runsc")) return "runc";
-  const runs = await run(docker, ["run", "--rm", "--runtime", "runsc", "--network", "none", "--read-only", image, "true"], { env }).then(
-    () => true,
-    () => false,
-  );
-  return runs ? "runsc" : "runc";
+  let told = false;
+  for (let tries = 1; ;) {
+    try {
+      const { stdout } = await run(docker, ["info", "--format", "{{json .Runtimes}}"], { env });
+      if (!Object.hasOwn(JSON.parse(stdout || "{}") as Record<string, unknown>, "runsc")) return "runc";
+      await run(docker, ["run", "--rm", "--runtime", "runsc", "--network", "none", "--read-only", image, "true"], { env });
+      return "runsc";
+    } catch (err) {
+      // Docker's words, in its client's stderr, which the error's message holds.
+      if (/no space left on device/i.test((err as Error).message)) {
+        if (!told) console.error("dispand-runner: this machine's disk is full, no room to start a worker under gVisor: connecting once there is");
+        told = true;
+      } else if (tries++ === RUNTIME_TRIES) return "runc";
+      await new Promise((r) => setTimeout(r, waitMs));
+    }
+  }
 }
+
+/** What `Sandbox.selfTest` names when it couldn't run its checks, not when the host failed one. */
+export const NOT_RUN = { hosts: "host-addresses", worker: "probe-worker" };
 
 /** Every worker carries it. */
 export const WORKER_LABEL = "dispand.runner.worker";
@@ -499,7 +514,7 @@ export class Sandbox {
       (list) => list.filter((a) => !LOOPBACK.check(a, isIP(a) === 6 ? "ipv6" : "ipv4")).map((a) => `${a}:22`),
       () => undefined,
     );
-    if (!hosts) return ["host-addresses"];
+    if (!hosts) return [NOT_RUN.hosts];
     const script = `
       [ "$(id -u)" != 0 ] && echo pass:non-root
       [ "$(awk '/CapEff/{print $2}' /proc/self/status)" = 0000000000000000 ] && echo pass:no-capability
@@ -526,14 +541,15 @@ export class Sandbox {
       const child = worker.probe(["sh", "-c", script]);
       child.stdout.on("data", (d: Buffer) => (out += d.toString()));
       child.stderr.resume();
-      await new Promise((resolve) => child.once("exit", resolve));
+      await new Promise((resolve) => child.once("close", resolve));
     } catch {
-      return ["probe-worker"];
+      return [NOT_RUN.worker];
     } finally {
       await worker?.remove().catch(() => undefined);
     }
     const passed = new Set([...out.matchAll(/^pass:(\S+)$/gm)].map((m) => m[1]));
-    return expected.filter((check) => !passed.has(check));
+    // Not one line: the worker didn't start (a full disk), which says nothing of the host.
+    return passed.size === 0 ? [NOT_RUN.worker] : expected.filter((check) => !passed.has(check));
   }
 
   /** A tool URL the supervisor would connect to: refused as a worker's CONNECT would be, then fetched only through checked sockets. */
@@ -574,11 +590,11 @@ export class Sandbox {
   private async owner(): Promise<string> {
     if (this.options.owner) return this.options.owner;
     const path = join(this.options.stateDir, ".supervisor-id");
-    // Created once, exclusively; one that isn't an id stops every worker (its workers couldn't be swept).
-    await writeFile(path, `${randomUUID()}\n`, { mode: 0o600, flag: "wx" }).catch((err: NodeJS.ErrnoException) => {
-      if (err.code !== "EEXIST") throw err;
-    });
-    const id = (await readFile(path, "utf8")).trim();
+    // Read and made with no await between, so concurrent callers get one id. An empty file is one a
+    // full disk or a kill left before its id was written: made again. Anything else that isn't an
+    // id stops every worker (its workers couldn't be swept).
+    if (!existsSync(path) || statSync(path).size === 0) writeDurable(path, `${randomUUID()}\n`);
+    const id = readFileSync(path, "utf8").trim();
     if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error(`${path} isn't a supervisor id: no worker starts until it is fixed or removed`);
     return id;
   }

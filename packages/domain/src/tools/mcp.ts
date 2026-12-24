@@ -780,6 +780,9 @@ export function createMcpConnector(opts: ConnectorOptions = {}): ToolConnector {
         throw error;
       })
       .catch((error: unknown) => {
+        // Once sent, its action may have run: whoever called is told to check before calling again.
+        if (error instanceof ToolError && error.say.key === "tools.fail.timeout" && confirming.calling)
+          error = new ToolError("tools.fail.callTimeout", { host: new URL(target.url).host });
         // A server that fails the call once declined doesn't hide why, nor one that fails it once confirmed that it was.
         throw kept(confirming.declined ? declined(target, confirming.declined) : error, confirming);
       });

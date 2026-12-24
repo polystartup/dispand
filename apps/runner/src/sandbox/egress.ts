@@ -149,6 +149,22 @@ export function refused(list: BlockList, address: string): boolean {
 }
 
 /**
+ * How long one tool call of a session may take: above Dispand's own 5 minutes (`CALL_TIMEOUT_MS`,
+ * `packages/domain/src/tools/mcp.ts`), whose answer then comes first. Without it Claude Code cuts a
+ * call over HTTP at 60 s, as the MCP client does, and Codex cuts any at its own default.
+ */
+export const SESSION_CALL_TIMEOUT_MS = 6 * 60_000;
+
+/** Above a call's own limit, which says how it ended: undici's default (5 minutes) would cut a call as Dispand answers it. */
+const WAIT = { headersTimeout: SESSION_CALL_TIMEOUT_MS + 60_000, bodyTimeout: SESSION_CALL_TIMEOUT_MS + 60_000 };
+
+const fetchOver = (dispatcher: Agent) =>
+  ((input: Parameters<typeof fetch>[0], init?: RequestInit) => undiciFetch(input, { ...(init as object), dispatcher })) as unknown as typeof fetch;
+
+/** A `fetch` for tool calls to Dispand itself. */
+export const dispandFetch = fetchOver(new Agent(WAIT));
+
+/**
  * A `fetch` for destinations the supervisor is sent to (a tool's URL): every address a socket
  * resolves to is checked as a worker's CONNECT is, at each connection, so a name that changes
  * after a first check reaches nothing refused. IP literals don't resolve: `checkDestination` first.
@@ -171,9 +187,7 @@ export function guardedFetch(hostAddresses: HostAddresses): typeof fetch {
       );
     });
   };
-  const agent = new Agent({ connect: { lookup } });
-  return ((input: Parameters<typeof fetch>[0], init?: RequestInit) =>
-    undiciFetch(input, { ...(init as object), dispatcher: agent })) as unknown as typeof fetch;
+  return fetchOver(new Agent({ connect: { lookup }, ...WAIT }));
 }
 
 /** The host's own addresses now; rejects when they can't be read (every check then refuses). */

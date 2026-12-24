@@ -30,6 +30,7 @@ import { writeDurable } from "./durable.ts";
 import { ENROLLMENT_CHALLENGE, pairCommand } from "./pair.ts";
 import { refuseLaunch, workerImage } from "./image-gate.ts";
 import { ensureClaudeCode } from "./claude-code.ts";
+import { selfTest } from "./sandbox/self-test.ts";
 import { detectRuntime, type Launch, Sandbox } from "./sandbox/worker.ts";
 import { serveInWorker, startLocal } from "./sandbox/plugins.ts";
 import { selfContainer } from "./sandbox/egress.ts";
@@ -286,6 +287,17 @@ async function enroll(args: string[]) {
   console.log(answer.message);
 }
 
+/** A wait before any session: Node as PID 1 has no default SIGTERM, and `docker stop` must end it. */
+async function stoppable<T>(wait: () => Promise<T>): Promise<T> {
+  const stop = () => process.exit(0);
+  process.once("SIGTERM", stop).once("SIGINT", stop);
+  try {
+    return await wait();
+  } finally {
+    process.off("SIGTERM", stop).off("SIGINT", stop);
+  }
+}
+
 async function run(args: string[]) {
   const { values } = parseArgs({ args, options: { config: { type: "string" } } });
   const dir = values.config ? resolve(values.config) : configDir();
@@ -301,12 +313,10 @@ async function run(args: string[]) {
   }
   // The image starts unpaired: it waits for `pair` (run in the container) to write the config.
   if (image && !existsSync(join(dir, "config.json"))) {
-    // Node as PID 1 has no default SIGTERM: `docker stop` must end the wait. Set before the line that says it waits.
-    const stop = () => process.exit(0);
-    process.once("SIGTERM", stop).once("SIGINT", stop);
-    console.log(`dispand-runner: not paired yet, waiting for \`dispand-runner pair\` to write ${join(dir, "config.json")}`);
-    while (!existsSync(join(dir, "config.json"))) await new Promise((r) => setTimeout(r, 1000));
-    process.off("SIGTERM", stop).off("SIGINT", stop);
+    await stoppable(async () => {
+      console.log(`dispand-runner: not paired yet, waiting for \`dispand-runner pair\` to write ${join(dir, "config.json")}`);
+      while (!existsSync(join(dir, "config.json"))) await new Promise((r) => setTimeout(r, 1000));
+    });
   }
   const config = loadConfig(join(dir, "config.json"), env);
   const token = loadToken(dir);
@@ -490,7 +500,7 @@ async function run(args: string[]) {
   });
   // The image's sessions each run in a gVisor worker, mounting folders of its state volume (HOME).
   // gVisor where this host runs it, else runc with only the modes verified there (`sandbox/verified.ts`).
-  const runtime = image ? await detectRuntime(image) : undefined;
+  const runtime = image ? await stoppable(() => detectRuntime(image)) : undefined;
   /** Set once this host passed the sandbox's self-test at this start: until then, the image starts nothing. */
   let verified = false;
   const sandbox = image
@@ -567,21 +577,12 @@ async function run(args: string[]) {
       (swept) => swept > 0 && console.log(`dispand-runner: removed ${swept} worker(s) a previous run left`),
       (err: unknown) => console.error(`dispand-runner: can't clear the workers of a previous run, no worker will start: ${(err as Error).message}`),
     )
-    .then(async () => {
-      // Does this host give what the sandbox contract needs? Checked at each start, in a probe worker.
-      const key = `self-test-${randomUUID()}`;
-      const workspace = join(config.roots[0]!, "runs", key);
-      const cliHome = join(config.roots[0]!, "cli", key);
-      await mkdir(workspace, { recursive: true, mode: 0o700 });
-      const failed = await withCleanup(sandbox.selfTest(workspace, cliHome, join(dir, "config.json")), () =>
-        Promise.all([workspace, cliHome].map((d) => rm(d, { recursive: true, force: true }))),
-      );
-      if (failed.length > 0) console.error(`dispand-runner: this host failed the sandbox self-test (${failed.join(", ")}): every session is refused`);
-      else console.log(`dispand-runner: sandbox self-test passed on ${sandbox.runtime}`);
-      verified = failed.length === 0;
-      sandbox.pullTools(Object.values(local), verified);
-    })
-    .catch((err: unknown) => console.error(`dispand-runner: the sandbox self-test didn't run, every session is refused: ${(err as Error).message}`));
+    .then(() =>
+      selfTest(sandbox, config.roots[0]!, join(dir, "config.json"), (passed) => {
+        verified = passed;
+        sandbox.pullTools(Object.values(local), passed);
+      }),
+    );
   // `dispand-runner enroll` on this machine reaches Dispand through this runner's connection.
   await serveControl(controlSocket(dir), ({ harness, challenge }) =>
     personalHost()

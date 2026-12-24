@@ -22,6 +22,7 @@ import { cleanJson, FRAME_BUDGET, protocolString } from "./sanitize.ts";
 import { PROXY_SPEC, PROXY_TOKEN, type ProxySpec } from "./mcp-proxy.ts";
 import type { Launch } from "./plugin-servers.ts";
 import { Told } from "./failure.ts";
+import { SESSION_CALL_TIMEOUT_MS } from "./sandbox/egress.ts";
 import { PUBLIC_ONLY_NOTE, TOOL_NEEDS_GVISOR } from "./sandbox/worker.ts";
 
 /** A server the runner starts: one of its config's, from the home folder, or a plugin's `Launch`, from its `cwd`. */
@@ -177,6 +178,8 @@ export type McpOptions = {
    * and each runner tool with its own image (`sandbox.image`), from its worker (`serveToolInWorker`).
    */
   launches?: Map<string, Launch>;
+  /** The longest one call of a proxied server may take before the proxy answers it itself (`ProxySpec`). */
+  callTimeoutMs?: number;
 };
 
 /**
@@ -190,13 +193,13 @@ export type McpOptions = {
 export function mcpConfigFor(
   refs: McpServerRef[],
   local: RunnerConfig["mcpServers"],
-  { dir = homedir(), files, entry = PROXY_ENTRY, launches }: McpOptions = {},
+  { dir = homedir(), files, entry = PROXY_ENTRY, launches, callTimeoutMs }: McpOptions = {},
 ): Record<string, McpServerConfig> {
   const out: Record<string, McpServerConfig> = {};
   for (const ref of refs) {
     if (ref.name in out) throw new ToolRefused(`the MCP server name ${ref.name} is given twice`);
     if (ref.type === "http") {
-      out[ref.name] = { type: ref.transport === "sse" ? "sse" : "http", url: ref.url, headers: ref.headers };
+      out[ref.name] = { type: ref.transport === "sse" ? "sse" : "http", url: ref.url, headers: ref.headers, timeout: SESSION_CALL_TIMEOUT_MS };
       continue;
     }
     // A plugin's server behind the same proxy, from its own launch (its root or data folder, never the CLI's).
@@ -212,6 +215,7 @@ export function mcpConfigFor(
     if (files) spec.files = files.url;
     // Its worker's only route is the public-only one: a refused address fails as a bare network error, which this explains.
     if (own) spec.note = PUBLIC_ONLY_NOTE;
+    if (callTimeoutMs) spec.callTimeoutMs = callTimeoutMs;
     out[ref.name] = {
       type: "stdio",
       command: entry.command,
@@ -227,7 +231,8 @@ export function mcpConfigFor(
  * server's headers are named in `env_http_headers` (`DISPAND_MCP_<i>_<j>`), and a proxied
  * runner tool's Job token in `env_vars`, so the values travel in the app-server's environment,
  * never in `thread/start`, and Codex keeps `DISPAND_*` out of shells. Codex has no SSE
- * transport: such a server is refused.
+ * transport: such a server is refused. Codex cuts a call at `tool_timeout_sec` without saying its
+ * action may have completed: the proxy answers a runner tool's 5 seconds before.
  */
 export function codexMcpServers(
   refs: McpServerRef[],
@@ -236,9 +241,12 @@ export function codexMcpServers(
 ): { servers: Record<string, JsonValue>; env: Record<string, string> } {
   const servers: Record<string, JsonValue> = {};
   const env: Record<string, string> = {};
-  Object.entries(mcpConfigFor(refs, local, options)).forEach(([name, config], i) => {
+  Object.entries(mcpConfigFor(refs, local, { ...options, callTimeoutMs: SESSION_CALL_TIMEOUT_MS - 5000 })).forEach(([name, config], i) => {
     const ref = refs.find((ref) => ref.name === name);
-    const disabled = ref && ref.type !== "http" && ref.denied?.length ? { disabled_tools: ref.denied } : {};
+    const limits = {
+      tool_timeout_sec: SESSION_CALL_TIMEOUT_MS / 1000,
+      ...(ref && ref.type !== "http" && ref.denied?.length ? { disabled_tools: ref.denied } : {}),
+    };
     if (config.type === "sse") throw new ToolRefused(`Codex can't use the MCP server ${name}: it only speaks SSE`);
     if (config.type === "http") {
       const names: Record<string, string> = {};
@@ -246,7 +254,7 @@ export function codexMcpServers(
         names[header] = `DISPAND_MCP_${i}_${j}`;
         env[`DISPAND_MCP_${i}_${j}`] = value;
       });
-      servers[name] = { url: config.url, env_http_headers: names, default_tools_approval_mode: "prompt", ...disabled };
+      servers[name] = { url: config.url, env_http_headers: names, default_tools_approval_mode: "prompt", ...limits };
     } else if (config.type === "stdio" || config.type === undefined) {
       const { [PROXY_TOKEN]: token, ...rest } = config.env ?? {};
       if (token !== undefined) env[PROXY_TOKEN] = token;
@@ -256,7 +264,7 @@ export function codexMcpServers(
         env: rest,
         ...(token !== undefined ? { env_vars: [PROXY_TOKEN] } : {}),
         default_tools_approval_mode: "prompt",
-        ...disabled,
+        ...limits,
       };
     }
   });

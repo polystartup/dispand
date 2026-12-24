@@ -159,8 +159,10 @@
   and replaces with the reply's text. A relay rather than the SDK's `Client` and `Server`: those
   answer only what the proxy implements, and the relay keeps resources, prompts, progress and the
   server's own requests as they were. Lines reach the CLI in the order the server sent them, so
-  while a result's files are being kept (up to 120 s), the server's later lines wait. Its spec (the command, args, `env` and folder from the
-  runner's config, and the files URL) is the `DISPAND_PROXY` variable, the Job's token
+  while a result's files are being kept (up to 120 s), the server's later lines wait. On a bare
+  install's Codex session it also answers a call itself just before Codex would cut it, saying that
+  its action may have completed. Its spec (the command, args, `env` and folder from the
+  runner's config, the files URL and that limit) is the `DISPAND_PROXY` variable, the Job's token
   `DISPAND_JOB_TOKEN` (Codex: `env_vars`); outside a Job it relays results untouched. A
   plugin's stdio server can start from the same spec (`plugin-servers.ts` `Launch`).
   `keepJobFiles` keeps a result whole or refuses it whole, with the reason as its text: a file

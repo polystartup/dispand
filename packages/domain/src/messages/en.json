@@ -119,6 +119,7 @@
     "fail": {
       "ownAddress": "{{host}} is one of Dispand's own addresses.",
       "timeout": "{{host}} didn't answer in time.",
+      "callTimeout": "{{host}} didn't answer in time: the action may have completed. Check before trying again.",
       "refusedHeaders": "{{host}} refused the request ({{status}}): check the headers.",
       "needsScope": "{{host}} refused the request ({{status}}): the sign-in lacks a permission it needs. Re-authorize the tool and allow it.",
       "redirected": "{{host}} redirected the request elsewhere: enter the address it points to.",

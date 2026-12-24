@@ -209,6 +209,8 @@ export class Subscriptions {
   private store: Promise<unknown> = Promise.resolve();
   /** The last Codex identity a status read got, with the login file's stamp then: a read that fails reports it. */
   private lastCodex: { stamp: string; identity: SubscriptionStatus["identity"] } | undefined;
+  /** Whether a status read got an answer since the start: until one does, a read that fails reports the enrolled identity. */
+  private codexRead = false;
 
   constructor(options: SubscriptionsOptions) {
     this.options = options;
@@ -268,7 +270,8 @@ export class Subscriptions {
   /**
    * The statuses for `hello` and `clis.replied`, read now. A Codex read that fails (an error, a
    * timeout) is never a sign-out, which would end its enrollment: it reports the last identity read
-   * from the same login file, or nothing when there is none (after a start, or a new login).
+   * from the same login file (nothing after a new login), or before any since the start, the one
+   * enrolled here: the next read that works says whether it still is.
    * `fresh`: only what this read got, for an enrollment, which binds who is signed in now.
    */
   async status(fresh = false): Promise<SubscriptionStatus[]> {
@@ -283,12 +286,15 @@ export class Subscriptions {
       }).catch(() => undefined);
       // Signed out is what a read says; a failed one keeps the last word on this login file. A
       // read the login changed under is reported, never kept.
-      if (read) this.lastCodex = read.identity && read.before === read.after ? { stamp: read.after, identity: read.identity } : undefined;
+      if (read) {
+        this.codexRead = true;
+        this.lastCodex = read.identity && read.before === read.after ? { stamp: read.after, identity: read.identity } : undefined;
+      }
       let identity = read?.identity;
       if (!read && !fresh) {
         const stamp = await this.stamp();
         const last = this.lastCodex;
-        identity = last?.stamp === stamp ? last.identity : undefined;
+        identity = this.codexRead ? (last?.stamp === stamp ? last.identity : undefined) : readEnrollment(this.options.configDir, "codex")?.identity;
       }
       if (identity) out.push({ harness: "codex", identity, signInNeeded: await this.givenUp() });
     }

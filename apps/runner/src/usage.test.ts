@@ -1,9 +1,9 @@
-import { mkdtempSync, readdirSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { HarnessEvent } from "@dispand/runner-protocol";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { cutTurn, mainCall, resultWith, resumedTurn, subagentCall, subagentTurn, threeCalls } from "./fixtures/claude-usage.ts";
 import { claudeUsage, codexUsage, usageStore } from "./usage.ts";
 
@@ -381,4 +381,13 @@ test("a forwarded call: OpenAI's JSON usage takes its cached input out of the in
   const early = forwardedCall("openai");
   early.sent(3000);
   expect(early.end()!.models[0]).toMatchObject({ model: "unknown", input: 1000, output: 0 });
+});
+
+test("totals that can't be written, as on a full disk, end no session", () => {
+  const file = join(mkdtempSync(join(tmpdir(), "usage-")), "file");
+  writeFileSync(file, "");
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  usageStore(join(file, "usage")).save("0b6e3c2a-1d4f-4e8a-9c7b-5a2f8e1d3c90", {});
+  expect(error).toHaveBeenCalledWith(expect.stringContaining("ENOTDIR"));
+  error.mockRestore();
 });

@@ -338,8 +338,13 @@ export function usageStore(dir: string) {
     save(cliSessionId: string, totals: ClaudeTotals) {
       const path = file(cliSessionId);
       if (!path) return;
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
-      writeDurable(path, JSON.stringify(totals), 0o600);
+      try {
+        mkdirSync(dir, { recursive: true, mode: 0o700 });
+        writeDurable(path, JSON.stringify(totals), 0o600);
+      } catch (err) {
+        // A full disk ends no session: a resume counts again what these totals held.
+        console.error(`dispand-runner: can't keep a session's usage totals: ${(err as Error).message}`);
+      }
     },
   };
 }

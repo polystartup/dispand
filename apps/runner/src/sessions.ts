@@ -36,7 +36,7 @@ import { removeMemoryFiles, writeMemoryFiles } from "./memory.ts";
 import { usageStore } from "./usage.ts";
 import { withKeptWindows } from "./plan-limits.ts";
 import { copyAttachments } from "./attachments.ts";
-import type { Meter } from "./sandbox/egress.ts";
+import { dispandFetch, type Meter } from "./sandbox/egress.ts";
 import { NATIVE_PLUGINS, type Sandbox, TOOL_NEEDS_GVISOR, type Worker } from "./sandbox/worker.ts";
 import { connectTools, type SessionTools } from "./sandbox/tools.ts";
 import { type SandboxedTool, serveInWorker, serveToolInWorker } from "./sandbox/plugins.ts";
@@ -84,7 +84,7 @@ export type SessionsOptions = {
   forbidden?: string[];
   /** Where each CLI session id's run folder is kept (mode 0600): only a known pair resumes. */
   resumeMap: string;
-  /** False while Dispand can't take more events (the connection's backlog is full): no session starts. */
+  /** False while the connection can keep no more events (its backlog, or the disk, is full): no session starts. */
   accepting?: () => boolean;
   /** An input came past the next number a session lacks (a gap, `ReceivedInputs`): the connection is closed, so its catch-up resends them in order. */
   onGap?: () => void;
@@ -645,7 +645,7 @@ export class Sessions {
     if (this.live.size + this.starting.size >= MAX_LIVE_SESSIONS) {
       return emit({ type: "error", message: `this runner already runs ${MAX_LIVE_SESSIONS} sessions, at most ${MAX_LIVE_SESSIONS} at once` });
     }
-    const refusal = "Dispand unreachable: the runner's backlog is full, try again once it has caught up";
+    const refusal = "this runner can't keep a new session's events: its disk is full, or Dispand was unreachable and its backlog is full. Try again later";
     if (this.options.accepting && !this.options.accepting()) return emit({ type: "error", message: refusal });
     if (start.skills.length > 0 && !this.options.skills) return emit({ type: "error", message: "this runner can't load skills" });
     // Keep the checked executable for this start if a CLI refresh finishes while staging files.
@@ -864,7 +864,7 @@ export class Sessions {
       // A sandboxed session's tools: connected here, offered over the CLI's own channel, never to the worker.
       if (sandbox) {
         const own = new URL(this.config.server).origin;
-        sessionTools = await connectTools(claudeMcp, (url) => (url.origin === own ? Promise.resolve(fetch) : sandbox.fetchFor(url)), stopped);
+        sessionTools = await connectTools(claudeMcp, (url) => (url.origin === own ? Promise.resolve(dispandFetch) : sandbox.fetchFor(url)), stopped);
         // A narrowing that came while they connected counts, and so do stops.
         prepareMcp();
         sessionTools.keep(Object.keys(claudeMcp));

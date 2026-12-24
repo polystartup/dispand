@@ -620,9 +620,9 @@ async function handleRequest(
               : { type: "inputText" as const, text: contentText(c) },
           );
           return { contentItems, success: result.isError !== true };
-        } catch {
-          // Not the server's words: they may quote a credential it echoed.
-          return { contentItems: [{ type: "inputText", text: "the tool call failed" }], success: false };
+        } catch (err) {
+          // The runner's words (`SessionTools.call`), not the server's: they may quote a credential it echoed.
+          return { contentItems: [{ type: "inputText", text: (err as Error).message }], success: false };
         }
       }
       if (restricted && p.tool !== SUBMIT_OUTPUTS) return { contentItems: [{ type: "inputText", text: `unknown tool ${p.tool}` }], success: false };

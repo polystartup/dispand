@@ -445,6 +445,29 @@ test("the bare install reports no subscription and refuses `enroll`: personal su
   }
 });
 
+test("a container runner waiting for room to probe gVisor says so, and stops at once when told to", async () => {
+  const base = await realpath(await mkdtemp(join(SCRATCH, "full-")));
+  try {
+    const bin = join(base, "bin");
+    for (const dir of [bin, join(base, "config"), join(base, "root")]) await mkdir(dir);
+    await writeFile(join(base, "config", "config.json"), JSON.stringify({ server: "http://127.0.0.1:1", token: "t", roots: [join(base, "root")] }));
+    await writeFile(join(bin, "docker"), `#!/bin/sh\n[ "$1" != run ] || { echo "no space left on device" >&2; exit 125; }\necho '{"runsc":{}}'\n`);
+    await chmod(join(bin, "docker"), 0o755);
+    const runner = spawn(process.execPath, ["src/main.ts", "run", "--config", join(base, "config")], {
+      env: { PATH: bin, HOME: base, DISPAND_WORKER_IMAGE: `worker@sha256:${"0".repeat(64)}` },
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    const exited = new Promise((done) => runner.once("exit", done));
+    let log = "";
+    runner.stderr.on("data", (d: Buffer) => (log += d.toString()));
+    await vi.waitFor(() => expect(log).toContain("no room to start a worker under gVisor"), { timeout: 25_000 }).finally(() => runner.kill("SIGTERM"));
+    // Its own exit, not the signal's: as PID 1 in its container, nothing else would end it.
+    expect(await exited).toBe(0);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
 test("native-plugins opts in locally while preserving pairing and machine restrictions", async () => {
   const base = await mkdtemp(join(SCRATCH, "native-opt-in-"));
   try {

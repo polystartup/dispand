@@ -64,7 +64,7 @@ Rules:
 | Text of one result | 200,000 characters, then cut with `[truncated]` |
 | Data per connection | 16 MiB |
 
-When a listing or call fails to connect, Dispand writes a short reason, for example "`<host>` didn't answer in time.", "`<host>` refused the request (`<status>`): check the headers.", "`<host>` redirected the request elsewhere: enter the address it points to." or "Couldn't reach `<host>`." When the server refuses with another status and says why, the reason quotes its message on one line, cut at 300 characters: "`<host>` answered `<status>` and said: “`<message>`”". That message is the server's, not Dispand's. Redirects are followed only within the tool's own origin. If a server echoes a header value back, Dispand hides it as `••••`, except the values of `X-MCP-Toolsets` and `X-MCP-Readonly`, which are settings.
+When a listing or call fails to connect, Dispand writes a short reason, for example "`<host>` didn't answer in time.", "`<host>` refused the request (`<status>`): check the headers.", "`<host>` redirected the request elsewhere: enter the address it points to." or "Couldn't reach `<host>`." When the server refuses with another status and says why, the reason quotes its message on one line, cut at 300 characters: "`<host>` answered `<status>` and said: “`<message>`”". That message is the server's, not Dispand's. A call cut at its time limit says "`<host>` didn't answer in time: the action may have completed. Check before trying again.", so that an agent doesn't repeat an action that went through. Redirects are followed only within the tool's own origin. If a server echoes a header value back, Dispand hides it as `••••`, except the values of `X-MCP-Toolsets` and `X-MCP-Readonly`, which are settings.
 
 ## Connect a tool with OAuth
 
@@ -157,6 +157,8 @@ If the runner reports no server, you see "This runner reports no MCP server: add
 An agent can use a runner tool only on a harness of that runner. Otherwise the agent page refuses: "The tool “`<tool>`” runs on another runner than the agent's harness."
 
 A CLI session gets at most 20 runner tools. The agent page warns when some are left out.
+
+In a Codex session, and in any session on a container runner, one call of a runner tool may take 6 minutes. A call cut there tells the agent that the action may have completed, so that it checks before trying again.
 
 ## What an agent may do with a tool
 

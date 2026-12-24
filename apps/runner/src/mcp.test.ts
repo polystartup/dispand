@@ -24,7 +24,7 @@ import { PUBLIC_ONLY_NOTE } from "./sandbox/worker.ts";
 
 const echo = { command: process.execPath, args: [resolve("src/fixtures/echo-mcp.ts")] };
 
-test("http server passed with its headers", () => {
+test("http server passed with its headers, and longer for a call than Dispand's own 5 minutes", () => {
   const config = mcpConfigFor(
     [
       { name: "github", type: "http", url: "https://api.example.test/mcp", transport: "streamable-http", headers: { authorization: "Bearer s3cret" } },
@@ -33,8 +33,8 @@ test("http server passed with its headers", () => {
     undefined,
   );
   expect(config).toEqual({
-    github: { type: "http", url: "https://api.example.test/mcp", headers: { authorization: "Bearer s3cret" } },
-    legacy: { type: "sse", url: "https://sse.example.test/sse", headers: {} },
+    github: { type: "http", url: "https://api.example.test/mcp", headers: { authorization: "Bearer s3cret" }, timeout: 360_000 },
+    legacy: { type: "sse", url: "https://sse.example.test/sse", headers: {}, timeout: 360_000 },
   });
 });
 
@@ -111,6 +111,7 @@ test("Codex gets header values by environment variable name only", () => {
       url: "https://api.example.test/mcp",
       env_http_headers: { authorization: "DISPAND_MCP_0_0", "x-org": "DISPAND_MCP_0_1" },
       default_tools_approval_mode: "prompt",
+      tool_timeout_sec: 360,
     },
     search: {
       ...entry,
@@ -121,11 +122,14 @@ test("Codex gets header values by environment variable name only", () => {
           env: { BRAVE_API_KEY: "k" },
           cwd: "/opt/me",
           files: "https://dispand.test/mcp/job/files",
+          // Just under `tool_timeout_sec`: the proxy's answer comes before Codex's cut.
+          callTimeoutMs: 355_000,
         }),
       },
       // The Job's token: by name, from the app-server's environment.
       env_vars: ["DISPAND_JOB_TOKEN"],
       default_tools_approval_mode: "prompt",
+      tool_timeout_sec: 360,
     },
   });
   expect(JSON.stringify(servers)).not.toContain("s3cret");

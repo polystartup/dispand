@@ -95,10 +95,27 @@ describe("a Codex status read that fails", () => {
     expect(await subs.status()).toEqual(reported);
   });
 
-  test("first reports nothing", async () => {
+  test("first reports nothing when nothing is enrolled here", async () => {
     const { subs, codex } = await setup();
     failing(codex.env);
     expect(await subs.status()).toEqual([]);
+  });
+
+  test("first after a restart reports the enrolled identity, until a read says otherwise", async () => {
+    const { codex, configDir } = await setup();
+    const env: NodeJS.ProcessEnv = codex.env;
+    const enrollment = { enrollmentId: "enr_1", identity: identityDigest("user-1", "acct-1") };
+    await writeFile(join(subscriptionsDir(configDir), "codex.enrollment.json"), JSON.stringify(enrollment));
+    const restarted = new Subscriptions({ configDir, codexPath: () => codex.path, env });
+    failing(env);
+    expect(await restarted.status()).toEqual(reported);
+    // An enrollment binds only who a read says is signed in now.
+    expect(await restarted.status(true)).toEqual([]);
+    delete env.FAKE_CODEX_EXIT_ON;
+    env.FAKE_CODEX_ACCOUNT = JSON.stringify({ account: null, requiresOpenaiAuth: true, workspaceRouting: null });
+    expect(await restarted.status()).toEqual([]);
+    failing(env);
+    expect(await restarted.status()).toEqual([]);
   });
 
   test("is never a sign-out, and a real one is still reported", async () => {
@@ -289,7 +306,7 @@ test("repeated renewal failures produce a single sign-in-needed status", async (
 });
 
 test("once renewal gives up, Dispand is told at once with every enrolled subscription, or not at all", async () => {
-  const { subs, configDir, codex } = await setup({ FAKE_CODEX_REFRESH: "fail" });
+  const { subs, home, codex } = await setup({ FAKE_CODEX_REFRESH: "fail" });
   vi.spyOn(console, "error").mockImplementation(() => {});
   const enrolled = subs.enroll("codex", "c".repeat(32), (msg) => {
     queueMicrotask(() => subs.enrolled({ type: "subscription.enrolled", askId: msg.askId, enrollmentId: "enr_1" }));
@@ -306,10 +323,11 @@ test("once renewal gives up, Dispand is told at once with every enrolled subscri
       clis: { subscriptions: [{ harness: "codex", identity: identityDigest("user-1", "acct-1"), signInNeeded: true }] },
     },
   ]);
-  // Codex's read failed: a report without it would end its enrollment, so none goes.
-  const unread = new Subscriptions({ configDir, codexPath: () => codex.path, env: { ...codex.env, FAKE_CODEX_EXIT_ON: "account/read" } });
-  expect(await unread.status()).toEqual([]);
-  await unread.signInNeeded("codex", (m) => sent.push(m) > 0);
+  // Codex's read failed on another login file: a report without it would end its enrollment, so none goes.
+  await writeFile(join(home, "auth.json"), JSON.stringify({ tokens: { access_token: "another sign-in" } }));
+  (codex.env as NodeJS.ProcessEnv).FAKE_CODEX_EXIT_ON = "account/read";
+  expect(await subs.status()).toEqual([]);
+  await subs.signInNeeded("codex", (m) => sent.push(m) > 0);
   expect(sent).toHaveLength(1);
 });
 
