@@ -14,8 +14,16 @@ export function once() {
   };
 }
 
-/** What tables and fields name, and the limits of a table's fields. The writer checks them too: an archive no install reads is of no use. */
-export function checkTables(tables: Map<string, ArchiveTable>, fields: Map<string, ArchiveField>, has: Has, attempt: Attempt) {
+/** What tables, fields and files name, and the limits of a table's fields. The writer checks them too: an archive no install reads is of no use. */
+export function checkData({ tables, fields, files }: Data, has: Has, attempt: Attempt) {
+  for (const file of files.values()) attempt(() => checkIds("files", file, has));
+  // A parent that isn't there is said below, with every other way a table can't be nested.
+  for (const table of tables.values()) attempt(() => checkIds("tables", { ...table, parentFieldId: null } as ArchiveTable, has));
+  checkTables(tables, fields, has, attempt);
+}
+type Data = { tables: Map<string, ArchiveTable>; fields: Map<string, ArchiveField>; files: Map<string, { id: string }> };
+
+function checkTables(tables: Map<string, ArchiveTable>, fields: Map<string, ArchiveField>, has: Has, attempt: Attempt) {
   const ofTable = new Map([...tables.keys()].map((id) => [id, { names: new Set<string>(), positions: new Set<number>(), count: 0 }]));
   for (const field of fields.values()) {
     const record = field.id;

@@ -1,5 +1,5 @@
 import { oneLine } from "../text.ts";
-import { type Attempt, checkTimes, isObject, type Kind, kindOf, MAX_LINE_BYTES, MAX_RECORD_BYTES, MAX_RECORD_VALUES, refuse } from "./format.ts";
+import { type Attempt, checkFirst, FIRST, isObject, type Kind, kindOf, MAX_LINE_BYTES, MAX_RECORD_BYTES, MAX_RECORD_VALUES, refuse } from "./format.ts";
 import { unknownKey } from "./setup.ts";
 
 // A record too large for a line is several, its parts, one after the other. Each repeats the id and adds
@@ -190,12 +190,14 @@ export async function* joined(
         if (value !== whole[key]) refuse("archive.partOfOther", { record, id: oneLine(value) });
         delete part[key];
       }
-      if (kind === "rows") checkTimes(json, record, first);
-      // A row without a cell is whole, so a part without one adds nothing, whatever its times.
+      if (kind === "rows") checkFirst(json, record, first);
+      // A row without a cell is whole, so a part without one adds nothing, whatever else it gives.
       if (kind === "rows" && first) {
-        Object.assign(whole, { createdAt: part.createdAt, updatedAt: part.updatedAt, cells: {} });
-        delete part.createdAt;
-        delete part.updatedAt;
+        for (const at of FIRST) {
+          whole[at] = part[at];
+          delete part[at];
+        }
+        whole.cells = {};
       }
       if (join(whole, part, record) === 0) refuse("archive.partEmpty", { record });
       now.wrong = false;

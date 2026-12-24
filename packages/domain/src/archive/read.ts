@@ -36,7 +36,7 @@ import {
   TableRecord,
   withHead,
 } from "./format.ts";
-import { checkChange, checkReferences, checkTables, type Held, once, setupChecker } from "./checks.ts";
+import { checkChange, checkData, checkReferences, type Held, once, setupChecker } from "./checks.ts";
 import { checkIds, type Has } from "./ids.ts";
 import { joined, type Line } from "./parts.ts";
 import { HELD_KINDS, type HeldSetupKind, SETUP, type SetupRecord, type StreamedKind, type WorkspaceModel } from "./setup.ts";
@@ -101,7 +101,7 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     const tableOfRow = new Map<string, string>();
     const found: Partial<Record<Kind, Map<string, unknown>>> = { tables, fields, files, ...setup };
     const has: Has = (kind, id) => (kind === "rows" ? tableOfRow.has(id) : !!found[kind]?.has(id));
-    checkTables(tables, fields, has, attempt);
+    checkData({ tables, fields, files }, has, attempt);
     checkFileEntries(files, entries, heads, attempt);
     if (problems.length > 0) return;
 
@@ -150,8 +150,9 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
       tables: [...tables.values()],
       fields: [...fields.values()],
       rows,
-      files: [...files.values()].map(({ id, name, mediaType, size, entry }) => ({
+      files: [...files.values()].map(({ id, ownerId, name, mediaType, size, entry }) => ({
         id,
+        ownerId,
         name,
         mediaType,
         size,

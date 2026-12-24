@@ -32,7 +32,7 @@ export const MAX_ENTRIES = 100_000;
 export const MAX_ENTRY_BYTES = 4 * GIB;
 /** The tables and fields entries, which the reader holds whole. */
 export const MAX_HELD_BYTES = 64 * MIB;
-/** The files entry: a record takes at most 1,654 bytes, with a name of 255 characters each escaped in six. */
+/** The files entry: a record takes at most 1,684 bytes, with a name of 255 characters each escaped in six. */
 export const MAX_FILES_BYTES = MAX_ENTRIES * 2048;
 /** The default files quota (10 GiB), a full rows entry (4 GiB), and room for the rest. */
 export const MAX_TOTAL_BYTES = 16 * GIB;
@@ -72,7 +72,7 @@ const MAX_ITEMS = 1_000_000;
 
 /** What `workspace/` held first. */
 const DATA_KINDS = ["tables", "fields", "rows", "files"] as const;
-/** The setup, each kind after those most of its records name. An archive written before they existed has none of them. */
+/** The setup, each kind after those most of its records name. An archive may have none of them. */
 export const SETUP_KINDS = [
   "people",
   "invitations",
@@ -239,8 +239,12 @@ export function pick(schema: z.core.$ZodType, value: unknown): unknown {
   );
 }
 
+/** Whose it is, by the id of their record; null once they are gone. */
+export const Person = Id("people").nullable();
+
 export const TableRecord = only({
   id: Id("tables"),
+  ownerId: Person,
   name: Name,
   /** Each write of its rows is recorded as an event; only such a table is nested. */
   primitive: z.boolean(),
@@ -250,6 +254,7 @@ export const TableRecord = only({
 });
 export const FieldRecord = only({
   id: Id("fields"),
+  ownerId: Person,
   tableId: Id("tables"),
   name: Name,
   type: z.enum(FIELD_TYPES),
@@ -270,13 +275,16 @@ export const Cells = z.custom<Record<string, Cell>>(isObject);
 export const RowRecord = only({
   id: Id("rows"),
   tableId: Id("tables"),
-  /** When the row was made and last changed, in its first part only: `checkTimes`. */
+  /** Whose the row is, and when it was made and last changed, in its first part only: `checkFirst`. */
+  ownerId: Person,
   createdAt: Time,
   updatedAt: Time,
   cells: Cells,
 });
 export const FileRecord = only({
   id: Id("files"),
+  /** Who uploaded it; null too for a skill's or a plugin's, which nobody did. */
+  ownerId: Person,
   name: StorableText(MAX_FILE_NAME).min(1),
   mediaType: z.enum([...IMAGE_TYPES, "application/octet-stream"]),
   size: z.int().min(0).max(MAX_FILE_BYTES),
@@ -291,7 +299,7 @@ export const Manifest = only({
   workspace: DisplayName,
   counts: only({
     ...({ tables: Count, fields: Count, rows: Count, files: Count } satisfies Record<(typeof DATA_KINDS)[number], typeof Count>),
-    // Absent, with its entry, from an archive written before the kind existed.
+    // Absent with its entry.
     ...(Object.fromEntries(SETUP_KINDS.map((kind) => [kind, Count.optional()])) as Record<SetupKind, z.ZodOptional<typeof Count>>),
   }),
   entries: z
@@ -368,9 +376,11 @@ export function checkImage(entry: string, mediaType: string, head: Uint8Array): 
   if (mediaType !== "application/octet-stream" && detectImage(head) !== mediaType) refuse("archive.notImage", { entry });
 }
 
-/** Checks that the first part of a row in several gives both its times, and that a later one gives none. */
-export function checkTimes(part: Record<string, unknown>, record: string, first: boolean): void {
-  for (const at of ["createdAt", "updatedAt"]) if ((part[at] !== undefined) !== first) refuse("archive.record", { record, at });
+/** What a row's first part gives, and no other. */
+export const FIRST = ["ownerId", "createdAt", "updatedAt"] as const;
+/** Checks that the first part of a row in several gives whose it is and both its times, and that a later one gives none. */
+export function checkFirst(part: Record<string, unknown>, record: string, first: boolean): void {
+  for (const at of FIRST) if ((part[at] !== undefined) !== first) refuse("archive.record", { record, at });
 }
 
 /** Checks that each cell is of a field of the row's table, and holds a value that field takes. */

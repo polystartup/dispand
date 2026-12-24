@@ -28,11 +28,14 @@ The format writes to and reads from named entries (`EntryWriter`, `EntryReader` 
 Ids are `t1`, `f3`, `r120` or `a7`: a table's, a field's, a row's or a file's. The setup's have their own prefixes.
 
 ```json
-{"id":"t2","name":"Contacts","primitive":true,"parentFieldId":"f11","parentRequired":true}
-{"id":"f8","tableId":"t1","name":"Status","type":"single-select","choices":[{"id":"c1","label":"Active"}],"position":7,"referencesTableId":null}
-{"id":"r1","tableId":"t1","createdAt":"2026-01-02T03:04:05.123456Z","updatedAt":"2026-01-05T06:07:08Z","cells":{"f1":"Acme","f7":["a1"],"f8":"c1","f9":"r3"}}
-{"id":"a1","name":"logo.png","mediaType":"image/png","size":8120,"entry":"files/a1"}
+{"id":"t2","ownerId":"p1","name":"Contacts","primitive":true,"parentFieldId":"f11","parentRequired":true}
+{"id":"f8","ownerId":"p1","tableId":"t1","name":"Status","type":"single-select","choices":[{"id":"c1","label":"Active"}],"position":7,"referencesTableId":null}
+{"id":"r1","tableId":"t1","ownerId":"p2","createdAt":"2026-01-02T03:04:05.123456Z","updatedAt":"2026-01-05T06:07:08Z","cells":{"f1":"Acme","f7":["a1"],"f8":"c1","f9":"r3"}}
+{"id":"a1","ownerId":null,"name":"logo.png","mediaType":"image/png","size":8120,"entry":"files/a1"}
 ```
+
+`ownerId` is whose each is: the id of one of the archive's `people` (below), or `null` once they are gone. A file's is who
+uploaded it, `null` for one in a skill or a plugin.
 
 - **Table:** nested under another when `parentFieldId` names its reference field to that table; `parentRequired` says
   whether every row must name a parent row. Only a `primitive` table is nested. Two tables may have the same name, since a
@@ -49,7 +52,7 @@ Ids are `t1`, `f3`, `r120` or `a7`: a table's, a field's, a row's or a file's. T
   table only name it.
 
 A record may pass the ceiling of a line many times over. It is then written in parts (`parts.ts`), one line each, one after
-the other: every part repeats the `id`, and a row's its `tableId`, while a row's first part alone has its two times; every
+the other: every part repeats the `id`, and a row's its `tableId`, while a row's first part alone has its owner and its two times; every
 part but the last has `"more":true`; and each adds
 at least one key or list item. A list goes on where the part before left it. When its last item is an object that has
 `"more":true` too, the next part's first item goes on with that one. What a line has room for is never cut, so a cell is
@@ -57,7 +60,7 @@ always whole: the largest, a long text of 100,000 characters each escaped in six
 for a line (an item's `content`, a page's `code`) is a list of its pieces. `counts` counts lines: each part is one.
 
 ```json
-{"id":"r2","tableId":"t1","createdAt":"2026-01-02T03:04:05.123456Z","updatedAt":"2026-01-05T06:07:08Z","cells":{"f1":"Acme","f2":"A very long text…"},"more":true}
+{"id":"r2","tableId":"t1","ownerId":"p2","createdAt":"2026-01-02T03:04:05.123456Z","updatedAt":"2026-01-05T06:07:08Z","cells":{"f1":"Acme","f2":"A very long text…"},"more":true}
 {"id":"r2","tableId":"t1","cells":{"f12":"Another…"}}
 {"id":"w1","ownerId":"p1",…,"def":{"trigger":{…},"steps":[{"id":"add","type":"data",…,"inputs":[{"fieldId":"f1",…}],"more":true}]},"more":true}
 {"id":"w1","def":{"steps":[{"inputs":[{"fieldId":"f2",…}]},{"id":"ask","type":"agent",…}],"edges":[…]},"schedule":null}
@@ -70,7 +73,6 @@ These columns have no place in a record, and an import fills them in:
 | Column | Why |
 | --- | --- |
 | `workspace_id` of tables and attachments | The workspace it is loaded into |
-| `owner_id` of tables, fields, rows and attachments | Not in the archive yet: only the setup's records name people |
 | `plugin_id`, `plugin_component` and `definition` of tables, `plugin_field` of fields | They are in the plugin's own record (below) |
 | `created_at` and `updated_at` of tables | No page shows them. `tables.list` gives when a table or its fields last changed: once loaded, that is the load |
 | `created_at` of attachments | Never shown. The sweep of unused files counts from it, so a file loaded starts anew |
@@ -191,8 +193,8 @@ It trusts nothing in the archive. In order, each only once the one before found 
 4. What records name: tables, fields, rows, files and entries, then what the setup names (`IDS`), and what a workspace has
    only one of (`checks.ts`), such as a tool's name or a webhook's address. No id is used twice, and a list
    of ids or of files' paths (`DISTINCT`, `ids.ts`) holds each once. The parts of a record are joined, and refused
-   when one names another table, gives a key or a cell again or adds nothing, when a row's time is missing from the first
-   or on a later one, when they don't follow each other, or when the last is missing.
+   when one names another table, gives a key or a cell again or adds nothing, when a row's owner or time is missing from
+   the first or on a later one, when they don't follow each other, or when the last is missing.
 
 The ceilings (`format.ts`) are checked from the manifest, then again while reading:
 
@@ -281,8 +283,8 @@ means changes, and then a step goes at the end of `UPGRADES` (`upgrades.ts`) tha
 the new one's. An older archive goes through every step from its format on; a newer one is refused, with a message that
 says to update the install.
 
-It is still 1: no release has written an archive yet, so what a record means may change until one does. An archive written
-before the setup existed has neither its entries nor their counts, and reads as a workspace with none.
+It is still 1: no release has written an archive yet, so what a record means may change until one does. An archive with
+neither the setup's entries nor their counts reads as a workspace with none.
 
 ## What it never holds
 

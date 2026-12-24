@@ -38,8 +38,8 @@ import {
   TableRecord,
   withHead,
 } from "./format.ts";
-import { checkChange, checkTables, type Held, once, setupChecker } from "./checks.ts";
-import { dropRepeats, idsInCode } from "./ids.ts";
+import { checkChange, checkData, type Held, once, setupChecker } from "./checks.ts";
+import { checkIds, dropRepeats, type Has, idsInCode } from "./ids.ts";
 import { keptNames } from "../tools/store.ts";
 import { MAX_PERSON_NAME } from "../text.ts";
 import { bytesOf, partsOf, valuesOf } from "./parts.ts";
@@ -53,7 +53,7 @@ secrets/secrets.jsonl can use them. Keep the archive encrypted, and never pass o
 manifest.json               what the archive holds: its format, how many records of each kind, and each entry's size and SHA-256
 workspace/tables.jsonl      the tables, one JSON record per line; in any entry, a large one is several, all but its last with "more"
 workspace/fields.jsonl      the tables' fields
-workspace/rows.jsonl        the tables' rows, with when each was made and last changed, and their cells by field id
+workspace/rows.jsonl        the tables' rows, with whose each is, when it was made and last changed, and their cells by field id
 workspace/files.jsonl       the files in cells, skills and plugins: name, media type and size
 files/                      each file's bytes, under its id in the archive
 workspace/people.jsonl      the workspace's people, and who made what the records say: name, e-mail address, role and profile
@@ -131,36 +131,40 @@ export async function writeArchive(out: EntryWriter, model: ArchiveModel & Parti
   // The README and each kind's records have an entry too.
   if (1 + KINDS.length + model.files.length > MAX_ENTRIES) refuse("archive.tooManyEntries", { max: MAX_ENTRIES });
   const tables = byId(
-    model.tables.map(({ id, name, primitive, parentFieldId, parentRequired }) =>
-      parseRecord(TableRecord, { id, name, primitive, parentFieldId, parentRequired }, id),
+    model.tables.map(({ id, ownerId, name, primitive, parentFieldId, parentRequired }) =>
+      parseRecord(TableRecord, { id, ownerId, name, primitive, parentFieldId, parentRequired }, id),
     ),
   );
   const fields = byId(
-    model.fields.map(({ id, tableId, name, type, choices, position, referencesTableId }) =>
-      parseRecord(FieldRecord, { id, tableId, name, type, choices: choices.map((c) => ({ id: c.id, label: c.label })), position, referencesTableId }, id),
+    model.fields.map(({ id, ownerId, tableId, name, type, choices, position, referencesTableId }) =>
+      parseRecord(
+        FieldRecord,
+        { id, ownerId, tableId, name, type, choices: choices.map((c) => ({ id: c.id, label: c.label })), position, referencesTableId },
+        id,
+      ),
     ),
   );
-  const files = byId(model.files.map(({ id, name, mediaType, size }) => parseRecord(FileRecord, { id, name, mediaType, size, entry: fileEntry(id) }, id)));
-  const found: Partial<Record<Kind, Map<string, unknown>>> = { tables, fields, files };
-  checkTables(
-    tables,
-    fields,
-    (kind, id) => !!found[kind]?.has(id),
-    (check) => check(),
+  const files = byId(
+    model.files.map(({ id, ownerId, name, mediaType, size }) => parseRecord(FileRecord, { id, ownerId, name, mediaType, size, entry: fileEntry(id) }, id)),
   );
+  const measure = measurer();
+  const held = heldSetup(model, measure);
+  const found: Partial<Record<Kind, Map<string, unknown>>> = { tables, fields, files, ...held };
+  const has: Has = (kind, id) => !!found[kind]?.has(id);
+  checkData({ tables, fields, files }, has, (check) => check());
   const tableOfFile = new Map<string, string>();
   const streams = streamsOf(model);
-  const held = await checkSetup(model, streams, { tables, fields, files }, tableOfFile);
+  await checkSetup(model, streams, { tables, fields, files, held }, measure, tableOfFile);
 
   await add(README, single(encode(README_TEXT)));
   await addRecords("tables", tables.values());
   await addRecords("fields", fields.values());
   async function* rows() {
     for await (const row of streams.rows) {
-      const table = tables.get(row.tableId) ?? refuse("archive.noTable", { record: row.id, id: row.tableId });
+      checkIds("rows", row, has);
       checkCells(row, fields);
       checkFiles(row, fields, files, tableOfFile);
-      checkParent(row, table, fields);
+      checkParent(row, tables.get(row.tableId)!, fields);
       yield row;
     }
   }
@@ -267,21 +271,9 @@ function measurer() {
   };
 }
 
-/**
- * Checks the whole setup as the reader will, and gives what of it is held whole. Items and changes are read here, then
- * again as they are written; so are the rows when a page or a change names one, to see that it is there. `tableOfFile`
- * gets the table of each file a change names.
- */
-async function checkSetup(
-  model: ArchiveModel & Partial<SetupModel>,
-  streams: Streams,
-  data: { tables: Map<string, ArchiveTable>; fields: Map<string, ArchiveField>; files: Map<string, unknown> },
-  tableOfFile: Map<string, string>,
-): Promise<Held> {
-  readAgain(model.items);
-  readAgain(model.changes);
-  const measure = measurer();
-  const held = Object.fromEntries(
+/** What of the setup is held whole, each record as its schema reads it. */
+function heldSetup(model: Partial<SetupModel>, measure: ReturnType<typeof measurer>): Held {
+  return Object.fromEntries(
     HELD_KINDS.map((kind) => {
       const schema: z.ZodType<{ id: string }> = SETUP[kind];
       const records = byId((model[kind] ?? []).map((record) => parseRecord(schema, made(kind, schema, record), record.id)));
@@ -290,7 +282,23 @@ async function checkSetup(
       return [kind, records];
     }),
   ) as unknown as Held;
+}
 
+/**
+ * Checks the whole setup as the reader will. Items and changes are read here, then
+ * again as they are written; so are the rows when a page or a change names one, to see that it is there. `tableOfFile`
+ * gets the table of each file a change names.
+ */
+async function checkSetup(
+  model: ArchiveModel & Partial<SetupModel>,
+  streams: Streams,
+  data: { tables: Map<string, ArchiveTable>; fields: Map<string, ArchiveField>; files: Map<string, unknown>; held: Held },
+  measure: ReturnType<typeof measurer>,
+  tableOfFile: Map<string, string>,
+): Promise<void> {
+  readAgain(model.items);
+  readAgain(model.changes);
+  const { held } = data;
   /** The rows and files that pages and changes name: only their tables are kept, never every row's. */
   const named = new Set<string>();
   for (const { approvals } of held.pages.values())
@@ -313,7 +321,7 @@ async function checkSetup(
     }
   }
 
-  const found: Partial<Record<Kind, Map<string, unknown>>> = { ...data, ...held, rows: tableOfRow };
+  const found: Partial<Record<Kind, Map<string, unknown>>> = { tables: data.tables, fields: data.fields, files: data.files, ...held, rows: tableOfRow };
   const check = setupChecker(held, (kind, id) => !!found[kind]?.has(id));
   for (const kind of HELD_KINDS) for (const record of held[kind].values()) check(kind, record);
   for await (const item of streams.items) {
@@ -325,7 +333,6 @@ async function checkSetup(
     check("changes", change);
     checkChange(change, data.fields, data.files, tableOfFile, tableOfRow);
   }
-  return held;
 }
 
 function byId<T extends { id: string }>(items: T[]): Map<string, T> {

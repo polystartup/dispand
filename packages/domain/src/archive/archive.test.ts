@@ -38,6 +38,7 @@ import { writeArchive } from "./write.ts";
 
 const field = (id: string, tableId: string, position: number, over: Partial<ArchiveField> = {}): ArchiveField => ({
   id,
+  ownerId: null,
   tableId,
   name: `Field ${id}`,
   type: "text",
@@ -50,9 +51,9 @@ const field = (id: string, tableId: string, position: number, over: Partial<Arch
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 const TABLES = [
-  { id: "t1", name: "Companies", primitive: false, parentFieldId: null, parentRequired: false },
+  { id: "t1", ownerId: null, name: "Companies", primitive: false, parentFieldId: null, parentRequired: false },
   // Each contact belongs to a company: nested under it by its reference field.
-  { id: "t2", name: "Contacts", primitive: true, parentFieldId: "f11", parentRequired: true },
+  { id: "t2", ownerId: null, name: "Contacts", primitive: true, parentFieldId: "f11", parentRequired: true },
 ];
 const FIELDS = [
   field("f1", "t1", 0, { name: "Name" }),
@@ -67,8 +68,8 @@ const FIELDS = [
   field("f10", "t2", 0),
   field("f11", "t2", 1, { type: "reference", referencesTableId: "t1" }),
 ];
-/** When a row was made and last changed: its first record gives both. */
-const TIMES = { createdAt: "2026-01-02T03:04:05.123456Z", updatedAt: "2026-02-03T04:05:06.789Z" };
+/** Whose a row is, and when it was made and last changed: its first record gives them. */
+const TIMES = { ownerId: null, createdAt: "2026-01-02T03:04:05.123456Z", updatedAt: "2026-02-03T04:05:06.789Z" };
 const ROWS: ArchiveRow[] = [
   {
     id: "r1",
@@ -92,8 +93,8 @@ const ROWS: ArchiveRow[] = [
   { id: "r4", tableId: "t1", ...TIMES, cells: {} },
 ];
 const FILES = [
-  { id: "a1", name: "../logo.png", mediaType: "image/png" as const, size: PNG.length, bytes: PNG },
-  { id: "a2", name: "empty.txt", mediaType: "application/octet-stream" as const, size: 0, bytes: new Uint8Array() },
+  { id: "a1", ownerId: null, name: "../logo.png", mediaType: "image/png" as const, size: PNG.length, bytes: PNG },
+  { id: "a2", ownerId: null, name: "empty.txt", mediaType: "application/octet-stream" as const, size: 0, bytes: new Uint8Array() },
 ];
 
 const model = (over: Partial<ArchiveModel> = {}): ArchiveModel => ({
@@ -159,7 +160,7 @@ test("a table's rows keep their times and their order", async () => {
   ]);
   const made = await times();
   expect(made.map((r) => r.createdAt)).toEqual(["2026-03-04T05:06:07.123456Z", "2026-03-04T05:06:07.123457Z", "2026-03-05T00:00:00.000000Z"]);
-  const rows = made.map((r, i) => ({ id: `r${i + 1}`, tableId: "t1", ...r, cells: {} }));
+  const rows = made.map((r, i) => ({ id: `r${i + 1}`, tableId: "t1", ownerId: null, ...r, cells: {} }));
   const read = await readArchive(await written({ tables: [TABLES[0]!], fields: [field("f1", "t1", 0)], rows: each(rows), files: [] }));
   if (!read.ok) throw new Error(JSON.stringify(read.problems));
   const loaded = await all(read.model.rows);
@@ -225,14 +226,14 @@ test("the manifest comes last and lists every other entry with its size and hash
 });
 
 test("properties a record doesn't have are never written", async () => {
-  const extra = { ownerId: "user_secret", workspaceId: "ws_secret" };
+  const extra = { userId: "user_secret", workspaceId: "ws_secret" };
   const archive = await written({
     tables: TABLES.map((t) => ({ ...t, ...extra })),
     fields: FIELDS.map((f) => ({ ...f, ...extra, choices: f.choices.map((c) => ({ ...c, ...extra })) })),
     rows: each(ROWS.map((r) => ({ ...r, ...extra }))),
     files: FILES.map((f) => ({ ...f, ...extra, bytes: each([f.bytes]) })),
   });
-  for (const bytes of archive.bytes.values()) expect(decode(bytes)).not.toMatch(/ownerId|workspaceId|_secret/);
+  for (const bytes of archive.bytes.values()) expect(decode(bytes)).not.toMatch(/userId|workspaceId|_secret/);
   expect((await readArchive(archive)).ok).toBe(true);
 });
 
@@ -271,6 +272,7 @@ test("100,000 rows and their files stream through without being held", { timeout
     rows: rows(),
     files: [1, 2, 3].map((n) => ({
       id: `a${n}`,
+      ownerId: null,
       name: "b",
       mediaType: "application/octet-stream",
       size: 5 * megabyte.length,
@@ -354,8 +356,8 @@ test("an older format's manifest and records go through one step per format, old
 
 test("a key or a record kind the format doesn't have is refused", async () => {
   const archive = await written();
-  forgeRecord(archive, "tables", "t1", (t) => (t.ownerId = "u1"));
-  expect(await problems(archive)).toEqual([{ key: "archive.unknownKey", values: { record: "t1", key: "ownerId" } }]);
+  forgeRecord(archive, "tables", "t1", (t) => (t.userId = "u1"));
+  expect(await problems(archive)).toEqual([{ key: "archive.unknownKey", values: { record: "t1", key: "userId" } }]);
   const kind = await written();
   editManifest(kind, (m) => (m.counts.robots = 1));
   expect(await problems(kind)).toEqual([{ key: "archive.unknownKey", values: { record: "manifest.json", key: "robots" } }]);
@@ -617,6 +619,11 @@ test("the parts of a row follow each other, are of one table, and each adds a ce
     [[start({ f1: "a" }, true), part({ f3: 1, f1: "b" })], { key: "archive.partTwice", values: { record: "r4", at: "cells.f1" } }],
     [[start({ f1: "a" }, true), part({})], { key: "archive.partEmpty", values: { record: "r4" } }],
     [[start({}, true), part({ f1: "a" })], { key: "archive.partEmpty", values: { record: "r4" } }],
+    [[start({ f1: "a" }, true), part({ f3: 1 }, undefined, { ownerId: null })], { key: "archive.record", values: { record: "r4", at: "ownerId" } }],
+    [
+      [part({ f1: "a" }, true, { createdAt: TIMES.createdAt, updatedAt: TIMES.updatedAt }), part({ f3: 1 })],
+      { key: "archive.record", values: { record: "r4", at: "ownerId" } },
+    ],
     [[start({ f1: "a" }, true), r9], { key: "archive.partsApart", values: { record: "r4" } }],
     [[start({ f1: "a" }, true)], { key: "archive.partMissing", values: { record: "r4" } }],
     // One wrong part is one problem: the parts after it are still the row's.
@@ -742,10 +749,17 @@ test("the writer refuses a row of no table, without its required parent, or nami
 
 test("the files entry has room for the longest record of as many files as an archive may have", async () => {
   // Each character of a name takes up to six bytes.
-  const file = { id: `a${"9".repeat(15)}`, name: "\u0001".repeat(MAX_FILE_NAME), mediaType: "application/octet-stream" as const, size: 0, bytes: each([]) };
+  const file = {
+    id: `a${"9".repeat(15)}`,
+    ownerId: null,
+    name: "\u0001".repeat(MAX_FILE_NAME),
+    mediaType: "application/octet-stream" as const,
+    size: 0,
+    bytes: each([]),
+  };
   const record = (await written({ rows: each([]), files: [file] })).bytes.get("workspace/files.jsonl")!.length;
-  // Its size takes up to eight digits.
-  expect((record + 7) * MAX_ENTRIES).toBeLessThanOrEqual(maxBytes("workspace/files.jsonl"));
+  // Its size takes up to eight digits, and its owner's id eighteen bytes where none takes four.
+  expect((record + 7 + 14) * MAX_ENTRIES).toBeLessThanOrEqual(maxBytes("workspace/files.jsonl"));
 });
 
 test("two fields an install took for different, and no other would, stop the export and are named", async () => {
