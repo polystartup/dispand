@@ -60,6 +60,32 @@
   plugin's server (code from Dispand, in a session or a poll) runs in a worker of its own, its
   files read-only and its data folder writable; only the docker client, the machine's own
   runner tools and CLIs' start-up checks run in the supervisor.
+- **A runner tool with its own image runs in a worker of its own** (`sandbox.image` in the
+  runner's config, pinned by digest: the Browser). Such a server reads what any site sends it, and
+  a browser runs with its own sandbox off, so a hostile page may get code execution in it: the
+  worker is what holds. Its listing and each session's use start a worker from that image
+  (`Sandbox.toolWorker`, `serveToolInWorker`), with the config's `command` as entrypoint, under
+  the sandbox contract, plus: an empty scratch folder of its own, a tmpfs of 256 MiB, as its only
+  writable folder (no bind mount at all: no run folder, no transcripts, no Claude Code, nothing of
+  the runner's home, config or state disk), only its own
+  `env`, no model forwarder (`model: false`: every request but a CONNECT gets 403), fixed limits
+  (`TOOL_LIMITS`: 1.5 GiB, which its tmpfs mounts count in, `/tmp` and the homes at 512 MiB each; 512
+  processes), and a **public-internet-only route**: on top of the
+  list above, the proxy refuses every private and special-purpose range (RFC 1918, shared,
+  benchmarking, documentation, multicast, reserved; IPv6 outside global unicast, NAT64, 6to4 and
+  Teredo, AS112; `PUBLIC_ONLY` in `egress.ts`), on every address the name resolves to, and connects to the
+  address it checked; it tunnels to port 443 only, so plain http and other services have no route.
+  A refused address fails in the tool as a bare network error, so `mcp-proxy` adds to each of its failed
+  results what this route refuses (`PUBLIC_ONLY_NOTE`), for the agent to tell the person why.
+  Its output can't grow anything outside it either: `mcp-proxy` reads it one message at a time (the rest waits in
+  its pipe) and stops a server whose message passes 64 Mi characters (`MAX_LINE`), Docker keeps no log of it
+  (`--log-driver none`), and an image that declares a volume, which Docker would back with the host's disk, is refused. One worker per session: the session ends only once the runtime confirms it is gone. It never polls, whatever its config says. It runs only under gVisor: under
+  runc, or on the bare install, a session that names it is refused before it starts, and its
+  listing too. The supervisor pulls the configured images at its start (a session never waits on
+  a registry: each start runs `--pull never`); until Docker holds one, the tool says it isn't
+  ready yet. Only the runner's own config names the image and the limits: the server only names
+  the tool. Out of scope: what any internet client can do, browsing public sites and sending them
+  what the agent typed (those actions ask, see the catalog's Browser entry).
 - **A worker's session reaches its tools only through the CLI's own channel**
   (`apps/runner/src/sandbox/tools.ts`). The supervisor connects to every MCP server the session
   gets (the Job's `job`, and `job_tools` unless the Job is restricted, with the Job's token; runner tools through `mcp-proxy`) and

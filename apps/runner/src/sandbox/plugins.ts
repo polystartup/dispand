@@ -1,10 +1,13 @@
 // A plugin's stdio server (code fetched from Dispand) runs in a worker of its own: its files
 // read-only, its data folder writable, a scratch CLI home, and the worker's route out.
 import { randomUUID } from "node:crypto";
-import { rm } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
+import type { RunnerConfig } from "../config.ts";
+import type { LocalServer } from "../mcp.ts";
 import type { Launch as PluginLaunch } from "../plugin-servers.ts";
-import type { Sandbox } from "./worker.ts";
+import { Told } from "../failure.ts";
+import { type Sandbox, TOOL_NEEDS_GVISOR, type Worker } from "./worker.ts";
 
 /** The launch that starts the plugin in its worker (`docker run -i …`), for whoever started it before, and that worker's removal. */
 export async function serveInWorker(
@@ -33,4 +36,66 @@ export async function serveInWorker(
       await rm(cliHome, { recursive: true, force: true });
     },
   };
+}
+
+/** A runner tool whose config names its own image (`sandbox.image`). */
+export type SandboxedTool = NonNullable<RunnerConfig["mcpServers"]>[string] & { sandbox: { image: string } };
+
+/**
+ * The launch that starts a runner tool in a worker of its own (`Sandbox.toolWorker`), from its
+ * pinned image, with an empty scratch folder of its own as its only folder, and that worker's
+ * removal, which takes the scratch folder too.
+ */
+export async function serveToolInWorker(
+  sandbox: Sandbox,
+  server: SandboxedTool,
+  root: string,
+): Promise<{ launch: PluginLaunch & { secrets: string[] }; remove(): Promise<void> }> {
+  const scratch = join(root, "cli", `tool-${randomUUID()}`);
+  await mkdir(scratch, { recursive: true, mode: 0o700 });
+  const remove = () => rm(scratch, { recursive: true, force: true });
+  const env = server.env ?? {};
+  let worker: Worker | undefined;
+  try {
+    const started = (worker = await sandbox.toolWorker(server.sandbox.image, scratch));
+    const run = started.command([server.command, ...(server.args ?? [])], scratch, env);
+    return {
+      // Its own values stay the supervisor's to redact (they reach the worker by file only).
+      launch: { command: run.command, args: run.args, env: run.env, cwd: scratch, secrets: Object.values(env) },
+      remove: async () => {
+        await started.remove();
+        await remove();
+      },
+    };
+  } catch (err) {
+    // Its route and network too, when the worker was set up but its command couldn't be.
+    await worker?.remove().catch(() => undefined);
+    await remove();
+    throw err;
+  }
+}
+
+/**
+ * How a listing or a poll starts one of the machine's own servers: on the machine as its config says, or in its own
+ * worker from its image. Such a tool reads what the internet sends it: a poll never starts it.
+ */
+export async function startLocal(
+  name: string,
+  servers: RunnerConfig["mcpServers"],
+  sandbox: Sandbox | undefined,
+  root: string,
+  poll = false,
+): Promise<{ s: LocalServer; done: () => Promise<void> }> {
+  const server = servers && Object.hasOwn(servers, name) ? servers[name] : undefined;
+  if (!server) throw new Error(`this runner has no MCP server ${name} in its config`);
+  if (!server.sandbox) return { s: server, done: async () => {} };
+  if (poll) throw new Error("this runner tool runs in a worker of its own: it allows no polls on this runner");
+  if (!sandbox) throw new Error(TOOL_NEEDS_GVISOR);
+  // The runner's own words only: a folder's or Docker's error would name the runner's paths.
+  const served = await serveToolInWorker(sandbox, server as SandboxedTool, root).catch((err: unknown) => {
+    if (err instanceof Told) throw err;
+    console.error(`dispand-runner: a runner tool's worker didn't start: ${(err as Error).message}`);
+    throw new Error("this runner tool's worker didn't start: see the runner's log");
+  });
+  return { s: served.launch, done: () => served.remove().catch(() => undefined) };
 }

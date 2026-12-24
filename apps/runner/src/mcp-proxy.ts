@@ -19,6 +19,8 @@ export const ProxySpec = z.object({
   env: z.record(z.string(), z.string()),
   cwd: z.string().min(1),
   files: z.url().optional(),
+  /** Added to each failed result: for a tool on the public-only route, what that route refuses (`PUBLIC_ONLY_NOTE`). */
+  note: z.string().optional(),
 });
 export type ProxySpec = z.infer<typeof ProxySpec>;
 
@@ -27,6 +29,32 @@ export const PROXY_SPEC = "DISPAND_PROXY";
 export const PROXY_TOKEN = "DISPAND_JOB_TOKEN";
 
 const UPLOAD_TIMEOUT_MS = 120_000;
+/** The longest message a server may send (a screenshot fits many times over): a longer one stops it. */
+export const MAX_LINE = 64 * 1024 * 1024;
+
+/**
+ * `stream`'s lines, as readline gives them, but bounded: past `max` characters without a newline, `onOverflow`
+ * runs and the rest of that line is dropped, so a server (a worker a hostile page took over) can't grow the proxy.
+ */
+export function boundedLines(stream: Readable, max: number, onLine: (line: string) => void, onOverflow: () => void): void {
+  let pending: string[] = [];
+  let size = 0;
+  stream.setEncoding("utf8");
+  stream.on("data", (chunk: string) => {
+    let start = 0;
+    for (let end = chunk.indexOf("\n"); end >= 0; end = chunk.indexOf("\n", start)) {
+      if (size >= 0 && size + end - start > max) onOverflow();
+      else if (size >= 0) onLine((pending.join("") + chunk.slice(start, end)).replace(/\r$/, ""));
+      [pending, size, start] = [[], 0, end + 1];
+    }
+    if (size < 0 || start === chunk.length) return;
+    pending.push(chunk.slice(start));
+    size += chunk.length - start;
+    if (size > max) [pending, size] = [[], -1];
+    if (size < 0) onOverflow();
+  });
+  stream.on("end", () => size > 0 && onLine(pending.join("")));
+}
 
 type FileOut = { name: string; base64: string };
 type Json = Record<string, unknown>;
@@ -94,6 +122,13 @@ export async function withoutFiles(result: Json, keep: (files: FileOut[]) => Pro
   };
 }
 
+/** A failed result with `note` added as its last text; any other result as it is. */
+function noted(result: Json, note: string | undefined): Json {
+  if (!note || result.isError !== true) return result;
+  const content = Array.isArray(result.content) ? (result.content as unknown[]) : [];
+  return { ...result, content: [...content, { type: "text", text: note }] };
+}
+
 function parse(line: string): Json | null {
   try {
     const value: unknown = JSON.parse(line);
@@ -107,7 +142,7 @@ function parse(line: string): Json | null {
  * Runs `spec`'s server and relays between it and `input`/`output` (the CLI) until it exits;
  * resolves with its exit code. The server gets the proxy's environment without any `DISPAND_*`
  * variable, plus its own `env`, and starts in `spec.cwd`. Without a token or a files URL (a
- * session without a Job), results go through untouched.
+ * session without a Job), results go through untouched, but a failed one gets `spec.note`.
  */
 export function runProxy(spec: ProxySpec, token: string | undefined, input: Readable = process.stdin, output: Writable = process.stdout): Promise<number> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("DISPAND_")));
@@ -115,11 +150,12 @@ export function runProxy(spec: ProxySpec, token: string | undefined, input: Read
   // The CLI stopping the proxy stops its server, as when it ran the server itself.
   for (const signal of ["SIGTERM", "SIGINT"] as const) process.once(signal, () => child.kill(signal));
   const keep = spec.files && token ? (files: FileOut[]) => sendFiles(spec.files!, token, files) : undefined;
+  const watch = keep !== undefined || spec.note !== undefined;
   /** The ids of the CLI's `tools/call` requests still waiting for their response. */
   const calls = new Set<string>();
   const fromCli = createInterface({ input, crlfDelay: Infinity });
   fromCli.on("line", (line) => {
-    const msg = keep ? parse(line) : null;
+    const msg = watch ? parse(line) : null;
     if (msg?.method === "tools/call" && msg.id !== undefined) calls.add(JSON.stringify(msg.id));
     child.stdin.write(`${line}\n`);
   });
@@ -127,17 +163,26 @@ export function runProxy(spec: ProxySpec, token: string | undefined, input: Read
   child.stdin.on("error", () => undefined);
   // Every line to the CLI in the order the server sent it: a result being kept holds back what follows.
   let written = Promise.resolve();
-  createInterface({ input: child.stdout, crlfDelay: Infinity }).on("line", (line) => {
-    const msg = keep ? parse(line) : null;
+  // One line at a time: the server's output waits in its pipe, never in the proxy, while a result is kept or the CLI is slow.
+  let queued = 0;
+  const relay = (line: string) => {
+    queued++;
+    child.stdout.pause();
+    const msg = watch ? parse(line) : null;
     const response = msg && msg.method === undefined && msg.id !== undefined && calls.delete(JSON.stringify(msg.id));
     written = written.then(async () => {
       const out =
         response && typeof msg.result === "object" && msg.result !== null
-          ? JSON.stringify({ ...msg, result: await withoutFiles(msg.result as Json, keep!) })
+          ? JSON.stringify({ ...msg, result: noted(keep ? await withoutFiles(msg.result as Json, keep) : (msg.result as Json), spec.note) })
           : line;
       // Written out before the next: the proxy exits once the last line is through.
       await new Promise<void>((done) => output.write(`${out}\n`, () => done()));
+      if (--queued === 0) child.stdout.resume();
     });
+  };
+  boundedLines(child.stdout, MAX_LINE, relay, () => {
+    console.error(`dispand-runner: mcp-proxy: the server sent a message over ${MAX_LINE} characters: it was stopped`);
+    child.kill("SIGKILL");
   });
   return new Promise((resolve) => {
     child.on("error", () => {

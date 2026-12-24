@@ -3,16 +3,18 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { call } from "@orpc/server";
 import { handleJobFiles, router } from "@dispand/domain";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { JOB_FILES_PATH, MAX_FILE_BYTES } from "@dispand/runner-protocol";
-import { expect, onTestFinished, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { attachments, runs } from "../../../packages/domain/src/db/schema.ts";
 import { jobTokenOf } from "../../../packages/domain/src/platform/token.ts";
 import { runnerWithClis, asCli, ownerContext } from "../../../packages/domain/src/runners/test-support.ts";
 import { mcpConfigFor } from "./mcp.ts";
+import { boundedLines, MAX_LINE, runProxy } from "./mcp-proxy.ts";
 
 const entry = { command: process.execPath, args: [resolve("src/main.ts"), "mcp-proxy"] };
 const echo = (env: Record<string, string>) => ({ command: process.execPath, args: [resolve("src/fixtures/echo-mcp.ts")], env });
@@ -113,4 +115,76 @@ test("a server's last long line reaches a slow CLI whole, though the server exit
   const code = await new Promise((done) => proxy.on("close", done));
   expect(code).toBe(0);
   expect(size).toBe((4 << 20) + 1);
+});
+
+test("a server's lines come through as readline gives them, and each one past the bound, across chunks or not, is dropped and stops it, the lines after it kept", async () => {
+  const { PassThrough } = await import("node:stream");
+  const stream = new PassThrough();
+  const lines: string[] = [];
+  let overflows = 0;
+  boundedLines(
+    stream,
+    10,
+    (line) => lines.push(line),
+    () => overflows++,
+  );
+  stream.write('{"a":1}\r\n{"b"');
+  stream.write(":2}\n\nx");
+  stream.write("y".repeat(10));
+  stream.write("z".repeat(50));
+  stream.write("dropped\nafter\n123456789");
+  stream.write("ab\ntail");
+  stream.end();
+  await new Promise((done) => stream.on("end", done));
+  expect(lines).toEqual(['{"a":1}', '{"b":2}', "", "after", "tail"]);
+  expect(overflows).toBe(2);
+});
+
+test("a server faster than the CLI gets every line through, in order: its output waits in its pipe", async () => {
+  const { PassThrough, Writable } = await import("node:stream");
+  const got: string[] = [];
+  // A slow CLI: each write is acknowledged a moment later.
+  const output = new Writable({ write: (chunk: Buffer, _encoding, done) => void setTimeout(() => (got.push(chunk.toString()), done()), 1) });
+  const script = "for (let i = 0; i < 300; i++) process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'note', params: { i } }) + '\\n')";
+  const input = new PassThrough();
+  input.end();
+  const code = await runProxy({ command: process.execPath, args: ["-e", script], env: {}, cwd: homedir() }, undefined, input, output);
+  expect(code).toBe(0);
+  expect(got.map((line) => (JSON.parse(line) as { params: { i: number } }).params.i)).toEqual([...Array(300).keys()]);
+});
+
+test("a server whose message passes the bound is stopped, and nothing of that message reaches the CLI", async () => {
+  const { PassThrough } = await import("node:stream");
+  const output = new PassThrough();
+  let size = 0;
+  output.on("data", (chunk: Buffer) => (size += chunk.length));
+  const script = `process.stdout.write("x".repeat(${MAX_LINE + 1})); setInterval(() => {}, 1000)`;
+  const input = new PassThrough();
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const code = await runProxy({ command: process.execPath, args: ["-e", script], env: {}, cwd: homedir() }, undefined, input, output);
+    expect(code).not.toBe(0);
+    expect(size).toBe(0);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("it was stopped"));
+  } finally {
+    error.mockRestore();
+  }
+});
+
+test("with a note, a failed result gets it as its last text, outside a Job too; a result that didn't fail goes through as it was", async () => {
+  const { PassThrough } = await import("node:stream");
+  const output = new PassThrough();
+  const got: string[] = [];
+  createInterface({ input: output }).on("line", (line) => got.push(line));
+  // Answers each tools/call: the first fails, the second doesn't.
+  const script = `let n = 0; require("readline").createInterface({ input: process.stdin }).on("line", (l) => { const { id } = JSON.parse(l);
+    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: "net::ERR" }], ...(n++ === 0 ? { isError: true } : {}) } }) + "\\n"); });`;
+  const input = new PassThrough();
+  const done = runProxy({ command: process.execPath, args: ["-e", script], env: {}, cwd: homedir(), note: "Refused by design." }, undefined, input, output);
+  for (const id of [1, 2]) input.write(`${JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "go", arguments: {} } })}\n`);
+  await vi.waitFor(() => expect(got).toHaveLength(2));
+  input.end();
+  expect(await done).toBe(0);
+  const texts = got.map((line) => (JSON.parse(line) as { result: { content: { text: string }[] } }).result.content.map((part) => part.text));
+  expect(texts).toEqual([["net::ERR", "Refused by design."], ["net::ERR"]]);
 });

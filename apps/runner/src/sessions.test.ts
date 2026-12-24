@@ -16,7 +16,7 @@ import { fakeCodex } from "./fixtures/fake-codex-bin.ts";
 import { ownCodex } from "./fixtures/npm-codex.ts";
 import { CODEX_DENIAL_UNSUPPORTED } from "./native-permissions.ts";
 import { TOOL_UNCONFIRMED } from "./tool-policy.ts";
-import type { Sandbox, Worker } from "./sandbox/worker.ts";
+import { type Sandbox, TOOL_NEEDS_GVISOR, type Worker } from "./sandbox/worker.ts";
 
 /** `text` with each data block's random tag masked by order of first use (`@dispand/runner-protocol`'s `data-block.ts`): a block closed by another tag differs. */
 function untagged(text: string): string {
@@ -506,6 +506,15 @@ test.each([
   const { base, events, fake, sessions } = await setup();
   await sessions.handle({ type: "session.start", start: { ...start("ses_1", "run_a"), ...extra } });
   expect(events).toEqual([["ses_1", { type: "error", message }]]);
+  expect(fake.calls).toHaveLength(0);
+  await expect(stat(join(base, "root", "runs", "run_a"))).rejects.toThrow();
+});
+
+test("a runner tool with its own image ends the start on a runner without gVisor, before the CLI starts or any folder is made", async () => {
+  const image = `mcr.example/playwright/mcp@sha256:${"a".repeat(64)}`;
+  const { base, events, fake, sessions } = await setup(undefined, undefined, undefined, { mcpServers: { browser: { command: "node", sandbox: { image } } } });
+  await sessions.handle({ type: "session.start", start: { ...start("ses_1", "run_a"), mcpServers: [{ name: "browser", type: "runner", tool: "browser" }] } });
+  expect(events).toEqual([["ses_1", { type: "error", message: TOOL_NEEDS_GVISOR }]]);
   expect(fake.calls).toHaveLength(0);
   await expect(stat(join(base, "root", "runs", "run_a"))).rejects.toThrow();
 });

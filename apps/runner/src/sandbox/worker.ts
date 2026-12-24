@@ -12,7 +12,7 @@ import { BlockList, isIP } from "node:net";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { promisify } from "node:util";
 import { claudeCodeDir, WORKER_CLAUDE_CODE } from "../claude-code.ts";
-import type { RunnerConfig } from "../config.ts";
+import { PINNED_IMAGE, type RunnerConfig } from "../config.ts";
 import {
   checkDestination,
   type EgressOptions,
@@ -130,6 +130,12 @@ export function limitFlags(own: Partial<typeof WORKER_LIMITS> = {}, hostCpus = a
   ];
 }
 
+/**
+ * A runner tool's own worker (`sandbox.image` in the runner's config): a browser, or any server
+ * that reads what the internet sends it. Fixed by the runner, never by its config or the server.
+ */
+export const TOOL_LIMITS = { memory: "1536m", pids: 512, scratch: "256m", tmpfs: "512m" };
+
 export type SandboxOptions = {
   /** The worker image, by digest (`DISPAND_WORKER_IMAGE`). */
   image: string;
@@ -181,6 +187,14 @@ export type Worker = {
   remove(): Promise<void>;
 };
 
+/** Why a runner tool with its own image doesn't start: said before any session starts. */
+export const TOOL_NEEDS_GVISOR =
+  "this runner tool runs only in a worker of its own under gVisor, on the container runner: this runner doesn't run gVisor, so it can't offer it";
+
+/** Added to each failed result of a runner tool with its own image: what its public-only route refuses, for the agent to tell the person. */
+export const PUBLIC_ONLY_NOTE =
+  "If this failed to reach an address: this tool runs on Dispand's runner, which lets it reach only public websites over https (port 443). Addresses on a private or local network, the runner's own machine, and plain http pages are refused by design, and show up as a connection or name resolution error such as net::ERR_TUNNEL_CONNECTION_FAILED or net::ERR_NAME_NOT_RESOLVED.";
+
 /** Where a worker finds each of its conversation's native plugins: `<this>/<plugin id>`, read-only. */
 export const NATIVE_PLUGINS = "/run/plugins";
 /** Where a conversation's Codex requirements go in its worker: Codex's system configuration folder. */
@@ -211,10 +225,16 @@ export class Sandbox {
       marketplace,
       requirements,
       meter,
+      tool,
     }: {
       model?: boolean;
       /** The session's: refusals while it is held, and a report for each call its forwarder sends on the runner's key. */
       meter?: Meter;
+      /**
+       * A runner tool's own worker (`toolWorker`): from `image`, with `workspace` its only folder (no
+       * transcripts, no Claude Code), the public internet only, `argv[0]` its entrypoint, and `TOOL_LIMITS`.
+       */
+      tool?: { image: string };
       relay?: (req: IncomingMessage, res: ServerResponse) => void;
       plugins?: { pluginId: string; dir: string }[];
       marketplace?: string;
@@ -226,13 +246,12 @@ export class Sandbox {
     // only each CLI's transcripts are kept, in the conversation's storage.
     const { claude: claudeConfigDir, codex: codexHome } = CLI_HOMES;
     const transcripts = { claude: join(cliHome, "claude-projects"), codex: join(cliHome, "codex-sessions") };
-    await Promise.all(Object.values(transcripts).map((dir) => mkdir(dir, { recursive: true, mode: 0o700 })));
-    const claudeCode = await this.claudeCode();
+    if (!tool) await Promise.all(Object.values(transcripts).map((dir) => mkdir(dir, { recursive: true, mode: 0o700 })));
+    const claudeCode = tool ? [] : await this.claudeCode();
     // A symlink anywhere on these paths would mount another folder: each must be its own real path.
     for (const dir of [
       workspace,
-      transcripts.claude,
-      transcripts.codex,
+      ...(tool ? [] : [transcripts.claude, transcripts.codex]),
       ...readOnly,
       ...plugins.map((p) => p.dir),
       ...(marketplace ? [marketplace] : []),
@@ -266,8 +285,9 @@ export class Sandbox {
       : await openEgress({
           network: name,
           owner,
-          keys: model && !relay ? (this.options.keys ?? {}) : {},
+          keys: model && !relay && !tool ? (this.options.keys ?? {}) : {},
           hostAddresses: this.hostAddresses(),
+          ...(tool ? { publicOnly: true } : {}),
           ...(relay ? { relay } : meter ? { meter } : {}),
           ...(this.options.origins ? { origins: this.options.origins } : {}),
           ...(this.options.docker ? { docker: this.options.docker } : {}),
@@ -316,13 +336,8 @@ export class Sandbox {
         `${process.getuid!()}:${process.getgid!()}`,
         "--network",
         this.options.network ?? name,
-        ...limitFlags(this.options.limits),
-        "--mount",
-        this.mount(workspace, hostState),
-        "--mount",
-        this.mount(transcripts.claude, hostState, `${CLI_HOMES.claude}/projects`),
-        "--mount",
-        this.mount(transcripts.codex, hostState, `${CLI_HOMES.codex}/sessions`),
+        ...limitFlags(tool ? { ...this.options.limits, memory: TOOL_LIMITS.memory, pids: TOOL_LIMITS.pids, tmpfs: TOOL_LIMITS.tmpfs } : this.options.limits),
+        ...this.ownFlags(tool, argv, workspace, transcripts, hostState),
         ...readOnly.flatMap((dir) => ["--mount", `${this.mount(dir, hostState)},readonly`]),
         // The conversation's native plugins, each read-only at a fixed path: nothing else of the store.
         ...plugins.flatMap(({ pluginId, dir }) => ["--mount", `${this.mount(dir, hostState, `${NATIVE_PLUGINS}/${pluginId}`)},readonly`]),
@@ -338,8 +353,7 @@ export class Sandbox {
         envFile,
         // The worker's own, last: no launch variable replaces its route or paths.
         ...Object.entries(own).flatMap(([key, value]) => ["-e", `${key}=${value}`]),
-        this.options.image,
-        ...argv,
+        ...(tool ? [tool.image, ...argv.slice(1)] : [this.options.image, ...argv]),
       ];
       return { command: docker, args: flags, env: { ...(process.env.PATH ? { PATH: process.env.PATH } : {}), ...dockerEnv() } };
     };
@@ -372,6 +386,101 @@ export class Sandbox {
         if (envDir) rmSync(envDir, { recursive: true, force: true });
       },
     };
+  }
+
+  /**
+   * A runner tool's own worker, from its pinned `image`, with `scratch` (an empty folder of the
+   * state directory) its only folder: no run folder, no runner home, no model route, the public
+   * internet only. Only under gVisor: the server inside may run what any page sends it, and under
+   * runc it would share the host's kernel. Its image must be pulled already (`pull`).
+   */
+  async toolWorker(image: string, scratch: string): Promise<Worker> {
+    if (this.options.runtime !== "runsc") throw new Told(TOOL_NEEDS_GVISOR);
+    if (!PINNED_IMAGE.test(image)) throw new Told("a runner tool's image must be pinned by its digest (name@sha256:…)");
+    const held = await this.pulled(image);
+    if (held === undefined) throw new Told("this runner tool's image isn't ready yet: the runner is pulling it, try again in a few minutes");
+    // Docker backs an image's declared volume with the host's disk, past every limit of the worker's.
+    if (held) throw new Told("this runner tool's image declares a volume: the runner runs only images without one");
+    return this.worker(scratch, scratch, [], { model: false, tool: { image } });
+  }
+
+  /**
+   * The images of the runner's tools that run in a worker of their own, pulled at its start (a config change needs a
+   * restart anyway) once the host passed the self-test; under runc, the owner is told those tools can't run.
+   */
+  pullTools(servers: { sandbox?: { image: string } }[], verified: boolean): void {
+    const images = [...new Set(servers.flatMap((server) => (server.sandbox ? [server.sandbox.image] : [])))];
+    if (images.length === 0) return;
+    if (this.options.runtime !== "runsc") console.error(`dispand-runner: ${TOOL_NEEDS_GVISOR}`);
+    else if (verified) void this.pull(images);
+  }
+
+  /** The images of the runner's tools, pulled one after the other; a failed one is pulled again at its next use. */
+  pull(images: string[]): Promise<void> {
+    return images.reduce<Promise<void>>((done, image) => done.then(() => this.pulling(image)), Promise.resolve());
+  }
+
+  private readonly pulls = new Map<string, Promise<void>>();
+
+  private pulling(image: string): Promise<void> {
+    let pull = this.pulls.get(image);
+    if (!pull) {
+      const env = { PATH: process.env.PATH, ...dockerEnv() };
+      pull = run(this.options.docker ?? "docker", ["pull", "-q", image], { env, maxBuffer: 1 << 20 }).then(
+        () => console.log(`dispand-runner: a runner tool's image is ready: ${image}`),
+        (err: { stderr?: string }) => console.error(`dispand-runner: a runner tool's image couldn't be pulled: ${(err.stderr ?? "").trim().slice(0, 300)}`),
+      );
+      void pull.finally(() => this.pulls.delete(image));
+      this.pulls.set(image, pull);
+    }
+    return pull;
+  }
+
+  /** Whether the image declares a volume, once Docker holds it; until then, a pull starts. */
+  private async pulled(image: string): Promise<boolean | undefined> {
+    const env = { PATH: process.env.PATH, ...dockerEnv() };
+    const volumes = await run(this.options.docker ?? "docker", ["image", "inspect", "-f", "{{len .Config.Volumes}}", image], { env }).then(
+      ({ stdout }) => stdout.trim() !== "0",
+      () => undefined,
+    );
+    if (volumes === undefined) void this.pulling(image);
+    return volumes;
+  }
+
+  /**
+   * A session worker's run folder and transcripts, bound from the state. A tool's worker instead gets
+   * its scratch folder as a tmpfs of its own, bounded and nothing of the state's disk, never pulls,
+   * and runs its command as entrypoint.
+   */
+  private ownFlags(
+    tool: { image: string } | undefined,
+    argv: string[],
+    workspace: string,
+    transcripts: { claude: string; codex: string },
+    hostState: string,
+  ): string[] {
+    const bound = this.mount(workspace, hostState);
+    // Pulled at the runner's start (`pull`): a session never waits on a registry. No log on the host's disk: what
+    // it writes reaches the supervisor through the attached streams only.
+    if (tool)
+      return [
+        "--mount",
+        `type=tmpfs,dst=${workspace},tmpfs-mode=1777,tmpfs-size=${TOOL_LIMITS.scratch}`,
+        "--pull",
+        "never",
+        "--log-driver",
+        "none",
+        "--entrypoint",
+        argv[0]!,
+      ];
+    return [
+      "--mount",
+      bound,
+      "--mount",
+      this.mount(transcripts.claude, hostState, `${CLI_HOMES.claude}/projects`),
+      "--mount",
+      this.mount(transcripts.codex, hostState, `${CLI_HOMES.codex}/sessions`),
+    ];
   }
 
   /** The runtime every launch names: a missing one fails the launch, never downgrades it. */
