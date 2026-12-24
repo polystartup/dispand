@@ -255,6 +255,7 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
     canAcknowledge: true,
     rerun: { of: null, by: null, can: false },
     conversation: null,
+    managersOnly: false,
   });
   expect(await access(s.max)).toMatchObject({ canManage: false, startedBy: "user_mia", acknowledged: null, canAcknowledge: true });
   expect(await access(s.bob)).toMatchObject({ canManage: false, acknowledged: null, canAcknowledge: false });
@@ -273,6 +274,7 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
     canAcknowledge: false,
     rerun: { of: null, by: null, can: false },
     conversation: null,
+    managersOnly: false,
   });
   // Nothing to see to on a run that didn't fail by itself, even one the upgrade marked.
   const stopped = await s.run({ error: STOPPED, failureAcknowledgedAt: new Date("2026-01-01T00:00:00Z") });
@@ -285,6 +287,7 @@ test("a run's page reads who acknowledged its failure, and whether the reader ma
     canAcknowledge: false,
     rerun: { of: null, by: null, can: false },
     conversation: null,
+    managersOnly: false,
   });
   // Seen to in the run's own workspace, whichever one the request names.
   const { a } = await secondWorkspace(s.context, "ws_other");
@@ -373,6 +376,7 @@ test("a workflow run's failure is its person's alone to see to: a manager and th
       canAcknowledge: false,
       rerun: { of: null, by: null, can: false },
       conversation: null,
+      managersOnly: false,
     });
     for (const earlier of [false, true]) await expect(s.acknowledge(as, flow, earlier)).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(await s.failures(as)).toEqual([]);

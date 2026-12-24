@@ -112,6 +112,7 @@ test("a chat on a dashboard says who reads it, and its person shares it and stop
   let sharing = { shared: false, version: 1 };
   fake.runs.access.mockImplementation(async () => ({
     workspaceId: "w_1",
+    managersOnly: false,
     canManage: false,
     canStop: false,
     startedBy: null,

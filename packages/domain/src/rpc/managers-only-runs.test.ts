@@ -92,7 +92,11 @@ test(
     for (const r of [work, shared]) expect([...new Set(byRun(before, r))].sort(), r.word).toEqual(["artifacts.get", "jobs.get", "runs.get", "runs.stream"]);
     for (const job of jobs) expect(telling(await readByJob(s, job), [work.word]), job.agentId).not.toEqual([]);
 
+    const marked = (who: typeof s.manager) => call(router.runs.access, { runId: work.job.runId }, { context: who }).then((a) => a.managersOnly);
+    expect(await marked(s.member)).toBe(false);
     await s.mark();
+    expect(await marked(s.manager)).toBe(true);
+    await expect(marked(s.member)).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(telling(await readBy(s, s.member), [...open, ...about(mine)])).toEqual([]);
     // No Job either, one that works for a manager and Stem included: which tables a run used isn't kept.
     for (const job of jobs) expect(telling(await readByJob(s, job), [...open, ...about(mine)]), job.agentId).toEqual([]);
