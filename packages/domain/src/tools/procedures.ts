@@ -666,10 +666,16 @@ const setSignInMode = managerProcedure.input(z.object({ id: z.string(), mode: z.
       if (current.signInMode === input.mode) return current;
       if (input.mode === "shared") await endSignIns(tx, current.id);
       const client = enteredClient(context.secrets, current.id, current.oauthSealed);
+      // An address that must be replaced still must be: `reauthorize` says so.
+      const toReplace = current.urlSealed ? { oauthStatus: current.oauthStatus } : {};
       const [row] = await tx
         .update(toolsTable)
         // What the shared account's last listing failed on goes with it.
-        .set({ signInMode: input.mode, ...(input.mode === "each" ? { ...noSignIn(context.secrets, current.id, client), actionsError: null } : {}) })
+        .set({
+          signInMode: input.mode,
+          ...(input.mode === "each" ? { ...noSignIn(context.secrets, current.id, client), actionsError: null } : {}),
+          ...toReplace,
+        })
         .where(eq(toolsTable.id, current.id))
         .returning();
       await recordToolUpdated(tx, context, current.id, { operation: "sign-in-mode", status: input.mode });

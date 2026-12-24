@@ -462,6 +462,14 @@ test("a person's listing under way as the tool becomes shared leaves its actions
   expect((await toolRow(owner, id)).actions.map((a) => a.name)).toEqual(["read", "send"]);
 });
 
+test("a tool whose address must be replaced still says so once each person signs in", async () => {
+  const { owner } = await people();
+  const { id } = await make(owner, "https://mail.example.com/mcp", "shared");
+  await owner.db.update(tools).set({ urlSealed: "sealed", oauthStatus: "reauthorize" }).where(eq(tools.id, id));
+  const switched = await call(router.tools.setSignInMode, { id, mode: "each" }, { context: owner });
+  expect(switched).toMatchObject({ signInMode: "each", oauthStatus: "reauthorize", signIn: "needed" });
+});
+
 test("a person lets their triggers use their own sign-in, and only once they have one", async () => {
   const { mcp } = await server();
   const { owner, pat, sam } = await people();
