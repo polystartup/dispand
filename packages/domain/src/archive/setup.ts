@@ -272,10 +272,10 @@ const PluginTableRecord = only({
 
 /**
  * An address that holds a secret is a secret (`url`): here it is its template, as the product shows it. One longer than any
- * address is never parsed: it is ASCII, as every template is, and what a whole address shows (`product.ts`).
+ * address is never parsed: it is printable ASCII, as every template is, and what a whole address shows (`product.ts`).
  */
 const Template = (max: number) =>
-  StorableText(max).refine((url) => (url.length > MAX_JSON_BYTES ? !/[^\x21-\x7e]/.test(url) : splitSecretUrl(url).url === url));
+  StorableText(max).refine((url) => (url.length > MAX_JSON_BYTES ? !/[^\x20-\x7e]/.test(url) : splitSecretUrl(url).url === url));
 const ToolUrl = Template(MAX_TEMPLATE);
 const tool = {
   id: Id("tools"),

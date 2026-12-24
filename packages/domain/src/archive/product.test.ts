@@ -605,6 +605,23 @@ test("an address a plugin gives that no tool can have, kept by an update under i
   expect(repairs).toEqual([]);
 });
 
+test("an address a plugin's update gives that isn't of the web, whose long template keeps its space", async () => {
+  const { context } = await workspace();
+  const servers = (url: string) => ({ ".mcp.json": JSON.stringify({ mcpServers: { search: { type: "http", url } } }) });
+  const { plugin, ref } = await market(context, servers(NOWHERE));
+  const { pluginId, toolIds } = await installReviewed(context, { ...ref, mcpServers: ["search"] });
+  await call(router.tools.update, { id: toolIds[0]!, url: `${NOWHERE}?own=1` }, { context });
+  // Each character is nine once encoded, but the space, which such an address keeps.
+  const whole = `x:${"\u6F22".repeat(130_000)} y?key=1`;
+  plugin.commit(servers(whole));
+  await updatePlugin(context, pluginId);
+  expect((await context.db.select().from(db.tools))[0]!.upstream).toMatchObject({ url: whole });
+  const { tools, secrets, repairs } = await exported(context);
+  expect(tools[0]!.plugin!.upstream!.url === `null${"%E6%BC%A2".repeat(130_000)} y?key=\${key}`).toBe(true);
+  expect(secrets.find((s) => s.field === "pluginUrl")!.value === whole).toBe(true);
+  expect(repairs).toEqual([]);
+});
+
 test("an agent whose plugin's file is named with a space alone, and what was stored under a blank name before", async () => {
   const { context, agent } = await workspace();
   const { ref } = await market(context, { "agents/ .md": "Answer the phone.\n" });
