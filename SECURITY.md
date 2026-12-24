@@ -350,6 +350,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`session.test.ts`](apps/runner/src/codex/session.test.ts): "a steered session offers no allow-always: Allow always is taken as Allow, never acceptForSession, and nothing is offered to remember";
   [`session-parts.test.ts`](apps/runner/src/codex/session-parts.test.ts): "a steered start doesn't start on a Codex whose home holds its own command rules: an allow rule there skips every question".
 
+- **A case keeps a copy of a Job's input for no longer than the Job's content, and a case run changes nothing outside itself: it stops at its first change.**
+  [`cases.test.ts`](packages/domain/src/jobs/cases.test.ts): "a poll item's Job is kept as a case: its input copied, its first line as title, until its Job's content would go";
+  [`case-runs.test.ts`](packages/domain/src/jobs/case-runs.test.ts): "a run stops at its first change, kept as it was called: no row, nobody asked".
+
 ### [Tool servers, model providers and push services](docs/security/services.md)
 
 - **An agent's tool reached by URL is called only after the owner approved that exact call**, or took the action off the asking ones.
