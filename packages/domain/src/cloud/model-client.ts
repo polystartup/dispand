@@ -44,7 +44,20 @@ export type TurnInput = {
   onText: (delta: string) => void;
   /** The provider's counts so far, each time it sends some: a call that fails after them was billed for them. */
   onUsage?: (usage: Usage) => void;
+  /** The bytes of each streamed delta (`generatedBytes`): a call cut before its counts is sized from them. */
+  onGenerated?: (bytes: number) => void;
 };
+
+/**
+ * The bytes a streamed delta generated, as the runner's `forwardedCall` sizes a cut call: every
+ * string in it (text, thinking or reasoning, a tool's name and arguments), never its framing (`type`, `role`, `id`).
+ */
+export function generatedBytes(delta: unknown): number {
+  if (typeof delta === "string") return Buffer.byteLength(delta);
+  if (Array.isArray(delta)) return delta.reduce((n: number, d) => n + generatedBytes(d), 0);
+  if (!delta || typeof delta !== "object") return 0;
+  return Object.entries(delta).reduce((n, [k, v]) => n + (k === "type" || k === "role" || k === "id" ? 0 : generatedBytes(v)), 0);
+}
 
 export interface ModelClient {
   turn(input: TurnInput): Promise<ModelTurn>;

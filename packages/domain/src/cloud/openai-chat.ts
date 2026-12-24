@@ -1,6 +1,16 @@
 import OpenAI from "openai";
 import { newId } from "../ids.ts";
-import { fileInput, parseArgs, type ChatFile, type ChatItem, type ClientDeps, type ClientHarness, type ModelClient, type ModelTurn } from "./model-client.ts";
+import {
+  fileInput,
+  generatedBytes,
+  parseArgs,
+  type ChatFile,
+  type ChatItem,
+  type ClientDeps,
+  type ClientHarness,
+  type ModelClient,
+  type ModelTurn,
+} from "./model-client.ts";
 import { capRefused, outputCap, promptTooLong } from "./models.ts";
 import { openAIClient } from "./openai-responses.ts";
 
@@ -26,7 +36,7 @@ export function createChatClient(h: ClientHarness, deps: ClientDeps): ModelClien
   // Every call is capped (`outputCap`), but on an endpoint that doesn't charge, which keeps the harness's own cap only.
   const cap = h.free && !h.maxTokens ? undefined : outputCap(h);
   return {
-    async turn({ system, items, tools, signal, onText, onUsage }) {
+    async turn({ system, items, tools, signal, onText, onUsage, onGenerated }) {
       const create = (withUsage: boolean, field: CapField) =>
         client.chat.completions.create(
           {
@@ -82,6 +92,7 @@ export function createChatClient(h: ClientHarness, deps: ClientDeps): ModelClien
         const choice = chunk.choices[0];
         if (!choice) continue;
         const { delta } = choice;
+        onGenerated?.(generatedBytes(delta));
         if (delta.content) {
           text += delta.content;
           onText(delta.content);
