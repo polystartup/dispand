@@ -3,9 +3,14 @@
 # names it by digest. It holds Codex and nothing of the runner: no config, token or login.
 # Build from the repository root: `docker build -f apps/runner/worker/Dockerfile .`
 FROM node:26-slim@sha256:e4db4c914bf8ad241bd24804fc25d272d89bad97e68cdc8a1414862790a02c39
-# git and ripgrep for the CLIs' own tools.
+# git and ripgrep for the CLIs' own tools. Python 3 with pypdf, reportlab, openpyxl and python-docx,
+# poppler's pdftotext and pdftoppm, unzip and jq, so a session reads and writes PDFs, spreadsheets and Word
+# files: the image is read-only and its home fresh at each launch, so a session can't add them.
+# Debian's packages, from the base image's release; their licenses are in /usr/share/doc. `gpg` stands in
+# for the whole gnupg suite poppler's signature library would otherwise pull (about 10 MB on disk).
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git ripgrep ca-certificates \
+    python3 python3-pypdf python3-reportlab python3-openpyxl python3-docx poppler-utils unzip jq gpg \
  && rm -rf /var/lib/apt/lists/*
 # Codex, the same version as the supervisor: one lockfile for both images. Claude Code is the
 # supervisor's install, bound read-only at /opt/claude-code (src/sandbox/worker.ts).
