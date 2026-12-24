@@ -208,7 +208,7 @@ function secretHeaders(target: ToolTarget, inProcess: readonly InProcessServer[]
  * `onInsufficientScope`: a listing or call that needs more scope than the sign-in has is refused
  * alone; the SDK's own answer, a new sign-in, would mark the tool to re-authorize for everyone.
  */
-type ConnectionAuth = { provider: OAuthClientProvider; release(): void; onInsufficientScope?: "throw" };
+type ConnectionAuth = Pick<ReturnType<typeof createOAuthProvider>, "provider" | "refreshing" | "release"> & { onInsufficientScope?: "throw" };
 
 /**
  * The transport for one connection, over `fetcher` (which screens every response). Requests the
@@ -231,7 +231,7 @@ function transportFor(
   const authProvider = auth?.provider;
   const url = new URL(target.url);
   // An OAuth connection's requests (the flow's included) are https only, and its token refusals bare.
-  const fetch = authProvider ? httpsOnly(bareTokenErrors(fetcher)) : fetcher;
+  const fetch = auth ? httpsOnly(auth.refreshing(bareTokenErrors(fetcher))) : fetcher;
   const own = servedBy(target, inProcess);
   let inner: Transport;
   if (own) {
