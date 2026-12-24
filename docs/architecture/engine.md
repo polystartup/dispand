@@ -537,11 +537,19 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   and `ends_at`, which a time-zone change moves), and writes its limit per Job onto its running Jobs
   (`runs.job_limit_cents`). Deleting an agent stops its Jobs and drops its and its triggers' budgets;
   its spend stays.
+- **A person's limit on their own subscription** (`spending/plan-holds.ts`): per window its provider reports, the share (1 to 99)
+  at which Dispand is to start no new turn on it. A window's key is its length in minutes, with a model's name for one model's
+  own (`300`, `10080:Opus`). It belongs to the account (`subscription_plan_caps`: workspace, person, CLI and the
+  enrollments' identity digest), so its enrollments on several runners share it and, per window, the latest report among them,
+  and a re-enrollment finds it again. A window holds while it is at or past its share and its reset is ahead; one with no reset, or
+  with no limit, never does. `enrollmentHolds` answers for an enrollment; the engine doesn't ask it yet (nor read
+  `runs.plan_override_until`). `spending.setPlanLimit` sets it.
 - **Usage reads** (`spending/usage.ts`): over a range of days in the budget time zone (both ends included, at
   most 400), grouped by the day each call started on in that zone, daylight saving changes included. Days
   before the first whole day the retention keeps (`keptFrom`; the day it cuts into is partial) are
   unavailable, not zero. `spending.mine` is a person's own subscriptions (never a Job's read): each live
-  enrollment with its plan limits (`subscription_limits`), and their calls by day, enrollment and model.
+  enrollment with its account's plan limits (`subscription_limits`) and the person's own limit on them (`caps`),
+  and their calls by day, enrollment and model.
   `spending.usage` is the workspace's calls by day, harness, model and credential (`key`, `shared`,
   `personal`, `unknown`), cost toward budgets and list-price value apart. `spending.shares` is the
   subscription use (runners' plan logins and people's own subscriptions) as shares of its list-price
