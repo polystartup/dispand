@@ -55,6 +55,8 @@ function oidcProvider({ issuer, ...client }: NonNullable<SignInProviders["oidc"]
     requireIdTokenVerification: true,
     scopes: ["openid", "email", "profile"],
     pkce: true,
+    // A subject is unique only at its issuer. Without one, empty: Better Auth refuses it.
+    accountSubject: ({ profile }: { profile: { sub?: unknown } }) => (profile.sub ? `${issuer} ${String(profile.sub)}` : ""),
     ...noSignUp,
   };
   return { ...genericOAuth({ config: [config] }), init: () => ({ context: { genericOAuthPendingDiscovery: new Map([[config.providerId, config]]) } }) };
