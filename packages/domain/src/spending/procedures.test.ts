@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
-import { and, eq, gt, lte } from "drizzle-orm";
+import { and, eq, gt, isNull, lte, or } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agents, audit, questions, runs, spending, spendingCalls, spendingLimits, stepRuns, triggers, workspaces } from "../db/schema.ts";
+import { agents, audit, questions, runs, spending, spendingCalls, spendingLimits, spendingReservations, stepRuns, triggers, workspaces } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import type { Engine } from "../engine/engine.ts";
 import type { ToolCaller } from "../cloud/runner.ts";
@@ -564,6 +564,58 @@ test("a time-zone change moves the reset and keeps this period's spend, in one r
     { period: "day", settled: 3000, end: day.end },
     { period: "month", settled: 3000, end: month.end },
   ]);
+});
+
+// The hour after a period the spring clock change cut short: the new zone's period starts at the same instant as that one.
+test.each([
+  { period: "day", from: "Europe/London", to: "UTC", now: "2027-03-28T23:30:00Z", start: "2027-03-28T00:00:00Z", reset: "2027-03-28T23:00:00Z" },
+  { period: "month", from: "Europe/Paris", to: "Africa/Lagos", now: "2027-03-31T22:30:00Z", start: "2027-02-28T23:00:00Z", reset: "2027-03-31T22:00:00Z" },
+] as const)("a change from $from to $to in the hour after a short $period joins its spend to that $period's", async ({ period, from, to, now: at, ...was }) => {
+  const context = await ownerContext();
+  const harness = await step(context);
+  const { db, workspaceId } = context;
+  const now = new Date(at);
+  await call(router.spending.setTimeZone, { timeZone: from }, { context });
+  const reset = new Date(was.reset);
+  await recordCall(db, { stepRunId: "step_1", at: new Date(reset.getTime() - 60_000), harness, model: "m", usage: { input: 1000, output: 0 } });
+  await recordCall(db, { stepRunId: "step_1", at: new Date(reset.getTime() + 60_000), harness, model: "m", usage: { input: 200, output: 0 } });
+  // The agent's rows, and the workspace's when its month is the one that ended.
+  const scopes = and(
+    eq(spending.workspaceId, workspaceId),
+    period === "day" ? eq(spending.period, "day") : or(isNull(spending.period), eq(spending.period, "month")),
+  );
+  const rows = () =>
+    db
+      .select({
+        id: spending.id,
+        scope: spending.scope,
+        settled: spending.settledMicros,
+        topUp: spending.topUpCents,
+        reachedAt: spending.reachedAt,
+        start: spending.periodStart,
+        end: spending.periodEnd,
+      })
+      .from(spending)
+      .where(scopes)
+      .orderBy(spending.scope, spending.periodStart);
+  const before = await rows();
+  expect(before.map((r) => r.settled)).toEqual(period === "day" ? [1000, 200] : [1000, 200, 1000, 200]);
+  const [ended, current] = before;
+  // The period that ended was reached and topped up; the current one was topped up, and has a call under way and an item.
+  await db.update(spending).set({ topUpCents: 100, reachedAt: reset }).where(eq(spending.id, ended!.id));
+  await db.update(spending).set({ topUpCents: 20 }).where(eq(spending.id, current!.id));
+  await db.insert(spendingReservations).values({ id: "resv", workspaceId, spendingId: current!.id, stepRunId: "step_1", connection: "cloud_1", micros: 50 });
+  await db
+    .insert(questions)
+    .values({ id: "q", spendingId: current!.id, placement: "notifications", kind: "notice", payload: { kind: "notice" } as never, status: "answered" });
+
+  await db.transaction((tx) => setTimeZone(tx, { workspaceId, by: context.ownerId }, to, now));
+  const p = await periodOf(db, period, to, now);
+  expect(p.start).toEqual(new Date(was.start));
+  const joined = { settled: 1200, start: p.start, end: p.end, reachedAt: null };
+  expect(await rows()).toMatchObject(period === "day" ? [{ ...joined, id: ended!.id, topUp: 120 }] : [{ ...joined, id: ended!.id, topUp: 120 }, joined]);
+  expect(await db.select({ on: spendingReservations.spendingId }).from(spendingReservations)).toEqual([{ on: ended!.id }]);
+  expect(await db.select({ on: questions.spendingId }).from(questions).where(eq(questions.id, "q"))).toEqual([{ on: ended!.id }]);
 });
 
 test("a call recorded while the time zone changes waits for the change, and counts in the moved row", async () => {

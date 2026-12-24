@@ -52,7 +52,8 @@ export type GrantEnd = "superseded" | "paused" | "ended" | "turn-end" | "revoked
 
 const counts = meter("runners");
 
-type RunFacts = {
+/** What says whose own work a run's action is (`ownActor`). */
+export type RunFacts = {
   source: string;
   cause: JobCause | null;
   trigger: RunTrigger;

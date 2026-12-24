@@ -616,6 +616,18 @@ const closedBy = (workspaceId: string, id: string, decision: "reset" | "raised" 
   details: { questionKind: "notice", decision, answeredBy: by.type === "user" ? "person" : "nobody" },
 });
 
+/** Closes reached item `id` as gone on at `end`, its period's reset, in the Audit too: false when it was closed meanwhile. */
+async function closeReset(tx: Tx, workspaceId: string, id: string, end: Date): Promise<boolean> {
+  if (!(await close(tx, id, { kind: "notice", action: "reset" }, { type: "nobody" }, end))) return false;
+  await recordAudit(tx, closedBy(workspaceId, id, "reset", { type: "nobody" }));
+  return true;
+}
+
+/** Closes the reached item still open on `spendingId`, the row its caller locked of a period over at `end`, before another period joins it (`setTimeZone`). */
+export async function closeEnded(tx: Tx, workspaceId: string, spendingId: string, end: Date) {
+  for (const q of await pendingOf(tx, workspaceId, "reached", eq(questions.spendingId, spendingId))) await closeReset(tx, workspaceId, q.id, end);
+}
+
 /**
  * Closes the reached budgets' items their budget let go, read at use: gone on once their own period
  * ended (their spending row's end, which a time zone change moves), at that end; or let go on by a
@@ -637,9 +649,7 @@ export async function closeRelieved(db: Db | Tx, workspaceId: string, now = new 
         // Read again under its row's lock: a change of time zone may have moved its end meanwhile.
         const [locked] = await tx.select({ end: spending.periodEnd }).from(spending).where(eq(spending.id, q.spendingId!)).for("update");
         if (locked?.end && locked.end > now) return false;
-        if (!(await close(tx, q.id, { kind: "notice", action: "reset" }, { type: "nobody" }, end))) return false;
-        await recordAudit(tx, closedBy(workspaceId, q.id, "reset", { type: "nobody" }));
-        return true;
+        return closeReset(tx, workspaceId, q.id, end);
       });
       if (reset) closed++;
       continue;

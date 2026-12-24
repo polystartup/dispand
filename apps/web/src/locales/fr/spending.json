@@ -87,7 +87,7 @@
   },
   "workspace": {
     "title": "Limites par Job et réglages de l'espace",
-    "budgetHint": "Une fois atteint, son travail est en pause jusqu’à la remise à zéro. Les éléments et les changements de tables attendent ; aucun n’est perdu.",
+    "budgetHint": "Une fois atteint, son travail est en pause jusqu’à la remise à zéro. Les éléments et les changements de tables attendent ; aucun n’est perdu. Le travail qui ne coûte rien à cet espace de travail continue.",
     "perMonth": "Par mois",
     "none": "Aucun",
     "jobLimit": "Limite par Job",

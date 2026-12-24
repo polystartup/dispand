@@ -319,7 +319,8 @@ Status: Prototype
     used, a budget reached, Jobs at their limit per Job) is the workspace's: everyone who manages
     it sees it, with a notification where they allowed them once work is held, and the first answer
     settles it for all, with the name of who gave it; one about several Jobs stays open for the Jobs that answer left out. A workflow run at its limit per Job is also told to its starter, who alone can stop it. Steps on a person's own subscription cost
-    nothing and never pause. Agents with `configure` read the limits and the spend, and may
+    nothing and never pause, and a person's schedule that runs on it goes on firing; nor
+    does a budget hold a model marked as not charging. Agents with `configure` read the limits and the spend, and may
     propose a change of them; it is made only once a person who manages the workspace approves
     it. A proposal's spending changes come first, each with its before and after.
 - **Audit** (sidebar, and a section of the page of a Job you started; only for the workspace's managers): what the agents' work did and met,

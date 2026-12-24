@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { modelPrices } from "../db/schema.ts";
+import { harnesses, modelPrices } from "../db/schema.ts";
 import type { CloudKind } from "../harnesses/cloud.ts";
 
 // What a model call costs: its tokens in four kinds, each times the model's rate. Rates are in
@@ -42,7 +42,7 @@ const anthropic = (family: string, version: string, r: Rates, long?: Listed["lon
 
 /**
  * The providers' list prices, per million tokens: Anthropic's from platform.claude.com's pricing
- * page, OpenAI's standard tier from developers.openai.com's, as published on 2026-12-19. First
+ * page, as published on 2026-12-24, OpenAI's standard tier from developers.openai.com's, on 2026-12-19. First
  * match wins, so each model's variants come before it. A model missing here counts at its
  * provider's dearest rates: a CLI's new default model needs its row.
  */
@@ -50,11 +50,11 @@ export const LIST_PRICES: Listed[] = [
   anthropic("(?:fable|mythos)", "5-2", rates(8, 40, 0.2, 10)),
   anthropic("(?:fable|mythos)", "5-1", rates(10, 50, 0.25, 12.5)),
   anthropic("(?:fable|mythos)", "5", rates(10, 50, 1, 12.5)),
-  anthropic("opus", "5-5", rates(4, 20, 0.2, 5)),
+  anthropic("opus", "5-[56]", rates(4, 20, 0.2, 5)),
   anthropic("opus", "5", rates(5, 25, 0.5, 6.25)),
   anthropic("opus", "4-[5-8]", rates(5, 25, 0.5, 6.25)),
   anthropic("opus", "4(?:-1)?", rates(15, 75, 1.5, 18.75)),
-  anthropic("sonnet", "5-5", rates(2, 10, 0.1, 2.5)),
+  anthropic("sonnet", "5-[56]", rates(2, 10, 0.1, 2.5)),
   anthropic("sonnet", "5", rates(2, 10, 0.2, 2.5)),
   anthropic("sonnet", "4(?:-[56])?", rates(3, 15, 0.3, 3.75)),
   anthropic("haiku", "5-5", rates(0.1, 0.5, 0.01, 0.125), { above: 100_000, rates: rates(0.5, 2.5, 0.05, 0.625) }),
@@ -111,7 +111,9 @@ export type Price = { rates: Rates; long?: Listed["long"]; free?: true; notSet?:
 
 /** The list price of `model` on a harness of `kind`, with no manager's price. */
 export function listPrice(kind: CloudKind, model: string): Price {
-  const listed = LIST_PRICES.find((l) => l.id.test(model));
+  // Some gateways write a Claude version with a dot (`claude-opus-4.8`), where its own id has a dash.
+  const dashed = model.replace(/(\d)\.(?=\d)/g, "$1-");
+  const listed = LIST_PRICES.find((l) => l.id.test(l.provider === "anthropic" ? dashed : model));
   if (listed) return { rates: listed.rates, ...(listed.long ? { long: listed.long } : {}) };
   return { rates: kind === "openai-compatible" ? DEAREST.any : DEAREST[kind], notSet: true };
 }
@@ -125,6 +127,18 @@ export async function priceOf(db: Db | Tx, harness: { id: string; kind: CloudKin
   if (!set) return listPrice(harness.kind, model);
   if (set.free) return { rates: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, free: true };
   return { rates: { input: set.inputMicros!, output: set.outputMicros!, cacheRead: set.cacheReadMicros!, cacheWrite: set.cacheWriteMicros! } };
+}
+
+/** Whether the endpoint of harness `harnessId` doesn't charge for `model` (none: the harness's own), read at use. */
+export async function chargesNothing(db: Db | Tx, harnessId: string, model?: string | null): Promise<boolean> {
+  const [free] = await db
+    .select({ model: modelPrices.model })
+    .from(modelPrices)
+    .innerJoin(harnesses, eq(harnesses.id, modelPrices.harnessId))
+    .where(
+      and(eq(modelPrices.harnessId, harnessId), eq(modelPrices.free, true), model ? eq(modelPrices.model, model) : eq(modelPrices.model, harnesses.model)),
+    );
+  return !!free;
 }
 
 /** A call's tokens in the four kinds a price has: `input` is the uncached input, `cacheWrite1h` part of `cacheWrite`. */

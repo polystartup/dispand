@@ -5,8 +5,9 @@ import { credentialProblem } from "../engine/problems.ts";
 import type { RunRow, StepRow } from "../engine/views.ts";
 import type { Effort } from "../harnesses/model.ts";
 import { stored } from "../messages/index.ts";
-import { ownActor, placementFor } from "../runners/grants.ts";
+import { ownActor, placementFor, type RunFacts } from "../runners/grants.ts";
 import { budgetHolds } from "../spending/holds.ts";
+import { chargesNothing } from "../spending/prices.ts";
 import { emitLog, meter, spanEvent } from "../telemetry/index.ts";
 import { classOf } from "./catalog.ts";
 import { matches, type Candidate, type HarnessFacts, type ModelRule } from "./match.ts";
@@ -21,8 +22,6 @@ export type Matched = { harnessId: string; model: string | null; effort: Effort 
 export type Waiting = Matched & { runnerId: string | null; bypass: boolean };
 
 const resolved = meter("models").counter("dispand.model_rule.resolved");
-/** Whose work it is, as `placementFor` reads it. */
-type Asker = Parameters<typeof placementFor>[1];
 const WORKSPACE: Placement = { kind: "workspace" };
 
 /**
@@ -37,7 +36,7 @@ export async function resolveRule(
   rule: ModelRule,
   { toolIds, online }: { toolIds: string[]; online?: (runnerId: string) => boolean },
 ): Promise<{ matched: Matched } | { waiting: Waiting[]; wake: string[] } | { problem: string }> {
-  const facts = await factsOf(db, run, step, rule, { toolIds, online });
+  const facts = await factsOf(db, run, rule, { toolIds, online, held: (await budgetHolds(db, step.id)) !== null });
   const candidates = matches(rule, facts);
   const chosen = candidates.find((c) => !c.blocked) ?? (candidates.every((c) => c.blocked === "budget") ? candidates[0] : undefined);
   const pinned = (c: Candidate): Matched => ({ harnessId: c.harnessId, model: c.model, effort: rule.effort, billing: c.billing });
@@ -77,6 +76,18 @@ export async function resolveRule(
   return { matched: pinned(chosen) };
 }
 
+/**
+ * Whether, with a budget spent, `rule` leaves this work only connections that budget holds. Any other (its person's own
+ * subscription, an endpoint that doesn't charge) is the one `resolveRule` then takes. A subscription to sign in to again
+ * is no way past the budget while the rule has another connection: the work would stay on it for good.
+ */
+export async function ruleHeld(db: Db | Tx, run: RunFacts, rule: ModelRule, toolIds: string[]): Promise<boolean> {
+  const all = matches(rule, await factsOf(db, run, rule, { toolIds, held: true }));
+  const usable = all.filter((c) => c.blocked !== "signIn");
+  // A rule that matches nothing is no budget's to hold: its work starts and says so.
+  return all.length > 0 && (usable.length ? usable : all).every((c) => c.blocked === "budget");
+}
+
 /** How the choice went, for its counter: taken now, or held by a budget. */
 function outcome(chosen: Candidate): "chosen" | "held" {
   return chosen.blocked ? "held" : "chosen";
@@ -98,13 +109,14 @@ export async function availableNow(db: Db | Tx, run: RunRow, stepId: string, c: 
   // What the match read of it then: a harness moved to another runner (its runner-bound tools stay behind) or switched
   // into or out of skipping approvals (matched only when named) is no longer what the rule chose.
   if (h.runnerId !== c.runnerId || (h.permissionMode === "bypassPermissions") !== c.bypass) return null;
-  if (!runner) return h.type === "cloud" && c.billing === "workspace" && !(await budgetHolds(db, stepId)) ? WORKSPACE : null;
+  const held = async () => (await budgetHolds(db, stepId)) !== null && !(await chargesNothing(db, h.id, c.model));
+  if (!runner) return h.type === "cloud" && c.billing === "workspace" && !(await held()) ? WORKSPACE : null;
   if (runner.revokedAt || runner.workspaceId !== run.workspaceId || !h.permissionMode) return null;
   if (c.billing === "user") {
     const placement = await placementFor(db, run, { kind: h.kind, runnerId: runner.id });
     return placement.kind === "personal" && (await signInState(db, placement.enrollmentId)) === "ok" ? placement : null;
   }
-  if (await budgetHolds(db, stepId)) return null;
+  if (await held()) return null;
   return (await credentialProblem(db, h.kind, runner, WORKSPACE)) ? null : WORKSPACE;
 }
 
@@ -119,10 +131,9 @@ async function noMatchReason(db: Db | Tx, run: RunRow, rule: ModelRule): Promise
 /** The workspace's harnesses that pass what a Fixed choice passes, each as the match needs it, read now. */
 async function factsOf(
   db: Db | Tx,
-  run: Asker,
-  step: Pick<StepRow, "id"> | null,
+  run: RunFacts,
   rule: ModelRule,
-  { toolIds, online }: { toolIds: string[]; online?: (runnerId: string) => boolean },
+  { toolIds, online, held }: { toolIds: string[]; online?: (runnerId: string) => boolean; held: boolean },
 ): Promise<HarnessFacts[]> {
   const rows = await db
     .select({ h: harnesses, runner: runners })
@@ -141,7 +152,6 @@ async function factsOf(
         .from(tools)
         .where(and(eq(tools.workspaceId, run.workspaceId), eq(tools.kind, "runner"), inArray(tools.id, toolIds)))
     : [];
-  const held = !!step && (await budgetHolds(db, step.id)) !== null;
   const facts: HarnessFacts[] = [];
   for (const { h, runner } of rows) {
     if (h.type !== "cloud" && (!runner || !h.permissionMode)) continue;
@@ -158,7 +168,7 @@ async function factsOf(
       free: (await workingOn(db, h.id)) < h.maxWorking,
       // A cloud harness is the workspace's own credential; a CLI's needs its runner's model key for its provider.
       key: !runner || !(await credentialProblem(db, h.kind, runner, { kind: "workspace" })),
-      held,
+      held: held && !(await chargesNothing(db, h.id, h.model)),
       enrollment: runner ? await enrollmentOf(db, run, h.kind, runner.id) : null,
     });
   }
@@ -174,7 +184,7 @@ async function workingOn(db: Db | Tx, harnessId: string): Promise<number> {
 }
 
 /** The requester's live enrollment on this runner's CLI (`placementFor`, so only their own work's): usable, to sign in again, or none. */
-async function enrollmentOf(db: Db | Tx, run: Asker, kind: string, runnerId: string): Promise<HarnessFacts["enrollment"]> {
+async function enrollmentOf(db: Db | Tx, run: RunFacts, kind: string, runnerId: string): Promise<HarnessFacts["enrollment"]> {
   const placement = await placementFor(db, run, { kind, runnerId });
   return placement.kind === "personal" ? signInState(db, placement.enrollmentId) : null;
 }
@@ -209,7 +219,7 @@ export async function previewRule(
   rule: ModelRule,
   { toolIds, online }: { toolIds: string[]; online?: (runnerId: string) => boolean },
 ): Promise<{ rows: PreviewRow[]; connect: { harnessId: string; harnessName: string; runnerId: string }[] }> {
-  const asker: Asker = {
+  const asker: RunFacts = {
     source: "agent",
     cause: { kind: "user", depth: 0 },
     trigger: { type: "manual" },
@@ -218,7 +228,7 @@ export async function previewRule(
     triggerId: null,
     workflowId: null,
   };
-  const facts = await factsOf(db, asker, null, rule, { toolIds, online });
+  const facts = await factsOf(db, asker, rule, { toolIds, online, held: false });
   const byId = new Map(facts.map((f) => [f.id, f]));
   const rows = matches(rule, facts).map((c) => ({
     harnessId: c.harnessId,

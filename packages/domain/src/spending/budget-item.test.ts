@@ -205,6 +205,51 @@ test("a raise anywhere closes the item as raised by its setter; the reset closes
   );
 });
 
+test("a time-zone change that joins a reached day to the one that just ended leaves one item open, topped up once", async () => {
+  // The hour after London's short day of the spring clock change: UTC's day started when that one did.
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-28T22:30:00Z") });
+  onTestFinished(() => void vi.useRealTimers());
+  const context = await ownerContext();
+  const { agent, spend } = await spender(context);
+  const subject = { scope: "agent", agentId: agent.id } as const;
+  await call(router.spending.setTimeZone, { timeZone: "Europe/London" }, { context });
+  await call(router.spending.setBudget, { ...subject, budget: { period: "day", cents: 100 } }, { context });
+  const reached = async () => (await notices(context)).filter((n) => n.notice.notice === "reached");
+  await spend(1);
+  await reach(context, { ...subject, budget: { cents: 100, period: "day" } });
+  const [ended] = await reached();
+  vi.setSystemTime(new Date("2027-03-28T23:30:00Z"));
+  await spend(1);
+  await reach(context, { ...subject, budget: { cents: 100, period: "day" } });
+  const open = async () =>
+    (
+      await context.db
+        .select({ id: questions.id })
+        .from(questions)
+        .where(and(eq(questions.kind, "notice"), eq(questions.status, "pending")))
+    ).map((q) => q.id);
+  // Both are open: nobody has read the Inbox since the first one's reset.
+  expect(await open()).toHaveLength(2);
+  const current = (await open()).find((id) => id !== ended!.id)!;
+
+  const told = vi.spyOn(context.engine, "questionChanged");
+  await call(router.spending.setTimeZone, { timeZone: "UTC" }, { context });
+  expect(await open()).toEqual([current]);
+  expect(told).toHaveBeenCalledWith(context.workspaceId);
+  expect((await reached()).find((n) => n.id === ended!.id)).toMatchObject({
+    status: "answered",
+    answer: { kind: "notice", action: "reset" },
+    answeredBy: null,
+    answeredAt: new Date("2027-03-28T23:00:00Z"),
+  });
+  const closings = await context.db.select({ id: audit.resourceId, details: audit.details }).from(audit).where(eq(audit.action, "question.answered"));
+  expect(closings).toEqual([{ id: ended!.id, details: { questionKind: "notice", decision: "reset", answeredBy: "nobody" } }]);
+
+  const topUpFrom = (questionId: string) =>
+    context.db.transaction((tx) => topUp(tx, { workspaceId: context.workspaceId, by: context.ownerId }, subject, { cents: 100, questionId }));
+  expect([await topUpFrom(current), await topUpFrom(ended!.id)]).toEqual(["done", "notPending"]);
+});
+
 test("Stem's item is any agent's: to whoever manages its budget, with its amounts, a top-up and a raise, and no word of who opened it first", async () => {
   const owner = await ownerContext();
   const pat = await personContext(owner, "pat", "member");

@@ -65,6 +65,8 @@ test("a call's context budget follows the model's limit, less the answer's room 
   expect(contextBudget({ model: "claude-haiku-4-5-20251001" })).toBe(140_000);
   expect(contextBudget({ model: "claude-sonnet-4-5", maxTokens: 64_000 })).toBe(108_800);
   expect(contextBudget({ model: "anthropic.claude-sonnet-4-6" })).toBe(700_000);
+  expect(contextBudget({ model: "anthropic/claude-opus-4.8" })).toBe(700_000);
+  expect(contextBudget({ model: "anthropic/claude-sonnet-4.5" })).toBe(140_000);
   expect(contextBudget({ model: "gpt-5.4-mini" })).toBe(190_400);
   expect(contextBudget({ model: "gpt-5.6-sol" })).toBe(645_400);
   expect(contextBudget({ model: "o3" })).toBe(140_000);

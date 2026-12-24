@@ -63,7 +63,8 @@ import { runIssues } from "./problems.ts";
 import { newRoot, ROOT_STOPPED } from "./roots.ts";
 import { lockAgents, lockRoot, lockTriggers } from "./step-rows.ts";
 import { eventOutputs, jobOutputs, pollOutputs, webhookOutputs } from "./job-def.ts";
-import { staleReservationScopes, triggerHold } from "../spending/holds.ts";
+import { staleReservationScopes } from "../spending/holds.ts";
+import { triggerHold } from "../spending/trigger-hold.ts";
 import { reconcileHeldJobLimits } from "../spending/job-items.ts";
 import { releaseStaleReservations } from "../spending/reservations.ts";
 import { markWaiting } from "../spending/waits.ts";
@@ -554,13 +555,6 @@ export class Scheduler {
       .where(and(eq(triggers.id, id), dueTrigger("schedule", now), triggerWithin(allowed)))
       .for("update", { skipLocked: true });
     if (!t || t.config.kind !== "schedule" || !t.lastCheckedAt) return [];
-    // Held at a budget: it fires once the hold ends, for its latest time (`dueTimes`), and takes no claim meanwhile.
-    const held = await triggerHold(tx, t, now);
-    if (held) {
-      await tx.update(triggers).set({ nextFireAt: held.until }).where(eq(triggers.id, t.id));
-      spanEvent("scheduler.held", { "dispand.trigger.id": t.id });
-      return [];
-    }
     const times = dueTimes(t.config.cron, t.config.timezone, t.lastCheckedAt, now);
     if (!times) {
       await tx
@@ -570,6 +564,17 @@ export class Scheduler {
       return [];
     }
     const { at, next } = times;
+    // Held at a budget: checked again at its next time, as its work may cost nothing by then, or at the hold's end if
+    // sooner. It then fires once, for its latest time since `lastCheckedAt`, which stays.
+    const held = await triggerHold(tx, t, now);
+    if (held) {
+      await tx
+        .update(triggers)
+        .set({ nextFireAt: held.until < next ? held.until : next })
+        .where(eq(triggers.id, t.id));
+      spanEvent("scheduler.held", { "dispand.trigger.id": t.id });
+      return [];
+    }
     let runId: string | null = null;
     if (at) {
       try {

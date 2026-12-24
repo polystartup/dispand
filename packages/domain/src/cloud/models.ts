@@ -17,7 +17,7 @@ export const DEFAULT_BASE_URLS: Record<Exclude<CloudKind, "openai-compatible">, 
  * and made again smaller (`contextTooLong`); set too low, a chat would forget for nothing.
  */
 const CONTEXT_LIMITS: [RegExp, number][] = [
-  [/claude-(?:fable|mythos)|claude-(?:opus|sonnet|haiku)-(?:4-[6-9]|[5-9])/i, 1_000_000],
+  [/claude-(?:fable|mythos)|claude-(?:opus|sonnet|haiku)-(?:4[-.][6-9]|[5-9])/i, 1_000_000],
   [/claude/i, 200_000],
   [/gpt-6|gpt-5\.(?:[4-9]|\d\d)(?!-(?:mini|nano))/i, 922_000],
   [/gpt-5/i, 272_000],

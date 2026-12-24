@@ -74,7 +74,7 @@ An agent or a trigger can have its own budget, per day or per month, and its own
 
 The section also shows what was spent in the period ("{spent} of {limit} today · resets at midnight") and **Also limited by** the other limits on the same work. A chat has no limit per Job: the trigger of a chat takes a budget instead ("A chat has no limit per Job: give this trigger a budget instead.").
 
-For a **Schedule** trigger, a reached budget makes the schedule wait, then fire once for its latest time.
+For a **Schedule** trigger, a reached budget makes the schedule wait, then fire once for its latest time. A schedule whose Jobs run on its owner's own subscription, or on a model marked **This endpoint doesn’t charge**, goes on, since they cost the workspace nothing.
 
 :::note
 An agent can propose a budget or a setting, for example when Stem suggests one. A proposal is applied only once a person who manages the workspace approves it. See [Stem](../agents/stem.md) and [The Inbox](../inbox/inbox.md).
@@ -82,7 +82,7 @@ An agent can propose a budget or a setting, for example when Stem suggests one. 
 
 ## When a limit is reached
 
-The work pauses and nothing is lost. A paused Job says why on its page, for example "Paused: this workspace reached its monthly budget ({amount})." and when it goes on. A message you sent in a chat is kept ("Your message is kept."). Table changes and poll items wait, and the trigger shows **Waiting for a budget**.
+The work pauses and nothing is lost. A budget never pauses work that costs the workspace nothing: a step on a person's own subscription, or on a model marked **This endpoint doesn’t charge**. A paused Job says why on its page, for example "Paused: this workspace reached its monthly budget ({amount})." and when it goes on. A message you sent in a chat is kept ("Your message is kept."). Table changes and poll items wait, and the trigger shows **Waiting for a budget**.
 
 A budget can also hold a call before it is reached: "{name}'s daily budget has too little left for the next call", because the next call could cost more than what is left.
 
@@ -124,7 +124,7 @@ To set the price of a model on a cloud harness, a manager opens **Spending**, se
 
 - **List price**, or **Reset to list price** to go back;
 - **Its own prices**: **Input**, **Output**, **Cache read** and **Cache write**, in dollars per million tokens, with up to six decimals;
-- **This endpoint doesn’t charge**, on an OpenAI-compatible harness only.
+- **This endpoint doesn’t charge**, on an OpenAI-compatible harness only: its calls count as $0, and no budget holds them.
 
 An OpenAI-compatible harness also asks for its model's prices when you set it up. See [Harnesses](../agents/harnesses.md).
 

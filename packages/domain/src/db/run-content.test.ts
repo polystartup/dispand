@@ -85,6 +85,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/spending/reservations.ts", COUNTS],
   ["packages/domain/src/spending/rows.ts", COUNTS],
   ["packages/domain/src/spending/scopes.ts", COUNTS],
+  ["packages/domain/src/spending/settings.ts", "moves the Inbox items of one spending row to another by id, reading none"],
   ["packages/domain/src/spending/waits.ts", RULE],
   ["packages/domain/src/workflows/conversation-runners.ts", RULE],
   ["packages/domain/src/workflows/conversations.ts", RULE],

@@ -506,7 +506,8 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   the limit by that difference only. A call whose prompt and default cap together pass the model's
   context is asked once more without the cap, for that call only: what it may write is then less
   than the cap. A step on its person's own subscription costs nothing and is
-  never held, nor is a step with no harness. Each call also keeps its value at list prices
+  never held, nor is a step with no harness; and no budget holds a step whose model a manager marked as not
+  charging, before its first call too (`callsFree`). Each call also keeps its value at list prices
   (`value_micros`, whoever paid) and, on a person's own subscription, the subscriber and enrollment its
   step was placed on (`user_id`, `enrollment_id`): placed once, so a late report still names the one that
   served it. A call recorded before migration 0217 has no person (unknown), and a deleted person's loses
@@ -575,8 +576,12 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   naming the first budget in lock order that holds it (`held_by`, and `spending.waitingAt.<scope>` in
   its message, written by `markWaiting` under the trigger's lock, re-marked when another budget holds
   it, cleared once none does), and a
-  schedule moves to the hold's end, taking no claim meanwhile, then fires once for its latest time;
-  `budgetChanged` brings the workspace's schedules back at once. A button's or a person's start
+  schedule moves to its next time, or the hold's end if sooner, and is checked again there (its work may
+  cost nothing by then), then fires once for its latest time;
+  `budgetChanged` brings the workspace's schedules back at once. A schedule whose Jobs run on its owner's
+  own subscription is held by none, nor is any trigger whose agent's model doesn't charge
+  (`spending/trigger-hold.ts` asks `placementFor`, the model's price, or a "Match tags" agent's rule, as the
+  Job's start will). A button's or a person's start
   still makes its Job, held at its start, and so does a consult, whose asker waits.
   `spending/waits.ts` counts what a reached budget holds (held Jobs, chats, consults and workflow
   runs, by their steps' marks; waiting items and changes, by their `held_by`), naming none. A
