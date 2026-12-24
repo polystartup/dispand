@@ -27,8 +27,8 @@ jobs:
           set -euo pipefail
           for workflow in ci.yml runner-images.yml runner-sandbox.yml; do
             # This pull request's latest run of the head (another pull request can share the commit).
-            id=$(gh api "repos/$REPO/actions/workflows/$workflow/runs?head_sha=$SHA&event=pull_request&per_page=30" \
-              --jq '[.workflow_runs[]|select(any(.pull_requests[]; .number == (env.PR|tonumber)))][0].id // empty')
+            id=$(gh api "repos/$REPO/actions/workflows/$workflow/runs?head_sha=$SHA&event=pull_request&per_page=30" |
+              jq -r --argjson pr "$PR" '[.workflow_runs[]|select(any(.pull_requests[]; .number == $pr))][0].id // empty')
             [ -n "$id" ] || continue
             # A run still in progress can't be re-run: stop it first.
             gh run cancel "$id" -R "$REPO" >/dev/null 2>&1 || true
