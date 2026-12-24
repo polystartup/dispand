@@ -247,7 +247,7 @@ export function FormField({ label, htmlFor, hint, error, children }: { label: st
       </label>
       {describedBy ? withAria(control, htmlFor, { "aria-describedby": describedBy, ...(error && { "aria-invalid": true }) }) : control}
       {error && (
-        <p id={`${id}error`} role="alert" className="mt-1.5 text-[13px] text-danger">
+        <p id={`${id}error`} role="alert" className="mt-1.5 text-[13px] text-danger [overflow-wrap:anywhere]">
           {error}
         </p>
       )}

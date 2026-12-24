@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RadioGroup } from "radix-ui";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -22,6 +22,7 @@ import { type PollForm, PollTriggerPanel } from "./PollTriggerPanel.tsx";
 import { type ChangeConfig, PrimitiveTriggerPanel } from "./PrimitiveTriggerPanel.tsx";
 import { TryChange, TryTrigger } from "./TryTrigger.tsx";
 import { type DoneWhen, doneWhenOf, DoneWhenPanel } from "./DoneWhenPanel.tsx";
+import { useEventList } from "./WebhookEvents.tsx";
 import { WebhookTriggerPanel } from "./WebhookTriggerPanel.tsx";
 import { firstChoice, type Ownership, ownershipAsk, RunsOn, type RunsOnChoice, useEnrolled } from "./RunsOn.tsx";
 import type { Trigger } from "./TriggerList.tsx";
@@ -214,7 +215,9 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
   const done = () => onClose();
   // A webhook trigger just created stays open, on its URL: it is shown once.
   const [created, setCreated] = useState<Trigger | undefined>(undefined);
-  const trigger = given ?? created;
+  // Read again once its signature check is saved: what the sheet offers follows it.
+  const read = useQuery({ ...orpc.triggers.get.queryOptions({ input: { id: created?.id ?? "" } }), enabled: !!created });
+  const trigger = given ?? read.data ?? created;
   const create = useMutation(orpc.triggers.create.mutationOptions({ onSuccess: (made) => (made.config.kind === "webhook" ? setCreated(made) : done()) }));
   const update = useSave(trigger, done);
   const [deleting, setDeleting] = useState(false);
@@ -224,6 +227,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
   const [starts, setStarts] = useState(startsOf(trigger?.config, tableId));
   const [poll, setPoll] = useState(pollOf(trigger?.config));
   const [change, setChange] = useState(changeOf(trigger?.config, tableId));
+  const events = useEventList(trigger?.config);
   const [rateCap, setRateCap] = useState(trigger?.rateCap ?? 60);
   const zone = useScheduleTimezone();
   // A new one's zone is taken when Schedule is picked, and kept from then on.
@@ -290,6 +294,11 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
 
   function save(form: HTMLFormElement, off = false) {
     if (!name.trim()) return setProblem(t("sheet.problem.name"));
+    const badEvents = starts === "webhook" && events.check();
+    if (badEvents) {
+      events.focus();
+      return setProblem(badEvents);
+    }
     // The schedule panel keeps what is typed while it can't be saved: never save another schedule than the one shown.
     if (form.querySelector('[aria-invalid="true"]')) return setProblem(t("sheet.problem.schedule"));
     // A signing secret or a spending limit typed in the sheet saves with its own button: never close on it unsaved.
@@ -329,7 +338,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
             : starts === "poll"
               ? { kind: "poll" as const, ...poll, arguments: pollArguments }
               : starts === "webhook"
-                ? { kind: "webhook" as const }
+                ? events.config()
                 : { kind: "manual" as const, placement: starts },
     };
     const ask = starts === "schedule" ? ownershipAsk(current, runsOn, takeOver, enrolled) : takeOver ? { takeOver: true as const } : {};
@@ -398,7 +407,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
           )}
           {starts === "webhook" ? (
             <>
-              <WebhookTriggerPanel trigger={trigger} rateCap={rateCap} onRateCap={setRateCap} makeNow={!!created} />
+              <WebhookTriggerPanel trigger={trigger} rateCap={rateCap} onRateCap={setRateCap} makeNow={!!created} events={events} />
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeWebhook" />
               {trigger && <Enabled enabled={enabled} onChange={setEnabled} />}
             </>

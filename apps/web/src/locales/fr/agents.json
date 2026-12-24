@@ -350,6 +350,9 @@
       "jsonObject": "Les arguments sont un objet JSON : { … }",
       "idPath": "Indiquez où se trouve l’identifiant d’un élément",
       "interval": "Une interrogation s’exécute toutes les 1 à 1440 minutes",
+      "eventName": "« {{name}} » n’est pas un nom d’événement : lettres, chiffres et . _ : - uniquement.",
+      "eventLong": "« {{name}} » est trop long : 100 caractères au plus.",
+      "eventCount": "50 événements au plus.",
       "unsaved": {
         "signature": "Le secret de signature n’est pas enregistré : choisissez Enregistrer le secret, ou effacez-le.",
         "budget": "Les limites de dépenses ne sont pas appliquées : choisissez Appliquer les limites de dépenses, ou remettez-les comme avant."
@@ -632,6 +635,27 @@
         "stripe": "Le secret de signature de l'endpoint, qui commence par whsec_.",
         "hmac": "L'expéditeur signe le corps en HMAC-SHA256 et envoie X-Signature: sha256=<hex>."
       }
+    },
+    "events": {
+      "label": "Seulement ces événements",
+      "hint": {
+        "github": "Les noms tels que GitHub les envoie, par exemple issues ou pull_request. La première livraison de GitHub est ping : elle apparaît dans Filtrées, sauf si vous l’ajoutez. Laissez vide pour tous les événements.",
+        "stripe": "Les types d’événements, par exemple invoice.payment_failed ou charge.refunded. Laissez vide pour tous les événements."
+      },
+      "placeholder": {
+        "github": "issues, pull_request",
+        "stripe": "invoice.payment_failed"
+      },
+      "pointer": "Vérifiez les signatures GitHub ou Stripe pour ne lancer des Jobs que pour certains événements.",
+      "warning": "Sans vérification GitHub ou Stripe, Dispand ne peut pas lire le nom des événements : toutes les livraisons sont filtrées et aucun Job ne démarre. Vérifiez de nouveau une signature, ou videz cette liste."
+    },
+    "filtered": {
+      "title": "Filtrées",
+      "text": "Hors de votre liste : aucun Job n’a démarré. Les comptes repartent de zéro quand la liste change.",
+      "none": "Rien n’a été filtré pour l’instant.",
+      "noName": "(sans nom)",
+      "row_one": "{{count}} fois · dernière {{when}}",
+      "row_other": "{{count}} fois · dernière {{when}}"
     }
   },
   "runsOn": {

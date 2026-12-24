@@ -8,6 +8,7 @@ import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { FormField } from "../settings/parts.tsx";
 import { waitsForBudget } from "../settings/AgentSpending.tsx";
+import { type EventList, type Filtered, FilteredEvents, WebhookEvents } from "./WebhookEvents.tsx";
 import { type SignaturePreset, WebhookSignature } from "./WebhookSignature.tsx";
 
 export type Delivery = { itemId: string; at: Date; status: string; bytes?: number; runId?: string; message?: string };
@@ -24,7 +25,8 @@ export function privateHost(host: string): boolean {
 
 /**
  * A webhook trigger's settings: how many Jobs an hour at most; once it exists, its URL (shown once, when made or
- * replaced, then only when it was made) and its latest deliveries, never what they held. `makeNow`: a trigger just
+ * replaced, then only when it was made), its event list (`events`, whose typed text the sheet holds) and its latest
+ * deliveries, never what they held, then those the list filtered. `makeNow`: a trigger just
  * created gets its URL at once.
  */
 export function WebhookTriggerPanel({
@@ -32,15 +34,23 @@ export function WebhookTriggerPanel({
   rateCap,
   onRateCap,
   makeNow = false,
+  events,
 }: {
-  trigger?: { id: string; heldAt?: Date | null; webhookUrlAt?: Date | null; webhookSignature?: SignaturePreset | null; lastDeliveries?: Delivery[] };
+  trigger?: {
+    id: string;
+    heldAt?: Date | null;
+    webhookUrlAt?: Date | null;
+    webhookSignature?: SignaturePreset | null;
+    lastDeliveries?: Delivery[];
+    webhookFiltered?: Filtered[];
+  };
   rateCap: number;
   onRateCap: (cap: number) => void;
   makeNow?: boolean;
+  events: EventList;
 }) {
   const { t } = useTranslation("agents");
   const format = useFormat();
-  const stored = useStored();
   const queryClient = useQueryClient();
   const [url, setUrl] = useState<string | null>(null);
   // Null until it is first asked, so its button takes the focus back but never as the sheet opens.
@@ -68,12 +78,6 @@ export function WebhookTriggerPanel({
     if (url) field.current?.select();
   }, [url]);
   const when = (date: Date) => format.dateTime(date, { dateStyle: "short", timeStyle: "short" });
-  const deliveryText = (d: Delivery): string => {
-    if (d.status === "deferred" && trigger?.heldAt) return t("poll.item.onHold");
-    if (d.status === "deferred" && waitsForBudget(d.message)) return stored(d.message) ?? t("poll.item.deferred");
-    const status = t(`poll.item.${d.status}` as never, { defaultValue: d.status });
-    return d.message && d.status !== "deferred" ? t("poll.item.withMessage", { status, message: stored(d.message) }) : status;
-  };
 
   return (
     <>
@@ -142,27 +146,48 @@ export function WebhookTriggerPanel({
             </p>
           )}
           <WebhookSignature triggerId={trigger.id} preset={trigger.webhookSignature ?? null} />
-          <p className="mt-2 text-[13px] font-medium text-muted">{t("webhook.latest")}</p>
-          {(trigger.lastDeliveries ?? []).length === 0 ? (
-            <p className="text-[13px] text-muted">{t("webhook.noDelivery")}</p>
-          ) : (
-            <ul aria-label={t("webhook.latest")} className="space-y-1 text-[13px]">
-              {trigger.lastDeliveries!.map((d) => (
-                <li key={d.itemId} className="flex flex-wrap justify-between gap-x-3">
-                  <span className="text-muted">
-                    {when(d.at)}
-                    {d.bytes !== undefined && ` · ${format.size(d.bytes)}`}
-                  </span>
-                  {d.status === "started" && d.runId ? (
-                    <a href={`/settings/workflows/runs/${d.runId}`}>{t("poll.item.started")}</a>
-                  ) : (
-                    <span className={d.status === "deferred" ? undefined : "text-danger"}>{deliveryText(d)}</span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
+          <WebhookEvents preset={trigger.webhookSignature ?? null} events={events} />
+          <LatestDeliveries deliveries={trigger.lastDeliveries ?? []} held={!!trigger.heldAt} />
+          <FilteredEvents filtered={trigger.webhookFiltered ?? []} listed={events.saved.length > 0} />
         </div>
+      )}
+    </>
+  );
+}
+
+/** What each of the latest deliveries did: when, how big, never what it held. */
+function LatestDeliveries({ deliveries, held }: { deliveries: Delivery[]; held: boolean }) {
+  const { t } = useTranslation("agents");
+  const format = useFormat();
+  const stored = useStored();
+  const when = (date: Date) => format.dateTime(date, { dateStyle: "short", timeStyle: "short" });
+  const deliveryText = (d: Delivery): string => {
+    if (d.status === "deferred" && held) return t("poll.item.onHold");
+    if (d.status === "deferred" && waitsForBudget(d.message)) return stored(d.message) ?? t("poll.item.deferred");
+    const status = t(`poll.item.${d.status}` as never, { defaultValue: d.status });
+    return d.message && d.status !== "deferred" ? t("poll.item.withMessage", { status, message: stored(d.message) }) : status;
+  };
+  return (
+    <>
+      <p className="mt-2 text-[13px] font-medium text-muted">{t("webhook.latest")}</p>
+      {deliveries.length === 0 ? (
+        <p className="text-[13px] text-muted">{t("webhook.noDelivery")}</p>
+      ) : (
+        <ul aria-label={t("webhook.latest")} className="space-y-1 text-[13px]">
+          {deliveries.map((d) => (
+            <li key={d.itemId} className="flex flex-wrap justify-between gap-x-3">
+              <span className="text-muted">
+                {when(d.at)}
+                {d.bytes !== undefined && ` · ${format.size(d.bytes)}`}
+              </span>
+              {d.status === "started" && d.runId ? (
+                <a href={`/settings/workflows/runs/${d.runId}`}>{t("poll.item.started")}</a>
+              ) : (
+                <span className={d.status === "deferred" ? undefined : "text-danger"}>{deliveryText(d)}</span>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
     </>
   );
