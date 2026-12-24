@@ -83,7 +83,7 @@ export async function callRefused(storage: BetterAuthRateLimitStorage, grant: { 
 
 /** The rate-limit storage of a single process: counts in memory, as Better Auth's own default does. */
 export function memoryRateLimits(): BetterAuthRateLimitStorage {
-  const counts = new Map<string, { start: number; count: number }>();
+  const counts = new Map<string, { ends: number; count: number }>();
   let swept = Date.now();
   return {
     consume: (key, rule) => Promise.resolve(take(key, rule)),
@@ -94,14 +94,15 @@ export function memoryRateLimits(): BetterAuthRateLimitStorage {
     // Forgets, at most once a window, what is past it, so addresses seen once don't pile up.
     if (now - swept >= window) {
       swept = now;
-      for (const [k, v] of counts) if (now - v.start >= window) counts.delete(k);
+      // Each by its own rule's window: an hour's count outlives a minute's.
+      for (const [k, v] of counts) if (now >= v.ends) counts.delete(k);
     }
     const at = counts.get(key);
-    if (!at || now - at.start >= window) {
-      counts.set(key, { start: now, count: 1 });
+    if (!at || now >= at.ends) {
+      counts.set(key, { ends: now + window, count: 1 });
       return { allowed: true, retryAfter: null };
     }
-    if (at.count >= rule.max) return { allowed: false, retryAfter: Math.ceil((at.start + window - now) / 1000) };
+    if (at.count >= rule.max) return { allowed: false, retryAfter: Math.ceil((at.ends - now) / 1000) };
     at.count++;
     return { allowed: true, retryAfter: null };
   }
