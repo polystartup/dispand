@@ -221,10 +221,12 @@ export const NEEDS_SIGN_IN_POLL = stored("tools.fail.pollNeedsSignIn");
 const POLLS_KEPT = 20;
 /** Poll items inserted per statement. */
 const INSERT_CHUNK = 1000;
-/** Pages one poll reads of a walk; past them, the walk goes on at its next interval, or on the next tick once it lost a token between two polls. */
+/** Pages one poll reads of a walk; past them, the walk goes on at its next interval, or on the next tick once it lost a token between two polls (`MAX_QUICK_POLLS`). */
 export const MAX_WALK_PAGES = 20;
 /** Polls in a row that the server cut short and that found nothing new, before the walk ends without the rest; in a first walk, whatever they found, before it fails until one is whole. */
 export const MAX_CUT_SHORT = 3;
+/** Polls of one walk made on the next tick rather than at its interval, once it lost a token between two polls. shortcut: past 420 pages with a token that expires within the interval, a walk never ends; raise it if a real source is that long. */
+export const MAX_QUICK_POLLS = 20;
 
 type EventRow = typeof events.$inferSelect;
 
@@ -850,7 +852,7 @@ export class Scheduler {
               ...trigger.pollCursor,
               token: null,
               // The poll's first call: its token was lost while it waited.
-              ...(trigger.pollCursor.token !== null && walk.pages === 1 ? { tokenLost: true as const } : {}),
+              ...(trigger.pollCursor.token !== null && walk.pages === 1 ? { tokenLost: trigger.pollCursor.tokenLost ?? 0 } : {}),
             },
           })
           .where(eq(triggers.id, trigger.id));
@@ -902,11 +904,20 @@ export class Scheduler {
           : null;
     const set = { ...walk.totals, message: note };
     // Where the walk is: its token kept for the next page, none to start over, or the walk ended.
-    const tokenLost = trigger.pollCursor?.tokenLost;
+    // Counted for the whole walk, not from each lost token: one that never ends would lose another and go on.
+    const quickPolls = trigger.pollCursor?.tokenLost;
+    const quick = more !== null && quickPolls !== undefined && quickPolls < MAX_QUICK_POLLS;
+    const tokenLost = quick ? quickPolls + 1 : quickPolls;
     const cursor: PollCursor | null =
       token === null && !again && !incomplete
         ? null
-        : { lastPoll: c.lastPoll, startedAt: c.startedAt.toISOString(), token, ...(cutShort ? { cutShort } : {}), ...(tokenLost ? { tokenLost } : {}) };
+        : {
+            lastPoll: c.lastPoll,
+            startedAt: c.startedAt.toISOString(),
+            token,
+            ...(cutShort ? { cutShort } : {}),
+            ...(tokenLost !== undefined ? { tokenLost } : {}),
+          };
     await tx
       .update(triggers)
       .set({
@@ -914,7 +925,7 @@ export class Scheduler {
         ...(baseline && cursor === null ? { lastCheckedAt: c.startedAt } : {}),
         // On the next tick, not after the interval: the server stopped at its own cap, or the walk
         // stopped at 20 pages with a token that wouldn't outlast the interval, as one didn't before.
-        ...(again || (more && tokenLost) ? { nextFireAt: now } : {}),
+        ...(again || quick ? { nextFireAt: now } : {}),
       })
       .where(eq(triggers.id, trigger.id));
     if (incomplete) return finish("failed", { ...set, message: stored("engine.poll.firstCutShort", { lastPoll: "{{lastPoll}}" }) });

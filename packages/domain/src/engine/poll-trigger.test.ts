@@ -11,7 +11,7 @@ import { startFakeMcp } from "../tools/test-server.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
 import { Engine } from "./engine.ts";
 import { FakeAdapter } from "./test-support.ts";
-import { MAX_CUT_SHORT, MAX_WALK_PAGES, Scheduler, SCHEDULER_TICK_MS } from "./scheduler.ts";
+import { MAX_CUT_SHORT, MAX_QUICK_POLLS, MAX_WALK_PAGES, Scheduler, SCHEDULER_TICK_MS } from "./scheduler.ts";
 import { createEngine } from "./cli-harness.ts";
 import { transientFailure } from "./poll-retry.ts";
 import { fakeModel, say, use, type Script } from "../cloud/test-model.ts";
@@ -825,6 +825,48 @@ test("a walk past 20 pages whose token expired before the next poll starts over 
   s.mailbox.unshift(...mails("new", 1, "2026-11-12T09:11:00.000Z"));
   s.time.add(5 * MINUTE);
   expect(await scheduler.tick()).toHaveLength(1);
+});
+
+test("a walk that never ends goes back to its interval after one failed call and a bounded number of quick polls", async () => {
+  const s = await setup();
+  const trigger = await watchPaged(s, 1);
+  let calls = 0;
+  let failing = false;
+  const polls: PollCaller = {
+    call: async () => {
+      calls++;
+      if (failing) return { ok: false, error: "timed out" };
+      return { ok: true, data: { value: [], "@odata.nextLink": `https://graph.example.com/?$skiptoken=tok-${calls}` }, hasMore: false };
+    },
+  };
+  const scheduler = s.scheduler(polls);
+  await scheduler.tick();
+  s.time.add(5 * MINUTE);
+  failing = true;
+  await scheduler.tick();
+  failing = false;
+  s.time.add(5 * MINUTE);
+  // Two intervals' ticks: the poll that is due, then the quick ones, one a tick.
+  calls = 0;
+  for (let i = 0; i < (10 * MINUTE) / SCHEDULER_TICK_MS; i++) {
+    await scheduler.tick();
+    s.time.add(SCHEDULER_TICK_MS);
+  }
+  // Then one poll an interval, though a token is lost once more.
+  const [quick] = await s.context.db.select().from(triggers).where(eq(triggers.id, trigger.id));
+  s.time.add(quick!.nextFireAt!.getTime() - s.time.now().getTime());
+  failing = true;
+  await scheduler.tick();
+  failing = false;
+  s.time.add(5 * MINUTE);
+  const before = calls;
+  for (let i = 0; i < (5 * MINUTE) / SCHEDULER_TICK_MS; i++) {
+    await scheduler.tick();
+    s.time.add(SCHEDULER_TICK_MS);
+  }
+  expect(calls - before).toBe(MAX_WALK_PAGES);
+  // The due poll and the quick ones, then the call that failed.
+  expect(before).toBe((1 + MAX_QUICK_POLLS) * MAX_WALK_PAGES + 1);
 });
 
 test("a result the server cut short at its own cap (`hasMore`) is polled again on the next tick, through a runner or over HTTP", async () => {
