@@ -135,8 +135,8 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
-  // Whose subscription a limit is on: only the Job's own person is asked for it, and only their approval applies it.
-  ["platform/plan-limit.ts", "shown", "const theirs = person === job.ownerId;", 1, "identity"],
+  // Whose subscription a limit is on: the Job's own person's, asked in their private conversation, and only their approval applies it.
+  ["platform/plan-limit.ts", "shown", "const person = job.ownerId;", 1, "identity"],
   ["platform/plan-limit.ts", "applied", "const subscriber = by === job.ownerId ? by : null;", 1, "identity"],
   ["platform/token.ts", "jobOfToken", "if (!run?.agentId || !run.tokenHash || !run.ownerId) return null;", 1, "identity"],
   ["platform/cloud.ts", "jobOfSession", "return row?.agentId && row.ownerId ? { ...row, ownerId: row.ownerId, agentId: row.agentId } : null;", 1, "identity"],

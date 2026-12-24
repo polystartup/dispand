@@ -53,7 +53,7 @@ For a change that needs a person, Stem, or any agent with the **Change tables an
 - Approving lets the agent make exactly the listed changes, once each.
 - Replying in the chat approves nothing. A reply asks for changes.
 - A change of what the workspace may spend goes through only when a manager approves it. If you don't manage the workspace, in a conversation it becomes a manager's step (see Setup steps).
-- A limit on your own Claude or ChatGPT subscription, the share of a usage window at which Dispand stops using it, goes through only when you approve it yourself. A manager can't approve it for you.
+- A limit on your own Claude or ChatGPT subscription, the share of a usage window at which Dispand stops using it, goes through only when you approve it yourself. A manager can't approve it for you. Ask for it in a private chat, one you haven't shared: anywhere else, the agent can't propose it.
 
 The full rules are in [The Inbox](../inbox/inbox.md).
 

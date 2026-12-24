@@ -1,9 +1,9 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { audit, messages, runners, subscriptionEnrollments, subscriptionLimits, subscriptionPlanCaps, workspaceMembers } from "../db/schema.ts";
+import { audit, messages, runners, runs, subscriptionEnrollments, subscriptionLimits, subscriptionPlanCaps, workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { approveAs, asCli, ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
+import { approveAs, asCli, firedBySchedule, ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
 import { callPlatformTool, type JobIdentity, toolsOf } from "./call.ts";
 import { proposalView } from "./proposals.ts";
 
@@ -149,11 +149,50 @@ test("plan limit › the subscriber's enrollment is read as it is applied: ended
   expect(await s.sets()).toEqual([]);
 });
 
-test("plan limit › proposed for an Approval that goes to someone else, it is refused, that person subscribed or not", async () => {
+test("plan limit › proposed anywhere but in a chat private to the subscriber, or what it consults, it is refused and names no window", async () => {
   const s = await setup();
-  // Lea lost access: her Job's approvals go to Builder's maker, Mia, who has a subscription of her own.
-  await s.db.delete(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, s.owner.workspaceId), eq(workspaceMembers.userId, "lea")));
-  expect(await s.propose(s.builder, LIMIT)).toMatchObject({ ok: false, error: expect.stringMatching(/goes to someone else/) });
+  const { db, chats, builder } = s;
+  // The wrong window too: its refusal would name theirs.
+  const refused = async (job: JobIdentity, why: string) => {
+    for (const input of [LIMIT, { ...LIMIT, window: "7" }, { ...LIMIT, percent: null }]) {
+      const answer = await s.propose(job, input);
+      expect(answer, why).toMatchObject({ ok: false, error: expect.stringMatching(/private chat/) });
+      expect(JSON.stringify(answer), why).not.toContain("Sonnet");
+    }
+  };
+  await refused(builder, "a Job of the workspace's");
+  await firedBySchedule(s.owner, builder.runId);
+  await refused(builder, "a schedule's");
+  const cause = { kind: "consult" as const, questionId: "q_x", jobId: chats.lea.runId, depth: 1 };
+  await db.update(runs).set({ cause, conversationId: chats.lea.runId }).where(eq(runs.id, builder.runId));
+  expect((await s.apply(builder, LIMIT)).item, "consulted by her private chat").toMatchObject({ outcome: "made" });
+  const { version } = await call(router.runs.share, { runId: chats.lea.runId, version: 0 }, { context: s.lea });
+  await refused(chats.lea, "a shared chat");
+  await refused(builder, "consulted by a shared chat");
+  await call(router.runs.unshare, { runId: chats.lea.runId, version }, { context: s.lea });
+  expect((await s.apply(chats.lea, { ...LIMIT, percent: null })).item, "no longer shared").toMatchObject({ outcome: "made" });
+});
+
+test("plan limit › a workflow's run calls no tool of the platform's, opened by a chat or not", async () => {
+  const s = await setup();
+  for (const conversationId of [null, s.chats.lea.runId]) {
+    await s.db.update(runs).set({ source: "workflow", conversationId }).where(eq(runs.id, s.chats.lea.runId));
+    expect(await s.propose(s.chats.lea, LIMIT)).toMatchObject({ ok: false });
+    expect(await s.tool(s.chats.lea, TOOL, LIMIT)).toMatchObject({ ok: false });
+  }
+  expect(await s.caps()).toEqual([]);
+});
+
+test("plan limit › shared between its approval and its apply, the chat's proposal sets nothing and names no window", async () => {
+  const s = await setup();
+  const { item } = await s.apply(s.chats.lea, LIMIT, "lea", async () => {
+    await call(router.runs.share, { runId: s.chats.lea.runId, version: 0 }, { context: s.lea });
+    await s.db.delete(subscriptionLimits).where(eq(subscriptionLimits.enrollmentId, "enr_a1"));
+  });
+  expect(item).toMatchObject({ outcome: "refused", error: expect.stringMatching(/private chat/) });
+  expect(item.error).not.toContain("Sonnet");
+  expect(await s.caps()).toEqual([]);
+  expect(await s.sets()).toEqual([]);
 });
 
 test("plan limit › proposed for a person with no subscription on that CLI, it is refused", async () => {

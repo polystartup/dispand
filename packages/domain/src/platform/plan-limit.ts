@@ -2,18 +2,19 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { subscriptionEnrollments } from "../db/schema.ts";
-import { addresseeOf } from "../engine/addressee.ts";
 import { liveEnrollments } from "../runners/enrollments.ts";
 import { planAccounts, windowKey } from "../spending/plan-holds.ts";
 import { changePlanLimit, PlanLimitInput } from "../spending/procedures.ts";
 import { emitLog, recordError, tracer } from "../telemetry/index.ts";
+import { privacyOf } from "../workspace/access.ts";
 import { placeOfRun } from "../workspace/authorize.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
 import { NEEDS_PROPOSAL, type PlatformTool } from "./tools.ts";
 
 // A person's limit on their own subscription, as an agent with `configure` proposes it. The limit and the windows it is on
-// are its subscriber's alone, so only they approve it: whether someone manages the workspace gives them nothing here. That is
-// checked when it is proposed, and again in the write's transaction, which runs `spending.setPlanLimit`'s own write as them.
+// are its subscriber's alone, so it is proposed only where nobody else reads it, and only they approve it: whether someone
+// manages the workspace gives them nothing here. That is checked when it is proposed, and again in the write's transaction,
+// which runs `spending.setPlanLimit`'s own write as them.
 
 const SUBSCRIPTION = { "claude-code": "Claude", codex: "ChatGPT" } as const;
 
@@ -33,6 +34,9 @@ type Input = z.infer<typeof Input>;
 
 const NOT_THEIRS =
   "Only the person whose own subscription it is can approve a limit on it, while it is enrolled in this workspace: it sets nothing on anyone else's approval, a manager's included.";
+
+const NOT_PRIVATE =
+  "a limit on a person's own subscription is proposed only in a chat private to them, since it tells of their subscription: ask them to ask for it in a private chat, one they haven't shared.";
 
 const traces = tracer("platform");
 
@@ -60,13 +64,14 @@ async function windowProblem(
     : "their subscription has reported no usage window yet, so there is none to limit. It reports them once an agent has worked on it.";
 }
 
-/** Refused unless its Approval goes to the Job's own person, who has a subscription on that CLI. Nothing of it is shown. */
+/** Whether others may read the Job: it is in no conversation, or in a shared one. A private one's Approvals go to its person, the Job's own. */
+const readByOthers = async (db: Db | Tx, job: JobIdentity) => (await privacyOf(db, job.runId)).kind === "workspace";
+
+/** Refused unless the Job is in its person's private conversation, and they have a subscription on that CLI. Nothing of it is shown. */
 async function shown(app: PlatformApp, job: JobIdentity, input: unknown): Promise<string | undefined> {
   const asked = input as Input;
-  const person = await addresseeOf(app.db, job.runId);
-  const theirs = person === job.ownerId;
-  if (!theirs)
-    return "only the person whose subscription it is can approve a limit on it, and an approval you ask for goes to someone else than this Job's person. They can ask an agent for it in a chat of their own.";
+  if (await readByOthers(app.db, job)) return NOT_PRIVATE;
+  const person = job.ownerId;
   const live = await accountsOf(app.db, job, person, asked.harness);
   if (live.length === 0)
     return `only the person whose subscription it is can approve a limit on it, and the person you would ask has no ${SUBSCRIPTION[asked.harness]} subscription of their own in this workspace.`;
@@ -87,6 +92,7 @@ function applied(app: PlatformApp, job: JobIdentity, asked: Input, by: string | 
           subscriber === null
             ? NOT_THEIRS
             : await app.db.transaction(async (tx) => {
+                if (await readByOthers(tx, job)) return NOT_PRIVATE;
                 const live = await accountsOf(tx, job, subscriber, harness);
                 if (!live[0]) return NOT_THEIRS;
                 const wrong = await windowProblem(tx, job, subscriber, live, asked);
@@ -111,7 +117,7 @@ export const PLAN_LIMIT: PlatformTool = {
   path: "",
   name: "spending_set_plan_limit",
   bundle: "configure",
-  description: `Sets a limit on the person's own Claude or ChatGPT subscription in this workspace: Dispand stops using it once that window's use, which the provider counts everywhere and not only in Dispand, reaches the share you give. Off by default. It holds on every runner and account they have on that CLI here. Only the subscriber can approve it, not a manager; you read no figure of their use. ${NEEDS_PROPOSAL}`,
+  description: `Sets a limit on the person's own Claude or ChatGPT subscription in this workspace: Dispand stops using it once that window's use, which the provider counts everywhere and not only in Dispand, reaches the share you give. Off by default. It holds on every runner and account they have on that CLI here. Only the subscriber can approve it, not a manager; you read no figure of their use. Proposed only in a chat private to them, or a Job it consults: anywhere else it is refused, so ask them to ask for it in a private chat. ${NEEDS_PROPOSAL}`,
   input: Input,
   tables: async () => [],
   grant: true,

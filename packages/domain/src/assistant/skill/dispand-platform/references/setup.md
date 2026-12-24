@@ -36,8 +36,9 @@ These calls run only as an item of a proposal a person approved, in the same Job
 - `spending_set_plan_limit`, the share of a usage window at which Dispand stops using the person's
   own Claude or ChatGPT subscription (off by default): `harness`, `window` (`"300"`, `"10080"`, or
   `"10080:<model>"`) and `percent` (1 to 99, or `null` to remove it). Only the subscriber can approve
-  it, not a manager: `propose` refuses it when the approval would go to anyone but this Job's person,
-  or when they have no subscription on that CLI here. A window their accounts didn't report is refused
+  it, not a manager. It is proposed only in a chat private to them (or a Job that chat consults):
+  in a shared chat or any other Job `propose` refuses it, so tell them to ask in a private chat. It
+  also refuses it when they have no subscription on that CLI here. A window their accounts didn't report is refused
   with the names of those they did: propose it again with one of them, exactly as named. You read no
   figure of their use: take the share from what they ask for;
 - `pages_build` ([pages.md](pages.md));
