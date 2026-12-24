@@ -320,7 +320,7 @@ function StepQuestions({ asked, peopleNames, manages }: { asked: Asked[]; people
             )}
             {movedLine(q) && <span className="text-[13px] text-muted">{movedLine(q)}</span>}
             {waiting(q) && (
-              <span className="text-[13px] text-muted">{t("runs:waitingOn", { name: who(q.waitsFor), time: format.dateTime(q.waitingSince) })}</span>
+              <span className="text-[13px] text-muted">{t("runs:waitingOn", { name: who(q.waitsFor), time: format.dateTime(q.waitingSince!) })}</span>
             )}
             <MoveMenu
               questionId={q.id}
