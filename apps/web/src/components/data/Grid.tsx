@@ -491,7 +491,7 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
                       <td key={cell.id} className="h-12 w-[6.5rem] bg-inherit px-2 @xl:sticky @xl:left-0 @xl:z-[5]">
                         {/* Not a column's `cell`: a new function there would remount the controls and drop the focus. */}
                         <RowControls
-                          name={rowName(row.original, fields[0], files, references, t("files.file")) || t("row.untitled")}
+                          name={rowName(row.original, fields[0], files, references, t("files.file"))?.trim() || t("row.untitled")}
                           selected={row.getIsSelected()}
                           onSelect={row.getToggleSelectedHandler()}
                           onOpen={() => onOpenRow(row.id)}

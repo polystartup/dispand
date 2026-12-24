@@ -454,7 +454,10 @@ describe("from the keyboard and to a screen reader", () => {
   // Keyed by type, so a new field type doesn't compile until it says how it names a row.
   const long = `Call Ada\n${"She asked for a quote. ".repeat(40)}`;
   const firsts: Record<FieldType, { value: Cell; shown: string; name: string }[]> = {
-    text: [{ value: "Zinc", shown: "Zinc", name: "Zinc" }],
+    text: [
+      { value: "Zinc", shown: "Zinc", name: "Zinc" },
+      { value: "   ", shown: "   ", name: "Untitled" },
+    ],
     "long-text": [{ value: long, shown: "Call Ada", name: "Call Ada" }],
     number: [{ value: 0, shown: "0", name: "0" }],
     checkbox: [
