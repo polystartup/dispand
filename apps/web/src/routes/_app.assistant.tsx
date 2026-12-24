@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
 import { AssistantChat } from "../components/assistant/AssistantChat.tsx";
+import { runAfterTarget } from "../lib/chat-sessions-context.ts";
 
 export const Route = createFileRoute("/_app/assistant")({
   component: Assistant,
@@ -15,7 +16,7 @@ function Assistant() {
       run={run}
       agent={agent}
       trigger={trigger}
-      onTarget={(agent, trigger) => void navigate({ search: { agent, trigger } })}
+      onTarget={(agent, trigger) => void navigate({ search: { agent, trigger, run: runAfterTarget(run) } })}
       onOpen={(next, options) => void navigate({ search: { agent, trigger: options?.trigger ?? trigger, run: next }, replace: options?.replace })}
     />
   );
