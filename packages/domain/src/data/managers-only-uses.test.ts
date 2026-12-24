@@ -368,3 +368,21 @@ test("managers only › a workflow that can't start for a step on it says so to 
   await expect(start(s.member)).rejects.toMatchObject(LOCKED);
   await expect(start(s.manager)).rejects.toMatchObject({ data: say("workflows.issue.inputFieldGone", { table: "Salaries" }) });
 });
+
+test("managers only › a skill of an agent that names it is a manager's to change and delete", async () => {
+  const s = await setup();
+  const fields = { name: "payroll", description: "Pays", instructions: "Pay them.", requiredToolIds: [] };
+  const { packageId } = await call(router.skills.create, fields, { context: s.member });
+  const enabled = (dataTables: string[]) =>
+    call(router.agents.update, { ...s.agentInput("Clerk", dataTables), id: s.clerk.id, skillPackageIds: [packageId] }, { context: s.owner });
+  const update = (context: Ctx, instructions: string) => call(router.skills.update, { packageId, ...fields, instructions }, { context });
+  await enabled([s.salaries.id]);
+  await update(s.member, "Pay them soon.");
+  await s.mark(true);
+  await expect(update(s.member, "Tell everyone.")).rejects.toMatchObject(LOCKED);
+  await expect(call(router.skills.delete, { packageId }, { context: s.member })).rejects.toMatchObject(LOCKED);
+  await update(s.manager, "Pay them now.");
+  // Read at each save: once the agent no longer names it, it is everyone's again.
+  await enabled([s.clients.id]);
+  await update(s.member, "Pay them later.");
+});

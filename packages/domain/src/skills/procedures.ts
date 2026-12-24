@@ -7,6 +7,7 @@ import type { Db } from "../db/client.ts";
 import { recordAgentUpdated } from "../agents/audit.ts";
 import { endRunsLostWith } from "../agents/tool-ask.ts";
 import { agentUsingPackage } from "../agents/usage.ts";
+import { refuseSkillChange } from "../data/managers-only.ts";
 import { plugins, skillFiles, skillFileUpstream, skillPackages, skillPackageTools, skills as skillsTable, tools as toolsTable } from "../db/schema.ts";
 import { type AuditEntry, calledBy, recordAudit } from "../audit/record.ts";
 import { refuseOwnDelete } from "../plugins/overrides.ts";
@@ -193,6 +194,7 @@ const setFile = memberProcedure.input(FilePath.extend({ base64: UploadedFile.sha
   await context.db.transaction(async (tx) => {
     const { row, files } = await pluginPackage(tx, context.access.workspaceId, input.packageId);
     refuseChanged(row, input.revision);
+    await refuseSkillChange(tx, context, input.packageId);
     await writeFiles(tx, calledBy(context), input.packageId, [
       ...files.filter((f) => f.path !== input.path),
       { path: input.path, content: Buffer.from(input.base64, "base64") },
@@ -205,6 +207,7 @@ const setFile = memberProcedure.input(FilePath.extend({ base64: UploadedFile.sha
 const removeFile = memberProcedure.input(FilePath).handler(async ({ input, context }) => {
   await context.db.transaction(async (tx) => {
     const { files } = await pluginPackage(tx, context.access.workspaceId, input.packageId);
+    await refuseSkillChange(tx, context, input.packageId);
     if (!files.some((f) => f.path === input.path)) throw new ORPCError("NOT_FOUND", message("skills.fileNotFound"));
     await writeFiles(
       tx,
@@ -300,6 +303,7 @@ const update = memberProcedure.input(Update).handler(async ({ input, context }) 
       const row = await find(tx, context.access.workspaceId, packageId, true);
       refuseReadOnly(row);
       refuseChanged(row, revision);
+      await refuseSkillChange(tx, context, packageId);
       refuseReservedName(fields.name);
       await requireTools(tx, row.workspaceId, fields.requiredToolIds);
       const prefix = `${row.name}/`;
@@ -336,6 +340,7 @@ const remove = memberProcedure.input(PackageId).handler(async ({ input, context 
     const row = await find(tx, context.access.workspaceId, input.packageId, true);
     await refuseOwnDelete(tx, row.pluginId);
     refuseReadOnly(row);
+    await refuseSkillChange(tx, context, input.packageId);
     const agent = await agentUsingPackage(tx, input.packageId);
     if (agent) throw new ORPCError("CONFLICT", message("skills.usedByAgent", { agent }));
     await tx.delete(skillPackages).where(eq(skillPackages.id, input.packageId));
