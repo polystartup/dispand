@@ -9,6 +9,7 @@ import { FakeAdapter } from "../engine/test-support.ts";
 import { withoutCredentials } from "../harnesses/model.ts";
 import { buildPage } from "../pages/build.ts";
 import { pinnedFiles } from "../plugins/runner-servers.ts";
+import { hasPlaceholder } from "../plugins/components.ts";
 import { fixtureRepo, installReviewed, updatePlugin } from "../plugins/test-support.ts";
 import { agentsWithTables } from "../platform/rights.ts";
 import { router } from "../rpc/router.ts";
@@ -498,6 +499,71 @@ test("a plugin's addresses with a setting or a query, its entry's large manifest
   expect(secretOf("Many").secrets).toEqual(expect.arrayContaining(["v0", "v104", "a%00b"]));
   const git = plugins.find((p) => p.source === "git")!;
   expect(JSON.parse(git.entry!.manifest!)).toEqual(manifest);
+});
+
+/** Puts a tool's addresses back as an import does (`docs/architecture/workspace-archive.md`), and nothing else of it. */
+async function restoreAddresses(context: Context, toolId: string, { tools, secrets, its }: Awaited<ReturnType<typeof exported>>) {
+  const tool = tools.find((t) => t.id === its("tools", toolId)) as Extract<SetupRecord<"tools">, { kind: "http" }>;
+  const secret = <F extends "url" | "pluginUrl">(field: F) =>
+    secrets.find((s) => s.field === field && s.toolId === tool.id) as Extract<SetupRecord<"secrets">, { field: F }> | undefined;
+  const [whole, own] = [secret("url")?.value, secret("pluginUrl")?.value];
+  const upstream = { ...tool.plugin!.upstream, ...(own === undefined ? {} : { url: own }) };
+  const same = own !== undefined && hasPlaceholder(own) && splitSecretUrl(own).url === tool.url;
+  await context.db
+    .update(db.tools)
+    .set({ url: same ? own : tool.url, urlSealed: whole ? context.secrets.seal(JSON.stringify(whole), urlAad(toolId)) : null, upstream })
+    .where(eq(db.tools.id, toolId));
+}
+
+test("a plugin's own address, once a manager points its tool elsewhere: a reset and the next update find it after an export as before", async () => {
+  const { context } = await workspace();
+  const TOKEN = "t0ken-value";
+  const servers = (search: string) => ({
+    ".mcp.json": JSON.stringify({ mcpServers: { crm: { type: "http", url: `${NOWHERE}?auth=Bearer%20\${TOKEN}` }, search: { type: "http", url: search } } }),
+  });
+  const { plugin, ref } = await market(context, servers(NOWHERE));
+  const { pluginId } = await installReviewed(context, { ...ref, mcpServers: ["crm", "search"], settings: { crm: { TOKEN } } });
+  // Its query's name says it holds a secret, which it doesn't.
+  plugin.commit(servers(`${NOWHERE}?design=compact`));
+  await updatePlugin(context, pluginId);
+  const toolOf = async (name: string) => (await context.db.select().from(db.tools)).find((t) => t.pluginComponent === name)!;
+  const [crm, search] = [await toolOf("crm"), await toolOf("search")];
+  const reset = () => call(router.plugins.resetOverride, { kind: "tool", id: search.id, field: "url" }, { context });
+  /** The address the tool is at, and what its owner changed. */
+  const addressOf = async (name: string) => {
+    const { id, url, urlSealed, overridden } = await toolOf(name);
+    return { url, whole: urlSealed && (JSON.parse(context.secrets.open(urlSealed, urlAad(id))) as object), overridden };
+  };
+  const own = () => call(router.tools.update, { id: search.id, url: `${NOWHERE}?own=1` }, { context });
+  await own();
+  await reset();
+  const atPlugins = await addressOf("search");
+  expect(atPlugins).toMatchObject({ url: `${NOWHERE}?design=\${design}`, whole: { url: `${NOWHERE}?design=compact` } });
+  await own();
+  const preview = async () => {
+    const { conflicts, changes } = await call(router.plugins.updatePreview, { id: pluginId }, { context });
+    return { conflicts, changes };
+  };
+  const before = await preview();
+  expect(before).toEqual({ conflicts: [], changes: [] });
+
+  const archive = await exported(context);
+  expect(archive.secrets.filter((s) => s.field === "pluginUrl").map((s) => s.value)).toEqual(
+    expect.arrayContaining([`${NOWHERE}?auth=Bearer%20\${TOKEN}`, `${NOWHERE}?design=compact`]),
+  );
+  // With its template alone, the plugin's address was lost: the reset was refused, and the preview gave a conflict the plugin never made.
+  const template = { ...search.upstream, url: `${NOWHERE}?design=\${design}` };
+  await context.db.update(db.tools).set({ upstream: template }).where(eq(db.tools.id, search.id));
+  await expect(reset()).rejects.toThrow();
+  expect((await preview()).conflicts).toHaveLength(1);
+
+  for (const { id } of [crm, search]) await restoreAddresses(context, id, archive);
+  expect(await preview()).toEqual(before);
+  // Its plugin's address still: another name is all its owner changed.
+  await call(router.tools.update, { id: crm.id, name: "Clients" }, { context });
+  expect((await toolOf("crm")).overridden).toEqual(["name"]);
+  await reset();
+  expect(await addressOf("search")).toEqual(atPlugins);
 });
 
 test("an address a plugin gives that no tool can have, kept by an update under its owner's own", async () => {

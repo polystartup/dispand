@@ -18,8 +18,8 @@ export class Known {
   /** `address`: as the harness shows it. */
   readonly harnesses = new Map<string, { kind: SetupRecord<"harnesses">["kind"]; address: string | null }>();
   readonly plugins = new Map<string, { generated: boolean }>();
-  /** `auth` null: a runner's. `origin`: as a digest. */
-  readonly tools = new Map<string, { auth: "none" | "headers" | "oauth" | null; origin: string; secure: boolean }>();
+  /** `auth` null: a runner's. `origin`, and `plugin`, its plugin's own address: as digests. */
+  readonly tools = new Map<string, { auth: "none" | "headers" | "oauth" | null; origin: string; secure: boolean; plugin: string | null }>();
   readonly triggers = new Map<string, { kind: SetupRecord<"triggers">["config"]["kind"]; signed: boolean }>();
   /** What the whole addresses kept with the secrets show, each with its tool's id. */
   readonly #shown = new Set<string>();
@@ -32,7 +32,7 @@ export class Known {
     this.sizeOf = (fileId) => files.get(fileId)!.size;
   }
 
-  /** Whether an address is what the whole one kept with the tool's secrets shows. */
+  /** Whether an address is what a whole one kept with the tool's secrets, its own or its plugin's, shows. */
   shows(toolId: string, url: string): boolean {
     return this.#shown.has(`${toolId} ${digest(url)}`);
   }
@@ -51,15 +51,18 @@ const KEPT: { [K in SetupKind]?: (known: Known, record: SetupRecord<K>) => void 
   plugins: (known, p) => known.plugins.set(p.id, { generated: p.source === "generated" }),
   tools(known, t) {
     const http = t.kind === "http";
+    const upstream = t.plugin?.upstream?.url;
     known.tools.set(t.id, {
       auth: http ? t.auth : null,
       origin: http ? digest(originOf(t.url)) : "",
       secure: http && isSecure(t.url),
+      plugin: upstream === undefined ? null : digest(upstream),
     });
   },
   triggers: (known, t) => known.triggers.set(t.id, { kind: t.config.kind, signed: t.webhookSignature !== null }),
   secrets(known, s) {
     if (s.field === "apiKey") known.keys.add(s.harnessId);
     if (s.field === "url") known.keepWhole(s.toolId, s.value.url);
+    if (s.field === "pluginUrl") known.keepWhole(s.toolId, s.value);
   },
 };

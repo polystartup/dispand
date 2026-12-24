@@ -48,6 +48,7 @@ import { MAX_RESPONSE_BYTES } from "../tools/inbound.ts";
 import { keptNames, splitSecretUrl, Url } from "../tools/store.ts";
 import { MAX_PERSON_NAME } from "../text.ts";
 import { Known } from "./known.ts";
+import { numberOf } from "./numbers.ts";
 import { bytesOf, charactersOf, partsOf, valuesOf } from "./parts.ts";
 import { listedBytes } from "./product.ts";
 import { EntryManifest, HELD_KINDS, type HeldSetupKind, SETUP, type SetupModel, type SetupRecord, type StreamedKind } from "./setup.ts";
@@ -91,7 +92,8 @@ The ids are the archive's own. It holds no one's account, password to Dispand or
  * opened it: the archive is only ever written inside an encrypted container. Throws a `SayError` on what the reader would
  * refuse; what was added by then is no archive.
  */
-export async function writeArchive(out: EntryWriter, model: ArchiveModel & Partial<SetupModel>, writtenBy: string): Promise<void> {
+export async function writeArchive(out: EntryWriter, given: ArchiveModel & Partial<SetupModel>, writtenBy: string): Promise<void> {
+  const model = { ...given, secrets: withPluginAddresses(given.tools ?? [], given.secrets ?? []) };
   const entries = new Map<string, Manifest["entries"][number]>();
   const counts: Manifest["counts"] = { tables: 0, fields: 0, rows: 0, files: 0 };
   let total = 0;
@@ -209,6 +211,21 @@ const named = <T extends { fieldId: string | null }>(list: T[], fields: Fields):
 /** A trigger's config without the fields that are gone, down to none: it then starts for no field. */
 const watching = <C extends SetupRecord<"triggers">["config"]>(config: C, fields: Fields): C =>
   config.kind === "primitive" && config.fieldIds ? { ...config, fieldIds: config.fieldIds.filter((id) => fields.has(id)) } : config;
+
+/**
+ * The secrets with each plugin's address that its tool's record can only show as a template (`REPAIRS`): whole, so that a tool
+ * set back to it, and the plugin's next update, find the one the plugin gave.
+ */
+function withPluginAddresses(tools: SetupModel["tools"], secrets: SetupModel["secrets"]): SetupModel["secrets"] {
+  let last = secrets.reduce((max, { id }) => (ID.secrets.test(id) ? Math.max(max, numberOf(id)) : max), 0);
+  const whole = tools.flatMap((tool) => {
+    const url = tool.plugin?.upstream?.url;
+    const given = secrets.some((s) => s.field === "pluginUrl" && s.toolId === tool.id);
+    if (given || url === undefined || !Url.safeParse(url).success || splitSecretUrl(url).url === url) return [];
+    return [{ id: `s${++last}`, toolId: tool.id, field: "pluginUrl" as const, value: url }];
+  });
+  return [...secrets, ...whole];
+}
 
 /** Whether a tool's actions, as last listed, are more than a record may have, with room for its other lists: its server gives them again. */
 const tooMuch = (actions: SetupRecord<"tools">["actions"]) => listedBytes(actions) > MAX_RESPONSE_BYTES || valuesOf(actions) > MAX_RECORD_VALUES - 10_000;

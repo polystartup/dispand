@@ -664,6 +664,8 @@ const SecretRecord = oneOf("field", [
     field: z.literal("url"),
     value: only({ url: Url, secrets: z.array(Secret).max(MAX_URL_SECRETS) }),
   }),
+  /** The address a plugin gives its tool, whole, where the tool's record can only show its template. */
+  z.strictObject({ id: Id("secrets"), toolId: Id("tools"), field: z.literal("pluginUrl"), value: Url }),
   /** A mailbox's password too. `origin`: the only address it goes to. */
   z.strictObject({
     id: Id("secrets"),
