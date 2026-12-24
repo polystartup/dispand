@@ -1133,6 +1133,7 @@
     "noFields": "{{record}} has no field: a table keeps at least one.",
     "nameTwice": "{{record}}: another field of its table is already called “{{name}}”.",
     "positionTwice": "{{record}}: another field of its table is already at position {{position}}.",
+    "position": "{{record}} is at position {{position}}, past {{last}}, the last its table has fields for.",
     "parent": "{{record}} isn't nested as a table can be: a primitive table, under a reference field of its own that names another table.",
     "parentRequired": "{{record}} needs a value in “{{field}}”, as every row of its table does.",
     "tooManyProblems": "The archive has more problems than the first {{max}}."

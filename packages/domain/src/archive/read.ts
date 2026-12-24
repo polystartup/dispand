@@ -303,6 +303,11 @@ function checkTables(tables: Map<string, ArchiveTable>, fields: Map<string, Arch
     const named = field.referencesTableId;
     if (named !== null && !tables.has(named)) attempt(() => refuse("archive.noTable", { record, id: named }));
   }
+  // Different positions, each under the count: every one from 0 on, so a table has a first field.
+  for (const { id: record, tableId, position } of fields.values()) {
+    const last = (ofTable.get(tableId)?.count ?? Infinity) - 1;
+    if (position > last) attempt(() => refuse("archive.position", { record, position, last }));
+  }
   for (const table of tables.values()) {
     if (ofTable.get(table.id)!.count === 0) attempt(() => refuse("archive.noFields", { record: table.id }));
     if (table.parentFieldId === null) continue;
