@@ -572,6 +572,12 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   schedule moves to the hold's end, taking no claim meanwhile, then fires once for its latest time;
   `budgetChanged` brings the workspace's schedules back at once. A button's or a person's start
   still makes its Job, held at its start, and so does a consult, whose asker waits.
+  A trigger on hold (`triggers.held_at`, beside `enabled`; `triggers.hold`, `release`, `dropWaiting`) keeps what arrives the same
+  way: `Scheduler.room` gives none before it asks the budgets, and clears the holder its items named, so no budget counts or drops
+  them. Polls go on reading, and deliveries are stored up to their limit. A held schedule isn't due (`dueTrigger`), so it takes no
+  claim; its missed time stays, and it fires once, for the latest, on the tick after its release. Neither act is an edit:
+  `updated_at`, `changed_by` and the owner stay, so a Job that fails in passing still hands its item back. A drop, under the
+  trigger's lock, closes what waits as `stopped`.
   `spending/waits.ts` counts what a reached budget holds (held Jobs, chats, consults and workflow
   runs, by their steps' marks; waiting items and changes, by their `held_by`), naming none. A
   person's stop or drop of what a budget holds acts only on what it still holds when it commits:

@@ -46,7 +46,7 @@ Any member can chat with any agent: if the agent has no enabled **Chat** trigger
 
 ## Settings of a trigger
 
-- **Enabled**: when off, the trigger starts nothing. The switch appears once the trigger exists. For a schedule it is the **Paused** switch inside the schedule settings.
+- **Enabled**: when off, the trigger starts nothing. The switch appears once the trigger exists. For a schedule it is the **Off** switch inside the schedule settings, the other way round. What arrives while a trigger is off is lost: to keep it, [put the trigger on hold](#put-a-trigger-on-hold) instead.
 - **One at a time**, for a **Schedule**, a **Table change**, a **Poll** or a **Webhook**: a Job from this trigger never starts while another Job from it is still going. What happens to the fire differs by kind:
   - **Schedule**: the time is skipped.
   - **Table change**, **Poll** and **Webhook**: the change, item or delivery waits until the Job ends.
@@ -54,7 +54,29 @@ Any member can chat with any agent: if the agent has no enabled **Chat** trigger
 
 A signing secret and spending limits have their own buttons (**Save secret**, **Apply spending limits**). While one is typed but not yet saved, the sheet's **Save** refuses and says which, so nothing you typed is lost when the sheet closes.
 
-The list of triggers shows a line for each one: its kind, and for a schedule its next time and its last fire as "Last: {when}, {status}". The status is **started**, **skipped, a Job was still going** or **refused** (with the reason). **Waiting for a budget** shows while a budget holds the trigger.
+The list of triggers shows a line for each one: its kind, and for a schedule its next time and its last fire as "Last: {when}, {status}". The status is **started**, **skipped, a Job was still going** or **refused** (with the reason). **Off** shows while the trigger is off, **On hold since** while it is on hold, and **Waiting for a budget** while a budget holds it.
+
+## Put a trigger on hold
+
+A trigger on hold goes on listening and keeps what arrives, and starts no Job until someone releases it. Use it to stop a flood, or while you fix the agent. A **Schedule**, a **Table change**, a **Poll** or a **Webhook** can be put on hold. A **Chat** or a **Button** can't: only a person starts it.
+
+On the agent's **Triggers** tab, open the menu of the trigger (the three dots) and select **Hold**. It holds at once: holding loses nothing. Any member can hold or release a trigger, and it stays its owner's. Jobs already started go on: stop each from its [page](jobs.md#stop-a-job).
+
+The trigger's line then says since when it is on hold and how many items, changes or deliveries wait. What waits is kept as long as the trigger is on hold.
+
+- A **Schedule** keeps no count: it runs once when released, for the latest time it missed.
+- A **Webhook** keeps up to 100 deliveries. Past that, new ones get `429` until you release the trigger, and some senders don't try again.
+- If a budget also holds the trigger, the line says "On hold · also waiting for its budget". Once released, what waits still waits for the budget. See [Budgets and spending](budgets.md).
+
+To go on, open the same menu and select **Release**. Dispand says how many wait and since when, then you choose:
+
+- **Release**: what waits starts within about 15 seconds, in the usual order, within **At most, Jobs an hour**, **One at a time** and the budgets.
+- **Drop them**: Dispand asks once more, then drops everything that waits. It starts no Job and can't be brought back. The trigger stays on hold.
+- **Keep on hold**: nothing changes.
+
+Editing a trigger on hold leaves it on hold. What waits is dropped if you change what a **Poll** reads (its tool, action, arguments, **Items at** or **Item id at**): the sheet says so before you save. It is refused if you turn the trigger off.
+
+An agent with the right [**Change tables and fields**](../agents/agents.md) can hold and release its own triggers without asking. For another agent's trigger, it needs your approval. An agent can never drop what waits.
 
 ## Chat
 
@@ -142,7 +164,7 @@ What the service gets back:
 | `404` | The URL is unknown, was replaced, or the trigger is off or deleted; or, with **Check signatures** on, the signature is missing or wrong. |
 | `413` | The body is larger than 256 KiB. |
 | `415` | The body isn't text. |
-| `429` | Too many calls: 100 deliveries already wait for this trigger, or one address sent more than 120 calls in a minute. Try again later. Deliveries sent together (GitHub often sends several for one action) wait their turn, up to 3 seconds, instead of getting `429`. |
+| `429` | Too many calls: 100 deliveries already wait for this trigger (on hold, held by a budget or past its cap), or one address sent more than 120 calls in a minute. Try again later. Deliveries sent together (GitHub often sends several for one action) wait their turn, up to 3 seconds, instead of getting `429`. |
 | `503` | The organization can't be used right now, so the delivery isn't stored. Try again later: deliveries are taken again once the organization can be used. |
 
 A delivery sent again with the same id starts no second Job. Dispand reads the id from GitHub's `X-GitHub-Delivery` header, else from an `Idempotency-Key` header. Without either, every call is a new event, even with the same body: a service that sends the same body each time (a deploy hook, a ping) starts a Job each time. Such a service that retries after a lost answer can start a second Job for one event; to avoid it, have it send an `Idempotency-Key` header that stays the same across its retries of one event.
@@ -178,5 +200,7 @@ If Dispand's address can't be reached from the internet (a computer at home, a p
 | A poll runs every 1 to 1440 minutes | Correct **Every (minutes)**. |
 | A trigger's kind can't change. | Create a new trigger. |
 | This trigger is disabled. | Turn **Enabled** on. |
+| This trigger is off: turn it on first, then put it on hold. | Turn **Enabled** on (for a schedule, turn **Off** off), then select **Hold**. |
+| This trigger is no longer on hold: nothing was dropped. | Someone released it: what waited is starting. |
 
 Related: [Jobs](jobs.md), [Checkpoints and limits](checkpoints.md), [Budgets and spending](budgets.md), [Workflows](workflows.md).

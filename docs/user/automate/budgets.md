@@ -84,6 +84,8 @@ An agent can propose a budget or a setting, for example when Stem suggests one. 
 
 The work pauses and nothing is lost. A paused Job says why on its page, for example "Paused: this workspace reached its monthly budget ({amount})." and when it goes on. A message you sent in a chat is kept ("Your message is kept."). Table changes and poll items wait, and the trigger shows **Waiting for a budget**.
 
+A budget and a [hold](triggers.md#put-a-trigger-on-hold) both keep work. What waits on a trigger on hold isn't counted under a budget: it starts once the trigger is released and the budget lets it.
+
 A budget can also hold a call before it is reached: "{name}'s daily budget has too little left for the next call", because the next call could cost more than what is left.
 
 ### A budget is reached

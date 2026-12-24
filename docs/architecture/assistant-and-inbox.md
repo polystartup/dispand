@@ -348,7 +348,7 @@
   writing. Old pending agent grants lacking a permissions snapshot must be proposed again.
   A tool of the
   registry marked `grant` (`agents.create`, `agents.update`, `agents.setToolPermission`,
-  `agents.delete`, `tables.delete`, `fields.delete`, `fields.retype`, `triggers.create`, `triggers.update`, `triggers.delete`, `tools.add` (an address and no
+  `agents.delete`, `tables.delete`, `fields.delete`, `fields.retype`, `triggers.create`, `triggers.update`, `triggers.hold`, `triggers.release`, `triggers.delete`, `tools.add` (an address and no
   headers; `tools.create` stays the owner's) and `tools.delete`;
   a tool's name is its path in lower case with `_`) is refused by `callPlatformTool`
   unless `takeItem` uses up a matching item of an approved proposal of the Job: one
@@ -356,7 +356,8 @@
   that tool and canonically equal input (`canonical`, `platform/approvals.ts`). Without an
   item, a grant still runs when its `direct` check passes: `triggers.update` has one
   (`ownTriggerOff`: the parsed input is `id` and `enabled: false` alone, on a trigger of the
-  owner's whose agent is the Job's), and `fields.retype` another (`dryRun: true`, which only
+  owner's whose agent is the Job's), `triggers.hold` and
+  `triggers.release` another (`ownTrigger`: any trigger of the Job's agent), and `fields.retype` another (`dryRun: true`, which only
   counts; its `shown` refuses proposing a dry run). `agents.delete`'s `shown` refuses the Job's
   own agent, whose deletion would stop the Job in the middle of its call; the Inbox marks the
   items that can't be undone (deleting a table, a field, a tool or an agent, and changing a

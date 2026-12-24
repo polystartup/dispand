@@ -416,7 +416,9 @@
   exception, which we decided because it only takes away what the agent does: a call that
   only turns off (`enabled: false`, no other field) a trigger of the Job's own agent runs
   without an item, checked on its parsed input against the trigger's stored agent, and leaves
-  the same Audit row as any call; turning a trigger on stays a grant. A field's dry run
+  the same Audit row as any call; turning a trigger on stays a grant. Holding and releasing a trigger of the Job's own agent
+  (`triggers_hold`, `triggers_release`) run without an item too: a release starts only what the trigger, which a person approved,
+  kept meanwhile, within its hourly cap and budgets. Dropping what waits can't be undone, so no Job may (`notJob`). A field's dry run
   (`fields_retype` with `dryRun: true`) only counts and changes nothing, so it runs without an
   item too, and can't be proposed. A person's direct chat with an agent (`agents.chat`) may
   make its chat trigger, with the right that starts its Jobs (`requireAgent`, as `triggers.create`
