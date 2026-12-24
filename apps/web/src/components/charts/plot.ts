@@ -153,7 +153,7 @@ function standing({ groups, width, height, line, dated, whole, tickText }: Input
       .domain([days[0] ?? 0, days.at(-1) ?? 0])
       .range([start + 8, right - 8]);
     const places = [...days.map((day) => time(day)), ...(right < width ? [width - APART / 2] : [])];
-    const crowded = dates.length > 1 && (right - start) / dates.length < CROWDED;
+    const crowded = days.some((day, i) => i > 0 && time(day) - time(days[i - 1]!) < CROWDED);
     const marks: Mark[] = groups.map(({ key, value }, i) => {
       const [x, y] = [places[i]!, scale(value ?? 0)];
       const dot = crowded && key !== null ? "read" : "always";

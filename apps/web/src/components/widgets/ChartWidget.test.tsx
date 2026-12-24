@@ -524,3 +524,12 @@ test("the mouse leaving the chart gives back the group the keys reached", async 
   await user.keyboard("{ArrowLeft}");
   expect(readout()).toBe("Paid: 4,210");
 });
+
+test("points that cluster on the calendar don't cover the line, however far the last one is", async () => {
+  const days = [...Array.from({ length: 8 }, (_, i) => `2026-01-0${i + 1}`), "2026-12-31"];
+  fake.rows.summary.mockResolvedValue(summary(days.map((key) => ({ key, value: "1" }))));
+  show({ groupBy: by("f_due"), showAs: "line" });
+  await chart();
+  // Only the one being read.
+  expect(marks("chart-point")).toHaveLength(1);
+});
