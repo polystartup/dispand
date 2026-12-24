@@ -67,7 +67,7 @@ jobs:
   postgres-check:
     name: Domain tests on PostgreSQL
     needs: [stack, postgres]
-    if: always()
+    if: ${{ github.event_name != 'pull_request' && always() || !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -172,10 +172,12 @@ jobs:
   # The one check the merge queue requires for everything above: it fails when any of them failed,
   # was cancelled or didn't run, and lets a heavy job be skipped only where `stack` succeeded and
   # said so (a lower pull request of a stack). Add a new job's name to `needs` and to the lists below.
+  # Like `postgres-check` and `ci / Check`, it doesn't run in a cancelled pull request run: a newer push
+  # replaced that run, and its failure would sit beside the newer run's result. The merge queue always runs it.
   all:
     name: All checks
     needs: [stack, ci, postgres-check, self-host, packages, try, scrub, sandbox, runner-images]
-    if: always()
+    if: ${{ github.event_name != 'pull_request' && always() || !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
