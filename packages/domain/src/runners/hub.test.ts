@@ -260,7 +260,7 @@ test("a personal subscription's plan limits are kept for its active enrollment a
   await vi.waitFor(async () => expect((await kept()).map((r) => r.enrollmentId)).toEqual(["enr_new"]));
 });
 
-test("a sparse report keeps the machine's windows it leaves out while their reset is ahead, and drops them once it passed", async () => {
+test("a sparse report of the machine's Codex keeps the windows it leaves out while their reset is ahead; Claude Code's is whole and replaces them", async () => {
   const { context, runnerId, token, url } = await pairedRunner();
   const ahead = Date.now() + 3_600_000;
   const five = { minutes: 300, usedPercent: 40, resetsAt: ahead };
@@ -270,20 +270,21 @@ test("a sparse report keeps the machine's windows it leaves out while their rese
   const runner = fakeRunner(url, token);
   await runner.opened;
   runner.send(hello);
-  runner.send({ type: "plan.limits", harness: "claude-code", limits: { windows: [five, weekly, opus, past], reached: true } });
-  runner.send({ type: "plan.limits", harness: "codex", limits: { windows: [weekly], reached: false } });
-  runner.send({ type: "plan.limits", harness: "claude-code", limits: { windows: [{ ...five, usedPercent: 50 }], reached: false } });
+  for (const harness of ["claude-code", "codex"] as const) {
+    runner.send({ type: "plan.limits", harness, limits: { windows: [five, weekly, opus, past], reached: true } });
+    runner.send({ type: "plan.limits", harness, limits: { windows: [{ ...five, usedPercent: 50 }], reached: false } });
+  }
   const limits = async () => (await context.db.select().from(runners).where(eq(runners.id, runnerId)))[0]!.planLimits;
   await vi.waitFor(async () =>
     expect(await limits()).toEqual({
-      "claude-code": { windows: [{ ...five, usedPercent: 50 }, weekly, opus], reached: false, reportedAt: expect.any(String) },
-      codex: { windows: [weekly], reached: false, reportedAt: expect.any(String) },
+      "claude-code": { windows: [{ ...five, usedPercent: 50 }], reached: false, reportedAt: expect.any(String) },
+      codex: { windows: [{ ...five, usedPercent: 50 }, weekly, opus], reached: false, reportedAt: expect.any(String) },
     }),
   );
   // Never more windows than one report holds, the new ones first.
   const many = Array.from({ length: 9 }, (_, i) => ({ minutes: i + 1, usedPercent: 1, resetsAt: ahead }));
-  runner.send({ type: "plan.limits", harness: "claude-code", limits: { windows: many, reached: false } });
-  await vi.waitFor(async () => expect((await limits())["claude-code"]?.windows).toEqual([...many, { ...five, usedPercent: 50 }]));
+  runner.send({ type: "plan.limits", harness: "codex", limits: { windows: many, reached: false } });
+  await vi.waitFor(async () => expect((await limits()).codex?.windows).toEqual([...many, { ...five, usedPercent: 50 }]));
 });
 
 test("a sparse report keeps a personal subscription's windows it leaves out while their reset is ahead, with when they came", async () => {

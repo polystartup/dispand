@@ -75,9 +75,9 @@
   reset, a model's display name for a model's own window, and whether a limit refused a request. Claude Code's come from
   the SDK's usage read, asked once a turn at its first rate-limit event; Codex's from the `account/rateLimits/updated`
   notifications it sends with each model response (its own `codex` bucket only). A key login sends `null`, which clears
-  them. The server keeps the latest per runner and CLI (`runners.plan_limits`), stamped as it arrives. A report may name some
-  windows only: the server keeps a stored one it leaves out until its reset, here and for a personal one, so a runner that
-  restarted erases nothing.
+  them. The server keeps the latest per runner and CLI (`runners.plan_limits`), stamped as it arrives. Claude Code's
+  report is whole and replaces the last one. Codex's, and a personal session's of either CLI, may name some windows only: the
+  server keeps a stored one it leaves out until its reset, so a runner that restarted erases nothing.
   A personal session's (protocol 53) go out on their own `plan.limits`, naming the grant's enrollment, and never with the
   machine's: Codex's from the same notifications, Claude Code's from each rate-limit event's own window (its relay passes
   model requests only, so it asks its provider nothing). Both are sparse: the runner keeps each enrollment's last windows.

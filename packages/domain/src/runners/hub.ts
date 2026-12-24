@@ -816,8 +816,9 @@ export class RunnerHub {
   }
 
   /**
-   * A CLI's plan limits after a turn, stamped as they arrive; none (a key login) clears them. A CLI tells of some of its
-   * windows at a time: the stored ones a report leaves out stay until their reset (`keptWindows`).
+   * A CLI's plan limits after a turn, stamped as they arrive; none (a key login) clears them. Codex's reports, and any
+   * personal subscription's, are sparse: the stored windows one leaves out stay until their reset (`keptWindows`). The
+   * machine's own Claude Code's are whole: each replaces the last.
    * A personal subscription's (`enrollmentId`) are kept for its subscriber only while that is the enrollment of this
    * runner's CLI, read in the write; any other is dropped, and the machine's own limits are never touched by it.
    */
@@ -835,7 +836,7 @@ export class RunnerHub {
     await this.db.transaction(async (tx) => {
       const [stored] = await tx.select({ planLimits: runners.planLimits }).from(runners).where(own).for("no key update");
       if (!stored) return;
-      const windows = [...limits.windows, ...keptWindows(limits, stored.planLimits[harness]?.windows)];
+      const windows = harness === "codex" ? [...limits.windows, ...keptWindows(limits, stored.planLimits[harness]?.windows)] : limits.windows;
       const planLimits = { ...stored.planLimits, [harness]: { ...limits, windows, reportedAt: new Date().toISOString() } };
       await tx.update(runners).set({ planLimits }).where(own);
     });
