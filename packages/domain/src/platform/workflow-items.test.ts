@@ -140,6 +140,23 @@ test("an approved save of a workflow someone changed since it was proposed is re
   }
 });
 
+test("a proposal saves a workflow once: a second save of it is refused as it is proposed", async () => {
+  const s = await setup();
+  const { id } = await call(router.workflows.create, { name: "Refunds" }, { context: s.context });
+  const other = await call(router.workflows.create, { name: "Returns" }, { context: s.context });
+  const save = (prompt: string, of?: string) => ({
+    tool: "workflows_save",
+    input: { ...(of ? { id: of } : {}), name: "Refunds", def: withAgent(s.agent.id, prompt) },
+  });
+  expect(await s.propose([save("Refund.", id), save("Refund at once.", id)])).toEqual({
+    ok: false,
+    error: expect.stringMatching(/^Item 2 \(workflows_save\): item 1 saves this workflow already/),
+  });
+  // Another workflow's save, and another new one, are each their own.
+  const made = await s.apply([save("Refund.", id), save("Return.", other.id), save("Ask."), save("Tell.")]);
+  expect(made.output.items.map((i) => i.outcome)).toEqual(["made", "made", "made", "made"]);
+});
+
 test("a workflow names the tables and fields the same proposal makes, a new table's Name field too", async () => {
   const s = await setup();
   const def: unknown = {

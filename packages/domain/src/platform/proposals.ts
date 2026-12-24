@@ -554,6 +554,12 @@ export async function createProposal(
     // about it. A table an earlier item creates is outside a Job limited to some tables.
     const touched = await tool.tables(db, job.workspaceId, given.data);
     if (touched.some((id) => id === null || (scope !== "all" && !scope.includes(id)))) return { error: `${at}: Not found` };
+    // The second would undo the first, and find the workflow changed since it was proposed (`definitionChecked`).
+    const { id: workflowId } = given.data as { id?: unknown };
+    const saved =
+      tool.name === "workflows_save" && workflowId ? items.findIndex((e) => e.tool === tool.name && (e.input as { id?: unknown }).id === workflowId) : -1;
+    if (saved >= 0)
+      return { error: `${at}: item ${saved + 1} saves this workflow already, and a save holds the whole definition: put every change of it in one item` };
     // Refused now, with the reason, not after a person approved it.
     const refused = await guardedItem(db, job.workspaceId, tool.name, given.data);
     if (refused) return { error: `${at}: ${sentence(refused)}` };
