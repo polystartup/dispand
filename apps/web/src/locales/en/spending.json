@@ -87,7 +87,7 @@
   },
   "workspace": {
     "title": "Job limits and workspace settings",
-    "budgetHint": "When it is reached, its work pauses until it resets. Items and table changes wait; none is lost.",
+    "budgetHint": "When it is reached, its work pauses until it resets. Items and table changes wait; none is lost. Work that costs this workspace nothing goes on.",
     "perMonth": "Per month",
     "none": "None",
     "jobLimit": "Limit per Job",

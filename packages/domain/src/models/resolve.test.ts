@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { agents, audit, harnesses, runners, runs, stepRuns, subscriptionEnrollments } from "../db/schema.ts";
+import { agents, audit, harnesses, modelPrices, runners, runs, spendingLimits, stepRuns, subscriptionEnrollments } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { JOB_STEP } from "../engine/job-def.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
@@ -100,6 +100,29 @@ test("a subscription that must be signed in again is passed over for the key, an
   const nobody = await job(null);
   expect(nobody.status).toBe("failed");
   expect(nobody.error).toContain("engine.fail.noMatch.noRequester");
+});
+
+test("with the budget spent, a rule takes the endpoint that doesn't charge, and waits for its slot rather than for the budget", async () => {
+  const { context, api, setRule, job } = await setup();
+  const local = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "Local", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "m", systemPrompt: "" } as never,
+    { context },
+  );
+  await context.db.insert(modelPrices).values({ harnessId: local.id, model: "m", free: true });
+  await context.db.update(harnesses).set({ maxWorking: 1 }).where(eq(harnesses.id, local.id));
+  await context.db
+    .insert(spendingLimits)
+    .values({ id: "lim", workspaceId: context.workspaceId, kind: "budget", scope: "workspace", period: "month", amountCents: 0 });
+  await setRule(rule({ harness: [api.id, local.id] }));
+  const first = await job(null);
+  expect(first).toMatchObject({ matched: { harnessId: local.id }, status: "running", pendingAction: null });
+  const second = await job(null);
+  expect(second).toMatchObject({ matched: { harnessId: local.id }, status: "pending" });
+  expect(second.queuedAt).not.toBeNull();
+  // Only a harness that charges: held at the budget.
+  await setRule(rule({ harness: [api.id] }));
+  expect((await job(null)).pendingAction).toMatchObject({ paused: "budget" });
 });
 
 test("a step keeps its choice once made: a Job holds the rule it started with, and a new rule fails only new Jobs", async () => {

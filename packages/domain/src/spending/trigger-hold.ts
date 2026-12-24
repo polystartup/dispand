@@ -4,13 +4,14 @@ import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses, type triggers } from "../db/schema.ts";
 import { ruleHeld } from "../models/resolve.ts";
 import { placementFor, type RunFacts } from "../runners/grants.ts";
+import { chargesNothing } from "./prices.ts";
 import { type Applying, limitsFor, noRoom, type PeriodState, periodState } from "./scopes.ts";
 
 /**
  * The budgets that hold a trigger's new work now (`by`, in lock order: its Jobs would wait at their
  * start, a spent workspace's, agent's or trigger's period), and until when at most: the
  * latest of their ends. It makes no Job meanwhile, and its waiting items name the first (`Scheduler.room`).
- * None for a schedule whose Jobs run on its owner's own subscription.
+ * None for a schedule whose Jobs run on its owner's own subscription, or for an agent whose model doesn't charge.
  */
 export async function triggerHold(
   db: Db | Tx,
@@ -19,7 +20,12 @@ export async function triggerHold(
 ): Promise<{ by: (Applying & { state: PeriodState })[]; until: Date } | null> {
   const { agentId } = trigger;
   const [agent] = await db
-    .select({ workspaceId: agents.workspaceId, modelRule: agents.modelRule, harness: { kind: harnesses.kind, runnerId: harnesses.runnerId } })
+    .select({
+      workspaceId: agents.workspaceId,
+      model: agents.model,
+      modelRule: agents.modelRule,
+      harness: { id: harnesses.id, kind: harnesses.kind, runnerId: harnesses.runnerId },
+    })
     .from(agents)
     .innerJoin(harnesses, eq(harnesses.id, agents.harnessId))
     .where(eq(agents.id, agentId));
@@ -45,7 +51,7 @@ export async function triggerHold(
     triggerId: trigger.id,
     workflowId: null,
   };
-  const { kind, runnerId } = agent.harness;
+  const { id, kind, runnerId } = agent.harness;
   const costs = agent.modelRule
     ? await ruleHeld(
         db,
@@ -53,6 +59,8 @@ export async function triggerHold(
         agent.modelRule,
         (await skillsAndTools(db, agentId)).tools.map((t) => t.toolId),
       )
-    : !runnerId || (await placementFor(db, run, { kind, runnerId })).kind === "workspace";
+    : runnerId
+      ? (await placementFor(db, run, { kind, runnerId })).kind === "workspace"
+      : !(await chargesNothing(db, id, agent.model));
   return costs ? { by, until: new Date(Math.max(...by.map((b) => b.state.end.getTime()))) } : null;
 }

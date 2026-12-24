@@ -48,7 +48,7 @@ export type HeldCall = NonNullable<PendingAction["call"]>;
 
 /**
  * What a call may do now: go, its worst case reserved on each budget's row (`ids`, none with no
- * budget to reserve on), admitted at `at` and at `price` (none when it costs nothing): the call counts
+ * budget to reserve on, or a model that doesn't charge), admitted at `at` and at `price` (none when it costs nothing): the call counts
  * in the periods of `at` and costs what `price` makes it, whatever the clock or the price says by the
  * time it settles; wait for other calls to settle; or be held, by its limit per Job or by a budget
  * (`by`: the first, in lock order, with no room for it).
@@ -112,7 +112,8 @@ export async function decide(tx: Tx, stepId: string, call: HeldCall, connection?
   const limits = await limitsFor(tx, s, now);
   if (limits.jobLimitCents !== null && (await jobSpent(tx, s, stepId)) + worst > limits.jobLimitCents * MICROS_PER_CENT)
     return { kind: "held", hold: "jobLimit", need: worst };
-  if (limits.budgets.length === 0) return { kind: "go", ids: [], at: now, ...price };
+  // No budget holds a call to an endpoint that doesn't charge, however spent.
+  if (limits.budgets.length === 0 || cost?.price.free) return { kind: "go", ids: [], at: now, ...price };
   // Each row locked in turn: the first with no room holds the call, before the later ones are locked.
   const rows: PeriodState[] = [];
   for (const b of limits.budgets) {

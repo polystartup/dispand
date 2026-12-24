@@ -141,7 +141,7 @@
     },
     "invalidPrice": "Enter each price in dollars, with up to six decimals.",
     "budget": "Monthly budget for this workspace",
-    "budgetHint": "Set to {{amount}} until you change it. When it is reached, this workspace’s work pauses until the month resets; none is lost.",
+    "budgetHint": "Set to {{amount}} until you change it. When it is reached, this workspace’s work pauses until the month resets; none is lost. Work that costs it nothing goes on.",
     "invalidBudget": "An amount in dollars, up to {{max}}",
     "invalid": {
       "name": "Enter a name of at most 100 characters.",

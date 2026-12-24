@@ -42,7 +42,7 @@ export type HarnessFacts = {
   free: boolean;
   /** A metered key serves it: a cloud harness's key, or its runner's model key for its provider. An OpenAI-compatible endpoint is the workspace's, with a key or none. */
   key: boolean;
-  /** A budget holds metered work of this Job now. */
+  /** A budget holds this Job's metered work on it now: never on an endpoint that doesn't charge. */
   held: boolean;
   /** The requester's live enrollment on this CLI's runner: `ok`, or `signIn` when it must be signed in again; null: none. */
   enrollment: "ok" | "signIn" | null;
@@ -87,15 +87,16 @@ export function matches(rule: ModelRule, harnesses: readonly HarnessFacts[]): Ca
       if (rule.class.length && (!provider || !rule.class.includes(classOf(model ?? "") as never))) continue;
       for (const billing of billings) {
         if (rule.billing.length && !rule.billing.includes(billing)) continue;
-        const blocked = !h.online
-          ? "offline"
-          : billing === "user" && h.enrollment === "signIn"
-            ? "signIn"
-            : billing === "workspace" && h.held
-              ? "budget"
-              : !h.free
-                ? "busy"
-                : undefined;
+        const blocked =
+          billing === "workspace" && h.held
+            ? "budget"
+            : !h.online
+              ? "offline"
+              : billing === "user" && h.enrollment === "signIn"
+                ? "signIn"
+                : !h.free
+                  ? "busy"
+                  : undefined;
         const at = CATALOG.entries.findIndex((e) => e.model === model);
         ranked.push({
           c: { harnessId: h.id, model, billing, ...(blocked ? { blocked } : {}) },

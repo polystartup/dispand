@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { modelPrices } from "../db/schema.ts";
+import { harnesses, modelPrices } from "../db/schema.ts";
 import type { CloudKind } from "../harnesses/cloud.ts";
 
 // What a model call costs: its tokens in four kinds, each times the model's rate. Rates are in
@@ -127,6 +127,18 @@ export async function priceOf(db: Db | Tx, harness: { id: string; kind: CloudKin
   if (!set) return listPrice(harness.kind, model);
   if (set.free) return { rates: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, free: true };
   return { rates: { input: set.inputMicros!, output: set.outputMicros!, cacheRead: set.cacheReadMicros!, cacheWrite: set.cacheWriteMicros! } };
+}
+
+/** Whether the endpoint of harness `harnessId` doesn't charge for `model` (none: the harness's own), read at use. */
+export async function chargesNothing(db: Db | Tx, harnessId: string, model?: string | null): Promise<boolean> {
+  const [free] = await db
+    .select({ model: modelPrices.model })
+    .from(modelPrices)
+    .innerJoin(harnesses, eq(harnesses.id, modelPrices.harnessId))
+    .where(
+      and(eq(modelPrices.harnessId, harnessId), eq(modelPrices.free, true), model ? eq(modelPrices.model, model) : eq(modelPrices.model, harnesses.model)),
+    );
+  return !!free;
 }
 
 /** A call's tokens in the four kinds a price has: `input` is the uncached input, `cacheWrite1h` part of `cacheWrite`. */

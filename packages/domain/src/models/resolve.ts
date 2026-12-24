@@ -7,6 +7,7 @@ import type { Effort } from "../harnesses/model.ts";
 import { stored } from "../messages/index.ts";
 import { ownActor, placementFor, type RunFacts } from "../runners/grants.ts";
 import { budgetHolds } from "../spending/holds.ts";
+import { chargesNothing } from "../spending/prices.ts";
 import { emitLog, meter, spanEvent } from "../telemetry/index.ts";
 import { classOf } from "./catalog.ts";
 import { matches, type Candidate, type HarnessFacts, type ModelRule } from "./match.ts";
@@ -22,7 +23,7 @@ const resolved = meter("models").counter("dispand.model_rule.resolved");
 
 /**
  * The connection `rule` gives this step now: the first available candidate, or, when every one is busy, offline,
- * held or waiting on a sign-in, the first one (its step queues there, as a Fixed step does). A problem when nothing
+ * held or waiting on a sign-in, the first one no budget holds, else the first (its step queues there, as a Fixed step does). A problem when nothing
  * matches. `online`: whether a runner is connected, as the hub sees it.
  */
 export async function resolveRule(
@@ -34,7 +35,8 @@ export async function resolveRule(
 ): Promise<{ matched: Matched } | { problem: string }> {
   const facts = await factsOf(db, run, rule, { toolIds, online, held: (await budgetHolds(db, step.id)) !== null });
   const candidates = matches(rule, facts);
-  const chosen = candidates.find((c) => !c.blocked) ?? candidates[0];
+  // None free now: one that waits for its slot or its runner before one that waits for a budget's reset.
+  const chosen = candidates.find((c) => !c.blocked) ?? candidates.find((c) => c.blocked !== "budget") ?? candidates[0];
   if (!chosen) {
     const why = await noMatchReason(db, run, rule);
     resolved.add(1, { "dispand.result": "no_match" });
@@ -59,7 +61,7 @@ export async function resolveRule(
 
 /**
  * Whether, with a budget spent, `rule` leaves this work only connections that budget holds. Any other (its person's own
- * subscription) is the one `resolveRule` then takes.
+ * subscription, an endpoint that doesn't charge) is the one `resolveRule` then takes.
  */
 export async function ruleHeld(db: Db | Tx, run: RunFacts, rule: ModelRule, toolIds: string[]): Promise<boolean> {
   return matches(rule, await factsOf(db, run, rule, { toolIds, held: true })).every((c) => c.blocked === "budget");
@@ -119,7 +121,7 @@ async function factsOf(
       free: (await workingOn(db, h.id)) < h.maxWorking,
       // A cloud harness is the workspace's own credential; a CLI's needs its runner's model key for its provider.
       key: !runner || !(await credentialProblem(db, h.kind, runner, { kind: "workspace" })),
-      held,
+      held: held && !(await chargesNothing(db, h.id, h.model)),
       enrollment: runner ? await enrollmentOf(db, run, h.kind, runner.id) : null,
     });
   }

@@ -1,13 +1,13 @@
 import { and, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { runs, spending, spendingReservations, stepRuns, workspaces } from "../db/schema.ts";
+import { agents, runs, spending, spendingReservations, stepRuns, workspaces } from "../db/schema.ts";
 import { inScope, type Scope, SYSTEM } from "../db/scope.ts";
 import { limitsOf } from "./limits.ts";
 import { periodOf } from "./periods.ts";
 import { CLOUD_KINDS, type CloudKind } from "../harnesses/model.ts";
-import { priceOf } from "./prices.ts";
+import { chargesNothing, priceOf } from "./prices.ts";
 import { jobSpent, RESERVATION_TTL_MS, worstCase } from "./reservations.ts";
-import { type Applying, limitsFor, noRoom, type PeriodState, periodState, stepOf } from "./scopes.ts";
+import { type Applying, limitsFor, noRoom, type PeriodState, periodState, stepOf, type StepSubject } from "./scopes.ts";
 
 // Whether a budget holds work, read at use from the limits in force and the period's totals: nothing
 // stores "held" to keep in sync. A step marked `paused` is only told so; the sweep that releases it
@@ -76,12 +76,33 @@ export async function workspaceMonth(db: Db | Tx, workspaceId: string, now = new
 export type Held = { hold: "jobLimit" } | { hold: "budget"; by: (Applying & { state: PeriodState })[]; until: Date; need: number };
 
 /**
+ * Whether the step's next call goes to an endpoint that doesn't charge, before its first call too: on the harness and
+ * model `sessionHarness` gives it. A "Match tags" step whose rule hasn't chosen yet has none.
+ */
+async function callsFree(db: Db | Tx, s: StepSubject): Promise<boolean> {
+  const [row] = await db
+    .select({ selection: stepRuns.chatSelection, started: stepRuns.harness, matched: stepRuns.matched, snapshot: runs.snapshot })
+    .from(stepRuns)
+    .innerJoin(runs, eq(runs.id, stepRuns.runId))
+    .where(eq(stepRuns.id, s.stepId));
+  if (!row) return false;
+  const chosen = row.selection ?? (row.started ? { harnessId: row.started.id, model: row.started.model } : row.matched);
+  if (chosen) return chargesNothing(db, chosen.harnessId, chosen.model);
+  const [agent] = row.snapshot
+    ? [row.snapshot]
+    : s.agentId
+      ? await db.select({ harnessId: agents.harnessId, model: agents.model, modelRule: agents.modelRule }).from(agents).where(eq(agents.id, s.agentId))
+      : [];
+  return !!agent && !agent.modelRule && chargesNothing(db, agent.harnessId, agent.model);
+}
+
+/**
  * What holds the step's model calls now, read at use: once a limit held it, its limit per Job while
  * its next call (`need`) doesn't fit under it; else each budget in force on it (the workspace's,
  * its agent's, its trigger's) whose period is spent or, once a budget held it, has no room
  * for that call. Another step's call never holds it: a new one meets the gate with its own worst
  * case (`Engine.reserveCall`). A step with no harness makes none, and one on its person's own
- * subscription costs nothing, so neither is held.
+ * subscription costs nothing, so neither is held. Nor does a budget hold one whose model doesn't charge (`callsFree`).
  */
 export async function heldBy(db: Db | Tx, stepId: string, now = new Date()): Promise<Held | null> {
   const s = await stepOf(db, stepId);
@@ -106,7 +127,7 @@ export async function heldBy(db: Db | Tx, stepId: string, now = new Date()): Pro
     const state = await periodState(db, s.workspaceId, b, { zone: limits.timeZone, now });
     if (noRoom(state, need)) by.push({ ...b, state });
   }
-  return by.length === 0 ? null : { hold: "budget", by, until: new Date(Math.max(...by.map((b) => b.state.end.getTime()))), need };
+  return by.length === 0 || (await callsFree(db, s)) ? null : { hold: "budget", by, until: new Date(Math.max(...by.map((b) => b.state.end.getTime()))), need };
 }
 
 /** Whether a limit holds the step's model calls now, and which kind (`heldBy`). */
@@ -127,7 +148,8 @@ export async function callHeld(db: Db | Tx, stepId: string, worst: number, now =
   if (limits.jobLimitCents !== null && (await jobSpent(db, s, stepId)) + worst > limits.jobLimitCents * MICROS_PER_CENT)
     return { hold: "jobLimit", need: worst };
   for (const b of limits.budgets)
-    if (noRoom(await periodState(db, s.workspaceId, b, { zone: limits.timeZone, now }), worst)) return { hold: "budget", need: worst, by: b };
+    if (noRoom(await periodState(db, s.workspaceId, b, { zone: limits.timeZone, now }), worst))
+      return (await callsFree(db, s)) ? null : { hold: "budget", need: worst, by: b };
   return null;
 }
 

@@ -413,3 +413,48 @@ test("scopes › a step a budget held is not let go while its Job is past a limi
     { pendingAction: { paused: "jobLimit" } },
   ]);
 });
+
+test("a spent budget holds no step or trigger on a model that doesn't charge, whatever says the model", async () => {
+  const { context, harness, a, b } = await workspace();
+  const { db } = context;
+  await db.insert(spendingLimits).values({ id: "lim", workspaceId: context.workspaceId, kind: "budget", scope: "workspace", period: "month", amountCents: 1 });
+  const paid = await step(context, harness.id, "paid", { agentId: a });
+  await bill(context, harness, paid, 20_000);
+  // Reader picks the harness's other model, whose endpoint doesn't charge.
+  await db.insert(modelPrices).values({ harnessId: harness.id, model: "local", free: true });
+  await db.update(agents).set({ model: "local" }).where(eq(agents.id, b));
+  const free = await step(context, harness.id, "free", { agentId: b });
+  const gate = async (id: string, model: string) => {
+    const g = await db.transaction((tx) => decide(tx, id, { tokens: 1_000, cap: 1_000, model }, "cloud_1"));
+    return [g.kind, g.kind === "held" ? g.hold : null];
+  };
+  expect(await gate(paid, "m")).toEqual(["held", "budget"]);
+  expect(await gate(free, "local")).toEqual(["go", null]);
+  // Before its first call, from the model its agent picks.
+  expect([await budgetHolds(db, paid), await budgetHolds(db, free)]).toEqual(["budget", null]);
+  expect([(await callHeld(db, paid, 1))?.hold, await callHeld(db, free, 0)]).toEqual(["budget", null]);
+
+  // Once started, from what its session took; a person's choice for the conversation, and a rule's, come before the agent's.
+  const set = (values: object) => db.update(stepRuns).set(values).where(eq(stepRuns.id, free));
+  const on = (model: string | null) => ({ harnessId: harness.id, model, effort: null });
+  await set({ harness: { id: harness.id, type: "cloud", kind: "openai-compatible" } });
+  expect(await budgetHolds(db, free)).toBe("budget");
+  await set({ harness: null, matched: { ...on(null), billing: "workspace" } });
+  expect(await budgetHolds(db, free)).toBe("budget");
+  await set({ matched: { ...on("local"), billing: "workspace" } });
+  expect(await budgetHolds(db, free)).toBeNull();
+  await set({ chatSelection: on("m") });
+  expect(await budgetHolds(db, free)).toBe("budget");
+  await set({ chatSelection: on("local") });
+  expect(await budgetHolds(db, free)).toBeNull();
+
+  const hold = (agentId: string) => triggerHold(db, { id: `trg_${agentId}`, name: "Watch", agentId, ownerId: context.ownerId });
+  expect((await hold(a))?.until).toBeInstanceOf(Date);
+  expect(await hold(b)).toBeNull();
+  // A rule whose only choices charge is held, whatever its agent's own model; one that may take a free endpoint isn't.
+  const rule = { v: 1 as const, class: [], provider: [], billing: [], harness: [harness.id], effort: null };
+  await db.update(agents).set({ modelRule: rule }).where(eq(agents.id, b));
+  expect((await hold(b))?.until).toBeInstanceOf(Date);
+  await db.update(modelPrices).set({ free: true }).where(eq(modelPrices.model, "m"));
+  expect(await hold(b)).toBeNull();
+});
