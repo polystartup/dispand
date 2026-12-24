@@ -67,6 +67,7 @@ export { nativePluginForRunner } from "./plugins/native-for-runner.ts";
 export { platformToolCaller } from "./platform/cloud.ts";
 export { handleJobMcp } from "./platform/mcp.ts";
 export { handleConnectorMcp, protectedResourceMetadataResponse } from "./connector/mcp.ts";
+export { handleApi } from "./api/http.ts";
 export { memoryRateLimits } from "./connector/limits.ts";
 export { authServerMetadataResponse, connectorAuthHandler } from "./connector/oauth.ts";
 export { beginConnect, describeConnect, dropPending, pressConnect, type ConnectView, type PressResult } from "./connector/connect.ts";

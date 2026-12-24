@@ -550,6 +550,9 @@ importers:
       '@opentelemetry/sdk-trace':
         specifier: 3.1.2
         version: 3.1.2(@opentelemetry/api@1.10.0)
+      '@orpc/openapi':
+        specifier: ^1.17.3
+        version: 1.17.3(@opentelemetry/api@1.10.0)(ws@8.23.2)
       '@orpc/server':
         specifier: ^1.17.3
         version: 1.17.3(@opentelemetry/api@1.10.0)(ws@8.23.2)
@@ -1681,6 +1684,12 @@ packages:
 
   '@orpc/interop@1.17.3':
     resolution: {integrity: sha512-96imTWU5/bCmLJtK4cdJ0k7i9ZHGu4tX/yWAOhNG6m+LKGqUUUQGif6s0X1+xob57ZVfcMhLcgS947yLGWtvHw==}
+
+  '@orpc/openapi-client@1.17.3':
+    resolution: {integrity: sha512-7ht9SPP1RglLyJ7hV3YJES66k9LypaGCsng+UiXTQm4k2fuiH/YVW+qnyIwcMt+S0PRV71cd62AdQpVVxpmOFw==}
+
+  '@orpc/openapi@1.17.3':
+    resolution: {integrity: sha512-SwdtPcJ/iXXGQuQ1JXwFcbFUL1h43vgR4V74JI8MoZGqHFLRYQAMThZy5Ugf6WsNb5oAlBOKb0hymWs30c4kXQ==}
 
   '@orpc/server@1.17.3':
     resolution: {integrity: sha512-mIVI7kJ82Qv49m/Zf4sctaRn+mZaEVJf/IWbsGAszK3Oqek0jg+AKDV1g1uBVx2mFDJ2cmKcP1du1FRAqMmuQg==}
@@ -5102,6 +5111,9 @@ packages:
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
 
+  rou3@0.7.12:
+    resolution: {integrity: sha512-iFE4hLDuloSWcD7mjdCDhx2bKcIsYbtOTpfH5MHHLSKMOUyjqQXTeZVa289uuwEGEKFoE/BAPbhaU4B774nceg==}
+
   rou3@0.9.2:
     resolution: {integrity: sha512-3SOzvaAg8rkHrXtRjpCvCvbyO5to9oOO27Z/XqHEYXfMRVSw/qMIVdmaOk9W2lcRLtR6dlqTjo9hDeJk70QBYQ==}
 
@@ -6612,6 +6624,32 @@ snapshots:
       - '@opentelemetry/api'
 
   '@orpc/interop@1.17.3': {}
+
+  '@orpc/openapi-client@1.17.3(@opentelemetry/api@1.10.0)':
+    dependencies:
+      '@orpc/client': 1.17.3(@opentelemetry/api@1.10.0)
+      '@orpc/contract': 1.17.3(@opentelemetry/api@1.10.0)
+      '@orpc/shared': 1.17.3(@opentelemetry/api@1.10.0)
+      '@orpc/standard-server': 1.17.3(@opentelemetry/api@1.10.0)
+    transitivePeerDependencies:
+      - '@opentelemetry/api'
+
+  '@orpc/openapi@1.17.3(@opentelemetry/api@1.10.0)(ws@8.23.2)':
+    dependencies:
+      '@orpc/client': 1.17.3(@opentelemetry/api@1.10.0)
+      '@orpc/contract': 1.17.3(@opentelemetry/api@1.10.0)
+      '@orpc/interop': 1.17.3
+      '@orpc/openapi-client': 1.17.3(@opentelemetry/api@1.10.0)
+      '@orpc/server': 1.17.3(@opentelemetry/api@1.10.0)(ws@8.23.2)
+      '@orpc/shared': 1.17.3(@opentelemetry/api@1.10.0)
+      '@orpc/standard-server': 1.17.3(@opentelemetry/api@1.10.0)
+      json-schema-typed: 8.0.2
+      rou3: 0.7.12
+    transitivePeerDependencies:
+      - '@opentelemetry/api'
+      - crossws
+      - fastify
+      - ws
 
   '@orpc/server@1.17.3(@opentelemetry/api@1.10.0)(ws@8.23.2)':
     dependencies:
@@ -10106,6 +10144,8 @@ snapshots:
       '@rolldown/binding-wasm32-wasi': 1.5.0
       '@rolldown/binding-win32-arm64-msvc': 1.5.0
       '@rolldown/binding-win32-x64-msvc': 1.5.0
+
+  rou3@0.7.12: {}
 
   rou3@0.9.2: {}
 

@@ -198,8 +198,9 @@ const create = memberProcedure.input(z.object({ name: Name })).handler(async ({ 
   return table;
 });
 
-const list = readerProcedure.handler(async ({ context }) => {
-  return context.db
+/** The workspace's tables, by name. */
+export const listTables = (db: Db, workspaceId: string) =>
+  db
     .select({
       id: tablesTable.id,
       name: tablesTable.name,
@@ -213,9 +214,10 @@ const list = readerProcedure.handler(async ({ context }) => {
       updatedAt: tablesTable.updatedAt,
     })
     .from(tablesTable)
-    .where(eq(tablesTable.workspaceId, context.access.workspaceId))
+    .where(eq(tablesTable.workspaceId, workspaceId))
     .orderBy(sql`lower(${tablesTable.name})`, asc(tablesTable.id));
-});
+
+const list = readerProcedure.handler(({ context }) => listTables(context.db, context.access.workspaceId));
 
 const get = readerProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const [table] = await context.db

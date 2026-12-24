@@ -61,6 +61,7 @@
     "@opentelemetry/sdk-logs": "3.1.2",
     "@opentelemetry/sdk-metrics": "3.1.2",
     "@opentelemetry/sdk-trace": "3.1.2",
+    "@orpc/openapi": "^1.17.3",
     "@orpc/server": "^1.17.3",
     "@types/web-push": "^3.6.4",
     "better-auth": "^1.7.30",

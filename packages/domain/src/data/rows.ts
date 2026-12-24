@@ -408,6 +408,27 @@ const AnyCell = z.union(
 // Keys: field ids here. An agent may give names (`platform/field-names.ts`), so as long as a name may be.
 const Values = z.record(z.string().max(100), AnyCell).refine((v) => Object.keys(v).length <= MAX_FIELDS, `At most ${MAX_FIELDS} values`);
 
+/** A page of a table's rows, how many match, and the table's fields, in their order. */
+export async function listRows(db: Db, workspaceId: string, input: { tableId: string; query?: RowQuery; offset: number; limit: number }) {
+  const table = await requireTable(db, workspaceId, input.tableId);
+  const fields = (await db.select().from(fieldsTable).where(eq(fieldsTable.tableId, table.id)).orderBy(asc(fieldsTable.position))).map(schemaOf);
+  const query = input.query ?? { filters: [], sort: [] };
+  const problem = queryProblem(query, fields);
+  if (problem) throw new ORPCError("BAD_REQUEST", message(problem.key, problem.values));
+  const where = and(eq(rowsTable.tableId, table.id), whereOf(fields, query.filters));
+  const [page, [total]] = await Promise.all([
+    db
+      .select()
+      .from(rowsTable)
+      .where(where)
+      .orderBy(...orderOf(fields, query.sort))
+      .limit(input.limit)
+      .offset(input.offset),
+    db.select({ n: count() }).from(rowsTable).where(where),
+  ]);
+  return { fields, rows: page.map(rowView), total: total!.n };
+}
+
 const list = readerProcedure
   .input(
     z.object({
@@ -418,27 +439,12 @@ const list = readerProcedure
     }),
   )
   .handler(async ({ input, context }) => {
-    const table = await requireTable(context.db, context.access.workspaceId, input.tableId);
-    const fields = (await context.db.select().from(fieldsTable).where(eq(fieldsTable.tableId, table.id))).map(schemaOf);
-    const query = input.query ?? { filters: [], sort: [] };
-    const problem = queryProblem(query, fields);
-    if (problem) throw new ORPCError("BAD_REQUEST", message(problem.key, problem.values));
-    const where = and(eq(rowsTable.tableId, table.id), whereOf(fields, query.filters));
-    const [page, [total]] = await Promise.all([
-      context.db
-        .select()
-        .from(rowsTable)
-        .where(where)
-        .orderBy(...orderOf(fields, query.sort))
-        .limit(input.limit)
-        .offset(input.offset),
-      context.db.select({ n: count() }).from(rowsTable).where(where),
-    ]);
+    const { fields, rows, total } = await listRows(context.db, context.access.workspaceId, input);
     return {
-      rows: page.map(rowView),
-      total: total!.n,
-      attachments: await attachmentsOf(context.db, context.access.workspaceId, fields, page),
-      references: await referencesOf(context.db, context.access.workspaceId, fields, page),
+      rows,
+      total,
+      attachments: await attachmentsOf(context.db, context.access.workspaceId, fields, rows),
+      references: await referencesOf(context.db, context.access.workspaceId, fields, rows),
     };
   });
 
