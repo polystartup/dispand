@@ -588,5 +588,50 @@
     "declined": "{{name}} declined",
     "dropped": "A change for {{name}} was dropped: {{item}} changed since Stem read it.",
     "noNotes": "No release notes."
+  },
+  "export": {
+    "button": "Export setup",
+    "title": "Export setup",
+    "description": "Take this workspace's setup out as a file, to set it up again in another workspace.",
+    "business": "Business name",
+    "businessHint": "It names the file.",
+    "reading": "Reading the setup…",
+    "readFailed": "Couldn’t read the setup.",
+    "failed": "Couldn’t export the setup.",
+    "kinds": {
+      "table": "Tables",
+      "tool": "Tools",
+      "agent": "Agents",
+      "trigger": "Triggers",
+      "workflow": "Workflows"
+    },
+    "texts": "Text that goes out",
+    "text": {
+      "description": "{{name}}: description",
+      "systemPrompt": "{{name}}: system prompt",
+      "instructions": "{{name}}: instructions"
+    },
+    "flag": "Looks like a key: anyone with this file can read it.",
+    "leftBehind": "Stays behind",
+    "left": "{{kind}}: {{names}}",
+    "leftKinds": {
+      "signIns": "Sign-ins and keys",
+      "addresses": "Secret parts of addresses",
+      "tools": "Other tools",
+      "skills": "Skills",
+      "pages": "Pages",
+      "webhooks": "Webhooks",
+      "jobTriggers": "Triggers on other agents’ Jobs",
+      "stem": "Stem and its triggers",
+      "budgets": "Budgets and limits",
+      "memory": "Memory",
+      "rows": "Rows and files",
+      "people": "People and their roles",
+      "harnesses": "Harnesses and runners"
+    },
+    "tooLarge": "Too large for one file: untick some items and export the rest separately.",
+    "download": "Download",
+    "cancel": "Cancel",
+    "done": "Setup exported. Paste it to Stem in the other workspace, or give it to your assistant."
   }
 }

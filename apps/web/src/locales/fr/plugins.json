@@ -588,5 +588,50 @@
     "declined": "{{name}} a refusé",
     "dropped": "Une modification pour {{name}} a été abandonnée : {{item}} a changé depuis que Stem l’a lu.",
     "noNotes": "Pas de notes de version."
+  },
+  "export": {
+    "button": "Exporter la configuration",
+    "title": "Exporter la configuration",
+    "description": "Sortez la configuration de cet espace de travail dans un fichier, pour la refaire dans un autre espace.",
+    "business": "Nom de l’entreprise",
+    "businessHint": "Il nomme le fichier.",
+    "reading": "Lecture de la configuration…",
+    "readFailed": "Impossible de lire la configuration.",
+    "failed": "Impossible d’exporter la configuration.",
+    "kinds": {
+      "table": "Tables",
+      "tool": "Outils",
+      "agent": "Agents",
+      "trigger": "Déclencheurs",
+      "workflow": "Workflows"
+    },
+    "texts": "Textes qui sortent",
+    "text": {
+      "description": "{{name}} : description",
+      "systemPrompt": "{{name}} : prompt système",
+      "instructions": "{{name}} : instructions"
+    },
+    "flag": "Ressemble à une clé : toute personne qui a ce fichier peut la lire.",
+    "leftBehind": "Reste ici",
+    "left": "{{kind}} : {{names}}",
+    "leftKinds": {
+      "signIns": "Connexions et clés",
+      "addresses": "Parties secrètes des adresses",
+      "tools": "Autres outils",
+      "skills": "Compétences",
+      "pages": "Pages",
+      "webhooks": "Webhooks",
+      "jobTriggers": "Déclencheurs sur les Jobs d’autres agents",
+      "stem": "Stem et ses déclencheurs",
+      "budgets": "Budgets et limites",
+      "memory": "Mémoire",
+      "rows": "Lignes et fichiers",
+      "people": "Personnes et leurs rôles",
+      "harnesses": "Harnais et runners"
+    },
+    "tooLarge": "Trop volumineux pour un seul fichier : décochez des éléments et exportez le reste à part.",
+    "download": "Télécharger",
+    "cancel": "Annuler",
+    "done": "Configuration exportée. Collez-la à Stem dans l’autre espace de travail, ou donnez-la à votre assistant."
   }
 }
