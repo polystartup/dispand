@@ -179,7 +179,8 @@
   the pause. `Scheduler` (`engine/scheduler.ts`, one per app, started after
   `engine.recover()`, stopped before the database closes, once its tick and its poll walks under
   way have ended) ticks at once, then every 15 s (`SCHEDULER_TICK_MS`), never two at once and
-  never waiting for a poll's walk (poll triggers, below). Each tick claims, in one transaction, up to 20 due enabled rows
+  never waiting for a poll's walk (poll triggers, below) or for the files it has read for search (`readNewTexts`, [Data](data.md)), whose
+  pass a stop ends early. Each tick claims, in one transaction, up to 20 due enabled rows
   `FOR UPDATE SKIP LOCKED`, takes the latest fire in `(last_checked_at, now]` (missed fires
   coalesce into one), and records it in `schedule_fires`, unique on `(workflow_id,
 scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of the workflow is
