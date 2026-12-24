@@ -62,7 +62,9 @@ async function setup() {
     return { id, item: (applied as { output: { items: { outcome: string; error?: string }[] } }).output.items[0]! };
   };
   const caps = async () =>
-    (await db.select().from(subscriptionPlanCaps).orderBy(subscriptionPlanCaps.userId, subscriptionPlanCaps.harness)).map((c) => [c.userId, c.harness, c.caps] as const);
+    (await db.select().from(subscriptionPlanCaps).orderBy(subscriptionPlanCaps.userId, subscriptionPlanCaps.harness)).map(
+      (c) => [c.userId, c.harness, c.caps] as const,
+    );
   const sets = () =>
     db
       .select({ ownerId: audit.ownerId, actor: audit.actor, details: audit.details })
