@@ -57,6 +57,8 @@ function mount(value: Record<string, string> = {}, lang = "en") {
   );
   return userEvent.setup();
 }
+// The first status line is the step's; the second holds the cap message.
+const findStatus = () => screen.findAllByRole("status").then((all) => all[0]!);
 const choose = async (user: ReturnType<typeof userEvent.setup>, item: string | RegExp) => {
   await user.click(screen.getByRole("button", { name: "Download" }));
   await user.click(await screen.findByRole("menuitem", { name: item }));
@@ -69,7 +71,7 @@ test("the menu offers both formats, and a CSV downloads through a blob address t
   await user.click(screen.getByRole("button", { name: "Download" }));
   expect(screen.getByRole("menuitem", { name: "JSON Lines (for other systems)" })).toBeTruthy();
   await user.click(screen.getByRole("menuitem", { name: "CSV (for spreadsheets)" }));
-  expect(await screen.findByRole("status")).toHaveProperty("textContent", "Downloaded 1 row.");
+  expect(await findStatus()).toHaveProperty("textContent", "Downloaded 1 row.");
   expect(names).toEqual([`audit-nord-sud-${new Date().toISOString().slice(0, 10)}.csv`]);
   // `text()` drops the mark: read the bytes.
   expect([...new Uint8Array(await blobs[0]!.arrayBuffer()).slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
@@ -84,7 +86,7 @@ test("while preparing, the button stays focusable, is aria-disabled and aria-bus
   const button = screen.getByRole("button", { name: "Download" });
   expect(button.getAttribute("aria-disabled")).toBe("true");
   expect(button.getAttribute("aria-busy")).toBe("true");
-  expect(screen.getByRole("status").textContent).toBe("Preparing the download…");
+  expect(screen.getAllByRole("status")[0]!.textContent).toBe("Preparing the download…");
   button.focus();
   expect(document.activeElement).toBe(button);
   await user.click(button);
@@ -98,7 +100,7 @@ test("JSON Lines downloads a .jsonl file with a plural count in the interface's 
   const user = mount({}, "fr");
   await user.click(screen.getByRole("button", { name: "Télécharger" }));
   await user.click(await screen.findByRole("menuitem", { name: "JSON Lines (pour d’autres systèmes)" }));
-  expect((await screen.findByRole("status")).textContent).toBe("2 lignes téléchargées.");
+  expect((await findStatus()).textContent).toBe("2 lignes téléchargées.");
   expect(names[0]).toMatch(/\.jsonl$/);
 });
 
@@ -108,7 +110,19 @@ test("more rows than the cap: the file name says newest-10000 and a message stay
   await choose(user, /^CSV/);
   expect(names[0]).toMatch(/-newest-10000\.csv$/);
   expect(await screen.findByText("Downloaded the newest 10,000 rows. Narrow the filters to get the rest.")).toBeTruthy();
+  expect(screen.getByText(/newest 10,000/).closest("[role=status]")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Dismiss" }));
+  expect(screen.queryByText(/newest 10,000/)).toBeNull();
+});
+
+test("a capped download followed by an empty one shows only the empty message", async () => {
+  fake.audit.download.mockResolvedValueOnce({ rows: [row], more: true });
+  const user = mount();
+  await choose(user, /^CSV/);
+  await screen.findByText(/newest 10,000/);
+  fake.audit.download.mockResolvedValueOnce({ rows: [], more: false });
+  await choose(user, /^CSV/);
+  await screen.findByText("No rows match these filters. Nothing was downloaded.");
   expect(screen.queryByText(/newest 10,000/)).toBeNull();
 });
 
@@ -116,7 +130,7 @@ test("nothing matching makes no file", async () => {
   fake.audit.download.mockResolvedValue({ rows: [], more: false });
   const user = mount();
   await choose(user, /^CSV/);
-  expect((await screen.findByRole("status")).textContent).toBe("No rows match these filters. Nothing was downloaded.");
+  expect((await findStatus()).textContent).toBe("No rows match these filters. Nothing was downloaded.");
   expect(blobs).toEqual([]);
 });
 
@@ -124,10 +138,10 @@ test("a failure and an ended session each have their words", async () => {
   fake.audit.download.mockRejectedValueOnce(new Error("boom"));
   const user = mount();
   await choose(user, /^CSV/);
-  expect((await screen.findByRole("status")).textContent).toBe("We couldn’t prepare the download. Try again.");
+  expect((await findStatus()).textContent).toBe("We couldn’t prepare the download. Try again.");
   fake.audit.download.mockRejectedValueOnce(new ORPCError("UNAUTHORIZED"));
   await choose(user, /^CSV/);
-  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Your session ended. Sign in again, then download again."));
+  await waitFor(() => expect(screen.getAllByRole("status")[0]!.textContent).toBe("Your session ended. Sign in again, then download again."));
 });
 
 test("the Person filter lists the workspace's people, and the download gets the person with the other filters", async () => {
@@ -139,4 +153,13 @@ test("the Person filter lists the workspace's people, and the download gets the 
   expect([...person.options].map((o) => o.text)).toEqual(["Everyone", "Ada", "Bo"]);
   await choose(user, /^CSV/);
   expect(fake.audit.download).toHaveBeenCalledWith({ userId: "u2", result: "ok" });
+});
+
+test("a Person filter for someone who left shows them as a former member, not as Everyone", async () => {
+  fake.workspace.people.mockResolvedValue([{ userId: "u1", name: "Ada", email: "a@example.com", twoFactor: false, role: "manager" }] as never);
+  mount({ userId: "gone" });
+  await screen.findByRole("option", { name: "Ada" });
+  const person = screen.getByLabelText<HTMLSelectElement>("Person");
+  expect(person.value).toBe("gone");
+  expect([...person.options].map((o) => o.text)).toEqual(["Everyone", "Ada", "A former member"]);
 });

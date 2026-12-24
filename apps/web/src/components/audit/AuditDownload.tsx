@@ -39,8 +39,8 @@ export function AuditDownload({ filter }: { filter: Filter }) {
     setNote("preparing");
     try {
       const { rows, more } = await api.audit.download(filter);
-      if (!rows.length) return setNote("empty");
       setCapped(more);
+      if (!rows.length) return setNote("empty");
       save(
         fileName(workspace?.name ?? "", new Date(), format, more),
         format === "csv" ? csvOf(rows) : jsonLinesOf(rows),
@@ -69,14 +69,14 @@ export function AuditDownload({ filter }: { filter: Filter }) {
       <p role="status" className="basis-full text-[13px] text-muted empty:hidden">
         {status}
       </p>
-      {capped && (
-        <p className="flex basis-full items-center justify-between gap-3 rounded-xl bg-stripe px-4 py-2 text-[13px]">
-          {t("download.capped")}
+      <div className={capped ? "flex basis-full items-center justify-between gap-3 rounded-xl bg-stripe px-4 py-2 text-[13px]" : "hidden"}>
+        <p role="status">{capped && t("download.capped")}</p>
+        {capped && (
           <Button type="button" variant="ghost" size="icon" aria-label={t("download.dismiss")} onClick={() => setCapped(false)}>
             <X aria-hidden />
           </Button>
-        </p>
-      )}
+        )}
+      </div>
     </>
   );
 }

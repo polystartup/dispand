@@ -64,7 +64,13 @@ export function AuditFilters({ value, onChange }: { value: AuditSearch; onChange
     pick(
       "userId",
       t("filters.person"),
-      (people.data ?? []).map((p) => [p.userId, p.name]),
+      [
+        ...(people.data ?? []).map((p): [string, string] => [p.userId, p.name]),
+        // A saved link can name someone who left: show it as a former member rather than as "Everyone".
+        ...(people.data && value.userId && !people.data.some((p) => p.userId === value.userId)
+          ? [[value.userId, t("actor.formerMember")] as [string, string]]
+          : []),
+      ],
       t("filters.everyone"),
     ),
     pick(
