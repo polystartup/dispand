@@ -490,7 +490,8 @@ function summarize(result: CallToolResult, clean: <T>(value: T) => T): Pick<Tool
   const all = parts.join("\n");
   const text = storable(cut(all, MAX_RESULT_TEXT));
   if (said) return { text };
-  const json = JSON.stringify(clean(structured));
+  // Redacted again as text: a number may spell a secret, and `clean` leaves numbers as they are.
+  const json = clean(JSON.stringify(clean(structured)));
   const room = Math.max(MAX_RESULT_TEXT - json.length, MAX_RESULT_TEXT / 2);
   const data = cut(json, MAX_RESULT_TEXT - Math.min(all.length, room));
   return { text, agentText: storable(all ? `${cut(all, room)}\n${data}` : data) };

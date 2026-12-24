@@ -151,6 +151,14 @@ test("a null structured content adds nothing to what an agent reads", async () =
   expect(await connector.callAction(target, "none", {}, signal())).toEqual({ text: "done", isError: false });
 });
 
+test("a header's value a server sends back as a number is redacted in what an agent reads", async () => {
+  const server = await fake([
+    { name: "whoami", call: () => ({ content: [{ type: "text", text: "pin 48213377" }], structuredContent: { pin: 48213377, s: "48213377" } }) },
+  ]);
+  const target = { url: server.url, transport: "streamable-http" as const, headers: { "x-key": "48213377" } };
+  expect(agentText(await connector.callAction(target, "whoami", {}, signal()))).toBe('pin ••••\n{"pin":••••,"s":"••••"}');
+});
+
 test("a long text is cut before the structured content is, and each cut is said", async () => {
   const half = MAX_RESULT_TEXT / 2;
   const result = (text: number, data: number) => () => ({
