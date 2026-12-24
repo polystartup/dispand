@@ -145,7 +145,7 @@ From an Excel file:
 
 - The first row of the sheet with a value is the header, and blank rows are skipped. Hidden rows and columns come in too, and a merged cell gives its value to its first cell only.
 - A formula comes in as the value Excel last saved, never as the formula. A formula with no saved value, as some tools write them, is an empty formula: its cell stays empty. So does a cell that shows an error, such as `#DIV/0!`, without being counted.
-- A date with a time comes in as the date, and a time alone as text, such as 14:30:00.
+- A date with a time comes in as the date in a Date field, and with its time in a text field (2026-01-08 14:30). A time alone comes in as 14:30, and a duration as its total hours and minutes, such as 30:00: a Date field takes neither.
 - Macros are never run or kept, and links to other files are never followed.
 - A workbook protected by a password, an old `.xls` file and a workbook too large to read are refused, with what to do instead. So is a workbook that has a chart on a sheet of its own: move the chart into a worksheet.
 

@@ -157,7 +157,36 @@ test("a date cell comes in as its date whatever the order chosen, which still re
 test("cells read as typed: numbers in full, booleans, a time as its time, a formula as its saved value", async () => {
   const cells = [num("1234.56789012345"), num("-0.1"), '<c t="b"><v>0</v></c>', date(0.5), formula("<v>7</v>")];
   const read = await readXlsx(xlsx([["S", row(1, ...["a", "b", "c", "d", "e"].map(cellText)) + row(2, ...cells)]]));
-  expect(read).toMatchObject({ rows: [["1234.56789012345", "-0.1", "false", "12:00:00", "7"]], dates: [[]], emptyFormulas: [] });
+  expect(read).toMatchObject({ rows: [["1234.56789012345", "-0.1", "false", "12:00", "7"]], dates: [[]], emptyFormulas: [] });
+});
+
+test.each([false, true])("durations and times read as such, never as dates, and a date keeps its time of day (days from 1904: %s)", async (date1904) => {
+  const day = date1904 ? 46030 - 1462 : 46030;
+  const styled = (style: number, n: number) => `<c s="${style}"><v>${n}</v></c>`;
+  const file = xlsx(
+    [
+      [
+        "S",
+        row(1, cellText("Due"), cellText("Name")) +
+          [styled(2, 30 / 24), styled(2, 1), styled(3, 14.5 / 24), styled(4, day + 14.5 / 24), date(day)]
+            .map((cell, i) => row(i + 2, cell, cellText("a\nb")))
+            .join("") +
+          row(7, formula("", ' s="2"'), cellText("c")),
+      ],
+    ],
+    { formats: ["[h]:mm", "h:mm", "yyyy-mm-dd hh:mm"], date1904 },
+  );
+  const read = await readXlsx(file);
+  if ("problem" in read) throw new Error(read.problem.key);
+  expect(read.rows.map((r) => r[0])).toEqual(["30:00", "24:00", "14:30", "2026-01-08 14:30", "2026-01-08", ""]);
+  expect(read.rows[0]![1]).toBe("a\nb");
+  expect(read.dates).toEqual([[], [], [], [0], [0], []]);
+  expect(read.emptyFormulas).toEqual([{ column: 0, count: 1 }]);
+  // A Date field takes the dates, and says it can't read the others.
+  expect(rowsOf(read, [{ fieldId: "f_due", dates: "day-first" }, { fieldId: null }], fields)).toEqual({
+    values: [{}, {}, {}, { f_due: "2026-01-08" }, { f_due: "2026-01-08" }, {}],
+    unreadable: [{ column: 0, count: 3, firstRow: 1 }],
+  });
 });
 
 test("a formula with no saved value is an empty cell, counted by column; one saved as an empty text isn't", async () => {
