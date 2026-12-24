@@ -24,6 +24,7 @@ import {
   namesForeign,
   PlainRefs,
   ProposalItems,
+  originalOf,
   shownProposal,
   type ProposalView,
   Sentence,
@@ -280,6 +281,12 @@ function Overview({ proposal, grants }: { proposal: ProposalView; grants: NonNul
 }
 
 /** One change's consequence: what it does in a sentence, and what of it matters for this kind. */
+/** A plugin install's input and what the server read, as they came: `PluginInstallItem` matches its agents by name, then writes them out. */
+const asCame = (item: Item, proposal: ProposalView) => {
+  const { input, shown } = originalOf(proposal).items[proposal.items.indexOf(item)] ?? item;
+  return { input: input as never, shown: shown as never };
+};
+
 function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; proposal: ProposalView; brief: boolean }) {
   const { t } = useTranslation("questions");
   const input = (item.input ?? {}) as Record<string, unknown>;
@@ -304,7 +311,7 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
         </>
       )}
       {/* The rights its agents get, as the server reviewed them. */}
-      {kind === "access" && item.tool === "plugins_install" && !brief && <PluginInstallItem input={item.input as never} shown={item.shown as never} />}
+      {kind === "access" && item.tool === "plugins_install" && !brief && <PluginInstallItem {...asCame(item, proposal)} />}
       {kind === "information" && item.tool.startsWith("agents_") && (
         <>
           {(asks(input.consultMode) || listed(input.consults)) && (

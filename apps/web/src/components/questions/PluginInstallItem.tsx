@@ -52,7 +52,12 @@ export function PluginInstallItem({ input: askedInput, shown: askedShown }: { in
   const format = useFormat();
   const harnesses = useQuery(orpc.harnesses.list.queryOptions());
   const setup = input.setup ?? {};
-  const agents = (setup.agents ?? []).map((a) => ({ ...a, definition: shown?.agents?.find((d) => d.name.toLowerCase() === a.name.toLowerCase()) }));
+  // Matched by their names as they came (two can read the same once written out); `AgentRights` writes its own out.
+  const agents = (askedInput.setup?.agents ?? []).map((a) => ({
+    ...visibleDeep(a),
+    key: a.name,
+    definition: askedShown?.agents?.find((d) => d.name.toLowerCase() === a.name.toLowerCase()),
+  }));
   const listed = (items: string[] | undefined) => (items?.length ? format.list(items) : t("plugin.none"));
   const lines: [string, string][] = [
     [t("plugin.plugin"), input.entryName ?? ""],
@@ -73,7 +78,7 @@ export function PluginInstallItem({ input: askedInput, shown: askedShown }: { in
       {agents.length > 0 && (
         <ul aria-label={t("plugin.agents")} className="space-y-2">
           {agents.map((a) => (
-            <li key={a.name}>
+            <li key={a.key}>
               <span className="font-medium">{a.name}</span>{" "}
               <span className="text-muted">{t("plugin.on", { harness: harnesses.data?.find((h) => h.id === a.harnessId)?.name ?? t("plugin.aHarness") })}</span>
               {a.definition ? <AgentRights d={a.definition} /> : <p className="ml-7 text-[12px] text-danger">{t("plugin.unread")}</p>}

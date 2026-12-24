@@ -749,7 +749,7 @@ export const shownProposal = (proposal: ProposalView): ProposalView => {
 
 /** Each shown copy's proposal as it came: what is compared (an instruction's diff) is compared as it came. */
 const originals = new WeakMap<ProposalView, ProposalView>();
-const originalOf = (proposal: ProposalView) => originals.get(proposal) ?? proposal;
+export const originalOf = (proposal: ProposalView) => originals.get(proposal) ?? proposal;
 
 /**
  * The writes of a proposal, each whole: what the owner approves, read from the server and not
@@ -795,7 +795,7 @@ export function ProposalItems({ proposal: askedProposal, only, label: askedLabel
               )}
               {IRREVERSIBLE.has(item.tool) && <p className="mt-1 text-[13px] font-medium text-danger">{t("proposal.undone")}</p>}
               {SPENDING.has(item.tool) ? null : item.tool === "plugins_install" ? (
-                <PluginInstallItem input={item.input as never} shown={item.shown as never} />
+                <PluginInstallItem input={asked.items[i]!.input as never} shown={asked.items[i]!.shown as never} />
               ) : item.tool === "pages_build" ? (
                 <div className="mt-2 flex flex-col gap-2">
                   <PagePowers page={item} names={names} />
