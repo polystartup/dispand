@@ -222,6 +222,11 @@
     "audit": {
       "downloaded_one": "A téléchargé l’Audit ({{n}} ligne)",
       "downloaded_other": "A téléchargé l’Audit ({{n}} lignes)"
+    },
+    "token": {
+      "created": "Jeton d’accès créé",
+      "revoked": "Jeton d’accès révoqué",
+      "ended": "Jeton d’accès supprimé"
     }
   },
   "resource": {
@@ -250,7 +255,8 @@
     "budget": "Budget",
     "connector": "Application connectée",
     "workflow": "Workflow",
-    "team": "Équipe de l’espace de travail"
+    "team": "Équipe de l’espace de travail",
+    "token": "Jeton d’accès"
   },
   "detail": {
     "agentId": "Id de l’agent",
@@ -285,6 +291,9 @@
     "pluginName": "Plugin",
     "version": "Version",
     "clientLabel": "Client",
+    "tokenName": "Jeton",
+    "groups": "Groupes de lecture",
+    "by": "Par",
     "skills": "Compétences",
     "tools": "Outils",
     "agents": "Agents",
@@ -445,7 +454,8 @@
     "profile": "Profil",
     "budget": "Budgets",
     "connector": "Applications connectées",
-    "audit": "Téléchargements de l’audit"
+    "audit": "Téléchargements de l’audit",
+    "token": "Jetons d’accès"
   },
   "privateConversation": "une conversation privée"
 }

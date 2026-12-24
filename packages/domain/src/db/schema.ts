@@ -42,6 +42,7 @@ import type { NotImported, PluginComponents } from "../plugins/read-plugin.ts";
 import type { ToolAction } from "../tools/mcp.ts";
 import { AUDIT_ACTIONS, AUDIT_RESOURCES, AUDIT_RESULTS, type AuditActor, type AuditDetails } from "../audit/model.ts";
 import { GRANT_END_REASONS } from "../connector/model.ts";
+import { TOKEN_GROUPS } from "../tokens/model.ts";
 import type { Powers } from "../pages/powers.ts";
 import type { AgentSnapshot, Paused, PendingAction } from "./jsonb.ts";
 import type { ModelRule } from "../models/match.ts";
@@ -2989,6 +2990,32 @@ export const connectorGrants = pgTable(
     oneOf(t.endReason, GRANT_END_REASONS),
     check("connector_grants_end", sql`(${t.endedAt} is null) = (${t.endReason} is null)`),
   ],
+);
+
+/**
+ * An access token (`tokens/`): one person's, for one workspace and the read groups they chose. Only its digest is stored,
+ * with its first characters to show. Deleted when it ends early; past `ends_at` it stops, its row kept.
+ * A table of its own, not Better Auth's api keys or the connector's grants: a token ends in the transaction that ends its person's membership, with its Audit row.
+ */
+export const accessTokens = pgTable(
+  "access_tokens",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    groups: text("groups", { enum: TOKEN_GROUPS }).array().notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    prefix: text("prefix").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  },
+  (t) => [index("access_tokens_user_idx").on(t.userId), index("access_tokens_workspace_idx").on(t.workspaceId)],
 );
 
 const MEMORY_SCOPES = ["workspace", "table", "agent", "person"] as const;

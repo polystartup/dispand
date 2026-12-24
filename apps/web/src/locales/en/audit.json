@@ -222,6 +222,11 @@
     "audit": {
       "downloaded_one": "Downloaded the Audit ({{n}} row)",
       "downloaded_other": "Downloaded the Audit ({{n}} rows)"
+    },
+    "token": {
+      "created": "Access token made",
+      "revoked": "Access token revoked",
+      "ended": "Access token ended"
     }
   },
   "resource": {
@@ -250,7 +255,8 @@
     "budget": "Budget",
     "connector": "Connected app",
     "workflow": "Workflow",
-    "team": "Workspace team"
+    "team": "Workspace team",
+    "token": "Access token"
   },
   "detail": {
     "agentId": "Agent id",
@@ -285,6 +291,9 @@
     "pluginName": "Plugin",
     "version": "Version",
     "clientLabel": "Client",
+    "tokenName": "Token",
+    "groups": "Read groups",
+    "by": "By",
     "skills": "Skills",
     "tools": "Tools",
     "agents": "Agents",
@@ -445,7 +454,8 @@
     "profile": "Profile",
     "budget": "Budgets",
     "connector": "Connected apps",
-    "audit": "Audit downloads"
+    "audit": "Audit downloads",
+    "token": "Access tokens"
   },
   "privateConversation": "a private conversation"
 }

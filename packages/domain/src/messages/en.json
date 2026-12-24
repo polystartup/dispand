@@ -1144,5 +1144,8 @@
     "noReply": "Replies to this address aren't read.",
     "noteSubject": "Dispand: an agent left you a note",
     "noteOnly": "Read it in Dispand:"
+  },
+  "tokens": {
+    "notFound": "This access token doesn't exist, or isn't yours to revoke."
   }
 }
