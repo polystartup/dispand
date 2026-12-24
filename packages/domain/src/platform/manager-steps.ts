@@ -3,6 +3,7 @@ import { recordAudit } from "../audit/record.ts";
 import type { Tx } from "../db/client.ts";
 import { proposals, questions, runs, setupSteps, type ManagerStep } from "../db/schema.ts";
 import { recordInteraction } from "../engine/interactions.ts";
+import { heldInHost } from "../engine/steering.ts";
 import { lockRun, oweSetupWake } from "../engine/step-rows.ts";
 import { runBound } from "../engine/views.ts";
 import { newId } from "../ids.ts";
@@ -65,7 +66,7 @@ export function sendManagerStep(
     if (out.state === "waiting") return say("tools.managerStep.sent");
     // Before an approval already given is applied: a chat that completed would refuse its items, and use it up.
     const rights = await rightsOf(app.db, job);
-    if (!rights) return say("tools.managerStep.over");
+    if (!rights) return say((await heldInHost(app.db, runId)) ? "tools.managerStep.overInHost" : "tools.managerStep.over");
     // Approved, its items unmade (an apply cut short, or one still going): made now, through the same path.
     if (out.state === "approved" && out.questionId) {
       await applyManagerStep(app, out.questionId);

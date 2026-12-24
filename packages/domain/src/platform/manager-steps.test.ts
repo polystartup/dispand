@@ -386,6 +386,19 @@ test("manager steps › sent once the chat completed, it says to write there fir
   expect(await w.db.select({ state: setupSteps.state }).from(setupSteps)).toEqual([{ state: "done" }]);
 });
 
+test("manager steps › sent once a conversation held in an AI host ended, it says so and advises no message, which nobody can send there", async () => {
+  const w = await world();
+  const { stepId } = (await w.propose([GMAIL])).managerStep!;
+  await w.db
+    .update(runs)
+    .set({ status: "succeeded", trigger: sql`jsonb_set(${runs.trigger}, '{type}', '"connector"')` })
+    .where(eq(runs.id, w.runId));
+  await expect(call(router.tools.sendSetupStep, { runId: w.runId, stepId, managerId: "mia" }, { context: w.lea })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+    message: "This conversation is over.",
+  });
+});
+
 test("manager steps › a chat quiet for long isn't completed between a manager's approval and the making of its items", async () => {
   const w = await world();
   const { stepId } = (await w.propose([GMAIL])).managerStep!;
