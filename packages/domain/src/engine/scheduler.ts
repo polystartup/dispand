@@ -25,6 +25,8 @@ import {
   type PollStatus,
   type ScheduleFireStatus,
 } from "../db/schema.ts";
+import type { FileStore } from "../data/file-store.ts";
+import { readNewTexts } from "../data/file-text.ts";
 import { newId } from "../ids.ts";
 import { type AuditEntry, recordAudit, recordAuditAfter } from "../audit/record.ts";
 import { errorKind, logError } from "../log.ts";
@@ -278,6 +280,13 @@ export class Scheduler {
   private ticking: Promise<unknown> | undefined;
   /** This process's walks of the polls a tick claimed, then the runs they started: no tick claims a poll meanwhile. */
   private walking: Promise<unknown> | undefined;
+  /** This process's pass over the files to read for search (`readNewTexts`): no tick starts another meanwhile. */
+  private reading: Promise<void> | undefined;
+  /** The files it failed to read, tried again once no other waits. */
+  private readonly unread = new Set<string>();
+  /** Ends the pass under way when the scheduler stops. */
+  private readingStop = new AbortController();
+  private readonly files: FileStore | undefined;
   /** When the timer's latest tick completed, or the scheduler started until one has; unset while it isn't running. */
   private ticked: number | undefined;
   private readonly now: () => Date;
@@ -288,16 +297,18 @@ export class Scheduler {
   constructor(
     private readonly db: Db,
     private readonly engine: Engine,
-    /** `polls` calls a poll trigger's action (`pollCaller`); without it, every poll fails. */
-    opts: { now?: () => Date; polls?: PollCaller } = {},
+    /** `polls` calls a poll trigger's action (`pollCaller`); without it, every poll fails. `files`: where the files read for search are; without it, none is read. */
+    opts: { now?: () => Date; polls?: PollCaller; files?: FileStore } = {},
   ) {
     this.now = opts.now ?? (() => new Date());
     this.polls = opts.polls ?? noPolls;
+    this.files = opts.files;
   }
 
-  /** Ticks now (the catch-up after downtime), then every `SCHEDULER_TICK_MS`; never two at once, and never waiting for a walk. */
+  /** Ticks now (the catch-up after downtime), then every `SCHEDULER_TICK_MS`; never two at once, and never waiting for a walk or the files read for search. */
   start(): void {
     if (this.timer) return;
+    this.readingStop = new AbortController();
     // The start counts as a tick, so the first one has as long as any other (`sinceTick`).
     this.ticked = this.now().getTime();
     // Each tick runs with no scope whoever started the scheduler, then under SYSTEM: it spans
@@ -315,12 +326,14 @@ export class Scheduler {
     this.timer.unref();
   }
 
-  /** Stops ticking and waits for a tick under way, then for the walks under way and their runs. */
+  /** Stops ticking and waits for a tick under way, then for the walks under way and their runs; the file being read is left for the next start. */
   async stop(): Promise<void> {
     clearInterval(this.timer);
     this.timer = undefined;
+    this.readingStop.abort();
     await this.ticking;
     await this.walking;
+    await this.reading;
     this.ticked = undefined;
   }
 
@@ -363,6 +376,7 @@ export class Scheduler {
 
   private async tickWork(): Promise<{ started: string[]; walks: Promise<string[]> }> {
     const now = this.now();
+    this.readTexts();
     await this.engine.settleIdleChats();
     // What a setup step owes its agent, once nothing holds its chat any more (a pause, a budget, a restart).
     await this.engine.wakeAllOwed().catch((err: unknown) => logError("engine.wakeAllOwed failed", err));
@@ -422,6 +436,14 @@ export class Scheduler {
     // A claim that failed fails the tick (`sinceTick`), as when all were one transaction; the others' work stands.
     if (claims.failed) throw new Error(`${claims.failed} claim(s) failed`);
     return { started, walks };
+  }
+
+  /** Starts a pass over the files to read for search, beside the tick, unless one is under way. */
+  private readTexts(): void {
+    if (!this.files || this.reading) return;
+    this.reading = readNewTexts(this.db, this.files, { failed: this.unread, signal: this.readingStop.signal })
+      .catch((err: unknown) => logError("scheduler.readTexts failed", err))
+      .finally(() => (this.reading = undefined));
   }
 
   /**

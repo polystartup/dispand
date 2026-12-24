@@ -196,6 +196,17 @@
   file stops being used. `DISPAND_FILES_DIR` is `/data/files` in production (the
   `dispand-files` volume), `.data/files` in development. Bounds: 20 files per cell,
   10 MiB per file (the production server takes 11 MiB bodies on `files.upload` and `files.hold` only).
+- **Text for search:** each scheduler tick starts `readNewTexts` (`data/file-text.ts`) beside it, unless a pass is still under way:
+  at most 4 files with a `table_id` and no `attachment_texts` row, oldest first over every workspace, one at a time, each in its
+  workspace's scope (`eachScope`, `textScopes`). By first bytes: a PDF through `pdfText` (a child process: 300 pages, 20 s, 128 MB of heap,
+  512 MB in all), Word and Excel through `officeRead`, anything else without a NUL byte as text, decoded as a CSV import
+  (`decodeText`). The row (migration 0232) goes in whatever came of it, so no file is read twice: `state` is `ok`, `cut` (past 200,000
+  characters or 300 pages), `none` (an image, another format, no text), `unreadable` (broken, protected, past a PDF's limits, gone from
+  the store) or `too-large` (past the Office reader's limits, or more different words than a `tsvector` holds). It holds the text as read and
+  two vectors, `english` and `french`, of the text folded in JavaScript (`foldText`: no accents, no case, as `unaccent` isn't in
+  PGlite); a query must be folded the same way. A read that throws (the store, the database) stores nothing: the file is tried
+  again once no other waits. The row goes with its attachment (`on delete cascade`). Two replicas may read one file, the second
+  insert doing nothing. Span `files.extract`, counter `dispand.files.extracted`.
 - **Chat attachments:** the composer of every chat (`components/chat/Thread.tsx`, the library's
   attachment adapter, paste and an attach button) holds each file as it is added (`files.hold`:
   an attachment row with no table and no Job, checked against the organization's total). The next

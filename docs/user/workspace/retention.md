@@ -53,6 +53,7 @@ Kept:
 - Each run's status, times, who or what started it and its token counts, for 730 days, or as long as the Audit keeps rows when you keep those longer. Lowering the Audit period below 730 days doesn't shorten these run records.
 - Each row change and each polled item as a record. A polled item stays seen, so its poll never starts a Job for it again.
 - Table rows and memory: they are your data, not run content.
+- Files a table keeps, and the text Dispand read in them for search (see [Files](../data/files.md#documents-read-for-search)). The text is kept as long as its file, and removed with it.
 
 A run whose content was removed still appears in its page, **Your work** and Audit, with a note that retention removed its content. You can't continue its chat or send it a message. A row change or polled item whose Job hasn't started yet keeps its values until the Job starts.
 

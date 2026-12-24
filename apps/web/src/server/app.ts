@@ -237,7 +237,7 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
     commit: COMMIT,
     appUrl: config.baseURL,
     // Polls call HTTP tools through the same connector, and runner tools through their runner.
-    scheduler: new Scheduler(db, engine, { polls: pollCaller(new InstalledTools(db, secrets, tools), hub) }),
+    scheduler: new Scheduler(db, engine, { polls: pollCaller(new InstalledTools(db, secrets, tools), hub), files }),
     // Never pushes to the app's own addresses in production (like tool calls). Push services take
     // only an https or mailto subject: a development app on http names none of its own.
     push: new PushSender(db, engine, secrets, {

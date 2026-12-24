@@ -18,6 +18,13 @@
   runner socket, OAuth callbacks and health checks make no span; a call out keeps only the
   origin it went to (a tool's address may hold a secret in its path); a statement is recorded
   without its values; a connection string keeps no password.
+- **The database holds a second copy of the text of tables' documents.** For search, `data/file-text.ts` reads the files
+  tables keep and stores what they say in `attachment_texts`: at most 200,000 characters each, as read, and as two word indexes.
+  It isn't sealed, like the rows of the tables, so whoever reads the database or a backup of it reads documents there, where
+  before they were in the file store alone. A copy goes with its file, by the foreign key's cascade, whatever removes the
+  file: the attachment sweep, a table's deletion or a workspace's. A Job's file a deleted table gives back to the Job loses its copy then. A chat's attachment or a Job's own file has none until a table
+  keeps it. No procedure or tool returns the text. Nothing of it reaches the Audit, telemetry or logs: the `files.extract` span
+  and `dispand.files.extracted` hold the attachment's id, the kind of file, how the read ended and a count of characters.
 - **The server's secrets come from its environment** (`docs/user/self-hosting/configuration.md`), never from git,
   logs or client bundles.
 - **Secrets entered in the app (API keys, tool headers) are sealed at rest** with AES-256-GCM
