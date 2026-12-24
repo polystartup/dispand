@@ -11,7 +11,7 @@ Any member can chat with any agent of the workspace. Nothing to set up first: if
 
 1. Choose **New conversation** in the sidebar. It opens a conversation with Stem.
 2. To talk to another agent, choose the button by the message box that shows the agent, model and effort, and pick the agent in its **Agents** column. When that agent has more than one chat trigger, a list in the conversation header picks which one to use.
-3. Type in the message box and press Enter.
+3. Type in the message box and press Enter. On a phone or a tablet, tap the send button (the arrow).
 
 The harness, model and effort you pick there apply to this conversation only. A new conversation starts from the agent's defaults.
 
@@ -21,7 +21,7 @@ Every conversation starts private. See [Private and shared conversations](conver
 
 ## The message box
 
-- **Enter** sends. **Shift+Enter** makes a new line.
+- **Enter** sends. **Shift+Enter** makes a new line. On a phone or a tablet with no mouse or trackpad, the Return key makes a new line and the send button (the arrow) sends.
 - The placeholder is **Message**. In a shared conversation it reads "Message · everyone in the workspace can read it". In a finished one that can't go on it reads "This conversation is over".
 - When you can't send, the box says why, for example:
   - "Answer the question above to continue."

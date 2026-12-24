@@ -10,7 +10,15 @@ import { createQueryClient } from "../lib/query-client.ts";
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
 const { fake } = await import("../test/fake-api.ts");
 // The graph and its side panel aren't what's under test.
-vi.mock("../components/workflow/Canvas.tsx", () => ({ Canvas: () => null }));
+// Its "Pick a step" and "Add a step" stand in for a click on a step and for the "+" menu's pick.
+vi.mock("../components/workflow/Canvas.tsx", () => ({
+  Canvas: ({ onSelect, onAdd }: { onSelect: (id: string) => void; onAdd: (at: unknown, type: string) => void }) => (
+    <>
+      <button onClick={() => onSelect("start")}>Pick a step</button>
+      <button onClick={() => onAdd({ after: "start" }, "agent")}>Add a step</button>
+    </>
+  ),
+}));
 // Its schedule's "Make it mine" stands in for the panel's ownership controls, "Change the steps" and "Change them again" for any of its edits.
 vi.mock("../components/workflow/StepPanel.tsx", () => ({
   StepPanel: ({
@@ -383,4 +391,24 @@ test("a later read that is refused keeps the editor while it holds an edit that 
   await failedRead(client, orpc.workflows.get.key());
   await vi.waitFor(() => expect(fake.workflows.update).toHaveBeenCalled(), { timeout: 5000 });
   expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Workflow name" }).value).toBe("Invoices 2");
+});
+
+test("on a phone, opening a step brings its settings into view, the step already selected too; a wide screen leaves the page where it is", async () => {
+  const user = userEvent.setup();
+  const scrollIntoView = vi.fn();
+  Element.prototype.scrollIntoView = scrollIntoView;
+  const def = { trigger: { type: "manual" as const, field: { id: "start", key: "start", type: "button" as const, label: "Run" } }, steps: [], edges: [] };
+  fake.workflows.get.mockResolvedValue({ id: "wf_1", name: "Invoices", version: 1, def, updatedAt: new Date(), archived: false, schedule: null, fires: [] });
+  for (const phone of [false, true]) {
+    window.matchMedia = ((query: string) => ({ matches: phone && query.includes("767"), addEventListener() {}, removeEventListener() {} })) as never;
+    show();
+    await user.click(await screen.findByRole("button", { name: "Pick a step" }));
+    await screen.findByRole("complementary", { name: "Step settings" });
+    await user.click(screen.getByRole("button", { name: "Pick a step" }));
+    expect(scrollIntoView).toHaveBeenCalledTimes(phone ? 2 : 0);
+    await user.click(screen.getByRole("button", { name: "Add a step" }));
+    expect(scrollIntoView).toHaveBeenCalledTimes(phone ? 3 : 0);
+    cleanup();
+    scrollIntoView.mockClear();
+  }
 });

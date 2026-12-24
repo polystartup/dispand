@@ -23,7 +23,7 @@ The editor saves by itself, shortly after your last change. The header shows **E
 
 If someone else, or a proposal you approve, changes the steps while you have the workflow open, your later edits are not saved over theirs. The header says "Not saved: this workflow changed elsewhere. Reload the page to edit its newest version." Reload the page, then make your edits again.
 
-On a touch screen the editor keeps the steps at a readable size and leaves room between them for your finger: a workflow too big for the screen opens at its trigger, and you drag the canvas to reach the rest.
+On a touch screen the editor keeps the steps at a readable size and leaves room between them for your finger: a workflow too big for the screen opens at its trigger, and you drag the canvas to reach the rest. On a phone, a step's settings are under the canvas: the page scrolls to them when you tap or add a step.
 
 With the keyboard, press Tab to reach a step or a link. Enter or Space opens the step's settings, or selects the link: press Delete to remove it.
 
