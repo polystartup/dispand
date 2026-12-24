@@ -65,10 +65,15 @@ export function fitsInput(rules: LimitRule[], schema: Record<string, unknown>): 
   return rules.every((r) => known.some((a) => a.name === r.argument && a.type === typeOf(r)));
 }
 
-/** One address and nothing else: a text of several, or with a name, may end with one that isn't where it all goes. */
-const ONE_ADDRESS = /^[^\s@,;<>"]+@[^\s@,;<>"]+$/;
+/** One address and nothing else: a text of several, or with a name or a comment, may end with one that isn't where it all goes. */
+const ONE_ADDRESS = /^[^\s@,;<>"()]+@[^\s@,;<>"()]*[^\s@,;<>"().]$/;
+/** In other characters, two domains that differ can be one (a wide letter, one that is ignored). */
+const PLAIN = /^[!-~]*$/;
 
-/** Whether the rule's condition is true of the call, or why it can't be judged. `never`: a refusal isn't avoided by writing the same ending in capitals. */
+/** A text as compared where a match keeps the call from running: not avoided by capitals, spaces around it or wide letters. */
+const loose = (text: string) => text.normalize("NFKC").trim().toLowerCase();
+
+/** Whether the rule's condition is true of the call, or why it can't be judged. `never`: the rule refuses when it holds. */
 function test(rule: LimitRule, args: Record<string, unknown>, never: boolean): boolean | "missing" | "type" | "address" {
   const value = Object.hasOwn(args, rule.argument) ? args[rule.argument] : undefined;
   if (value === undefined) return "missing";
@@ -77,10 +82,18 @@ function test(rule: LimitRule, args: Record<string, unknown>, never: boolean): b
     return rule.operator === "atMost" ? value <= rule.value : value >= rule.value;
   }
   if (typeof value !== "string") return "type";
-  if (rule.operator === "oneOf") return rule.value.includes(value);
-  if (rule.operator === "notOneOf") return !rule.value.includes(value);
-  if (rule.value.includes("@") && !ONE_ADDRESS.test(value.trim())) return "address";
-  return never ? value.trim().toLowerCase().endsWith(rule.value.toLowerCase()) : value.endsWith(rule.value);
+  const ending = rule.operator === "endsWith";
+  const values = ending ? [rule.value] : rule.value;
+  // Whether a match keeps the call from running; what lets one run is compared exactly.
+  const keepsOut = (rule.operator === "notOneOf") !== never;
+  const as = keepsOut ? loose : (text: string) => text;
+  const matches = values.some((v) => (ending ? as(value).endsWith(as(v)) : as(value) === as(v)));
+  if (ending ? `${rule.value}${value}`.includes("@") : values.some((v) => ONE_ADDRESS.test(v))) {
+    const one = ONE_ADDRESS.test(value.trim());
+    // One it doesn't match may still be, or hold, the one it keeps out.
+    if ((ending && !one) || (keepsOut && !matches && !(one && PLAIN.test([value.trim(), ...values].join(""))))) return "address";
+  }
+  return rule.operator === "notOneOf" ? !matches : matches;
 }
 
 /**

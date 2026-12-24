@@ -90,6 +90,42 @@ test("limits › a rule on an address holds for one bare address: several, or a 
   expect(decide({ neverWhen: [THEIRS] }, { ...OK, to: "x@example.com, ana@acme.test" }, true)).toMatchObject({ do: "ask", because: { why: "address" } });
 });
 
+const BLOCKED: LimitRule = { argument: "to", operator: "oneOf", value: ["x@example.com"] };
+const NOT_THEM: LimitRule = { ...BLOCKED, operator: "notOneOf" };
+
+test.each([
+  ["several addresses", "x@example.com, ana@acme.test"],
+  ["a name with it", "X <x@example.com>"],
+  ["a comment after it", "x@example.com(hi)"],
+  ["its domain's root dot", "x@example.com."],
+  ["a character its domain ignores", "x@exam\u00adple.com"],
+])("limits › an address a rule keeps out can't be judged when written with %s: the call asks", (_, to) => {
+  expect(decide({ runWhen: [NOT_THEM] }, { ...OK, to })).toMatchObject({ do: "ask", because: { why: "address" } });
+  for (const rule of [BLOCKED, THEIRS]) expect(decide({ neverWhen: [rule] }, { ...OK, to }, true)).toMatchObject({ do: "ask", because: { why: "address" } });
+});
+
+test.each(["X@Example.COM", " x@example.com\n", "x@\uff45xample.com"])(
+  "limits › a value a rule keeps out is the same in capitals, spaced or wide: %j",
+  (to) => {
+    expect(decide({ runWhen: [NOT_THEM] }, { ...OK, to })).toMatchObject({ do: "ask", because: { why: "fails" } });
+    for (const rule of [BLOCKED, THEIRS]) expect(decide({ neverWhen: [rule] }, { ...OK, to }, true).do).toBe("refuse");
+    // What a rule lets through is exact.
+    expect(decide({ runWhen: [BLOCKED] }, { ...OK, to }).do).toBe("ask");
+    expect(decide({ neverWhen: [NOT_THEM] }, { ...OK, to }, true).do).toBe("refuse");
+  },
+);
+
+test("limits › an ending with no @ isn't judged on a list of addresses, and other texts and addresses still are", () => {
+  const domain: LimitRule = { argument: "to", operator: "endsWith", value: "example.com" };
+  expect(decide({ runWhen: [domain] }, { ...OK, to: "evil@other.test, x@example.com" }).do).toBe("ask");
+  expect(decide({ neverWhen: [domain] }, { ...OK, to: "x@example.com, ana@acme.test" }, true).do).toBe("ask");
+  for (const rule of [BLOCKED, THEIRS, domain]) expect(decide({ neverWhen: [rule] }, OK, true).do).toBe("run");
+  expect(decide({ runWhen: [NOT_THEM] }, OK).do).toBe("run");
+  expect(decide({ neverWhen: [{ ...BLOCKED, value: ["@channel"] }] }, { ...OK, to: "#general, #ops" }, true).do).toBe("run");
+  // Several addresses are none of the ones allowed.
+  expect(decide({ neverWhen: [NOT_THEM] }, { ...OK, to: "x@example.com, ana@acme.test" }, true).do).toBe("refuse");
+});
+
 test("limits › on Run, 'run when' is moot; ended, nothing they allowed runs and what they refused asks", () => {
   expect(decide({ runWhen: [SMALL] }, { ...OK, amount: 900 }, true)).toEqual({ do: "run", limited: false });
   const ended = (given: Partial<Limits>, unasked: boolean) => judge({ ...limits(given), ended: "input" }, unasked, SCHEMA, OK);

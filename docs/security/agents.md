@@ -823,7 +823,9 @@
   - **The call decides, on what it sends.** `judge` reads the very object the tool gets, with the limits read at that call (`judgeCall`, in `tools/cloud.ts` and
     `platform/tools-mcp.ts`). Any "never when" that holds refuses the call, whatever a Run, an allow remembered for the run, an approval of that call or a "run when" says; nobody is asked.
     All of "run when" must hold for a call to run unasked. A missing argument, one of another type, one the input doesn't name, or an input that isn't an object: the call asks,
-    on Run too when the action has a "never when" to judge. A rule on a text with an `@` holds only for one bare address, so a list ending with a good one asks.
+    on Run too when the action has a "never when" to judge. What lets a call run is compared exactly; what keeps one from running
+    ("never when" a text is one of or ends with, "run when" it is not one of), ignoring capitals, spaces around it and wide letters. An ending, with an `@` in it or in the text, is judged only on
+    one bare address, so a list ending with a good one asks; so does a text an address is to be kept out of, when it is not that address and not another one, bare and in plain ASCII.
   - **It ends as a Run ends** (above: the agent loses the tool, the tool stands for another server, the action is no longer listed: `endRuns`), and when the
     action's input changes (its schema's fingerprint, checked at each use and ended by the listing that changes it, whose `agent.updated` row says `input-changed`). Under strict permissions it is also bound
     to the strict target, as a Run. Ended, nothing makes it hold again but a person saving it: calls ask, those of an action on Run included if a "never when" ended. A save names the input the person saw, and is refused if it isn't the tool's now.
