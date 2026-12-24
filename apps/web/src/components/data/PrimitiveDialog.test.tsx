@@ -14,7 +14,7 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-const table = { id: "tbl_matters", name: "Matters", fields: [], primitive: false, parent: null };
+const table = { id: "tbl_matters", name: "Matters", fields: [], primitive: false, parent: null, managersOnly: false };
 
 function mount(t = table) {
   fake.tables.list.mockResolvedValue([tableRow({ id: "tbl_clients", name: "Clients" }), tableRow({ id: "tbl_matters", name: "Matters" })]);

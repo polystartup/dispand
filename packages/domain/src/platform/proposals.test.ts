@@ -210,7 +210,9 @@ test("a trigger's change shows its fields as they are now beside what they becom
     enabled: true,
     config: { kind: "manual", placement: "button" },
   });
-  const [view2] = (await itemsView(s.context.db, "ws_other", [{ tool: "triggers_update", input: { id: s.trigger.id, enabled: true } }])).items;
+  const [view2] = (
+    await itemsView(s.context.db, "ws_other", [{ tool: "triggers_update", input: { id: s.trigger.id, enabled: true } }], { userId: s.context.ownerId })
+  ).items;
   expect(view2!.before).toBeUndefined();
 });
 
@@ -2898,7 +2900,7 @@ test("a poll trigger's tool is named in the view", async () => {
     transport: "streamable-http",
   });
   const input = { agentId: s.agent.id, name: "New mail", config: { kind: "poll", toolId: "tool_mail", action: "search", idPath: "id" } };
-  const view = await itemsView(s.context.db, s.context.workspaceId, [{ tool: "triggers_create", input }] as never);
+  const view = await itemsView(s.context.db, s.context.workspaceId, [{ tool: "triggers_create", input }] as never, { userId: s.context.ownerId });
   expect(view.names.tool_mail).toMatchObject({ kind: "tool", name: "Mail" });
 });
 

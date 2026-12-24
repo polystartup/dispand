@@ -22,12 +22,14 @@ import {
 import { addresseeOf } from "../engine/addressee.ts";
 import { authorize } from "../workspace/authorize.ts";
 import type { FieldType } from "../data/fields.ts";
+import { inScope, type TableMark, tableMark } from "../data/table-access.ts";
 import { filesLostBy, loadTableSchemas } from "../data/tables.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { definitionProblem } from "../workflows/procedures.ts";
 import { router } from "../rpc/router.ts";
 import { ownerAlone } from "../runners/grants.ts";
+import type { ReferenceLabel } from "../data/rows.ts";
 import type { Bundle, TableScope } from "./bundles.ts";
 import { JOB } from "../triggers/model.ts";
 import { triggerForms } from "../triggers/procedures.ts";
@@ -317,25 +319,27 @@ async function tablesOfRows(db: Db, workspaceId: string, ids: string[]): Promise
 /**
  * Deleting rows clears the reference cells that name them, in other tables: those tables are
  * written too, so each must be within the Job's tables (any table whose reference field names
- * one of these, whether or not a cell names a deleted row).
+ * one of these, whether or not a cell names a deleted row). Not one that only managers open: the delete itself is
+ * refused when a cell of it names a deleted row (`clearReferences`).
  */
 async function withReferring(db: Db, workspaceId: string, touched: Promise<(string | null)[]>): Promise<(string | null)[]> {
   const own = await touched;
   const ids = own.filter((id): id is string => id !== null);
   if (ids.length === 0) return own;
   const referring = await db
-    .select({ tableId: fields.tableId })
+    .select(tableMark)
     .from(fields)
     .innerJoin(tables, eq(tables.id, fields.tableId))
     .where(and(inArray(fields.referencesTableId, ids), eq(tables.workspaceId, workspaceId)));
-  return [...own, ...referring.map((r) => r.tableId)];
+  return [...own, ...referring.filter((t) => inScope("all", t)).map((t) => t.id)];
 }
 
 /** A row's references, labels of rows of other tables: only those of tables within the Job's. */
 function referencesWithin(output: unknown, scope: TableScope): unknown {
-  const out = output as { references?: Record<string, { tableId: string }> };
-  if (scope === "all" || !out.references) return output;
-  return { ...out, references: Object.fromEntries(Object.entries(out.references).filter(([, r]) => scope.includes(r.tableId))) };
+  const out = output as { references?: Record<string, ReferenceLabel> };
+  if (!out.references) return output;
+  const within = (r: ReferenceLabel) => !r.hidden && inScope(scope, { id: r.tableId, managersOnly: !!r.managersOnly });
+  return { ...out, references: Object.fromEntries(Object.entries(out.references).filter(([, r]) => within(r))) };
 }
 
 async function tableOfField(db: Db, workspaceId: string, input: unknown): Promise<(string | null)[]> {
@@ -612,7 +616,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     // Configuring needs table ids too: `configure` alone lists them.
     available: (rights) => rights.bundles.includes("data") || rights.bundles.includes("configure"),
     tables: none,
-    filter: (output, scope) => (scope === "all" ? output : (output as { id: string }[]).filter((t) => scope.includes(t.id))),
+    filter: (output, scope) => (output as TableMark[]).filter((t) => inScope(scope, t)),
   }),
   tool(
     "tables.get",
@@ -799,7 +803,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
       shown: async (app, job, input) => {
         const { id, type, dryRun } = input as { id: string; type: FieldType; dryRun: boolean };
         if (dryRun) return "A dry run changes nothing and needs no approval: call fields_retype with dryRun: true directly, and propose dryRun: false";
-        const files = await filesLostBy(app.db, job.workspaceId, id, type);
+        const files = await filesLostBy(app.db, { type: "job", runId: job.runId, workspaceId: job.workspaceId }, id, type);
         return files > 0 ? { files } : undefined;
       },
     },
@@ -1574,6 +1578,8 @@ export const NOT_TOOLS: string[] = [
   "rows.import",
   "rows.importNew",
   "rows.editFiles",
+  // Who opens a table: a manager's own act, never a Job's.
+  "tables.setManagersOnly",
   "rows.stream",
   // The pages the person sees: their own, and the ones agents built for the workspace.
   "pages.list",

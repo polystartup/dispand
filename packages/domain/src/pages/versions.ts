@@ -5,6 +5,7 @@ import { calledBy, recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, pages, pageVersions, tables, triggers, user } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
+import { inScope, type TableMark, tableMark } from "../data/table-access.ts";
 import { itemsView } from "../platform/proposals.ts";
 import { memberProcedure } from "../rpc/context.ts";
 import { JOB } from "../triggers/model.ts";
@@ -52,20 +53,21 @@ export async function missingTable(db: Db, workspaceId: string, powers: Powers):
 /** The agents whose triggers, turned on now, wait for a change of rows that powers can make: what each of `given` starts. */
 export async function startedBy(db: Db, workspaceId: string, given: Powers[]): Promise<PageShown["starts"][]> {
   const waiting = await db
-    .select({ agentId: triggers.agentId, config: triggers.config })
+    .select({ agentId: triggers.agentId, config: triggers.config, table: tableMark })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
+    .leftJoin(tables, eq(tables.id, sql`${triggers.config}->>'tableId'`))
     .where(and(eq(agents.workspaceId, workspaceId), eq(triggers.enabled, true), sql`${triggers.config}->>'kind' = 'primitive'`));
   return given.map((powers) => {
-    const makes = (tableId: string, operations: string[]) =>
+    const makes = (table: TableMark, operations: string[]) =>
       declared(powers).some((power) => {
         const entry = PAGE_POWERS[power];
         const on = powers[power];
-        return "fires" in entry && entry.fires.some((o) => operations.includes(o)) && (on === "all" || (Array.isArray(on) && on.includes(tableId)));
+        return "fires" in entry && entry.fires.some((o) => operations.includes(o)) && on !== undefined && on !== true && inScope(on, table);
       });
     const starts = new Map<string, Set<string>>();
-    for (const { agentId, config } of waiting)
-      if (config.kind === "primitive" && config.tableId !== JOB && makes(config.tableId, config.operations))
+    for (const { agentId, config, table } of waiting)
+      if (config.kind === "primitive" && config.tableId !== JOB && table && makes(table, config.operations))
         starts.set(agentId, (starts.get(agentId) ?? new Set()).add(config.tableId));
     return [...starts].map(([agentId, on]) => ({ agentId, tableIds: [...on] }));
   });
@@ -91,6 +93,7 @@ export const versions = memberProcedure.input(z.object({ id: z.string() })).hand
     db,
     access.workspaceId,
     rows.map(({ powers }, i) => ({ tool: "pages_build", input: { powers }, shown: { starts: starts[i]! } satisfies PageShown })),
+    { userId: context.actorId },
   );
   return { versions: rows.map(({ version, createdAt, approvedBy }, i) => ({ version, createdAt, approvedBy, page: items[i]! })), names };
 });

@@ -5,6 +5,7 @@ import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ModelRule } from "../models/match.ts";
 import { previewRule as preview } from "../models/resolve.ts";
+import { namedTables } from "../data/table-access.ts";
 import type { Db } from "../db/client.ts";
 import {
   agentNativePlugins,
@@ -137,14 +138,14 @@ export const AgentFields = z.object({
  * deletion waits for the save, or the save for it, and then doesn't find the table.
  */
 export async function ownTables(db: Db | Tx, workspaceId: string, scope: TableScope | undefined): Promise<TableScope | undefined> {
-  if (scope === undefined || scope === "all" || scope.length === 0) return scope;
+  if (!Array.isArray(scope) || scope.length === 0) return scope;
   const found = await lockTables(db, and(inArray(tablesTable.id, scope), eq(tablesTable.workspaceId, workspaceId)), "key share");
   return [...new Set(scope)].filter((id) => found.some((t) => t.id === id));
 }
 
 /** The agent's rows of `agent_tables` become `scope`'s (none for "all"): those it drops go, the others stay or come. */
 async function setTables(tx: Tx, agentId: string, scope: TableScope) {
-  const wanted = scope === "all" ? [] : [...new Set(scope)];
+  const wanted = [...new Set(namedTables(scope))];
   await tx.delete(agentTables).where(and(eq(agentTables.agentId, agentId), ...(wanted.length ? [notInArray(agentTables.tableId, wanted)] : [])));
   if (wanted.length)
     await tx
@@ -381,7 +382,7 @@ const create = memberProcedure.input(AgentFields).handler(async ({ input, contex
         model: fields.model ?? null,
         bundles: bundles ?? [],
         selfLearning: selfLearning ?? [],
-        allTables: (dataTables ?? "all") === "all",
+        allTables: !Array.isArray(dataTables),
         id: newId("agent"),
         workspaceId: context.access.workspaceId,
         ownerId: context.actorId,
@@ -580,7 +581,7 @@ const update = memberProcedure
           effort: fields.effort === undefined ? sql`case when ${agentsTable.harnessId} = ${fields.harnessId} then ${agentsTable.effort} end` : fields.effort,
           ...(bundles ? { bundles } : {}),
           ...(selfLearning ? { selfLearning } : {}),
-          ...(dataTables ? { allTables: dataTables === "all" } : {}),
+          ...(dataTables ? { allTables: !Array.isArray(dataTables) } : {}),
           upstream,
           overridden,
           revision: sql`${agentsTable.revision} + 1`,

@@ -345,7 +345,7 @@ const get = signedInProcedure
 const did = signedInProcedure.input(z.object({ runId: z.string() })).handler(({ input, context }) =>
   inReadableRun(context, input.runId, async (run) => {
     if (run.source !== "agent") throw runNotFound();
-    const tables = context.job ? ((await rightsOf(context.db, context.job))?.tables ?? []) : "all";
+    const tables = context.job ? ((await rightsOf(context.db, context.job))?.tables ?? []) : undefined;
     return jobDid(context.db, { id: context.ownerId, job: context.job }, run, tables);
   }),
 );

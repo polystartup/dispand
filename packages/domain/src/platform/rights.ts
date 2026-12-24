@@ -7,6 +7,7 @@ import type { MemoryTarget } from "../memory/model.ts";
 import { message } from "../messages/index.ts";
 import { overriddenAfter } from "../plugins/overrides.ts";
 import { emitLog } from "../telemetry/index.ts";
+import { inScope, markedIn, mayOpenTable, type TableCaller, type TableMark } from "../data/table-access.ts";
 import { MAX_AGENT_TABLES, type TableScope } from "./bundles.ts";
 
 // What a Job, or an agent, may use now: the one place the platform's authorization reads it.
@@ -54,11 +55,11 @@ export type JobIdentity = {
  */
 export type Rights = { bundles: string[]; tables: TableScope; selfLearning: MemoryTarget[]; only?: string[]; stem?: true };
 
-/** Both lists narrowed to what is in each: "all" only when both are. */
-export function narrow(a: TableScope, b: TableScope): TableScope {
-  if (a === "all") return b;
-  if (b === "all") return a;
-  return a.filter((id) => b.includes(id));
+/** Both lists narrowed to what is in each: "all" only when both are. `marked`: the tables only managers open, which no "all" holds. */
+export function narrow(a: TableScope, b: TableScope, marked: string[]): TableScope {
+  const listed = [a, b].find((scope) => Array.isArray(scope));
+  if (!listed) return "all";
+  return (listed as string[]).filter((id) => [a, b].every((scope) => inScope(scope, { id, managersOnly: marked.includes(id) })));
 }
 
 /**
@@ -76,6 +77,7 @@ export async function rightsOf(db: Db | Tx, job: Pick<JobIdentity, "runId" | "wo
       dataTables: tableScope,
       selfLearning: agents.selfLearning,
       builtIn: agents.builtIn,
+      marked: markedIn(runs.workspaceId),
     })
     .from(runs)
     .innerJoin(agents, eq(agents.id, runs.agentId))
@@ -85,7 +87,7 @@ export async function rightsOf(db: Db | Tx, job: Pick<JobIdentity, "runId" | "wo
   return {
     workspaceId: row.workspaceId,
     bundles: (snapshot?.bundles ?? []).filter((b) => row.bundles.includes(b)),
-    tables: narrow(snapshot?.tables ?? "all", row.dataTables),
+    tables: narrow(snapshot?.tables ?? "all", row.dataTables, row.marked),
     selfLearning: (snapshot?.selfLearning ?? []).filter((t) => row.selfLearning.includes(t)),
     ...(snapshot?.only ? { only: snapshot.only } : {}),
     ...(row.builtIn === "assistant" ? { stem: true as const } : {}),
@@ -101,13 +103,18 @@ export async function agentRights(db: Db | Tx, agentId: string): Promise<Rights 
 }
 
 /**
- * The tables a call may write beyond those its input names (the cells a delete of rows clears in the tables that refer to
- * them), read in the transaction that writes, so a table that came to refer to them after the caller's check counts too:
- * a Job's own, read now; a built page's, as its approved version declares them for the call; a person's, every table.
+ * Whether a call may write a table beyond those its input names (the cells a delete of rows clears in the tables that refer to
+ * them), read in the transaction that writes, so a table that came to refer to them after the caller's check counts too: one the
+ * caller may open and, for a Job, one of its own, read now; for a built page, one its approved version declares for the call.
  */
-export async function tablesOfCaller(db: Db | Tx, caller: { job?: Pick<JobIdentity, "runId" | "workspaceId" | "agentId">; pageTables?: TableScope }) {
-  if (caller.job) return (await rightsOf(db, caller.job))?.tables ?? [];
-  return caller.pageTables ?? "all";
+export async function callerReaches(
+  db: Db | Tx,
+  context: { job?: Pick<JobIdentity, "runId" | "workspaceId" | "agentId">; pageTables?: TableScope },
+  caller: TableCaller,
+  table: TableMark,
+): Promise<boolean> {
+  const scope = context.job ? ((await rightsOf(db, context.job))?.tables ?? []) : context.pageTables;
+  return (!scope || inScope(scope, table)) && mayOpenTable(db, caller, table);
 }
 
 /**

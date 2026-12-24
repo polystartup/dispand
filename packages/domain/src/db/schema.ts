@@ -2105,6 +2105,8 @@ export const tables = pgTable(
     // whether every row must name one. The field can't be deleted or retyped while it is the parent.
     parentFieldId: text("parent_field_id").references((): AnyPgColumn => fields.id, { onDelete: "set null" }),
     parentRequired: boolean("parent_required").notNull().default(false),
+    // Only those who manage the workspace open it (`data/table-access.ts`, the one reader of this).
+    managersOnly: boolean("managers_only").notNull().default(false),
     // A plugin's table (`plugins/`): its plugin, its name there, and the definition it was last
     // merged with. Its structure is its owner's to change; names are unique within a plugin, and
     // among the owner's own.

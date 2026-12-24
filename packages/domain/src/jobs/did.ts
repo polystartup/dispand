@@ -79,12 +79,12 @@ const ASKS_FIRST = new Set(["steered-asked", "steered-propose", "asked", "case-c
 
 const sum = (groups: AuditGroup[], keep: (g: AuditGroup) => boolean) => groups.filter(keep).reduce((n, g) => n + g.n, 0);
 
-/** What `run` did, as `viewer` may see it (`groupedAudit`): `tables` is a reading Job's. */
+/** What `run` did, as `viewer` may see it (`groupedAudit`): `tables` is a reading Job's, none for a person. */
 export async function jobDid(
   db: Db | Tx,
   viewer: { id: string; job?: RunReader["job"] },
   run: { id: string; workspaceId: string; createdAt: Date; conversationId: string | null },
-  tableScope: TableScope = "all",
+  tableScope?: TableScope,
 ): Promise<JobDid> {
   const groups = (await groupedAudit(db, viewer, run.workspaceId, eq(audit.jobId, run.id), tableScope)).filter(
     (g) => !ASKS_FIRST.has(g.reason ?? "") && !isDryRun(g),
@@ -156,7 +156,7 @@ export async function jobDid(
     handed: sum(groups, isHanded),
     consults: sum(groups, (g) => g.action === "consult.asked"),
     refused: sum(groups, (g) => g.result === "refused"),
-    changed: groups.some(isChange(writes)) || (tableScope === "all" ? false : null),
+    changed: groups.some(isChange(writes)) || (Array.isArray(tableScope) ? null : false),
   };
 }
 

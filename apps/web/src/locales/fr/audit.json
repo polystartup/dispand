@@ -131,6 +131,9 @@
       "released": "Déclencheur repris",
       "dropped": "Attente d’un déclencheur abandonnée"
     },
+    "table": {
+      "updated": "Table modifiée"
+    },
     "page": {
       "renamed": "Page renommée",
       "deleted": "Page supprimée",
@@ -310,6 +313,7 @@
     "operation": "Opération",
     "scope": "Portée",
     "status": "Statut",
+    "managersOnly": "Gestionnaires seulement",
     "role": "Rôle",
     "elementKind": "Type d’élément",
     "harnessKind": "Type de harnais",
@@ -437,6 +441,7 @@
     "harness": "Harnais",
     "skill": "Compétences",
     "trigger": "Déclencheurs",
+    "table": "Tables",
     "page": "Pages",
     "plugin": "Changements de plugins",
     "setup": "Exports de configuration",
@@ -447,5 +452,7 @@
     "connector": "Applications connectées",
     "audit": "Téléchargements de l’audit"
   },
+  "yes": "oui",
+  "no": "non",
   "privateConversation": "une conversation privée"
 }

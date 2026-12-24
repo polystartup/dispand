@@ -435,6 +435,7 @@
     "field": {
       "notFound": "This field doesn't exist.",
       "nameTaken": "A field is already called “{{name}}”.",
+      "managersOnlyLink": "Only a manager can link to this table.",
       "choicesOnlySelect": "Only a single select has choices.",
       "referenceOnly": "A reference field, and only it, names the table whose rows it holds.",
       "choicesChanged": "The choices of “{{field}}” changed meanwhile, and nothing was saved. Open them again to edit the current ones.",

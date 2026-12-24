@@ -131,6 +131,9 @@
       "released": "Trigger released from its hold",
       "dropped": "What waited on a trigger dropped"
     },
+    "table": {
+      "updated": "Table changed"
+    },
     "page": {
       "renamed": "Page renamed",
       "deleted": "Page deleted",
@@ -310,6 +313,7 @@
     "operation": "Operation",
     "scope": "Scope",
     "status": "Status",
+    "managersOnly": "Managers only",
     "role": "Role",
     "elementKind": "Element kind",
     "harnessKind": "Harness kind",
@@ -437,6 +441,7 @@
     "harness": "Harnesses",
     "skill": "Skills",
     "trigger": "Triggers",
+    "table": "Tables",
     "page": "Pages",
     "plugin": "Plugin changes",
     "setup": "Setup exports",
@@ -447,5 +452,7 @@
     "connector": "Connected apps",
     "audit": "Audit downloads"
   },
+  "yes": "yes",
+  "no": "no",
   "privateConversation": "a private conversation"
 }

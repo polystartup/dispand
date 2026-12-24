@@ -25,6 +25,7 @@ import { asMember, authorizeReading, type ReadingRole } from "../workspace/autho
 import { eachScope, inScope, SYSTEM, type Scope } from "../db/scope.ts";
 import type { ToolResult } from "../tools/mcp.ts";
 import type { FileStore, StoredFile } from "./file-store.ts";
+import { mayOpenTable, opensTable, tableCaller, tableMark } from "./table-access.ts";
 
 // Files of attachment cells. Each one's bytes are in the file store (`file-store.ts`) under its
 // owner id and its id: both ids are made by the server, so nothing an upload says reaches the key. Whether a file is an image comes
@@ -77,10 +78,10 @@ function storedName(name: string): string {
 
 const upload = memberProcedure.input(z.object({ tableId: z.string().max(64), file: z.file() })).handler(async ({ input, context }) => {
   const [table] = await context.db
-    .select({ id: tablesTable.id, workspaceId: tablesTable.workspaceId })
+    .select({ ...tableMark, workspaceId: tablesTable.workspaceId })
     .from(tablesTable)
     .where(and(eq(tablesTable.id, input.tableId), eq(tablesTable.workspaceId, context.access.workspaceId)));
-  if (!table) throw new ORPCError("NOT_FOUND", message("data.table.notFound"));
+  if (!table || !(await mayOpenTable(context.db, tableCaller(context), table))) throw new ORPCError("NOT_FOUND", message("data.table.notFound"));
   if (input.file.size > MAX_FILE_BYTES) throw new ORPCError("BAD_REQUEST", message("data.file.tooLarge"));
   const bytes = new Uint8Array(await input.file.arrayBuffer());
   const [row] = await storeOrRefuse(context.db, table.workspaceId, (tx) =>
@@ -404,7 +405,8 @@ export async function openAttachment(db: Db, store: FileStore, userId: string, i
 }
 
 async function readAttachment(db: Db, store: FileStore, userId: string, id: string, role: ReadingRole) {
-  // A table's file: anyone who may read its workspace, a reader included, where `openAttachment` admitted the person.
+  // A table's file: anyone who may read its workspace, a reader included, where `openAttachment` admitted the person,
+  // and who may open that table.
   const ofTable = isNotNull(attachments.tableId);
   const [row] = await db
     .select({ file: attachments })
@@ -423,6 +425,8 @@ async function readAttachment(db: Db, store: FileStore, userId: string, id: stri
       ),
     );
   if (!row) return null;
+  const { tableId, workspaceId } = row.file;
+  if (tableId !== null && !(await opensTable(db, { type: "user", userId, workspaceId }, tableId))) return null;
   return streamAttachment(store, row.file);
 }
 

@@ -260,11 +260,7 @@ async function draftOf(
     harness: harness?.type === "cloud" ? "cloud" : "cli",
     systemPrompt: input.systemPrompt,
     tools: toolIds.map(toolName).filter((n): n is string => n !== null),
-    ...(dataTables === "all"
-      ? { tables: "all" }
-      : Array.isArray(dataTables)
-        ? { tables: dataTables.map(tableName).filter((n): n is string => n !== null) }
-        : {}),
+    ...(dataTables === undefined ? {} : { tables: Array.isArray(dataTables) ? dataTables.map(tableName).filter((n): n is string => n !== null) : "all" }),
   });
   if (!draft.success) return null;
   const given = (v: unknown) => v !== undefined && v !== null && !(Array.isArray(v) && v.length === 0);

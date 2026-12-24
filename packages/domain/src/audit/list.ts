@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, audit, runs, user } from "../db/schema.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
+import { idInScope } from "../data/table-access.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
 import { ACCOUNT_ACTIONS, AUDIT_ACTIONS, AUDIT_FAMILIES, AUDIT_RESOURCES, AUDIT_RESULTS } from "./model.ts";
@@ -49,11 +50,11 @@ export type AuditRow = Omit<typeof audit.$inferSelect, "at"> & {
   inPrivate: string[];
 };
 
-/** What a Job sees (`tables`, its tables): rows naming no table, or one of its own (in `details.tableId`, or as a table resource). */
-export function jobView(tables: TableScope): (SQL | undefined)[] {
-  if (tables === "all") return [];
+/** What a Job sees (`tables`, its tables; none for a person, who sees all): rows naming no table, or one of its own (in `details.tableId`, or as a table resource). */
+export function jobView(tables: TableScope | undefined): (SQL | undefined)[] {
+  if (!tables) return [];
   const tableId = sql`${audit.details}->>'tableId'`;
-  return [or(isNull(tableId), inArray(tableId, tables)), or(ne(audit.resourceType, "table"), isNull(audit.resourceId), inArray(audit.resourceId, tables))];
+  return [or(isNull(tableId), idInScope(tables, tableId)), or(ne(audit.resourceType, "table"), isNull(audit.resourceId), idInScope(tables, audit.resourceId))];
 }
 
 /**
@@ -102,8 +103,8 @@ function decode(cursor: string): z.infer<typeof Cursor> {
 
 type Reader = { db: Db; ownerId: string; job: RunReader["job"] };
 
-/** The rows of the workspace `reader` may read that `filter` keeps, among a Job's `tables`. */
-function matching(reader: Reader, workspaceId: string, filter: AuditFilter, tables: TableScope): (SQL | undefined)[] {
+/** The rows of the workspace `reader` may read that `filter` keeps, among a Job's `tables` (none for a person, who sees all). */
+function matching(reader: Reader, workspaceId: string, filter: AuditFilter, tables: TableScope | undefined): (SQL | undefined)[] {
   const where: (SQL | undefined)[] = [
     eq(audit.workspaceId, workspaceId),
     ...jobView(tables),
@@ -147,7 +148,7 @@ const newest = (db: Db | Tx, workspaceId: string, where: (SQL | undefined)[], li
  * matched. The rows `listAudit` gives them, without the details.
  */
 export async function downloadAudit(db: Db, viewerId: string, workspaceId: string, filter: AuditFilter) {
-  const where = matching({ db, ownerId: viewerId, job: undefined }, workspaceId, filter, "all");
+  const where = matching({ db, ownerId: viewerId, job: undefined }, workspaceId, filter, undefined);
   const rows = await newest(db, workspaceId, where, AUDIT_DOWNLOAD + 1);
   return {
     rows: rows.slice(0, AUDIT_DOWNLOAD).map(({ row, at, agentName, actorName }) => ({
@@ -179,7 +180,7 @@ export async function listAudit(
   workspaceId: string,
   filter: AuditFilter,
   cursor?: string,
-  tables: TableScope = "all",
+  tables?: TableScope,
 ): Promise<{ rows: AuditRow[]; next: string | null }> {
   const { id: viewerId, job } = typeof viewer === "string" ? { id: viewer, job: undefined } : viewer;
   const reader = { db: db as Db, ownerId: viewerId, job };

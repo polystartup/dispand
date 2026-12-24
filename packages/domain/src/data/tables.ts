@@ -16,10 +16,10 @@ import {
 } from "../db/schema.ts";
 
 import { beforeRemoval } from "../agents/audit.ts";
-import { calledBy } from "../audit/record.ts";
+import { calledBy, recordAudit } from "../audit/record.ts";
 import { newId } from "../ids.ts";
 import { type MessageKey, message } from "../messages/index.ts";
-import { memberProcedure, readerProcedure } from "../rpc/context.ts";
+import { managerProcedure, memberProcedure, readerProcedure } from "../rpc/context.ts";
 import { tableIdsOf, type TableSchema } from "../workflows/data-steps.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { StorableText } from "../workflows/model.ts";
@@ -27,9 +27,11 @@ import type { DataEvent } from "./events.ts";
 import { inMessage, returnAttachments } from "./files.ts";
 import { holdPlugin, recordCreated } from "../plugins/created.ts";
 import { refuseOwnDelete } from "../plugins/overrides.ts";
-import { joinCreatedTable, tablesOfCaller } from "../platform/rights.ts";
+import { callerReaches, joinCreatedTable } from "../platform/rights.ts";
+import { mayOpenTable, openTables, type TableCaller, tableCaller, tableMark } from "./table-access.ts";
 import { type Cell, Choice, convertCells, FIELD_TYPES, type FieldSchema, type FieldType, MAX_CHOICES } from "./fields.ts";
 import { uniqueConstraint } from "../db/unique.ts";
+import { manages } from "../workspace/authorize.ts";
 
 // Tables and their fields. Every schema change locks the table's row `FOR UPDATE` first, so
 // changes to one table run one at a time, and a row write (which takes it `FOR SHARE`) waits for
@@ -59,6 +61,8 @@ export type TableView = {
   fields: FieldView[];
   primitive: boolean;
   parent: { tableId: string; fieldId: string; required: boolean } | null;
+  /** Whether only those who manage the workspace open it. */
+  managersOnly: boolean;
 };
 
 function fieldView(f: FieldRow): FieldView {
@@ -76,13 +80,26 @@ function nameTaken(key: "data.table.nameTaken" | "data.field.nameTaken", name: s
   };
 }
 
-async function lockTable(tx: Tx, workspaceId: string, id: string, mode: "update" | "key share" = "update") {
+/** The table, locked: one the caller may not open is as if it weren't there. */
+async function lockTable(tx: Tx, caller: TableCaller, id: string, mode: "update" | "key share" = "update") {
   const [table] = await tx
     .select()
     .from(tablesTable)
-    .where(and(eq(tablesTable.id, id), eq(tablesTable.workspaceId, workspaceId)))
+    .where(and(eq(tablesTable.id, id), eq(tablesTable.workspaceId, caller.workspaceId)))
     .for(mode);
+  if (!table || !(await mayOpenTable(tx, caller, table))) throw new ORPCError("NOT_FOUND", message("data.table.notFound"));
+  return table;
+}
+
+/** The table a field will name, key-shared. Naming one that only managers open is a manager's act. */
+async function lockNamed(tx: Tx, caller: TableCaller, id: string) {
+  const [table] = await tx
+    .select()
+    .from(tablesTable)
+    .where(and(eq(tablesTable.id, id), eq(tablesTable.workspaceId, caller.workspaceId)))
+    .for("key share");
   if (!table) throw new ORPCError("NOT_FOUND", message("data.table.notFound"));
+  if (!(await mayOpenTable(tx, caller, table))) throw new ORPCError("FORBIDDEN", message("data.field.managersOnlyLink"));
   return table;
 }
 
@@ -90,22 +107,27 @@ async function lockTable(tx: Tx, workspaceId: string, id: string, mode: "update"
  * Locks the table for a schema change and key-shares `named`, the table one of its fields will name: kept from
  * being deleted or changed, still open to row writes. By id, as every path holding several tables takes them.
  */
-async function lockNaming(tx: Tx, workspaceId: string, id: string, named: string) {
+async function lockNaming(tx: Tx, caller: TableCaller, id: string, named: string) {
   if (named < id) {
-    const other = await lockTable(tx, workspaceId, named, "key share");
-    return { table: await lockTable(tx, workspaceId, id), named: other };
+    const other = await lockNamed(tx, caller, named);
+    return { table: await lockTable(tx, caller, id), named: other };
   }
-  const table = await lockTable(tx, workspaceId, id);
-  return { table, named: await lockTable(tx, workspaceId, named, "key share") };
+  const table = await lockTable(tx, caller, id);
+  return { table, named: await lockNamed(tx, caller, named) };
 }
 
 /** Locks the field's table, then reads the field again (it may have gone meanwhile). */
-async function lockField(tx: Tx, workspaceId: string, id: string, mode: "update" | "key share" = "update") {
+async function lockField(tx: Tx, caller: TableCaller, id: string, mode: "update" | "key share" = "update") {
   // A field is its table's: the table's workspace decides.
   const mine = eq(fieldsTable.id, id);
-  const [found] = await tx.select({ tableId: fieldsTable.tableId }).from(fieldsTable).where(mine);
-  if (!found) throw new ORPCError("NOT_FOUND", message("data.field.notFound"));
-  await lockTable(tx, workspaceId, found.tableId, mode);
+  const [found] = await tx
+    .select({ tableId: fieldsTable.tableId, table: tableMark })
+    .from(fieldsTable)
+    .innerJoin(tablesTable, eq(tablesTable.id, fieldsTable.tableId))
+    .where(and(mine, eq(tablesTable.workspaceId, caller.workspaceId)));
+  // Of a table the caller may not open, or of another workspace's: as a field that isn't there.
+  if (!(await mayOpenTable(tx, caller, found?.table))) throw new ORPCError("NOT_FOUND", message("data.field.notFound"));
+  await lockTable(tx, caller, found!.tableId, mode);
   const [field] = await tx.select().from(fieldsTable).where(mine);
   if (!field) throw new ORPCError("NOT_FOUND", message("data.field.notFound"));
   return field;
@@ -129,6 +151,7 @@ async function tableView(tx: Tx | Db, table: typeof tablesTable.$inferSelect): P
     fields,
     primitive: table.primitive,
     parent: parentField?.referencesTableId ? { tableId: parentField.referencesTableId, fieldId: parentField.id, required: table.parentRequired } : null,
+    managersOnly: table.managersOnly,
   };
 }
 
@@ -219,6 +242,7 @@ const list = readerProcedure.handler(async ({ context }) => {
     .select({
       id: tablesTable.id,
       name: tablesTable.name,
+      managersOnly: tableMark.managersOnly,
       primitive: tablesTable.primitive,
       // The plugin it is a table of: listed as `<plugin>/<name>`.
       plugin: sql<{
@@ -229,7 +253,7 @@ const list = readerProcedure.handler(async ({ context }) => {
       updatedAt: tablesTable.updatedAt,
     })
     .from(tablesTable)
-    .where(eq(tablesTable.workspaceId, context.access.workspaceId))
+    .where(and(eq(tablesTable.workspaceId, context.access.workspaceId), await openTables(context.db, tableCaller(context))))
     .orderBy(sql`lower(${tablesTable.name})`, asc(tablesTable.id));
 });
 
@@ -238,14 +262,14 @@ const get = readerProcedure.input(z.object({ id: z.string() })).handler(async ({
     .select()
     .from(tablesTable)
     .where(and(eq(tablesTable.id, input.id), eq(tablesTable.workspaceId, context.access.workspaceId)));
-  if (!table) throw new ORPCError("NOT_FOUND", message("data.table.notFound"));
+  if (!table || !(await mayOpenTable(context.db, tableCaller(context), table))) throw new ORPCError("NOT_FOUND", message("data.table.notFound"));
   return tableView(context.db, table);
 });
 
 const rename = memberProcedure.input(z.object({ id: z.string(), name: Name })).handler(async ({ input, context }) => {
   const table = await context.db
     .transaction(async (tx) => {
-      await lockTable(tx, context.access.workspaceId, input.id);
+      await lockTable(tx, tableCaller(context), input.id);
       const [table] = await tx
         .update(tablesTable)
         .set({ name: input.name, updatedAt: sql`now()` })
@@ -290,22 +314,21 @@ export async function refuseIfTablesWatched(tx: Tx, tableIds: string[]) {
 /** Deletes the table, its fields and rows; refused while a workflow uses it or a trigger that is on watches it. */
 const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   await context.db.transaction(async (tx) => {
-    await lockTable(tx, context.access.workspaceId, input.id);
+    await lockTable(tx, tableCaller(context), input.id);
     const [own] = await tx.select({ pluginId: tablesTable.pluginId }).from(tablesTable).where(eq(tablesTable.id, input.id));
     await refuseOwnDelete(tx, own?.pluginId ?? null);
     if (await tableInUse(tx, context.access.workspaceId, input.id)) throw new ORPCError("CONFLICT", message("data.table.usedByWorkflow"));
     await refuseIfTablesWatched(tx, [input.id]);
     // A reference field of another table names its rows: that field goes first.
     const [referring] = await tx
-      .select({ field: fieldsTable.name, table: tablesTable.name, tableId: tablesTable.id })
+      .select({ field: fieldsTable.name, table: tablesTable.name, mark: tableMark })
       .from(fieldsTable)
       .innerJoin(tablesTable, eq(tablesTable.id, fieldsTable.tableId))
       .where(and(eq(fieldsTable.referencesTableId, input.id), ne(fieldsTable.tableId, input.id)))
       .limit(1);
     if (referring) {
-      // Named only to a caller who may reach that table: a page or a Job limited to others learns no name of it.
-      const scope = await tablesOfCaller(tx, context);
-      if (scope !== "all" && !scope.includes(referring.tableId)) throw new ORPCError("CONFLICT", message("data.table.referredByOther"));
+      // Named only to a caller who may reach that table: anyone else, a page and a Job included, learns no name of it.
+      if (!(await callerReaches(tx, context, tableCaller(context), referring.mark))) throw new ORPCError("CONFLICT", message("data.table.referredByOther"));
       throw new ORPCError("CONFLICT", message("data.table.referredBy", { field: referring.field, table: referring.table }));
     }
     // The agents' rows naming it first, as a plugin's removal takes them (its agents' deletion), before the delete's
@@ -357,8 +380,8 @@ const setPrimitive = memberProcedure
     if (input.parent?.tableId === input.id) throw new ORPCError("BAD_REQUEST", message("data.table.ownParent"));
     const view = await context.db.transaction(async (tx) => {
       const locked = input.parent
-        ? await lockNaming(tx, context.access.workspaceId, input.id, input.parent.tableId)
-        : { table: await lockTable(tx, context.access.workspaceId, input.id), named: null };
+        ? await lockNaming(tx, tableCaller(context), input.id, input.parent.tableId)
+        : { table: await lockTable(tx, tableCaller(context), input.id), named: null };
       const table = locked.table;
       if (!input.primitive) await refuseIfTablesWatched(tx, [table.id]);
       // Left out, the parent stays while the table is primitive; only null removes it.
@@ -415,7 +438,30 @@ const setPrimitive = memberProcedure
     return view;
   });
 
-export const tables = { create, list, get, rename, delete: remove, setPrimitive };
+/**
+ * Makes a table one that only those who manage the workspace open, or every member's again. What names it already stays;
+ * whoever has it open and doesn't manage the workspace loses it at the next change (`rows.stream`).
+ */
+const setManagersOnly = managerProcedure.input(z.object({ id: z.string(), managersOnly: z.boolean() })).handler(async ({ input, context }) => {
+  const { id, managersOnly } = input;
+  const view = await context.db.transaction(async (tx) => {
+    // Their role again, in the transaction that writes.
+    if (!(await manages(tx, context.access.workspaceId, context.actorId))) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
+    const table = await lockTable(tx, tableCaller(context), id);
+    if (table.managersOnly === managersOnly) return tableView(tx, table);
+    const [updated] = await tx
+      .update(tablesTable)
+      .set({ managersOnly, updatedAt: sql`now()` })
+      .where(eq(tablesTable.id, id))
+      .returning();
+    await recordAudit(tx, { ...calledBy(context), action: "table.updated", resource: { type: "table", id }, details: { managersOnly } });
+    return tableView(tx, updated!);
+  });
+  publish(context.dataEvents, id);
+  return view;
+});
+
+export const tables = { create, list, get, rename, delete: remove, setPrimitive, setManagersOnly };
 
 /** `fields.create`'s input, which a plugin's primitive definitions take with names in place of ids. */
 export const FieldInput = z.object({
@@ -438,8 +484,8 @@ const createField = memberProcedure.input(FieldInput).handler(async ({ input, co
       if (context.pluginRecord) await holdPlugin(tx, context.pluginRecord.pluginId);
       // The table it names: the owner's, and kept from being deleted meanwhile.
       if (input.referencesTableId !== undefined && input.referencesTableId !== input.tableId)
-        await lockNaming(tx, context.access.workspaceId, input.tableId, input.referencesTableId);
-      else await lockTable(tx, context.access.workspaceId, input.tableId);
+        await lockNaming(tx, tableCaller(context), input.tableId, input.referencesTableId);
+      else await lockTable(tx, tableCaller(context), input.tableId);
       const [n] = await tx.select({ n: count() }).from(fieldsTable).where(eq(fieldsTable.tableId, input.tableId));
       if (n!.n >= MAX_FIELDS) throw new ORPCError("BAD_REQUEST", message("data.table.fieldLimit", { max: MAX_FIELDS }));
       const [field] = await tx
@@ -556,7 +602,7 @@ const updateField = memberProcedure
   .handler(async ({ input, context }) => {
     const { field, cleared } = await context.db
       .transaction(async (tx) => {
-        const field = await lockField(tx, context.access.workspaceId, input.id);
+        const field = await lockField(tx, tableCaller(context), input.id);
         const updated = await updateFieldIn(tx, field, input, !!context.job);
         await context.auditCall?.(tx, field.id);
         return updated;
@@ -571,7 +617,7 @@ const reorder = memberProcedure
   .input(z.object({ tableId: z.string(), fieldIds: z.array(z.string()).min(1).max(MAX_FIELDS) }))
   .handler(async ({ input, context }) => {
     const view = await context.db.transaction(async (tx) => {
-      const table = await lockTable(tx, context.access.workspaceId, input.tableId);
+      const table = await lockTable(tx, tableCaller(context), input.tableId);
       const current = new Set((await fieldsOf(tx, table.id)).map((f) => f.id));
       const given = new Set(input.fieldIds);
       if (given.size !== input.fieldIds.length || given.size !== current.size || input.fieldIds.some((id) => !current.has(id))) {
@@ -608,7 +654,7 @@ const retype = memberProcedure.input(z.object({ id: z.string(), type: z.enum(FIE
   if (input.type === "reference") throw new ORPCError("BAD_REQUEST", message("data.field.retypeToReference"));
   const result = await context.db.transaction(async (tx) => {
     // A dry run only counts: the table stays open to row writes meanwhile.
-    const field = await lockField(tx, context.access.workspaceId, input.id, input.dryRun ? "key share" : "update");
+    const field = await lockField(tx, tableCaller(context), input.id, input.dryRun ? "key share" : "update");
     const retyped = await retypeIn(tx, field, input.type, input.dryRun, context.pluginChoices);
     await context.auditCall?.(tx);
     return retyped;
@@ -705,10 +751,10 @@ export async function retypeIn(tx: Tx, field: FieldRow, type: (typeof FIELD_TYPE
 }
 
 /** How many files changing the field's type deletes, as a dry run counts them. A field not there yet (one the same proposal makes) holds none. */
-export const filesLostBy = (db: Db, workspaceId: string, id: unknown, type: (typeof FIELD_TYPES)[number]) =>
+export const filesLostBy = (db: Db, caller: TableCaller, id: unknown, type: (typeof FIELD_TYPES)[number]) =>
   db.transaction(async (tx) => {
     if (typeof id !== "string") return 0;
-    const field = await lockField(tx, workspaceId, id, "key share").catch((error: unknown) => {
+    const field = await lockField(tx, caller, id, "key share").catch((error: unknown) => {
       if (error instanceof ORPCError && error.code === "NOT_FOUND") return null;
       throw error;
     });
@@ -731,7 +777,7 @@ async function refuseIfWatched(tx: Tx, field: FieldRow) {
 
 const removeField = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const tableId = await context.db.transaction(async (tx) => {
-    const removed = await removeFieldIn(tx, await lockField(tx, context.access.workspaceId, input.id));
+    const removed = await removeFieldIn(tx, await lockField(tx, tableCaller(context), input.id));
     await context.auditCall?.(tx);
     return removed;
   });

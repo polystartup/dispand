@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, inArray, min, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
+import { inScope, type TableMark, tableMark } from "../data/table-access.ts";
 import {
   agents,
   eventFires,
@@ -145,12 +146,14 @@ export async function checkConfig(db: Db | Tx, agent: Awaited<ReturnType<typeof 
     if (problem) throw new ORPCError("BAD_REQUEST", message(problem.key, problem.values));
   }
   // The rule a proposal checks too, before a person approves it.
+  let watched: TableMark | undefined;
   const refused = await needsPrimitive(config, async (tableId) => {
     const [table] = await db
-      .select({ primitive: tables.primitive })
+      .select({ ...tableMark, primitive: tables.primitive })
       .from(tables)
       .where(and(eq(tables.id, tableId), eq(tables.workspaceId, agent.workspaceId)));
     if (!table) throw new ORPCError("NOT_FOUND", message("triggers.tableNotFound"));
+    watched = table;
     return table.primitive;
   });
   if (refused) throw new ORPCError("BAD_REQUEST", message(refused));
@@ -166,6 +169,10 @@ export async function checkConfig(db: Db | Tx, agent: Awaited<ReturnType<typeof 
   if (config.conditions) {
     const problem = queryProblem({ filters: config.conditions, sort: [] }, await fieldSchemas(db, config.tableId));
     if (problem) throw new ORPCError("BAD_REQUEST", message(problem.key, problem.values));
+  }
+  // A managers-only table is read only by an agent that names it.
+  if (!watched || !inScope(agent.dataTables, watched)) {
+    throw new ORPCError("BAD_REQUEST", message("triggers.cantReadTable"));
   }
   const problem = tableProblem(agent.bundles, agent.dataTables, config.tableId);
   if (problem) throw new ORPCError("BAD_REQUEST", message(problem.key, problem.values));

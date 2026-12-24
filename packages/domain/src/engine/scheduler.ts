@@ -24,12 +24,14 @@ import {
   type PollCursor,
   type PollStatus,
   type ScheduleFireStatus,
+  tables,
 } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { type AuditEntry, recordAudit, recordAuditAfter } from "../audit/record.ts";
 import { errorKind, logError } from "../log.ts";
 import { say, stored } from "../messages/index.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
+import { inScope as tableInScope, tableMark } from "../data/table-access.ts";
 import { tableScope } from "../platform/rights.ts";
 import { annotate, meter, recordError, spanEvent, tracer } from "../telemetry/index.ts";
 import { fillLastPoll, itemsOf, MAX_ITEM_BYTES, nextToken, noPolls, type PollCaller } from "../tools/poll.ts";
@@ -1429,8 +1431,12 @@ export class Scheduler {
     if (writer?.source === "agent" && writer.agentId === trigger.agentId) return record("skipped-same-agent");
     if (event.tableId !== JOB) {
       // Another Job's event (`job`, written by that Job) holds ids and a status only: any agent may be started by it.
-      const [agent] = await tx.select({ bundles: agents.bundles, dataTables: tableScope }).from(agents).where(eq(agents.id, trigger.agentId));
-      if (!agent?.bundles.includes("data") || (agent.dataTables !== "all" && !agent.dataTables.includes(event.tableId))) {
+      const [agent] = await tx
+        .select({ bundles: agents.bundles, dataTables: tableScope, table: tableMark })
+        .from(agents)
+        .leftJoin(tables, eq(tables.id, event.tableId))
+        .where(eq(agents.id, trigger.agentId));
+      if (!agent?.bundles.includes("data") || !tableInScope(agent.dataTables, agent.table ?? { id: event.tableId, managersOnly: false })) {
         return record("out-of-scope", { message: stored("engine.fail.scope.tableNow") });
       }
     }
