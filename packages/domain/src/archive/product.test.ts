@@ -858,6 +858,7 @@ const REFUSED: Record<string, string | ((context: Context, agentId: string) => P
   "tools.actions": "A server that lists more is refused whole, before what is too large is left out",
   "tools.fields": AS_MADE,
   "tools.address": "`tools.create` and `tools.update` parse it, and an update of its plugin goes through the second",
+  "tools.upstream": "`readServer` imports no server at a longer address, wherever it is declared",
   "skills.files": "Every write of a package runs `validatePackage` on the whole of it",
   "skills.upstream": "They are a plugin's skill as it was read, which `validatePackage` took",
   "agents.fields": "Each write goes through `agents.create` or `agents.update`, an update of its plugin's too, or adds one table up to the most",

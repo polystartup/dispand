@@ -120,6 +120,8 @@ function readServer(name: string, raw: unknown): PluginMcpServer | NotImported {
   if (JSON.stringify(raw).includes(PLUGIN_ROOT_VAR)) return skip(say("notImported.ownFiles"));
   const s = raw as Record<string, unknown>;
   if (typeof s.url === "string") {
+    // A marketplace's file, which may declare it too, is read up to five times as many.
+    if (s.url.length > MAX_JSON_BYTES) return skip(say("notImported.settings"));
     if (s.type !== undefined && s.type !== "http" && s.type !== "sse" && s.type !== "streamable-http") return skip(say("notImported.typeUnsupported"));
     const headers = s.headers === undefined ? {} : record(s.headers);
     if (!headers) return skip(say("notImported.headersUnreadable"));

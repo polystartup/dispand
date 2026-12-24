@@ -19,7 +19,7 @@ export type Long = {
 
 /** A delivery's body as JSON, where a control character takes six, and its content type: more than an item a poll read, at three bytes a character. */
 export const MAX_ITEM_CONTENT = 6 * Math.max(MAX_ITEM_BYTES, MAX_WEBHOOK_BODY_BYTES) + 2000;
-/** An address a plugin gives, in the file of its servers. As the product shows it, a parameter takes up to twice its length, and a character nine once encoded. */
+/** An address a plugin gives, of `MAX_JSON_BYTES` at most, as the product shows it: a parameter takes up to twice its length, and a character nine once encoded. */
 export const MAX_PLUGIN_URL = 18 * MAX_JSON_BYTES;
 
 /** Each place of a record that may hold a text longer than a line, which is then in pieces: a list of them, joined as the record is. */
@@ -29,6 +29,6 @@ export const LONG: Partial<Record<Kind, Record<string, Long>>> = {
   // The numbers of a file may be longer once written again: `1e20` takes 21 characters.
   plugins: { "entry.manifest": { max: 6 * MAX_MARKETPLACE_BYTES, json: "object", apart: true } },
   tools: { "plugin.upstream.url": { max: MAX_PLUGIN_URL } },
-  // What an authorization server sent, which the product reads no more of; or a plugin's address.
-  secrets: { value: { max: Math.max(MAX_RESPONSE_BYTES, MAX_PLUGIN_URL) } },
+  // What an authorization server sent, which the product reads no more of. A plugin's address has a limit of its own, below it.
+  secrets: { value: { max: MAX_RESPONSE_BYTES } },
 };

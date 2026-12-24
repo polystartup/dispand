@@ -13,7 +13,7 @@ import {
   Name,
 } from "../data/fields.ts";
 import { type MessageKey, type MessageValues, SayError } from "../messages/index.ts";
-import { MAX_RUNNER_BYTES } from "../plugins/fs.ts";
+import { MAX_JSON_BYTES, MAX_RUNNER_BYTES } from "../plugins/fs.ts";
 import { DisplayName, oneLine, StorableText } from "../text.ts";
 
 // The workspace archive's layout, records and ceilings (`docs/architecture/workspace-archive.md`).
@@ -61,8 +61,14 @@ export const ID_BYTES = 8;
 export const ENTRY_BYTES = 2 * 2.5 * 8;
 /** A line, read, decoded and parsed; a file's pieces; what a check makes and drops. */
 const MAX_WORKING_BYTES = 16 * MIB;
-/** The most the reader holds: every record's part, and the largest record as it was parsed, checked and given. */
-export const MOST_HELD = MAX_HELD_BYTES + 2 * MAX_RECORD_CHARACTERS + 2 * VALUE_BYTES * MAX_RECORD_VALUES + MAX_WORKING_BYTES;
+/**
+ * An address a plugin gives, of `MAX_JSON_BYTES` characters, once parsed: nine bytes for one that isn't ASCII, up to eighteen in
+ * its template, and its parameters, one for every two at most. A template longer than that is never parsed, and what is
+ * hashed of it has the room of its pieces, which its record no longer holds.
+ */
+const MAX_PARSED_BYTES = 32 * MAX_JSON_BYTES;
+/** The most the reader holds: every record's part, the largest record as it was parsed, checked and given, and an address of it. */
+export const MOST_HELD = MAX_HELD_BYTES + 2 * MAX_RECORD_CHARACTERS + 2 * VALUE_BYTES * MAX_RECORD_VALUES + MAX_PARSED_BYTES + MAX_WORKING_BYTES;
 
 /** The workspace's data. `texts`: those too long for the record they are of. */
 const DATA_KINDS = ["tables", "fields", "rows", "files", "texts"] as const;

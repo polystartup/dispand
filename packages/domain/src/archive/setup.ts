@@ -31,7 +31,7 @@ import { BUNDLES, MAX_AGENT_TABLES } from "../platform/bundles.ts";
 import { AgentFrontmatter, MAX_DEFINITIONS, PrimitiveDefinition } from "../plugins/definitions.ts";
 import { SourceUrl } from "../plugins/marketplace-procedures.ts";
 import { MAX_SKILL_FOLDER, MAX_SKILL_FOLDERS } from "../plugins/marketplace.ts";
-import { MAX_RUNNER_FILES } from "../plugins/fs.ts";
+import { MAX_JSON_BYTES, MAX_RUNNER_FILES } from "../plugins/fs.ts";
 import { ELEMENT_FIELDS } from "../plugins/overrides.ts";
 import { Name as RunnerName } from "../runners/procedures.ts";
 import { MAX_DESCRIPTION, MAX_FILES, SKILL_NAME } from "../skills/package.ts";
@@ -263,8 +263,12 @@ const PluginTableRecord = only({
   fields: z.array(only({ fieldId: Id("fields"), name: StorableText(MAX_NAME) })).max(MAX_FIELDS),
 });
 
-/** An address that holds a secret is a secret (`url`): here it is its template, as the product shows it. */
-const Template = (max: number) => StorableText(max).refine((url) => splitSecretUrl(url).url === url);
+/**
+ * An address that holds a secret is a secret (`url`): here it is its template, as the product shows it. One longer than any
+ * address is never parsed: it is ASCII, as every template is, and what a whole address shows (`product.ts`).
+ */
+const Template = (max: number) =>
+  StorableText(max).refine((url) => (url.length > MAX_JSON_BYTES ? !/[^\x21-\x7e]/.test(url) : splitSecretUrl(url).url === url));
 const ToolUrl = Template(MAX_TEMPLATE);
 const tool = {
   id: Id("tools"),
@@ -651,7 +655,7 @@ const SecretRecord = oneOf("field", [
     value: only({ url: Url, secrets: z.array(Secret).max(MAX_URL_SECRETS) }),
   }),
   /** The address a plugin gives its tool, whole, where the tool's record can only show its template. */
-  z.strictObject({ id: Id("secrets"), toolId: Id("tools"), field: z.literal("pluginUrl"), value: StorableText(MAX_PLUGIN_URL).min(1) }),
+  z.strictObject({ id: Id("secrets"), toolId: Id("tools"), field: z.literal("pluginUrl"), value: StorableText(MAX_JSON_BYTES).min(1) }),
   /** A mailbox's password too. `origin`: the only address it goes to. */
   z.strictObject({
     id: Id("secrets"),

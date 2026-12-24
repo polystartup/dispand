@@ -10,7 +10,7 @@ import { MAX_PAGES, PageTitle } from "../pages/procedures.ts";
 import { Powers } from "../pages/powers.ts";
 import { fieldsProblem } from "../plugins/definition-shape.ts";
 import { AgentFrontmatter, MAX_DEFINITIONS } from "../plugins/definitions.ts";
-import { MAX_RUNNER_BYTES } from "../plugins/fs.ts";
+import { MAX_JSON_BYTES, MAX_RUNNER_BYTES } from "../plugins/fs.ts";
 import { SourceUrl } from "../plugins/marketplace-procedures.ts";
 import { Name as RunnerName } from "../runners/procedures.ts";
 import { checkFiles, PackageError } from "../skills/package.ts";
@@ -172,6 +172,11 @@ export const PRODUCT: { [K in SetupKind]: Record<string, Check<K>> } = {
       const problem = said(Url, tool.url, "url");
       // Placeholders may be longer than what they stand for: past the limit, it must be what a whole address, itself within it, shows.
       return problem?.max !== undefined && known.shows(tool.id, tool.url) ? undefined : problem;
+    },
+    // Its plugin's own, longer than a plugin's file may give one: what the whole one shows.
+    upstream({ id, plugin }, known) {
+      const url = plugin?.upstream?.url;
+      return url !== undefined && url.length > MAX_JSON_BYTES && !known.shows(id, url) ? { at: "plugin.upstream.url", max: MAX_JSON_BYTES } : undefined;
     },
   },
   // Each install has its own built-in skill, the only one with no files here (`filesAsMade`). What a SKILL.md says is checked with the files' bytes (`SkillTexts`).
