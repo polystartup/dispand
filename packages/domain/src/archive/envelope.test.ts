@@ -387,6 +387,13 @@ test("extended headers are refused before they hold the event loop for half a se
   }
 });
 
+test("an age header full of recipients is refused before it holds the event loop for 300 ms", async () => {
+  // In one buffer, just under what the reader takes of a header, and with no end.
+  const header = Buffer.from("age-encryption.org/v1\n" + "-> a\n\n".repeat(174_000));
+  const longest = await longestBlock(async () => expect(await problems(header, PASSPHRASE)).toEqual([{ key: "archive.notArchive" }]));
+  expect(longest).toBeLessThan(300);
+});
+
 test("an archive of many small files is read, though most of it is their headers", async () => {
   const { identity, recipient } = await moveKey();
   const names = Array.from({ length: 1_000 }, (_, n) => `files/a${n + 1}`);

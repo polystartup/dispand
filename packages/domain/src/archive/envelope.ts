@@ -215,6 +215,8 @@ async function* decrypted(source: AsyncIterable<Uint8Array>, key: ArchiveKey): A
           const piece = chunk.subarray(at, at + PIECE);
           taken += piece.length;
           yield piece;
+          // The library parses the header without a pause, however many stanzas it holds.
+          if (!opened) await setImmediate();
         }
       }
     } catch (err) {
