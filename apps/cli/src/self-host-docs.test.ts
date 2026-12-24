@@ -25,10 +25,28 @@ function sh(script: string, docker = "") {
   return { dir, read: (file: string) => readFileSync(join(dir, file), "utf8") };
 }
 
-test("the manual backup starts the app again when Ctrl-C stops the dump", () => {
-  // At a prompt, Ctrl-C kills what runs in the foreground (here the dump's subshell), never the person's shell.
-  const { read } = sh(block("backup.md", "> dispand.dump\n"), `case "$*" in *pg_dump*) kill -s INT "$PPID" ;; esac`);
-  expect(read("docker.log").trim().split("\n").at(-1)).toBe("compose start app");
+test("the manual backup starts the app again when Ctrl-C stops the dump, even twice", () => {
+  // At a prompt, Ctrl-C can also drop the pasted lines still waiting: here the pasting shell dies with the dump.
+  // The second Ctrl-C comes during the restart, which lives only if the block ignores the signal by then.
+  const { read } = sh(
+    `echo $$ > shell\n${block("backup.md", "> dispand.dump\n")}\n:`,
+    `case "$*" in *pg_dump*) kill -s KILL "$(cat shell)"; kill -s INT "$PPID" ;; *start*) kill -s INT $$; echo done > started ;; esac`,
+  );
+  const calls = read("docker.log").trim().split("\n");
+  expect(calls).toHaveLength(3);
+  expect(calls[1]).toContain("pg_dump");
+  expect(calls[2]).toBe("compose start app");
+  expect(read("started")).toBe("done\n");
+});
+
+test.each([
+  ["succeeds", ""],
+  ["fails", `case "$*" in *pg_dump*) exit 1 ;; esac`],
+])("the manual backup starts the app again once when the dump %s", (_, docker) => {
+  const { read } = sh(block("backup.md", "> dispand.dump\n"), docker);
+  const calls = read("docker.log").trim().split("\n");
+  expect(calls.filter((call) => call === "compose start app")).toHaveLength(1);
+  expect(calls.at(-1)).toBe("compose start app");
 });
 
 test.each(["INT", "TERM", "HUP"])("the nightly backup starts the app again when SIG%s stops it", (signal) => {
