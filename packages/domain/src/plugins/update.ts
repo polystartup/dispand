@@ -13,6 +13,7 @@ import { definedConsultMode } from "../agents/consults.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
 import { ELEMENT_FIELDS, type Overrides, sameValue, type Upstream } from "./overrides.ts";
 import type { PluginContents } from "./read-plugin.ts";
+import type { PluginDefinitions } from "./definitions.ts";
 
 // What an update of a plugin does to one element, and what of it its owner must see first. A
 // field its owner left alone follows the plugin; how that reads depends on its class. A change
@@ -147,6 +148,31 @@ export async function agentValues(db: Db | Tx, agent: AgentRow) {
 
 const lower = (s: string) => s.toLowerCase();
 
+const found = <T>(values: (T | undefined)[]) => values.filter((v): v is T => v !== undefined);
+
+/**
+ * An agent's tables for `names`, as found now. A name the installed version named too (`was`) that finds nothing may be the owner's
+ * table they renamed: the owner's tables the plugin's value held, still there and still on the agent, that none of the installed
+ * version's names finds now, stay with it. One the owner took off the agent, or the new version stops naming, doesn't come back.
+ */
+function tablesOf(
+  names: string[],
+  at: { tableNamed: (name: string) => string | undefined; ownTable: (name: string) => string | undefined; local: { id: string }[] },
+  was: unknown,
+  upstream: Upstream | null,
+  now: unknown,
+): string[] {
+  const named = found(names.map(at.tableNamed));
+  const before = list(was).filter((n): n is string => typeof n === "string");
+  if (!names.some((n) => !at.tableNamed(n) && before.some((b) => lower(b) === lower(n)))) return named;
+  const stillNamed = found(before.map((n) => at.tableNamed(n) ?? at.ownTable(n)));
+  const kept = list(upstream?.dataTables).filter(
+    (id): id is string =>
+      typeof id === "string" && !stillNamed.includes(id) && !named.includes(id) && at.local.some((t) => t.id === id) && list(now).includes(id),
+  );
+  return [...named, ...kept];
+}
+
 /**
  * The plan of every agent, tool and trigger of a plugin for an update to `contents`. A
  * definition's names are resolved to ids as a setup resolves them, by what the plugin's elements
@@ -157,7 +183,7 @@ const lower = (s: string) => s.toLowerCase();
 export async function elementPlans(
   db: Db | Tx,
   workspaceId: string,
-  plugin: { id: string; layout: string },
+  plugin: { id: string; layout: string; definitions: Pick<PluginDefinitions, "agents"> },
   contents: PluginContents,
   take: string[],
   added: string[] = [],
@@ -223,8 +249,9 @@ export async function elementPlans(
     ...agentNames.filter((n) => !agentNamed(n) && adds.has(`agent:${lower(n)}`)).map((name) => say("plugins.update.laterAdded", { element, name })),
     ...tableNames.filter((n) => !tableNamed(n) && adds.has(`primitive:${lower(n)}`)).map((name) => say("plugins.update.laterAdded", { element, name })),
   ];
-  const found = <T>(values: (T | undefined)[]) => values.filter((v): v is T => v !== undefined);
 
+  const at = { tableNamed, ownTable, local };
+  const was = (name: string) => plugin.definitions.agents.find((a) => lower(a.name) === lower(name))?.tables;
   for (const agent of agentRows) {
     const current = await agentValues(db, agent);
     const imported = contents.agents.find((a) => a.name === agent.pluginComponent);
@@ -238,7 +265,7 @@ export async function elementPlans(
           selfLearning: d.selfLearning ?? [],
           ...(Array.isArray(d.tables) && d.tables.some((n) => waits(n, current.dataTables))
             ? {}
-            : { dataTables: Array.isArray(d.tables) ? found(d.tables.map(tableNamed)) : "all" }),
+            : { dataTables: Array.isArray(d.tables) ? tablesOf(d.tables, at, was(d.name), agent.upstream, current.dataTables) : "all" }),
           skillPackageIds: pkg && d.skills.some((s) => installed.includes(s)) ? [pkg.id] : [],
           toolIds: found(d.tools.map(toolNamed)),
           consults: d.consults.flatMap((c) => {
