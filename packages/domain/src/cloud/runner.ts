@@ -795,16 +795,19 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         ),
       );
     } catch (err) {
-      await text.done();
-      // Billed for what the provider counted before it failed or was cut; with nothing counted, an
-      // answer that had begun to stream, or a call a stop cut once sent, is estimated from its size
-      // (so stopping a turn over and over never spends unseen), and a call refused before it, never.
-      if (reported) await this.record(row, execution, harness, at, { usage: reported });
-      else if (execution.text || (execution.controller.signal.aborted && sentTokens > 0))
-        await this.record(row, execution, harness, at, {
-          usage: { input: sentTokens, output: tokensOfSize(Buffer.byteLength(execution.text)) },
-          estimated: true,
-        });
+      try {
+        await text.done();
+      } finally {
+        // Billed for what the provider counted before it failed or was cut; with nothing counted, an
+        // answer that had begun to stream, or a call a stop cut once sent, is estimated from its size
+        // (so stopping a turn over and over never spends unseen), and a call refused before it, never.
+        if (reported) await this.record(row, execution, harness, at, { usage: reported });
+        else if (execution.text || (execution.controller.signal.aborted && sentTokens > 0))
+          await this.record(row, execution, harness, at, {
+            usage: { input: sentTokens, output: tokensOfSize(Buffer.byteLength(execution.text)) },
+            estimated: true,
+          });
+      }
       // Made again once the session's loop comes back here (a message queued meanwhile joins it,
       // as at any model call), unless its answer had begun to stream: that text is shown already.
       const wait = execution.text ? undefined : retryDelay(err, execution.retries);
@@ -831,13 +834,17 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       await this.active(id, execution, () => this.emit(id, { status: "done" }, { type: "error", message: providerError(err, harness) }));
       return;
     }
-    await text.done();
+    try {
+      await text.done();
+    } finally {
+      // The call was made, so it is counted even when its text couldn't be written.
+      await this.countUsage(row.stepRunId, turn.usage);
+      // A server that reports no usage: counted from what was sent and what came back.
+      const answered = Buffer.byteLength(turn.text + (turn.toolCalls.length > 0 ? JSON.stringify(turn.toolCalls) : ""));
+      await this.record(row, execution, harness, at, { usage: turn.usage ?? { input: sentTokens, output: tokensOfSize(answered) }, estimated: !turn.usage });
+    }
     execution.retries = 0;
     execution.shrunk = false;
-    await this.countUsage(row.stepRunId, turn.usage);
-    // A server that reports no usage: counted from what was sent and what came back.
-    const answered = Buffer.byteLength(turn.text + (turn.toolCalls.length > 0 ? JSON.stringify(turn.toolCalls) : ""));
-    await this.record(row, execution, harness, at, { usage: turn.usage ?? { input: sentTokens, output: tokensOfSize(answered) }, estimated: !turn.usage });
 
     await this.active(id, execution, async () => {
       const [now] = await this.db.select().from(cloudSessions).where(eq(cloudSessions.id, id));
@@ -1090,10 +1097,12 @@ function sqlIncrement() {
 /**
  * Text deltas as events, one at a time: what streams in while one is being written goes out as
  * the next one, so a fast model doesn't queue a write per token. Each is within the protocol's size.
+ * A write that fails is kept and thrown by `done` (left unhandled, it would end the process), and nothing is written after it.
  */
 export function textStream(emit: (delta: string) => Promise<void>) {
   let buffer = "";
   let pumping: Promise<void> | null = null;
+  let failed: { error: unknown } | undefined;
   // Started only with text buffered, so it always awaits before ending; it ends in the same tick
   // as it finds the buffer empty, so a later push starts a new one.
   const pump = async () => {
@@ -1103,18 +1112,21 @@ export function textStream(emit: (delta: string) => Promise<void>) {
         buffer = buffer.slice(Math.min(buffer.length, TEXT));
         await emit(delta);
       }
+    } catch (error) {
+      failed = { error };
     } finally {
       pumping = null;
     }
   };
   return {
     push: (delta: string) => {
-      if (!delta) return;
+      if (!delta || failed) return;
       buffer += delta;
       pumping ??= pump();
     },
     done: async () => {
       while (pumping) await pumping;
+      if (failed) throw failed.error;
     },
   };
 }

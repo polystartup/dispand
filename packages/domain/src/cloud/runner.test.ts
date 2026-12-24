@@ -1245,6 +1245,37 @@ test("a model call that fails once its answer began to stream isn't made again",
   expect(model.inputs).toHaveLength(1);
 });
 
+test.each([false, true])(
+  "a failed write while an answer streams fails its session only, and the call is still counted (the provider fails too: %s)",
+  async (fail) => {
+    const unhandled: unknown[] = [];
+    const listen = (err: unknown) => void unhandled.push(err);
+    process.on("unhandledRejection", listen);
+    onTestFinished(() => void process.off("unhandledRejection", listen));
+    const model = fakeModel(async (input) => {
+      const lost = vi.spyOn(engine.db, "update").mockImplementationOnce(() => {
+        throw new Error("Connection terminated unexpectedly");
+      });
+      input.onText("Half an ans");
+      // The write fails while the answer still streams.
+      await vi.waitFor(() => expect(lost).toHaveBeenCalled());
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      lost.mockRestore();
+      input.onText("wer");
+      input.onUsage?.({ input: 120, output: 7 });
+      if (fail) throw Object.assign(new Error("cut"), { status: 503 });
+      return { usage: { input: 120, output: 7 } };
+    });
+    const { engine, workflow } = await setup(buttonStep, { client: model.client });
+    const run = await runEnded(engine, await engine.startRun(workflow.id));
+    expect(unhandled).toEqual([]);
+    expect(run).toMatchObject({ status: "failed", error: stored("cloud.fail.internal") });
+    expect(await engine.db.select({ input: spendingCalls.inputTokens, output: spendingCalls.outputTokens }).from(spendingCalls)).toEqual([
+      { input: 120, output: 7 },
+    ]);
+  },
+);
+
 test("the agent's model overrides the harness's for cloud sessions", async () => {
   const model = fakeModel(say("ok"));
   const { context, engine, workflow, agent } = await setup(buttonStep, { client: model.client });
