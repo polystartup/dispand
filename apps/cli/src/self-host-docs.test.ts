@@ -1,6 +1,6 @@
 // The commands of the self-hosting guide, run as a person pastes them, with a fake `docker`.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vitest";
@@ -44,4 +44,13 @@ test("the example telemetry stack's own file starts it with the guide's files, t
   const stack = readFileSync(join(GUIDE, "../../../deploy/otel/compose.yaml"), "utf8");
   expect(stack).not.toContain("docker compose -f");
   expect(stack).toContain("COMPOSE_FILE=compose.yaml:compose.override.yaml:otel/compose.yaml");
+});
+
+test.each([
+  ["backup.md", "> dispand.dump\n", "dispand.dump"],
+  ["install.md", "cat > .env", ".env"],
+])("%s keeps its files private without changing the umask of the person's shell", (page, text, file) => {
+  const { dir } = sh(`umask 022\n${block(page, text)}\n: > after`);
+  expect(statSync(join(dir, file)).mode & 0o777).toBe(0o600);
+  expect(statSync(join(dir, "after")).mode & 0o777).toBe(0o644);
 });
