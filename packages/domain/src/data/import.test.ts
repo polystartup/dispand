@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { FieldSchema } from "./fields.ts";
-import { guessMap, isoDate, MAX_IMPORT_ROWS, mapProblem, plainNumber, readCsv, rowsOf } from "./import.ts";
+import { guessMap, isoDate, MAX_IMPORT_ROWS, mapProblem, plainNumber, readCsv, readXlsx, rowsOf } from "./import.ts";
+import { cellText, docx, ole, wordP, xlsx, zipOf } from "../cloud/test-office.ts";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 const field = (id: string, name: string, type: FieldSchema["type"], choices: FieldSchema["choices"] = []): FieldSchema => ({ id, name, type, choices });
@@ -109,4 +110,101 @@ test("turns rows into cells and counts, per column, the cells that can't be read
       { column: 3, count: 1, firstRow: 2 },
     ],
   });
+});
+
+const row = (n: number, ...cells: string[]) => `<row r="${n}">${cells.join("")}</row>`;
+const num = (n: number | string) => `<c><v>${n}</v></c>`;
+// 46030 is 2026-01-08 in a workbook's count of days; style 1 is a date.
+const date = (n: number) => `<c s="1"><v>${n}</v></c>`;
+const formula = (rest = "", attributes = "") => `<c${attributes}><f>SUM(A1:A2)</f>${rest}</c>`;
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d]);
+
+test("reads a workbook's first sheet with a value, its header wherever it starts, and names the sheets that hold one", async () => {
+  const file = xlsx([
+    ["Cover", ""],
+    ["Clients 2026", row(3, cellText("Name"), cellText("Due\ndate")) + row(4, cellText("Ada\nLovelace"), date(46030)) + row(9, cellText("Bob"))],
+    ["Blank", row(1, cellText(" "))],
+    ["Clients 2025", row(1, cellText("Name")) + row(2, cellText("Cy"))],
+  ]);
+  expect(await readXlsx(file)).toEqual({
+    header: ["Name", "Due date"],
+    rows: [
+      ["Ada\nLovelace", "2026-01-08"],
+      ["Bob", ""],
+    ],
+    separator: null,
+    sheets: ["Clients 2026", "Clients 2025"],
+    sheet: "Clients 2026",
+    dates: [[1], []],
+    emptyFormulas: [],
+  });
+  expect(await readXlsx(file, "Clients 2025")).toMatchObject({ sheet: "Clients 2025", sheets: ["Clients 2026", "Clients 2025"], rows: [["Cy"]] });
+  expect(await readXlsx(file, "Blank")).toEqual({ problem: { key: "data.import.empty" } });
+  expect(await readXlsx(file, "Gone")).toEqual({ problem: { key: "data.import.noSheet", values: { sheet: "Gone" } } });
+});
+
+test("a date cell comes in as its date whatever the order chosen, which still reads the dates written as text beside it", async () => {
+  // The first date cell's text would read as another day if it were ever reordered.
+  const read = await readXlsx(xlsx([["S", row(1, cellText("Due")) + row(2, date(46030)) + row(3, cellText("01/08/2026"))]]));
+  if ("problem" in read) throw new Error(read.problem.key);
+  const map = [{ fieldId: "f_due", dates: "month-first" as const }];
+  expect(rowsOf(read, map, fields).values).toEqual([{ f_due: "2026-01-08" }, { f_due: "2026-01-08" }]);
+  // The flag decides, cell by cell, not what the text looks like.
+  const flagged = { header: ["Due"], separator: null, rows: [["1/8/2026"], ["1/8/2026"]], dates: [[0], []] };
+  expect(rowsOf(flagged, map, fields)).toEqual({ values: [{}, { f_due: "2026-01-08" }], unreadable: [{ column: 0, count: 1, firstRow: 1 }] });
+});
+
+test("cells read as typed: numbers in full, booleans, a time as its time, a formula as its saved value", async () => {
+  const cells = [num("1234.56789012345"), num("-0.1"), '<c t="b"><v>0</v></c>', date(0.5), formula("<v>7</v>")];
+  const read = await readXlsx(xlsx([["S", row(1, ...["a", "b", "c", "d", "e"].map(cellText)) + row(2, ...cells)]]));
+  expect(read).toMatchObject({ rows: [["1234.56789012345", "-0.1", "false", "12:00:00", "7"]], dates: [[]], emptyFormulas: [] });
+});
+
+test("a formula with no saved value is an empty cell, counted by column; one saved as an empty text isn't", async () => {
+  const file = xlsx([
+    [
+      "S",
+      row(1, cellText("Name"), cellText("Total")) +
+        row(2, cellText("a"), formula("", ' s="1"')) +
+        row(3, cellText("b"), formula("<v></v>")) +
+        row(4, cellText("c"), formula("<v/>", ' t="b"')) +
+        row(5, cellText("d"), formula("<v></v>", ' t="str"')) +
+        row(6, cellText("e"), formula("<v>3</v>")) +
+        // Nothing else in the row: it isn't one.
+        row(7, "<c/>", formula()),
+    ],
+  ]);
+  expect(await readXlsx(file)).toMatchObject({
+    rows: [
+      ["a", ""],
+      ["b", ""],
+      ["c", ""],
+      ["d", ""],
+      ["e", "3"],
+    ],
+    emptyFormulas: [{ column: 1, count: 3 }],
+  });
+});
+
+test("a workbook that can't be imported says why", async () => {
+  const problem = async (file: Uint8Array) => {
+    const read = await readXlsx(file);
+    return "problem" in read ? read.problem.key : "read";
+  };
+  const rows = (n: number) => xlsx([["S", row(1, cellText("n")) + Array.from({ length: n }, (_, i) => row(i + 2, num(i))).join("")]]);
+  expect(await problem(rows(MAX_IMPORT_ROWS))).toBe("read");
+  expect(await problem(rows(MAX_IMPORT_ROWS + 1))).toBe("data.import.tooManyRows");
+  expect(await problem(xlsx([["S", row(1, ...Array.from({ length: 201 }, (_, i) => num(i))) + row(2, num(1))]]))).toBe("data.import.tooManyColumns");
+  expect(await problem(xlsx([["A", ""]]))).toBe("data.import.empty");
+  expect(await problem(rows(0))).toBe("data.import.empty");
+  expect(await problem(PNG)).toBe("data.import.unreadable");
+  expect(await problem(zipOf({ "notes.txt": "hi" }))).toBe("data.import.unreadable");
+  expect(await problem(rows(1).subarray(0, 200))).toBe("data.import.unreadable");
+  expect(await problem(ole(true))).toBe("data.import.protected");
+  expect(await problem(ole(false))).toBe("data.import.otherFormat");
+  expect(await problem(docx(wordP("x")))).toBe("data.import.otherFormat");
+});
+
+test("an image under a CSV's or a workbook's name isn't read as text", () => {
+  expect(readCsv(PNG)).toEqual({ problem: { key: "data.import.unreadable" } });
 });
