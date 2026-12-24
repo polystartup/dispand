@@ -20,7 +20,8 @@
     "twoFactorOtherOrganization": "This person belongs to another organization too, so you can't turn off their two-factor sign-in."
   },
   "organization": {
-    "refused": "This organization can't be used right now."
+    "refused": "This organization can't be used right now.",
+    "ownerNeedsPassword": "This person's account has no password, so they can't own the organization."
   },
   "agent": {
     "assistant": {

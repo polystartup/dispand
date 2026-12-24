@@ -2,7 +2,18 @@ import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { SYSTEM } from "../db/scope.ts";
-import { audit, organizationMembers, organizations, session, twoFactor, user, workspaceInvitations, workspaceMembers, workspaces } from "../db/schema.ts";
+import {
+  account,
+  audit,
+  organizationMembers,
+  organizations,
+  session,
+  twoFactor,
+  user,
+  workspaceInvitations,
+  workspaceMembers,
+  workspaces,
+} from "../db/schema.ts";
 import { recordScopes } from "../db/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { cookiesOf, enrollTwoFactor, jobIdentity, ownerContext, personContext } from "../runners/test-support.ts";
@@ -189,6 +200,20 @@ test("an organization has exactly one owner: a transfer demotes then promotes in
   await expect(call(api.directory, undefined, { context: pat })).resolves.toMatchObject({
     people: expect.arrayContaining([expect.objectContaining({ userId: owner.ownerId, role: "member" })]),
   });
+});
+
+test("an account without a password can't be handed the organization", async () => {
+  const { owner, db, organizationId } = await organization();
+  await db.insert(user).values({ id: "linked", name: "Linked", email: "linked@example.com", emailVerified: true });
+  await db.insert(account).values({ id: "acct_linked", accountId: "subject", providerId: "oidc", userId: "linked" });
+  await db.insert(organizationMembers).values({ organizationId, userId: "linked", role: "member" });
+  await expect(call(api.transferOwnership, { userId: "linked" }, { context: owner })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+    message: "This person's account has no password, so they can't own the organization.",
+  });
+  const roles = await db.select().from(organizationMembers).where(eq(organizationMembers.organizationId, organizationId));
+  expect(roles.filter((r) => r.role === "owner").map((r) => r.userId)).toEqual([owner.ownerId]);
+  expect(await db.select().from(audit).where(eq(audit.action, "workspace.ownershipTransferred"))).toEqual([]);
 });
 
 test("deleting a person archives them: no sign-in, no session, out of the organization, and no leftover row grants anything", async () => {
