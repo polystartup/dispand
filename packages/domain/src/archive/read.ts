@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { databaseLower, MAX_FIELDS } from "../data/fields.ts";
 import { type Message, SayError } from "../messages/index.ts";
 import { oneLine } from "../text.ts";
 import type { EntryReader } from "./entries.ts";
@@ -8,9 +7,10 @@ import {
   type ArchiveField,
   type ArchiveModel,
   type ArchiveRow,
-  type ArchiveTable,
+  type Attempt,
   checkCells,
   checkCount,
+  checkTables,
   FieldRecord,
   FileRecord,
   FORMAT,
@@ -211,8 +211,6 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
   return { ok: false, problems };
 }
 
-type Attempt = (check: () => void) => void;
-
 /** The container's entries by name, with their sizes. */
 async function listEntries(archive: EntryReader): Promise<Map<string, number>> {
   const held = new Map<string, number>();
@@ -308,43 +306,6 @@ function parseJson(bytes: Uint8Array, record: string): unknown {
     return JSON.parse(utf8.decode(bytes));
   } catch {
     return refuse("archive.notJson", { record });
-  }
-}
-
-/** What tables and fields name, and the limits of a table's fields. */
-function checkTables(tables: Map<string, ArchiveTable>, fields: Map<string, ArchiveField>, attempt: Attempt) {
-  const ofTable = new Map([...tables.keys()].map((id) => [id, { names: new Set<string>(), positions: new Set<number>(), count: 0 }]));
-  for (const field of fields.values()) {
-    const record = field.id;
-    const taken = ofTable.get(field.tableId);
-    if (!taken) {
-      attempt(() => refuse("archive.noTable", { record, id: field.tableId }));
-      continue;
-    }
-    // Said once per table, at the first field past the limit.
-    if (++taken.count > MAX_FIELDS) {
-      if (taken.count === MAX_FIELDS + 1) attempt(() => refuse("archive.fieldLimit", { record: field.tableId, max: MAX_FIELDS }));
-      continue;
-    }
-    const name = databaseLower(field.name);
-    if (taken.names.has(name)) attempt(() => refuse("archive.nameTwice", { record, name: field.name }));
-    if (taken.positions.has(field.position)) attempt(() => refuse("archive.positionTwice", { record, position: field.position }));
-    taken.names.add(name);
-    taken.positions.add(field.position);
-    const named = field.referencesTableId;
-    if (named !== null && !tables.has(named)) attempt(() => refuse("archive.noTable", { record, id: named }));
-  }
-  // Different positions, each under the count: every one from 0 on, so a table has a first field.
-  for (const { id: record, tableId, position } of fields.values()) {
-    const last = (ofTable.get(tableId)?.count ?? Infinity) - 1;
-    if (position > last) attempt(() => refuse("archive.position", { record, position, last }));
-  }
-  for (const table of tables.values()) {
-    if (ofTable.get(table.id)!.count === 0) attempt(() => refuse("archive.noFields", { record: table.id }));
-    if (table.parentFieldId === null) continue;
-    const parent = fields.get(table.parentFieldId);
-    const nests = table.primitive && parent?.tableId === table.id && parent.type === "reference" && parent.referencesTableId !== table.id;
-    if (!nests) attempt(() => refuse("archive.parent", { record: table.id }));
   }
 }
 
