@@ -467,8 +467,11 @@ test("the keyboard opens a step's settings and removes a link", async ({ page })
 
   // Its "+" and what is in the menu keep their own Enter.
   const start = page.getByRole("group", { name: "Start", exact: true });
-  await start.getByRole("button", { name: "Add a step after Start" }).press("Enter");
+  const add = start.getByRole("button", { name: "Add a step after Start" });
+  await add.press("Enter");
   await page.keyboard.press("Escape");
+  // The menu gives the focus back to its "+" in a timer: once there, it can't take it from the step below.
+  await expect(add).toBeFocused();
   await expect(panel.getByLabel("Name")).toHaveValue("Plan");
 
   await start.press("Enter");
