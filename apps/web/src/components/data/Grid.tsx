@@ -133,6 +133,39 @@ function useRows(tableId: string, query: RowQuery, busy: boolean) {
   return { rowsQuery, rows, total, files, references };
 }
 
+/** A deletion under way finishes in this dialog: closed meanwhile, it couldn't say why it was refused. */
+function DeleteRowsDialog({
+  open,
+  count,
+  pending,
+  error,
+  onOpenChange,
+  onDelete,
+}: Readonly<{ open: boolean; count: number; pending: boolean; error: Error | null; onOpenChange: (open: boolean) => void; onDelete: () => void }>) {
+  const { t } = useTranslation("data");
+  return (
+    <Dialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
+      <DialogContent>
+        <DialogTitle>{t("grid.deleteTitle", { count })}</DialogTitle>
+        <DialogDescription>{t("grid.irreversible")}</DialogDescription>
+        {error && (
+          <p role="alert" className="text-[13px] text-danger">
+            {t("grid.deleteFailed", { message: error.message })}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" disabled={pending} onClick={() => onOpenChange(false)}>
+            {t("grid.cancel")}
+          </Button>
+          <Button variant="destructive" disabled={pending} onClick={onDelete}>
+            {t("grid.delete")}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, onQueryChange, onOpenRow, requiredParent }: Props) {
   const { t } = useTranslation(["data", "common"]);
   const typeLabel = useFieldTypeLabel();
@@ -507,26 +540,14 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
         />
       )}
 
-      {/* A deletion under way finishes in this dialog: closed meanwhile, it couldn't say why it was refused. */}
-      <Dialog open={confirmDelete} onOpenChange={(open) => !remove.isPending && setConfirmDelete(open)}>
-        <DialogContent>
-          <DialogTitle>{t("grid.deleteTitle", { count: selectedIds.length })}</DialogTitle>
-          <DialogDescription>{t("grid.irreversible")}</DialogDescription>
-          {remove.error && (
-            <p role="alert" className="text-[13px] text-danger">
-              {t("grid.deleteFailed", { message: remove.error.message })}
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" disabled={remove.isPending} onClick={() => setConfirmDelete(false)}>
-              {t("grid.cancel")}
-            </Button>
-            <Button variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate(selectedIds)}>
-              {t("grid.delete")}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <DeleteRowsDialog
+        open={confirmDelete}
+        count={selectedIds.length}
+        pending={remove.isPending}
+        error={remove.error}
+        onOpenChange={setConfirmDelete}
+        onDelete={() => remove.mutate(selectedIds)}
+      />
     </div>
   );
 }
