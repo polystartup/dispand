@@ -709,6 +709,7 @@
     "acceptOnly": "Only an agent's entry, not removed, can be accepted.",
     "notRemoved": "This entry isn't removed.",
     "changed": "This entry changed since you opened it, and nothing was done: close this and read it again first.",
+    "editChanged": "This entry changed since you started editing it. Nothing was saved: copy your text, then choose Cancel and Edit again.",
     "entry": {
       "pathRule": "The path must be a relative path ending in .md, at most 120 characters, without .., . or empty parts, \\ or a .claude or .mcp.json folder, and not MEMORY.md, CLAUDE.md, AGENTS.md or AGENTS.override.md.",
       "nameEmpty": "The name can't be empty.",
@@ -725,6 +726,7 @@
     "disabled": "This trigger is disabled."
   },
   "skills": {
+    "changed": "This skill changed since you opened it. Nothing was saved: copy your text, then close this and open the skill again.",
     "toolsUnavailable": "This skill requires tools unavailable on this harness.",
     "tooMany": "A conversation can load at most {{max}} skill packages.",
     "nameTaken": "A skill is already called “{{name}}”.",

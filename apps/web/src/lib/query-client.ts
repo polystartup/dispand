@@ -131,6 +131,8 @@ const staleOnFailure: Partial<Record<OrpcPath, OrpcPath[]>> = {
   // An entry an agent rewrote since it was opened: opened again, it shows the words Accept would take.
   "memories.accept": ["memories.list"],
   "workspace.revokeInvitation": ["workspace.invitations"],
+  // An entry rewritten since its edit started: Cancel then shows it as it is now.
+  "memories.write": ["memories.list"],
   // A write of a set that went out in part, or that found a budget already changed.
   "spending.setBudget": ["spending", "triggers"],
   "spending.setJobLimit": ["spending", "triggers"],

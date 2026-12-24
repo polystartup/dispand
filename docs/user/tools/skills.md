@@ -20,7 +20,7 @@ Open the account menu, then **Plugins**, then the **Skills** tab: "Reusable know
    - **Required tools** (optional): tools the skill needs, at most 20. See [Skills and tools](#skills-and-tools).
 3. Click **Save**.
 
-To change a skill later, click **Edit** on its row.
+To change a skill later, click **Edit** on its row. If Stem or another person changes the skill while you edit it, **Save** is refused, so you don't overwrite their text: "This skill changed since you opened it. Nothing was saved: copy your text, then close this and open the skill again."
 
 ### Limits
 

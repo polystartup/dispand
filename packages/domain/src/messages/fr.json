@@ -709,6 +709,7 @@
     "acceptOnly": "Seule une entrée d’agent, non supprimée, peut être acceptée.",
     "notRemoved": "Cette entrée n’est pas supprimée.",
     "changed": "Cette entrée a changé depuis que vous l’avez ouverte, et rien n’a été fait : fermez cette fenêtre et relisez-la d’abord.",
+    "editChanged": "Cette entrée a changé depuis que vous avez commencé à la modifier. Rien n’a été enregistré : copiez votre texte, puis choisissez Annuler et de nouveau Modifier.",
     "entry": {
       "pathRule": "Le chemin doit être un chemin relatif se terminant par .md, de 120 caractères au plus, sans .., . ni partie vide, sans \\ ni dossier .claude ou .mcp.json, et ne pas être MEMORY.md, CLAUDE.md, AGENTS.md ou AGENTS.override.md.",
       "nameEmpty": "Le nom ne peut pas être vide.",
@@ -725,6 +726,7 @@
     "disabled": "Ce déclencheur est désactivé."
   },
   "skills": {
+    "changed": "Cette compétence a changé depuis que vous l’avez ouverte. Rien n’a été enregistré : copiez votre texte, puis fermez cette fenêtre et rouvrez la compétence.",
     "toolsUnavailable": "Cette compétence exige des outils indisponibles sur ce harnais.",
     "tooMany": "Une conversation peut charger au plus {{max}} paquets de compétences.",
     "nameTaken": "Une compétence s’appelle déjà « {{name}} ».",

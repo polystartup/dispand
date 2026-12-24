@@ -52,6 +52,8 @@ Each entry has:
 2. Fill in the fields and choose **Save**.
 3. To change one, open it and choose **Edit**. To drop one, choose **Remove**. Removed entries are listed under **Removed**: open one and choose **Restore** to bring it back.
 
+If an agent or another person changes an entry while you edit it, **Save** is refused, so you don't overwrite their text: "This entry changed since you started editing it. Nothing was saved: copy your text, then choose Cancel and Edit again."
+
 Each entry shows who wrote it and when ("You", or an agent), with **Open the Job that wrote it** when a Job did.
 
 ## Entries agents wrote

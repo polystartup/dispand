@@ -48,6 +48,19 @@ test("update rewrites SKILL.md, keeps the files unless new ones are given, and f
   expect(got.files.map((f) => f.path)).toEqual(["hello-check/SKILL.md", "hello-check/b/c.txt"]);
 });
 
+test("an edit of a skill someone changed since it was opened is refused, and changes nothing", async () => {
+  const context = await ownerContext();
+  const { packageId } = await call(router.skills.create, hello, { context });
+  const opened = await call(router.skills.get, { packageId }, { context });
+  await call(router.skills.update, { ...hello, packageId, instructions: "Stem's" }, { context });
+  const edit = (revision: string) => call(router.skills.update, { ...hello, packageId, instructions: "Mine", revision }, { context });
+  await expect(edit(opened.revision)).rejects.toMatchObject({ code: "CONFLICT", data: { key: "skills.changed" } });
+  const now = await call(router.skills.get, { packageId }, { context });
+  expect(now.instructions).toBe("Stem's\n");
+  await edit(now.revision);
+  expect((await call(router.skills.get, { packageId }, { context })).instructions).toBe("Mine\n");
+});
+
 test("names are unique per owner and follow the skill name rule", async () => {
   const context = await ownerContext();
   await call(router.skills.create, hello, { context });

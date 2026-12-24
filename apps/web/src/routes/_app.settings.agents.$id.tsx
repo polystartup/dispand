@@ -54,7 +54,8 @@ function EditAgent() {
           >
             {/* Kept mounted: switching tabs must not drop an unsaved draft. Keyed: moving between two agents (history) must not keep the previous one's. */}
             <TabsPrimitive.Content value="settings" forceMount className="data-[state=inactive]:hidden">
-              <AgentEditor key={`${agent.data.id}:${resets}`} agent={agent.data} onReset={() => setResets((n) => n + 1)} />
+              {/* The form starts from its first read: never from what an earlier visit left in the cache. */}
+              {agent.isFetchedAfterMount && <AgentEditor key={`${agent.data.id}:${resets}`} agent={agent.data} onReset={() => setResets((n) => n + 1)} />}
             </TabsPrimitive.Content>
             <TabsPrimitive.Content value="triggers">
               <TriggerList agentId={agent.data.id} />

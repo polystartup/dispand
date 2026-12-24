@@ -279,12 +279,16 @@ const create = memberProcedure.input(Fields).handler(async ({ input, context }) 
   return { packageId };
 });
 
-const update = memberProcedure.input(Fields.extend(PackageId.shape)).handler(async ({ input, context }) => {
-  const { packageId, ...fields } = input;
+/** `revision`: the skill as `get` gave it to who changes it; refused if it changed since. */
+const Update = Fields.extend({ ...PackageId.shape, revision: z.string().max(40).optional() });
+
+const update = memberProcedure.input(Update).handler(async ({ input, context }) => {
+  const { packageId, revision, ...fields } = input;
   await context.db
     .transaction(async (tx) => {
       const row = await find(tx, context.access.workspaceId, packageId, true);
       refuseReadOnly(row);
+      if (revision !== undefined && revision !== revisionOf(row)) throw new ORPCError("CONFLICT", message("skills.changed"));
       refuseReservedName(fields.name);
       await requireTools(tx, row.workspaceId, fields.requiredToolIds);
       const prefix = `${row.name}/`;
@@ -330,6 +334,9 @@ const remove = memberProcedure.input(PackageId).handler(async ({ input, context 
 });
 
 type PackageRow = typeof skillPackages.$inferSelect;
+
+/** What every save of the package changes. */
+const revisionOf = (row: PackageRow) => row.updatedAt.toISOString();
 
 /**
  * The package's required tools become `ids`, each once: those it drops go, the others stay or come. Whether any went or came.
@@ -410,6 +417,7 @@ const get = memberProcedure.input(PackageId).handler(async ({ input, context }) 
   const skillMdText = md ? new TextDecoder().decode(md.content) : null;
   return {
     ...view!,
+    revision: revisionOf(row),
     // Only a plugin's skill has files of its plugin's to differ from.
     files: row.pluginId === null ? files.map((f) => ({ ...f, overridden: null })) : files,
     /** The plugin's files its owner removed. */
