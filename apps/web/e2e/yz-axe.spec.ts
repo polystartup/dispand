@@ -172,8 +172,12 @@ function seed(page: Page) {
       name,
       def: {
         trigger: { type: "manual", field: { id: "n_chat", key: "chat", type: "chat", label: "Chat", agentId: agent.id, prompt: "Help." } },
-        steps: [],
-        edges: [],
+        // Two steps: a "+" under each and one on each link.
+        steps: ["a", "b"].map((key) => ({ id: `n_${key}`, key, name: `Step ${key}`, type: "agent", agentId: agent.id, prompt: "Help." })),
+        edges: [
+          { from: "n_chat", to: "n_a" },
+          { from: "n_a", to: "n_b" },
+        ],
       },
     });
     const own = await rpc<{ id: string }>(page, "pages/create", { title: "Scanned" });
@@ -758,7 +762,7 @@ for (const scheme of ["light", "dark"] as const) {
       await accessible(page, `/settings/agents/${agentId}`, { ready: page.getByLabel("System prompt") });
       await accessible(page, `/settings/agents/${stemId}`, { ready: page.getByLabel("System prompt") });
       await accessible(page, `/settings/data/${tableId}`, { ready: page.getByRole("link", { name: /example\.com/ }) });
-      await accessible(page, `/settings/workflows/${workflowId}`, { ready: page.getByLabel("Workflow name") });
+      await accessible(page, `/settings/workflows/${workflowId}`, { ready: page.getByRole("button", { name: "Add a step after Step b" }) });
     });
   });
 }

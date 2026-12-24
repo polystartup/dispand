@@ -112,11 +112,10 @@ function Card({ data }: NodeProps<Node<CardData>>) {
         BRANCHES.map((branch) => (
           <span key={branch}>
             <Handle id={branch} type="source" position={Position.Bottom} className={handle} style={{ left: branchAt[branch] }} />
-            <span className="absolute top-full mt-1 flex -translate-x-1/2 items-center gap-1 pointer-coarse:mt-[21px]" style={{ left: branchAt[branch] }}>
+            <span className="absolute top-full mt-1 flex -translate-x-1/2 items-center gap-1 pointer-coarse:mt-[19px]" style={{ left: branchAt[branch] }}>
               <AddStepMenu
                 onPick={(type) => data.onAdd(type, branch)}
                 label={t("canvas.addOnBranch", { name: title, branch: t(`canvas.${branch}`) })}
-                className="size-5"
                 inLoop={data.inLoop}
               />
               <span className="text-[11px] font-medium text-muted">{t(`canvas.${branch}`)}</span>
@@ -129,7 +128,7 @@ function Card({ data }: NodeProps<Node<CardData>>) {
           <AddStepMenu
             onPick={(type) => data.onAdd(type)}
             label={t("canvas.addAfter", { name: title })}
-            className="absolute top-full left-1/2 mt-1 size-5 -translate-x-1/2 pointer-coarse:mt-[21px]"
+            className="absolute top-full left-1/2 mt-1 -translate-x-1/2 pointer-coarse:mt-[19px]"
             inLoop={data.inLoop}
           />
         </>
@@ -154,7 +153,7 @@ function Group({ data }: NodeProps<Node<GroupData>>) {
       </div>
       {data.empty && (
         <div className="absolute inset-x-0 flex flex-col items-center gap-1" style={{ top: GROUP.header + 8 }}>
-          <AddStepMenu onPick={data.onAddInside} label={t("canvas.addInside", { name: data.name })} className="size-5" inLoop />
+          <AddStepMenu onPick={data.onAddInside} label={t("canvas.addInside", { name: data.name })} inLoop />
           <span className="text-[11px] text-muted">{t("canvas.repeatHere")}</span>
         </div>
       )}
@@ -162,7 +161,7 @@ function Group({ data }: NodeProps<Node<GroupData>>) {
       <AddStepMenu
         onPick={data.onAdd}
         label={t("canvas.addAfter", { name: data.name })}
-        className="absolute top-full left-1/2 mt-1 size-5 -translate-x-1/2 pointer-coarse:mt-[21px]"
+        className="absolute top-full left-1/2 mt-1 -translate-x-1/2 pointer-coarse:mt-[19px]"
       />
     </div>
   );
@@ -182,13 +181,13 @@ function Link({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPo
             style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`, opacity: style?.opacity }}
           >
             {data.branch && <span className="rounded-full bg-surface px-1.5 text-[11px] font-medium text-muted shadow-card">{t(`canvas.${data.branch}`)}</span>}
-            <AddStepMenu onPick={data.onAdd} label={t("canvas.addBetween", { from: data.fromName, to: data.toName })} className="size-5" inLoop={data.inLoop} />
+            <AddStepMenu onPick={data.onAdd} label={t("canvas.addBetween", { from: data.fromName, to: data.toName })} inLoop={data.inLoop} />
             {selected && (
               <button
                 type="button"
                 onClick={data.onRemove}
                 aria-label={t("canvas.removeLink", { from: data.fromName, to: data.toName })}
-                className="touch-area pointer-events-auto absolute left-full ml-1 pointer-coarse:ml-8 grid size-5 place-items-center rounded-full bg-surface text-danger shadow-card transition [--down:26px] [--left:26px] [--right:26px] [--up:26px] hover:bg-hover"
+                className="touch-area pointer-events-auto absolute left-full ml-1 pointer-coarse:ml-8 grid size-6 place-items-center rounded-full bg-surface text-danger shadow-card transition [--down:26px] [--left:26px] [--right:26px] [--up:26px] hover:bg-hover"
               >
                 <X size={12} aria-hidden />
               </button>
