@@ -172,3 +172,10 @@ test("monday.com's actions that start an AI planner, a workflow agent, a Vibe ap
   for (const name of ["invoke_process_planner", "invoke_workflow_reader", "vibe_ask", "onboard_to_monday"]) expect(monday.unasked).not.toContain(name);
   expect(monday.unasked).toContain("search");
 });
+
+test("ClickUp Brain asks: it sends a prompt for ClickUp's AI to answer, though its server marks it read-only", () => {
+  const clickup = CATALOG.find((e) => e.id === "clickup");
+  if (clickup?.kind !== "http") throw new Error("expected ClickUp's HTTP entry");
+  expect(clickup.unasked).not.toContain("clickup_get_brain_response");
+  expect(clickup.unasked).toContain("clickup_get_folder");
+});

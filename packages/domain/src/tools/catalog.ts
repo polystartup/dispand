@@ -821,7 +821,7 @@ export const CATALOG: readonly CatalogEntry[] = [
       read("clickup_resolve_assignees", "Resolve assignees"),
       read("clickup_get_user", "Get user"),
       read("clickup_search", "Search"),
-      read("clickup_get_brain_response", "Get brain response"),
+      read("clickup_get_brain_response", "Get brain response", { ask: true }),
       read("clickup_get_brain_controls", "Get brain controls"),
       read("clickup_get_brain_upload", "Get brain upload"),
       read("clickup_get_operators", "Get operators"),
