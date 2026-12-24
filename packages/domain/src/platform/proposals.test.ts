@@ -2184,6 +2184,40 @@ test("a page and a change to it, each cut once made, are settled as made, and ne
   expect(await settle(never, page)).toMatchObject({ ok: false });
 });
 
+test("a page a restart cut once made is settled as made after a change to it was applied, from its conversation or another", async () => {
+  const s = await setup();
+  const propose = async (code: string, job = s.job, changes?: { pageId: string; version: number }) => {
+    const shown = await s.tool("artifact_show", { title: "Stock", format: "html", code }, job);
+    const { artifactId } = (shown as unknown as { output: { artifactId: string } }).output;
+    return approve(s, [{ tool: "pages_build", input: { artifactId, title: "Stock", ...(changes ? { changes } : {}) } }], job);
+  };
+  const apply = async (id: string, job = s.job) => ((await s.tool("proposal_apply", { proposalId: id }, job)) as Applied).output.items[0]!;
+  const settle = (id: string, page: string) => s.tool("setup_steps", { settle: { proposalId: id, item: 0, made: true, id: page } });
+  const cutIt = async (id: string) => {
+    await cut(s, id, 0);
+    await closeInterruptedItems(s.context.db);
+  };
+  for (const job of [s.job, await s.start()]) {
+    const first = await propose("<p>One</p>");
+    const never = await propose("<p>Two</p>");
+    const page = (await apply(first)).id!;
+    await cutIt(first);
+    await cutIt(never);
+    expect(await apply(await propose("<p>Two</p>", job, { pageId: page, version: 1 }), job)).toMatchObject({ outcome: "made", id: page });
+    // The change's code is not what the page was made with.
+    expect(await settle(never, page)).toMatchObject({ ok: false });
+    expect(await settle(first, page)).toMatchObject({ ok: true });
+
+    // A page another item made stays that item's, changed or not.
+    const twin = await propose("<p>One</p>");
+    await cutIt(twin);
+    const theirs = (await apply(await propose("<p>One</p>", job), job)).id!;
+    expect(await settle(twin, theirs)).toMatchObject({ ok: false });
+    await apply(await propose("<p>Three</p>", job, { pageId: theirs, version: 1 }), job);
+    expect(await settle(twin, theirs)).toMatchObject({ ok: false });
+  }
+});
+
 test("applying again after a refusal never says every item is made", async () => {
   const s = await setup();
   await call(router.tables.create, { name: "Clients" }, { context: s.context });

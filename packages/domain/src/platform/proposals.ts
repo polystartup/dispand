@@ -994,8 +994,8 @@ export async function settleInterrupted(db: Db, job: JobIdentity, { proposalId, 
 /**
  * Whether `id` can be what `item` made: an element of its kind in the Job's workspace, that no item of any proposal
  * there made, and that this Job created by its Audit row (a tool, a trigger), or that came after the proposal, of the
- * Job's owner under the item's name (an agent) or by this agent with the item's code (a page), as neither leaves such a row. A change of a page makes a version of the
- * page it names, which the item that built it made.
+ * Job's owner under the item's name (an agent) or first made by this agent with the item's code (a page), as neither
+ * leaves such a row. A change of a page makes a version of the page it names, which the item that built it made.
  */
 async function couldHaveMade(tx: Tx, job: JobIdentity, item: { kind: string; input: unknown; proposedAt: Date }, id: string): Promise<boolean> {
   const { kind, proposedAt } = item;
@@ -1003,11 +1003,13 @@ async function couldHaveMade(tx: Tx, job: JobIdentity, item: { kind: string; inp
   if (changes && changes.pageId !== id) return false;
   // Two Jobs may find the same element at once: the second reads what the first took.
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dispand:settle:${id}`}))`);
+  // A page's change records the page too, which it didn't make.
+  const madeIt = sql`exists (select 1 from jsonb_array_elements(${proposals.items}) i where i ->> 'createdId' = ${id} and i -> 'input' -> 'changes' is null)`;
   const [taken] = await tx
     .select({ id: proposals.id })
     .from(proposals)
     .innerJoin(runs, eq(runs.id, proposals.runId))
-    .where(and(eq(runs.workspaceId, job.workspaceId), sql`${proposals.items} @> ${JSON.stringify([{ createdId: id }])}::jsonb`))
+    .where(and(eq(runs.workspaceId, job.workspaceId), madeIt))
     .limit(1);
   if (taken && !changes) return false;
   if (kind === "agent") {
@@ -1028,7 +1030,8 @@ async function couldHaveMade(tx: Tx, job: JobIdentity, item: { kind: string; inp
       .from(pages)
       .innerJoin(pageVersions, eq(pageVersions.pageId, pages.id))
       .innerJoin(artifacts, and(eq(artifacts.id, artifactId!), eq(artifacts.code, pageVersions.code)));
-    return (await found.where(by).limit(1)).length > 0;
+    // A page is made at version 1: a later one is a change's.
+    return (await found.where(and(by, changes ? undefined : eq(pageVersions.version, 1))).limit(1)).length > 0;
   }
   const created = and(
     eq(audit.jobId, job.runId),
