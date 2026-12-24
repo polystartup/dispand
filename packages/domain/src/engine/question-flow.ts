@@ -15,7 +15,7 @@ import { TURN_LIMIT } from "../cloud/builtins.ts";
 import { answerWithoutWords } from "../retention/words.ts";
 import type { SecretBox } from "../secrets.ts";
 import { meter } from "../telemetry/index.ts";
-import { mayReceive, reachedAt, staysPut } from "../questions/receive.ts";
+import { mayReceive, reachedAt, staysPut, TAKE_OVER_MS } from "../questions/receive.ts";
 import { manages } from "../workspace/authorize.ts";
 import { addresseeOf } from "./addressee.ts";
 import { answerText, REPLIED } from "./answers.ts";
@@ -31,9 +31,6 @@ import { lockAgents, lockRun, pushStep } from "./step-rows.ts";
 import { isRunBound, type Out, type QuestionRow, questionView, runBound, type StepRow } from "./views.ts";
 
 const counts = meter("engine");
-
-/** How long an item waits for the same person before a manager may take it over. */
-const TAKE_OVER_MS = 24 * 60 * 60 * 1000;
 
 /** What a run's questions call on the engine and its parts, looked up when called. */
 /** A check an answer needs beyond the engine's own, read at use (`QuestionFlow.answer`): it refuses by throwing, which records nothing. */

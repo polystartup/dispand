@@ -365,6 +365,25 @@ describe("taking over an item", () => {
     }
   });
 
+  test("the Job's page says since when an item waits on someone else, and whether its reader may take it over now", async () => {
+    const s = await setup();
+    const id = await s.ask("approval");
+    const seen = async (as: typeof s.context) =>
+      (await call(router.runs.get, { runId: s.runId }, { context: as })).questions.find((q) => q.id === id)!;
+    expect(await seen(s.noor)).toMatchObject({ waitsFor: s.ownerId, takeOver: false });
+    await s.waited(id);
+    const day = await seen(s.noor);
+    expect(day.takeOver).toBe(true);
+    expect(Date.now() - day.waitingSince!.getTime()).toBeGreaterThanOrEqual(DAY);
+    // Its addressee has it already; a person who doesn't manage can't; the day counts from the last move.
+    expect(await seen(s.context)).not.toHaveProperty("takeOver");
+    await s.role("noor", "member");
+    expect(await seen(s.noor)).toMatchObject({ takeOver: false });
+    await s.role("noor", "manager");
+    await s.pass(id, "lea");
+    expect(await seen(s.noor)).toMatchObject({ takeOver: false });
+  });
+
   test("nobody but a manager takes over, and not one who has it already", async () => {
     const s = await setup();
     const id = await s.ask("question");
