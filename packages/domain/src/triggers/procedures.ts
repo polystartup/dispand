@@ -425,6 +425,7 @@ const update = memberProcedure
       }
       // Whoever saves it, it stays its owner's, but for the explicit acts (`ownershipAfter`).
       const owned = await ownershipAfter(tx, context, previous, { takeOver: input.takeOver, workspaceKey: input.workspaceKey });
+      const upstream = context.pluginUpstream ?? previous.upstream;
       const [updated] = await tx
         .update(triggersTable)
         .set({
@@ -435,13 +436,18 @@ const update = memberProcedure
           enabled,
           config,
           // A plugin's trigger: what now differs from the plugin's values is the owner's override; on or off is their setting.
-          overridden: overriddenAfter("trigger", previous, {
-            name: input.name,
-            instructions: input.instructions,
-            concurrency: input.concurrency,
-            rateCap: input.rateCap,
-            config: input.config,
-          }),
+          upstream,
+          overridden: overriddenAfter(
+            "trigger",
+            { ...previous, upstream },
+            {
+              name: input.name,
+              instructions: input.instructions,
+              concurrency: input.concurrency,
+              rateCap: input.rateCap,
+              config: input.config,
+            },
+          ),
           ...scheduleColumns(config, previous, enabled, now),
           ...owned,
           changedBy: personOfCall(context) ?? context.actorId,

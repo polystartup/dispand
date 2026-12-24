@@ -104,6 +104,11 @@ export type InitialContext = {
    * CONFLICT otherwise. Server-owned; never built from request input.
    */
   expectField?: { field: string; value: unknown };
+  /**
+   * The plugin's new values of the element an update changes (`plugins/update-procedures.ts`): kept underneath by that
+   * same write, which reads what differs from them as its owner's. Server-owned; never built from request input.
+   */
+  pluginUpstream?: Record<string, unknown>;
   /** The built page whose code makes the call (`pages/use.ts`): what it starts isn't started by hand. Server-owned; never built from request input. */
   fromPage?: string;
   /** The tables that page's approved version declares for the call (`pages/use.ts`): what it writes is checked against them as it writes (`tablesOfCaller`). Server-owned. */

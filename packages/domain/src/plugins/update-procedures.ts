@@ -707,9 +707,6 @@ export const update = managerProcedure
       for (const kind of ["tool", "agent", "trigger"] as const) {
         for (const e of elements.filter((e) => e.kind === kind && Object.keys(e.plan.set).length)) {
           const procedure = kind === "tool" ? toolProcedures.update : kind === "agent" ? agentProcedures.update : triggerProcedures.update;
-          const table = tableOf(kind);
-          // The plugin's new values go underneath first: the element's own update then reads what differs from them as its owner's.
-          await context.db.update(table).set({ upstream: e.plan.upstream }).where(eq(table.id, e.id));
           try {
             // An agent is written whole: as it is now, not as it was when the plan was made, with the plugin's fields over it.
             const [agent] = kind === "agent" ? await agentsWithTables(context.db).where(eq(agentsTable.id, e.id)) : [];
@@ -719,11 +716,10 @@ export const update = managerProcedure
             const written = now
               ? { ...now, ...e.plan.set, id: e.id, ...(gained.length ? { toolPermissions: gained.map((toolId) => ({ toolId, unasked: [] })) } : {}) }
               : { ...e.plan.set, id: e.id };
-            await call(procedure as never, written as never, { context: context as never });
+            // The plugin's new values go underneath in the same write: refused or cut, the next update offers the change again.
+            await call(procedure as never, written as never, { context: { ...context, pluginUpstream: e.plan.upstream } as never });
           } catch (err) {
             if (!(err instanceof ORPCError)) throw err;
-            // Refused: what was underneath stays, so the next update offers the change again.
-            await context.db.update(table).set({ upstream: e.previous }).where(eq(table.id, e.id));
             failed.push({ name: e.name, reason: reasonOf(err) });
           }
         }

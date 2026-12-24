@@ -1,6 +1,5 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
-import type { Db } from "../db/client.ts";
 import { expect, test } from "vitest";
 import {
   agents as agentsTable,
@@ -17,7 +16,7 @@ import { permissionsOf } from "../agents/test-support.ts";
 import { ownerContext, runnerWithClis } from "../runners/test-support.ts";
 import type { SetupPick } from "./setup.ts";
 import { unreadTable } from "./fs.ts";
-import { fixtureRepo, installReviewed, lawFirmMarket, removePlugin } from "./test-support.ts";
+import { dyingAfter, fixtureRepo, installReviewed, lawFirmMarket, removePlugin } from "./test-support.ts";
 import { say } from "../messages/index.ts";
 import { catalogEntry } from "../tools/catalog.ts";
 import { type FakeAction, startFakeMcp } from "../tools/test-server.ts";
@@ -593,22 +592,6 @@ test("the fixture's triggers are set up on its agents as the plugin's: its table
     remove();
   }
 });
-
-/** `db` in a process that ends once `n` transactions committed: what it sends afterwards never arrives. */
-function dyingAfter(db: Db, n: number): Db {
-  let left = n;
-  return new Proxy(db, {
-    get(target, key) {
-      const value = Reflect.get(target, key) as unknown;
-      if (typeof value !== "function") return value;
-      return (...args: unknown[]) => {
-        if (left === 0) throw new Error("the process ended");
-        if (key === "transaction") left--;
-        return (value as (...args: unknown[]) => unknown).apply(target, args);
-      };
-    },
-  });
-}
 
 test("a setup cut after any of its writes goes on from there: nothing is refused, and nothing is made twice", async () => {
   const { ctx, pluginId, remove } = await installed(["legal-research"]);

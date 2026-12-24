@@ -549,7 +549,12 @@ const update = memberProcedure
           throw new ORPCError("CONFLICT", message("agent.changedSinceRead"));
       }
       // A plugin's agent: what now differs from the plugin's values is the owner's override.
-      const overridden = overriddenAfter("agent", held!, { ...fields, bundles, selfLearning, dataTables, skillPackageIds, toolIds, consults: entries });
+      const upstream = context.pluginUpstream ?? held!.upstream;
+      const overridden = overriddenAfter(
+        "agent",
+        { ...held!, upstream },
+        { ...fields, bundles, selfLearning, dataTables, skillPackageIds, toolIds, consults: entries },
+      );
       const [row] = await tx
         .update(agentsTable)
         .set({
@@ -560,6 +565,7 @@ const update = memberProcedure
           ...(bundles ? { bundles } : {}),
           ...(selfLearning ? { selfLearning } : {}),
           ...(dataTables ? { allTables: dataTables === "all" } : {}),
+          upstream,
           overridden,
           revision: sql`${agentsTable.revision} + 1`,
         })

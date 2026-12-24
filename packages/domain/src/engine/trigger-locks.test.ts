@@ -270,9 +270,9 @@ const LISTED: Record<string, string[]> = {
   // `deleteTriggers`, re-take them), then the plugin's own row.
   "plugins/uninstall-procedures.ts": ["delete plugins", "lockAgents", "lockTriggers", "update agents", "update triggers", "update triggers"],
   // The quiet agent and trigger elements through `lockAgents` and `lockTriggers`, then a skill package
-  // (`skillPlan`), before their upstream writes; the other elements are written one at a time, each in a
-  // transaction of its own.
-  "plugins/update-procedures.ts": ["lock ? update", "lockAgents", "lockTriggers", "update ?", "update ?", "update ?"],
+  // (`skillPlan`), before their upstream writes; the other elements are written one at a time, each by its
+  // own update, in a transaction of its own.
+  "plugins/update-procedures.ts": ["lock ? update", "lockAgents", "lockTriggers", "update ?"],
   // Let go on: its runs through `lockRuns` first.
   "questions/procedures.ts": ["lockRuns", "update runs"],
   // Retention: runs it never waited on (`skipLocked`); their delete then clears the fires and items
