@@ -1,8 +1,7 @@
 import Papa from "papaparse";
 import { z } from "zod";
 import { type Message, say } from "../messages/index.ts";
-import { type Cell, type FieldSchema, IMPORTABLE_TYPES, parseCellText } from "./fields.ts";
-import { MAX_FIELDS } from "./tables.ts";
+import { type Cell, type FieldSchema, IMPORTABLE_TYPES, MAX_FIELDS, parseCellText } from "./fields.ts";
 import { storableText } from "../text.ts";
 
 // A CSV file read into a table's rows (`rows.import`). Pure: the procedure reads the file, this

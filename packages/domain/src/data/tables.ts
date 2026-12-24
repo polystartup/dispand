@@ -18,35 +18,21 @@ import {
 import { beforeRemoval } from "../agents/audit.ts";
 import { calledBy } from "../audit/record.ts";
 import { newId } from "../ids.ts";
-import { type MessageKey, message } from "../messages/index.ts";
+import { message } from "../messages/index.ts";
 import { memberProcedure } from "../rpc/context.ts";
 import { tableIdsOf, type TableSchema } from "../workflows/data-steps.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
-import { StorableText } from "../workflows/model.ts";
 import type { DataEvent } from "./events.ts";
 import { inMessage, returnAttachments } from "./files.ts";
 import { holdPlugin, recordCreated } from "../plugins/created.ts";
 import { refuseOwnDelete } from "../plugins/overrides.ts";
 import { joinCreatedTable, tablesOfCaller } from "../platform/rights.ts";
-import { type Cell, Choice, convertCells, FIELD_TYPES, type FieldSchema, type FieldType, MAX_CHOICES } from "./fields.ts";
+import { type Cell, type Choice, Choices, convertCells, FIELD_TYPES, type FieldSchema, type FieldType, MAX_FIELDS, Name } from "./fields.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 
 // Tables and their fields. Every schema change locks the table's row `FOR UPDATE` first, so
 // changes to one table run one at a time, and a row write (which takes it `FOR SHARE`) waits for
 // them and then sees the new fields.
-
-export const MAX_FIELDS = 200;
-
-const Name = StorableText(100).trim().min(1);
-const Choices = z
-  .array(Choice)
-  .max(MAX_CHOICES)
-  .superRefine((choices, ctx) => {
-    const ids = new Set(choices.map((c) => c.id));
-    const labels = new Set(choices.map((c) => c.label.toLowerCase()));
-    if (ids.size < choices.length || labels.size < choices.length)
-      ctx.addIssue({ code: "custom", message: "validation.choicesDifferent" satisfies MessageKey });
-  });
 
 type FieldRow = typeof fieldsTable.$inferSelect;
 

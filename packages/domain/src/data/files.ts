@@ -24,6 +24,7 @@ import { readableRun } from "../workspace/access.ts";
 import { asMember } from "../workspace/authorize.ts";
 import { eachScope, inScope, SYSTEM, type Scope } from "../db/scope.ts";
 import type { ToolResult } from "../tools/mcp.ts";
+import { type IMAGE_TYPES, MAX_FILE_NAME } from "./fields.ts";
 import type { FileStore, StoredFile } from "./file-store.ts";
 
 // Files of attachment cells. Each one's bytes are in the file store (`file-store.ts`) under its
@@ -50,7 +51,7 @@ export const MAX_JOB_FILES = 100;
 const counts = meter("files");
 
 export type AttachmentView = { id: string; name: string; mime: string; size: number; image: boolean };
-export type ImageType = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
+export type ImageType = (typeof IMAGE_TYPES)[number];
 
 export function attachmentView(a: typeof attachments.$inferSelect): AttachmentView {
   const { id, name, mime, size, image } = a;
@@ -69,9 +70,9 @@ export function detectImage(head: Uint8Array): ImageType | null {
   return null;
 }
 
-/** The name as stored: well-formed, no NUL, at most 255 characters. */
+/** The name as stored: well-formed, no NUL, at most `MAX_FILE_NAME` characters. */
 function storedName(name: string): string {
-  const clean = name.replaceAll("\0", "").slice(0, 255).toWellFormed();
+  const clean = name.replaceAll("\0", "").slice(0, MAX_FILE_NAME).toWellFormed();
   return clean.trim() === "" ? "file" : clean;
 }
 
