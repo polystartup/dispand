@@ -3,6 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { z } from "zod";
 import { useState } from "react";
 import { Tabs as TabsPrimitive } from "radix-ui";
+import { CaseList } from "../components/cases/CaseList.tsx";
 import { JobList } from "../components/agents/JobList.tsx";
 import { TriggerList } from "../components/agents/TriggerList.tsx";
 import { MemoryPanel } from "../components/memory/MemoryPanel.tsx";
@@ -13,7 +14,7 @@ import { orpc } from "../lib/api.ts";
 import { useTranslation } from "react-i18next";
 import { qualifiedName } from "@dispand/domain/plugins/names";
 
-const TABS = ["settings", "triggers", "jobs", "memory"] as const;
+const TABS = ["settings", "triggers", "jobs", "cases", "memory"] as const;
 
 export const Route = createFileRoute("/_app/settings/agents/$id")({
   component: EditAgent,
@@ -61,6 +62,9 @@ function EditAgent() {
             </TabsPrimitive.Content>
             <TabsPrimitive.Content value="jobs">
               <JobList agentId={agent.data.id} />
+            </TabsPrimitive.Content>
+            <TabsPrimitive.Content value="cases">
+              <CaseList agent={agent.data} />
             </TabsPrimitive.Content>
             <TabsPrimitive.Content value="memory">
               <MemoryPanel

@@ -23,7 +23,8 @@
       "settings": "Settings",
       "triggers": "Triggers",
       "jobs": "Jobs",
-      "memory": "Memory"
+      "memory": "Memory",
+      "cases": "Cases"
     }
   },
   "fields": {
@@ -644,5 +645,58 @@
       "budget": "Budget reached"
     },
     "emptySave": "Select at least one tag before saving."
+  },
+  "cases": {
+    "heading": "Cases",
+    "failed": "Could not load the cases.",
+    "emptyTitle": "No case yet",
+    "emptyText": "A case is the input of a Job, such as a poll's item, a webhook's delivery or a table change, kept so the agent can be run on it again. Keep one with Keep as a case on the page of such a Job.",
+    "note": "Right result: {{note}}",
+    "from": "From the Job of {{when}}",
+    "fromGone": "From a Job you can't open",
+    "until": "Kept until {{date}}, when its Job's content goes.",
+    "delete": "Delete",
+    "deleteLabel": "Delete the case {{name}}",
+    "deleteFailed": "Could not delete the case.",
+    "full": "An agent keeps at most 20 cases: delete one first.",
+    "run": {
+      "button_one": "Run {{count}} case",
+      "button_other": "Run {{count}} cases",
+      "title_one": "Run {{count}} case as a trial?",
+      "title_other": "Run {{count}} cases as trials?",
+      "text_one": "It starts a Job with the agent as it is now. Nothing is changed for real: it stops at the first change it would make. It costs about what {{count}} Job costs.",
+      "text_other": "Each starts a Job with the agent as it is now. Nothing is changed for real: each stops at the first change it would make. They cost about what {{count}} Jobs cost.",
+      "cancel": "Cancel",
+      "starting": "Starting…",
+      "runner": "Cases run only on agents that use a model's API for now: on a runner, the agent's own tools act outside Dispand's checks.",
+      "skipped": "Not run, as each needs its trigger, the input it takes and what the agent may read:",
+      "skippedWhy": "Its trigger is gone, takes another input now, or the agent may no longer read what it holds."
+    },
+    "results": {
+      "heading": "Results",
+      "progress": "{{done}} of {{total}} cases have their result.",
+      "allDone": "All {{total}} cases have their result.",
+      "running": "Running",
+      "queued": "Waiting",
+      "budget": "Waiting for the budget",
+      "then": "Then (Job of {{when}})",
+      "now": "Now",
+      "gone": "Not available to you.",
+      "noReply": "No reply.",
+      "open": "Open the Job",
+      "took": "Took {{duration}}",
+      "wouldHave": "It would have:",
+      "asked": "It would have asked you: {{question}}",
+      "nothing": "Finished without changing anything.",
+      "failed": "It failed.",
+      "table": "a table",
+      "change": {
+        "rows_create": "Create a row in {{table}}: {{fields}}",
+        "rows_create_bare": "Create a row in {{table}}",
+        "call": "Run the action {{action}} of {{tool}}",
+        "tool": "Use {{tool}}"
+      },
+      "thenBare": "Then"
+    }
   }
 }

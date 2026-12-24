@@ -23,7 +23,8 @@
       "settings": "Paramètres",
       "triggers": "Déclencheurs",
       "jobs": "Jobs",
-      "memory": "Mémoire"
+      "memory": "Mémoire",
+      "cases": "Cas"
     }
   },
   "fields": {
@@ -644,5 +645,58 @@
       "budget": "Budget atteint"
     },
     "emptySave": "Choisissez au moins une étiquette avant d’enregistrer."
+  },
+  "cases": {
+    "heading": "Cas",
+    "failed": "Impossible de charger les cas.",
+    "emptyTitle": "Aucun cas pour l’instant",
+    "emptyText": "Un cas est l’entrée d’un Job, comme l’élément d’une interrogation, l’envoi d’un webhook ou un changement de table, gardée pour relancer l’agent dessus. Gardez-en un avec Garder comme cas sur la page d’un tel Job.",
+    "note": "Bon résultat : {{note}}",
+    "from": "Du Job du {{when}}",
+    "fromGone": "D’un Job que vous ne pouvez pas ouvrir",
+    "until": "Gardé jusqu’au {{date}}, quand le contenu de son Job disparaît.",
+    "delete": "Supprimer",
+    "deleteLabel": "Supprimer le cas {{name}}",
+    "deleteFailed": "Impossible de supprimer le cas.",
+    "full": "Un agent garde au plus 20 cas : supprimez-en un d’abord.",
+    "run": {
+      "button_one": "Lancer {{count}} cas",
+      "button_other": "Lancer {{count}} cas",
+      "title_one": "Lancer {{count}} cas comme essai ?",
+      "title_other": "Lancer {{count}} cas comme essais ?",
+      "text_one": "Il démarre un Job avec l’agent tel qu’il est maintenant. Rien n’est modifié pour de bon : il s’arrête à la première modification qu’il ferait. Il coûte à peu près autant que {{count}} Job.",
+      "text_other": "Chacun démarre un Job avec l’agent tel qu’il est maintenant. Rien n’est modifié pour de bon : chacun s’arrête à la première modification qu’il ferait. Ils coûtent à peu près autant que {{count}} Jobs.",
+      "cancel": "Annuler",
+      "starting": "Démarrage…",
+      "runner": "Les cas ne s’exécutent pour l’instant que sur les agents qui utilisent l’API d’un modèle : sur un runner, les outils propres à l’agent agissent hors des contrôles de Dispand.",
+      "skipped": "Non lancés, car chacun a besoin de son déclencheur, de l’entrée qu’il prend et de ce que l’agent peut lire :",
+      "skippedWhy": "Son déclencheur n’existe plus, prend maintenant une autre entrée, ou l’agent ne peut plus lire ce qu’il contient."
+    },
+    "results": {
+      "heading": "Résultats",
+      "progress": "{{done}} cas sur {{total}} ont leur résultat.",
+      "allDone": "Les {{total}} cas ont leur résultat.",
+      "running": "En cours",
+      "queued": "En attente",
+      "budget": "En attente du budget",
+      "then": "Alors (Job du {{when}})",
+      "now": "Maintenant",
+      "gone": "Indisponible pour vous.",
+      "noReply": "Aucune réponse.",
+      "open": "Ouvrir le Job",
+      "took": "A pris {{duration}}",
+      "wouldHave": "Il aurait fait :",
+      "asked": "Il vous aurait demandé : {{question}}",
+      "nothing": "Terminé sans rien changer.",
+      "failed": "Il a échoué.",
+      "table": "une table",
+      "change": {
+        "rows_create": "Créer une ligne dans {{table}} : {{fields}}",
+        "rows_create_bare": "Créer une ligne dans {{table}}",
+        "call": "Lancer l’action {{action}} de {{tool}}",
+        "tool": "Utiliser {{tool}}"
+      },
+      "thenBare": "Alors"
+    }
   }
 }
