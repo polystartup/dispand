@@ -88,6 +88,17 @@ test("another person neither lists nor marks a note that isn't theirs", async ()
   await expect(call(router.notes.markRead, { noteId }, { context: pat })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
+test("a note of a Job that used a table only managers open is listed to a manager only, as its run is read", async () => {
+  const { context, runId, leave } = await world();
+  await leave("Done.");
+  // Their person is a member now: a manager when it ran.
+  const ana = await personContext(context, "ana", "member");
+  await context.db.update(notes).set({ addresseeId: "ana" }).where(eq(notes.runId, runId));
+  expect(await call(router.notes.list, undefined, { context: ana })).toHaveLength(1);
+  await context.db.update(runs).set({ managersOnly: true }).where(eq(runs.id, runId));
+  expect(await call(router.notes.list, undefined, { context: ana })).toEqual([]);
+});
+
 test("in a conversation a note is refused: the chat is where it talks to its person", async () => {
   const { context, leave } = await world("chat");
   expect(await leave("Done.")).toMatchObject({ ok: false, error: expect.stringContaining("say it there") });

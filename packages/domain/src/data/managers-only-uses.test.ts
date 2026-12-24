@@ -243,7 +243,7 @@ test("managers only › its memory is a manager's to read and write", async () =
   for (const [procedure, input] of [
     [router.memories.list, where],
     [router.memories.write, { where, entry }],
-    [router.memories.accept, { id }],
+    [router.memories.accept, { id, revision: 1 }],
     [router.memories.revert, { id }],
     [router.memories.restore, { id }],
     [router.memories.remove, { id }],
@@ -387,12 +387,37 @@ test("managers only › a skill of an agent that names it is a manager's to chan
   await update(s.member, "Pay them later.");
 });
 
+test("managers only › a field gone from an open table closes no item that says which table it is on; gone with its table, it does", async () => {
+  const s = await setup();
+  const [kept] = s.clients.fields;
+  const gone = await call(router.fields.create, { tableId: s.clients.id, name: "Phone", type: "text" }, { context: s.owner });
+  const acme = await call(router.rows.create, { tableId: s.clients.id, values: { [kept!.id]: "Acme" } }, { context: s.owner });
+  await call(router.fields.delete, { id: gone.id }, { context: s.owner });
+  const values = { [gone.id]: "555" };
+  const items = [
+    { tool: "fields_reorder", input: { tableId: s.clients.id, fieldIds: [gone.id, kept!.id] } },
+    { tool: "rows_create", input: { tableId: s.clients.id, values } },
+    { tool: "rows_update", input: { id: acme.id, values } },
+    // Nothing says which table these were on: it may have been deleted, its mark with it.
+    { tool: "fields_update", input: { id: gone.id, name: "Mobile" } },
+    { tool: "rows_update", input: { id: "row_gone", values } },
+  ];
+  const view = async (context: Ctx) => (await itemsView(s.owner.db, s.owner.workspaceId, items as never, { userId: context.ownerId })).items;
+  const shown = await view(s.member);
+  expect(shown.map((i) => "managersOnly" in i)).toEqual([false, false, false, true, true]);
+  expect(shown.slice(0, 3).map((i) => i.input)).toEqual(items.slice(0, 3).map((i) => i.input));
+  // The table marked, they close as before.
+  await call(router.tables.setManagersOnly, { id: s.clients.id, managersOnly: true }, { context: s.owner });
+  expect((await view(s.member)).every((i) => "managersOnly" in i)).toBe(true);
+});
+
 test("managers only › once it is deleted, what still names it tells a member no more than before, and a manager all of it", async () => {
   const s = await setup();
   await s.mark(true);
   // Its workflow goes on to another table: the version its past runs started on still names it.
   await call(router.workflows.update, { id: s.workflow.id, name: "Payday", def: s.defOn(s.clients.id, s.clients.fields[0]!.id) }, { context: s.manager });
   await call(router.fields.delete, { id: s.link.id }, { context: s.manager });
+  await call(router.triggers.update, { id: s.trigger.id, enabled: false }, { context: s.manager });
   await call(router.tables.delete, { id: s.salaries.id }, { context: s.manager });
 
   const read = async (context: Ctx) => (await call(router.workflows.get, { id: s.workflow.id, version: 1 }, { context })).def;

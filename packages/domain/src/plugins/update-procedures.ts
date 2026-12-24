@@ -25,7 +25,7 @@ import { newId } from "../ids.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { message, reasonOf, say, type Text } from "../messages/index.ts";
 import { rebaseFiles, store, storeUpstream, type Tx } from "../skills/procedures.ts";
-import { watchedTable } from "../data/managers-only.ts";
+import { triggerTables } from "../data/managers-only.ts";
 import { hiddenTables, marksOf, type TableCaller, tableCaller } from "../data/table-access.ts";
 import { type After, checkChoices, inUse } from "./closure.ts";
 import { changelogSection } from "./release-notes.ts";
@@ -35,7 +35,7 @@ import { agentValues, type ChangeClass, elementPlans, type UpdatableKind } from 
 import { sameValue, withoutGone } from "./overrides.ts";
 import { agents as agentProcedures } from "../agents/procedures.ts";
 import { recordToolUpdated, tools as toolProcedures } from "../tools/procedures.ts";
-import type { TriggerConfig } from "../triggers/model.ts";
+import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
 import { triggers as triggerProcedures } from "../triggers/procedures.ts";
 import { canonical, canonicalHash } from "../platform/approvals.ts";
 import { fileValue, forgetConflicts, type HandedTable, partsOf, reopenChanged, settleApprovals, TABLE_FIELD } from "./resolve.ts";
@@ -757,10 +757,11 @@ export const update = managerProcedure
     }),
   );
 
-/** The tables the value of an element's field names: those of an agent, the one a trigger watches. */
+/** The tables the value of an element's field names: those of an agent, the one a trigger watches, the one its Jobs write in to be done. */
 function tablesNamed(field: string, value: unknown): string[] {
   if (field === "dataTables") return Array.isArray(value) ? (value as string[]) : [];
-  return field === "config" && value ? watchedTable(value as TriggerConfig) : [];
+  if (field === "doneWhen") return (value as DoneWhen | null)?.wroteIn ? [(value as DoneWhen).wroteIn!] : [];
+  return field === "config" && value ? triggerTables(value as TriggerConfig, null) : [];
 }
 
 /**
