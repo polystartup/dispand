@@ -57,8 +57,8 @@ async function apply(context: Context, draft: unknown, harnessId: string) {
   }
 }
 
-const exported = (context: object, pick?: string[]): Promise<SetupExport> =>
-  call(router.plugins.exportSetup, { business: "Acme Law", ...(pick ? { pick } : {}) }, { context: context as never });
+const exported = (context: object, pick?: string[], download?: boolean): Promise<SetupExport> =>
+  call(router.plugins.exportSetup, { business: "Acme Law", ...(pick ? { pick } : {}), ...(download ? { download } : {}) }, { context: context as never });
 const leftBehind = (result: SetupExport) => Object.fromEntries(result.leftBehind.map((l) => [l.kind, l.names]));
 
 /** A setup with every field type, kind of tool, trigger the draft takes, and kind of step. */
@@ -1021,6 +1021,9 @@ test("only a manager exports, which writes one Audit row of counts and changes n
   await expect(exported(pat)).rejects.toMatchObject({ code: "FORBIDDEN" });
   expect(await rows()).toHaveLength(before);
   const result = await exported(mia);
+  // Reading again at each tick writes nothing: only a download does.
+  expect(await rows()).toHaveLength(before);
+  await exported(mia, undefined, true);
   expect(await rows()).toHaveLength(before + 1);
   const [row] = await owner.db.select().from(audit).where(eq(audit.action, "setup.exported"));
   expect(row).toMatchObject({ actor: { type: "user", userId: "mia" }, resourceType: "workspace", resourceId: owner.workspaceId });
@@ -1033,4 +1036,30 @@ test("only a manager exports, which writes one Audit row of counts and changes n
     leftBehind: result.leftBehind.reduce((n, l) => n + l.names.length, 0),
     flagged: 0,
   });
+});
+
+test("the items to tick: every exportable item with its id, picked or not, and never what is always left behind", async () => {
+  const { context, harnessId } = await workspace();
+  await apply(context, rich, harnessId);
+  const all = await exported(context);
+  expect(all.items.every((i) => i.picked)).toBe(true);
+  const count = (kind: string) => all.items.filter((i) => i.kind === kind).length;
+  expect([count("table"), count("tool"), count("agent"), count("trigger"), count("workflow")]).toEqual([
+    all.draft.tables.length,
+    all.draft.tools.length + all.draft.agents.flatMap((a) => a.tools).filter((n) => n.startsWith("catalog:")).length,
+    all.draft.agents.length,
+    all.draft.triggers.length,
+    all.draft.workflows.length,
+  ]);
+  // Stem is never an item.
+  expect(all.items.map((i) => i.name)).not.toContain("Stem");
+  const agent = all.items.find((i) => i.kind === "agent")!;
+  const rest = await exported(
+    context,
+    all.items.filter((i) => i.id !== agent.id).map((i) => i.id),
+  );
+  expect(rest.items.map((i) => i.id)).toEqual(all.items.map((i) => i.id));
+  // A tool nothing picked uses goes with it.
+  expect(rest.items.filter((i) => !i.picked).map((i) => i.id)).toContain(agent.id);
+  expect(rest.items.filter((i) => !i.picked).every((i) => i.kind === "agent" || i.kind === "tool")).toBe(true);
 });

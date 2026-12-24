@@ -86,6 +86,8 @@ type LeftBehindKind =
 type Loosened = { action: string; tool: string; was: "off" | "ask"; for: "agent" | "workspace" | "polls"; agent?: string };
 
 export type SetupExport = {
+  /** Everything an export could carry, picked or not: what the dialog ticks. */
+  items: { id: string; kind: "table" | "tool" | "agent" | "trigger" | "workflow"; name: string; picked: boolean }[];
   draft: SetupDraft;
   leftBehind: { kind: LeftBehindKind; names: string[] }[];
   /** What `leftBehind` lists as `permissions`, for the dialog to say in its reader's language. */
@@ -102,6 +104,8 @@ const ExportInput = z.object({
   business: SetupDraft.shape.business,
   /** The ids of the tables, tools, agents, triggers and workflows to export; all of them when left out. */
   pick: z.array(z.string().max(64)).max(2000).optional(),
+  /** Only a download writes the Audit row: the dialog reads again at each tick. */
+  download: z.boolean().optional(),
 });
 
 type Named = { id: string; name: string };
@@ -384,8 +388,44 @@ const defOf = ({ trigger, steps, edges }: WorkflowDef, of: Naming): WorkflowDef 
   edges,
 });
 
+/** What a draft can carry, by kind: not Stem, a runner's tool, nor a trigger or a workflow that stays behind (`staying`). */
+function itemsOf(
+  setup: Setup,
+  {
+    picked,
+    used,
+    own,
+    triggersOut,
+    workflowsOut,
+  }: {
+    picked: (item: { id: string }) => boolean;
+    used: Set<string>;
+    own: Setup["agents"];
+    triggersOut: Trigger[];
+    workflowsOut: Workflow[];
+  },
+): SetupExport["items"] {
+  const wanted = new Set([
+    ...own.flatMap((a) => a.tools.filter((h) => h.explicit).map((h) => h.toolId)),
+    ...triggersOut.flatMap((t) => (t.config.kind === "poll" ? [t.config.toolId] : [])),
+    ...workflowsOut.flatMap((w) => w.def.steps.flatMap((s) => (s.type === "tool" ? [s.toolId] : []))),
+  ]);
+  // A catalog entry once: a draft names it once.
+  const carried = setup.tools.filter(
+    (t, i) => t.kind === "http" && wanted.has(t.id) && (!t.catalogId || setup.tools.findIndex((o) => o.catalogId === t.catalogId && wanted.has(o.id)) === i),
+  );
+  const item = (kind: SetupExport["items"][number]["kind"]) => (r: Named) => ({ id: r.id, kind, name: r.name, picked: picked(r) });
+  return [
+    ...setup.tables.map(item("table")),
+    ...carried.map((t) => ({ ...item("tool")(t), picked: picked(t) && used.has(t.id) })),
+    ...own.map(item("agent")),
+    ...triggersOut.map(item("trigger")),
+    ...workflowsOut.map(item("workflow")),
+  ];
+}
+
 /** The setup's picked items as a draft, and what it leaves behind. Pure. */
-function draftOf(setup: Setup, business: string, pick: string[] | undefined): Pick<SetupExport, "draft" | "leftBehind" | "loosened"> {
+function draftOf(setup: Setup, business: string, pick: string[] | undefined): Omit<SetupExport, "flags" | "problems" | "limits"> {
   const picked = (item: { id: string }) => !pick || pick.includes(item.id);
   // An id that names nothing any more becomes "", which the draft's reader refuses where it stands.
   const nameIn = (rows: Named[]) => (id: string) => rows.find((r) => r.id === id)?.name ?? "";
@@ -543,7 +583,8 @@ function draftOf(setup: Setup, business: string, pick: string[] | undefined): Pi
     harnesses: names([...setup.harnesses, ...setup.runners]),
   };
   const kinds = Object.entries(left) as [LeftBehindKind, string[]][];
-  return { draft, loosened: freer, leftBehind: kinds.flatMap(([kind, names]) => (names.length ? [{ kind, names }] : [])) };
+  const items = itemsOf(setup, { picked, used, own, triggersOut, workflowsOut });
+  return { items, draft, loosened: freer, leftBehind: kinds.flatMap(([kind, names]) => (names.length ? [{ kind, names }] : [])) };
 }
 
 const KEY_PREFIX = /(?<![A-Za-z0-9])(?:sk-|sk_live_|ghp_|github_pat_|xoxb-|xoxp-|AKIA|AIza|glpat-)[A-Za-z0-9]/;
@@ -602,14 +643,14 @@ function limitsOver(draft: SetupDraft, problems: DraftProblem[]): SetupExport["l
 
 /** The workspace's setup, or the items of it picked, as a setup draft: the inverse of `previewDraft`. */
 async function setupExport(caller: PluginContext, { business, pick }: z.infer<typeof ExportInput>): Promise<SetupExport> {
-  const { draft, leftBehind, loosened } = draftOf(await readSetup(caller), business, pick);
+  const out = draftOf(await readSetup(caller), business, pick);
   // Which harness each agent gets is the next workspace's: any one does to check the draft.
-  const preview = previewDraft(draft, () => "harness");
+  const preview = previewDraft(out.draft, () => "harness");
   const problems = "problems" in preview ? preview.problems : [];
-  return { draft, leftBehind, loosened, flags: flagsIn(draft), problems, limits: limitsOver(draft, problems) };
+  return { ...out, flags: flagsIn(out.draft), problems, limits: limitsOver(out.draft, problems) };
 }
 
-/** `plugins.exportSetup`: a manager takes the workspace's setup out as a draft. It changes nothing but its Audit row, of counts. */
+/** `plugins.exportSetup`: a manager takes the workspace's setup out as a draft. A download, and only it, writes an Audit row, of counts. */
 export const exportSetup = managerProcedure.input(ExportInput).handler(({ input, context }) =>
   inSpan(traces, "plugins.exportSetup", {}, errorKind, async (span) => {
     const result = await setupExport(context, input);
@@ -624,12 +665,13 @@ export const exportSetup = managerProcedure.input(ExportInput).handler(({ input,
       flagged: flags.length,
     };
     span.setAttributes(Object.fromEntries(Object.entries(counts).map(([key, n]) => [`dispand.export.${key}`, n])));
-    await recordAudit(context.db, {
-      ...calledBy(context),
-      action: "setup.exported",
-      resource: { type: "workspace", id: context.access.workspaceId },
-      details: counts,
-    });
+    if (input.download)
+      await recordAudit(context.db, {
+        ...calledBy(context),
+        action: "setup.exported",
+        resource: { type: "workspace", id: context.access.workspaceId },
+        details: counts,
+      });
     return result;
   }),
 );
