@@ -102,6 +102,21 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   // The person a proposal goes to: what it shows is counted among what they may read.
   ["platform/tools.ts", "deletedTriggerBudget", "const person = job.ownerId;", 1, "identity"],
   ["platform/tools.ts", "deletedAgentHolds", "const person = job.ownerId;", 1, "identity"],
+  // Whose a schedule is, off the schedule's own row (not a run's): named on its card, and compared with whom the proposal asks.
+  [
+    "platform/tools.ts",
+    "runsOnShown",
+    "const owner = row.ownerId && row.name && (await authorize(app.db, row.ownerId, row.organizationId, job.workspaceId)) ? row.name : null;",
+    1,
+    "identity",
+  ],
+  [
+    "platform/tools.ts",
+    "runsOnShown",
+    "if (workspaceKey === false && !takeOver && owner && row.ownerId !== (await addresseeOf(app.db, job.runId))) return `only ${owner} may take this schedule off the workspace's model key, for their own subscription, by approving it themselves. With takeOver: true it becomes the approver's instead, on their subscription.`;",
+    1,
+    "identity",
+  ],
   ["platform/token.ts", "jobOfToken", "if (!run?.agentId || !run.tokenHash || !run.ownerId) return null;", 1, "identity"],
   ["platform/cloud.ts", "jobOfSession", "return row?.agentId && row.ownerId ? { ...row, ownerId: row.ownerId, agentId: row.agentId } : null;", 1, "identity"],
   [

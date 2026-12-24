@@ -1,6 +1,7 @@
 import type { Text } from "@dispand/domain";
 import { Link } from "@tanstack/react-router";
 import { createContext, use } from "react";
+import type { TFunction } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
 import { lineDiff } from "../../lib/line-diff.ts";
@@ -388,6 +389,53 @@ function Cells({ cells, items, names }: { cells: NonNullable<Items[number]["cell
   );
 }
 
+/** Who a schedule's Jobs and subscription are: the item's ownership asks, shown as their own line when the card can say it. */
+const OWNERSHIP = new Set(["takeOver", "workspaceKey"]);
+
+type Shown = { runsOn?: { owner: string | null; workspaceKey: boolean }; owner?: string | null; newSchedule?: true };
+type RunsOnWords = { label: "label" | "whose"; before: string | null; after: string; takesOver: boolean };
+
+/**
+ * What a schedule runs on once the item is made, beside what it runs on now (read when it was proposed): "Workspace model key →
+ * Your subscription". A new schedule is its approver's unless put on the key; another trigger taken over changes only whose its
+ * Jobs are. Null when the item changes neither, or the card can't say it: its fields are then shown as they are.
+ */
+function runsOnOf(item: Items[number], t: TFunction<"questions">): RunsOnWords | null {
+  const input = (item.input ?? {}) as { takeOver?: unknown; workspaceKey?: unknown; config?: { kind?: unknown } };
+  const shown = (item.shown ?? {}) as Shown;
+  const takesOver = input.takeOver === true;
+  const onKey = (key: boolean) => (key ? t("proposal.runsOn.key") : null);
+  const made = (item.tool === "triggers_create" && input.config?.kind === "schedule") || shown.newSchedule;
+  if (made) return { label: "label", before: null, after: onKey(input.workspaceKey === true) ?? t("proposal.runsOn.yours"), takesOver: false };
+  if (item.tool === "triggers_update" && shown.owner !== undefined && takesOver)
+    return {
+      label: "whose",
+      before: shown.owner ? t("proposal.runsOn.theirJobs", { name: shown.owner }) : null,
+      after: t("proposal.runsOn.yourJobs"),
+      takesOver,
+    };
+  const was = shown.runsOn;
+  if (!was || (input.takeOver === undefined && input.workspaceKey === undefined)) return null;
+  const before = onKey(was.workspaceKey || !was.owner) ?? t("proposal.runsOn.theirs", { name: was.owner });
+  const key = typeof input.workspaceKey === "boolean" ? input.workspaceKey : was.workspaceKey;
+  // Off the key without taking it over is approved only by its owner: their own subscription.
+  const after = onKey(key) ?? (takesOver || input.workspaceKey === false ? t("proposal.runsOn.yours") : before);
+  return { label: "label", before, after, takesOver };
+}
+
+function RunsOnLine({ words }: { words: RunsOnWords }) {
+  const { t } = useTranslation("questions");
+  return (
+    <div className="contents">
+      <dt className="mt-2 text-muted @md:mt-0">{t(`proposal.runsOn.${words.label}`)}</dt>
+      <dd className="min-w-0">
+        {words.before === null ? words.after : `${words.before} → ${words.after}`}
+        {words.takesOver && <span className="block text-muted">{t("proposal.runsOn.takesOver")}</span>}
+      </dd>
+    </div>
+  );
+}
+
 /** A field of an agent that an update gives, as it is now and as it becomes (kept visible when equal: nothing is hidden by comparing with the live row). */
 function Change({ before, after, ...rest }: { before: unknown; after: unknown; name: string; items: Items; names: ProposalView["names"]; isRef: boolean }) {
   const { t } = useTranslation("questions");
@@ -674,6 +722,7 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
       <ol aria-label={label ?? t("proposal.label")} className="@container min-w-0 space-y-4 [overflow-wrap:anywhere]">
         {proposal.items.map((item, i) => {
           const names = namesAt(proposal.names, item);
+          const runsOn = item.tool.startsWith("triggers_") || item.tool === "workflows_save" ? runsOnOf(item, t) : null;
           return only && !only.includes(i) ? null : (
             <li key={i} className="rounded-2xl bg-row p-3 @md:p-4">
               <p className="font-heading text-base font-semibold tracking-tight">
@@ -703,7 +752,8 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
                         !(item.tools && name === "toolPermissions") &&
                         !(item.tool === "fields_retype" && name === "dryRun") &&
                         // Shown as the checkpoint's before.
-                        !(item.tool === "workspace_set_checkpoint" && name === "before"),
+                        !(item.tool === "workspace_set_checkpoint" && name === "before") &&
+                        !(runsOn && OWNERSHIP.has(name)),
                     )
                     .map(([name, value]) => (
                       <div key={name} className="contents">
@@ -755,6 +805,7 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
                         </dd>
                       </div>
                     ))}
+                  {runsOn && <RunsOnLine words={runsOn} />}
                 </dl>
               )}
             </li>

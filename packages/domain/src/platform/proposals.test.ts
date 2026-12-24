@@ -200,6 +200,46 @@ test("a trigger's change shows its fields as they are now beside what they becom
   expect(view2!.before).toBeUndefined();
 });
 
+test("Runs on in a proposal: its owner approves their own subscription; someone else's approval can't set it, nor an agent alone", async () => {
+  const s = await setup();
+  const { context } = s;
+  const { db } = context;
+  const config = { kind: "schedule" as const, cron: "0 9 * * *", timezone: "UTC" };
+  const daily = await call(router.triggers.create, { agentId: s.agent.id, name: "Daily", instructions: "Work.", config, workspaceKey: true }, { context });
+  const row = async () => (await db.select().from(triggers).where(eq(triggers.id, daily.id)))[0]!;
+  // An agent alone sets neither: it needs an approved proposal.
+  expect(await s.tool("triggers_update", { id: daily.id, workspaceKey: false })).toMatchObject({ ok: false });
+  // John's own Job: he takes his schedule off the key by approving it himself, and the card says what it runs on now.
+  const own = s.idOf(await s.propose([{ tool: "triggers_update", input: { id: daily.id, workspaceKey: false } }]));
+  expect((await proposalView(db, context.ownerId, own))!.items[0]!.shown).toEqual({ runsOn: { owner: expect.any(String), workspaceKey: true } });
+  await s.settle(own, "approved");
+  expect(await s.tool("proposal_apply", { proposalId: own })).toMatchObject({ ok: true });
+  expect(await row()).toMatchObject({ ownerId: context.ownerId, workspaceKey: false });
+  // Back on the key; Jane's Job can't propose John's subscription: refused before anyone is asked, saying whose approval it needs.
+  await call(router.triggers.update, { id: daily.id, workspaceKey: true }, { context });
+  const jane = await personContext(context, "jane", "manager");
+  const janes: JobIdentity = { ...s.job, runId: (await call(router.jobs.start, { triggerId: s.trigger.id }, { context: jane })).runId, ownerId: "jane" };
+  expect(await s.propose([{ tool: "triggers_update", input: { id: daily.id, workspaceKey: false } }], janes)).toMatchObject({
+    ok: false,
+    error: expect.stringMatching(/only .+ may take this schedule off the workspace's model key/),
+  });
+  // Approved by Jane all the same, applying it is refused: the approver is read as it writes.
+  const asked = s.idOf(await s.propose([{ tool: "triggers_update", input: { id: daily.id, workspaceKey: false } }]));
+  await approveAs(db, asked, "jane");
+  expect(await s.tool("proposal_apply", { proposalId: asked })).toMatchObject({ ok: true });
+  expect(await row()).toMatchObject({ ownerId: context.ownerId, workspaceKey: true });
+  // Taking it over says what it runs on then, so the card shows what is approved.
+  expect(await s.propose([{ tool: "triggers_update", input: { id: daily.id, takeOver: true } }], janes)).toMatchObject({
+    ok: false,
+    error: expect.stringMatching(/taking a schedule over says what it runs on/),
+  });
+  // Taking it over is hers to approve: it becomes Jane's, on her subscription.
+  const mine = s.idOf(await s.propose([{ tool: "triggers_update", input: { id: daily.id, takeOver: true, workspaceKey: false } }], janes));
+  await approveAs(db, mine, "jane");
+  expect(await s.tool("proposal_apply", { proposalId: mine }, janes)).toMatchObject({ ok: true });
+  expect(await row()).toMatchObject({ ownerId: "jane", workspaceKey: false });
+});
+
 test("the card gets the fields of the tables it changes as they are now, until it is decided", async () => {
   const s = await setup();
   const db = s.context.db;
