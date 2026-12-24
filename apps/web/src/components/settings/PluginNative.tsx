@@ -96,7 +96,6 @@ export function RunsNatively({ after, before }: { after: NativeEntry[]; before?:
 
 export type NativePreview = Awaited<ReturnType<typeof api.plugins.nativePreview>>;
 
-/** Approving a plugin's current commit for native execution: what it runs, against the pinned revision, then Approve. Mount it only while open. */
 /** A sheet's action: busy while it runs, and its refusal (or `fallback`) shown once it fails. */
 export function useRun(fallback: string) {
   const [busy, setBusy] = useState(false);
@@ -115,6 +114,7 @@ export function useRun(fallback: string) {
   return { busy, error, setError, run };
 }
 
+/** Approving a plugin's current commit for native execution: what it runs, against the pinned revision, then Approve. Mount it only while open. */
 export function NativeApproveSheet({
   plugin: { id, name, description },
   preview: shownFirst,
