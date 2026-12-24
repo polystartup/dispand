@@ -21,7 +21,7 @@ A Job has a person: who wrote in the chat or pressed the button, or, for a sched
 ## Where to see Jobs
 
 - **Your work** (open the account menu, then **Your work**): every run of yours in this workspace, newest first, including the Jobs of the triggers you own. It lists workflow runs, Jobs and chats, each with its status, its spend, when it started and how long it took. Select **Load more** for older ones.
-- The agent's **Jobs** tab: each Job of the agent you may read, with the trigger that started it and, when it isn't yours, whose it is. A Job waiting on a consult shows "waiting on {agent}". The tab says "No Job yet" until a trigger fires.
+- The agent's **Jobs** tab: each Job of the agent you may read, with the trigger that started it (**Manual**, **Scheduled for** a time, **Table change**, **Poll**, **Webhook**, **Consulted by another agent**, **Plugin changes** or **AI app**) and, when it isn't yours, whose it is. A Job waiting on a consult shows "waiting on {agent}". The tab says "No Job yet" until a trigger fires.
 - The account menu, then **Workflows**, then the **Runs** tab: the workspace's latest runs you may read, workflow runs and Jobs, whoever started them. See [Workflows](workflows.md).
 - A Job card inside a chat, with **Open**.
 
