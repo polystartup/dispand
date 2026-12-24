@@ -19,9 +19,9 @@ vi.mock("@dispand/domain", async (actual) => {
   return { ...domain, logError: logError.mockImplementation(domain.logError) };
 });
 
-afterEach(() => {
+afterEach(async () => {
   vi.restoreAllMocks();
-  stopTelemetry();
+  await stopTelemetry();
 });
 
 /** Everything printed while `run` runs: the console's methods and both streams. */

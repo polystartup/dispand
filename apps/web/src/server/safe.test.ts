@@ -14,9 +14,9 @@ vi.mock("@dispand/domain", async (actual) => {
   return { ...domain, logError: logError.mockImplementation(domain.logError) };
 });
 
-afterEach(() => {
+afterEach(async () => {
   vi.restoreAllMocks();
-  stopTelemetry();
+  await stopTelemetry();
 });
 
 test("unexpected errors are logged without their words and replaced by a generic one", async () => {
