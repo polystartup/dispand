@@ -13,6 +13,7 @@ import {
   FileRecord,
   FORMAT,
   type Kind,
+  KINDS,
   MANIFEST,
   Manifest,
   MAX_ENTRIES,
@@ -86,7 +87,9 @@ export async function writeArchive(out: EntryWriter, model: ArchiveModel, writte
   }
 
   // What is held whole is checked first: a name to change is said before anything is written.
-  for (const kind of ["tables", "fields", "files"] as const) checkCount(kind, model[kind].length);
+  for (const kind of ["tables", "fields"] as const) checkCount(kind, model[kind].length);
+  // The README and each kind's records have an entry too.
+  if (1 + KINDS.length + model.files.length > MAX_ENTRIES) refuse("archive.tooManyEntries", { max: MAX_ENTRIES });
   const tables = byId(
     model.tables.map(({ id, name, primitive, parentFieldId, parentRequired }) =>
       parseRecord(TableRecord, { id, name, primitive, parentFieldId, parentRequired }, id),
