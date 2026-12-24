@@ -23,7 +23,7 @@ A reply joins the original's conversation. A draft reply keeps the original's su
 
 When an agent asks to send, the question shows the whole message: the addresses, the subject and the text. What you approve is exactly what goes out. A draft you edit in your mail app afterwards is never sent by Dispand.
 
-If Microsoft's answer to a send or a draft is lost, the agent is told that it may have gone through, and to check Sent Items or Drafts before trying again.
+If Microsoft's answer to a send or a draft is lost, or doesn't come within 45 seconds, the agent is told that it may have gone through, and to check Sent Items or Drafts before trying again.
 
 See [Tool permissions](../inbox/permissions.md) to change what asks first.
 
