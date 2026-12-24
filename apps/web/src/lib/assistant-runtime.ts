@@ -252,6 +252,11 @@ export function proposalStacks(messages: ThreadMessageLike[], isProposal: (quest
   return stacks;
 }
 
+// One message per group of rows, by its first row, kept while all it is made of is the same: the
+// library renders a message again when its object changes, so a streamed piece renders only its own turn.
+type Group = { rows: ThreadMessageLike[]; since: number | null; active: boolean; running: boolean; message: ThreadMessageLike };
+const grouped = new WeakMap<ThreadMessageLike, Group>();
+
 /**
  * A turn's agent rows (its words and tool traces, never a card or a question: those stay whole in
  * the thread) become one message: the work (its interim words and traces, one tool part holding
@@ -278,6 +283,18 @@ function groupWork(messages: ThreadMessageLike[], live: boolean, startedAt: numb
     const first = rows[0]!;
     const last = rows.at(-1)!;
     const running = tail && live;
+    const known = grouped.get(first);
+    if (
+      known?.since === since &&
+      known.active === active &&
+      known.running === running &&
+      known.rows.length === rows.length &&
+      known.rows.every((m, i) => m === rows[i])
+    ) {
+      out.push(known.message);
+      rows = [];
+      return;
+    }
     // The answer is the last words, even when a tool call follows them (submit_outputs): never hidden in the work. While the turn runs, only the last row can be it.
     const answer = active ? (isText(last) ? last : null) : (rows.findLast(isText) ?? null);
     const steps = rows
@@ -296,13 +313,15 @@ function groupWork(messages: ThreadMessageLike[], live: boolean, startedAt: numb
         workPart(String(first.id), { from: since ?? timeOf(first), to: ended ?? timeOf(last), live: running, steps }),
         ...(answer ? partsOf(answer) : []),
       ];
-      out.push({
+      const message: ThreadMessageLike = {
         id: first.id,
         role: "assistant",
         createdAt: first.createdAt,
         content: content as never,
         ...(ended === undefined ? {} : { metadata: { custom: { endedAt: ended } } }),
-      });
+      };
+      grouped.set(first, { rows, since, active, running, message });
+      out.push(message);
     }
     rows = [];
   };
