@@ -35,19 +35,18 @@ export function AccessTokens() {
         <p role="status">{t("loading")}</p>
       ) : (
         <>
+          {/* One place for every state: a made token lives in this component's state, and a list read again must not unmount it. */}
+          {reads && <NewToken />}
           {tokens.data.mine.length === 0 ? (
             <Empty title={t("accessTokens.emptyTitle")} text={t("accessTokens.emptyText")}>
-              {reads && <NewToken />}
+              {null}
             </Empty>
           ) : (
-            <>
-              {reads && <NewToken />}
-              <List>
-                {tokens.data.mine.map((token) => (
-                  <Row key={token.id} token={token} />
-                ))}
-              </List>
-            </>
+            <List>
+              {tokens.data.mine.map((token) => (
+                <Row key={token.id} token={token} />
+              ))}
+            </List>
           )}
           {tokens.data.others && tokens.data.others.length > 0 && (
             <List>
@@ -67,7 +66,7 @@ function Row({ token }: Readonly<{ token: Token }>) {
   const { date, relative } = useFormat();
   const [now] = useState(Date.now);
   const ended = token.endsAt.getTime() <= now;
-  const since = token.lastUsedAt ? now - token.lastUsedAt.getTime() : 0;
+  const since = token.lastUsedAt ? Math.max(0, now - token.lastUsedAt.getTime()) : 0;
   const when = !token.lastUsedAt
     ? ""
     : since < 3600_000
@@ -99,9 +98,12 @@ function Revoke({ token }: Readonly<{ token: Token }>) {
   const { t } = useTranslation(["settings", "common"]);
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [revoked, setRevoked] = useState(false);
+  const label = { name: token.name, prefix: token.prefix, person: token.person };
   const end = useMutation(
     orpc.accessTokens.revoke.mutationOptions({
       onSuccess: async () => {
+        setRevoked(true);
         setOpen(false);
         await queryClient.invalidateQueries({ queryKey: orpc.accessTokens.list.key() });
       },
@@ -117,12 +119,24 @@ function Revoke({ token }: Readonly<{ token: Token }>) {
       }}
     >
       <DialogTrigger asChild>
-        <Button size="sm" variant="outline" className="self-start" aria-label={t("accessTokens.revokeNamed", { name: token.name })}>
+        <Button
+          size="sm"
+          variant="outline"
+          className="self-start"
+          aria-label={t(token.person ? "accessTokens.revokeNamedBy" : "accessTokens.revokeNamed", label)}
+        >
           {t("accessTokens.revoke")}
         </Button>
       </DialogTrigger>
-      <DialogContent>
-        <DialogTitle>{t("accessTokens.confirm", { name: token.name })}</DialogTitle>
+      <DialogContent
+        onCloseAutoFocus={(e) => {
+          // The row, and the Revoke button that had focus, are gone.
+          if (!revoked) return;
+          e.preventDefault();
+          document.getElementById("access-tokens")?.focus();
+        }}
+      >
+        <DialogTitle>{t(token.person ? "accessTokens.confirmBy" : "accessTokens.confirm", label)}</DialogTitle>
         <DialogDescription>{t("accessTokens.effect")}</DialogDescription>
         <form
           className="flex justify-end gap-2"

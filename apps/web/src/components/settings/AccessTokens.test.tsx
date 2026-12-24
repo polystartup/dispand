@@ -37,7 +37,7 @@ function mount() {
   );
 }
 
-test("no tokens says so and offers New token; a reader sees the list without the button", async () => {
+test("no tokens says so and offers New token; a reader sees their own tokens, can revoke them, and has no New token", async () => {
   fake.accessTokens.list.mockResolvedValue({ mine: [], others: null });
   mount();
   expect(await screen.findByText("No access tokens. Make one to let a script read this workspace.")).toBeTruthy();
@@ -48,6 +48,62 @@ test("no tokens says so and offers New token; a reader sees the list without the
   mount();
   expect(await screen.findByText("Monthly report")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "New token" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Revoke Monthly report (dpt_k3J9)" })).toBeTruthy();
+});
+
+test("the dialog and its token survive the list turning from empty into one row, and Done leaves focus on New token", async () => {
+  fake.accessTokens.list.mockResolvedValue({ mine: [], others: null });
+  fake.accessTokens.create.mockResolvedValue(made);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <I18nextProvider i18n={createI18n("en")}>
+      <QueryClientProvider client={client}>
+        <AccessTokens />
+      </QueryClientProvider>
+    </I18nextProvider>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "New token" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Weekly" } });
+  fireEvent.click(within(dialog).getByRole("checkbox", { name: "Table rows" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Make token" }));
+  await within(dialog).findByLabelText("Your token");
+  fake.accessTokens.list.mockResolvedValue({ mine: [{ ...row, id: "tok_2", name: "Weekly" }], others: null });
+  await client.invalidateQueries();
+  await waitFor(() => expect(fake.accessTokens.list).toHaveBeenCalledTimes(2));
+  expect(((await within(screen.getByRole("dialog")).findByLabelText("Your token")) as HTMLInputElement).value).toBe(made.token);
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Done" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "New token" })));
+});
+
+test("a use later than now reads as just now, never in the future", async () => {
+  fake.accessTokens.list.mockResolvedValue({ mine: [{ ...row, lastUsedAt: new Date(Date.now() + 600_000) }], others: null });
+  mount();
+  expect(await screen.findByText(`ends ${date(ends)}, last used this minute`)).toBeTruthy();
+});
+
+test("two tokens with one name are told apart by prefix and person, on the button and in the confirmation", async () => {
+  role.current = "manager";
+  fake.accessTokens.list.mockResolvedValue({
+    mine: [row],
+    others: [{ ...row, id: "tok_9", prefix: "dpt_Zz11", person: "Pat" }],
+  });
+  fake.accessTokens.revoke.mockResolvedValue({ revoked: true });
+  mount();
+  expect((await screen.findAllByRole("button", { name: "Revoke Monthly report (dpt_k3J9)" })).length).toBe(1);
+  fireEvent.click(await screen.findByRole("button", { name: "Revoke Pat's Monthly report (dpt_Zz11)" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText("Revoke Pat's Monthly report (dpt_Zz11)?")).toBeTruthy();
+});
+
+test("after a revoke, focus moves to the section heading", async () => {
+  fake.accessTokens.list.mockResolvedValueOnce({ mine: [row], others: null }).mockResolvedValue({ mine: [], others: null });
+  fake.accessTokens.revoke.mockResolvedValue({ revoked: true });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Revoke Monthly report (dpt_k3J9)" }));
+  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Revoke token" }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Access tokens" })));
 });
 
 test("a failed list says to reload", async () => {
@@ -143,9 +199,9 @@ test("rows show name, prefix, what it reads, end and last use; Revoke asks first
   expect(screen.getByText("Jobs: status and results, Table rows")).toBeTruthy();
   expect(screen.getByText(`ends ${date(ends)}, never used`)).toBeTruthy();
   expect(screen.getByText("ended, last used 3 days ago")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Revoke Monthly report" }));
+  fireEvent.click(screen.getByRole("button", { name: "Revoke Monthly report (dpt_k3J9)" }));
   const dialog = await screen.findByRole("dialog");
-  expect(within(dialog).getByText("Revoke Monthly report?")).toBeTruthy();
+  expect(within(dialog).getByText("Revoke Monthly report (dpt_k3J9)?")).toBeTruthy();
   expect(within(dialog).getByText("Scripts using it stop at once.")).toBeTruthy();
   fireEvent.click(within(dialog).getByRole("button", { name: "Revoke token" }));
   await waitFor(() => expect(fake.accessTokens.revoke).toHaveBeenCalledWith({ tokenId: "tok_1" }, expect.anything()));
@@ -157,5 +213,5 @@ test("a manager also sees other people's tokens, by person", async () => {
   fake.accessTokens.list.mockResolvedValue({ mine: [], others: [{ ...row, id: "tok_9", person: "Pat" }] });
   mount();
   expect(await screen.findByText("Pat: Monthly report")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Revoke Monthly report" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Revoke Pat's Monthly report (dpt_k3J9)" })).toBeTruthy();
 });
