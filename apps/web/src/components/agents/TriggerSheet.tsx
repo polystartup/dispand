@@ -202,8 +202,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
             <div
               role="radiogroup"
               aria-label={t("sheet.starts")}
-              className="grid gap-1 rounded-xl bg-active p-1"
-              style={{ gridTemplateColumns: `repeat(${choices.length}, minmax(0, 1fr))` }}
+              className={cn("grid gap-1 rounded-xl bg-active p-1", choices.length > 1 && "grid-cols-2", choices.length > 2 && "sm:grid-cols-3")}
             >
               {choices.map((s) => (
                 <button
