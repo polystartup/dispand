@@ -78,7 +78,7 @@ import { nextActions, outputsFor } from "./next-actions.ts";
 import { consultRights } from "../agents/consults.ts";
 import { escalationRights } from "../agents/escalations.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
-import { next, refusedOf, take, type Refused } from "./slots.ts";
+import { next, refusedOf, seesRunners, take, type Refused } from "./slots.ts";
 import { BudgetHolds } from "./budget-holds.ts";
 import { type ChatMessage, Chats } from "./chats.ts";
 import { type AnswerCheck, QuestionFlow } from "./question-flow.ts";
@@ -292,6 +292,8 @@ export class Engine {
     /** Asked before work on a step's place (`PlaceGate`); without one, nothing is asked. */
     private readonly gate?: PlaceGate,
   ) {
+    // A rule step is handed a harness only on a runner this process sees connected (`slots.ts`).
+    seesRunners(db, (runnerId) => this.adapter.runnerOnline?.(runnerId) ?? true);
     this.checkpoints = new Checkpoints(db, { publish: (out) => this.publish(out), stopIn: (tx, runId, out, reason) => this.stopIn(tx, runId, out, reason) });
     this.budgets = new BudgetHolds(db, {
       publish: (out) => this.publish(out),
@@ -1277,13 +1279,21 @@ export class Engine {
   }
 
   /** What budgets held goes on once none holds it (`BudgetHolds.releaseBudgets`). */
-  releaseBudgets(workspaceId?: string, why?: ResumedWhy): Promise<number> {
-    return this.budgets.releaseBudgets(workspaceId, why);
+  async releaseBudgets(workspaceId?: string, why?: ResumedWhy): Promise<number> {
+    const resumed = await this.budgets.releaseBudgets(workspaceId, why);
+    // A rule step waiting on harnesses some of whose connections a budget held.
+    await this.wakeWaiting(workspaceId ? { workspaceId } : {});
+    return resumed;
   }
 
   /** A budget of `workspaceId` changed in `tx`: returns what releases its work once `tx` commits (`BudgetHolds.budgetChanged`). */
-  budgetChanged(tx: Tx, workspaceId: string, why?: Exclude<ResumedWhy, "reset">): Promise<() => Promise<void>> {
-    return this.budgets.budgetChanged(tx, workspaceId, why);
+  async budgetChanged(tx: Tx, workspaceId: string, why?: Exclude<ResumedWhy, "reset">): Promise<() => Promise<void>> {
+    const release = await this.budgets.budgetChanged(tx, workspaceId, why);
+    // And the rule steps waiting on harnesses some of whose connections a budget held.
+    return async () => {
+      await release();
+      await this.wakeWaiting({ workspaceId });
+    };
   }
 
   /** One event of a session, from the runner `from.runnerId` (events for another runner's session are ignored). */
@@ -1544,6 +1554,8 @@ export class Engine {
     // just before the process stopped (`pending_action`), start as their runs advance below.
     const queuedOn = await this.db.selectDistinct({ harnessId: stepRuns.harnessId }).from(stepRuns).where(queuedStep);
     for (const { harnessId } of queuedOn) if (harnessId) await this.db.transaction((tx) => next(tx, harnessId, this.refused));
+    // And the other harnesses rule steps wait on (`SessionStarts.wait`).
+    await this.wakeWaiting();
     const active = await this.db.select({ id: runs.id }).from(runs).where(activeRun);
     // Each run's work in its own scope (`inRunScope`).
     for (const { id } of active) {
@@ -1605,6 +1617,35 @@ export class Engine {
       if (record && was) await record(tx, was);
       return next(tx, harnessId, this.refused);
     });
+    await this.handedOn(handed);
+  }
+
+  /**
+   * Rule steps waiting on several harnesses (`SessionStarts.wait`) are offered those harnesses' free slots again, after
+   * what may have made one of their connections available: their runner back (`reconcile`), an enrollment made or
+   * signed in again (`runners/subscriptions.ts`), budgets released. Only that runner's harnesses, or that workspace's.
+   */
+  async wakeWaiting(only: { runnerId?: string; workspaceId?: string } = {}): Promise<void> {
+    // A runner's own harnesses only: what waits elsewhere is never read for it.
+    if (only.runnerId) {
+      const own = await this.db.select({ id: harnesses.id }).from(harnesses).where(eq(harnesses.runnerId, only.runnerId));
+      for (const { id } of own) await this.handedOn(await this.db.transaction((tx) => next(tx, id, this.refused)));
+      return;
+    }
+    const waiting = await this.db
+      .select({ candidates: stepRuns.candidates })
+      .from(stepRuns)
+      .innerJoin(runs, eq(runs.id, stepRuns.runId))
+      .where(and(isNotNull(stepRuns.candidates), isNotNull(stepRuns.queuedAt), only.workspaceId ? eq(runs.workspaceId, only.workspaceId) : undefined));
+    const ids = [...new Set(waiting.flatMap((w) => (w.candidates ?? []).map((c) => c.harnessId)))];
+    if (!ids.length) return;
+    // Those of a runner this process doesn't see are passed over there (`slots.ts`).
+    const rooms = await this.db.select({ id: harnesses.id }).from(harnesses).where(inArray(harnesses.id, ids));
+    for (const { id } of rooms) await this.handedOn(await this.db.transaction((tx) => next(tx, id, this.refused)));
+  }
+
+  /** Steps just handed a slot do what they waited to do (`handOver`). */
+  private async handedOn(handed: string[]) {
     if (handed.length === 0) return;
     const rows = await this.db.select({ id: stepRuns.id, runId: stepRuns.runId }).from(stepRuns).where(inArray(stepRuns.id, handed));
     for (const r of rows) this.publish([{ type: "slot", runId: r.runId, stepId: r.id }]);
@@ -1714,8 +1755,10 @@ export class Engine {
   }
 
   /** A runner is back, its earlier events handled: each session still open on it is decided; throws on failure (`SessionResumes.reconcile`). */
-  reconcile(runnerId: string, listed: readonly (string | HeldSession)[], connection?: string): Promise<void> {
-    return this.resumes.reconcile(runnerId, listed, connection);
+  async reconcile(runnerId: string, listed: readonly (string | HeldSession)[], connection?: string): Promise<void> {
+    await this.resumes.reconcile(runnerId, listed, connection);
+    // Its harnesses' free slots, for the rule steps waiting on them: it reported its subscriptions just before.
+    if (runnerId !== CLOUD_SOURCE) await this.wakeWaiting({ runnerId });
   }
 
   /** Execution reports own activity; receiving work or holding a slot does not prove a turn started. */

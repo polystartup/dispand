@@ -553,6 +553,8 @@ export function createEngine(db: Db, hub: RunnerHub, secrets: SecretBox, dataEve
     // A setup card that waited on this runner: its conversation carries on.
     void wakeSetupsOnRunner({ db, hub, engine }, runnerId).catch((err: unknown) => logError("setup wakes failed on connect", err, { runnerId }));
   });
+  // A subscription enrolled or signed in again: rule steps waiting on its runner's harnesses may take it.
+  hub.onSubscribed((runnerId) => engine.wakeWaiting({ runnerId }));
   cloud.onEvent((sessionId, event, seq) => inSessionRun(sessionId, () => engine.onCloudEvent(sessionId, event, seq)));
   return engine;
 }

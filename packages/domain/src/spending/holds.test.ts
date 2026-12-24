@@ -272,9 +272,9 @@ test("every check of whether a run may work asks about its step's budget, but se
   // Without a step: the two that hold nothing (the organization gate is off for them too), a cloud turn's claim, which asks the
   // budget itself under its step's lock, and the cloud recovery, whose model calls are each checked.
   expect(calls.filter(({ args }) => args.length < 4).map(({ file, args }) => [file, args.join(", ")])).toEqual([
-    ["chats.ts", "tx, runId, null"],
+    ["chats.ts", "tx, runId, REFUSES_NONE"],
     ["chats.ts", "tx, step.runId, this.refused"],
-    ["consulting.ts", "tx, runId, null"],
+    ["consulting.ts", "tx, runId, REFUSES_NONE"],
     ["engine.ts", "this.db, runId, this.refused"],
   ]);
 });

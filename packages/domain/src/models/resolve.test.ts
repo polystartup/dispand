@@ -84,7 +84,9 @@ test("a subscription-only rule waits for its busy subscription, never takes the 
   await setRule(rule({ billing: ["user"] }));
   expect((await job("mia")).status).toBe("running");
   const waiting = await job("mia");
-  expect(waiting.matched).toMatchObject({ harnessId: codex.id, billing: "user" });
+  expect(waiting.matched).toBeNull();
+  expect(waiting.candidates?.[0]).toMatchObject({ harnessId: codex.id, billing: "user" });
+  expect(waiting.candidates!.every((c) => c.billing === "user")).toBe(true);
   expect(waiting.queuedAt).not.toBeNull();
   const owners = await job(context.ownerId);
   expect(owners.status).toBe("failed");

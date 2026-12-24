@@ -150,7 +150,8 @@ export const METRICS = {
   // Ids are the owner's few harnesses, never user content.
   "dispand.harness.working": ["dispand.harness.id", "dispand.harness.kind"],
   "dispand.harness.queued": ["dispand.harness.id", "dispand.harness.kind"],
-  "dispand.harness.queue_wait": ["dispand.queue.class"],
+  // `dispand.queue.rule`: a "Match tags" step, handed one of the harnesses it waited on.
+  "dispand.harness.queue_wait": ["dispand.queue.class", "dispand.queue.rule"],
   "dispand.runner.connections": ["dispand.result"],
   "dispand.runner.messages": ["dispand.message.type"],
   "dispand.runner.disconnects": [],
