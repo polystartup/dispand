@@ -371,8 +371,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **An OAuth tool's tokens, client secret and code verifier never leave the server.**
   [`oauth.test.ts`](packages/domain/src/tools/oauth.test.ts): "a redirect to another origin during the token exchange is refused: no code, verifier or secret reaches it",
   "what the server sends back is redacted of the tool's client secret and tokens".
-- **The install's Google OAuth client goes only to Google, for the catalog's Gmail tool, and refreshes use the client that signed in.**
-  [`provided-client.test.ts`](packages/domain/src/tools/provided-client.test.ts): "a Gmail server naming another authorization server never gets the install's client",
+- **Each OAuth client the install provides goes only to its vendor, for that vendor's catalog tools, and refreshes use the client that signed in.**
+  [`provided-client.test.ts`](packages/domain/src/tools/provided-client.test.ts): "every vendor's client is offered to that vendor's entries alone, and each goes to an https issuer",
+  "a Gmail server naming another authorization server never gets the install's client",
+  "the binding: each Google entry at its own address, exactly, and nothing else",
   "a look-alike address, or a custom tool at Google's address, signs in without the install's client",
   "the install's client %s between sign-in and refresh: the tool asks to re-authorize, and no secret is sent".
 - **The install's Microsoft client goes only to Microsoft's sign-in, for the catalog's Microsoft mail and calendar tools, and their tokens only to Graph.**
