@@ -103,6 +103,9 @@ function show(config: Partial<Config> = {}, language: "en" | "fr" = "en") {
 }
 const chart = () => screen.findByRole<HTMLInputElement>("slider");
 const marks = (slot: string) => [...document.querySelectorAll<SVGElement>(`[data-slot=${slot}]`)];
+// jsdom has no PointerEvent with a place and a kind.
+const point = (type: string, clientX: number, pointerType: string) =>
+  act(() => void marks("chart-plot")[0]!.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, clientX, clientY: 100 }), { pointerType })));
 const labels = () => marks("chart-label").map((l) => l.textContent);
 const readout = () => document.querySelector("[data-slot=chart-readout]")!.textContent.replace(/\s/g, " ");
 
@@ -161,10 +164,7 @@ test("pointing at a bar fills the read-out and shows a tooltip; a tap fills the 
   fake.rows.summary.mockResolvedValue(statuses);
   show();
   await chart();
-  const plot = document.querySelector("[data-slot=chart-plot]")!;
-  // jsdom has no PointerEvent with a place and a kind.
-  const point = (type: string, clientX: number, pointerType: string) =>
-    act(() => void plot.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, clientX, clientY: 100 }), { pointerType })));
+  const plot = marks("chart-plot")[0]!;
   point("pointermove", 630, "mouse");
   expect(readout()).toBe("(empty): 300");
   expect(marks("chart-tooltip")[0]!.textContent).toBe("(empty): 300");
@@ -423,4 +423,77 @@ test("under dates, the empty group's name is at its own bar", async () => {
     ) + 12;
   const label = marks("chart-label").at(-1)!.style;
   expect(parseFloat(label.left) + parseFloat(label.width) / 2).toBeCloseTo(bar);
+});
+
+test("a grouping field retyped while the page is open never draws the old groups as dates, whichever read comes first", async () => {
+  const retyped = (type: "single-select" | "date") => ({
+    ...table,
+    fields: [...table.fields.filter((f) => f.id !== "f_status"), field("f_status", "Status", type)],
+  });
+  const days = summary([
+    { key: "2026-01-01", value: "10" },
+    { key: "2026-01-02", value: "40" },
+  ]);
+  // The fields first: the chart waits for its groups.
+  fake.rows.summary.mockResolvedValue(statuses);
+  const client = show({ showAs: "line" });
+  await chart();
+  let answer!: (value: typeof days) => void;
+  fake.tables.get.mockResolvedValue(retyped("date"));
+  fake.rows.summary.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+  act(() => void client.invalidateQueries());
+  await screen.findByText("Loading…");
+  expect(screen.queryByRole("slider")).toBeNull();
+  await act(async () => answer(days));
+  expect((await chart()).getAttribute("aria-label")).toContain("Line chart: Sum of Amount by Status, per day, from Jan 1, 2026 to Jan 2, 2026.");
+
+  // Back to a single select, the fields last: names that aren't dates, then none that are.
+  let fields!: (value: ReturnType<typeof retyped>) => void;
+  fake.rows.summary.mockResolvedValue(statuses);
+  fake.tables.get.mockReturnValue(new Promise((resolve) => (fields = resolve)));
+  act(() => void client.invalidateQueries());
+  await screen.findByText("Loading…");
+  await act(async () => fields(retyped("single-select")));
+  expect((await chart()).getAttribute("aria-label")).toContain("Bar chart: Sum of Amount by Status. 3 groups.");
+  // The groups last: days stand as names for a moment.
+  fake.rows.summary.mockResolvedValue(days);
+  await act(() => client.invalidateQueries());
+  expect((await chart()).getAttribute("aria-label")).toContain("Bar chart");
+});
+
+test("groups that never came for a retyped field say why, with the way to ask again", async () => {
+  fake.rows.summary.mockResolvedValueOnce(statuses).mockRejectedValue(new Error("down"));
+  const client = show();
+  await chart();
+  fake.tables.get.mockResolvedValue({ ...table, fields: [field("f_amount", "Amount", "number"), field("f_status", "Status", "date")] });
+  await act(() => client.invalidateQueries());
+  await screen.findByText("Could not work out the figure. Try again.");
+  expect(screen.queryByText("Loading…")).toBeNull();
+  fake.rows.summary.mockResolvedValue(summary([{ key: "2026-01-01", value: "10" }]));
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await chart();
+});
+
+test("a refresh the server refuses says why under the chart, and a first read that failed can be asked again", async () => {
+  const words = "“Amount” doesn't hold numbers.";
+  fake.rows.summary.mockResolvedValueOnce(statuses).mockRejectedValue(refused("BAD_REQUEST", words));
+  const client = show();
+  await chart();
+  await act(() => client.invalidateQueries());
+  await screen.findByText(words);
+  expect(marks("chart-bar")).toHaveLength(3);
+  cleanup();
+  fake.rows.summary.mockReset();
+  fake.rows.summary.mockRejectedValueOnce(new Error("down")).mockResolvedValue(statuses);
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  await chart();
+});
+
+test("a table that could not be read says so instead of loading for ever", async () => {
+  fake.tables.get.mockRejectedValue(new Error("secret"));
+  fake.rows.summary.mockResolvedValue(statuses);
+  show();
+  await screen.findByText("Could not load this table.");
+  expect(screen.queryByText("Loading…")).toBeNull();
 });

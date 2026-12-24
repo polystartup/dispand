@@ -6,11 +6,10 @@ import { Switch } from "@/components/ui/switch";
 import type { Group } from "../charts/plot.ts";
 import { SummaryChart } from "../charts/SummaryChart.tsx";
 import { useFormat } from "../../lib/format.ts";
-import { refusal } from "../../lib/refusal.ts";
 import { figureText } from "../data/use-totals.ts";
 import { DataWidgetSettings } from "../dashboard/DataWidgetSettings.tsx";
 import { dayDate } from "../spending/days.ts";
-import { ChartLoading, type ChartWidgetData, DataWidgetFrame, measureText, OpenInData } from "./data-widget.tsx";
+import { ChartLoading, type ChartWidgetData, DataWidgetFrame, measureText, OpenInData, SummaryFailed } from "./data-widget.tsx";
 import { Slow, useSummaryWidget } from "./summary-widget.tsx";
 
 type Config = ChartWidgetData["config"];
@@ -20,12 +19,13 @@ type Summary = NonNullable<ReturnType<typeof useSummaryWidget>["data"]>;
 export function ChartWidget({ widget, editing }: { widget: ChartWidgetData; editing: boolean }) {
   const { t } = useTranslation(["dashboard", "data"]);
   const { config } = widget;
-  const { fields, gone, data, failure, loading, late, measured } = useSummaryWidget(widget);
+  const { fields, tableFailed, gone, data, failure, retry, loading, late, measured } = useSummaryWidget(widget);
   return (
     <DataWidgetFrame widget={widget} editing={editing} extra={<DataWidgetSettings widget={widget} />} notice={gone}>
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-5 text-[14px] text-muted">
-        {failure && <p role="status">{refusal(failure, t("data:summary.failed"))}</p>}
-        {(loading || (data && !fields)) && (
+        {failure && <SummaryFailed error={failure} onRetry={retry} />}
+        {!failure && tableFailed && <p role="status">{t("widget.tableFailed")}</p>}
+        {!tableFailed && (loading || (data && !fields)) && (
           <>
             <ChartLoading />
             <Slow />
