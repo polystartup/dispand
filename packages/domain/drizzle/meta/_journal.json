@@ -1744,6 +1744,13 @@
       "when": 1798208394678,
       "tag": "0248_audit_sign_ins",
       "breakpoints": true
+    },
+    {
+      "idx": 249,
+      "version": "7",
+      "when": 1798208430457,
+      "tag": "0249_reader_role",
+      "breakpoints": true
     }
   ]
 }

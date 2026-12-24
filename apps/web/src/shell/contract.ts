@@ -23,7 +23,7 @@
 import type { ComponentType, ReactNode } from "react";
 
 /** A workspace the person can open, as `workspace.mine` lists it. */
-export type ShellWorkspace = { organizationId: string; workspaceId: string; name: string; role: "owner" | "manager" | "member" };
+export type ShellWorkspace = { organizationId: string; workspaceId: string; name: string; role: "owner" | "manager" | "member" | "reader" };
 
 /** The signed-in person. */
 export type ShellPerson = { name: string; email: string };

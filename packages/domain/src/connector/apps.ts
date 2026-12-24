@@ -5,7 +5,7 @@ import { inScope, refusalOf, SYSTEM } from "../db/scope.ts";
 import { connectorGrants, oauthAccessToken, user } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
 import { memberProcedure, notJob } from "../rpc/context.ts";
-import { listMine } from "../workspace/authorize.ts";
+import { listAuthorized } from "../workspace/authorize.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 import { endGrant, holdsRefreshToken, type GrantStores } from "./grants.ts";
 
@@ -38,7 +38,7 @@ const list = memberProcedure.use(notJob).handler(async ({ context }) => {
   const now = new Date();
   const userId = context.actorId;
   // An organization the install refuses is left out: what lies there can't be read from elsewhere.
-  const places = (await inScope({ userId }, () => listMine(context.db, userId))).filter(({ organizationId }) => !refusalOf(context.db, organizationId));
+  const places = (await inScope({ userId }, () => listAuthorized(context.db, userId))).filter(({ organizationId }) => !refusalOf(context.db, organizationId));
   const mine: Omit<ConnectedApp, "lastUsedAt">[] = (
     await Promise.all(
       places.map(({ organizationId, workspaceId, name }) =>
@@ -87,7 +87,7 @@ const disconnect = memberProcedure
     // Their own only where they still belong: a former member's grant ends with their access, not by id.
     const own =
       placed?.userId === context.actorId &&
-      (await inScope({ userId: context.actorId }, () => listMine(context.db, context.actorId))).some((p) => p.workspaceId === placed.workspaceId);
+      (await inScope({ userId: context.actorId }, () => listAuthorized(context.db, context.actorId))).some((p) => p.workspaceId === placed.workspaceId);
     const { role, workspaceId } = context.access;
     const managed = placed?.workspaceId === workspaceId && (role === "owner" || role === "manager");
     if (!placed || (!own && !managed)) throw new ORPCError("NOT_FOUND", message("connector.notFound"));

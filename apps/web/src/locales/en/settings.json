@@ -59,7 +59,8 @@
     "role": {
       "owner": "Organization owner",
       "manager": "Workspace manager",
-      "member": "Workspace member"
+      "member": "Workspace member",
+      "reader": "Read-only"
     },
     "remove": "Remove access",
     "removePerson": "Remove access for {{name}}",

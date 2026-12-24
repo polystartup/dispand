@@ -5,7 +5,17 @@ import { z } from "zod";
 import { recordAudit } from "../audit/record.ts";
 import { withIdentity } from "../auth.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { account, type InvitedWorkspace, organizationMembers, organizations, user, workspaceInvitations, workspaceMembers, workspaces } from "../db/schema.ts";
+import {
+  account,
+  type InvitedWorkspace,
+  organizationMembers,
+  organizations,
+  user,
+  WORKSPACE_ROLES,
+  workspaceInvitations,
+  workspaceMembers,
+  workspaces,
+} from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { message } from "../messages/index.ts";
@@ -20,7 +30,7 @@ const Token = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 const missing = () => new ORPCError("NOT_FOUND", message("workspace.invitationNotFound"));
 const live = () => gt(workspaceInvitations.expiresAt, sql`clock_timestamp()`);
-const role = z.enum(["manager", "member"]);
+const role = z.enum(WORKSPACE_ROLES);
 
 function auditChange(
   tx: Tx,

@@ -282,7 +282,7 @@ export const AuditDetails = z
     scope: kind,
     /** How it ended or stands now: `on` or `off` for strict permissions or for polls reading an action, `on` for a chat with instructions that people can only now start. */
     status: kind,
-    /** A workspace role given: `manager` or `member`. */
+    /** A workspace role given: `manager`, `member` or `reader`. */
     role: kind,
     elementKind: kind,
     /** A harness's kind (`claude-code`, `anthropic`). */
