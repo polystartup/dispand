@@ -164,6 +164,9 @@ type Execution = {
 /** How long a model call waits for other calls' reservations before it asks again: a call settled on another replica wakes nothing here. */
 const ROOM_RETRY_MS = 1_000;
 
+/** How long a failed session waits before it tries again to write its end, when the database refused it. */
+const END_RETRY_MS = 1_000;
+
 /** A provider may finish after cancellation; its detached result cannot write into the next turn. */
 async function cancellable<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
   signal.throwIfAborted();
@@ -585,9 +588,16 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       .catch(async (err: unknown) => {
         if (execution.controller.signal.aborted) return;
         logError("cloud session failed", err, { ref: id });
-        await this.active(id, execution, () => this.emit(id, { status: "done" }, { type: "error", message: stored("cloud.fail.internal") })).catch(
-          (e: unknown) => logError("cloud session failed", e, { ref: id }),
-        );
+        // Tried until the database takes it: nothing else would end the session, and its Job would stay running.
+        while (!execution.controller.signal.aborted) {
+          try {
+            await this.active(id, execution, () => this.emit(id, { status: "done" }, { type: "error", message: stored("cloud.fail.internal") }));
+            return;
+          } catch (e) {
+            logError("cloud session failed", e, { ref: id });
+          }
+          await sleep(END_RETRY_MS, undefined, { signal: execution.controller.signal }).catch(() => {});
+        }
       })
       .finally(() => {
         if (this.executions.get(id) === execution) this.executions.delete(id);

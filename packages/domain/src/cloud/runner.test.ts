@@ -1276,6 +1276,52 @@ test.each([false, true])(
   },
 );
 
+/** The database refuses every write to a session until the function it returns is called; `writes` counts those refused. */
+function sessionWritesLost(db: Engine["db"]) {
+  const update = db.update.bind(db);
+  let writes = 0;
+  const spy = vi.spyOn(db, "update").mockImplementation((table) => {
+    if ((table as unknown) !== cloudSessions) return update(table);
+    writes++;
+    throw new Error("Connection terminated unexpectedly");
+  });
+  const back = () => spy.mockRestore();
+  onTestFinished(back);
+  return { back, writes: () => writes };
+}
+
+test("a database outage that outlasts the answer still fails the Job once the database is back", async () => {
+  let outage!: ReturnType<typeof sessionWritesLost>;
+  const model = fakeModel((input) => {
+    outage = sessionWritesLost(engine.db);
+    input.onText("Half an answer");
+    return {};
+  });
+  const { engine, workflow } = await setup(buttonStep, { client: model.client });
+  const runId = await engine.startRun(workflow.id);
+  // The text's write, then the one that ends the session.
+  await vi.waitFor(() => expect(outage.writes()).toBeGreaterThanOrEqual(2));
+  outage.back();
+  await vi.waitFor(async () => expect((await engine.db.select().from(cloudSessions))[0]!.status).toBe("done"), 5_000);
+  expect(await runEnded(engine, runId)).toMatchObject({ status: "failed", error: stored("cloud.fail.internal") });
+  expect(model.inputs).toHaveLength(1);
+});
+
+test("a shutdown during a database outage doesn't wait for the database, and leaves the session to the next start", async () => {
+  let outage!: ReturnType<typeof sessionWritesLost>;
+  const model = fakeModel((input) => {
+    outage = sessionWritesLost(engine.db);
+    input.onText("Half an answer");
+    return {};
+  });
+  const { engine, workflow } = await setup(buttonStep, { client: model.client });
+  await engine.startRun(workflow.id);
+  await vi.waitFor(() => expect(outage.writes()).toBeGreaterThanOrEqual(2));
+  await engine.stop();
+  outage.back();
+  expect((await engine.db.select().from(cloudSessions))[0]!.status).toBe("running");
+});
+
 test("the agent's model overrides the harness's for cloud sessions", async () => {
   const model = fakeModel(say("ok"));
   const { context, engine, workflow, agent } = await setup(buttonStep, { client: model.client });
