@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -55,4 +55,15 @@ test("install.sh warns about a Claude Code older than the oldest sessions run on
   const [major, minor, patch] = MIN_CLAUDE.split(".").map(Number);
   expect(await warning(MIN_CLAUDE)).not.toContain("warning: Claude Code");
   expect(await warning(`${major}.${minor}.${patch! - 1}`)).toContain(`warning: Claude Code ${MIN_CLAUDE} or later is needed`);
+});
+
+test.each(["INT", "TERM", "HUP"])("install.sh removes its temporary folder when SIG%s stops it", async (signal) => {
+  const bin = await mkdtemp(join(tmpdir(), "dispand-install-"));
+  onTestFinished(() => rm(bin, { recursive: true, force: true }));
+  const temporary = join(bin, "tmp");
+  await mkdir(temporary);
+  await writeFile(join(bin, "curl"), `#!/bin/sh\necho called > "${bin}/called"\nkill -s ${signal} "$PPID"\n`, { mode: 0o755 });
+  await runWith({ PATH: `${bin}:${process.env.PATH}`, TMPDIR: temporary }, "--server", "http://127.0.0.1:9");
+  expect(await readdir(bin)).toContain("called");
+  expect(await readdir(temporary)).toEqual([]);
 });

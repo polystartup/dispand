@@ -93,6 +93,7 @@ To install by hand, on a server, you need Docker with the Compose plugin (2.24.4
    serve Dispand at, without `https://`:
 
    ```sh
+   (
    umask 077
    [ -e .env ] || cat > .env <<EOF
    DISPAND_HOST=dispand.example.com
@@ -101,6 +102,7 @@ To install by hand, on a server, you need Docker with the Compose plugin (2.24.4
    DISPAND_SETUP_CODE=$(openssl rand -base64 24)
    DISPAND_POSTGRES_PASSWORD=$(openssl rand -hex 24)
    EOF
+   )
    chmod 600 .env
    ```
 

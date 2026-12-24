@@ -41,10 +41,10 @@ services:
 - An `environment:` entry replaces the one of the same name in `compose.yaml`, or adds it.
 - A `ports:` list is added to the one in `compose.yaml`, so replacing it needs `!override` and
   removing it needs `!reset []`. Both need Docker Compose 2.24.4 or later.
-- A command that names its files with `-f` reads only those: add `-f compose.override.yaml`, as
-  [Telemetry and health](telemetry.md) does.
+- Once `COMPOSE_FILE` in `.env` (or `-f` in a command) names the files, Compose reads only those:
+  name `compose.override.yaml` too, as the [example telemetry stack](telemetry.md#example-stack) does.
 
-`docker compose config` prints the result of both files.
+`docker compose config` prints the result of all the files.
 
 ## Variables of the Compose project
 
@@ -69,6 +69,7 @@ These go in `.env`.
 | `GOOGLE_OAUTH_CLIENT_SECRET` | no | unset | The secret of that client. It is sent only to Google, never shown in the app. |
 | `MICROSOFT_OAUTH_CLIENT_ID` | no | unset | The application (client) id of a Microsoft Entra app this install provides for the **Microsoft mail** and **Microsoft calendar** tools, so people can connect it without registering their own. Set it with `MICROSOFT_OAUTH_CLIENT_SECRET`, or neither. See [Microsoft mail](../tools/microsoft-mail.md#a-client-the-install-provides). |
 | `MICROSOFT_OAUTH_CLIENT_SECRET` | no | unset | A client secret of that app. It is sent only to Microsoft's sign-in, never shown in the app. |
+| `COMPOSE_FILE` | only with the telemetry example | `compose.yaml` and `compose.override.yaml` | The files Compose reads, separated by `:`. The [example stack](telemetry.md#example-stack) adds its own. |
 | `DISPAND_GRAFANA_PASSWORD` | only with the telemetry example | none | The Grafana admin password of the [example stack](telemetry.md#example-stack). |
 
 Compose maps these names onto the app's: `DISPAND_HOST` becomes `BETTER_AUTH_URL`,
