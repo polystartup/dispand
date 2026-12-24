@@ -1,6 +1,7 @@
-import { and, asc, eq, isNull, ne, or, sql, type SQLWrapper } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, notInArray, or, sql, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
 import { agents, fields, harnesses, memories, pages, plugins, runners, skillPackages, tables, tools, user, workflows } from "../db/schema.ts";
+import { hiddenTables, openTables, tableCaller } from "../data/table-access.ts";
 import { readerProcedure, notJob } from "../rpc/context.ts";
 import { StorableText } from "../text.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
@@ -29,6 +30,8 @@ export const searchResources = readerProcedure
             .limit(LIMIT);
         // All a reader finds: the pages agents built, and the tables.
         const reads = access.role === "reader";
+        const caller = tableCaller(context);
+        const open = await openTables(db, caller);
         const opened = {
           pages: await db
             .select({ id: pages.id, name: pages.title })
@@ -39,12 +42,13 @@ export const searchResources = readerProcedure
           tables: await db
             .select({ id: tables.id, name: tables.name })
             .from(tables)
-            .where(and(eq(tables.workspaceId, workspaceId), matches(tables.name)))
+            .where(and(eq(tables.workspaceId, workspaceId), open, matches(tables.name)))
             .orderBy(asc(tables.name), asc(tables.id))
             .limit(LIMIT),
         };
         if (reads)
           return { ...opened, agents: [], workflows: [], memories: [], plugins: [], harnesses: [], runners: [], tools: [], skills: [], people: [], fields: [] };
+        const hidden = [...(await hiddenTables(db, caller))];
         return {
           ...opened,
           agents: await db
@@ -70,6 +74,8 @@ export const searchResources = readerProcedure
                 isNull(memories.removedAt),
                 // Another person's private memory is never found.
                 or(ne(memories.scope, "person"), eq(memories.personId, actorId)),
+                // Nor the memory of a table they may not open.
+                hidden.length ? or(isNull(memories.tableId), notInArray(memories.tableId, hidden)) : undefined,
                 matches(memories.name, memories.path, memories.description, memories.body),
               ),
             )
@@ -93,7 +99,7 @@ export const searchResources = readerProcedure
             .select({ id: fields.id, name: fields.name, tableId: tables.id, tableName: tables.name })
             .from(fields)
             .innerJoin(tables, eq(fields.tableId, tables.id))
-            .where(and(eq(tables.workspaceId, workspaceId), matches(fields.name)))
+            .where(and(eq(tables.workspaceId, workspaceId), open, matches(fields.name)))
             .orderBy(asc(tables.name), asc(fields.name), asc(fields.id))
             .limit(LIMIT),
         };

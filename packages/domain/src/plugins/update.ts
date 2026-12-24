@@ -2,6 +2,8 @@ import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
 import { agentConsults, agents, agentSkills, agentTools, fields, skillPackages, skills, tables, tools, triggers } from "../db/schema.ts";
+import { inScope, tableMark } from "../data/table-access.ts";
+import type { TableScope } from "../platform/bundles.ts";
 import { type AgentRow, agentsWithTables } from "../platform/rights.ts";
 import { say, type Text } from "../messages/index.ts";
 import { catalogEntry } from "../tools/catalog.ts";
@@ -49,8 +51,12 @@ const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const gains = (before: unknown, after: unknown) => list(after).some((entry) => !list(before).includes(entry));
 
 /** Whether a change of a `widening` field gives more: an entry gained, every table, another consult mode, another address, more Jobs. */
-function widens(kind: UpdatableKind, field: string, before: unknown, after: unknown): boolean {
-  if (kind === "agent" && field === "dataTables") return after === "all" ? before !== "all" : before !== "all" && gains(before, after);
+function widens(kind: UpdatableKind, field: string, before: unknown, after: unknown, marked: string[]): boolean {
+  if (kind === "agent" && field === "dataTables")
+    // One that only managers open is no part of "all": named, it is gained.
+    return Array.isArray(after)
+      ? (after as string[]).some((id) => !inScope(before as TableScope, { id, managersOnly: marked.includes(id) }))
+      : Array.isArray(before);
   if (kind === "agent" && field === "consults") {
     const was = new Set(list(before).map((c) => (c as { agentId: string }).agentId));
     return list(after).some((c) => !was.has((c as { agentId: string }).agentId));
@@ -64,11 +70,11 @@ function widens(kind: UpdatableKind, field: string, before: unknown, after: unkn
   return true;
 }
 
-/** How a change of one field reads on the update's screen. */
-export function classify(kind: UpdatableKind, field: string, before: unknown, after: unknown): ChangeClass {
+/** How a change of one field reads on the update's screen. `marked`: the tables only managers open. */
+export function classify(kind: UpdatableKind, field: string, before: unknown, after: unknown, marked: string[] = []): ChangeClass {
   const of = FIELD_CLASS[kind][field] ?? "widening";
   if (of !== "widening") return of;
-  if (widens(kind, field, before, after)) return "widening";
+  if (widens(kind, field, before, after, marked)) return "widening";
   // A skill taken off an agent takes what it told the agent with it.
   return kind === "agent" && field === "skillPackageIds" ? "wording" : "silent";
 }
@@ -89,7 +95,7 @@ export function planElement(
   overrides: Overrides,
   current: Record<string, unknown>,
   next: Upstream,
-  take: string[] = [],
+  { take = [], marked = [] }: { take?: string[]; marked?: string[] } = {},
 ) {
   const old = overrides.upstream ?? {};
   const changes: UpdateChange[] = [];
@@ -105,7 +111,7 @@ export function planElement(
     set[field] = next[field];
     // A field taken back from an override is shown as the conflict it was, not as a change of its own.
     if (!overrides.overridden.includes(field))
-      changes.push({ ...at, class: classify(kind, field, current[field], next[field]), before: current[field], after: next[field] });
+      changes.push({ ...at, class: classify(kind, field, current[field], next[field], marked), before: current[field], after: next[field] });
   }
   return { changes, conflicts, set, upstream: { ...old, ...next } };
 }
@@ -199,7 +205,10 @@ export async function elementPlans(
     // In a fixed order: the plans follow it into the update's token.
     agentsWithTables(db).where(mine(agents)).orderBy(asc(agents.id)),
     db.select().from(tools).where(mine(tools)).orderBy(asc(tools.id)),
-    db.select({ id: tables.id, component: tables.pluginComponent }).from(tables).where(mine(tables)),
+    db
+      .select({ ...tableMark, component: tables.pluginComponent })
+      .from(tables)
+      .where(mine(tables)),
     db.select().from(triggers).where(mine(triggers)).orderBy(asc(triggers.id)),
     db.select({ id: skillPackages.id }).from(skillPackages).where(mine(skillPackages)),
   ]);
@@ -218,16 +227,17 @@ export async function elementPlans(
       current,
       previous: tool.upstream,
       later: [],
-      plan: planElement("tool", tool, tool, current, { url: server.url, transport: server.transport }, taken("tool", tool.id)),
+      plan: planElement("tool", tool, tool, current, { url: server.url, transport: server.transport }, { take: taken("tool", tool.id) }),
     });
   }
 
   // What a definition's names stand for, now.
   const local = await db
-    .select({ id: tables.id, name: tables.name })
+    .select({ ...tableMark, name: tables.name })
     .from(tables)
     .where(and(eq(tables.workspaceId, workspaceId), isNull(tables.pluginId)));
   const ownTable = (name: string) => local.find((t) => lower(t.name) === lower(name))?.id;
+  const marked = [...tableRows, ...local].flatMap((t) => (t.managersOnly ? [t.id] : []));
   const tableNamed = (name: string) =>
     tableRows.find((t) => t.component !== null && lower(t.component) === lower(name))?.id ?? (namesOwnTable(contents, name) ? ownTable(name) : undefined);
   // An agent's tables stay as they are, as a trigger's config does, while one named may be the table of a file that wasn't read,
@@ -292,7 +302,7 @@ export async function elementPlans(
         current,
         previous: agent.upstream,
         later: later(agent.name, d?.tools ?? [], d?.consults.map((c) => c.agent) ?? [], d && Array.isArray(d.tables) ? d.tables : []),
-        plan: planElement("agent", agent, agent, current, next, taken("agent", agent.id)),
+        plan: planElement("agent", agent, agent, current, next, { take: taken("agent", agent.id), marked }),
       });
   }
 
@@ -347,7 +357,7 @@ export async function elementPlans(
         [],
         [...(d.config.kind === "primitive" ? [d.config.table] : []), ...(d.doneWhen?.wroteIn === undefined ? [] : [d.doneWhen.wroteIn])],
       ),
-      plan: planElement("trigger", trigger, trigger, current, next, taken("trigger", trigger.id)),
+      plan: planElement("trigger", trigger, trigger, current, next, { take: taken("trigger", trigger.id) }),
     });
   }
   return plans;

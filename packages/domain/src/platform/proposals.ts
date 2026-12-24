@@ -52,6 +52,7 @@ import { FROZEN_REVISION, savedPermissions, strictTargets, toolPermissionTarget 
 import { attachmentsById } from "../data/files.ts";
 import type { Cell } from "../data/fields.ts";
 import { rowLabels } from "../data/rows.ts";
+import { reachOf, type TableCaller } from "../data/table-access.ts";
 import type { TableScope } from "./bundles.ts";
 import { type ById, NEW_TABLE, tableOf, toFieldIds } from "./field-names.ts";
 import { FieldWalk, madeId, type Shape } from "./proposal-fields.ts";
@@ -577,7 +578,7 @@ export async function createProposal(
     // Outside the Job's tables, or naming nothing: as for any call, and before a person is asked
     // about it. A table an earlier item creates is outside a Job limited to some tables.
     const touched = await tool.tables(db, job.workspaceId, given.data);
-    if (touched.some((id) => id === null || (scope !== "all" && !scope.includes(id)))) return { error: `${at}: Not found` };
+    if (!(await reachOf(db, { type: "job", runId: job.runId, workspaceId: job.workspaceId }, scope, touched)).within) return { error: `${at}: Not found` };
     // The second would undo the first, and find the workflow changed since it was proposed (`definitionChecked`).
     const { id: workflowId } = given.data as { id?: unknown };
     const saved =
@@ -1395,7 +1396,7 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
   if (!found) return null;
   const { row, workspaceId, ownerId } = found;
   // A file its tools returned is the Job's owner's alone to open until a table has it (`openAttachment`).
-  const person = typeof reader !== "string" ? null : ownerId === readerId ? { runId: row.runId } : {};
+  const person = typeof reader !== "string" ? null : { userId: readerId, ...(ownerId === readerId ? { runId: row.runId } : {}) };
   const view = await itemsView(db, workspaceId, row.items, person);
   // The pages it makes, for the person deciding alone: the very code they approve, not the agent's word for it.
   const pageOf = (item: { tool: string; input: unknown }) =>
@@ -1773,13 +1774,13 @@ const MAX_ROW_LABEL = 500;
  * that row is called (one step, as a row named so again is untitled), one whose first field holds files by their names,
  * when its reader may open them all (`runId`, as `attachmentsById` reads it).
  */
-async function cardRowLabels(db: Db, workspaceId: string, ids: string[], runId: string | null) {
-  const labels = await rowLabels(db, workspaceId, ids, MAX_ROW_LABEL);
+async function cardRowLabels(db: Db, caller: TableCaller, ids: string[], runId: string | null) {
+  const labels = await rowLabels(db, caller, ids, MAX_ROW_LABEL);
   const via = Object.values(labels).flatMap((r) => (r.via ? [r.via] : []));
   const of = (type: "reference" | "attachment") => via.flatMap((v) => (v.type === type ? strings(v.value) : []));
   const [rows, files] = await Promise.all([
-    rowLabels(db, workspaceId, of("reference"), MAX_ROW_LABEL),
-    attachmentsById(db, workspaceId, of("attachment"), runId),
+    rowLabels(db, caller, of("reference"), MAX_ROW_LABEL),
+    attachmentsById(db, caller.workspaceId, of("attachment"), runId),
   ]);
   const called = ({ type, value }: NonNullable<(typeof labels)[string]["via"]>) => {
     if (type === "reference") {
@@ -1802,7 +1803,8 @@ async function cardRowLabels(db: Db, workspaceId: string, ids: string[], runId: 
  * then (`FieldWalk`): as it is now, with what the items before it still to be made change. Read in the workspace alone, as
  * any table is by its members; a file only of a table or of `runId`.
  */
-async function cellsOf(db: Db, workspaceId: string, items: ProposalItem[], runId: string | null, beforeOf: (item: ProposalItem) => Input | undefined) {
+async function cellsOf(db: Db, caller: TableCaller, items: ProposalItem[], runId: string | null, beforeOf: (item: ProposalItem) => Input | undefined) {
+  const { workspaceId } = caller;
   const valuesOf = (item: ProposalItem) =>
     item.tool === "rows_create" || item.tool === "rows_update" ? (item.input as { values?: Record<string, Cell> } | null)?.values : undefined;
   // The fields the items name by id, a row's included, and those the items made, as they are now.
@@ -1865,7 +1867,7 @@ async function cellsOf(db: Db, workspaceId: string, items: ProposalItem[], runId
     }),
   );
   const idsIn = (type: Shape["type"]) => [...cells.values()].flatMap((row) => row.flatMap(({ field, value }) => (field?.type === type ? strings(value) : [])));
-  const rows = await cardRowLabels(db, workspaceId, [...new Set(idsIn("reference"))], runId);
+  const rows = await cardRowLabels(db, caller, [...new Set(idsIn("reference"))], runId);
   const files = await attachmentsById(db, workspaceId, idsIn("attachment"), runId);
   const cell = ({ field, value }: { field: Field | undefined; value: Cell }): ProposalCell => {
     if (!field) return { field: null, value };
@@ -1916,12 +1918,13 @@ function itemView(item: ProposalItem, before: Record<string, unknown> | undefine
 
 /**
  * Items as a person deciding on them reads them, as in a proposal (`proposalView`): a plugin's setup shows its own so. Only
- * what the reader may open is named, whoever made it. `person`: the run whose files they may open, if any; null for a Job,
+ * what the reader may open is named, whoever made it. `person`: who reads, and the run whose files they may open, if any; null for a Job,
  * which reads its own items by their ids, and is told nothing of rows its tables may leave out, nor the names of people.
  */
-export async function itemsView(db: Db, workspaceId: string, items: ProposalItem[], person: { runId?: string } | null = {}) {
+export async function itemsView(db: Db, workspaceId: string, items: ProposalItem[], person: { userId: string; runId?: string } | null) {
   const beforeOf = await beforesOf(db, workspaceId, items);
-  const card = person ? await cellsOf(db, workspaceId, items, person.runId ?? null, beforeOf) : null;
+  const caller: TableCaller | null = person && { type: "user", userId: person.userId, workspaceId };
+  const card = person && caller ? await cellsOf(db, caller, items, person.runId ?? null, beforeOf) : null;
   const wanted = new Map<ProposalName["kind"], Set<string>>();
   for (const [kind, ids] of items.flatMap((item) => pointsAt(item, beforeOf(item)))) wanted.set(kind, new Set([...(wanted.get(kind) ?? []), ...ids]));
   const names: Record<string, ProposalName> = {};
@@ -1995,10 +1998,10 @@ export async function itemsView(db: Db, workspaceId: string, items: ProposalItem
     // Two tables share a name only when they are of different plugins.
     (r) => ({ name: r.name, ...(r.plugin ? { detail: { text: r.plugin } } : {}) }),
   );
-  if (person)
+  if (person && caller)
     await found(
       "row",
-      async (w) => Object.entries(await cardRowLabels(db, workspaceId, w, person.runId ?? null)).map(([id, r]) => ({ id, ...r })),
+      async (w) => Object.entries(await cardRowLabels(db, caller, w, person.runId ?? null)).map(([id, r]) => ({ id, ...r })),
       (r) => ({ name: r.label, detail: say("data.field.ofTable", { table: r.table }), tableId: r.tableId }),
     );
   await found(

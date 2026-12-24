@@ -562,7 +562,7 @@ const setupReview = (items: unknown) => canonicalHash(items);
 /** The items `setUp` would make now, in words as a proposal shows them, and what can't be made yet. */
 const setupPreview = memberProcedure.input(SetupInput).handler(async ({ input, context }) => {
   const setup = await setupItems(context.db, context.access.workspaceId, input.id, input.pick);
-  const { items, names } = await itemsView(context.db, context.access.workspaceId, setup.items);
+  const { items, names } = await itemsView(context.db, context.access.workspaceId, setup.items, { userId: context.actorId });
   return { items, names, waiting: setup.waiting, reviewed: setupReview(setup.items) };
 });
 

@@ -22,6 +22,7 @@ import {
 } from "../db/schema.ts";
 import { requiredToolIds } from "../agents/skills-and-tools.ts";
 import { tableScope } from "../platform/rights.ts";
+import { namedTables } from "../data/table-access.ts";
 import { namedTriggers, tableInUse } from "../data/tables.ts";
 import { builtPowers } from "../pages/built.ts";
 import { reachesTable } from "../pages/powers.ts";
@@ -254,9 +255,7 @@ export async function inUse(
     const needs = [
       ...skillsUsed.filter((s) => ids.skill.has(s.id)).map((s) => key("skill", s.id)),
       ...[...toolsUsed.map((t) => t.id), ...own.flatMap((t) => pollTool(t) ?? [])].filter((id) => ids.tool.has(id)).map((id) => key("tool", id)),
-      ...[...(a.dataTables === "all" ? [] : a.dataTables), ...own.flatMap((t) => watched(t) ?? [])]
-        .filter((id) => ids.table.has(id))
-        .map((id) => key("table", id)),
+      ...[...namedTables(a.dataTables), ...own.flatMap((t) => watched(t) ?? [])].filter((id) => ids.table.has(id)).map((id) => key("table", id)),
       ...consulted.filter((c) => ids.agent.has(c.id)).map((c) => key("agent", c.id)),
     ];
     elements.push({ key: key("agent", a.id), kind: "agent", id: a.id, name: a.name, reasons, needs: [...new Set(needs)], keepOnly });

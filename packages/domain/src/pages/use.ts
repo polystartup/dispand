@@ -6,6 +6,7 @@ import { type AuditEntry, calledBy, recordAudit, recordAuditAfter } from "../aud
 import { auditResource } from "../audit/resource.ts";
 import type { Tx } from "../db/client.ts";
 import { pages, pageVersions } from "../db/schema.ts";
+import { reachOf, tableCaller } from "../data/table-access.ts";
 import { message } from "../messages/index.ts";
 import type { PlatformTool } from "../platform/tools.ts";
 import { readerProcedure, validationKey } from "../rpc/context.ts";
@@ -78,8 +79,9 @@ export const use = readerProcedure
         throw new ORPCError("BAD_REQUEST", message(key, values));
       }
       const touched = await tool.tables(db, access.workspaceId, parsed.data);
-      // A table that is gone and one the page doesn't declare: the same answer.
-      if (touched.some((id) => id === null || (scope !== "all" && !scope.includes(id)))) throw notAllowed();
+      // A table that is gone, one the page doesn't declare and one the person may not open: the same answer. What a start names is no table.
+      const { within, known } = await reachOf(db, tableCaller(context), scope, touched);
+      if (!within || !(known || starts)) throw notAllowed();
       // `id`: what the change made or changed, a start's run.
       const auditCall = async (tx: Tx, id?: string) => {
         await recordAudit(tx, starts ? entry("ok", {}, id ?? null) : entry("ok", changedBy(tool as PlatformTool, parsed.data, id, touched[0])));

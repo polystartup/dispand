@@ -51,7 +51,7 @@ export async function dailyAudit(
   db: Db,
   workspaceId: string,
   range: DailyRange,
-  tables: TableScope,
+  tables: TableScope | undefined,
   readable?: SQL,
 ): Promise<{ date: string; counts: DailyCounts }[]> {
   const { from, to, timeZone } = range;
