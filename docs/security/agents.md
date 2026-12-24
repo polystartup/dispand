@@ -437,6 +437,15 @@
   holds ids, names and counts, never a conversation's text, and opens no run to who may not read
   it. A proposal lists these
   changes and the checkpoint before any other write, so a raise is never one line among many.
+- **An agent sets a limit on a person's own subscription only as that person approved.** `spending_set_plan_limit`
+  (`platform/plan-limit.ts`), which any agent with `configure` has, is a grant, but no manager's: the limit and the windows it is
+  on are the subscriber's alone. It is refused when proposed unless its Approval goes to the Job's own person (`addresseeOf`) and
+  they have a live enrollment on that CLI in the workspace, which tells the agent whether they have one and nothing else. At
+  apply, the approver must be that same person, their enrollments read in the transaction that writes, as
+  `spending.setPlanLimit` writes; a manager's approval, anyone else's and none at all set nothing. The tool reads and returns no
+  figure of the windows. The limit's own Audit row is that person's alone, while the Job's `platform.call` row names only the
+  tool. The proposal holds the window and the share it asks for, and is read as any proposal is: in a private conversation by its
+  person alone, in another Job by whoever may read that Job.
 - **What can't be undone, what removes a question and what starts Jobs are grants too.**
   Deleting a table, a field or an agent, changing a field's type, changing an action's asking flag, and creating, changing or
   deleting a trigger (what starts an agent's Jobs, and what the agent is told then) are in the registry with the same mark as

@@ -545,7 +545,8 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   the ChatGPT account, so its runners share their figures; Claude's names the sign-in, so each sign-in keeps its own. A window
   holds while it is at or past its share and its reset is ahead; one with no reset, or with no limit, never does.
   `enrollmentHolds` answers for an enrollment, `planHold` for a run on it. `spending.setPlanLimit` sets it, then
-  releases what it no longer holds. A personal step waits for it before a turn (`heldBy`; the check points are in
+  releases what it no longer holds; an agent's `spending_set_plan_limit`, once its subscriber approved the proposal
+  (`platform/plan-limit.ts`), sets it too, and the next scheduler pass releases. A personal step waits for it before a turn (`heldBy`; the check points are in
   [Runners and harnesses](runners-and-harnesses.md)), held as at a budget: no slot, out of the queue, `pending_action` marked
   `paused: planLimit` with `plan` (CLI, window, reset; never the figures), told once by its Job's `job.paused`, and let go by
   `releaseBudgets` at the reset. A Job or chat its person started by hand may go on past it (`jobs.continuePastPlanLimit`):
