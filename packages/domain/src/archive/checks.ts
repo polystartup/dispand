@@ -5,6 +5,15 @@ import { type ArchiveField, type ArchiveTable, type Attempt, checkCells, checkFi
 import { checkIds, type Has, idsInCode } from "./ids.ts";
 import type { HeldSetupKind, SetupRecord } from "./setup.ts";
 
+/** Refuses an id it was given before. */
+export function once() {
+  const ids = new Set<string>();
+  return (id: string): void => {
+    if (ids.has(id)) refuse("archive.twice", { record: id });
+    ids.add(id);
+  };
+}
+
 /** What tables and fields name, and the limits of a table's fields. The writer checks them too: an archive no install reads is of no use. */
 export function checkTables(tables: Map<string, ArchiveTable>, fields: Map<string, ArchiveField>, has: Has, attempt: Attempt) {
   const ofTable = new Map([...tables.keys()].map((id) => [id, { names: new Set<string>(), positions: new Set<number>(), count: 0 }]));
@@ -82,7 +91,7 @@ const ONE: { [K in SetupKind]?: Record<string, (record: SetupRecord<K>) => unkno
   },
 };
 
-type Held = { [K in HeldSetupKind]: Map<string, SetupRecord<K>> };
+export type Held = { [K in HeldSetupKind]: Map<string, SetupRecord<K>> };
 
 /** A secret is of a record that has such a one, and of the address it was kept for: it goes to no other. */
 function checkSecret(secret: SetupRecord<"secrets">, held: Held) {
