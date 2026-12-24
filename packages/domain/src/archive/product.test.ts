@@ -33,7 +33,7 @@ import { startFakeMcp } from "../tools/test-server.ts";
 import { type DoneWhen, INTERACTION, JOB, type TriggerConfig } from "../triggers/model.ts";
 import { MEMORY, RAN_ON } from "../workspace/private-reads.ts";
 import { memoryArchive } from "./entries.ts";
-import { type ArchiveModel, HISTORY_KINDS, type HistoryKind, ID, type Kind, KINDS, SETUP_KINDS, type SetupKind } from "./format.ts";
+import { type ArchiveModel, HISTORY_KINDS, type HistoryKind, ID, type Kind, KINDS, recordsEntry, SETUP_KINDS, type SetupKind } from "./format.ts";
 import type { HistoryModel, HistoryRecord } from "./history.ts";
 import { inCode } from "./ids.ts";
 import { COUNTS, engineWritten, PRODUCT } from "./product.ts";
@@ -1668,6 +1668,21 @@ test("a private conversation with a file, whose session waits for an approval: a
     for (const secret of [row!.tokenSealed, row!.tokenHash].filter((s) => s !== null)) expect(text, name).not.toContain(secret);
     expect(text.replaceAll(/"runKey":"[^"]*"/g, ""), name).not.toContain(runId);
   }
+  // Those that do travel are where `docs/architecture/workspace-archive.md` lists them, under "What it never holds".
+  const places = new Set<string>();
+  const look = (value: unknown, at: string): void => {
+    if (typeof value === "string" && /\b[a-z]+_[0-9A-Z]{26}\b/.test(value)) places.add(at);
+    if (typeof value === "object" && value !== null)
+      for (const [key, held] of Object.entries(value)) look(held, Array.isArray(value) ? `${at}[]` : at === "" ? key : `${at}.${key}`);
+  };
+  for (const kind of [...SETUP_KINDS, ...HISTORY_KINDS])
+    for (const line of Buffer.from(archive.bytes.get(recordsEntry(kind))!)
+      .toString()
+      .split("\n"))
+      if (line) look(JSON.parse(line), "");
+  expect([...places].toSorted()).toEqual(
+    [...["def.trigger.field.id", "nodeId", "start.runKey", "turnId"], ...["lastEvent", "pending.sessionQuestion", "sessionQuestion"]].toSorted(),
+  );
 });
 
 test("marks a member types in a chat and a page's code holds, of a long text's id and one within another", async () => {

@@ -508,8 +508,17 @@ encrypted container. It never holds:
 
 - people's accounts, passwords and sessions, or anything of a person but their name, e-mail address, role and profile;
 - the tokens of runners and Jobs, pairing codes and invitations' tokens, or a sign-in to a tool that is still under way;
-- the ids of the database, of users and of workspaces, but in what a provider signed and a folder's name on a runner (above). Cells, files and other texts hold what people put in them, and are
+- the ids of the database, of users and of workspaces, but those below. Cells, files and other texts hold what people put in them, and are
   exported as they are.
+
+These ids do travel as they are. None names a record of the archive, and nothing is looked up by one outside its own Job:
+
+- what a provider signed (`raw`), and the name of a session's folder on its runner (`runKey`), above;
+- the id of a node: a Job's first one has its trigger's (`def` of `jobs`, its edges included, and `nodeId` of `steps`), and a
+  workflow's have those its editor gave them;
+- a turn's: `turnId` of `steps`, `sessions` and what a message holds of a call, and `steerTurn` of `queued`;
+- a session's name for its question: `sessionQuestion` of `questions` and of what a session waits on (`pending`);
+- those of a session's last event (`lastEvent`), its turn's and its question's.
 
 What the product doesn't keep, an archive can't hold:
 
