@@ -13,6 +13,14 @@ A table can be **Managers only**. Then only the workspace's managers and the org
 
 An agent works on a Managers only table when a manager picked that table on the agent, and only for a manager: in a manager's conversation, on a button a manager pressed, or on a trigger a manager owns. **All tables** never includes it. For anyone else, the agent works on its other tables and doesn't find this one. Stem and connected AI apps never use such a table. A workflow's step on it runs only when the person whose run it is manages the workspace.
 
+### Make a table Managers only
+
+Only a manager or the owner sees this. Open the table: under its name, the **Managers only** switch reads "Only managers and the owner can open this table." Turning it on opens "Make “*table*” managers only?". It says what changes, and when an agent, a trigger, a workflow step, a page or a link field uses the table, it lists them under "These keep using it, and only managers can change them from now on:", one link each. Select **Make managers only** to confirm or **Keep it open** to leave the table as it is. Afterwards the **Managers only** badge shows beside the table's name, in the Data list too, and the page says "*table* is now managers only." Turning the switch off needs no confirmation: "*table* is open to members again." If the change fails, the switch goes back and you see "Couldn't make *table* managers only. Try again." Jobs already marked as managers' records stay so.
+
+For a member or a Read-only person, the table leaves Data, search and the link pickers. A link to one of its rows shows **Hidden row**, with no name. A page that uses it says "This page uses a table only managers can open." A trigger or a workflow step that names it shows "A table only managers can open" in place of the table. A saved link, or a page they had open, says "This table doesn't exist or you can't open it." with a link to Data, the words of a deleted table.
+
+On an agent's **Data access**, a manager sees such a table with its badge, only under **Only these tables**: "All tables leaves out tables only managers can open: add those by name." Choosing it adds "This agent reads *table* only while it works for a manager." A member who edits the same agent sees its other tables, and saving keeps the manager's choice. A Job that read it shows "Managers only: this Job read a table only managers can open." under its title, and only managers find it in Runs, search or by its link.
+
 Once a Job or a workflow run has used a Managers only table, only managers can read it, and its questions and approvals go to managers. The same goes for the Jobs it starts, by asking another agent or by changing a row that a trigger watches. A conversation stays yours: if you share it, only managers can open it. Such a Job saves nothing in the workspace's or the agent's memory.
 
 ## Create a table
