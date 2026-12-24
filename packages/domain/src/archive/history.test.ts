@@ -161,6 +161,14 @@ test("a conversation can't pass for the workspace's, nor a step for another Job'
   expect(await forged("messages", "m11", (r) => (r.stepId = "sr1"))).toEqual([{ key: "archive.record", values: { record: "m11", at: "stepId" } }]);
   // A Job runs a version that is there.
   expect(await forged("jobs", "j5", (r) => (r.version = 9))).toEqual([{ key: "archive.record", values: { record: "j5", at: "version" } }]);
+  // The engine reads a Job's own definition before its version's: only an agent's has one, always.
+  const def = history().jobs.find((j) => j.id === "j1")!.def;
+  for (const conversationId of ["j5", "j1", null])
+    expect(await forged("jobs", "j5", (r) => Object.assign(r, { def, conversationId })), `j5 in ${conversationId}`).toContainEqual({
+      key: "archive.record",
+      values: { record: "j5", at: "def" },
+    });
+  expect(await forged("jobs", "j2", (r) => (r.def = null))).toEqual([{ key: "archive.record", values: { record: "j2", at: "def" } }]);
   // What waits on a change of a row is said by the change alone.
   expect(await forged("eventFires", "ef3", (r) => (r.status = "deferred"))).toEqual([{ key: "archive.record", values: { record: "ef3", at: "eventId" } }]);
 });
