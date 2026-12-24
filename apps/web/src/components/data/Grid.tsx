@@ -6,6 +6,7 @@ import { Download, Maximize2, Plus, Trash2 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { api, orpc } from "../../lib/api.ts";
@@ -166,8 +167,10 @@ function heldByEditor(grid: HTMLElement | null) {
   return !!editor;
 }
 
-/** Every row the filter and sort show, read again from the server so rows not loaded yet count too, saved as a CSV file. */
-async function downloadCsv(tableId: string, name: string, fields: FieldSchema[], query: RowQuery) {
+type Format = "csv" | "xlsx";
+
+/** Every row the filter and sort show, read again from the server so rows not loaded yet count too, saved as a CSV or Excel file. */
+async function download(format: Format, tableId: string, name: string, fields: FieldSchema[], query: RowQuery) {
   const rows: Row[] = [];
   const files: Record<string, string> = {};
   const labels: Record<string, string> = {};
@@ -180,10 +183,15 @@ async function downloadCsv(tableId: string, name: string, fields: FieldSchema[],
     for (const [id, file] of Object.entries(page.attachments)) files[id] = file.name;
     for (const [id, ref] of Object.entries(page.references)) labels[id] = ref.label;
   }
-  const url = URL.createObjectURL(new Blob([toCsv(fields, rows, { files, rows: labels })], { type: "text/csv;charset=utf-8" }));
+  const names = { files, rows: labels };
+  const blob =
+    format === "csv"
+      ? new Blob([toCsv(fields, rows, names)], { type: "text/csv;charset=utf-8" })
+      : await (await import("../../lib/xlsx.ts")).toXlsx(fields, rows, names, name || tableId);
+  const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `${name || tableId}.csv`;
+  link.download = `${name || tableId}.${format}`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 0);
   return { written: rows.length, total };
@@ -200,15 +208,23 @@ function DownloadButton({
   onMessage: (message: string | null) => void;
 }) {
   const { t } = useTranslation("data");
-  const download = useMutation({
-    mutationFn: () => downloadCsv(table.tableId, table.name, table.fields, table.query),
+  const mutation = useMutation({
+    mutationFn: (format: Format) => download(format, table.tableId, table.name, table.fields, table.query),
     onSuccess: ({ written, total }) => onMessage(written < total ? t("grid.downloadCut", { count: written }) : null),
     onError: (err) => onMessage(t("grid.downloadFailed", { message: err.message })),
   });
   return (
-    <Button variant="ghost" size="sm" disabled={download.isPending} onClick={() => download.mutate()}>
-      <Download /> {download.isPending ? t("grid.downloading") : t("grid.download")}
-    </Button>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="sm" disabled={mutation.isPending}>
+          <Download /> {mutation.isPending ? t("grid.downloading") : t("grid.download")}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <DropdownMenuItem onSelect={() => mutation.mutate("csv")}>{t("grid.downloadCsv")}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => mutation.mutate("xlsx")}>{t("grid.downloadXlsx")}</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
