@@ -58,7 +58,8 @@
     "poll": "Poll",
     "webhook": "Webhook",
     "stem": "Plugin changes",
-    "connector": "AI app"
+    "connector": "AI app",
+    "notes": "Plugin release notes"
   },
   "tabs": {
     "workflows": "Workflows",
