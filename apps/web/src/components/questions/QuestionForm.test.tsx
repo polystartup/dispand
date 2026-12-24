@@ -2,6 +2,7 @@
 import type { Answer, QuestionPayload } from "@dispand/runner-protocol";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { say } from "@dispand/domain/messages/index.ts";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
 import { createI18n } from "../../lib/i18n.ts";
@@ -71,6 +72,13 @@ test("an approval with no words of its own says who asks and never a tool's name
   expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
   await userEvent.setup().click(screen.getByRole("button", { name: "Approve" }));
   expect(onAnswer).toHaveBeenCalledWith({ kind: "permission", decision: "allow" });
+});
+
+test("an approval of a call with the person's own account says why it is asked again", () => {
+  const payload: QuestionPayload = { kind: "permission", toolName: "Mail send", input: {}, canAlwaysAllow: false };
+  const note = say("questions.ownAccount.changed", { name: "Mail" });
+  render(<QuestionForm question={{ payload, about: { tool: "Mail", action: "send", description: "", note } }} onAnswer={vi.fn()} />);
+  expect(screen.getByText("This agent changed since you last used your Mail account with it.")).toBeTruthy();
 });
 
 test("a plugin update's Approval, outside its own card, says so in words", () => {

@@ -1,7 +1,7 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, runs, tools, toolSignIns, triggers, user, workspaces } from "../db/schema.ts";
+import { agents, runs, tools, toolSignInAgents, toolSignIns, triggers, user, workspaces } from "../db/schema.ts";
 import { type MessageKey, type MessageValues, stored } from "../messages/index.ts";
 import { ownWork, RUN_FACTS } from "../runners/grants.ts";
 import { authorize } from "../workspace/authorize.ts";
@@ -18,16 +18,22 @@ type ToolRow = typeof tools.$inferSelect;
  */
 export type Work = { runId: string; agentId: string | null } | { triggerId: string };
 
-/** The credential chosen: the tool's own, or `mine`, a person's sign-in. */
+/**
+ * The credential chosen: the tool's own, or `mine`, a person's sign-in. With theirs, for an agent's call: `agent`, at the
+ * revision its Job holds, and `asks` while that person hasn't approved a call of it at that revision, or a newer one: never
+ * one yet (`first`), or not since it changed (`changed`). A colleague may have edited it, so that call asks them first.
+ */
 export type SignIn = {
   tool: ToolRow;
   mine: typeof toolSignIns.$inferSelect | null;
+  agent?: { id: string; revision: number };
+  asks?: "first" | "changed";
 };
 /** None: why, as a stored sentence. `missing`: its person has none that works; `refused`: theirs may not serve this work. */
 export type NoSignIn = { tool: ToolRow; refused: string; kind: "missing" | "refused" };
 
 /** What `signInFor` needs to know of the work: its person, where, and how it started. */
-type Origin = { person: string | null; workspaceId: string; organizationId: string; chat: boolean; byTrigger: boolean; shared: boolean };
+type Origin = { person: string | null; workspaceId: string; organizationId: string; chat: boolean; byTrigger: boolean; shared: boolean; revision?: number };
 
 async function originOf(db: Db | Tx, work: Work): Promise<Origin | undefined> {
   if ("triggerId" in work) {
@@ -41,7 +47,14 @@ async function originOf(db: Db | Tx, work: Work): Promise<Origin | undefined> {
   }
   const conversation = alias(runs, "conversation");
   const [found] = await db
-    .select({ run: RUN_FACTS, organizationId: workspaces.organizationId, conversationId: runs.conversationId, sharedAt: conversation.sharedAt })
+    .select({
+      run: RUN_FACTS,
+      organizationId: workspaces.organizationId,
+      conversationId: runs.conversationId,
+      sharedAt: conversation.sharedAt,
+      // The number alone, never the agent's words.
+      revision: sql<number | null>`(${runs.snapshot} ->> 'revision')::int`,
+    })
     .from(runs)
     .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
     .leftJoin(conversation, eq(conversation.id, runs.conversationId))
@@ -55,6 +68,7 @@ async function originOf(db: Db | Tx, work: Work): Promise<Origin | undefined> {
     chat: found.conversationId === work.runId,
     byTrigger: own?.how === "trigger",
     shared: found.sharedAt !== null,
+    revision: found.revision ?? undefined,
   };
 }
 
@@ -82,5 +96,30 @@ export async function signInFor(db: Db | Tx, tool: ToolRow, work: Work): Promise
     return origin.chat ? none("missing", "tools.fail.ownMissing") : none("missing", "tools.fail.ownMissingOf", { person });
   if (origin.byTrigger && !mine.forTriggers) return none("refused", "tools.fail.ownNotForTriggers", { person });
   if (mine.oauthStatus === "reauthorize") return none("missing", "tools.fail.reauthorize");
-  return { tool, mine };
+  if ("triggerId" in work || work.agentId === null) return { tool, mine };
+  const agent = { id: work.agentId, revision: origin.revision ?? (await revisionOf(db, work.agentId)) };
+  const [known] = await db
+    .select({ revision: toolSignInAgents.revision })
+    .from(toolSignInAgents)
+    .where(and(eq(toolSignInAgents.signInId, mine.id), eq(toolSignInAgents.agentId, agent.id)));
+  if (known && known.revision >= agent.revision) return { tool, mine, agent };
+  return { tool, mine, agent, asks: known ? "changed" : "first" };
+}
+
+/** An agent's revision now: what a run that keeps no snapshot of it (a workflow's, a Job from before they held one) works as. */
+async function revisionOf(db: Db | Tx, agentId: string): Promise<number> {
+  const [agent] = await db.select({ revision: agents.revision }).from(agents).where(eq(agents.id, agentId));
+  return agent?.revision ?? 0;
+}
+
+/** The person approved this call of theirs: their agent, as its Job holds it, asks them no more until it changes. */
+export async function keepApproved(db: Db | Tx, { mine, agent }: SignIn): Promise<void> {
+  if (!mine || !agent) return;
+  await db
+    .insert(toolSignInAgents)
+    .values({ signInId: mine.id, agentId: agent.id, revision: agent.revision })
+    .onConflictDoUpdate({
+      target: [toolSignInAgents.signInId, toolSignInAgents.agentId],
+      set: { revision: sql`greatest(${toolSignInAgents.revision}, excluded.revision)` },
+    });
 }

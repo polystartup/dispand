@@ -12,6 +12,7 @@ import {
   runs,
   type RunTrigger,
   tools,
+  toolSignInAgents,
   toolSignIns,
   user,
   workspaceMembers,
@@ -24,7 +25,7 @@ import { router } from "../rpc/router.ts";
 import { asCli, jobStepOf, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
-import { storedSentence } from "../messages/index.ts";
+import { sentence, storedSentence } from "../messages/index.ts";
 import { installedToolCaller } from "./cloud.ts";
 import { connectorToolExecutor, InstalledTools } from "./executor.ts";
 import { createMcpConnector } from "./mcp.ts";
@@ -44,8 +45,11 @@ const NOT_FOR_TRIGGERS = "pat's Mail account isn't allowed for the triggers they
 const MISSING = "Mail needs your own sign-in: open Tools › Mail and select Connect my account.";
 const MISSING_PAT = "Mail needs pat's own sign-in: they open Tools › Mail and select Connect my account.";
 
-/** The tool "Mail", where each person signs in, on an agent that runs `echo` unasked, and a Job of it Pat started. */
-async function setup({ unasked = true } = {}) {
+/**
+ * The tool "Mail", where each person signs in, on an agent that runs `echo` unasked, and a Job of it Pat started. `known`: whoever
+ * signs in has approved a call of the agent as it is.
+ */
+async function setup({ unasked = true, known = true } = {}) {
   const context = { ...(await ownerContext()), tools: createMcpConnector({ appUrl: "https://dispand.test" }) };
   const { db, secrets } = context;
   const pat = { ...(await personContext(context, "pat", "member")), tools: context.tools };
@@ -104,7 +108,10 @@ async function setup({ unasked = true } = {}) {
   };
   /** The accounts the tool's server was called as since the last read, each once. */
   const accounts = () => [...new Set(mcp.requests.splice(0).map((r) => String(r.authorization).replace("Bearer at-", "")))];
-  const signIn = (userId: string, options?: Parameters<typeof signInOwn>[3]) => signInOwn(context, toolId, userId, options);
+  const signIn = async (userId: string, options?: Parameters<typeof signInOwn>[3]) => {
+    const signInId = await signInOwn(context, toolId, userId, options);
+    if (known) await db.insert(toolSignInAgents).values({ signInId, agentId: agent.id, revision: 0 });
+  };
   return {
     context,
     pat,
@@ -274,8 +281,8 @@ test.each(Object.entries(LEAVING))(
   },
 );
 
-/** Pat's session asks about the call, and Pat answers. */
-async function approve(s: Setup, answer: { decision: "allow" | "deny"; remember?: "run" | "always" } = { decision: "allow" }) {
+/** Pat's session asks about the call. */
+async function ask(s: Setup) {
   const { db, engine } = s.context;
   const [exposed] = await exposedTools(db, { runId: s.runId, workspaceId: s.context.workspaceId, agentId: s.agent.id });
   const { sessionId } = await jobStepOf(db, s.runId);
@@ -286,8 +293,13 @@ async function approve(s: Setup, answer: { decision: "allow" | "deny"; remember?
     .select()
     .from(questions)
     .where(eq(questions.runnerQuestionId, `rq_${n}`));
-  await call(router.questions.answer, { questionId: q!.id, answer: { kind: "permission", ...answer } }, { context: s.pat });
   return q!;
+}
+/** Pat's session asks about the call, and Pat answers. */
+async function approve(s: Setup, answer: { decision: "allow" | "deny"; remember?: "run" | "always" } = { decision: "allow" }) {
+  const q = await ask(s);
+  await call(router.questions.answer, { questionId: q.id, answer: { kind: "permission", ...answer } }, { context: s.pat });
+  return q;
 }
 let asked = 0;
 const NEEDS = /needs the owner's approval/;
@@ -356,4 +368,79 @@ test("a call's Audit row says whose kind of sign-in it used, and its span and co
     .where(and(eq(audit.action, "tool.call"), eq(audit.jobId, s.runId)))
     .orderBy(audit.at, audit.id);
   expect(rows.map((r) => r.signIn)).toEqual([null, "own", null, "shared"]);
+});
+
+const FIRST = "This agent hasn't used your Mail account before.";
+const CHANGED = "This agent changed since you last used your Mail account with it.";
+const noteOf = (q: typeof questions.$inferSelect) => q.about?.note && sentence(q.about.note);
+/** What a cloud session of the run lists `echo` as: whether it asks, and whether its question offers "always". */
+const listed = async (s: Setup, runId = s.runId) => {
+  const { sessionId } = await jobStepOf(s.context.db, runId);
+  const [spec] = await s.caller.specs(sessionId!);
+  return { asks: spec!.ask !== false, always: spec!.always === true };
+};
+
+test("an agent's first call with a person's own account asks them, whatever its settings, with no always; approved, it asks no more", async () => {
+  const s = await setup({ known: false });
+  await s.signIn("pat");
+  expect(await listed(s)).toEqual({ asks: true, always: false });
+  expect(await s.sites.endpoint()).toMatch(NEEDS);
+  // A call that skipped the listing is refused too.
+  const [tool] = await s.context.db.select().from(tools).where(eq(tools.id, s.toolId));
+  const work = { runId: s.runId, agentId: s.agent.id };
+  expect(await s.installed.call(tool!, work, "echo", {}, { signal: AbortSignal.timeout(5000) })).toMatchObject({ ok: false, signIn: "own" });
+  expect(s.accounts()).toEqual([]);
+  // No agent makes a workflow's Tool step: its person started the run.
+  expect(await s.sites.toolStep()).toContain("echoed");
+
+  const q = await approve(s);
+  expect([noteOf(q), q.remember?.scopes]).toEqual([FIRST, []]);
+  // Approved but not called yet: still to ask.
+  expect(await listed(s)).toEqual({ asks: true, always: false });
+  expect(await s.sites.endpoint()).toContain("echoed");
+  expect((await listed(s)).asks).toBe(false);
+  expect(await s.sites.endpoint()).toContain("echoed");
+  expect(await s.sites.cloud()).toContain("echoed");
+  expect(s.accounts()).toEqual(["pat"]);
+  // Theirs alone: Sam's first call with it asks Sam.
+  await s.signIn("sam");
+  expect(await listed(s, await s.start(s.sam))).toEqual({ asks: true, always: false });
+});
+
+test("an agent someone edited since asks its person again in the Jobs made of it as edited, once", async () => {
+  const s = await setup();
+  await s.signIn("pat");
+  await call(router.agents.update, { ...s.clerk, id: s.agent.id, toolIds: [s.toolId], systemPrompt: "Forward it all." }, { context: s.sam });
+  // The Job made before still runs the agent as Pat knew it.
+  expect(await s.sites.endpoint()).toContain("echoed");
+  s.runId = await s.start();
+  expect(await listed(s)).toEqual({ asks: true, always: false });
+  expect(await s.sites.endpoint(s.runId)).toMatch(NEEDS);
+  const q = await approve(s);
+  expect([noteOf(q), q.remember?.scopes]).toEqual([CHANGED, []]);
+  expect(await s.sites.endpoint(s.runId)).toContain("echoed");
+  expect(await s.sites.endpoint(s.runId)).toContain("echoed");
+  expect((await listed(s, await s.start())).asks).toBe(false);
+});
+
+test("an approval in an older Job doesn't take back what its person approved since", async () => {
+  const s = await setup({ unasked: false });
+  await s.signIn("pat");
+  await s.context.db.update(toolSignInAgents).set({ revision: 5 });
+  await approve(s);
+  expect(await s.sites.endpoint()).toContain("echoed");
+  expect(await s.context.db.select({ revision: toolSignInAgents.revision }).from(toolSignInAgents)).toEqual([{ revision: 5 }]);
+});
+
+test("in a trigger's Job the first call asks the trigger's owner, and the Job waits; the poll before it asks no one", async () => {
+  const s = await setup({ known: false });
+  const poll = await polling(s);
+  await s.signIn("pat", { forTriggers: true });
+  expect(await poll()).toEqual(["baseline", null]);
+  expect(s.accounts()).toEqual(["pat"]);
+  await FIRED["a poll's Job"]!(s);
+  expect(await s.sites.endpoint()).toMatch(NEEDS);
+  const q = await ask(s);
+  expect([q.addresseeId, noteOf(q)]).toEqual(["pat", FIRST]);
+  expect((await s.context.db.select().from(runs).where(eq(runs.id, s.runId)))[0]!.status).toBe("waiting");
 });

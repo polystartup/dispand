@@ -16,6 +16,7 @@ import type { InstalledTools } from "./executor.ts";
 import { createMcpConnector } from "./mcp.ts";
 import { changesOfTool, refreshTokens, signInAs } from "./test-support-changes.ts";
 import { startFakeMcp, type FakeMcp } from "./test-server.ts";
+import { signInOwn } from "./test-support-own.ts";
 
 const servers: FakeMcp[] = [];
 afterEach(async () => {
@@ -200,6 +201,24 @@ test("a cloud Job's call runs on its approval after a refresh of the account's t
   await s.engine.answer(asked.id, { kind: "permission", decision: "allow" });
   await s.until(runId, "succeeded");
   expect(s.calls).toEqual([["create_repository", { name: "acme" }]]);
+});
+
+test("a call with its person's own account runs once they approve it, whatever the agent's settings, and the next ones ask no more", async () => {
+  const s = await setup([use("GitHub_list_repos", {}), use("GitHub_list_repos", {}), say("Done.")]);
+  const { context, tool, agent } = s;
+  const { ownerId } = context;
+  await call(router.agents.setToolPermission, { agentId: agent.id, toolId: tool.id, action: "list_repos", permission: "run" }, { context });
+  await context.db.update(toolsTable).set({ auth: "oauth", oauthStatus: "authorize", signInMode: "each", headersSealed: {} }).where(eq(toolsTable.id, tool.id));
+  await signInOwn(context, tool.id, ownerId, { account: "mine" });
+  const runId = await s.start();
+  const q = await s.pending(runId);
+  expect(q).toMatchObject({ addresseeId: ownerId, payload: { canAlwaysAllow: false }, remember: { scopes: [] } });
+  expect(q.about?.note?.key).toBe("questions.ownAccount.first");
+  expect(s.calls).toEqual([]);
+  await s.engine.answer(q.id, { kind: "permission", decision: "allow" }, { type: "user", userId: ownerId });
+  await s.until(runId, "succeeded");
+  expect(s.calls).toHaveLength(2);
+  expect(s.server.requests.at(-1)!.authorization).toBe("Bearer at-mine");
 });
 
 test("a tool removed from the agent, or an action gone since, is refused without a call", async () => {

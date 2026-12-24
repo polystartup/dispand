@@ -5,6 +5,7 @@ import { type QuestionRow, runBound } from "../engine/views.ts";
 import { ASK, mcpActionName, parseRule, type QuestionPayload, REQUEST_APPROVAL } from "@dispand/runner-protocol";
 import { exposedName } from "../platform/exposed.ts";
 import { runnerServerName, sessionTooling } from "../engine/tooling.ts";
+import { type Message, say } from "../messages/index.ts";
 import type { SecretBox } from "../secrets.ts";
 import { meter, tracer } from "../telemetry/index.ts";
 import { ofToolKey } from "../tools/cloud.ts";
@@ -183,7 +184,7 @@ async function allowNarrowed(tx: Tx, sessionId: string, server: string, action: 
 export async function offerForQuestion(
   db: Db | Tx,
   input: { sessionId: string; questionId: string; payload: QuestionPayload; harness?: string; secrets?: SecretBox },
-): Promise<{ remember: RememberOffer; about: { tool: string; action: string; description: string; toolId: string } | null } | null> {
+): Promise<{ remember: RememberOffer; about: { tool: string; action: string; description: string; toolId: string; note?: Message } | null } | null> {
   if (input.payload.kind !== "permission" || [REQUEST_APPROVAL, "checkpoint", ASK].includes(input.payload.toolName)) return null;
   const [run] = await db
     .select({
@@ -239,11 +240,12 @@ export async function offerForQuestion(
   const strictTarget = await reviewedTarget(db, run.workspaceId, tooling.agentId, row, run.snapshot?.revision);
   const signIn = await signInFor(db, row, { runId: run.id, agentId: tooling.agentId });
   const mine = "refused" in signIn ? null : signIn.mine;
+  const asks = "refused" in signIn ? undefined : signIn.asks;
   // An answer about a person's own account is kept for this run at most: "always" is the agent's, whoever it works for next.
   return {
     remember: {
       scopes:
-        steered || "refused" in signIn
+        steered || asks || "refused" in signIn
           ? []
           : !mine && run.source === "agent" && run.agentId === tooling.agentId && (chosen || withSkill)
             ? ["run", "always"]
@@ -260,7 +262,13 @@ export async function offerForQuestion(
       // A cloud session's question is about the tool as its call was prepared.
       ...(input.secrets ? { mark: asked?.mark ?? toolMark(input.secrets, signIn) } : {}),
     },
-    about: { tool: row.name, toolId: row.id, action: action.name, description: action.description },
+    about: {
+      tool: row.name,
+      toolId: row.id,
+      action: action.name,
+      description: action.description,
+      ...(asks ? { note: say(asks === "first" ? "questions.ownAccount.first" : "questions.ownAccount.changed", { name: row.name }) } : {}),
+    },
   };
 }
 

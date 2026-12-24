@@ -174,6 +174,8 @@ async function permittedTooling(
   const permitted = rows.map((tool) => {
     const signIn = signIns.get(tool.id)!;
     const mine = "refused" in signIn ? undefined : signIn.mine?.id;
+    // A person's own account, for an agent new to it or changed since: asked as a steered Job's (`asksAlways`), for this tool alone.
+    const asks = !("refused" in signIn) && signIn.asks !== undefined;
     const target = toolPermissionTarget(tool);
     const own = saved.get(tool.id)!;
     const matches = (s: RememberedPermissions["allow"][number]): s is Extract<RememberedPermissions["allow"][number], { kind: "tool" }> =>
@@ -188,10 +190,10 @@ async function permittedTooling(
     return {
       ...tool,
       actions: tool.actions.filter((a) => !denied.includes(a.name)),
-      unasked: [...new Set([...own.unasked, ...runUnasked])].filter((name) => !denied.includes(name)),
+      unasked: asks ? [] : [...new Set([...own.unasked, ...runUnasked])].filter((name) => !denied.includes(name)),
       denied,
       runUnasked,
-      chosen: own.chosen,
+      chosen: own.chosen && !asks,
       signIn,
     };
   });

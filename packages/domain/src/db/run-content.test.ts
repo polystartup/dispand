@@ -86,6 +86,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/spending/rows.ts", COUNTS],
   ["packages/domain/src/spending/scopes.ts", COUNTS],
   ["packages/domain/src/spending/waits.ts", RULE],
+  ["packages/domain/src/tools/sign-in-for.ts", COUNTS],
   ["packages/domain/src/workflows/conversation-runners.ts", RULE],
   ["packages/domain/src/workflows/conversations.ts", RULE],
   ["packages/domain/src/workflows/procedures.ts", RULE],
