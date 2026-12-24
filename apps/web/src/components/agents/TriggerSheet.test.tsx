@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
 const { agentDetail, pollAction, tableRow, tableView, toolEntry, toolRow, triggerRow } = await import("../../test/fixtures.ts");
+const { orpc } = await import("../../lib/api.ts");
 const workspace = { role: "manager" };
 vi.mock("../../lib/workspace.tsx", () => ({
   useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: workspace.role } }),
@@ -35,12 +36,13 @@ function spendingRead(over: Record<string, unknown> = {}) {
 
 function mount(trigger?: unknown) {
   const onClose = vi.fn();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <TriggerSheet agentId="agent_1" trigger={trigger as never} onClose={onClose} />
     </QueryClientProvider>,
   );
-  return { user: userEvent.setup(), onClose };
+  return { user: userEvent.setup(), onClose, client };
 }
 
 test("TriggerSheet refuses an empty name and saves a chat trigger", async () => {
@@ -475,6 +477,34 @@ test("a plugin's trigger has no Delete, and a reset that fails says so", async (
   await user.click(screen.getByRole("button", { name: "Reset What the agent is told to the plugin's" }));
   expect(fake.plugins.resetOverride.mock.calls[0]![0]).toEqual({ kind: "trigger", id: "trigger_1", field: "instructions" });
   expect((await screen.findByRole("alert")).textContent).toContain("Could not reset the field");
+});
+
+test("a plugin's trigger › a field reset to the plugin's value changes alone, and the sheet stays with what is typed", async () => {
+  const mine = {
+    ...triggerRow({ id: "trigger_1", name: "Go", instructions: "Short.", rateCap: 5, config: { kind: "schedule", cron: "30 7 * * *", timezone: "UTC" } }),
+    kind: "schedule",
+    plugin: { id: "plugin_1", name: "law-firm" },
+    overridden: ["name", "config"],
+  };
+  const { user, onClose, client } = mount(mine);
+  await user.type(screen.getByLabelText("Instructions"), " And long.");
+  let saved = mine;
+  // The list reads its triggers again before the reset answers.
+  const reset = (change: object) => {
+    saved = { ...saved, ...change };
+    fake.plugins.resetOverride.mockImplementation(async () => {
+      client.setQueryData(orpc.triggers.list.queryKey({ input: { agentId: "agent_1" } }), [saved] as never);
+      return { overridden: [] };
+    });
+  };
+  reset({ name: "The plugin's" });
+  await user.click(screen.getByRole("button", { name: "Reset Name to the plugin's" }));
+  await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("The plugin's"));
+  reset({ config: { kind: "schedule", cron: "15 6 * * *", timezone: "UTC" } });
+  await user.click(screen.getByRole("button", { name: /^Reset (?!Name).* to the plugin's$/ }));
+  await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>("Time").value).toBe("06:15"));
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Instructions").value).toBe("Short. And long.");
+  expect(onClose).not.toHaveBeenCalled();
 });
 
 test("TriggerSheet › an existing trigger's Spending section comes after its common fields, and says it applies at once", async () => {

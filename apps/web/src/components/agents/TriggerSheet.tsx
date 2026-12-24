@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,16 @@ const STARTS: Starts[] = ["chat", "button", "schedule", "change", "poll", "webho
 /** What a trigger's kind lets it become: a manual one moves between chat and button only. */
 const KINDS: Record<string, Starts[]> = { manual: ["chat", "button"], schedule: ["schedule"], primitive: ["change"], poll: ["poll"], webhook: ["webhook"] };
 
+type Config = Trigger["config"];
+const startsOf = (config?: Config): Starts =>
+  !config ? "chat" : config.kind === "manual" ? config.placement : config.kind === "primitive" ? "change" : config.kind;
+const pollOf = (config?: Config): PollForm =>
+  config?.kind === "poll"
+    ? { ...config, arguments: JSON.stringify(config.arguments, null, 2) }
+    : { toolId: "", action: "", arguments: "{}", itemsPath: "", idPath: "id", interval: 300 };
+const changeOf = (config?: Config): ChangeConfig => (config?.kind === "primitive" ? config : { tableId: "", operations: ["updated"] });
+const scheduleOf = (config?: Config) => (config?.kind === "schedule" ? { cron: config.cron, timezone: config.timezone } : { cron: "0 9 * * *", timezone: "" });
+
 type Props = {
   agentId: string;
   /** The trigger being edited; absent when creating. */
@@ -48,40 +58,39 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
   const update = useMutation(orpc.triggers.update.mutationOptions({ onSuccess: done }));
   const [deleting, setDeleting] = useState(false);
   const deleteButton = useRef<HTMLButtonElement>(null);
-  // Back to the plugin's value: the sheet closes, and opens again on the trigger as it is then.
-  const reset = useMutation(orpc.plugins.resetOverride.mutationOptions({ onSuccess: done }));
+  const reset = useMutation(orpc.plugins.resetOverride.mutationOptions({ onSuccess: (_done, { field }) => takePlugins(field) }));
   const [name, setName] = useState(trigger?.name ?? "");
   const [instructions, setInstructions] = useState(trigger?.instructions ?? "");
-  const [starts, setStarts] = useState<Starts>(
-    trigger
-      ? trigger.config.kind === "manual"
-        ? trigger.config.placement
-        : trigger.config.kind === "schedule"
-          ? "schedule"
-          : trigger.config.kind === "poll"
-            ? "poll"
-            : trigger.config.kind === "webhook"
-              ? "webhook"
-              : "change"
-      : "chat",
-  );
-  const [poll, setPoll] = useState<PollForm>(
-    trigger?.config.kind === "poll"
-      ? { ...trigger.config, arguments: JSON.stringify(trigger.config.arguments, null, 2) }
-      : { toolId: "", action: "", arguments: "{}", itemsPath: "", idPath: "id", interval: 300 },
-  );
-  const [change, setChange] = useState<ChangeConfig>(trigger?.config.kind === "primitive" ? trigger.config : { tableId: "", operations: ["updated"] });
+  const [starts, setStarts] = useState(startsOf(trigger?.config));
+  const [poll, setPoll] = useState(pollOf(trigger?.config));
+  const [change, setChange] = useState(changeOf(trigger?.config));
   const [rateCap, setRateCap] = useState(trigger?.rateCap ?? 60);
   const zone = useScheduleTimezone();
   // A new one's zone is taken when Schedule is picked, and kept from then on.
-  const [schedule, setSchedule] = useState(
-    trigger?.config.kind === "schedule" ? { cron: trigger.config.cron, timezone: trigger.config.timezone } : { cron: "0 9 * * *", timezone: "" },
-  );
+  const [schedule, setSchedule] = useState(scheduleOf(trigger?.config));
   function pickStart(s: Starts) {
     if (s === "schedule" && !schedule.timezone && zone) setSchedule({ ...schedule, timezone: zone });
     setStarts(s);
   }
   const [oneAtATime, setOneAtATime] = useState(trigger?.concurrency === "one-at-a-time");
+  // Counts the configurations taken from the plugin: the schedule panel holds what is typed in it, and starts again.
+  const [configsTaken, setConfigsTaken] = useState(0);
+  const queryClient = useQueryClient();
+  /** `field` went back to its plugin's value: the sheet takes it from the trigger just read again, and keeps the rest of what is typed. */
+  function takePlugins(field: string) {
+    const saved = queryClient.getQueryData(orpc.triggers.list.queryKey({ input: { agentId } }))?.find((row) => row.id === trigger?.id);
+    if (!saved) return done();
+    if (field === "name") setName(saved.name);
+    if (field === "instructions") setInstructions(saved.instructions);
+    if (field === "concurrency") setOneAtATime(saved.concurrency === "one-at-a-time");
+    if (field === "rateCap") setRateCap(saved.rateCap ?? 60);
+    if (field !== "config") return;
+    setStarts(startsOf(saved.config));
+    setPoll(pollOf(saved.config));
+    setChange(changeOf(saved.config));
+    setSchedule(scheduleOf(saved.config));
+    setConfigsTaken((n) => n + 1);
+  }
   // Whose it is and what a schedule runs on: changed only by these explicit choices, never by saving.
   const enrolled = useEnrolled();
   const current: Ownership | null =
@@ -178,7 +187,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
               busy={reset.isPending}
               onReset={(field) => reset.mutate({ kind: "trigger", id: trigger.id, field })}
             />
-            <StemMarks kind="trigger" id={trigger.id} labels={overriddenLabels} onResolved={() => void done()} />
+            <StemMarks kind="trigger" id={trigger.id} labels={overriddenLabels} onTaken={takePlugins} />
             {reset.error && (
               <p role="alert" className="mt-2 text-[13px] text-danger">
                 {t("sheet.resetFailed")}
@@ -202,8 +211,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
             <div
               role="radiogroup"
               aria-label={t("sheet.starts")}
-              className="grid gap-1 rounded-xl bg-active p-1"
-              style={{ gridTemplateColumns: `repeat(${choices.length}, minmax(0, 1fr))` }}
+              className={cn("grid gap-1 rounded-xl bg-active p-1", choices.length > 1 && "grid-cols-2", choices.length > 2 && "sm:grid-cols-3")}
             >
               {choices.map((s) => (
                 <button
@@ -255,6 +263,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
           ) : starts === "schedule" ? (
             <>
               <ScheduleTriggerPanel
+                key={configsTaken}
                 field={{ id: "trigger", key: "trigger", type: "schedule", label: name, ...schedule }}
                 schedule={trigger ? { enabled } : null}
                 fires={(trigger?.lastFires ?? []).map((f) => ({

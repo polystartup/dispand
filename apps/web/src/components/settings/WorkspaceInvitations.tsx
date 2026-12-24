@@ -35,8 +35,12 @@ export function WorkspaceInvitations({ scope, names, choices }: { scope: Scope; 
   const revoke = useMutation(orpc.workspace.revokeInvitation.mutationOptions());
   const status = useRef<HTMLParagraphElement>(null);
   const refused = pending.error && "code" in pending.error && ["UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND"].includes(String(pending.error.code));
-  if (refused || pending.fetchStatus === "paused") return <p role="alert">{t("invitations.loadFailed")}</p>;
-  if (pending.isPending || !pending.isFetchedAfterMount) return <p role="status">{t("loading")}</p>;
+  const offline = pending.fetchStatus === "paused";
+  const read = !pending.isPending && pending.isFetchedAfterMount;
+  if (refused || (offline && !read)) return <p role="alert">{t("invitations.loadFailed")}</p>;
+  if (!read) return <p role="status">{t("loading")}</p>;
+  // Offline, only the list goes: an open dialog may hold a link that is shown once.
+  const rows = pending.isSuccess && !offline ? pending.data : undefined;
 
   return (
     <section aria-labelledby="invitations-title" className="mt-8">
@@ -44,15 +48,15 @@ export function WorkspaceInvitations({ scope, names, choices }: { scope: Scope; 
         <h2 id="invitations-title" className="text-lg font-semibold">
           {t("invitations.title")}
         </h2>
-        <CreateInvitation scope={scope} names={names} choices={choices} pending={pending.isSuccess ? pending.data : undefined} onCreated={rememberInvitation} />
+        <CreateInvitation scope={scope} names={names} choices={choices} pending={rows} onCreated={rememberInvitation} />
       </div>
-      {pending.isError ? (
+      {!rows ? (
         <p role="alert">{t("invitations.loadFailed")}</p>
-      ) : pending.data.length === 0 ? (
+      ) : rows.length === 0 ? (
         <p className="text-sm text-muted">{t("invitations.empty")}</p>
       ) : (
         <List>
-          {pending.data.map((invitation) => (
+          {rows.map((invitation) => (
             <li key={invitation.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
               <div className="min-w-0">
                 <p className="break-all font-medium">{invitation.email}</p>

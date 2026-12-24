@@ -82,7 +82,7 @@ test("levels › a member reads and writes Stem's own memory as any agent's, and
   const { id } = await call(router.memories.write, { where: { scope: "person", agentId }, entry }, { context: owner });
   const pat = await personContext(owner, "pat", "member");
   expect((await call(router.memories.list, shared, { context: pat })).entries.map((m) => m.body)).toEqual(["Everyone's."]);
-  await call(router.memories.write, { where: shared, entry: { ...entry, body: "Changed." } }, { context: pat });
+  await call(router.memories.write, { where: shared, entry: { ...entry, body: "Changed." }, revision: 1 }, { context: pat });
   expect(await call(router.memories.list, { scope: "person", agentId }, { context: pat })).toEqual({ index: "", entries: [], removed: [] });
   await expect(call(router.memories.remove, { id }, { context: pat })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });

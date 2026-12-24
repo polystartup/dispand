@@ -205,6 +205,7 @@ function fieldsOf(r: Pick<MemoryEntry, "path" | "name" | "description" | "type" 
 /**
  * Writes an entry at its path: `add` refuses a path that has a live entry, `update` one that
  * hasn't, `upsert` does either. A removed entry's path is free: writing there brings it back.
+ * With `revision`, the one the writer read, it refuses an entry that changed since.
  * Every refusal is in words, the same for every writer.
  */
 export function writeMemory(
@@ -216,6 +217,7 @@ export function writeMemory(
     entry,
     author,
     mode,
+    revision,
   }: {
     ownerId: string;
     workspaceId: string;
@@ -223,6 +225,7 @@ export function writeMemory(
     entry: unknown;
     author: MemoryAuthor;
     mode: "add" | "update" | "upsert";
+    revision?: number;
   },
 ): Promise<{ id: string } | Refusal> {
   return recorded(where.scope, mode === "update" ? "update" : "add", async (setOp) => {
@@ -238,6 +241,7 @@ export function writeMemory(
         .where(and(inScope(workspaceId, where), eq(memories.path, fields.path)));
       const live = row && !row.removedAt;
       setOp(live ? "update" : "add");
+      if (revision !== undefined && row?.revision !== revision) return refuse("memory.editChanged");
       if (live && mode === "add") return refuse("memory.exists", { path: fields.path });
       if (!live && mode === "update") return refuse("memory.noEntry", { path: fields.path });
       if (!live) {

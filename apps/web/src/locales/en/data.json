@@ -110,6 +110,7 @@
     "choices": "Edit choices",
     "left": "Move left",
     "right": "Move right",
+    "moveFailed": "Could not move “{{name}}”: {{message}}",
     "delete": "Delete field",
     "renameTitle": "Rename “{{name}}”",
     "name": "Field name",

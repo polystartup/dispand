@@ -79,7 +79,7 @@ A plugin's server that runs a command (a stdio server) becomes a runner tool: pi
 
 A plugin's agents, tools and triggers are shown as `<plugin>/<name>`. On their pages you read "It is `<plugin>`'s. An update of the plugin replaces what you haven't changed, and it goes when the plugin is uninstalled."
 
-- A field you change is marked "`<field>`: yours, kept through updates". Click **Reset to the plugin's** to take the plugin's value back.
+- A field you change is marked "`<field>`: yours, kept through updates". Click **Reset to the plugin's** to take the plugin's value back. Only that field changes: what else you typed on the page stays, not saved yet.
 - An update never sets your local settings: an agent's harness and model, a tool's headers and sign-in, and which actions are enabled. A new tool address from the plugin still clears the tool's sign-in, as shown in [Update a plugin](#update-a-plugin).
 - A plugin's skill is edited file by file, with its **Files** button (the account menu, then **Plugins**, then the **Skills** tab). See [Skills](skills.md#built-in-and-plugin-skills).
 - A plugin's tool can't be deleted on its own. Uninstall the plugin.

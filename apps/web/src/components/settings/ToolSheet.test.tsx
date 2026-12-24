@@ -7,6 +7,8 @@ import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
+const { orpc } = await import("../../lib/api.ts");
+const { toolRow } = await import("../../test/fixtures.ts");
 const { ToolSheet } = await import("./ToolSheet.tsx");
 const { createI18n } = await import("../../lib/i18n.ts");
 type Tool = Parameters<typeof ToolSheet>[0]["tool"];
@@ -167,6 +169,66 @@ test("a plugin's tool has no Delete, and a field its owner changed goes back to 
   expect(fake.plugins.resetOverride.mock.calls[0]![0]).toEqual({ kind: "tool", id: "tool_mail", field: "url", reviewed: "as-opened" });
 });
 
+test("a field reset to the plugin's value changes alone: the sheet stays with what is typed, and saves it on the tool as it is then", async () => {
+  const mine = {
+    ...toolRow({ url: "https://mine.example.com/mcp", headerNames: ["x-old"], overridden: ["url"] }),
+    plugin: { id: "plugin_1", name: "law-firm" },
+  };
+  const now = { ...mine, url: "https://theirs.example.com/mcp", headerNames: [], overridden: [], reviewed: "after-reset" };
+  fake.tools.pollable.mockResolvedValue([]);
+  const onClose = vi.fn();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ToolSheet tool={mine as never} onClose={onClose} onSaved={() => {}} />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText("Name"), " 2");
+  await user.click(screen.getByRole("button", { name: /Add header/ }));
+  await user.type(screen.getAllByLabelText(/^Header name/).at(-1)!, "x-key");
+  await user.type(screen.getByLabelText("Value of x-key"), "k");
+  // The page reads its tools again before the reset answers.
+  fake.plugins.resetOverride.mockImplementation(async () => {
+    client.setQueryData(orpc.tools.list.queryKey(), [now] as never);
+    return { overridden: [] };
+  });
+  await user.click(screen.getByRole("button", { name: "Reset URL to the plugin's" }));
+  await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>("URL").value).toBe(now.url));
+  expect(onClose).not.toHaveBeenCalled();
+  // A header saved for the other address went with it.
+  expect(screen.queryByText("x-old")).toBeNull();
+  fake.tools.update.mockResolvedValue(now as never);
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.tools.update.mock.calls[0]![0]).toEqual({ id: "tool_mail", name: "Mail 2", headers: { "x-key": "k" }, reviewed: "after-reset" });
+});
+
+test("a new value typed for a saved header stays when a reset to the plugin's address drops the saved ones", async () => {
+  const mine = {
+    ...toolRow({ url: "https://mine.example.com/mcp", headerNames: ["x-old", "x-unchanged"], overridden: ["url"] }),
+    plugin: { id: "plugin_1", name: "law-firm" },
+  };
+  const now = { ...mine, url: "https://theirs.example.com/mcp", headerNames: [], overridden: [], reviewed: "after-reset" };
+  fake.tools.pollable.mockResolvedValue([]);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ToolSheet tool={mine as never} onClose={() => {}} onSaved={() => {}} />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText("Value of x-old"), "new-secret");
+  fake.plugins.resetOverride.mockImplementation(async () => {
+    client.setQueryData(orpc.tools.list.queryKey(), [now] as never);
+    return { overridden: [] };
+  });
+  await user.click(screen.getByRole("button", { name: "Reset URL to the plugin's" }));
+  await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>("URL").value).toBe(now.url));
+  fake.tools.update.mockResolvedValue(now as never);
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.tools.update.mock.calls[0]![0]).toEqual({ id: "tool_mail", headers: { "x-old": "new-secret" }, reviewed: "after-reset" });
+});
+
 test("the owner's own tool keeps its Delete and says nothing of a plugin", () => {
   sheet({ ...tool, overridden: [] });
   expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
@@ -313,4 +375,31 @@ test.each(["FORBIDDEN", "BAD_REQUEST"])("a %s refusal of a save shows the server
   await user.type(screen.getByLabelText("URL"), "https://mail.example.com/mcp");
   await user.click(screen.getByRole("button", { name: "Add server" }));
   expect((await screen.findByRole("alert")).textContent).toBe("Only a manager of this workspace can do this.");
+});
+
+test.each([
+  ["name", "Reset Name to the plugin's", { name: "Their mail" }, "Name", "Their mail"],
+  ["transport", "Reset Transport to the plugin's", { transport: "sse" }, "Transport", "SSE"],
+])("a reset %s comes from the tool as it is now, and the rest of what is typed stays", async (field, button, change, label, shown) => {
+  const mine = { ...toolRow({ url: "https://mine.example.com/mcp", overridden: [field] }), plugin: { id: "plugin_1", name: "law-firm" } };
+  const now = { ...mine, ...change, overridden: [] };
+  fake.tools.pollable.mockResolvedValue([]);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ToolSheet tool={mine as never} onClose={() => {}} onSaved={() => {}} />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.clear(screen.getByLabelText("URL"));
+  await user.type(screen.getByLabelText("URL"), "https://typed.example.com/mcp");
+  fake.plugins.resetOverride.mockImplementation(async () => {
+    client.setQueryData(orpc.tools.list.queryKey(), [now] as never);
+    return { overridden: [] };
+  });
+  await user.click(screen.getByRole("button", { name: button }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: button })).toBeNull());
+  const control = screen.getAllByLabelText(label).at(0)!;
+  expect((control as HTMLInputElement).value || control.textContent).toContain(shown);
+  expect(screen.getByLabelText<HTMLInputElement>("URL").value).toBe("https://typed.example.com/mcp");
 });

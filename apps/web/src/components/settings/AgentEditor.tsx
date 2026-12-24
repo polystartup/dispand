@@ -2,7 +2,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { effectiveTools } from "@dispand/domain/agents/tools";
 import { StorableText } from "@dispand/domain/workflows/model";
 import { revalidateLogic, useForm, useSelector } from "@tanstack/react-form";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Lock, Pin, Tags, X } from "lucide-react";
 import { useRef, useState, type ComponentProps, type ReactNode } from "react";
@@ -45,6 +45,11 @@ export type Agent = Awaited<ReturnType<typeof api.agents.get>>;
 const toolLabel = (tool: { name: string; plugin: { name: string } | null } | undefined) => tool && qualifiedName(tool.plugin?.name ?? null, tool.name);
 
 /** Why the server refused the change, when it says so for a person to read; else `fallback`. */
+const ErrorLine = ({ children }: { children: ReactNode }) => (
+  <p role="alert" className="text-[13px] text-danger">
+    {children}
+  </p>
+);
 const reason = (e: unknown, fallback: string) => refusal(e, fallback, ["FORBIDDEN", "BAD_REQUEST"]);
 
 /** The text fields as `agents.create` and `agents.update` check them; a blank name or no harness keeps the save disabled instead. */
@@ -116,15 +121,7 @@ function initialValues(agent: Agent | undefined, defaultHarnessId: string | unde
 }
 
 /** Create (no `agent`) or edit an agent. A new agent goes back to the list; both offer the next step. */
-export function AgentEditor({
-  agent,
-  defaultHarnessId,
-  onReset,
-}: {
-  agent?: Agent;
-  defaultHarnessId?: string;
-  /** A field went back to its plugin's value: the form is stale. */ onReset?: () => void;
-}) {
+export function AgentEditor({ agent, defaultHarnessId }: { agent?: Agent; defaultHarnessId?: string }) {
   const { t, i18n } = useTranslation("agents");
   const { t: tc } = useTranslation();
   // The fields a plugin gives an agent, as this form names them.
@@ -135,7 +132,7 @@ export function AgentEditor({
   const tools = useQuery(orpc.tools.list.queryOptions());
   const create = useMutation(orpc.agents.create.mutationOptions());
   const update = useMutation(orpc.agents.update.mutationOptions());
-  const reset = useMutation(orpc.plugins.resetOverride.mutationOptions({ onSuccess: () => onReset?.() }));
+  const reset = useMutation(orpc.plugins.resetOverride.mutationOptions({ onSuccess: (_done, { field }) => takePlugins(field) }));
   // Which actions of the agent's own tools ask before use: saved one by one, apart from the form.
   const toolAsk = useQuery({ ...orpc.agents.toolAsk.queryOptions({ input: { id: agent?.id ?? "" } }), enabled: agent !== undefined });
   const asks = new Map((toolAsk.data ?? []).map((t) => [t.toolId, t.actions]));
@@ -160,6 +157,14 @@ export function AgentEditor({
     // The last save's outcome is no more: this attempt was stopped before it was one.
     onSubmitInvalid: () => [create, update].forEach((mutation) => mutation.reset()),
   });
+  const queryClient = useQueryClient();
+  /** `field` went back to its plugin's value: the form takes it from the agent just read again, and keeps the rest of what is typed; what the last save left out was said of the agent as it was. */
+  function takePlugins(field: string) {
+    const saved = initialValues(queryClient.getQueryData(orpc.agents.get.queryKey({ input: { id: agent!.id } })) ?? agent, defaultHarnessId);
+    if (field === "bundles" || field === "dataTables") form.setFieldValue("rights", (rights) => ({ ...rights, [field]: saved.rights[field] }));
+    else form.setFieldValue(field as keyof typeof saved, saved[field as keyof typeof saved]);
+    update.reset();
+  }
   const values = useSelector(form.store, (s) => s.values);
   const { skillPackageIds, toolIds, consultMode, escalateMode, rights } = values;
   const chosen = (packages.data ?? []).filter((p) => skillPackageIds.includes(p.packageId));
@@ -254,7 +259,7 @@ export function AgentEditor({
               busy={reset.isPending}
               onReset={(field) => reset.mutate({ kind: "agent", id: agent.id, field })}
             />
-            <StemMarks kind="agent" id={agent.id} labels={fieldLabels} onResolved={() => onReset?.()} />
+            <StemMarks kind="agent" id={agent.id} labels={fieldLabels} onTaken={takePlugins} />
           </>
         )}
         {reset.error && (
@@ -392,6 +397,9 @@ export function AgentEditor({
                     />
                   ) : (
                     tool.lockedBy.length === 0 && agent && toolAsk.isSuccess && <p className="text-[12px] text-faint">{t("editor.saveToChoose")}</p>
+                  )}
+                  {setPermission.error && setPermission.variables.toolId === tool.toolId && (
+                    <ErrorLine>{reason(setPermission.error, t("editor.permissionFailed", { action: setPermission.variables.action }))}</ErrorLine>
                   )}
                 </li>
               ))}

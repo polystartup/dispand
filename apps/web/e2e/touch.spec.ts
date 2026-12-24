@@ -17,6 +17,14 @@ async function touchable(page: Page) {
   expect(await coveredHandles(page)).toEqual([]);
 }
 
+/** The choices whose words are wider than their button, so they print over the next one. */
+const spilling = (page: Page) =>
+  page
+    .getByRole("radiogroup")
+    .evaluateAll((groups) =>
+      groups.flatMap((group) => [...group.children]).flatMap((choice) => (choice.scrollWidth > choice.clientWidth ? [choice.textContent] : [])),
+    );
+
 let runner: FakeRunner | undefined;
 test.afterEach(() => runner?.close());
 
@@ -122,6 +130,41 @@ for (const width of [320, 390]) {
       await expect(page.getByRole("link", { name: "View All" })).toBeVisible();
       await touchable(page);
     });
+
+    for (const language of ["en", "fr"])
+      test(`the choices side by side each keep their words, in ${language}`, async ({ page }) => {
+        await openApp(page);
+        const speak = (to: string | null) =>
+          page.request.post("/api/auth/update-user", { data: { language: to }, headers: { origin: test.info().project.use.baseURL! } });
+        const agent = await writer(page);
+        const workflow = await rpc<{ id: string }>(page, "workflows/create", { name: `Touch choices ${width} ${language}` });
+        try {
+          expect((await speak(language)).ok()).toBe(true);
+          // What an agent may consult and escalate to, then what starts a trigger.
+          await page.goto(`/settings/agents/${agent.id}`);
+          await hydrated(page);
+          await expect(page.getByRole("radiogroup").first()).toBeVisible();
+          expect(await spilling(page)).toEqual([]);
+          await page.goto(`/settings/agents/${agent.id}?tab=triggers`);
+          await hydrated(page);
+          await page
+            .getByRole("button", { name: language === "fr" ? "Nouveau déclencheur" : "New trigger" })
+            .first()
+            .click();
+          await expect(page.getByRole("dialog").getByRole("radio")).toHaveCount(6);
+          expect(await spilling(page)).toEqual([]);
+          await touchable(page);
+          // What starts a workflow.
+          await page.goto(`/settings/workflows/${workflow.id}`);
+          await hydrated(page);
+          await page.locator(".react-flow__node").first().click();
+          await expect(page.getByRole("complementary").getByRole("radio")).toHaveCount(3);
+          expect(await spilling(page)).toEqual([]);
+        } finally {
+          // Back to the browser's language for the specs that follow.
+          expect((await speak(null)).ok()).toBe(true);
+        }
+      });
 
     test("lists, filters and forms: runs, audit, people, plugins, runners and a table's field", async ({ page }) => {
       await openApp(page);

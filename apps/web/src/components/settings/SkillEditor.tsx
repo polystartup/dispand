@@ -39,7 +39,8 @@ type Props = {
 /** The "Create skill" sheet, or the editor of a user-made skill. Mount it only while open. */
 export function SkillEditor({ pkg, onClose }: Props) {
   const { t } = useTranslation("skills");
-  const details = useQuery({ ...orpc.skills.get.queryOptions({ input: { packageId: pkg?.packageId ?? "" } }), enabled: !!pkg });
+  // Not kept once closed: opened again, the form starts from the skill as it is then.
+  const details = useQuery({ ...orpc.skills.get.queryOptions({ input: { packageId: pkg?.packageId ?? "" } }), enabled: !!pkg, gcTime: 0 });
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent className="w-full overflow-y-auto bg-surface sm:max-w-lg">
@@ -76,6 +77,8 @@ function SkillForm({ pkg, onClose }: { pkg?: Details; onClose: () => void }) {
   const [name, setName] = useState(pkg?.name ?? "");
   const [description, setDescription] = useState(pkg?.description ?? "");
   const [instructions, setInstructions] = useState(pkg?.instructions ?? "");
+  // The skill's revision the fields above were filled from.
+  const [revision] = useState(pkg?.revision);
   // null: keep the stored files (editing only).
   const [uploads, setUploads] = useState<Upload[] | null>(pkg ? null : []);
   const [error, setError] = useState<string | null>(null);
@@ -104,7 +107,7 @@ function SkillForm({ pkg, onClose }: { pkg?: Details; onClose: () => void }) {
       ...(uploads ? { files: uploads.map(({ path, base64 }) => ({ path, base64 })) } : {}),
     };
     try {
-      if (pkg) await update.mutateAsync({ ...fields, packageId: pkg.packageId });
+      if (pkg) await update.mutateAsync({ ...fields, packageId: pkg.packageId, revision });
       else await create.mutateAsync(fields);
       onClose();
     } catch (e) {
@@ -221,14 +224,7 @@ function SkillForm({ pkg, onClose }: { pkg?: Details; onClose: () => void }) {
         </div>
       </section>
 
-      <section aria-labelledby="skill-tools" className="space-y-1">
-        <h3 id="skill-tools" className="text-[13px] font-medium text-muted">
-          {t("editor.tools")}
-        </h3>
-        <p className="text-[13px] text-faint">
-          {pkg && pkg.requiredTools.length > 0 ? pkg.requiredTools.map((tool) => tool.name).join(", ") : t("editor.noTools")}
-        </p>
-      </section>
+      <RequiredTools tools={pkg?.requiredTools ?? []} />
 
       {error && (
         <p role="alert" className="text-[13px] text-danger">
@@ -249,5 +245,17 @@ function SkillForm({ pkg, onClose }: { pkg?: Details; onClose: () => void }) {
         )}
       </div>
     </form>
+  );
+}
+
+function RequiredTools({ tools }: { tools: Details["requiredTools"] }) {
+  const { t } = useTranslation("skills");
+  return (
+    <section aria-labelledby="skill-tools" className="space-y-1">
+      <h3 id="skill-tools" className="text-[13px] font-medium text-muted">
+        {t("editor.tools")}
+      </h3>
+      <p className="text-[13px] text-faint">{tools.length > 0 ? tools.map((tool) => tool.name).join(", ") : t("editor.noTools")}</p>
+    </section>
   );
 }

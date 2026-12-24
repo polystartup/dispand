@@ -12,10 +12,10 @@ import { orpc } from "../../lib/api.ts";
 import { ChoicesDialog } from "./ChoicesDialog.tsx";
 import { RetypeDialog } from "./RetypeDialog.tsx";
 
-type Props = { field: FieldSchema; fields: FieldSchema[]; tableId: string; onChanged: () => void };
+type Props = { field: FieldSchema; fields: FieldSchema[]; tableId: string; onChanged: () => void; onMoveFailed: (message: string) => void };
 
 /** A field's header menu: rename, change type, edit a single select's choices, move left or right, delete. */
-export function FieldMenu({ field, fields, tableId, onChanged }: Props) {
+export function FieldMenu({ field, fields, tableId, onChanged, onMoveFailed }: Props) {
   const { t } = useTranslation("data");
   const [dialog, setDialog] = useState<"rename" | "retype" | "choices" | "delete" | null>(null);
   const [name, setName] = useState(field.name);
@@ -24,7 +24,12 @@ export function FieldMenu({ field, fields, tableId, onChanged }: Props) {
   const done = { onSuccess: () => (close(), onChanged()) };
   const rename = useMutation(orpc.fields.update.mutationOptions(done));
   const remove = useMutation(orpc.fields.delete.mutationOptions(done));
-  const reorder = useMutation(orpc.fields.reorder.mutationOptions({ onSuccess: onChanged }));
+  const reorder = useMutation(
+    orpc.fields.reorder.mutationOptions({
+      onSuccess: onChanged,
+      onError: (err) => onMoveFailed(t("fieldMenu.moveFailed", { name: field.name, message: err.message })),
+    }),
+  );
 
   const move = (by: -1 | 1) => {
     const ids = fields.map((f) => f.id);

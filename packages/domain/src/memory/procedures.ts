@@ -143,8 +143,8 @@ const mine = memberProcedure.use(notJob).handler(({ context }) =>
     .orderBy(asc(agents.name), asc(agents.id)),
 );
 
-/** Adds the entry at its path, or changes the one there: the person becomes its author. */
-const write = memberProcedure.input(z.object({ where: Scope, entry: Entry })).handler(async ({ input, context }) =>
+/** Adds an entry at a free path, or changes the one there as they read it (`revision`): the person becomes its author. */
+const write = memberProcedure.input(z.object({ where: Scope, entry: Entry, revision: z.int().positive().optional() })).handler(async ({ input, context }) =>
   done(
     await writeMemory(context.db, {
       ownerId: context.actorId,
@@ -152,7 +152,8 @@ const write = memberProcedure.input(z.object({ where: Scope, entry: Entry })).ha
       where: scopeOf(context, input.where),
       entry: input.entry,
       author: PERSON,
-      mode: "upsert",
+      mode: input.revision === undefined ? "add" : "update",
+      revision: input.revision,
     }),
   ),
 );

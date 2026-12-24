@@ -207,7 +207,8 @@
   `skill_file_upstream` (migration 0072) the files as the plugin has them, so a path whose content
   differs is its owner's change, one only in effect a file they added, one only upstream a file
   they removed. The owner changes it file by file (`skills.setFile`, `skills.removeFile`, each
-  checking the whole package with `validatePackage`; `skills.readFile` for the editor),
+  checking the whole package with `validatePackage`; `skills.readFile` for the editor, whose
+  `revision` `setFile` refuses once the package has changed),
   `plugins.update` follows the plugin only for the files the owner left alone (`rebaseFiles`),
   `plugins.resetOverride` with `file:<path>` puts one path back, and its delete is refused like
   any element's. A package kept at uninstall keeps its files in effect and no upstream ones. Ticked HTTP MCP servers become HTTP tools (only as reviewed: the server

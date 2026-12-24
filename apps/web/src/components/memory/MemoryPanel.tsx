@@ -229,10 +229,12 @@ function EntrySheet({ where, entry, onClose, onMoved }: { where: MemoryScope; en
   const restore = useMutation(orpc.memories.restore.mutationOptions());
   const [editing, setEditing] = useState(!entry);
   const [path, setPath] = useState(entry?.path ?? "");
-  const [name, setName] = useState(entry?.name ?? "");
-  const [description, setDescription] = useState(entry?.description ?? "");
-  const [type, setType] = useState<string>(entry?.type ?? "fact");
-  const [body, setBody] = useState(entry?.body ?? "");
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [type, setType] = useState<string>("fact");
+  const [body, setBody] = useState("");
+  // The entry's revision the edit started from.
+  const [revision, setRevision] = useState<number>();
   const [error, setError] = useState<string | null>(null);
   // The revision the sheet opened on: a read of the list meanwhile doesn't make Accept take words not read.
   const [opened] = useState(entry?.revision ?? 0);
@@ -246,6 +248,16 @@ function EntrySheet({ where, entry, onClose, onMoved }: { where: MemoryScope; en
     } catch (e) {
       setError(refusal(e, fallback, ["BAD_REQUEST"]));
     }
+  }
+
+  /** Edits the entry as it is now: an agent may have rewritten it since the sheet opened. */
+  function edit(now: Entry) {
+    setName(now.name);
+    setDescription(now.description);
+    setType(now.type);
+    setBody(now.body);
+    setRevision(now.revision);
+    setEditing(true);
   }
 
   const agentEntry = entry?.author.type === "agent" && !entry.removedAt;
@@ -267,7 +279,7 @@ function EntrySheet({ where, entry, onClose, onMoved }: { where: MemoryScope; en
               className="space-y-5"
               onSubmit={(e) => {
                 e.preventDefault();
-                void run(() => write.mutateAsync({ where, entry: { path, name, description, type, body } }), t("saveFailed"));
+                void run(() => write.mutateAsync({ where, entry: { path, name, description, type, body }, revision }), t("saveFailed"));
               }}
             >
               <FormField label={t("path")} htmlFor="memory-path" hint={t("pathHint")}>
@@ -325,7 +337,7 @@ function EntrySheet({ where, entry, onClose, onMoved }: { where: MemoryScope; en
                     </Button>
                   ) : (
                     <>
-                      <Button variant="outline" onClick={() => setEditing(true)}>
+                      <Button variant="outline" onClick={() => edit(entry)}>
                         {t("edit")}
                       </Button>
                       {onMoved && <MoveEntry id={entry.id} revision={entry.revision} onMoved={onMoved} />}
