@@ -136,8 +136,8 @@ describe("reading a mailbox", () => {
   });
 
   test("`since` keeps what came at or after it, and pages of 50 follow their cursor", async () => {
-    // IMAP keeps a message's date to the second.
-    const start = Math.floor(Date.now() / 60_000) * 60_000 - 10 * 3600_000;
+    // A fixed morning: GreenMail reads an APPEND date's hour on a 12-hour clock, so a 12:xx UTC date would be stored as 00:xx.
+    const start = Date.parse("2026-11-12T08:00:00Z");
     await deliver(
       "Bulk",
       Array.from({ length: 53 }, (_, i) => ({ raw: message(`Bulk ${i}`, "x"), at: new Date(start + i * 60_000) })),
