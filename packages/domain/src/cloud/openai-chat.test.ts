@@ -172,6 +172,25 @@ describe("openai-compatible chat client", () => {
     expect(turn.toolCalls).toEqual([{ id: "call_01", name: "web_search", args: { query: "dispand", limit: 3 } }]);
   });
 
+  it.each(["", "call_1"])("gives each call of an answer an id of its own when the server sends them all as %j", async (id) => {
+    const toolCalls = ["list_repos", "create_repo", "web_search"].map((name, index) => ({ index, id, type: "function", function: { name, arguments: "{}" } }));
+    const body = [
+      { delta: { tool_calls: toolCalls }, finish_reason: null },
+      { delta: {}, finish_reason: "tool_calls" },
+    ]
+      .map((choice) => `data: ${JSON.stringify({ choices: [{ index: 0, ...choice }] })}\n\n`)
+      .join("");
+    const fetch = (async () => new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } })) as typeof globalThis.fetch;
+    const turn = await createModelClient(harness, { fetch }).turn({ system: "", items: [user], tools, ...collect() });
+    expect(turn.toolCalls.map((c) => c.name)).toEqual(["list_repos", "create_repo", "web_search"]);
+    const ids = turn.toolCalls.map((c) => c.id);
+    expect(ids.every(Boolean)).toBe(true);
+    expect(new Set(ids).size).toBe(3);
+    if (id) expect(ids[0]).toBe(id);
+    // Replayed under the ids their results answer.
+    expect((turn.raw as { tool_calls: { id: string }[] }).tool_calls.map((c) => c.id)).toEqual(ids);
+  });
+
   it("replays the assistant message unchanged on the next turn", async () => {
     const { fetch, sent } = fakeFetch("chat-tool-use.sse", "chat-end.sse");
     const client = createModelClient(harness, { fetch });

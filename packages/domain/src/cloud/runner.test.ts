@@ -1245,6 +1245,103 @@ test("a model call that fails once its answer began to stream isn't made again",
   expect(model.inputs).toHaveLength(1);
 });
 
+test.each([false, true])(
+  "a failed write while an answer streams fails its session only, and the call is still counted (the provider fails too: %s)",
+  async (fail) => {
+    const unhandled: unknown[] = [];
+    const listen = (err: unknown) => void unhandled.push(err);
+    process.on("unhandledRejection", listen);
+    onTestFinished(() => void process.off("unhandledRejection", listen));
+    const model = fakeModel(async (input) => {
+      const lost = vi.spyOn(engine.db, "update").mockImplementationOnce(() => {
+        throw new Error("Connection terminated unexpectedly");
+      });
+      input.onText("Half an ans");
+      // The write fails while the answer still streams.
+      await vi.waitFor(() => expect(lost).toHaveBeenCalled());
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      lost.mockRestore();
+      input.onText("wer");
+      input.onUsage?.({ input: 120, output: 7 });
+      if (fail) throw Object.assign(new Error("cut"), { status: 503 });
+      return { usage: { input: 120, output: 7 } };
+    });
+    const { engine, workflow } = await setup(buttonStep, { client: model.client });
+    const run = await runEnded(engine, await engine.startRun(workflow.id));
+    expect(unhandled).toEqual([]);
+    expect(run).toMatchObject({ status: "failed", error: stored("cloud.fail.internal") });
+    expect(await engine.db.select({ input: spendingCalls.inputTokens, output: spendingCalls.outputTokens }).from(spendingCalls)).toEqual([
+      { input: 120, output: 7 },
+    ]);
+  },
+);
+
+test("an answer cut after a failed write is estimated from all that streamed, not only what was written", async () => {
+  const model = fakeModel(async (input) => {
+    const lost = vi.spyOn(engine.db, "update").mockImplementationOnce(() => {
+      throw new Error("Connection terminated unexpectedly");
+    });
+    input.onText("abc");
+    await vi.waitFor(() => expect(lost).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    lost.mockRestore();
+    input.onText("x".repeat(9_000));
+    throw Object.assign(new Error("cut"), { status: 503 });
+  });
+  const { engine, workflow } = await setup(buttonStep, { client: model.client });
+  await until(engine, await engine.startRun(workflow.id), "failed");
+  // 9,003 bytes at about 3 a token.
+  expect(await engine.db.select({ output: spendingCalls.outputTokens, estimated: spendingCalls.estimated }).from(spendingCalls)).toEqual([
+    { output: 3_001, estimated: true },
+  ]);
+});
+
+/** The database refuses every write to a session until the function it returns is called; `writes` counts those refused. */
+function sessionWritesLost(db: Engine["db"]) {
+  const update = db.update.bind(db);
+  let writes = 0;
+  const spy = vi.spyOn(db, "update").mockImplementation((table) => {
+    if ((table as unknown) !== cloudSessions) return update(table);
+    writes++;
+    throw new Error("Connection terminated unexpectedly");
+  });
+  const back = () => spy.mockRestore();
+  onTestFinished(back);
+  return { back, writes: () => writes };
+}
+
+test("a database outage that outlasts the answer still fails the Job once the database is back", async () => {
+  let outage!: ReturnType<typeof sessionWritesLost>;
+  const model = fakeModel((input) => {
+    outage = sessionWritesLost(engine.db);
+    input.onText("Half an answer");
+    return {};
+  });
+  const { engine, workflow } = await setup(buttonStep, { client: model.client });
+  const runId = await engine.startRun(workflow.id);
+  // The text's write, then the one that ends the session.
+  await vi.waitFor(() => expect(outage.writes()).toBeGreaterThanOrEqual(2));
+  outage.back();
+  await vi.waitFor(async () => expect((await engine.db.select().from(cloudSessions))[0]!.status).toBe("done"), 5_000);
+  expect(await runEnded(engine, runId)).toMatchObject({ status: "failed", error: stored("cloud.fail.internal") });
+  expect(model.inputs).toHaveLength(1);
+});
+
+test("a shutdown during a database outage doesn't wait for the database, and leaves the session to the next start", async () => {
+  let outage!: ReturnType<typeof sessionWritesLost>;
+  const model = fakeModel((input) => {
+    outage = sessionWritesLost(engine.db);
+    input.onText("Half an answer");
+    return {};
+  });
+  const { engine, workflow } = await setup(buttonStep, { client: model.client });
+  await engine.startRun(workflow.id);
+  await vi.waitFor(() => expect(outage.writes()).toBeGreaterThanOrEqual(2));
+  await engine.stop();
+  outage.back();
+  expect((await engine.db.select().from(cloudSessions))[0]!.status).toBe("running");
+});
+
 test("the agent's model overrides the harness's for cloud sessions", async () => {
   const model = fakeModel(say("ok"));
   const { context, engine, workflow, agent } = await setup(buttonStep, { client: model.client });
@@ -1355,6 +1452,30 @@ test("request_approval denied gives the model the owner's words, and asks again 
   expect(second.payload).toMatchObject({ input: { message: "Archive it instead?" } });
   await engine.answer(second.id, { kind: "permission", decision: "allow" });
   await until(engine, runId, "succeeded");
+});
+
+test("a denied request_approval covers the turn's other calls, even one whose id an earlier answer used", async () => {
+  const { tools, calls } = fakeTools();
+  const model = fakeModel(
+    use("GitHub_list_repos", {}, "c1"),
+    () => ({
+      toolCalls: [
+        { id: "c0", name: "request_approval", args: { message: "Create the repository?" } },
+        { id: "c1", name: "GitHub_create_repo", args: {} },
+      ],
+    }),
+    say("Not created."),
+  );
+  const { engine, workflow } = await setup(buttonStep, {
+    client: model.client,
+    tools: { ...tools, specs: async (id) => (await tools.specs(id)).map((s) => ({ ...s, ask: false as const })) },
+  });
+  const runId = await engine.startRun(workflow.id);
+  const q = await pendingQuestion(engine, runId);
+  await engine.answer(q.id, { kind: "permission", decision: "deny" });
+  await until(engine, runId, "succeeded");
+  expect(calls.map(([key]) => key)).toEqual(["t1:list_repos"]);
+  expect(lastTool(model.inputs[2]!.items)).toMatchObject({ callId: "c1", result: TEXTS.notRunAfterDenial, isError: true });
 });
 
 test("a message answers the approval the chat waits on: nothing is approved, and the agent reads it once, at its next call", async () => {

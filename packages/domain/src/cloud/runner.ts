@@ -164,6 +164,9 @@ type Execution = {
 /** How long a model call waits for other calls' reservations before it asks again: a call settled on another replica wakes nothing here. */
 const ROOM_RETRY_MS = 1_000;
 
+/** How long a failed session waits before it tries again to write its end, when the database refused it. */
+const END_RETRY_MS = 1_000;
+
 /** A provider may finish after cancellation; its detached result cannot write into the next turn. */
 async function cancellable<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
   signal.throwIfAborted();
@@ -585,9 +588,22 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       .catch(async (err: unknown) => {
         if (execution.controller.signal.aborted) return;
         logError("cloud session failed", err, { ref: id });
-        await this.active(id, execution, () => this.emit(id, { status: "done" }, { type: "error", message: stored("cloud.fail.internal") })).catch(
-          (e: unknown) => logError("cloud session failed", e, { ref: id }),
-        );
+        // Tried until the database takes it: nothing else would end the session, and its Job would stay running.
+        while (!execution.controller.signal.aborted) {
+          try {
+            // Another process may have taken the session over during the outage: its end is that one's to write.
+            if (this.gate && !(await this.drives("recover", id))) {
+              // A message queued meanwhile wakes nothing here: the session is that process's to drive now.
+              this.again.delete(id);
+              return;
+            }
+            await this.active(id, execution, () => this.emit(id, { status: "done" }, { type: "error", message: stored("cloud.fail.internal") }));
+            return;
+          } catch (e) {
+            logError("cloud session failed", e, { ref: id });
+          }
+          await sleep(END_RETRY_MS, undefined, { signal: execution.controller.signal }).catch(() => {});
+        }
       })
       .finally(() => {
         if (this.executions.get(id) === execution) this.executions.delete(id);
@@ -795,16 +811,19 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         ),
       );
     } catch (err) {
-      await text.done();
-      // Billed for what the provider counted before it failed or was cut; with nothing counted, an
-      // answer that had begun to stream, or a call a stop cut once sent, is estimated from its size
-      // (so stopping a turn over and over never spends unseen), and a call refused before it, never.
-      if (reported) await this.record(row, execution, harness, at, { usage: reported });
-      else if (execution.text || (execution.controller.signal.aborted && sentTokens > 0))
-        await this.record(row, execution, harness, at, {
-          usage: { input: sentTokens, output: tokensOfSize(Buffer.byteLength(execution.text)) },
-          estimated: true,
-        });
+      try {
+        await text.done();
+      } finally {
+        // Billed for what the provider counted before it failed or was cut; with nothing counted, an
+        // answer that had begun to stream, or a call a stop cut once sent, is estimated from its size
+        // (so stopping a turn over and over never spends unseen), and a call refused before it, never.
+        if (reported) await this.record(row, execution, harness, at, { usage: reported });
+        else if (text.bytes() > 0 || (execution.controller.signal.aborted && sentTokens > 0))
+          await this.record(row, execution, harness, at, {
+            usage: { input: sentTokens, output: tokensOfSize(text.bytes()) },
+            estimated: true,
+          });
+      }
       // Made again once the session's loop comes back here (a message queued meanwhile joins it,
       // as at any model call), unless its answer had begun to stream: that text is shown already.
       const wait = execution.text ? undefined : retryDelay(err, execution.retries);
@@ -831,13 +850,17 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       await this.active(id, execution, () => this.emit(id, { status: "done" }, { type: "error", message: providerError(err, harness) }));
       return;
     }
-    await text.done();
+    try {
+      await text.done();
+    } finally {
+      // The call was made, so it is counted even when its text couldn't be written.
+      await this.countUsage(row.stepRunId, turn.usage);
+      // A server that reports no usage: counted from what was sent and what came back.
+      const answered = Buffer.byteLength(turn.text + (turn.toolCalls.length > 0 ? JSON.stringify(turn.toolCalls) : ""));
+      await this.record(row, execution, harness, at, { usage: turn.usage ?? { input: sentTokens, output: tokensOfSize(answered) }, estimated: !turn.usage });
+    }
     execution.retries = 0;
     execution.shrunk = false;
-    await this.countUsage(row.stepRunId, turn.usage);
-    // A server that reports no usage: counted from what was sent and what came back.
-    const answered = Buffer.byteLength(turn.text + (turn.toolCalls.length > 0 ? JSON.stringify(turn.toolCalls) : ""));
-    await this.record(row, execution, harness, at, { usage: turn.usage ?? { input: sentTokens, output: tokensOfSize(answered) }, estimated: !turn.usage });
 
     await this.active(id, execution, async () => {
       const [now] = await this.db.select().from(cloudSessions).where(eq(cloudSessions.id, id));
@@ -1063,12 +1086,11 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         result: TEXTS.deniedApproval(answer.message && cut(answer.message, SHORT)),
         isError: true,
       };
+      const items = [...row.items, denied];
       // The "no" covers what the model asked in the same turn: its other calls are not run.
-      const turn = row.items.findLast((x) => x.role === "assistant");
-      const answered = new Set(row.items.flatMap((x) => (x.role === "tool" ? [x.callId] : [])));
-      const others = (turn?.role === "assistant" ? turn.toolCalls : []).filter((c) => c.id !== call.id && !answered.has(c.id));
-      const skipped: ChatItem[] = others.map((c) => ({ role: "tool", callId: c.id, name: c.name, result: TEXTS.notRunAfterDenial, isError: true }));
-      return this.emit(id, { items: [...row.items, denied, ...skipped], pending: null, status: "running" }, { type: "tool", name: label, status: "done" });
+      for (let other = nextCall(items); other; other = nextCall(items))
+        items.push({ role: "tool", callId: other.id, name: other.name, result: TEXTS.notRunAfterDenial, isError: true });
+      return this.emit(id, { items, pending: null, status: "running" }, { type: "tool", name: label, status: "done" });
     }
     if (answer.kind !== "permission" || answer.decision === "deny") {
       return reply(cut((answer.kind === "permission" && answer.message) || TEXTS.denied, SHORT), true);
@@ -1090,10 +1112,14 @@ function sqlIncrement() {
 /**
  * Text deltas as events, one at a time: what streams in while one is being written goes out as
  * the next one, so a fast model doesn't queue a write per token. Each is within the protocol's size.
+ * A write that fails is kept and thrown by `done` (left unhandled, it would end the process), and nothing is written after it.
+ * `bytes` is the size of all that streamed, written or not: the provider bills it either way.
  */
 export function textStream(emit: (delta: string) => Promise<void>) {
   let buffer = "";
+  let bytes = 0;
   let pumping: Promise<void> | null = null;
+  let failed: { error: unknown } | undefined;
   // Started only with text buffered, so it always awaits before ending; it ends in the same tick
   // as it finds the buffer empty, so a later push starts a new one.
   const pump = async () => {
@@ -1103,18 +1129,23 @@ export function textStream(emit: (delta: string) => Promise<void>) {
         buffer = buffer.slice(Math.min(buffer.length, TEXT));
         await emit(delta);
       }
+    } catch (error) {
+      failed = { error };
     } finally {
       pumping = null;
     }
   };
   return {
+    bytes: () => bytes,
     push: (delta: string) => {
-      if (!delta) return;
+      bytes += Buffer.byteLength(delta);
+      if (!delta || failed) return;
       buffer += delta;
       pumping ??= pump();
     },
     done: async () => {
       while (pumping) await pumping;
+      if (failed) throw failed.error;
     },
   };
 }

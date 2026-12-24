@@ -152,7 +152,8 @@
   and every write of a session's delivery state, and fails on one that isn't classified as gated,
   holder-only, forwarded through the adapter, local, or a row write.
   The cloud runner asks the same gate (`drives`) at each entry (`start`, `send`, `steer`,
-  `answer`, `interrupt`, `stop`, `resumeQueued`) and for each session its `recover` finds. A
+  `answer`, `interrupt`, `stop`, `resumeQueued`), for each session its `recover` finds, and before each try at
+  ending a session that failed (as `recover`; refused, it leaves the session to its driver). A
   refused start, message or answer writes nothing and answers false, so the engine keeps it owed;
   a refused interrupt, steer or stop goes to `carry`, which runs it where the session is driven
   and returns that answer. Recovery returns a session this process drives already (its loop or a

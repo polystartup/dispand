@@ -35,7 +35,8 @@ export interface PlaceGate {
   admits(work: PlaceWork, place: Place): boolean | Promise<boolean>;
   /**
    * Whether this process may do `work` on cloud session `sessionId` now: it drives it, or may take
-   * it over. Asked at every `CloudRunner` entry and for each session its recovery finds.
+   * it over. Asked at every `CloudRunner` entry, for each session its recovery finds, and
+   * before each try at ending a session that failed (as `recover`).
    */
   drives(work: CloudWork, sessionId: string): boolean | Promise<boolean>;
   /**
