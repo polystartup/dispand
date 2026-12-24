@@ -126,6 +126,7 @@ test("one sheet reads as its header and rows, with the names of them all: the fi
       ["Sum", "", "1234.5", ""],
     ],
     dates: [[1], []],
+    texts: [[0], [0]],
     emptyFormulas: [{ column: 3, count: 1 }],
   });
   expect(await officeRead(file, { sheet: "Notes" })).toMatchObject({ header: ["Note"], rows: [["Call"]] });

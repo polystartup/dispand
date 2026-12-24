@@ -462,8 +462,17 @@ test("rows.importNew from an Excel file: a dry run reads its sheets and makes no
   expect(await call(router.rows.importNew, { name: "Projects", file, dryRun: true }, { context })).toEqual({
     tableId: null,
     added: 0,
+    header: ["Name"],
     sheets: ["2025", "2026"],
     sheet: "2025",
+    emptyFormulas: [],
+  });
+  expect(await call(router.rows.importNew, { name: "Projects", file, sheet: "2026", dryRun: true }, { context })).toMatchObject({
+    header: ["Name", "Price", "Total"],
+    emptyFormulas: [
+      { column: 1, count: 1 },
+      { column: 2, count: 1 },
+    ],
   });
   expect(await call(router.tables.list, {}, { context })).toEqual([]);
   const made = await call(router.rows.importNew, { name: "Projects", file, sheet: "2026" }, { context });

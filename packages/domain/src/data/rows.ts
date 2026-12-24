@@ -871,14 +871,14 @@ async function importOne(context: ImportContext, input: z.output<typeof ImportOp
 
 /**
  * A person's CSV or Excel file as a new table, for a first table to start from: one text field per column of its header,
- * named after it, then every row, or nothing at all. With `dryRun`, only what the file is: its sheets, or why it can't be read. A table made so has no trigger yet: its rows start no Job.
+ * named after it, then every row, or nothing at all. With `dryRun`, only what the file is: its header, its sheets and its formulas with no saved value, or why it can't be read. A table made so has no trigger yet: its rows start no Job.
  */
 const importNew = memberProcedure
   .use(notJob)
   .input(z.object({ name: StorableText(100).trim().min(1), file: z.file(), sheet: SheetName, dryRun: z.boolean().default(false) }))
   .handler(async ({ input, context }) => {
     const file = await uploaded(input.file, input.sheet);
-    const read = { sheets: file.sheets ?? [], sheet: file.sheet ?? null };
+    const read = { header: file.header, sheets: file.sheets ?? [], sheet: file.sheet ?? null, emptyFormulas: file.emptyFormulas ?? [] };
     if (input.dryRun) return { tableId: null, added: 0, ...read };
     const result = await context.db
       .transaction(async (tx) => {
