@@ -1988,6 +1988,35 @@ export class Engine {
    * "limits": a CLI session's limits are asked once it commits (`enforceCli`); "stop": a held CLI
    * session's turn ended (`heldTurnEnded`).
    */
+  /**
+   * A call the session reports ended: its oldest open line of that name is done, and denied when an Approval for it was
+   * refused since it started (a CLI reports a refused call's end too). Calls carry no id: same-named calls end in turn.
+   */
+  private async toolDone(tx: Tx, step: StepRow, name: string): Promise<null> {
+    const text = step.sessionId ? await traceName(tx, step.sessionId, step.harness?.kind, name) : name;
+    const [open] = await tx
+      .select({ id: messages.id, createdAt: messages.createdAt })
+      .from(messages)
+      .where(and(eq(messages.stepRunId, step.id), eq(messages.role, "tool"), eq(messages.text, text), isNull(messages.doneAt), isNull(messages.result)))
+      .orderBy(messages.position)
+      .limit(1);
+    if (!open) return null;
+    const [refused] = await tx
+      .select({ id: questions.id })
+      .from(questions)
+      .where(
+        and(
+          eq(questions.stepRunId, step.id),
+          eq(questions.status, "answered"),
+          gte(questions.answeredAt, open.createdAt),
+          sql`${questions.payload}->>'toolName' = ${name} and ${questions.answer}->>'decision' = 'deny'`,
+        ),
+      )
+      .limit(1);
+    await tx.update(messages).set({ doneAt: new Date(), denied: !!refused }).where(eq(messages.id, open.id));
+    return null;
+  }
+
   /** `own`: the event is Dispand's own (the cloud runner's), so its error message may be a stored one; a runner's words are stored as they came. */
   private async apply(tx: Tx, step: StepRow, event: CloudEvent, out: Out[], own = false): Promise<"advance" | "resume" | "wake" | "limits" | "stop" | null> {
     // What a session's calls used counts whatever became of its step: its outputs may have completed it first.
@@ -2019,7 +2048,7 @@ export class Engine {
         const { toolCallId, turnId, args, record } = event;
         const [row] = await tx
           .update(messages)
-          .set({ result: { toolCallId, turnId, args, record } })
+          .set({ result: { toolCallId, turnId, args, record }, doneAt: new Date() })
           .where(
             and(
               eq(messages.stepRunId, step.id),
@@ -2093,7 +2122,7 @@ export class Engine {
         await this.text(tx, step, event, out);
         return null;
       case "tool": {
-        if (event.status !== "started") return null;
+        if (event.status === "done") return this.toolDone(tx, step, event.name);
         // What the call was given (protocol 48), kept storable whatever its runner sent.
         const args = event.args?.length ? cutToolArgs(event.args) : null;
         const [row] = await tx

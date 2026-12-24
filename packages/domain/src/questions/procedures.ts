@@ -159,34 +159,32 @@ const SO_FAR_SHOWN = 5;
 
 /**
  * What each Approval's Job did before asking: its tool calls by name, most used first, `SO_FAR_SHOWN` of them and
- * how many other tools. The call it asks about was recorded as it started, just before it asked (a cloud agent's
- * call, a CLI's tool use): one call of the Job's newest, when it has the asked tool's name, is left out of that Approval's count. Retention empties a
+ * how many other tools. Only calls its session reported ended before it asked (`messages.done_at`), and not refused. Retention empties a
  * call's name: not counted.
  */
 async function soFarOf(db: Db, questionIds: string[]) {
   const soFar = new Map<string, { tools: { name: string; count: number }[]; others: number }>();
   if (!questionIds.length) return soFar;
-  const before = and(eq(messages.runId, questionsTable.runId), eq(messages.role, "tool"), lte(messages.createdAt, questionsTable.createdAt));
-  // Each Approval's newest call, read once (`distinct on`). A CLI records a server's tool as `mcp__<server>__<name>`.
-  const newest = await db
-    .selectDistinctOn([questionsTable.id], { id: questionsTable.id, name: messages.text, asked: sql<string | null>`${questionsTable.payload} ->> 'toolName'` })
-    .from(questionsTable)
-    .innerJoin(messages, before)
-    .where(inArray(questionsTable.id, questionIds))
-    .orderBy(questionsTable.id, desc(messages.createdAt), desc(messages.position));
-  const asked = new Map(newest.flatMap((m) => (m.asked && (m.name === m.asked || m.name.endsWith(`__${m.asked}`)) ? [[m.id, m.name]] : [])));
+  // Only calls that ended before it asked, and ran: not one still going (the call it asks about, one made beside it), nor one an Approval refused.
+  const ran = and(
+    eq(messages.runId, questionsTable.runId),
+    eq(messages.role, "tool"),
+    lte(messages.doneAt, questionsTable.createdAt),
+    eq(messages.denied, false),
+    ne(messages.text, ""),
+  );
+  // Dispand's own tools as a cloud session names them: a CLI calls them on the Job's server, `mcp__job__<name>`.
+  const name = sql<string>`regexp_replace(${messages.text}, '^mcp__job__', '')`;
   const counted = await db
-    .select({ id: questionsTable.id, name: messages.text, count: count() })
+    .select({ id: questionsTable.id, name, count: count() })
     .from(questionsTable)
-    .innerJoin(messages, before)
-    .where(and(inArray(questionsTable.id, questionIds), ne(messages.text, "")))
-    .groupBy(questionsTable.id, messages.text);
+    .innerJoin(messages, ran)
+    .where(inArray(questionsTable.id, questionIds))
+    .groupBy(questionsTable.id, name);
   const byQuestion = new Map<string, { name: string; count: number }[]>();
   for (const c of counted) {
-    const n = asked.get(c.id) === c.name ? c.count - 1 : c.count;
-    if (n <= 0) continue;
     if (!byQuestion.has(c.id)) byQuestion.set(c.id, []);
-    byQuestion.get(c.id)!.push({ name: c.name, count: n });
+    byQuestion.get(c.id)!.push({ name: c.name, count: c.count });
   }
   for (const [id, calls] of byQuestion) {
     const tools = calls.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));

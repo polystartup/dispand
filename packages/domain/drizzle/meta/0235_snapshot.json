@@ -1,6 +1,6 @@
 {
-  "id": "4e0c73b4-dadc-4de2-96de-c21a419c976d",
-  "prevId": "1e6e9d8e-0b40-43f6-b116-de54e6f683d9",
+  "id": "ed3170f1-f7f5-4c0a-9ba6-f9a947b9f4d4",
+  "prevId": "a9033e30-1dd3-4f43-ba18-ec5685158141",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3609,6 +3609,19 @@
           "primaryKey": false,
           "notNull": false
         },
+        "done_at": {
+          "name": "done_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "denied": {
+          "name": "denied",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "result": {
           "name": "result",
           "type": "jsonb",
@@ -6782,6 +6795,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "input": {
           "name": "input",
           "type": "integer",
@@ -7139,6 +7158,10 @@
         "questions_status_check": {
           "name": "questions_status_check",
           "value": "\"questions\".\"status\" in ('pending', 'answered', 'expired')"
+        },
+        "questions_outcome_check": {
+          "name": "questions_outcome_check",
+          "value": "\"questions\".\"outcome\" in ('done', 'failed')"
         }
       },
       "isRLSEnabled": false

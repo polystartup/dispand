@@ -530,47 +530,65 @@ test("an allowed CLI command says only whether the answer reached the agent, or 
   expect(await outcome()).toBeNull();
 });
 
-test("an Approval says what its Job did before asking: its tool calls by name, most used first", async () => {
-  const { context, question, emit } = await asked(permission);
+test("an Approval says what its Job did before asking: the calls that ended and ran, by name, most used first", async () => {
+  const { context, question } = await asked(permission);
   const soFar = async () => (await call(router.questions.list, { status: "pending" }, { context })).find((q) => q.id === question.id)!.soFar;
   expect(await soFar()).toEqual({ tools: [], others: 0 });
   const [step] = await context.db.select().from(stepRuns).where(eq(stepRuns.id, question.stepRunId!));
-  for (const [id, text, seconds] of [
+  const at = (seconds: number) => new Date(question.createdAt.getTime() - seconds * 1000);
+  const rows: [string, string, number | null, boolean?][] = [
     ["m_1", "Read", 5],
     ["m_2", "Bash", 4],
     ["m_3", "Read", 3],
     ["m_4", "", 2],
-    // The call it asks about, recorded as it started: not done yet.
-    ["m_5", "Bash", 1],
-  ] as const)
-    await context.db
-      .insert(messages)
-      .values({ id, runId: question.runId!, stepRunId: step!.id, role: "tool", text, createdAt: new Date(question.createdAt.getTime() - seconds * 1000) });
-  // A call after it asked isn't what led to it.
-  await emit({ type: "tool", name: "Grep", status: "started" });
+    // One of Dispand's own tools, as a CLI calls it; its card is a line of its own, which no session ends.
+    ["m_9", "mcp__job__artifact_show", 2],
+    ["m_10", "artifact_show", null],
+    // Refused by its Approval: it never ran.
+    ["m_5", "Edit", 2, true],
+    // Still going when it asked: one made beside it, and the call it asks about.
+    ["m_6", "Write", null],
+    ["m_7", "Bash", null],
+    // Ended after it asked: not what led to it.
+    ["m_8", "Grep", -5],
+  ];
+  for (const [id, text, done, denied = false] of rows)
+    await context.db.insert(messages).values({
+      id,
+      runId: question.runId!,
+      stepRunId: step!.id,
+      role: "tool",
+      text,
+      createdAt: at(6),
+      doneAt: done === null ? null : at(done),
+      denied,
+    });
   expect(await soFar()).toEqual({
     tools: [
       { name: "Read", count: 2 },
+      { name: "artifact_show", count: 1 },
       { name: "Bash", count: 1 },
     ],
     others: 0,
   });
-  // As a CLI records a server's tool: the same call.
-  await context.db.update(messages).set({ text: "mcp__job__Bash" }).where(eq(messages.id, "m_5"));
-  await context.db
-    .update(questions)
-    .set({ payload: { ...permission, toolName: "Bash" } })
-    .where(eq(questions.id, question.id));
-  expect((await soFar()).tools).toEqual([
-    { name: "Read", count: 2 },
-    { name: "Bash", count: 1 },
-  ]);
-  // A newest call of another tool is one the Job made: counted.
-  await context.db.update(messages).set({ text: "Grep" }).where(eq(messages.id, "m_5"));
-  expect((await soFar()).tools).toEqual([
-    { name: "Read", count: 2 },
-    { name: "Bash", count: 1 },
-    { name: "Grep", count: 1 },
+});
+
+test("a call's end is recorded on its line, the oldest of its name first, and a call its Approval refused ends denied", async () => {
+  const { context, question, emit } = await asked(permission);
+  const lines = async () =>
+    (await context.db.select().from(messages).where(eq(messages.runId, question.runId!)).orderBy(messages.position))
+      .filter((m) => m.role === "tool")
+      .map((m) => [m.text, !!m.doneAt, m.denied]);
+  await emit({ type: "tool", name: "Bash", status: "started" });
+  await emit({ type: "tool", name: "Read", status: "started" });
+  await emit({ type: "tool", name: "Read", status: "started" });
+  await call(router.questions.answer, { questionId: question.id, answer: { kind: "permission", decision: "deny" } }, { context });
+  await emit({ type: "tool", name: "Bash", status: "done" });
+  await emit({ type: "tool", name: "Read", status: "done" });
+  expect(await lines()).toEqual([
+    ["Bash", true, true],
+    ["Read", true, false],
+    ["Read", false, false],
   ]);
 });
 
