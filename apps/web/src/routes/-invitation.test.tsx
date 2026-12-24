@@ -270,11 +270,22 @@ test("back from the provider to an invitation that ended meanwhile, the page say
   expect(screen.queryByRole("button", { name: /Continue with/ })).toBeNull();
 });
 
-test.each(["account_exists", "account_already_linked_to_different_user"])("a person who has an account already (%s) is asked to sign in", (error) => {
+test.each([
+  ["account_exists", "new@example.test already has a Dispand account. Sign in to accept the invitation."],
+  [
+    "account_already_linked_to_different_user",
+    "This Acme ID account already signs in to another Dispand account. Choose Create an account to use a password, or another Acme ID account.",
+  ],
+])("a provider that came back with %s says why above the sign-in form, until the person moves on", (error, words) => {
   mount(null, true, { providers, returned: { ...confirmed, confirmed: false, name: null, error } });
   expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
   expect(screen.queryByLabelText("Name")).toBeNull();
   expect(rpc.registrationPreview).not.toHaveBeenCalled();
+  const alert = screen.getByRole("alert");
+  expect(alert.textContent).toBe(words);
+  expect(alert.compareDocumentPosition(screen.getByLabelText("Email")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(screen.getByText("Create an account"));
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("the way back from a provider reads the invitation the browser left from, or says to open the link again", async () => {
