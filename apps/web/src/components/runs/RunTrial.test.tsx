@@ -91,3 +91,9 @@ test("only a Job started by Try it is a trial", () => {
   expect(isTrial({ type: "schedule" })).toBe(false);
   expect(isTrial({ type: "manual", trial: false })).toBe(false);
 });
+
+test("a trial of a saved case is told from a person's Try it", async () => {
+  const { isCaseRun } = await import("./RunTrial.tsx");
+  expect(isCaseRun({ type: "poll", trial: true, case: "case_1" })).toBe(true);
+  expect(isCaseRun({ type: "poll", trial: true })).toBe(false);
+});

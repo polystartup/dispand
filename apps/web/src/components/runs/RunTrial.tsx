@@ -6,10 +6,13 @@ import { orpc } from "../../lib/api.ts";
 import { TryTrigger } from "../agents/TryTrigger.tsx";
 
 /** What a Job's page knows of what started it (`Firing`): a trial's mark, and a poll's item or a change's event. */
-type Firing = { type: string; trial?: boolean; itemId?: string; eventId?: string };
+type Firing = { type: string; trial?: boolean; case?: string; itemId?: string; eventId?: string };
 
 /** Whether a Job was started by a person's Try it (`jobs.try`). */
 export const isTrial = (trigger: Firing) => "trial" in trigger && trigger.trial === true;
+
+/** Whether a Job is a trial of a saved case (`cases.run`): it changes nothing, and its trigger is neither turned on nor tried from it. */
+export const isCaseRun = (trigger: Firing) => "case" in trigger && typeof trigger.case === "string";
 
 /** The Trial tag, in Job lists and on a Job's page. */
 export function TrialTag() {

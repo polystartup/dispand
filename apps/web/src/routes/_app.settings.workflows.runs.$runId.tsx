@@ -6,13 +6,14 @@ import { useTranslation } from "react-i18next";
 import { WhoReads } from "../components/assistant/Sharing.tsx";
 import { JobAudit } from "../components/audit/AuditList.tsx";
 import { RunConsults } from "../components/runs/RunConsults.tsx";
+import { KeepCase } from "../components/cases/KeepCase.tsx";
 import { RunDid } from "../components/runs/RunDid.tsx";
 import { JobSpend } from "../components/runs/JobSpend.tsx";
 import { RunFailure } from "../components/runs/RunFailure.tsx";
 import { RunFiles } from "../components/runs/RunFiles.tsx";
 import { RunSteps } from "../components/runs/RunSteps.tsx";
 import { StopRun } from "../components/runs/StopRun.tsx";
-import { isTrial, TrialActions, TrialTag } from "../components/runs/RunTrial.tsx";
+import { isCaseRun, isTrial, TrialActions, TrialTag } from "../components/runs/RunTrial.tsx";
 import { Status } from "../components/workflow/Runs.tsx";
 import { nodesOf } from "@dispand/domain/workflows/model";
 import { orpc } from "../lib/api.ts";
@@ -175,7 +176,11 @@ function RunPage() {
           </div>
         )}
         {/* The person who tried the trigger turns it on, or tries it once more, from here. */}
-        {canManage && isTrial(run.trigger) && run.triggerId && <TrialActions triggerId={run.triggerId} trigger={run.trigger} startedAt={run.createdAt} />}
+        {canManage && isTrial(run.trigger) && !isCaseRun(run.trigger) && run.triggerId && (
+          <TrialActions triggerId={run.triggerId} trigger={run.trigger} startedAt={run.createdAt} />
+        )}
+        {/* Its input kept for its agent, by whoever may edit the agent: the Job's own person or not. */}
+        {run.source === "agent" && run.agentId && run.finishedAt && !isCaseRun(run.trigger) && <KeepCase runId={run.id} agentId={run.agentId} />}
         {run.error && (
           <p role="alert" className="mt-3 whitespace-pre-wrap rounded-xl bg-surface px-4 py-3 text-[14px] text-danger shadow-card">
             {stored(run.error)}
