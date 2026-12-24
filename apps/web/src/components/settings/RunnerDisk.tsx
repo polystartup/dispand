@@ -25,17 +25,12 @@ function useDiskSize() {
 /** Under 10 % free. */
 const almostFull = (disk: NonNullable<Runner["disk"]>) => disk.freeBytes * 10 < disk.totalBytes;
 
-/** In a runner's row, after its CLIs: its disk is almost full. Nothing otherwise. */
+/** In a runner's row, on a line under its CLIs that is never cut off: its disk is almost full. Nothing otherwise. */
 export function DiskLow({ runner: { disk } }: { runner: Runner }) {
   const { t } = useTranslation("harnesses");
   const size = useDiskSize();
   if (!disk || !almostFull(disk)) return null;
-  return (
-    <>
-      {" · "}
-      <span className="font-medium text-danger">{t("disk.low", { free: size(disk.freeBytes) })}</span>
-    </>
-  );
+  return <span className="block text-[13px] font-medium text-danger">{t("disk.low", { free: size(disk.freeBytes) })}</span>;
 }
 
 /** The runner's disk as it last reported it, and whether it cleans up its old run folders. */

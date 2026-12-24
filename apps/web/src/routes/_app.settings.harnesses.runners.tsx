@@ -75,10 +75,10 @@ function Runners() {
                     </span>
                     <span className="block truncate text-[13px] text-muted">
                       {cliSummary(t, r)}
-                      <DiskLow runner={r} />
                       {held.length > 0 && <span> · {t("subscription.enrolledShort")}</span>}
                       {held.some((e) => e.signInNeeded) && <span className="ml-2 font-medium text-danger">{t("subscription.signInNeededShort")}</span>}
                     </span>
+                    <DiskLow runner={r} />
                   </span>
                   <StatusDot status={r.status} />
                 </button>

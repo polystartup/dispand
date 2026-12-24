@@ -50,7 +50,7 @@ test("under 10 % free, the row and the block both say so in words and in the dan
   expect(shown({ freeBytes: 4e9 })).toMatchObject({ lines: { length: 3 }, row: "" });
   cleanup();
   const low = shown({ freeBytes: 1.8e9 });
-  expect(low.row).toBe(" · Disk almost full: 1.8 GB free");
+  expect(low.row).toBe("Disk almost full: 1.8 GB free");
   expect(low.lines.slice(0, 2)).toEqual(["1.8 GB free of 40 GB", "Jobs on this runner may fail when the disk is full."]);
   expect([...document.querySelectorAll(".text-danger")].map((el) => el.textContent)).toEqual(["1.8 GB free of 40 GB", "Disk almost full: 1.8 GB free"]);
 });
@@ -80,7 +80,7 @@ test("sizes go from kilobytes to terabytes, with one decimal under 10", () => {
 
 test("in French, with its units and its number format", () => {
   const low = shown({ language: "fr", freeBytes: 1.8e9, keepRunsDays: null, status: "offline" });
-  expect(low.row).toBe(" · Disque presque plein : 1,8 Go libres");
+  expect(low.row).toBe("Disque presque plein : 1,8 Go libres");
   expect(low.lines).toEqual([
     "1,8 Go libres sur 40 Go",
     "Les Jobs de ce runner peuvent échouer quand le disque est plein.",
