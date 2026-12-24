@@ -7,7 +7,7 @@ import { afterEach, expect, test, vi } from "vitest";
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: { component: () => unknown }) => ({
     options,
-    useSearch: () => undefined,
+    useSearch: () => ({}),
     useRouteContext: () => ({ auth: { enrollsAccounts: true } }),
   }),
   Link: ({ children, to }: { children: React.ReactNode; to: string }) => <a href={to}>{children}</a>,

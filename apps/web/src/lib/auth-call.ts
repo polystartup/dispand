@@ -86,6 +86,21 @@ export const signIn = async (email: string, password: string) => {
   return { needsCode };
 };
 
+/** Starts a provider's sign-in: the browser leaves for the provider, and comes back to `callbackURL`, or to `errorCallbackURL` with `?error=<code>`. */
+export const signInWithProvider = (provider: string, callbackURL: string, errorCallbackURL: string) =>
+  authCall(() => authClient.signIn.social({ provider: provider as "google", callbackURL, errorCallbackURL }));
+
+/** The providers the signed-in person has linked, with the id Better Auth unlinks by and when they linked it; their password is not one. */
+export const linkedProviders = async () =>
+  ((await authCall(() => authClient.listAccounts())) ?? [])
+    .filter((row) => row.providerId !== "credential")
+    .map((row) => ({ accountId: row.id, provider: row.providerId, since: new Date(row.createdAt) }));
+
+/** Unlinks one of `linkedProviders`. Better Auth refuses (`SESSION_NOT_FRESH`) when the session is older than a day: `sessionIsOld`. */
+export const unlinkProvider = (accountId: string) => authCall(() => authClient.unlinkAccount({ accountId } as never));
+
+export const sessionIsOld = (error: unknown) => error instanceof AuthCallError && error.code === "SESSION_NOT_FRESH";
+
 /** A typed code without its spaces and hyphens. */
 export const bareCode = (typed: string) => typed.replace(/[\s-]/g, "");
 

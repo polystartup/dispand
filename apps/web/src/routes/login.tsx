@@ -9,7 +9,12 @@ import { returnPath } from "../lib/return-path.ts";
 const back = (from: string | undefined) => ({ to: "/" as const, href: returnPath(from) });
 
 export const Route = createFileRoute("/login")({
-  validateSearch: z.object({ redirect: z.string().max(8000).optional().catch(undefined) }),
+  validateSearch: z.object({
+    redirect: z.string().max(8000).optional().catch(undefined),
+    // What a provider sign-in that failed comes back with: its id (ours) and Better Auth's error code.
+    provider: z.string().max(100).optional().catch(undefined),
+    error: z.string().max(200).optional().catch(undefined),
+  }),
   beforeLoad: ({ context, search }) => {
     const { needsSetup, user } = context.auth;
     if (needsSetup) throw redirect({ to: "/setup" });
@@ -21,12 +26,12 @@ export const Route = createFileRoute("/login")({
 function Login() {
   const { t } = useTranslation("auth");
   const navigate = useNavigate();
-  const to = Route.useSearch({ select: (search) => search.redirect });
+  const { redirect: to, provider, error } = Route.useSearch();
   // Only where this server makes its own accounts: an embedding server signs people in, and resets them, its own way.
-  const { enrollsAccounts } = Route.useRouteContext().auth;
+  const { enrollsAccounts, providers } = Route.useRouteContext().auth;
   return (
     <AuthCard title={t("signIn.title")} subtitle={t("signIn.subtitle")}>
-      <SignInForm onSuccess={() => navigate(back(to))} />
+      <SignInForm onSuccess={() => navigate(back(to))} providers={providers} returnTo={to} failed={provider && error ? { provider, error } : undefined} />
       {enrollsAccounts && (
         <Link to="/reset-password" className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-accent hover:underline">
           {t("signIn.forgot")}
