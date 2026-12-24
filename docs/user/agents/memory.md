@@ -56,7 +56,7 @@ Each entry shows who wrote it and when ("You", or an agent), with **Open the Job
 
 ## Entries agents wrote
 
-An entry written by an agent that can't change the workspace is marked **Not read by agents that configure**. Agents that change the workspace ignore it until a person chooses **Accept** ("Accepting lets this entry instruct agents that configure the workspace."). **Revert** brings back the entry's previous version; on an entry with no earlier version, it removes the entry.
+An entry written by an agent that can't change the workspace is marked **Not read by agents that configure**. Agents that change the workspace ignore it until a person chooses **Accept** ("Accepting lets this entry instruct agents that configure the workspace."). If an agent changed the entry after you opened it, **Accept** is refused: close it, read it again, then accept. **Revert** brings back the entry's previous version; on an entry with no earlier version, it removes the entry.
 
 ## Move an entry
 
