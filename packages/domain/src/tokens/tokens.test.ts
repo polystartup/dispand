@@ -49,6 +49,7 @@ test("a token is shown once, by the call that makes it; it answers for its perso
   const { token, ...shown } = made;
   expect(await list(pat)).toEqual({ mine: [shown], others: null });
   expect(await findAccessToken(owner.db, token)).toEqual({
+    id: made.id,
     userId: "pat",
     organizationId: owner.organizationId,
     workspaceId: owner.workspaceId,
