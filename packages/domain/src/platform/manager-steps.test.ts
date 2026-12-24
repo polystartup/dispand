@@ -476,8 +476,9 @@ test("manager steps › a workflow changed between a save's proposal and its sen
   await w.save("Never refund more than 50 euros.");
   expect(await w.send()).toMatchObject({ ok: false, error: expect.stringContaining("changed since") });
   expect(await w.db.select().from(questions)).toEqual([]);
-  // Proposed again, over the workflow as it is now, it goes through.
+  // Proposed again, over the workflow as it is now: the new step replaces the old one, and goes through.
   const again = (await w.propose(w.items)).managerStep!.stepId;
+  expect((await w.read()).asked.map((s) => s.id)).toEqual([again]);
   expect(await w.tool("setup_steps", { send: { stepId: again, to: "mia" } })).toMatchObject({ ok: true });
   await w.approve();
   expect(await w.now()).toEqual({ version: 4, prompt: "Refund at once." });
@@ -492,4 +493,52 @@ test("manager steps › a workflow changed while its save's Approval waits keeps
   expect(await w.now()).toEqual({ version: 3, prompt: "Never refund more than 50 euros." });
   expect(await w.send()).toMatchObject({ ok: false, error: expect.stringContaining("changed since") });
   expect(await w.now()).toEqual({ version: 3, prompt: "Never refund more than 50 euros." });
+});
+
+/** An agent of the member's own to make, with a trigger on Gmail's polls, which goes to the manager's step with Gmail. */
+const polled = (harnessId: string, name: string, at = 0) => [
+  { tool: "agents_create", input: { name, harnessId, systemPrompt: "Answer mail." } },
+  GMAIL,
+  {
+    tool: "triggers_create",
+    input: {
+      agentId: { $item: at },
+      name: "New mail",
+      instructions: "Answer it.",
+      config: { kind: "poll", toolId: { $item: at + 1 }, action: "search_threads", arguments: {}, itemsPath: "threads", idPath: "id", intervalMinutes: 5 },
+    },
+  },
+];
+
+test("manager steps › the same setup proposed for another agent leaves the first agent's step, made or not", async () => {
+  const w = await world();
+  const mailer = await w.propose(polled(w.harness.id, "Mailer"));
+  const billing = await w.propose(polled(w.harness.id, "Billing"));
+  const ids = [mailer.managerStep!.stepId, billing.managerStep!.stepId];
+  expect((await w.read()).asked.map((s) => s.id)).toEqual(ids);
+  // Mailer made, its step not sent yet.
+  await w.db.update(proposals).set({ status: "approved" }).where(eq(proposals.id, mailer.proposalId!));
+  expect(await w.tool("proposal_apply", { proposalId: mailer.proposalId })).toMatchObject({ ok: true });
+  const support = await w.propose(polled(w.harness.id, "Support"));
+  expect((await w.read()).asked.map((s) => s.id)).toEqual([...ids, support.managerStep!.stepId]);
+  expect(await w.tool("setup_steps", { send: { stepId: ids[0], to: "mia" } })).toMatchObject({ ok: true });
+});
+
+test("manager steps › a setup revised before it was asked for replaces its step, though its items moved", async () => {
+  const w = await world();
+  await w.propose(polled(w.harness.id, "Mailer"));
+  const { stepId } = (await w.propose([BUDGET, ...polled(w.harness.id, "Mailer", 1)])).managerStep!;
+  expect((await w.read()).asked.map((s) => s.id)).toEqual([stepId]);
+});
+
+test("manager steps › what is left of a step is replaced once proposed again by the ids of what was made", async () => {
+  const w = await world();
+  const made = await w.propose(polled(w.harness.id, "Mailer"));
+  await w.db.update(proposals).set({ status: "approved" }).where(eq(proposals.id, made.proposalId!));
+  expect(await w.tool("proposal_apply", { proposalId: made.proposalId })).toMatchObject({ ok: true });
+  const [mailer] = await w.db.select({ id: agents.id }).from(agents).where(eq(agents.name, "Mailer"));
+  const [, gmail, trigger] = polled(w.harness.id, "Mailer");
+  const input = { ...trigger!.input, agentId: mailer!.id, config: { ...(trigger!.input as { config: object }).config, toolId: { $item: 0 } } };
+  const { stepId } = (await w.propose([gmail, { ...trigger, input }])).managerStep!;
+  expect((await w.read()).asked.map((s) => s.id)).toEqual([stepId]);
 });

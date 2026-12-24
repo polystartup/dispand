@@ -4,6 +4,7 @@ import { heldInHost } from "../engine/steering.ts";
 import { harnesses, stepRuns, tables, tools as toolsTable, type ManagerStep, type ProposalGroup, type ProposalItem } from "../db/schema.ts";
 import type { z } from "zod";
 import { catalogEntry } from "../tools/catalog.ts";
+import { canonicalHash } from "./approvals.ts";
 
 // A member's setup goes ahead without what only a manager may approve (`PlatformTool.manager`): `createProposal` leaves
 // those items out of the member's proposal for a manager's step (`platform/manager-steps.ts`), turns the agents that need
@@ -27,6 +28,27 @@ function mapRefs(value: unknown, to: (ref: Ref) => unknown): unknown {
   if (Array.isArray(value)) return value.map((v) => mapRefs(v, to));
   if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, mapRefs(v, to)]));
   return value;
+}
+
+/**
+ * What each item is, wherever it stands in its proposal: the id it created, else a hash of its tool and input, each
+ * reference in it read the same way (`{ "$kept": n }` among `kept`, what the items of the member's proposal are). A
+ * workflow's save is the workflow it saves: a later one holds the whole definition, so it replaces an earlier one.
+ */
+export function identities(items: { tool: string; input: unknown; createdId?: string }[], kept: string[] = []): string[] {
+  const all: string[] = [];
+  const read = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(read);
+    if (value === null || typeof value !== "object") return value;
+    if (Object.hasOwn(value, "$kept")) return kept[(value as { $kept: number }).$kept];
+    if (isRef(value)) return value.$field ? { ...value, $item: all[value.$item] } : all[value.$item];
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, read(v)]));
+  };
+  for (const { tool, input, createdId } of items) {
+    const { id } = (input ?? {}) as { id?: unknown };
+    all.push(createdId ?? canonicalHash({ tool, input: read(tool === "workflows_save" && id ? { id } : input) }));
+  }
+  return all;
 }
 
 /**

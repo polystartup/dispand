@@ -1,6 +1,7 @@
 import { JOB_SERVER_NAME, storable } from "@dispand/runner-protocol";
 import { randomBytes } from "node:crypto";
-import { and, asc, eq, exists, getTableColumns, inArray, isNotNull, isNull, ne, notExists, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import {
@@ -54,7 +55,7 @@ import { toolIdsOf } from "../workflows/tool-steps.ts";
 import { readableRun } from "../workspace/access.ts";
 import { manages, placeOfRun } from "../workspace/authorize.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
-import { isConversation, leaveOut, type LeftOut, managerStepTitle } from "./manager-items.ts";
+import { identities, isConversation, leaveOut, type LeftOut, managerStepTitle } from "./manager-items.ts";
 import type { JobIdentity, PlatformApp } from "./call.ts";
 import type { PlatformTool } from "./tools.ts";
 
@@ -616,7 +617,7 @@ export async function createProposal(
         groups: groups ?? null,
       });
     if (step) {
-      await dropReplacedSteps(tx, job.runId, left!.step);
+      await dropReplacedSteps(tx, job.runId, left!.step, items);
       await tx.insert(setupSteps).values({
         id: step.id,
         runId: job.runId,
@@ -635,28 +636,47 @@ export async function createProposal(
 }
 
 /**
- * Deletes the manager's steps of `runId` that a new one holding `items` replaces: left by a proposal its person declined,
- * or with every item proposed again. One a manager may still approve, or whose items are being made (`sentState`), stays.
+ * Deletes the manager's steps of `runId` that a new one holding `items`, left out of a proposal of `kept`, replaces: left by a
+ * proposal its person declined, or with every item not made yet proposed again (`identities`). One a manager may still
+ * approve, or whose items are being made (`sentState`), stays.
  */
-async function dropReplacedSteps(tx: Tx, runId: string, items: ManagerStep["items"]): Promise<void> {
+async function dropReplacedSteps(tx: Tx, runId: string, items: ManagerStep["items"], kept: ProposalItem[]): Promise<void> {
   // A step being sent now is seen as sent (`sendManagerStep`).
   await lockRun(tx, runId);
-  const named = (key: "from" | "proposalId", status: SQL | undefined) =>
-    tx
-      .select({ id: proposals.id })
-      .from(proposals)
-      .where(and(sql`${proposals.id} = ${setupSteps.manager} ->> ${key}`, status));
-  await tx
-    .delete(setupSteps)
+  const from = alias(proposals, "step_from");
+  const sent = alias(proposals, "step_sent");
+  const steps = await tx
+    .select({
+      id: setupSteps.id,
+      manager: setupSteps.manager,
+      declined: sql<boolean>`${from.status} is not distinct from 'declined'`,
+      from: from.items,
+      sent: sent.items,
+    })
+    .from(setupSteps)
+    .leftJoin(from, sql`${from.id} = ${setupSteps.manager} ->> 'from'`)
+    .leftJoin(sent, sql`${sent.id} = ${setupSteps.manager} ->> 'proposalId'`)
     .where(
       and(
         eq(setupSteps.runId, runId),
         ne(setupSteps.state, "done"),
         isNotNull(setupSteps.manager),
-        notExists(
-          named("proposalId", or(eq(proposals.status, "asked"), and(eq(proposals.status, "approved"), sql`${setupSteps.manager} ->> 'stopped' IS NULL`))),
-        ),
-        or(exists(named("from", eq(proposals.status, "declined"))), sql`${setupSteps.manager} -> 'items' <@ ${JSON.stringify(items)}::jsonb`),
+        sql`${sent.status} is distinct from 'asked'`,
+        sql`(${sent.status} is distinct from 'approved' or ${setupSteps.manager} ->> 'stopped' is not null)`,
+      ),
+    );
+  const proposed = new Set(identities(items, identities(kept)));
+  const replaced = steps.filter(({ manager, declined, from, sent }) => {
+    // Once sent, the step holds its items in that proposal's order: what each made is read there.
+    const held = manager!.items.map((item, i) => ({ ...item, createdId: sent?.[i]?.createdId }));
+    const made = (i: number) => sent?.[i]?.usedAt && !sent[i].pending && !sent[i].failed;
+    return declined || identities(held, identities(from ?? [])).every((identity, i) => made(i) || proposed.has(identity));
+  });
+  if (replaced.length)
+    await tx.delete(setupSteps).where(
+      inArray(
+        setupSteps.id,
+        replaced.map((s) => s.id),
       ),
     );
 }
