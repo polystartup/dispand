@@ -47,6 +47,8 @@ Any member can chat with any agent: if the agent has no enabled **Chat** trigger
 ## Settings of a trigger
 
 - **Enabled**: when off, the trigger starts nothing. The switch appears once the trigger exists. For a schedule it is the **Paused** switch inside the schedule settings.
+
+  Turning it off discards what waits: poll items and webhook deliveries that wait (for the hour's cap or a running Job) are refused and never start a Job. Turning it back on makes a poll's next run a new baseline, so those items don't return. Let the waiting items start first: **Latest polls** and **Latest deliveries** show what waits.
 - **One at a time**, for a **Schedule**, a **Table change**, a **Poll** or a **Webhook**: a Job from this trigger never starts while another Job from it is still going. What happens to the fire differs by kind:
   - **Schedule**: the time is skipped.
   - **Table change**, **Poll** and **Webhook**: the change, item or delivery waits until the Job ends.
@@ -112,7 +114,9 @@ A tool is asked for its list every few minutes. Each new item starts a Job, and 
 4. Set **Items at**: where the list is in the result, keys separated by dots (`value`, `data.items`). Leave it empty when the result is the list.
 5. Set **Item id at**: what identifies an item within it (`id` by default).
 6. Set **Every (minutes)**: from 1 to 1440, default 5.
-7. Set **At most, Jobs an hour**: from 1 to 1000, default 60. Past it, new items wait their turn and none is lost.
+7. Set **At most, Jobs an hour**: from 1 to 1000, default 60. Past it, new items wait their turn. They are kept only while the trigger stays on and keeps reading the same thing: see the warning below.
+
+Items that wait are refused, and never start a Job, when you turn the trigger off or change its tool, action, arguments, **Items at** or **Item id at**. The next poll is a new baseline, so they don't return.
 
 The first poll only records what exists: the trigger shows "First poll: {n} item(s) recorded, no Job". The same happens after you change the tool, the action, the arguments, **Items at** or **Item id at**, or turn the trigger back on. Later polls start a Job for each item whose id is new. An item bigger than 256 KiB is refused ("The item is larger than 256 KiB."). A walk reads at most 20 pages of a result; the rest comes at the next poll. While a tool waits for a sign-in, its polls are skipped until its owner signs in on the tool's page.
 
@@ -129,7 +133,7 @@ Mail arrives as a Poll. Pick one of these tools and the settings are filled in:
 
 Another service (GitHub, Stripe, a form on a site, a script) calls a URL, and each call starts a Job told what it sent.
 
-1. Set **At most, Jobs an hour**: from 1 to 1000, default 60. Past it, deliveries wait their turn and none is lost.
+1. Set **At most, Jobs an hour**: from 1 to 1000, default 60. Past it, deliveries wait their turn, up to 100 for the trigger: from then on the service gets `429`. Deliveries that wait are refused if you turn the trigger off.
 2. Select **Create trigger**. The sheet stays open on the **Webhook URL**.
 3. Select **Copy** and paste the URL in the service's webhook settings. Dispand shows it only this once. Anyone with the URL can start this agent's Jobs with text they choose: keep it like a password.
 4. Send a test from the service, or run the `curl` command the sheet shows. **Latest deliveries** lists it with what it did.

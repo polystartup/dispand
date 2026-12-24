@@ -69,7 +69,7 @@ A chat Job completes by itself after 30 minutes without activity. Writing in the
 - A [checkpoint](checkpoints.md) lets you stop all the Jobs of one root cause at once with **Stop this work**.
 - A limit per Job lets you stop the Job from the Inbox with **Stop this Job**.
 
-To stop a trigger from starting more Jobs, turn **Enabled** off in the trigger's settings (for a schedule, turn **Paused** on). See [Triggers](triggers.md).
+To stop a trigger from starting more Jobs, turn **Enabled** off in the trigger's settings (for a schedule, turn **Paused** on). Poll items and webhook deliveries that wait are refused then, and never start a Job: see [Triggers](triggers.md#settings-of-a-trigger).
 
 ## When a Job fails
 

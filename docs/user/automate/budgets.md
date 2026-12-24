@@ -82,7 +82,7 @@ An agent can propose a budget or a setting, for example when Stem suggests one. 
 
 ## When a limit is reached
 
-The work pauses and nothing is lost. A budget never pauses work that costs the workspace nothing: a step on a person's own subscription, or on a model marked **This endpoint doesn’t charge**. A paused Job says why on its page, for example "Paused: this workspace reached its monthly budget ({amount})." and when it goes on. A message you sent in a chat is kept ("Your message is kept."). Table changes and poll items wait, and the trigger shows **Waiting for a budget**.
+The work pauses and nothing is lost. A budget never pauses work that costs the workspace nothing: a step on a person's own subscription, or on a model marked **This endpoint doesn’t charge**. A paused Job says why on its page, for example "Paused: this workspace reached its monthly budget ({amount})." and when it goes on. A message you sent in a chat is kept ("Your message is kept."). Table changes and poll items wait, and the trigger shows **Waiting for a budget**. Poll items that wait are refused if the trigger is turned off or its source changed meanwhile: see [Triggers](triggers.md#settings-of-a-trigger).
 
 A budget can also hold a call before it is reached: "{name}'s daily budget has too little left for the next call", because the next call could cost more than what is left.
 
