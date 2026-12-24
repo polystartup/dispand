@@ -173,7 +173,7 @@ export function runProxy(spec: ProxySpec, token: string | undefined, input: Read
   fromCli.on("line", (line) => {
     const msg = watch ? parse(line) : null;
     if (msg?.method === "tools/call" && msg.id !== undefined)
-      calls.set(JSON.stringify(msg.id), spec.callTimeoutMs ? setTimeout(cut, spec.callTimeoutMs, msg.id) : undefined);
+      calls.set(JSON.stringify(msg.id), spec.callTimeoutMs ? setTimeout(() => cut(msg.id), spec.callTimeoutMs) : undefined);
     child.stdin.write(`${line}\n`);
   });
   fromCli.on("close", () => child.stdin.end());
