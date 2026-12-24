@@ -102,9 +102,11 @@ Mail connected with a password (IMAP) stays one account for the whole workspace 
 
 ### Connect your own account
 
-On a tool where each person signs in, its page has a **Your account** section, for every member. It says **Not connected**, **Connecting…**, **Connected** or **Sign-in stopped working**. Click **Connect my account** to sign in, **Sign in again** when it stopped working, and **Disconnect my account** to end it. Nobody connects, renews or disconnects another person's account. In **Connect your mail**, a mail tool set up for each person shows "{tool} is set up for each person. Connect your own account." with **Connect my account**.
+On a tool where each person signs in, its page has a **Your account** section, for every member. It says **Not connected yet**, **Connecting…**, **Connected** or **Sign-in stopped working**. Click **Connect my account** to sign in, **Sign in again** when it stopped working, and **Disconnect my account** to end it. Nobody connects, renews or disconnects another person's account. In **Connect your mail**, a mail tool set up for each person shows "{tool} is set up for each person. Connect your own account." with **Connect my account**.
 
-**Refresh** on the tool needs your own account: without it, the page says "Connect your account to refresh its actions."
+On an "Each person" tool, a manager's **Refresh** lists the actions with their own account, and everyone in the workspace sees their names and descriptions. It first asks "Refresh the actions with your account?": **Refresh with my account** goes ahead, **Keep the current list** (the default; Escape does the same) changes nothing. A member's **Refresh** asks nothing and only checks their own account: the page says "Your account works.", or says why it doesn't, and the list stays as it is. Without your own connected account, **Refresh** says "Connect your account to refresh its actions."
+
+A call to an action that someone's own account doesn't have fails for them with a plain sentence saying so; the other people's calls are not affected. The tools list shows each person their own state on the tool's row, "Not connected yet" until they sign in.
 
 A person's own account serves only their own work: their conversations, the Jobs they started by hand, their own workflow runs, Stem from a connected AI app, and the consults those start. A shared conversation uses no one's account. An agent changed since you last used your account with it asks you before using it.
 
