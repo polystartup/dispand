@@ -114,7 +114,8 @@ test("off, it says so and turns on: the password, the QR code with its key as te
   expect(auth.confirmTwoFactor).toHaveBeenCalledWith("123 456");
   expect(await screen.findByRole("heading", { name: "Save your backup codes" })).toBe(document.activeElement);
   expect(screen.getByRole("heading", { name: "Step 3 of 3 · Backup codes" })).toBeTruthy();
-  expect(screen.getAllByRole("status")[0]!.textContent).toBe("Two-factor sign-in is on. Save your backup codes.");
+  // The headings say it all.
+  expect(screen.queryByText(/^Two-factor sign-in is on/)).toBeNull();
   expect(
     within(screen.getByRole("list", { name: "Backup codes" }))
       .getAllByRole("listitem")

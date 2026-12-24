@@ -163,7 +163,6 @@
     "code": "Code de votre application",
     "shortCode": "Saisissez le code à 6 chiffres de votre application.",
     "checkingCode": "Vérification du code…",
-    "turnedOn": "La connexion en deux étapes est activée. Enregistrez vos codes de secours.",
     "turnedOff": "La connexion en deux étapes est désactivée.",
     "codes": "Codes de secours",
     "codesTitle": "Enregistrez vos codes de secours",

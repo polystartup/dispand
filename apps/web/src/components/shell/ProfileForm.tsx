@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useCallback, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { SaveButton } from "@/components/ui/save";
@@ -17,13 +17,12 @@ const MAX = 1000;
  */
 export function ProfileDialog({ open, onOpenChange, returnFocus }: { open: boolean; onOpenChange: (open: boolean) => void; returnFocus: () => void }) {
   const { t } = useTranslation("shell");
-  const codesShown = useRef(false);
-  const onCodes = useCallback((shown: boolean) => void (codesShown.current = shown), []);
+  const [codesShown, setCodesShown] = useState(false);
   // Leaving loses the backup codes on the page, so it asks first; staying gives the focus back to where it was.
   const [leaving, setLeaving] = useState(false);
   const before = useRef<Element>(null);
   const change = (next: boolean) => {
-    if (next || !codesShown.current) return onOpenChange(next);
+    if (next || !codesShown) return onOpenChange(next);
     before.current = document.activeElement;
     setLeaving(true);
   };
@@ -39,7 +38,7 @@ export function ProfileDialog({ open, onOpenChange, returnFocus }: { open: boole
         <DialogDescription>{t("profile.hint")}</DialogDescription>
         <ProfileForm />
         <PasswordForm />
-        <TwoFactorForm onCodes={onCodes} />
+        <TwoFactorForm onCodes={setCodesShown} />
         <Dialog open={leaving} onOpenChange={setLeaving}>
           <DialogContent onCloseAutoFocus={() => (before.current as HTMLElement | null)?.focus()}>
             <DialogTitle>{t("twoFactor.leaveTitle")}</DialogTitle>

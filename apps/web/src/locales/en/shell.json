@@ -163,7 +163,6 @@
     "code": "Code from your app",
     "shortCode": "Enter the 6-digit code from your app.",
     "checkingCode": "Checking code…",
-    "turnedOn": "Two-factor sign-in is on. Save your backup codes.",
     "turnedOff": "Two-factor sign-in is off.",
     "codes": "Backup codes",
     "codesTitle": "Save your backup codes",

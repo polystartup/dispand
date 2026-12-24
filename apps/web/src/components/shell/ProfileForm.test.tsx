@@ -115,7 +115,7 @@ test("leaving while the backup codes show asks first, whichever way it is left",
   await vi.waitFor(() => expect(document.activeElement).toBe(heading));
   expect(onOpenChange).not.toHaveBeenCalled();
 
-  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await user.keyboard("{Escape}");
   await user.click(within(screen.getByRole("dialog", question)).getByRole("button", { name: "Leave" }));
   expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
   // Saved, they are no longer shown: nothing to ask.

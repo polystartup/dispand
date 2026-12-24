@@ -44,14 +44,14 @@ export function TwoFactorForm({ onCodes }: { onCodes?: (shown: boolean) => void 
   const id = useId();
   const turned = (on: boolean, email: string) => client.setQueryData<typeof state.data>(STATE, { on, email });
   const reread = () => client.resetQueries({ queryKey: STATE });
-  const go = (next: Step | null, status = "") => {
+  const go = (next: Step | null) => {
     setStep(next);
-    setSaid(status);
+    setSaid("");
     if (!next) title.current?.focus();
   };
   const showCodes = (email: string, backupCodes: string[], renewed: boolean) => {
     setUnanswered(false);
-    go({ at: "codes", email, backupCodes, renewed }, renewed ? "" : t("twoFactor.turnedOn"));
+    go({ at: "codes", email, backupCodes, renewed });
   };
   const cancel = () => {
     void reread();
