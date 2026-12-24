@@ -1,8 +1,12 @@
+import { isDeepStrictEqual } from "node:util";
 import { expect, test } from "vitest";
 import { z } from "zod";
 import { MAX_CONSULTS } from "../agents/consults.ts";
 import { MAX_REQUIRED_TOOLS } from "../skills/procedures.ts";
+import { CELL_LIMITS } from "../data/fields.ts";
 import { TRIGGER_KINDS } from "../db/schema.ts";
+import { type Message, SayError } from "../messages/index.ts";
+import { MAX_WEBHOOK_BODY_BYTES } from "../triggers/webhooks.ts";
 import { type MemoryArchive, memoryArchive } from "./entries.ts";
 import {
   type ArchiveModel,
@@ -11,6 +15,8 @@ import {
   ID,
   type Kind,
   KINDS,
+  MAX_LINE_BYTES,
+  MAX_RECORD_BYTES,
   MAX_SETUP_BYTES,
   recordsEntry,
   RowRecord,
@@ -19,6 +25,7 @@ import {
   TableRecord,
 } from "./format.ts";
 import { IDS, inCode } from "./ids.ts";
+import { joined } from "./parts.ts";
 import { readArchive } from "./read.ts";
 import { SETUP, type SetupModel, type SetupRecord } from "./setup.ts";
 import { all, decode, each, editManifest, forge, forgeRecord, manifestOf, problems } from "./test-support.ts";
@@ -464,11 +471,15 @@ const setup = (): Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"
 });
 type Setup = ReturnType<typeof setup>;
 
-async function written(over: Partial<Setup> = {}): Promise<MemoryArchive> {
+async function written(over: Partial<Setup> = {}, fields: ArchiveModel["fields"] = []): Promise<MemoryArchive> {
   const archive = memoryArchive();
   const { items, changes, ...held } = { ...setup(), ...over };
   const files = [{ id: "a1", name: "SKILL.md", mediaType: "application/octet-stream" as const, size: BYTES.length, bytes: each([BYTES]) }];
-  await writeArchive(archive, { ...DATA, rows: each(ROWS), files, ...held, items: each(items), changes: each(changes) }, "dispand 0.1.0");
+  await writeArchive(
+    archive,
+    { ...DATA, fields: [...DATA.fields, ...fields], rows: each(ROWS), files, ...held, items: each(items), changes: each(changes) },
+    "dispand 0.1.0",
+  );
   return archive;
 }
 
@@ -910,4 +921,232 @@ test("JSON nested past what can be measured is a problem, not a crash", async ()
   const deep = `{"a":${"[".repeat(100_000)}${"]".repeat(100_000)}}`;
   forge(archive, "secrets/secrets.jsonl", (text) => text.replace('{"authorizationServerUrl":"https://auth.example.com"}', () => deep));
   expect(await problems(archive)).toEqual([{ key: "archive.notJson", values: { record: "s6" } }]);
+});
+
+/** The most bytes a string or someone else's JSON takes in a record, each character escaped in six; null where the schema's own form keeps it short. */
+function mostBytes(at: string, schema: z.core.$ZodType): number | null {
+  // In bytes, by the procedures and `setup.ts`; a cell is a long text at most.
+  if (OPAQUE.includes(at)) return Math.max(6 * CELL_LIMITS["long-text"] + 2, 3 * 256 * 1024);
+  const checks = (schema._zod.def.checks ?? []).map((c) => c._zod.def as { maximum?: number });
+  const max = checks.find((c) => c.maximum !== undefined)?.maximum;
+  return schema._zod.def.type === "string" && max !== undefined ? 6 * max + 2 : null;
+}
+
+test("only an item's content and a page's code may pass the ceiling of a line alone, and both are read from pieces", () => {
+  const large = KINDS.flatMap((kind) =>
+    [...placesOf(RECORDS[kind])].flatMap(({ path, schema }) => ((mostBytes(`${kind} ${path}`, schema) ?? 0) > MAX_LINE_BYTES ? [`${kind} ${path}`] : [])),
+  );
+  expect(large).toEqual(["items content", "pages approvals[].code"]);
+  const pieces = { ...setup().items[1]!, content: ["a", "", "b"] };
+  expect(SETUP.items.parse(pieces).content).toBe("ab");
+  expect(SETUP.items.safeParse({ ...pieces, content: ["a", 1] }).success).toBe(false);
+});
+
+const linesOf = (archive: MemoryArchive, kind: Kind) =>
+  decode(archive.bytes.get(recordsEntry(kind)))
+    .split("\n")
+    .slice(0, -1);
+const wide = "\u0001";
+
+/** For each kind whose record may pass the ceiling of a line, one that does by far, and what it is long by. */
+function large(): Partial<Setup> {
+  const { plugins, tools, agents, triggers, items, changes, workflows, pages, secrets } = setup();
+  const prompt = wide.repeat(100_000);
+  const texts = Array.from({ length: 6 }, (_, i) => `f${i + 10}`);
+  const cells = (n: number) => Object.fromEntries(texts.slice(0, n).map((id) => [id, prompt]));
+  const schema = { type: "object", description: "漢".repeat(60_000) };
+  const choices = Array.from({ length: 100 }, (_, i) => ({ id: `c${i}`, label: `${i}${wide.repeat(90)}` }));
+  const jwt = { access_token: "x".repeat(250_000) };
+  return {
+    plugins: [
+      {
+        ...plugins[0]!,
+        tables: [
+          {
+            tableId: "t1",
+            component: "Companies",
+            definition: {
+              name: "Companies",
+              primitive: true,
+              fields: Array.from({ length: 40 }, (_, i) => ({ name: `F${i}`, type: "single-select" as const, choices })),
+            },
+            fields: [],
+          },
+        ],
+      },
+      plugins[1]!,
+      {
+        ...(plugins[2] as Extract<SetupRecord<"plugins">, { source: "generated" }>),
+        drafts: Array(4).fill({ name: "Builder", description: "", systemPrompt: prompt, skills: [], tools: [], consults: [] }),
+      },
+    ],
+    tools: [{ ...tools[0]!, actions: Array.from({ length: 30 }, (_, i) => ({ name: `a${i}`, description: "", inputSchema: schema })) }, ...tools.slice(1)],
+    agents: [
+      {
+        ...agents[0]!,
+        systemPrompt: prompt,
+        cliRules: Array.from({ length: 800 }, (_, i) => ({ cli: "codex" as const, rule: `${i}${wide.repeat(900)}`, decision: "allow" as const })),
+        plugin: { ...agents[0]!.plugin!, upstream: { ...agents[0]!.plugin!.upstream, systemPrompt: prompt } },
+      },
+      agents[1]!,
+    ],
+    triggers: triggers.map((t) =>
+      t.id === "tr3" ? { ...t, instructions: prompt, plugin: { ...t.plugin!, upstream: { ...t.plugin!.upstream, instructions: prompt } } } : t,
+    ),
+    items: items.map((i) => (i.id === "it4" ? { ...i, content: JSON.stringify({ contentType: "text/plain", body: wide.repeat(MAX_WEBHOOK_BODY_BYTES) }) } : i)),
+    changes: [{ ...changes[0]!, before: cells(6), after: { ...cells(5), f3: ["a1"] } }, changes[1]!],
+    workflows: [
+      {
+        ...workflows[0]!,
+        def: {
+          ...workflows[0]!.def,
+          steps: workflows[0]!.def.steps.map((s) =>
+            s.type === "data" && s.action === "create-row"
+              ? { ...s, inputs: Array(200).fill({ fieldId: "f1", source: { type: "value", value: "漢".repeat(10_000) } }) }
+              : s,
+          ),
+        },
+      },
+      workflows[1]!,
+    ],
+    pages: [
+      {
+        ...pages[0]!,
+        approvals: Array.from({ length: 3 }, (_, i) => ({
+          ...pages[0]!.approvals[i % 2]!,
+          version: i + 1,
+          code: `${wide}${"\u{1F600}".repeat(9)}`.padEnd(200_000, wide),
+        })),
+      },
+    ],
+    secrets: secrets.map((s) =>
+      s.field === "oauth"
+        ? { ...s, value: { ...s.value, issuers: Array.from({ length: 6 }, (_, i) => ({ issuer: `https://${i}.example.com`, client: null, tokens: jwt })) } }
+        : s,
+    ),
+  };
+}
+const TEXTS = Array.from({ length: 6 }, (_, i) => ({
+  ...{ id: `f${i + 10}`, tableId: "t1", name: `Text ${i}`, type: "long-text" as const, choices: [], position: i + 3, referencesTableId: null },
+}));
+
+test("each kind whose record may pass the ceiling of a line is written in parts, and reads back whole", { timeout: 60_000 }, async () => {
+  const over = large();
+  const archive = await written(over, TEXTS);
+  for (const kind of Object.keys(over) as SetupKind[]) {
+    const lines = linesOf(archive, kind);
+    expect(Math.max(...lines.map((line) => Buffer.byteLength(line) + 1)), kind).toBeLessThanOrEqual(MAX_LINE_BYTES);
+    const parts = lines.map((line) => JSON.parse(line) as { id: string; more?: true });
+    expect(parts.length, kind).toBeGreaterThan(over[kind]!.length);
+    expect(manifestOf(archive).counts[kind], kind).toBe(parts.length);
+    // One after the other: all of a record's have `more` but its last.
+    for (const [i, { id, more }] of parts.entries()) expect(more, `${kind} ${i}`).toBe(parts[i + 1]?.id === id ? true : undefined);
+  }
+  const read = await readBack(archive);
+  // Not `toEqual`: a difference would print megabytes.
+  for (const kind of SETUP_KINDS) expect(isDeepStrictEqual(read[kind], { ...setup(), ...over }[kind]), kind).toBe(true);
+});
+
+/** The problems once the line of a record is these parts. */
+async function inParts(kind: SetupKind, id: string, ...parts: object[]) {
+  const archive = await written();
+  forge(archive, recordsEntry(kind), (text) => text.replace(new RegExp(`^{"id":"${id}",.*$`, "m"), () => parts.map((part) => JSON.stringify(part)).join("\n")));
+  return archive;
+}
+
+test("the parts of a setup's record are refused as a row's are", async () => {
+  const { id, before, after, ...change } = setup().changes[0]!;
+  const { approvals, ...page } = setup().pages[0]!;
+  const [first, second] = approvals as [object, object];
+  const good = await inParts("changes", id, { id, ...change, before: { f1: "Old" }, more: true }, { id, before: { f2: null }, more: true }, { id, after });
+  expect((await readBack(good)).changes).toEqual(setup().changes);
+  // A list goes on, and its last item where that one has more too.
+  const { code, ...rest } = second as { code: string };
+  const nested = await inParts(
+    "pages",
+    "pg1",
+    { ...page, approvals: [first, { ...rest, more: true }], more: true },
+    { id: "pg1", approvals: [{ code: [code.slice(0, 2)], more: true }], more: true },
+    { id: "pg1", approvals: [{ code: [code.slice(2)] }] },
+  );
+  expect((await readBack(nested)).pages).toEqual(setup().pages);
+
+  const whole = { id, ...change, before };
+  const other = { ...setup().changes[1]!, id: "ch3" };
+  for (const [parts, found] of [
+    [[{ ...whole, more: true }], { key: "archive.partsApart", values: { record: id } }],
+    [[{ ...whole, more: true }, other], { key: "archive.partsApart", values: { record: id } }],
+    [[{ ...whole, more: true }, { id }], { key: "archive.partEmpty", values: { record: id } }],
+    [
+      [
+        { id, more: true },
+        { ...whole, after },
+      ],
+      { key: "archive.partEmpty", values: { record: id } },
+    ],
+    [
+      [
+        { ...whole, more: true },
+        { id, before: { f1: "Old" }, after },
+      ],
+      { key: "archive.partTwice", values: { record: id, at: "before.f1" } },
+    ],
+    [
+      [
+        { ...whole, after: { f3: ["a1"] }, more: true },
+        { id, after: { f3: ["a1"] } },
+      ],
+      { key: "archive.partTwice", values: { record: id, at: "after.f3" } },
+    ],
+    [
+      [
+        { ...whole, more: true },
+        { id, tableId: "t1", after },
+      ],
+      { key: "archive.partTwice", values: { record: id, at: "tableId" } },
+    ],
+    [[{ ...whole, after, more: false }], { key: "archive.record", values: { record: id, at: "more" } }],
+    [
+      [
+        { ...whole, more: true },
+        { id, after, __proto__x: 1 },
+      ],
+      { key: "archive.unknownKey", values: { record: id, key: "__proto__x" } },
+    ],
+  ] as [object[], Message][])
+    expect(await problems(await inParts("changes", id, ...parts)), JSON.stringify(found)).toEqual([found]);
+  expect(await problems(await inParts("pages", "pg1", { ...page, approvals: [first], more: true }))).toEqual([
+    { key: "archive.partMissing", values: { record: "pg1" } },
+  ]);
+  // An item said to go on that doesn't.
+  expect(await problems(await inParts("pages", "pg1", { ...page, approvals: [{ ...first, more: true }] }))).toEqual([
+    { key: "archive.unknownKey", values: { record: "pg1", key: "more" } },
+  ]);
+  expect(await problems(await inParts("pages", "pg1", { ...page, approvals: [{ ...first, more: true }], more: true }, { id: "pg1", approvals: [{}] }))).toEqual(
+    [{ key: "archive.partEmpty", values: { record: "pg1" } }],
+  );
+  const proto = await inParts("changes", id, { ...whole, more: true }, { id, after });
+  forge(proto, "workspace/changes.jsonl", (text) => text.replace('"after":{"f1"', '"__proto__":{},"after":{"f1"'));
+  expect(await problems(proto)).toEqual([{ key: "archive.unknownKey", values: { record: id, key: "__proto__" } }]);
+});
+
+test("the parts of one record have a ceiling together, and JSON nested deep in two parts is a problem, not a crash", async () => {
+  const found: Message[] = [];
+  const attempt = (check: () => void) => {
+    try {
+      check();
+    } catch (err) {
+      if (!(err instanceof SayError)) throw err;
+      found.push(err.say);
+    }
+  };
+  const part = (raw: object, size: number) => ({ read: () => raw, size, at: "x:1" });
+  const half = MAX_RECORD_BYTES / 2;
+  const parts = [part({ id: "ch1", a: 1, more: true }, half), part({ id: "ch1", b: 1, more: true }, half), part({ id: "ch1", c: 1 }, 1)];
+  expect(await all(joined("changes", each(parts.slice(0, 2).map((p, i) => (i === 1 ? part({ id: "ch1", b: 1 }, half) : p))), attempt))).toHaveLength(1);
+  expect(await all(joined("changes", each(parts), attempt))).toEqual([]);
+  const deep = `{"d":`.repeat(50_000) + "1" + "}".repeat(50_000);
+  const nested = (more: object) => part({ id: "s1", value: JSON.parse(deep) as object, ...more }, 1);
+  expect(await all(joined("secrets", each([nested({ more: true }), nested({})]), attempt))).toEqual([]);
+  expect(found.map((p) => p.key)).toEqual(["archive.recordTooLarge", "archive.partTwice"]);
 });

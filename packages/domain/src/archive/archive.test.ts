@@ -517,7 +517,7 @@ test("a table's fields are at positions 0 to one less than their number", async 
   forge(field9, "workspace/fields.jsonl", (text) => text + `${JSON.stringify(field("f2", "t9", 7))}\n`);
   expect(await problems(field9)).toEqual([{ key: "archive.noTable", values: { record: "f2", id: "t9" } }]);
   const row = await at(0);
-  forge(row, "workspace/rows.jsonl", () => '{"id":"r1","tableId":"t9","cells":{"f1":1,"f8":"x"}}\n');
+  forge(row, "workspace/rows.jsonl", () => `${JSON.stringify({ id: "r1", tableId: "t9", ...TIMES, cells: { f1: 1, f8: "x" } })}\n`);
   expect(await problems(row)).toEqual([{ key: "archive.noTable", values: { record: "r1", id: "t9" } }]);
 });
 
@@ -614,7 +614,7 @@ test("the parts of a row follow each other, are of one table, and each adds a ce
   const r9 = { id: "r9", tableId: "t1", ...TIMES, cells: {} };
   for (const [parts, found] of [
     [[start({ f1: "a" }, true), part({ f10: "b" }, undefined, { tableId: "t2" })], { key: "archive.partOfOther", values: { record: "r4", id: "t2" } }],
-    [[start({ f1: "a" }, true), part({ f3: 1, f1: "b" })], { key: "archive.cellTwice", values: { record: "r4", field: "Name" } }],
+    [[start({ f1: "a" }, true), part({ f3: 1, f1: "b" })], { key: "archive.partTwice", values: { record: "r4", at: "cells.f1" } }],
     [[start({ f1: "a" }, true), part({})], { key: "archive.partEmpty", values: { record: "r4" } }],
     [[start({}, true), part({ f1: "a" })], { key: "archive.partEmpty", values: { record: "r4" } }],
     [[start({ f1: "a" }, true), r9], { key: "archive.partsApart", values: { record: "r4" } }],

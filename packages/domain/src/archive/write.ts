@@ -2,13 +2,11 @@ import { createHash } from "node:crypto";
 import type { EntryWriter } from "./entries.ts";
 import {
   type ArchiveModel,
-  type ArchiveRow,
   checkCells,
   checkCount,
   checkFiles,
   checkImage,
   checkParent,
-  checkTimes,
   FieldRecord,
   fileEntry,
   FileRecord,
@@ -19,7 +17,6 @@ import {
   MANIFEST,
   Manifest,
   MAX_ENTRIES,
-  MAX_LINE_BYTES,
   MAX_SETUP_BYTES,
   MAX_TOTAL_BYTES,
   maxBytes,
@@ -28,7 +25,6 @@ import {
   README,
   recordsEntry,
   refuse,
-  type RowPart,
   RowRecord,
   SETUP_KINDS,
   TableRecord,
@@ -36,6 +32,7 @@ import {
 } from "./format.ts";
 import { checkTables } from "./checks.ts";
 import type { Has } from "./ids.ts";
+import { partsOf } from "./parts.ts";
 import { SETUP, type SetupModel } from "./setup.ts";
 
 const README_TEXT = `This is an archive of a Dispand workspace. Load it into an empty workspace of another Dispand install.
@@ -44,9 +41,9 @@ IT HOLDS THE WORKSPACE'S SECRETS, readable: model keys, tools' credentials and s
 secrets/secrets.jsonl can use them. Keep the archive encrypted, and never pass on what was taken out of it.
 
 manifest.json               what the archive holds: its format, how many records of each kind, and each entry's size and SHA-256
-workspace/tables.jsonl      the tables, one JSON record per line
+workspace/tables.jsonl      the tables, one JSON record per line; in any entry, a large one is several, all but its last with "more"
 workspace/fields.jsonl      the tables' fields
-workspace/rows.jsonl        the tables' rows, with when each was made and last changed, and their cells by field id; a large row is several records, all but its last with "more"
+workspace/rows.jsonl        the tables' rows, with when each was made and last changed, and their cells by field id
 workspace/files.jsonl       the files in cells, skills and plugins: name, media type and size
 files/                      each file's bytes, under its id in the archive
 workspace/people.jsonl      who made what the records say: a name and an e-mail address
@@ -102,14 +99,14 @@ export async function writeArchive(out: EntryWriter, model: ArchiveModel & Parti
     return size;
   }
 
-  /** One kind's entry, a line per record, each already as its schema reads it. */
+  /** One kind's entry, a line per record or part of one, each record already as its schema reads it. */
   async function addRecords(kind: Kind, records: Iterable<{ id: string }> | AsyncIterable<{ id: string }>) {
     async function* lines() {
       for await (const record of records) {
-        const line = encode(`${JSON.stringify(record)}\n`);
-        if (line.length > MAX_LINE_BYTES) refuse("archive.lineTooLong", { record: record.id, max: MAX_LINE_BYTES });
-        checkCount(kind, (counts[kind] = (counts[kind] ?? 0) + 1));
-        yield line;
+        for (const part of partsOf(kind, record)) {
+          checkCount(kind, (counts[kind] = (counts[kind] ?? 0) + 1));
+          yield encode(`${JSON.stringify(part)}\n`);
+        }
       }
     }
     counts[kind] ??= 0;
@@ -139,17 +136,17 @@ export async function writeArchive(out: EntryWriter, model: ArchiveModel & Parti
   await addRecords("tables", tables.values());
   await addRecords("fields", fields.values());
   const tableOfFile = new Map<string, string>();
-  async function* rowParts() {
-    for await (const row of model.rows) {
+  async function* rows() {
+    for await (const { id, tableId, createdAt, updatedAt, cells } of model.rows) {
+      const row = parseRecord(RowRecord, { id, tableId, createdAt, updatedAt, cells }, id);
       const table = tables.get(row.tableId) ?? refuse("archive.noTable", { record: row.id, id: row.tableId });
-      checkTimes(row, true);
       checkCells(row, fields);
       checkFiles(row, fields, files, tableOfFile);
       checkParent(row, table, fields);
-      for (const part of partsOf(row)) yield parseRecord(RowRecord, part, row.id);
+      yield row;
     }
   }
-  await addRecords("rows", rowParts());
+  await addRecords("rows", rows());
   await addRecords("files", files.values());
   for (const file of model.files) {
     const entry = fileEntry(file.id);
@@ -175,34 +172,6 @@ function byId<T extends { id: string }>(items: T[]): Map<string, T> {
     found.set(item.id, item);
   }
   return found;
-}
-
-/** The records of a row whose cells are checked: one, or as few as hold it in order when it would pass the ceiling of a line. */
-function* partsOf({ id, tableId, createdAt, updatedAt, cells }: ArchiveRow): Generator<RowPart> {
-  const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
-  // Each cell with its colon, and its comma or the line feed.
-  const sized = Object.entries(cells).map(([field, cell]) => ({ field, cell, size: bytes(field) + bytes(cell) + 2 }));
-  // The first part gives the row's times.
-  let head: Omit<RowPart, "cells"> = { id, tableId, createdAt, updatedAt };
-  if (bytes({ ...head, cells: {} }) + sized.reduce((n, c) => n + c.size, 0) <= MAX_LINE_BYTES) {
-    yield { ...head, cells };
-    return;
-  }
-  let empty = bytes({ ...head, cells: {}, more: true });
-  let part: ArchiveRow["cells"] = {};
-  let size = empty;
-  for (const c of sized) {
-    if (size > empty && size + c.size > MAX_LINE_BYTES) {
-      yield { ...head, cells: part, more: true };
-      head = { id, tableId };
-      empty = bytes({ ...head, cells: {}, more: true });
-      part = {};
-      size = empty;
-    }
-    part[c.field] = c.cell;
-    size += c.size;
-  }
-  yield { ...head, cells: part };
 }
 
 const encode = (text: string) => new TextEncoder().encode(text);
