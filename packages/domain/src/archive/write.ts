@@ -4,8 +4,8 @@ import type { EntryWriter } from "./entries.ts";
 import {
   type ArchiveModel,
   checkCells,
+  checkCount,
   FieldRecord,
-  fieldsById,
   fileEntry,
   FileRecord,
   FORMAT,
@@ -14,7 +14,6 @@ import {
   Manifest,
   MAX_ENTRIES,
   MAX_LINE_BYTES,
-  MAX_ROWS,
   MAX_TOTAL_BYTES,
   maxBytes,
   parseRecord,
@@ -73,7 +72,7 @@ export async function writeArchive(out: EntryWriter, model: ArchiveModel, writte
       for await (const item of items) {
         const line = encode(`${JSON.stringify(parseRecord(schema, pick(item), item.id))}\n`);
         if (line.length > MAX_LINE_BYTES) refuse("archive.lineTooLong", { record: item.id, max: MAX_LINE_BYTES });
-        counts[kind]++;
+        checkCount(kind, ++counts[kind]);
         yield line;
       }
     }
@@ -97,10 +96,9 @@ export async function writeArchive(out: EntryWriter, model: ArchiveModel, writte
     position,
     referencesTableId,
   }));
-  const fields = fieldsById(model.fields);
+  const fields = new Map(model.fields.map((f) => [f.id, f]));
   await addRecords("rows", model.rows, RowRecord, ({ id, tableId, cells }) => {
     checkCells({ id, tableId, cells }, fields);
-    if (counts.rows >= MAX_ROWS) refuse("archive.tooManyRows", { max: MAX_ROWS });
     return { id, tableId, cells };
   });
   await addRecords("files", model.files, FileRecord, ({ id, name, mediaType, size }) => ({ id, name, mediaType, size, entry: fileEntry(id) }));
