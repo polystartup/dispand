@@ -300,6 +300,10 @@ test("a record of many long texts gives its own entries to as many as it takes t
   const [first] = (await readHistory(archive)).steps[2]!.outputs!;
   expect(first!.value).toHaveProperty("textId");
   expect((await textOf(archive, first!.value)) === outputs[0]!.value).toBe(true);
+  // One longer than any other, which has an entry first: they are still named in their order.
+  const longer = outputs.with(59, { name: "o59", value: "z".repeat(1_500_000) });
+  const mixed = (await readHistory(await withHistory({ steps: past.steps.with(2, { ...past.steps[2]!, outputs: longer }) }))).steps[2]!.outputs!;
+  expect(mixed.map((o) => (o.value as { textId?: string }).textId)).toEqual(longer.map((_, i) => `tx${i + 1}`));
 });
 
 test("no secret, token or trace of the install is in a history, whatever its records carry", async () => {
