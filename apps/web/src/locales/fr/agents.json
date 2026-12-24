@@ -476,6 +476,9 @@
   "webhook": {
     "capHint": "Au-delà, les livraisons attendent leur tour et aucune n’est perdue. 100 au plus attendent : au-delà, l’expéditeur est invité à réessayer plus tard.",
     "madeOnCreate": "L’URL est créée avec le déclencheur, et affichée une seule fois.",
+    "triggerId": "Identifiant du déclencheur",
+    "copyId": "Copier l’identifiant du déclencheur",
+    "idCopied": "Identifiant du déclencheur copié",
     "url": "URL du webhook",
     "copy": "Copier",
     "copied": "Copiée.",

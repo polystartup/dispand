@@ -616,6 +616,17 @@ test("TriggerSheet copies a new webhook URL, or says to copy it by hand, and rep
   await waitFor(() => expect(fake.triggers.replaceUrl).toHaveBeenCalledTimes(2));
 });
 
+test("TriggerSheet shows a webhook trigger's id with a Copy button that says it copied", async () => {
+  const { user } = mount(
+    triggerRow({ id: "trigger_abc123", kind: "webhook", config: { kind: "webhook" }, webhookUrlAt: new Date("2026-12-01T10:00:00Z"), lastDeliveries: [] }),
+  );
+  expect((screen.getByLabelText("Trigger id") as HTMLInputElement).value).toBe("trigger_abc123");
+  const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await user.click(screen.getByRole("button", { name: "Copy trigger id" }));
+  expect(copy).toHaveBeenCalledWith("trigger_abc123");
+  expect((await screen.findByText("Trigger id copied")).getAttribute("role")).toBe("status");
+});
+
 test("TriggerSheet says what each webhook delivery did: waiting, or refused and why", async () => {
   mount(
     triggerRow({
