@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import { newId } from "../ids.ts";
 import { fileInput, parseArgs, type ChatFile, type ChatItem, type ClientDeps, type ClientHarness, type ModelClient, type ModelTurn } from "./model-client.ts";
 import { capRefused, outputCap, promptTooLong } from "./models.ts";
 import { openAIClient } from "./openai-responses.ts";
@@ -98,6 +99,12 @@ export function createChatClient(h: ClientHarness, deps: ClientDeps): ModelClien
       signal.throwIfAborted();
       if (finish === null) throw new Error("The model's stream ended before the response did");
       const present = calls.filter(Boolean);
+      // Some servers send no id, or one twice: a result answers its call by id, so each call has its own.
+      const ids = new Set<string>();
+      for (const c of present) {
+        if (!c.id || ids.has(c.id)) c.id = newId("call");
+        ids.add(c.id);
+      }
       const raw: Assistant = {
         role: "assistant",
         content: text,

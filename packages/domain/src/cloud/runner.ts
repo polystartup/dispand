@@ -1070,12 +1070,11 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         result: TEXTS.deniedApproval(answer.message && cut(answer.message, SHORT)),
         isError: true,
       };
+      const items = [...row.items, denied];
       // The "no" covers what the model asked in the same turn: its other calls are not run.
-      const turn = row.items.findLast((x) => x.role === "assistant");
-      const answered = new Set(row.items.flatMap((x) => (x.role === "tool" ? [x.callId] : [])));
-      const others = (turn?.role === "assistant" ? turn.toolCalls : []).filter((c) => c.id !== call.id && !answered.has(c.id));
-      const skipped: ChatItem[] = others.map((c) => ({ role: "tool", callId: c.id, name: c.name, result: TEXTS.notRunAfterDenial, isError: true }));
-      return this.emit(id, { items: [...row.items, denied, ...skipped], pending: null, status: "running" }, { type: "tool", name: label, status: "done" });
+      for (let other = nextCall(items); other; other = nextCall(items))
+        items.push({ role: "tool", callId: other.id, name: other.name, result: TEXTS.notRunAfterDenial, isError: true });
+      return this.emit(id, { items, pending: null, status: "running" }, { type: "tool", name: label, status: "done" });
     }
     if (answer.kind !== "permission" || answer.decision === "deny") {
       return reply(cut((answer.kind === "permission" && answer.message) || TEXTS.denied, SHORT), true);

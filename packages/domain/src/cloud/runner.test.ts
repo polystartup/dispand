@@ -1388,6 +1388,30 @@ test("request_approval denied gives the model the owner's words, and asks again 
   await until(engine, runId, "succeeded");
 });
 
+test("a denied request_approval covers the turn's other calls, even one whose id an earlier answer used", async () => {
+  const { tools, calls } = fakeTools();
+  const model = fakeModel(
+    use("GitHub_list_repos", {}, "c1"),
+    () => ({
+      toolCalls: [
+        { id: "c0", name: "request_approval", args: { message: "Create the repository?" } },
+        { id: "c1", name: "GitHub_create_repo", args: {} },
+      ],
+    }),
+    say("Not created."),
+  );
+  const { engine, workflow } = await setup(buttonStep, {
+    client: model.client,
+    tools: { ...tools, specs: async (id) => (await tools.specs(id)).map((s) => ({ ...s, ask: false as const })) },
+  });
+  const runId = await engine.startRun(workflow.id);
+  const q = await pendingQuestion(engine, runId);
+  await engine.answer(q.id, { kind: "permission", decision: "deny" });
+  await until(engine, runId, "succeeded");
+  expect(calls.map(([key]) => key)).toEqual(["t1:list_repos"]);
+  expect(lastTool(model.inputs[2]!.items)).toMatchObject({ callId: "c1", result: TEXTS.notRunAfterDenial, isError: true });
+});
+
 test("a message answers the approval the chat waits on: nothing is approved, and the agent reads it once, at its next call", async () => {
   const model = fakeModel(use("request_approval", { message: "Add three clerks?" }), say("Two, then."));
   const { context, engine, workflow } = await setup(chat, { client: model.client });
