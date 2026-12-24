@@ -22,7 +22,7 @@ async function provider() {
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const asked = new Map<string, URLSearchParams>();
-  const stub = { issuer: "", identity: { ...ADA }, down: false, refuses: false, sent: [CLIENT_SECRET] };
+  const stub = { issuer: "", identity: { ...ADA }, down: false, refuses: false, withoutIdToken: false, sent: [CLIENT_SECRET] };
   const server = createServer((req, res) => {
     const url = new URL(req.url!, stub.issuer);
     const json = (body: unknown, status = 200) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
@@ -64,7 +64,7 @@ async function provider() {
       const id_token = `${unsigned}.${sign("sha256", Buffer.from(unsigned), privateKey).toString("base64url")}`;
       const tokens = { access_token: `sentinel-access-${asked.size}`, refresh_token: `sentinel-refresh-${asked.size}`, id_token };
       stub.sent.push(...Object.values(tokens));
-      json({ ...tokens, token_type: "Bearer", expires_in: 300 });
+      json({ ...tokens, ...(stub.withoutIdToken && { id_token: undefined }), token_type: "Bearer", expires_in: 300 });
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -132,10 +132,32 @@ const auditOf = async ({ db }: Pick<Owner, "db">) =>
     .filter((r) => r.action.startsWith("profile."))
     .map((r) => [r.action, r.workspaceId, r.resourceId, r.details]);
 
+test("a link holds for the provider it was made at: the same subject at another one signs in as nobody", async () => {
+  const { owner } = await install();
+  await link(owner);
+  const other = await provider();
+  const moved = withProviders(owner, oidc(other.issuer));
+  expect(await signIn(moved)).toMatchObject({ to: "/login?error=account_not_linked", signedIn: false });
+  other.identity = { ...ADA, email: "stranger@example.com" };
+  expect(await signIn(moved)).toMatchObject({ to: "/login?error=signup_disabled", signedIn: false });
+  // Linked again, there too.
+  other.identity = { ...ADA };
+  expect(await link(moved)).toMatchObject({ to: "/" });
+  expect(await signIn(moved)).toMatchObject({ to: "/", signedIn: true });
+});
+
+test("an identity without a subject links nothing", async () => {
+  const { owner, stub } = await install();
+  stub.identity = { ...ADA, sub: undefined as unknown as string };
+  stub.withoutIdToken = true;
+  expect((await link(owner)).to).toContain("error=");
+  expect(await linksOf(owner)).toEqual([]);
+});
+
 test("a person links a provider with their password, then signs in with it", async () => {
   const { owner, stub } = await install();
   expect(await link(owner)).toMatchObject({ to: "/", signedIn: false });
-  expect(await linksOf(owner)).toMatchObject([{ userId: owner.ownerId, accountId: ADA.sub }]);
+  expect(await linksOf(owner)).toMatchObject([{ userId: owner.ownerId, accountId: `${stub.issuer} ${ADA.sub}` }]);
 
   const back = await signIn(owner);
   expect(back).toMatchObject({ to: "/", signedIn: true });
