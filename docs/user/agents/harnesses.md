@@ -66,12 +66,13 @@ You need a runner first. See [Runners](../runners/index.md) and [Add a runner](.
 6. Pick the **Default model**: **CLI default** or one the CLI lists, and its reasoning effort. If the list fails, use **Custom model…** to type an id.
 7. Choose **Create harness**.
 
-If plugins you installed can install natively on this harness, a **Native plugins** step follows: tick the ones you want. Then the page says, for example, "Claude on build-01 is ready." with a **Create an agent** button.
+If plugins you installed can install natively on this harness, a **Native plugins** step follows: tick the ones you want. Then the page says, for example, "Claude on build-01 is ready." with a **Create an agent** button. When its runner still needs something, it says "Claude on build-01 is saved." with what to do.
 
 The hint under **Runner** tells you what to fix:
 
 - A CLI that is too old: update it on the runner to the minimum version (see [Update a runner](../runners/update.md)), then choose **Refresh CLIs** on the runner: open the account menu, then **Harnesses**, then the **Runners** tab. See [Manage runners](../runners/manage.md).
-- Codex not signed in, with a hint to run `codex login`. On a container runner, `codex login` doesn't apply: set the runner's OpenAI key with `dispand-runner model-key openai` and restart the runner. On a bare install, run `codex login` as the runner's user, then refresh the CLIs. See [Model keys and machine logins](../runners/credentials.md).
+- A container runner without the key of the CLI's provider: run the command the hint shows on the runner's machine. It sets the key and restarts the runner. Signing in to a CLI inside the container does nothing.
+- Codex not signed in, on a bare install: run `codex login` as the runner's user, then refresh the CLIs. See [Model keys and machine logins](../runners/credentials.md).
 
 A harness can't change between CLI and cloud. Create a new one instead.
 

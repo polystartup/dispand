@@ -59,11 +59,11 @@ A bare install holds no key. Claude Code and Codex run as the user who installed
 Both CLIs must meet the [minimum CLI versions](update.md#minimum-cli-versions). After you install or sign in to a CLI, open the account menu, then **Harnesses**, then the **Runners** tab, open the runner and choose **Refresh CLIs**. See [Manage runners](manage.md) and [Bare install](bare-install.md).
 
 :::note
-The CLI harness form can tell you to run `codex login` for a Codex harness on a container runner too. A container runner does not use CLI logins: for it, the fix is `dispand-runner model-key openai`.
+A container runner does not use CLI logins, even one made inside the container: it needs the [model key](#container-runner-set-a-model-key).
 :::
 
 ## Where you see the credential
 
-On the **Runners** tab, a runner that holds an OpenAI key shows `Codex <version> (this runner's OpenAI key)`. The other CLI states are listed in [Manage runners](manage.md#refresh-clis).
+On the **Runners** tab, a runner that holds an OpenAI key shows `Codex <version> (this runner's OpenAI key)`. A container runner without the key for a CLI shows `Codex <version> (no OpenAI key)` or `Claude Code <version> (no Anthropic key)`. The other CLI states are listed in [Manage runners](manage.md#refresh-clis).
 
 On a Job's page, each CLI step shows which credential it runs on: **Personal subscription** or **Workspace credential**. To run your own work on your subscription, see [Use your Claude or ChatGPT subscription](subscriptions.md).

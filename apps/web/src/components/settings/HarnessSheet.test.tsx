@@ -29,6 +29,33 @@ test("HarnessSheet › a runner whose Claude Code is too old says so, and what t
   expect(screen.getByText(/^Claude Code 2\.1\.0 is too old to run Jobs or chats: update it to 2\.1\.\d+ or later/)).toBeTruthy();
 });
 
+test.each([
+  ["claude-code", "anthropic", "Claude Code 2.1.248"],
+  ["codex", "openai", "Codex 0.174.0"],
+] as const)("HarnessSheet › a container runner without %s's key asks for the %s key, never a sign-in in the container", (kind, provider, version) => {
+  fake.harnesses.models.mockResolvedValue([]);
+  const shown = (modelKeys: ("anthropic" | "openai")[]) => {
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <HarnessSheet
+          harness={{ ...harness, kind, permissionMode: "default" } as never}
+          runners={[{ ...runnerRow(), clis: { sandboxed: true, claude: "2.1.248", codex: { version: "0.174.0", signedIn: true }, modelKeys } }]}
+          onClose={() => {}}
+          onSaved={() => {}}
+        />
+      </QueryClientProvider>,
+    );
+    const text = document.body.textContent;
+    cleanup();
+    return text;
+  };
+  const without = shown([provider === "openai" ? "anthropic" : "openai"]);
+  expect(without).toContain(version);
+  expect(without).toContain(`sudo docker exec -it dispand-runner dispand-runner model-key ${provider} && sudo docker restart dispand-runner`);
+  expect(without).not.toMatch(/signed in|codex login/);
+  expect(shown([provider])).not.toContain("model-key");
+});
+
 test("HarnessSheet › the bypass hint follows the runner's kind: none in the container, the bare install's opt-in, or both", () => {
   fake.harnesses.models.mockResolvedValue([]);
   for (const [kind, shown] of [
