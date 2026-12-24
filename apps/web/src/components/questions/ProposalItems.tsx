@@ -438,11 +438,25 @@ function RunsOnLine({ words }: { words: RunsOnWords }) {
 }
 
 /** A field of an agent that an update gives, as it is now and as it becomes (kept visible when equal: nothing is hidden by comparing with the live row). */
-function Change({ before, after, ...rest }: { before: unknown; after: unknown; name: string; items: Items; names: ProposalView["names"]; isRef: boolean }) {
+function Change({
+  before,
+  after,
+  diffOf: [was, now],
+  ...rest
+}: {
+  before: unknown;
+  after: unknown;
+  /** The two values as they came, which the diff compares (`LineDiff` writes out its lines). */
+  diffOf: [unknown, unknown];
+  name: string;
+  items: Items;
+  names: ProposalView["names"];
+  isRef: boolean;
+}) {
   const { t } = useTranslation("questions");
   const diff =
-    typeof before === "string" && typeof after === "string" && (before.includes("\n") || after.includes("\n") || before.length > 80 || after.length > 80)
-      ? lineDiff(before, after)
+    typeof was === "string" && typeof now === "string" && (was.includes("\n") || now.includes("\n") || was.length > 80 || now.length > 80)
+      ? lineDiff(was, now)
       : null;
   if (diff) return <LineDiff lines={diff} />;
   const show = (value: unknown) =>
@@ -714,8 +728,10 @@ const notKept = (item: Items[number]) => (item.shown as { notKept?: string[] } |
  * write out themselves: a page's code (the preview runs it as approved) and a plugin's native files (`RunsNatively`).
  */
 export const shownProposal = (proposal: ProposalView): ProposalView => {
+  // Already a shown copy (a card handing it to another): as it is, so nothing is written out twice.
+  if (originals.has(proposal)) return proposal;
   const shown = visibleDeep(proposal);
-  return {
+  const copy: ProposalView = {
     ...shown,
     items: shown.items.map((item, i) => {
       const { code, shown: extra } = proposal.items[i]!;
@@ -727,7 +743,13 @@ export const shownProposal = (proposal: ProposalView): ProposalView => {
       };
     }),
   };
+  originals.set(copy, proposal);
+  return copy;
 };
+
+/** Each shown copy's proposal as it came: what is compared (an instruction's diff) is compared as it came. */
+const originals = new WeakMap<ProposalView, ProposalView>();
+const originalOf = (proposal: ProposalView) => originals.get(proposal) ?? proposal;
 
 /**
  * The writes of a proposal, each whole: what the owner approves, read from the server and not
@@ -736,6 +758,7 @@ export const shownProposal = (proposal: ProposalView): ProposalView => {
 export function ProposalItems({ proposal: askedProposal, only, label: askedLabel }: { proposal: ProposalView; only?: number[]; label?: string }) {
   // Shown with its hidden characters written out (`visibleText`).
   const proposal = shownProposal(askedProposal);
+  const asked = originalOf(proposal);
   const label = visibleDeep(askedLabel);
   const { t } = useTranslation("questions");
   const word = useWord();
@@ -801,6 +824,7 @@ export function ProposalItems({ proposal: askedProposal, only, label: askedLabel
                               name={name}
                               before={item.before[name]}
                               after={value}
+                              diffOf={[asked.items[i]!.before?.[name], (asked.items[i]!.input as Record<string, unknown>)[name]]}
                               items={proposal.items}
                               names={names}
                               isRef={item.refs.includes(name)}

@@ -3,7 +3,7 @@ import { say } from "@dispand/domain/messages/index.ts";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
-import { ProposalItems, type ProposalView } from "./ProposalItems.tsx";
+import { ProposalItems, type ProposalView, shownProposal } from "./ProposalItems.tsx";
 
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to, params, search }: { children: ReactNode; to: string; params: { tableId: string }; search: { row: string } }) => (
@@ -881,6 +881,23 @@ test("agent-authored instructions render as text, never HTML", () => {
   );
   expect(container.querySelector("img")).toBeNull();
   expect(container.textContent).toContain("<img src=x onerror=alert(1)>");
+});
+
+test("an instruction changed only by a hidden character still reads as changed, through the summary card too", () => {
+  const proposal: ProposalView = {
+    id: "p",
+    status: "asked",
+    names: named,
+    items: [
+      { tool: "agents_update", input: { id: "a1", systemPrompt: "A⟨U+200B⟩\nKeep" }, before: { systemPrompt: "A\u200B\nKeep" }, refs: ["id"], used: false },
+    ],
+  };
+  // Handed on already shown, as the summary card does.
+  for (const given of [proposal, shownProposal(proposal)]) {
+    const { container, unmount } = render(<ProposalItems proposal={given} />);
+    expect([...container.querySelectorAll(".line-through")].map((l) => l.textContent)).toEqual(["Removed:A⟨U+200B⟩"]);
+    unmount();
+  }
 });
 
 test("a self-learning change keeps the words and the workspace warning", () => {

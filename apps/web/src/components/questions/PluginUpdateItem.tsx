@@ -1,4 +1,4 @@
-import { visibleDeep } from "@dispand/domain/visible-text";
+import { visibleDeep, visibleText } from "@dispand/domain/visible-text";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,10 @@ const shown = (value: unknown) => (typeof value === "string" ? value : JSON.stri
 
 type Item = NonNullable<InboxEntry["update"]>["items"][number];
 
-/** A table's changes Stem picked that remove values, each with the field's values now (what it may remove), as plain text. */
+/**
+ * A table's changes Stem picked that remove values, each with the field's values now (what it may remove), as plain text. `item` as it
+ * came: its changes are matched to their values by key, and written out only when shown.
+ */
 function TableRemovals({ item }: { item: Item }) {
   const { t } = useTranslation(["questions", "plugins"]);
   const { t: tp } = useTranslation("plugins");
@@ -26,11 +29,11 @@ function TableRemovals({ item }: { item: Item }) {
         const values = held.values[c.key] ?? { count: 0, shown: [] };
         return (
           <li key={c.key} className="space-y-1">
-            <p>{says(tp, c)}</p>
+            <p>{visibleText(says(tp, c))}</p>
             <p className="text-danger">{values.count ? t("update.removes", { count: values.count }) : t("update.removesNone")}</p>
             {values.count > 0 && (
               <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-hover p-2 text-[12px]">
-                {values.shown.map(([, v]) => shown(v)).join("\n")}
+                {visibleText(values.shown.map(([, v]) => shown(v)).join("\n"))}
               </pre>
             )}
             {values.count > values.shown.length && <p className="text-muted">{t("update.moreValues", { count: values.count - values.shown.length })}</p>}
@@ -66,10 +69,10 @@ export function PluginUpdateItem({
       onError: () => invalidatePaths(queryClient, [...PLUGIN_WORK, "questions"]),
       // A table's change that went stale or was refused wasn't made: each said in a sentence.
       onSuccess: (result, input) => {
-        const changes = (update.items.find((i) => i.id === input.id)?.next as { changes?: UpdateTableChange[] } | null)?.changes ?? [];
+        const changes = (askedUpdate.items.find((i) => i.id === input.id)?.next as { changes?: UpdateTableChange[] } | null)?.changes ?? [];
         const named = (key: string) => {
           const c = changes.find((c) => c.key === key);
-          return c ? says(tp, c) : key;
+          return visibleText(c ? says(tp, c) : key);
         };
         onNotices?.([
           ...(result.refused ?? []).map((r) => t("update.refusedChange", { change: named(r.key), reason: text(r.reason) })),
@@ -94,7 +97,7 @@ export function PluginUpdateItem({
               <span className="text-faint">{t("plugins:update.dotField", { field: field(c.field) })}</span>
             </p>
             {c.kind === "table" ? (
-              <TableRemovals item={c} />
+              <TableRemovals item={askedUpdate.items.find((a) => a.id === c.id)!} />
             ) : (
               <>
                 <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-hover p-2 text-[12px]">{shown(c.merged)}</pre>
