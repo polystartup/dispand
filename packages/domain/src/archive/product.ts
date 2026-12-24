@@ -174,9 +174,9 @@ export const PRODUCT: { [K in SetupKind]: Record<string, Check<K>> } = {
       return problem?.max !== undefined && known.shows(tool.id, tool.url) ? undefined : problem;
     },
   },
-  // Each install has its own built-in skill. What a SKILL.md says is checked with the files' bytes (`SkillTexts`).
+  // Each install has its own built-in skill, the only one with no files here (`filesAsMade`). What a SKILL.md says is checked with the files' bytes (`SkillTexts`).
   skills: {
-    files: (skill, known) => (skill.builtIn ? undefined : packageProblem(skill.files, "files", known)),
+    files: (skill, known) => (skill.files.length ? packageProblem(skill.files, "files", known) : undefined),
     upstream: (skill, known) => (skill.upstream.length ? packageProblem(skill.upstream, "upstream", known) : undefined),
   },
   agents: {
