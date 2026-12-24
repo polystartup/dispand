@@ -145,7 +145,7 @@ test("a Connect: the page shows the request, the press grants once, binds the co
   expect(await telemetry.metrics()).toContainEqual({ name: "dispand.connector.grants_made", attributes: { "dispand.connector.client": "Claude" } });
 
   // The code is the grant's: its exchange gives tokens of that grant.
-  const http = connectorAuthHandler((request) => app.auth.handler(request), app.app);
+  const http = connectorAuthHandler((request) => app.auth.handler(request), { ...app.app, rateLimits: memoryRateLimits() });
   const exchanged = await http(
     new Request(`${APP_URL}/api/auth/oauth2/token`, {
       method: "POST",
