@@ -17,8 +17,9 @@ Open the account menu, then **Plugins**, then the **Skills** tab: "Reusable know
    - **Description**: when to use it. Agents read this to decide whether to load the skill. At most 1,024 characters.
    - **Instructions**: Markdown, up to 100,000 characters. Dispand saves it as the skill's `SKILL.md`, after its name and description.
    - **Files** (optional): scripts, templates or references the instructions mention. Use **Add files**. When editing, **Replace files**, **Remove all files** or **Keep the saved files**.
-   - **Required tools** (optional): tools the skill needs, at most 20. See [Skills and tools](#skills-and-tools).
 3. Click **Save**.
+
+The editor also shows **Required tools**, the tools the skill needs, as text: it isn't a field you fill in. It reads "None." when the skill requires none. See [Skills and tools](#skills-and-tools).
 
 To change a skill later, click **Edit** on its row. If Stem or another person changes the skill while you edit it, **Save** is refused, so you don't overwrite their text: "This skill changed since you opened it. Nothing was saved: copy your text, then close this and open the skill again."
 

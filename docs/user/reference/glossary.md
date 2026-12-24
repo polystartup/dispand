@@ -207,7 +207,7 @@ On a self-hosted install it is the variable `DISPAND_SECRET_KEY`. See [Rotate th
 
 **Trace id**: The identifier of a request, shown in the Audit so that an operator can find it in their telemetry. See [Audit](../workspace/audit.md).
 
-**Trigger**: What makes an agent work: Chat, Button, Schedule, Table change or Poll. See [Triggers](../automate/triggers.md).
+**Trigger**: What makes an agent work: Chat, Button, Schedule, Table change, Poll or Webhook. See [Triggers](../automate/triggers.md).
 
 ## W
 
