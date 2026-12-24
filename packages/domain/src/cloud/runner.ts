@@ -1,4 +1,4 @@
-import { type Answer, ASK, cutToolArgs, ID, offersAsk, type QuestionPayload, SHORT, TEXT, toolArgs } from "@dispand/runner-protocol";
+import { type Answer, ASK, cutToolArgs, ID, offersAsk, type QuestionPayload, SHORT, TEXT, toolArgs, TRUNCATED } from "@dispand/runner-protocol";
 import type { CloudEvent } from "../messages/record-result.ts";
 import { isRecordTool, recordResultOf } from "./record-result.ts";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -234,6 +234,9 @@ function nextCall(items: ChatItem[]): ToolCall | undefined {
 const partial = (text: string | undefined): ChatItem[] => (text ? [{ role: "assistant", text, toolCalls: [] }] : []);
 
 const cut = (s: string, max: number) => storableText(s.slice(0, max));
+
+/** A step's result, marked when cut, as the runner does (`sanitize.ts`): a later step never takes it for whole. */
+const resultText = (s: string) => (s.length > TEXT ? cut(s, TEXT - TRUNCATED.length) + TRUNCATED : cut(s, TEXT));
 
 /** Whether the session has `submit_outputs`: in a chat, which ends with it, or when the step expects outputs. */
 const offersSubmit = (start: { interactive: boolean; expectedOutputs: unknown[] }) => start.interactive || start.expectedOutputs.length > 0;
@@ -917,7 +920,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       // More messages came meanwhile: their turn runs next, so the session isn't waiting yet.
       if (now.queued.length > 0) return this.write(id, { items: after });
       const fields = start.expectedOutputs;
-      if (!start.interactive && fields.length === 0) return this.emit(id, { items: after, status: "done" }, { type: "result", text: cut(turn.text, TEXT) });
+      if (!start.interactive && fields.length === 0) return this.emit(id, { items: after, status: "done" }, { type: "result", text: resultText(turn.text) });
       if (start.interactive) return this.emit(id, { items: after, status: "idle", turnId: null }, { type: "turn-end", turnId: execution.turnId });
       if (now.reminded) return this.emit(id, { items: after, status: "done" }, { type: "error", message: stored("engine.fail.noOutputs") });
       return this.write(id, { items: [...after, { role: "user", text: TEXTS.reminder(fields) }], reminded: true });

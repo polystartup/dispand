@@ -1,4 +1,4 @@
-import { HarnessEvent, MAX_TOOL_ARG, MAX_USAGE_CALLS, type QuestionPayload } from "@dispand/runner-protocol";
+import { HarnessEvent, MAX_TOOL_ARG, MAX_USAGE_CALLS, type QuestionPayload, TEXT } from "@dispand/runner-protocol";
 import { expect, test } from "vitest";
 import { fitsWhole, FRAME_BUDGET, protocolEvents, protocolString } from "./sanitize.ts";
 
@@ -121,6 +121,17 @@ test("a new message's long text is split with only its first piece starting the 
   expect(out.length).toBeGreaterThan(1);
   expect(out.map((e) => e.type === "text" && e.newMessage === true)).toEqual(out.map((_, i) => i === 0));
   expect(protocolEvents({ type: "text", delta: "short", newMessage: true })).toEqual([{ type: "text", delta: "short", newMessage: true }]);
+});
+
+test("a result past its bound, or its frame's, ends with [truncated]; one at its bound is whole", () => {
+  const whole: HarnessEvent = { type: "result", text: "a".repeat(TEXT) };
+  expect(protocolEvents(whole)).toEqual([whole]);
+  const mark = "\n[truncated]";
+  expect(protocolEvents({ type: "result", text: `${"a".repeat(TEXT)}THE END` })).toEqual([{ type: "result", text: "a".repeat(TEXT - mark.length) + mark }]);
+  // Within its characters, past a frame at six JSON bytes each.
+  const [wide] = protocolEvents({ type: "result", text: "\u0001".repeat(TEXT) });
+  expect(wide!.type === "result" && wide.text.endsWith(mark)).toBe(true);
+  expect(Buffer.byteLength(JSON.stringify(wide))).toBeLessThanOrEqual(FRAME_BUDGET);
 });
 
 test("well-formed strings within bounds pass unchanged", () => {

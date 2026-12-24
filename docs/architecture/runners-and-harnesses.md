@@ -262,7 +262,7 @@
   question) and, in a chat or a step that expects outputs, `submit_outputs` (`builtins.ts`, the
   runner's rules and texts: `confirm-outputs` in a chat only when later steps expect values,
   one reminder elsewhere; any other step,
-  such as a consulted Job, ends with its last message as `result`), and the agent's tools through a `ToolCaller` (none until
+  such as a consulted Job, ends with its last message as `result`, cut as a runner's is at 200,000 characters with "[truncated]"), and the agent's tools through a `ToolCaller` (none until
   agents get tools); every other tool call asks a `permission` question, unless its spec says
   `ask: false` (read at every call). Tool questions carry a server-resolved memory offer.
   `Engine.answer` writes run-only decisions or per-agent permissions in the same transaction

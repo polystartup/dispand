@@ -27,7 +27,7 @@
   events or 32 MiB waiting, every live session ends with an `error` ("Dispand unreachable"),
   only errors are kept, and no session starts until the backlog drains below half. Every event goes
   through `protocolEvents` (`apps/runner/src/sanitize.ts`) first: NUL and lone surrogates become
-  U+FFFD, strings are cut to the protocol's maxima and long text deltas split, each event
+  U+FFFD, strings are cut to the protocol's maxima (a `result` then ends with "[truncated]") and long text deltas split, each event
   within a 1 MiB frame. Then every frame, the hello and replies included, is parsed as the hub
   parses it before it goes: one the hub would drop (unacked, so sent and dropped again at every
   reconnect, which can keep the connection from turning ready) isn't sent. An event gets no seq

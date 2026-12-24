@@ -414,6 +414,17 @@ test("a step's text and result reach the engine, with both system prompts", asyn
   expect(model.inputs[0]!.tools.map((t) => t.name)).toEqual(["ask_user", "request_approval"]);
 });
 
+test("an answer too long for a step's result ends there with [truncated], as a tool's does", async () => {
+  const model = fakeModel(say(`${"a".repeat(TEXT)}THE END`));
+  const { engine, workflow, harness } = await setup(buttonStep, { client: model.client });
+  await priceM(engine.db, harness.id);
+  const runId = await engine.startRun(workflow.id);
+  await until(engine, runId, "succeeded");
+  const { result } = (await stepOf(engine, runId, "n_note")).outputs as { result: string };
+  expect(result).toHaveLength(TEXT);
+  expect(result.endsWith("a\n[truncated]")).toBe(true);
+});
+
 test("chat jobs keep the agent’s effort and inherit the harness default when the override is cleared", async () => {
   const model = fakeModel(say("First"), say("Again"), say("Next job"));
   const { context, engine, agent } = await setup(
