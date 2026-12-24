@@ -1,7 +1,8 @@
 import { Plus } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { WidgetDeleted } from "../widgets/WidgetHeader.tsx";
 import type { Widget } from "../widgets/WorkflowFormWidget.tsx";
 import { AddWidgetSheet } from "./AddWidgetSheet.tsx";
 import { Dashboard } from "./Dashboard.tsx";
@@ -12,12 +13,23 @@ export function PageView({ page, heading }: { page: { id: string; widgets: Widge
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
   const widgets = page.widgets;
+  const addButton = useRef<HTMLButtonElement>(null);
+  const [deleted, setDeleted] = useState<{ id: string; title: string }>();
+  /** Says it, and moves the focus from the deleted widget to the next one, or to Add widget once none is left. */
+  const onDeleted = (widget: { id: string; title: string }) => {
+    setDeleted(widget);
+    const at = widgets.findIndex((w) => w.id === widget.id);
+    const next = widgets[at + 1] ?? widgets[at - 1];
+    const section = next && document.querySelector<HTMLElement>(`#widget-${CSS.escape(next.id)} > section`);
+    section?.setAttribute("tabindex", "-1");
+    (section ?? addButton.current)?.focus();
+  };
   return (
     <>
       <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">{heading}</div>
         <div className="flex gap-2">
-          <Button variant="outline" onClick={() => setAdding(true)}>
+          <Button ref={addButton} variant="outline" onClick={() => setAdding(true)}>
             <Plus aria-hidden />
             {t("page.addWidget")}
           </Button>
@@ -34,8 +46,13 @@ export function PageView({ page, heading }: { page: { id: string; widgets: Widge
           <p className="mt-1 max-w-sm text-[14px] text-muted">{t("page.emptyText")}</p>
         </div>
       ) : (
-        <Dashboard pageId={page.id} widgets={widgets} editing={editing} />
+        <WidgetDeleted value={onDeleted}>
+          <Dashboard pageId={page.id} widgets={widgets} editing={editing} />
+        </WidgetDeleted>
       )}
+      <p role="status" className="sr-only">
+        {deleted && <span key={deleted.id}>{t("widget.deleted", { title: deleted.title })}</span>}
+      </p>
       {adding && <AddWidgetSheet pageId={page.id} onClose={() => setAdding(false)} />}
     </>
   );
