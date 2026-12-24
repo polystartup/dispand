@@ -251,7 +251,8 @@ function Fields({ subject, name, read, onOutcome }: { subject: SpendingSubject; 
     if (ready) save.mutate();
   };
   return (
-    <div className="space-y-3">
+    // Changed but not applied: a form around it (a trigger's sheet) refuses its own Save, and says so.
+    <div className="space-y-3" data-unsaved={changed.budget || changed.limit ? "budget" : undefined}>
       <div>
         <p id={`budget-${id}`} className="text-[14px]">
           {t("spending.budget")}

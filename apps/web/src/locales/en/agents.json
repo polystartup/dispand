@@ -296,7 +296,11 @@
       "json": "The arguments aren't JSON",
       "jsonObject": "The arguments are a JSON object: { … }",
       "idPath": "Say where an item's id is",
-      "interval": "A poll runs every 1 to 1440 minutes"
+      "interval": "A poll runs every 1 to 1440 minutes",
+      "unsaved": {
+        "signature": "The signing secret isn't saved: choose Save secret, or clear it.",
+        "budget": "The spending limits aren't applied: choose Apply spending limits, or put them back."
+      }
     },
     "overridden": {
       "name": "Name",
@@ -501,7 +505,7 @@
       "replace": "Replace secret",
       "remove": "Remove check",
       "secret": "Signing secret",
-      "save": "Save",
+      "save": "Save secret",
       "cancel": "Cancel",
       "hint": {
         "github": "Use the secret you typed in GitHub's webhook settings.",

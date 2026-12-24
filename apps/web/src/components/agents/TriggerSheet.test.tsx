@@ -648,6 +648,60 @@ test("TriggerSheet sets a webhook's signature check without submitting the sheet
   expect(fake.triggers.setSignature.mock.calls[1]![0]).toEqual({ id: expect.any(String), preset: null });
 });
 
+test("TriggerSheet › its Save refuses while a signing secret or a spending limit is typed but not saved, and says which", async () => {
+  const webhook = { kind: "webhook" as const, config: { kind: "webhook" } as never, webhookUrlAt: new Date("2026-12-01T10:00:00Z"), lastDeliveries: [] };
+  fake.triggers.update.mockResolvedValue(triggerRow());
+  const { user, onClose } = mount(triggerRow({ id: "trigger_1", ...webhook, webhookSignature: null }));
+  await user.click(screen.getByRole("radio", { name: "GitHub" }));
+  await user.type(screen.getByLabelText("Signing secret"), "s3cret");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(screen.getByText("The signing secret isn't saved: choose Save secret, or clear it.")).toBeTruthy();
+  expect(fake.triggers.update).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  await user.click(within(screen.getByRole("radiogroup", { name: "Check signatures" })).getByRole("radio", { name: "None" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  cleanup();
+  vi.clearAllMocks();
+
+  fake.triggers.setSignature.mockResolvedValue({ ok: true });
+  const removed = mount(triggerRow({ id: "trigger_1", ...webhook, webhookSignature: "github" }));
+  await removed.user.click(screen.getByRole("button", { name: "Remove check" }));
+  expect(
+    within(await screen.findByRole("radiogroup", { name: "Check signatures" }))
+      .getByRole("radio", { name: "None" })
+      .getAttribute("aria-checked"),
+  ).toBe("true");
+  await removed.user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(removed.onClose).toHaveBeenCalled());
+  cleanup();
+  vi.clearAllMocks();
+
+  const again = mount(triggerRow({ id: "trigger_1", name: "New mail" }));
+  await screen.findByRole("group", { name: "Spending" });
+  await again.user.click(screen.getByRole("radio", { name: "Per day" }));
+  await again.user.click(screen.getByRole("button", { name: "Save" }));
+  expect(screen.getByText("The spending limits aren't applied: choose Apply spending limits, or put them back.")).toBeTruthy();
+  expect(fake.triggers.update).not.toHaveBeenCalled();
+  expect(again.onClose).not.toHaveBeenCalled();
+});
+
+test("TriggerSheet › a webhook just created says its signing secret is set once saved", async () => {
+  const created = triggerRow({ id: "trigger_w", kind: "webhook", config: { kind: "webhook" }, webhookUrlAt: null, lastDeliveries: [], webhookSignature: null });
+  fake.triggers.create.mockResolvedValue(created);
+  fake.triggers.replaceUrl.mockResolvedValue({ path: "/hooks/Jq3bWm0x5wqfQhY1yXnP2rT8kLz4vA6sE9dG7cB0uIo" });
+  fake.triggers.setSignature.mockResolvedValue({ ok: true });
+  const { user } = mount();
+  await user.type(screen.getByLabelText("Name"), "Issues");
+  await user.click(screen.getByRole("radio", { name: "Webhook" }));
+  await user.click(screen.getByRole("button", { name: "Create trigger" }));
+  await screen.findByLabelText("Webhook URL");
+  await user.click(screen.getByRole("radio", { name: "GitHub" }));
+  await user.type(screen.getByLabelText("Signing secret"), "s3cret");
+  await user.click(screen.getByRole("button", { name: "Save secret" }));
+  expect(await screen.findByText("Checks GitHub signatures. Signing secret: set.")).toBeTruthy();
+});
+
 test("TriggerSheet › an automatic trigger says whose its Jobs are, and that saving makes them yours; a button says nothing", async () => {
   const weekly = { kind: "schedule", enabled: true, config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } } as const;
   mount(triggerRow({ ...weekly, owner: { name: "Ada", you: false } } as never));
