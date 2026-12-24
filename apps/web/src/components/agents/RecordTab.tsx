@@ -114,7 +114,7 @@ function Weeks({ record, agentId, triggerId, timeZone }: { record: Read; agentId
           <thead>
             <tr>
               {HEAD.map((c) => (
-                <th key={c} scope="col" className={`${textCell} text-[13px] font-medium text-muted`}>
+                <th key={c} scope="col" className="px-2 py-2.5 text-left align-top text-[13px] font-medium text-muted sm:px-3">
                   {t(`record.col.${c}`)}
                 </th>
               ))}

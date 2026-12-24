@@ -82,6 +82,14 @@ test("the table has a caption, column headers, a row a week and a mark between w
   expect(fake.agents.record.mock.calls[0]![0]).toEqual({ agentId: "agent_1", weeks: 12, timeZone: zone });
 });
 
+test("a column header breaks between words only, and the table scrolls in its own box", async () => {
+  fake.agents.record.mockResolvedValue(record([week("2026-12-14T00:00:00Z", busy)]));
+  mount();
+  const table = await screen.findByRole("table");
+  for (const header of within(table).getAllByRole("columnheader")) expect(header.className, header.textContent!).not.toMatch(/overflow-wrap|break-/);
+  expect(table.parentElement!.className).toContain("overflow-x-auto");
+});
+
 test("a model mark names both models, the harness's default when there is none", async () => {
   fake.agents.record.mockResolvedValue(
     record([week("2026-12-14T00:00:00Z", busy)], [{ at: new Date("2026-12-15T09:00:00Z"), kinds: ["model"], model: { from: "Claude Sonnet 5.5", to: null } }]),
