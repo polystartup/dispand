@@ -3,12 +3,12 @@ import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { generateRequestDetails, type PushSubscription, type RequestOptions, WebPushError } from "web-push";
 import type { Db } from "../db/client.ts";
 import { agents, pushDeliveries, pushFailureDeliveries, pushSubscriptions, questions, runs, spending, user, workflows, workspaces } from "../db/schema.ts";
-import { currentScope, detached, eachScope, inScope, type Scope, SYSTEM } from "../db/scope.ts";
+import { detached, eachScope, inScope, type Scope, SYSTEM } from "../db/scope.ts";
 import { ANY_WORKSPACE, type Engine } from "../engine/engine.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { failureItemsOf, failureNeedsYou, sourceOf, unacknowledgedFailure } from "../jobs/failures.ts";
 import { emailTargets, sendEmails } from "../notifications/email.ts";
-import { claimSummary, dueSummaries, type DueSummary, mailSummary, reachable, recordPeriod, returnClaim } from "../notifications/summary.ts";
+import { claimSummary, dueDay, dueSummaries, type DueSummary, mailSummary, reachable, recordPeriod, returnClaim } from "../notifications/summary.ts";
 import { type NoticeEmail, pushes } from "../notifications/settings.ts";
 import { errorKind, logError } from "../log.ts";
 import { type Language, rendered } from "../messages/index.ts";
@@ -52,6 +52,8 @@ export type SummaryPayload = { kind: "summary"; text: string; itemId: string };
  * `shortcut: one that couldn't go is tried again as often, until its morning is over; back off per person if a push service complains.`
  */
 export const SUMMARY_EVERY_MS = 60_000;
+/** How many summaries are sent at once: a push service that hangs holds up only these. */
+export const SUMMARIES_AT_ONCE = 5;
 
 /** How long a push service has to answer. */
 export const TIMEOUT_MS = 15_000;
@@ -283,7 +285,8 @@ export class PushSender {
   private failures = 0;
   private running: Promise<void> = Promise.resolve();
   private summaries: NodeJS.Timeout | undefined;
-  private summarizing: Promise<void> = Promise.resolve();
+  /** The sweep of the morning summaries under way, if any. */
+  private summarizing: Promise<void> | undefined;
   private readonly stopping = new AbortController();
 
   constructor(
@@ -314,9 +317,11 @@ export class PushSender {
     this.summaries.unref();
   }
 
-  /** Sends the morning summaries due at `now`, one sweep at a time. */
-  summarize(now = new Date()): Promise<void> {
-    this.summarizing = this.summarizing.then(() => this.sendSummaries(now)).catch((err: unknown) => logError("push.summaries failed", err));
+  /** Sends the morning summaries due now, one sweep at a time: while one runs, no other starts, and its end is what this answers. */
+  summarize(clock = () => new Date()): Promise<void> {
+    this.summarizing ??= this.sendSummaries(clock)
+      .catch((err: unknown) => logError("push.summaries failed", err))
+      .finally(() => (this.summarizing = undefined));
     return this.summarizing;
   }
 
@@ -400,29 +405,36 @@ export class PushSender {
     });
   }
 
-  private sendSummaries(now: Date): Promise<void> {
+  private sendSummaries(clock: () => Date): Promise<void> {
     return inSpan(traces, "push.summaries", {}, errorKind, async (span) => {
-      const due = await dueSummaries(this.db, now);
+      const due = await dueSummaries(this.db, clock());
       span.setAttribute("dispand.push.count", due.length);
-      if (due.length === 0) return;
-      await eachScope(
-        this.db,
-        async () => due.map(({ organizationId, workspaceId, userId }) => ({ organizationId, workspaceId, userId })),
-        async () => {
-          // Split by workspace and person, this scope's alone; else all of them, once.
-          const scope = currentScope();
-          const one = typeof scope === "object" && scope.workspaceId ? scope : undefined;
-          for (const summary of due)
-            if (!one || (summary.workspaceId === one.workspaceId && summary.userId === one.userId)) await this.summarizeOne(summary, now);
-        },
-      );
+      const queue = due.values();
+      const work = async () => {
+        for (const summary of queue) {
+          const { organizationId, workspaceId, userId } = summary;
+          // Its own scope for each, so several go at once whether or not the tenancy splits them.
+          await eachScope(
+            this.db,
+            async () => [{ organizationId, workspaceId, userId }],
+            () => this.summarizeOne(summary, clock),
+          ).catch((err: unknown) => logError("push.summary failed", err));
+        }
+      };
+      await Promise.all(Array.from({ length: SUMMARIES_AT_ONCE }, work));
     });
   }
 
   /** One person's summary in one workspace: claimed first, so it goes once a day; the claim is given back when it reached them nowhere. */
-  private async summarizeOne(due: DueSummary, now: Date): Promise<void> {
-    const { organizationId, workspaceId, userId } = due;
-    if (!(await authorize(this.db, userId, organizationId, workspaceId)) || !(await claimSummary(this.db, due))) return;
+  private async summarizeOne(read: DueSummary, clock: () => Date): Promise<void> {
+    const { organizationId, workspaceId, userId } = read;
+    if (!(await authorize(this.db, userId, organizationId, workspaceId))) return;
+    // The time now, not when the sweep began: the sends before this one may have lasted past the cutoff.
+    const now = clock();
+    const today = dueDay(read, now);
+    if (!today || this.stopping.signal.aborted) return;
+    const due = { ...read, today };
+    if (!(await claimSummary(this.db, due))) return;
     let outcomes: string[] = ["failed"];
     try {
       // Check at use, as the Inbox does: an escalation no longer theirs moves on first.

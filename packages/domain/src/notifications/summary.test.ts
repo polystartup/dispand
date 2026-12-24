@@ -16,7 +16,7 @@ import {
 } from "../db/schema.ts";
 import { inScope, setTenancy, shared, SYSTEM, type Tenancy } from "../db/scope.ts";
 import { subscriptionKeysAad } from "../push/keys.ts";
-import { PushSender, type Send } from "../push/sender.ts";
+import { PushSender, type Send, SUMMARIES_AT_ONCE } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext, recordScopes, secondWorkspace } from "../runners/test-support.ts";
 
@@ -106,7 +106,7 @@ async function setup() {
     mails,
     mail,
     sender,
-    sweep: (now: Date) => s.summarize(now),
+    sweep: (now: Date) => s.summarize(() => now),
     rows,
   };
 }
@@ -207,7 +207,7 @@ test("by e-mail only where the install sends it, the person turned it on and the
   await job("run_1", paris("03:00"), { status: "failed", error: SECRET });
   await db.update(user).set({ emailVerified: true }).where(eq(user.id, "user_bob"));
   // Off.
-  await sender(true).summarize(paris("08:00"));
+  await sender(true).summarize(() => paris("08:00"));
   expect(mails).toEqual([]);
   expect(sent).toHaveLength(1);
   const again = () => db.delete(morningSummaries);
@@ -216,16 +216,16 @@ test("by e-mail only where the install sends it, the person turned it on and the
   await db.update(notificationSettings).set({ emailedAt });
   // On, but this install sends none.
   await again();
-  await sender(false).summarize(paris("08:00"));
+  await sender(false).summarize(() => paris("08:00"));
   expect(mails).toEqual([]);
   // On, but no longer verified.
   await again();
   await db.update(user).set({ emailVerified: false }).where(eq(user.id, "user_bob"));
-  await sender(true).summarize(paris("08:00"));
+  await sender(true).summarize(() => paris("08:00"));
   expect(mails).toEqual([]);
   await again();
   await db.update(user).set({ emailVerified: true }).where(eq(user.id, "user_bob"));
-  await sender(true).summarize(paris("08:00"));
+  await sender(true).summarize(() => paris("08:00"));
   expect(mails).toEqual([
     {
       to: "user_bob@example.com",
@@ -338,12 +338,90 @@ test("two sweeps racing send once", async () => {
   await job("run_1", paris("03:00"));
   // Two apps on one database, each with its own sender: neither waits for the other but in the database.
   const both = Array.from({ length: 6 }, () => sender());
-  await Promise.all(both.map((s) => s.summarize(paris("08:00"))));
+  await Promise.all(both.map((s) => s.summarize(() => paris("08:00"))));
   expect(sent).toHaveLength(1);
   // And with a summary the day before, when the row is there.
   await job("run_2", paris("12:00"));
-  await Promise.all(both.map((s) => s.summarize(paris("08:00", "2026-03-11"))));
+  await Promise.all(both.map((s) => s.summarize(() => paris("08:00", "2026-03-11"))));
   expect(sent).toHaveLength(2);
+});
+
+/** An answer that comes only at `release`. */
+function gate() {
+  let release = () => {};
+  const answered = new Promise<void>((resolve) => (release = resolve));
+  return { answered, release };
+}
+
+/** Enough people due at 8:00 in Paris that one more than goes at once waits its turn, and a push service that answers no one until `release`. */
+async function crowded() {
+  const all = await setup();
+  const { owner, choose, subscribe, job, send } = all;
+  await job("run_1", paris("03:00"));
+  for (let i = 0; i < SUMMARIES_AT_ONCE; i++) {
+    const id = `user_${i}`;
+    await choose(await personContext(owner, id, "member"));
+    await subscribe(`phone_${i}`, id);
+    await job(`run_of_${i}`, paris("03:00"), { ownerId: id });
+  }
+  const { answered, release } = gate();
+  send.mockImplementation(() => answered);
+  const claims = () => all.db.select().from(morningSummaries);
+  const allAtOnce = () => vi.waitFor(() => expect(send).toHaveBeenCalledTimes(SUMMARIES_AT_ONCE));
+  return { ...all, claims, allAtOnce, release };
+}
+
+test("a few people are sent theirs at once, so a push service that hangs holds up only those", async () => {
+  const { sender, send, claims, allAtOnce, release } = await crowded();
+  const sweep = sender().summarize(() => paris("08:00"));
+  await allAtOnce();
+  expect(await claims()).toHaveLength(SUMMARIES_AT_ONCE);
+  release();
+  await sweep;
+  expect(send).toHaveBeenCalledTimes(SUMMARIES_AT_ONCE + 1);
+});
+
+test("a tick while a sweep still sends is skipped, not queued", async () => {
+  const { owner, choose, subscribe, job, send, sender } = await setup();
+  await choose(await personContext(owner, "user_later", "member"), { summaryHour: 9 });
+  await subscribe("later", "user_later");
+  await job("run_1", paris("03:00"));
+  await job("run_later", paris("03:00"), { ownerId: "user_later" });
+  const { answered, release } = gate();
+  send.mockImplementation(() => answered);
+  const s = sender();
+  const sweep = s.summarize(() => paris("08:00"));
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  const tick = s.summarize(() => paris("09:00"));
+  release();
+  await Promise.all([sweep, tick]);
+  expect(send).toHaveBeenCalledTimes(1);
+  await s.summarize(() => paris("09:01"));
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+test("a sweep held up until the cutoff claims nobody more", async () => {
+  const { sender, send, claims, allAtOnce, release } = await crowded();
+  let now = paris("10:59");
+  const sweep = sender().summarize(() => now);
+  await allAtOnce();
+  now = paris("11:00");
+  release();
+  await sweep;
+  expect(send).toHaveBeenCalledTimes(SUMMARIES_AT_ONCE);
+  expect(await claims()).toHaveLength(SUMMARIES_AT_ONCE);
+});
+
+test("stopped during a sweep, the sender waits for what is being sent and claims nobody more", async () => {
+  const { sender, send, claims, allAtOnce, release } = await crowded();
+  const s = sender();
+  const sweep = s.summarize(() => paris("08:00"));
+  await allAtOnce();
+  const stopped = s.stop();
+  release();
+  await Promise.all([stopped, sweep]);
+  expect(send).toHaveBeenCalledTimes(SUMMARIES_AT_ONCE);
+  expect(await claims()).toHaveLength(SUMMARIES_AT_ONCE);
 });
 
 test("under a tenancy that splits work by workspace, each is claimed in its own scope, never under SYSTEM", { tags: ["pglite-only"] }, async () => {
@@ -358,7 +436,7 @@ test("under a tenancy that splits work by workspace, each is claimed in its own 
   const recorder = await recordScopes(db);
   setTenancy(recorder.db, splitting);
   onTestFinished(() => setTenancy(recorder.db, shared));
-  await inScope(SYSTEM, () => sender(false, recorder.db).summarize(paris("08:00")));
+  await inScope(SYSTEM, () => sender(false, recorder.db).summarize(() => paris("08:00")));
   expect(sent).toHaveLength(1);
   const writes = recorder.statements.filter((s) => /^\s*(insert|update|delete)\b/i.test(s.sql));
   expect(writes.length).toBeGreaterThan(0);

@@ -508,6 +508,8 @@
   (`summarize`, `notifications/summary.ts`): for each workspace a person may open where it is past
   their hour and before 11:00 there (noon for 11:00) and no summary was claimed that day, it claims
   the day, then reads `questions.away`'s function since the last summary (24 hours the first time).
+  A sweep sends to 5 people at once and reads the clock again before each claim: past the cutoff, or
+  once the sender stops, it claims no one more. A minute that comes while one still runs is skipped.
   Nothing to say keeps the claim and sends nothing; else a push of kind `summary` goes to each
   device, and an e-mail where that is on. Reaching them nowhere gives the claim back, for the next
   sweep; reaching them once is enough. The claim and the last period are a row of

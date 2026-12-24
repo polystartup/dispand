@@ -24,6 +24,14 @@ function localTime(now: Date, timeZone: string): { day: string; hour: number } {
   return { day: `${of.year}-${of.month}-${of.day}`, hour: Number(of.hour) };
 }
 
+/** The day on the person's clock when their summary is due at `now`, else undefined: past their hour, before the cutoff, and not claimed that day. */
+export function dueDay({ hour, timeZone, summarizedOn }: { hour: number; timeZone: string; summarizedOn: string | null }, now: Date): string | undefined {
+  const local = localTime(now, timeZone);
+  const due = local.hour >= hour && local.hour < Math.max(LAST_HOUR, hour + 1);
+  // Never a day before the last one: a zone changed for one further west doesn't make a second summary.
+  return due && (summarizedOn === null || summarizedOn < local.day) ? local.day : undefined;
+}
+
 /** Each person's summaries due at `now`, one per workspace they can open, read under SYSTEM: by ids, times and the hour chosen only. */
 export async function dueSummaries(db: Db, now: Date) {
   const rows = await inScope(SYSTEM, () =>
@@ -48,10 +56,9 @@ export async function dueSummaries(db: Db, now: Date) {
   );
   return rows.flatMap(({ hour, timeZone, ...row }) => {
     if (hour === null || timeZone === null || !knownTimezone(timeZone)) return [];
-    const local = localTime(now, timeZone);
-    const due = local.hour >= hour && local.hour < Math.max(LAST_HOUR, hour + 1);
-    // Never a day before the last one: a zone changed for one further west doesn't make a second summary.
-    return due && (row.summarizedOn === null || row.summarizedOn < local.day) ? [{ ...row, hour, timeZone, today: local.day }] : [];
+    const due = { ...row, hour, timeZone };
+    const today = dueDay(due, now);
+    return today ? [{ ...due, today }] : [];
   });
 }
 
