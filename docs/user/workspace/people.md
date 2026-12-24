@@ -37,7 +37,7 @@ Each organization has exactly one owner. Deleting or removing the owner isn't po
 
 Open the account menu at the bottom of the sidebar, then **People**. Only managers and the owner see it. The page acts on the workspace open in this tab: to manage another workspace, switch to it first.
 
-The page lists the people of the workspace with their role (**Organization owner**, **Workspace manager** or **Workspace member**) and whether each has [two-factor sign-in](account.md#two-factor-sign-in) on (**Two-factor**: "On" or "—"), then **Pending invitations**. The owner also sees the sections **Organization members**, **Deleted people** and **Data retention** below.
+The page lists the people of the workspace with their role (**Organization owner**, **Workspace manager** or **Workspace member**) and whether each has [two-factor sign-in](account.md#two-factor-sign-in) on (**Two-factor sign-in**: "On" or "—"), then **Pending invitations**. The owner also sees the sections **Organization members**, **Deleted people** and **Data retention** below.
 
 ## Invite someone
 
@@ -100,8 +100,8 @@ The person loses their role in this workspace. Pending invitations to or from th
 When a member has lost their phone and their backup codes, the organization owner lets them back in. Managers can't.
 
 1. Make sure it is them asking: call them, or see them in person.
-2. On **People**, find the person and choose **Turn off two-factor**. Only a member with it on has this button. Your own row never does, nor does someone who belongs to another organization too.
-3. Confirm **Turn off two-factor**.
+2. On **People**, find the person and choose **Turn off two-factor sign-in**. Only a member with it on has this button. Your own row never does, nor does someone who belongs to another organization too.
+3. Confirm **Turn off two-factor sign-in**.
 
 The person signs in with their password only until they turn it on again. Audit records "Two-factor sign-in turned off".
 

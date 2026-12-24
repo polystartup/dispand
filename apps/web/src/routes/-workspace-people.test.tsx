@@ -225,30 +225,31 @@ test("the owner sees who has two-factor on, and turns a member's off after a con
       }),
   );
   open();
-  const turnOff = await screen.findByRole("button", { name: "Turn off two-factor for Sam" });
+  const turnOff = await screen.findByRole("button", { name: "Turn off two-factor sign-in for Sam" });
   const row = async (email: string) => within((await screen.findAllByText(email))[0]!.closest("li")!);
+  expect((await row(member.email)).getByText("Two-factor sign-in")).toBeTruthy();
   expect((await row(member.email)).getByText("On")).toBeTruthy();
   // "Off" for a screen reader, a dash for the eye.
   expect((await row("eve@example.com")).getByText("Off").className).toContain("sr-only");
   expect((await row("eve@example.com")).getByText("—").getAttribute("aria-hidden")).toBe("true");
-  expect(screen.queryByRole("button", { name: "Turn off two-factor for Ada" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Turn off two-factor for Eve" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Turn off two-factor sign-in for Ada" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Turn off two-factor sign-in for Eve" })).toBeNull();
 
   await user.click(turnOff);
-  const dialog = screen.getByRole("dialog", { name: "Turn off two-factor for Sam?" });
+  const dialog = screen.getByRole("dialog", { name: "Turn off two-factor sign-in for Sam?" });
   expect(
     within(dialog).getByText("Sam will sign in with their password only until they turn it on again. Do this only once you know it is them asking."),
   ).toBeTruthy();
   await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(organization.disableTwoFactor).not.toHaveBeenCalled();
-  await user.click(screen.getByRole("button", { name: "Turn off two-factor for Sam" }));
-  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Turn off two-factor" }));
-  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Turning off two-factor for Sam…"));
+  await user.click(screen.getByRole("button", { name: "Turn off two-factor sign-in for Sam" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Turn off two-factor sign-in" }));
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Turning off two-factor sign-in for Sam…"));
   expect(organization.disableTwoFactor.mock.calls[0]?.[0]).toEqual({ userId: "member" });
   workspace.people.mockResolvedValue([{ ...owner, twoFactor: true }, member]);
   done();
-  expect(await screen.findByText("Two-factor turned off for Sam.")).toBe(document.activeElement);
-  await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Turn off two-factor for Sam" })).toBeNull());
+  expect(await screen.findByText("Two-factor sign-in turned off for Sam.")).toBe(document.activeElement);
+  await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Turn off two-factor sign-in for Sam" })).toBeNull());
 });
 
 test("a refusal to turn a member's two-factor off says the server's reason", async () => {
@@ -258,8 +259,8 @@ test("a refusal to turn a member's two-factor off says the server's reason", asy
   organization.directory.mockResolvedValue(directoryOf(owner, member));
   organization.disableTwoFactor.mockRejectedValue(new Error("This person belongs to another organization too."));
   open();
-  await user.click(await screen.findByRole("button", { name: "Turn off two-factor for Sam" }));
-  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Turn off two-factor" }));
+  await user.click(await screen.findByRole("button", { name: "Turn off two-factor sign-in for Sam" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Turn off two-factor sign-in" }));
   expect((await screen.findByRole("alert")).textContent).toBe("This person belongs to another organization too.");
 });
 
@@ -272,8 +273,8 @@ test("the owner is offered no switch-off for a person who belongs to another org
   ]);
   organization.directory.mockResolvedValue(directoryOf(owner, { ...member, elsewhere: true }, { ...member, userId: "eve", name: "Eve" }));
   open();
-  expect(await screen.findByRole("button", { name: "Turn off two-factor for Eve" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Turn off two-factor for Sam" })).toBeNull();
+  expect(await screen.findByRole("button", { name: "Turn off two-factor sign-in for Eve" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Turn off two-factor sign-in for Sam" })).toBeNull();
 });
 
 test("a manager sees who has two-factor on, and can't turn it off", async () => {
@@ -281,7 +282,7 @@ test("a manager sees who has two-factor on, and can't turn it off", async () => 
   workspace.people.mockResolvedValue([owner, { ...member, twoFactor: true }]);
   open([{ ...scope, name: "Engineering", role: "manager" }]);
   expect(await screen.findByText("On")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: /^Turn off two-factor/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Turn off two-factor sign-in/ })).toBeNull();
   // The organization's list is its owner's: a manager's page doesn't ask for it.
   expect(organization.directory).not.toHaveBeenCalled();
 });
