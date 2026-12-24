@@ -48,6 +48,8 @@ polls and the same-tool check apply as they are.
   (`sentCopy: false`), never as a failure an agent would retry by sending again.
   `DISPAND_MAIL_SMTP=off` (`imapServer({ smtp: false })`) leaves it out of the listing, and a call
   to it is refused like any unlisted action.
+  An install whose network blocks SMTP's ports can instead give `buildApp({ openSmtp })`: a function that
+  opens a byte stream to the checked IP and port; TLS and the certificate check still run in Dispand.
 - **Polls.** The preset calls `search_messages` with `since: {{lastPoll}}`. An item is a message,
   its id `<UIDVALIDITY>:<UID>`. IMAP's `SINCE` is a day, so the server reads the day and keeps
   messages received at or after the time; the trigger's seen ids drop repeats.

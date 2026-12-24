@@ -366,6 +366,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "refusals › a server announcing more than a message's budget in one answer is cut off before it is read",
   "refusals › a custom tool naming the reserved address, or another entry, gets no server",
   "sending › SMTP is refused like IMAP: no STARTTLS on 587 (the password never sent), a certificate for another name, Dispand's own addresses",
+  "sending › an install's own way to the SMTP server carries bytes only: the checked IP and the real port go to it, and TLS, the certificate and STARTTLS stay Dispand's",
   "as a catalog tool › installed with an address and an app password; agents can't add one, and a custom address of its scheme is refused";
   [`address.test.ts`](packages/domain/src/tools/mail/address.test.ts): "%o is refused" (ports other than 993, 143, 465 and 587, and anything but a host name),
   "its settings are sealed to the whole address, both servers: any other mailbox address can't open them";
