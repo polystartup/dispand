@@ -114,6 +114,8 @@
   Code session and, without being asked, any command of either CLI under `bypassPermissions` run as that user, so they can read
   both, with the private memory in the transcript. An organization that needs them kept from colleagues runs the image.
   A conversation that moves to another runner is sent there whole, and its copy on the former one stays.
+  Its sharing dialog names every runner it ran on, one removed since too, and the next one when that is another (`workflows/conversation-runners.ts`). Nobody shares before
+  they were told. A workflow's chat that had already moved before this was kept misses the runners it left then.
 - **The runner's cleanup removes only run folders nobody used for `keepRunsDays` days** (`apps/runner/src/cleanup.ts`), a key of the
   machine's `config.json`, which the server can't change. Absent or 0, nothing is removed. Only a pairing that creates the file
   writes it (`pair.test.ts`, `main.test.ts`).
@@ -126,8 +128,6 @@
   resumes in a folder being removed. A folder that fails is counted and the sweep goes on. Its log lines hold counts and bytes only,
   and nothing of it goes to Dispand (`cleanup.test.ts`). It can't see that a Job waits on a person: past the period, that
   Job's next step fails with `cannot-resume`. Nor does it see another runner's sessions: two of one user need a first root each.
-  Its sharing dialog names every runner it ran on, one removed since too, and the next one when that is another (`workflows/conversation-runners.ts`). Nobody shares before
-  they were told. A workflow's chat that had already moved before this was kept misses the runners it left then.
 - **A personal subscription is spent only on its subscriber's own work, checked at each use, and
   never enters a worker** (`apps/runner/src/subscriptions/`,
   `packages/domain/src/runners/grants.ts`). It must never happen that a subscription credential
