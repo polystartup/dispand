@@ -1,7 +1,8 @@
 # Authentication, gates, the server and deployment
 
 - **Authentication and authorization:** Better Auth (email + password) at `/api/auth`. The
-  organization has one owner; the owner invites the other people, as managers or members of
+  organization has one owner; two-factor sign-in is each person's choice (Better Auth's `twoFactor` plugin; the flag
+  `user.two_factor_enabled` and the table `two_factor`; what it holds to: `docs/security/browser.md`). The owner invites the other people, as managers or members of
   a workspace (self-hosted installs have one workspace, migration 0109). Sign-up is disabled:
   the first-run screen calls `auth.setup`, which creates the owner only while no user exists. Route guards (`getAuthState` server function) send fresh installs
   to `/setup` and signed-out visitors to `/login`, with the page's path and search in

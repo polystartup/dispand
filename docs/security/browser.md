@@ -141,10 +141,26 @@
   `.env` missing a secret, or a Compose project's containers or volumes without our `.env`, stops it
   rather than give data new secrets, and it never deletes a volume. The Compose project it writes is
   `deploy/compose.yaml` bundled into that release of the package, never fetched at run time.
+- **With two-factor on, a password alone makes no session.** Each person may turn it on (Better Auth's `twoFactor`
+  plugin): an authenticator app's codes and ten backup codes, each used once; nothing requires it. The password step then
+  answers that a code is needed, deletes the session it made and sets only a signed cookie of 10 minutes that names
+  the pending sign-in; a session comes with a right code. After 5 wrong codes that sign-in is void, and after 10 in a row on
+  the account its codes are refused for 15 minutes. **No device is trusted**: a request that asks for it (`trustDevice`)
+  is answered as if it hadn't. No other path makes a session from a password: an invitation's registration only makes
+  a new account, which then signs in. A connected AI app's token renewals ask for no code; signing in on its consent
+  page does.
+  Turning it on, turning it off and making new backup codes ask for the password, and it is on only once a code is confirmed.
+  Sessions already open on other devices stay as they are.
+  The secret and the backup codes are stored encrypted ([cryptography.md](cryptography.md)); the backup codes are
+  answered only when made. Turning it on or off writes a `profile.twoFactorEnabled` or
+  `profile.twoFactorDisabled` Audit row in each workspace the person can open, saying only `by`: `self` or `owner`.
+  The ways back in are a backup code, the organization's owner (`organization.disableTwoFactor`: never a manager, a Job or an
+  agent's tool, never for themself, nor for a person who belongs to another organization too) and the setup code's reset, below.
+  **Accepted:** a member whose two-factor the owner turned off signs in with the password alone until they turn it on again.
 - **The setup code also resets a password.** Whoever runs the server can already change any row of its
   database, so `auth.resetPassword` (public) gives the setup code's holder no new power: with it, an
-  address and a new password, it replaces that account's password and ends its sessions. It is the
-  way back in for someone who forgot theirs, the owner included. The code is checked in constant time
+  address and a new password, it replaces that account's password, ends its sessions and turns its two-factor off, in one transaction. It is the
+  way back in for someone who forgot theirs or lost their authenticator, the owner included. The code is checked in constant time
   and its wrong codes count with setup's, in the same windows, so the two share one budget of guesses.
   The answer is the same whether or not the address has an account, and the password is hashed either
   way. The code travels in the request body only: never in a link, a log or an error. Each workspace

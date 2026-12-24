@@ -132,13 +132,20 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`files.test.ts`](apps/web/src/server/files.test.ts): "an SVG or HTML named .png is served as a download, never inline".
 - **First-run setup creates the initial owner** only with the setup code, and only once.
   [`auth.test.ts`](packages/domain/src/auth.test.ts): "a wrong setup code is refused before anything happens: no user, no hash", "setup is refused once an owner exists".
+- **With two-factor on, a password alone makes no session**, no device is trusted, and only the person, the organization's
+  owner (never for themself, a manager or a Job) and the setup code's reset turn it off.
+  [`two-factor.test.ts`](packages/domain/src/two-factor.test.ts): "with two-factor on, a correct password makes no session: a code or an unused backup code does",
+  "no device is ever trusted: a request that asks for it gets no two-factor cookie that lasts, and the next sign-in asks for a code",
+  "the secret and the codes reach no log, telemetry or Audit row, and the backup codes leave the server only when made";
+  [`organization.test.ts`](packages/domain/src/workspace/organization.test.ts): "the owner turns a member's two-factor off, with an Audit row in each workspace the member can open; no manager, Job or other person does, nor the owner for themself".
 - **The setup code resets a password.** `auth.resetPassword` sets a new
-  password for an account only with the setup code, counted with setup's wrong codes, ends that account's sessions and
+  password for an account only with the setup code, counted with setup's wrong codes, ends that account's sessions, turns its two-factor off and
   writes an Audit row in each workspace it can open; it answers the same whether or not the address has an account, and is
   refused where the server doesn't make its own accounts (`setup: false`).
   [`auth.test.ts`](packages/domain/src/auth.test.ts): "the setup code resets a password: the new one signs in, the old one doesn't, the sessions end, and each workspace gets an Audit row",
   "a reset gives the same answer whether or not an account uses the address, and hashes either way",
-  "a wrong setup code resets nothing and counts with setup's wrong codes; with setup turned off, a reset is refused".
+  "a wrong setup code resets nothing and counts with setup's wrong codes; with setup turned off, a reset is refused";
+  [`two-factor.test.ts`](packages/domain/src/two-factor.test.ts): "the setup code's reset turns two-factor off with the old password: the new one signs in alone".
 - **The app is reachable only through the reverse proxy.** No test enforces this: it is how the
   install is deployed (`docs/user/self-hosting/reverse-proxy.md`). That setup counts its caller by `X-Real-IP` alone is tested in
   [`rpc.test.ts`](apps/web/src/server/rpc.test.ts): "wrong setup codes are counted by X-Real-IP, whatever X-Forwarded-For says".
