@@ -164,6 +164,8 @@
   A CLI session under way when they allow it still prompts for the actions set to run, as for any permission loosened meanwhile: the next session doesn't.
   `tools.allowedAgents` lists the caller's own on a tool and `tools.removeAllowedAgent` removes one, for that person alone, never a Job: the tool's view names none, and
   the Audit row of a removal, which managers read, says no agent (`operation` `agent-removed`).
+  The tool's list may name an action the person's private account lacks: when a call with it fails, that account's list is read, and
+  one that doesn't have it says so in place of the server's words (`tools.fail.ownLacksAction`).
   The catalog (`tools/catalog.ts`) is a code constant: `github`
   (`https://api.githubcopilot.com/mcp/`) and `firecrawl` (`https://mcp.firecrawl.dev/v2/mcp`) are
   HTTP entries whose header templates (`Authorization: Bearer {token}`) are filled from the

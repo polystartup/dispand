@@ -140,7 +140,21 @@ export class InstalledTools {
       // Its person may have removed the agent since it was listed: they are asked first, whatever the caller read.
       if (chosen.asks && !approved) return { ok: false, error: stored("tools.fail.ownAsks", { name: tool.name }), signIn };
       if (approved) await keepApproved(this.db, chosen);
-      const result = await this.connector.callAction(connectionTarget(this.db, this.secrets, chosen), action, args, signal, approved);
+      const target = connectionTarget(this.db, this.secrets, chosen);
+      // The tool's list may name an action this person's own account doesn't have: asked once the call failed, and said in place of the server's words.
+      const lacks = async () =>
+        chosen.mine !== null &&
+        !signal.aborted &&
+        (await this.connector
+          .listActions(target)
+          .then((l) => !l.some((a) => a.name === action))
+          .catch(() => false));
+      const lacking = () => new ToolError("tools.fail.ownLacksAction", { name: tool.name, action });
+      const result = await this.connector.callAction(target, action, args, signal, approved).catch(async (error: unknown) => {
+        if (!(await lacks())) throw error;
+        throw Object.assign(lacking(), error instanceof ToolError && error.confirmed ? { confirmed: true as const } : {});
+      });
+      if (result.isError && (await lacks())) throw Object.assign(lacking(), result.confirmed ? { confirmed: true as const } : {});
       return { ok: true, result, signIn, ...(result.confirmed ? { confirmation: "accepted" as const } : {}) };
     } catch (error) {
       // A confirmation Dispand gave is kept even when the call then failed, a second one declined included.
