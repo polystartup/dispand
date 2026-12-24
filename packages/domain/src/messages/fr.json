@@ -330,7 +330,7 @@
       "changed": "Vous l’avez modifié.",
       "changedTrigger": "Vous avez modifié son déclencheur « {{name}} ».",
       "ownTrigger": "Il a un déclencheur à vous, « {{name}} ».",
-      "dashboardTrigger": "Un tableau de bord lance son déclencheur « {{name}} ».",
+      "pageTrigger": "Une page lance son déclencheur « {{name}} ».",
       "job": "Il a un Job en cours ou en attente.",
       "memory": "Il a des entrées de mémoire.",
       "consulted": "L’agent « {{agent}} » peut le consulter.",
@@ -348,12 +348,12 @@
       "fieldNamesFirst": "Le champ « {{field}} » de votre table « {{table}} » désigne ses lignes : supprimez d’abord ce champ pour supprimer cette table.",
       "agentWorks": "L’agent « {{agent}} » travaille dessus.",
       "triggerWatches": "Le déclencheur « {{trigger}} » la surveille.",
-      "dashboardShows": "Un tableau de bord l’affiche.",
+      "pageUses": "Une page l’utilise.",
       "workflowTable": "Un workflow utilise cette table.",
       "triggerJob": "Un Job qu’il a lancé est en cours ou en attente.",
       "held_one": "Il a {{count}} changement mis en attente de son tour.",
       "held_other": "Il a {{count}} changements mis en attente de leur tour.",
-      "dashboardStarts": "Un tableau de bord le lance."
+      "pageStarts": "Une page le lance."
     },
     "native": {
       "moved": "{{plugin}} a changé depuis : mettez-le à jour pour exécuter sa dernière révision en natif.",

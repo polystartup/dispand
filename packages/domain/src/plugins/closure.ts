@@ -216,7 +216,7 @@ export async function inUse(
     const own = allTriggers.filter((t) => t.agentId === a.id);
     for (const t of own.filter((t) => t.pluginId === pluginId && t.overridden.length)) reasons.push(say("plugins.reason.changedTrigger", { name: t.name }));
     for (const t of own.filter((t) => t.pluginId !== pluginId)) reasons.push(say("plugins.reason.ownTrigger", { name: t.name }));
-    for (const t of own.filter((t) => started(t.id))) reasons.push(say("plugins.reason.dashboardTrigger", { name: t.name }));
+    for (const t of own.filter((t) => started(t.id))) reasons.push(say("plugins.reason.pageTrigger", { name: t.name }));
     const [job] = await db
       .select({ id: runs.id })
       .from(runs)
@@ -370,7 +370,7 @@ export async function inUse(
       keepOnly = say("data.table.watched", { ...namedTriggers(on), table: t.name });
       reasons.push(keepOnly);
     }
-    if (widgetRows.some((w) => w.tableId === t.id) || built.some((p) => reachesTable(p, t.id))) reasons.push(say("plugins.reason.dashboardShows"));
+    if (widgetRows.some((w) => w.tableId === t.id) || built.some((p) => reachesTable(p, t.id))) reasons.push(say("plugins.reason.pageUses"));
     if (await tableInUse(db, workspaceId, t.id)) {
       keepOnly = say("plugins.reason.workflowTable");
       reasons.push(keepOnly);
@@ -397,7 +397,7 @@ export async function inUse(
       .from(pollItems)
       .where(and(eq(pollItems.triggerId, t.id), eq(pollItems.status, "deferred")));
     if (held!.n + items!.n) reasons.push(say("plugins.reason.held", { count: held!.n + items!.n }));
-    if (started(t.id)) reasons.push(say("plugins.reason.dashboardStarts"));
+    if (started(t.id)) reasons.push(say("plugins.reason.pageStarts"));
     const needs = [pollTool(t), watched(t)].flatMap((id) => (id && ids.tool.has(id) ? [key("tool", id)] : id && ids.table.has(id) ? [key("table", id)] : []));
     elements.push({ key: key("trigger", t.id), kind: "trigger", id: t.id, name: t.name, reasons, needs, keepOnly: null });
   }

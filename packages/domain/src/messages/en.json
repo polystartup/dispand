@@ -330,7 +330,7 @@
       "changed": "You changed it.",
       "changedTrigger": "You changed its trigger “{{name}}”.",
       "ownTrigger": "It has a trigger of yours, “{{name}}”.",
-      "dashboardTrigger": "A dashboard starts its trigger “{{name}}”.",
+      "pageTrigger": "A page starts its trigger “{{name}}”.",
       "job": "It has a Job running or waiting.",
       "memory": "It has memory entries.",
       "consulted": "The agent “{{agent}}” may consult it.",
@@ -348,12 +348,12 @@
       "fieldNamesFirst": "The field “{{field}}” of your table “{{table}}” names its rows: delete that field first to delete this table.",
       "agentWorks": "The agent “{{agent}}” works on it.",
       "triggerWatches": "The trigger “{{trigger}}” watches it.",
-      "dashboardShows": "A dashboard shows it.",
+      "pageUses": "A page uses it.",
       "workflowTable": "A workflow uses this table.",
       "triggerJob": "A Job it started is running or waiting.",
       "held_one": "It has {{count}} change held back for its turn.",
       "held_other": "It has {{count}} changes held back for its turn.",
-      "dashboardStarts": "A dashboard starts it."
+      "pageStarts": "A page starts it."
     },
     "native": {
       "moved": "{{plugin}} changed since: update it to run its latest revision natively.",

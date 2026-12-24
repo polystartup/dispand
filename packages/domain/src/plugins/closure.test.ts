@@ -5,7 +5,7 @@ import { expect, onTestFinished, test } from "vitest";
 import * as schema from "../db/schema.ts";
 import { forced } from "../db/test-support.ts";
 import { Scheduler } from "../engine/scheduler.ts";
-import { say } from "../messages/index.ts";
+import { rendered, say } from "../messages/index.ts";
 import { buildPage } from "../pages/build.ts";
 import type { Powers } from "../pages/powers.ts";
 import { addVersion } from "../pages/versions.ts";
@@ -268,7 +268,7 @@ test("deleting a plugin's table with it keeps the files a conversation carries",
 });
 
 test("a built page that reads a plugin's table or presses its agent's button is a reason to ask, its latest version only", async () => {
-  const { ctx, named, uninstall, remove } = await setUp();
+  const { ctx, pluginId, named, uninstall, remove } = await setUp();
   try {
     const [upkeep, matters, clients] = [await named("Matter upkeep"), await named("Matters"), await named("Clients")];
     const [trigger] = await ctx.db.select().from(schema.triggers).where(eq(schema.triggers.name, "Matter changed"));
@@ -277,9 +277,15 @@ test("a built page that reads a plugin's table or presses its agent's button is 
         buildPage(tx, { workspaceId: ctx.workspaceId, title: "Desk", code: "<p>Desk</p>", powers, agentId: upkeep.id, approvedBy: ctx.ownerId }),
       );
     const page = await build({ read: [matters.id], startAgents: [trigger!.id] });
-    expect((await named("Matter upkeep")).reasons).toEqual([say("plugins.reason.dashboardTrigger", { name: "Matter changed" })]);
-    expect((await named("Matters")).reasons).toEqual([say("plugins.reason.dashboardShows")]);
+    expect((await named("Matter upkeep")).reasons).toEqual([say("plugins.reason.pageTrigger", { name: "Matter changed" })]);
+    expect((await named("Matters")).reasons).toEqual([say("plugins.reason.pageUses")]);
     expect((await named("Clients")).reasons).toEqual([]);
+    // Called a page, as the web app calls it: said of the agent, of the table, and of the trigger when an update drops it alone.
+    const [dropped] = await inUse(ctx.db, ctx.workspaceId, pluginId, new Set([`trigger:${trigger!.id}`]));
+    const reasons = [...(await named("Matter upkeep")).reasons, ...(await named("Matters")).reasons, ...dropped!.reasons];
+    const said = (language: "en" | "fr") => reasons.map((r) => rendered(language, r.key, r.values));
+    expect(said("en")).toEqual(["A page starts its trigger “Matter changed”.", "A page uses it.", "A page starts it."]);
+    expect(said("fr")).toEqual(["Une page lance son déclencheur « Matter changed ».", "Une page l’utilise.", "Une page le lance."]);
     await expect(uninstall()).rejects.toMatchObject({ code: "BAD_REQUEST" });
 
     // Its next version uses neither.
@@ -288,10 +294,10 @@ test("a built page that reads a plugin's table or presses its agent's button is 
     );
     expect((await named("Matter upkeep")).reasons).toEqual([]);
     expect((await named("Matters")).reasons).toEqual([]);
-    expect((await named("Clients")).reasons).toEqual([say("plugins.reason.dashboardShows")]);
+    expect((await named("Clients")).reasons).toEqual([say("plugins.reason.pageUses")]);
 
     await build({ read: "all" });
-    expect((await named("Matters")).reasons).toEqual([say("plugins.reason.dashboardShows")]);
+    expect((await named("Matters")).reasons).toEqual([say("plugins.reason.pageUses")]);
   } finally {
     remove();
   }
