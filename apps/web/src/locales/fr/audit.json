@@ -168,7 +168,7 @@
       "strictPermissionsSwitched_on": "Autorisations strictes activées",
       "strictPermissionsSwitched_off": "Autorisations strictes désactivées",
       "checkpointChanged": "Point de contrôle modifié, de {{from}} à {{to}}",
-      "filesLimitChanged": "Limite de fichiers modifiée, de {{from}} à {{to}}",
+      "filesLimitChanged": "Limite de fichiers modifiée : {{from}} → {{to}}",
       "contentRemoved": "Contenu effacé par la conservation des données",
       "releaseNotesOn": "Stem lit désormais les notes de version",
       "releaseNotesOff": "Stem ne lit plus les notes de version"

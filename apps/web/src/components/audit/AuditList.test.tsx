@@ -404,7 +404,7 @@ test("the sign-in, password, download and limit rows read in words, in English a
         "A changé son mot de passe",
         /A téléchargé l’Audit \(1\s200 lignes\)/,
         "Point de contrôle modifié, de 3 à 5",
-        "Limite de fichiers modifiée, de sans limite à 50 Mio",
+        "Limite de fichiers modifiée : sans limite → 50 Mio",
       ],
     ],
   ] as const) {
