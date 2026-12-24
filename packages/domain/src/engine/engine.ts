@@ -1297,8 +1297,11 @@ export class Engine {
     if (this.gate && !(await this.admits("wake", step))) return;
     const undelivered = async () =>
       (await this.delivery.undeliveredAnswers(step.sessionId!)).length > 0 || (await undeliveredMessages(this.db, step.id)).length > 0;
+    // A start held already keeps its mark: a limit that still holds it is not told again.
     const action: PendingAction | null = !step.startDeliveredAt
-      ? { kind: "start" }
+      ? step.pendingAction?.kind === "start"
+        ? step.pendingAction
+        : { kind: "start" }
       : (step.pendingAction ?? (step.status === "running" && (await undelivered()) ? { kind: "deliver" } : null));
     // An answer waits until no question of the step is pending; a resume carries what the session missed.
     if (!action || (action.kind === "deliver" && step.status !== "running")) return;

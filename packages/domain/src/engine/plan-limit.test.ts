@@ -27,8 +27,8 @@ async function setup() {
   const engine = new Engine(db, adapter, undefined, undefined, undefined, context.secrets);
   onTestFinished(() => engine.stop());
   const as = <C extends object>(person: C) => ({ ...person, engine });
-  /** A runner with a Codex harness and Mia's enrollment `id`, of one same account. */
-  const machine = async (id: string) => {
+  /** A runner with a Codex harness and the enrollment `id` of `userId` (Mia's: of one same account). */
+  const machine = async (id: string, userId = "mia") => {
     const { runnerId } = await runnerWithClis(context, id);
     await db
       .update(runners)
@@ -36,7 +36,7 @@ async function setup() {
       .where(eq(runners.id, runnerId));
     const harness = asCli(await call(router.harnesses.create, { name: `Codex ${id}`, runnerId, kind: "codex", permissionMode: "default" }, { context }));
     await db.update(harnesses).set({ maxWorking: 10 }).where(eq(harnesses.id, harness.id));
-    await db.insert(subscriptionEnrollments).values({ id, workspaceId, runnerId, userId: "mia", harness: "codex", identity: "sha256:a" });
+    await db.insert(subscriptionEnrollments).values({ id, workspaceId, runnerId, userId, harness: "codex", identity: `sha256:${userId}` });
     const agent = await call(router.agents.create, { name: `Clerk ${id}`, harnessId: harness.id, systemPrompt: "Be brief." }, { context });
     const trigger = await call(
       router.triggers.create,
@@ -50,11 +50,11 @@ async function setup() {
     call(router.spending.setPlanLimit, { enrollmentId: "enr_1", window, percent }, { context: as(mia) });
   await limit(80);
   /** What the runner of `enrollmentId` reports now of the 5-hour window. */
-  const report = async (usedPercent: number, resetsAt: number | undefined = Date.now() + HOUR, enrollmentId = "enr_1") => {
+  const report = async (usedPercent: number, resetsAt: number | undefined = Date.now() + HOUR, enrollmentId = "enr_1", userId = "mia") => {
     const values = { limits: { windows: [{ minutes: 300, usedPercent, ...(resetsAt ? { resetsAt } : {}) }], reached: false }, reportedAt: new Date() };
     await db
       .insert(subscriptionLimits)
-      .values({ enrollmentId, workspaceId, userId: "mia", ...values })
+      .values({ enrollmentId, workspaceId, userId, ...values })
       .onConflictDoUpdate({ target: subscriptionLimits.enrollmentId, set: values });
     return resetsAt;
   };
@@ -385,6 +385,34 @@ test("a consult under a chat that continued goes, one under a Job that didn't wa
   const scheduled = await s.consult(schedule);
   expect((await s.step(scheduled)).placement).toEqual({ kind: "workspace" });
   expect(s.startsOf(scheduled)[0]!.grant).toBeUndefined();
+});
+
+test("a held start never sent is told once however often the server restarts or its root goes on", async () => {
+  const s = await setup();
+  const t = await captureTelemetry();
+  onTestFinished(() => t.stop());
+  s.adapter.online = false;
+  const runId = await s.scheduled();
+  const until = (await s.report(95))!;
+  s.adapter.online = true;
+  await s.engine.reconcile(s.one.runnerId, []);
+  await s.engine.idle();
+  const starts = s.adapter.starts.length;
+  for (let i = 0; i < 3; i++) {
+    await s.engine.recover();
+    await s.engine.idle();
+  }
+  const [run] = await s.db.select({ rootId: runs.rootId }).from(runs).where(eq(runs.id, runId));
+  await (s.engine as unknown as { goOn(rootId: string): Promise<void> }).goOn(run!.rootId!);
+  await s.engine.idle();
+  expect(await s.step(runId)).toMatchObject(s.waits(until));
+  expect(await s.told(runId)).toHaveLength(1);
+  // Logged where it is counted (`recordPlanPaused`).
+  expect(t.logs().filter((l) => l.body === "step held at a plan limit")).toHaveLength(1);
+  await s.limit(null);
+  await s.engine.idle();
+  expect(s.adapter.starts).toHaveLength(starts + 1);
+  expect(await s.step(runId)).toMatchObject({ working: true, pendingAction: null });
 });
 
 test("a workflow run she started waits as well, and is no conversation to continue", async () => {
