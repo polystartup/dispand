@@ -7,6 +7,7 @@ import { fields as fieldsTable, plugins as pluginsTable, rows as rowsTable, tabl
 import { fields, tables, workflowsUsingField } from "../data/tables.ts";
 import { reasonOf, say, type Text } from "../messages/index.ts";
 import { canonical } from "../platform/approvals.ts";
+import { shapeProblem } from "./definition-shape.ts";
 import type { PrimitiveDefinition } from "./definitions.ts";
 import { namesOwnTable, type TableNames } from "./fs.ts";
 import { type ActualTable, type TableChange, tableChanges } from "./table-merge.ts";
@@ -230,11 +231,15 @@ export async function applyTable(
   return definitionAfter(
     plan,
     plan.changes.filter((c) => c.waiting || refused.has(c.key) || held.includes(c.key)),
+    ticked.filter((key) => !refused.has(key)),
   );
 }
 
-/** The definition a table keeps as merged after its changes: the plugin's new one, but for `again`, kept as they were so the next update offers them. */
-export function definitionAfter(plan: TablePlan, again: TableChange[]): PrimitiveDefinition {
+/**
+ * The definition a table keeps as merged after its changes: the plugin's new one, but for `again`, kept as they were so the next
+ * update offers them. `applied`: the keys of the changes made to the table. It is always a definition a plugin could have.
+ */
+export function definitionAfter(plan: TablePlan, again: TableChange[], applied: string[]): PrimitiveDefinition {
   const lower = (s: string | null) => (s ?? "").toLowerCase();
   const keptField = (name: string) => plan.kept.fields.find((f) => lower(f.name) === lower(name));
   const fieldsAfter = plan.next.fields
@@ -244,7 +249,7 @@ export function definitionAfter(plan: TablePlan, again: TableChange[]): Primitiv
     const was = keptField(c.field ?? "");
     if (was) fieldsAfter.push(was);
   }
-  return {
+  const after: PrimitiveDefinition = {
     ...plan.next,
     fields: again.some((c) => c.kind === "move")
       ? [...plan.kept.fields.flatMap((k) => fieldsAfter.filter((a) => lower(a.name) === lower(k.name))), ...fieldsAfter.filter((a) => !keptField(a.name))]
@@ -252,4 +257,11 @@ export function definitionAfter(plan: TablePlan, again: TableChange[]): Primitiv
     ...(again.some((c) => c.kind === "primitive") ? { primitive: plan.kept.primitive } : {}),
     ...(again.some((c) => c.kind === "parent") ? { parent: plan.kept.parent } : {}),
   };
+  // A parent kept as it was keeps its field too, which the new definition may drop, unless its removal was applied.
+  const under = again.some((c) => c.kind === "parent") ? plan.kept.parent?.field : undefined;
+  const field = under === undefined || after.fields.some((f) => lower(f.name) === lower(under)) ? undefined : keptField(under);
+  if (field && !applied.some((key) => lower(key) === lower(`remove:${field.name}`))) after.fields.push(field);
+  // One whose field is gone, or whose table isn't primitive yet, is none: the next update offers the plugin's.
+  if (after.parent && shapeProblem(after)) delete after.parent;
+  return after;
 }
