@@ -274,7 +274,7 @@ export const FieldRecord = only({
   .refine((f) => f.type === "single-select" || f.choices.length === 0, { path: ["choices"] })
   .refine((f) => (f.type === "reference") === (f.referencesTableId !== null), { path: ["referencesTableId"] });
 /** A time as the database stores it, to the microsecond, from year 1000 on: the product shows no earlier year right. */
-const Time = z.iso.datetime().regex(/^(?!0).{19}(\.\d{1,6})?Z$/);
+export const Time = z.iso.datetime().regex(/^(?!0).{19}(\.\d{1,6})?Z$/);
 /** By field id. Checked by `checkCells`, against its table's fields. */
 export const Cells = z.custom<Record<string, Cell>>(isObject);
 export const RowRecord = only({

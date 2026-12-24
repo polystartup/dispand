@@ -578,3 +578,17 @@ test("deleted workflows, by hand and on a schedule, and a deleted trigger's budg
   ]);
   expect(budgets.map((b) => b.triggerId ?? b.agentId).toSorted()).toEqual([its("agents", agent.id), its("triggers", live.id)].toSorted());
 });
+
+test("a schedule's times as the database gives them, and a page of as many characters as it may have, none of them Latin", async () => {
+  const { context, agent } = await workspace();
+  const config = { kind: "schedule" as const, cron: "0 9 * * 1", timezone: "Europe/Paris" };
+  await call(router.triggers.create, { agentId: agent.id, name: "Mondays", instructions: "Go.", config }, { context });
+  const code = "\u6F22".repeat(200_000);
+  await context.db.transaction((tx) =>
+    buildPage(tx, { workspaceId: context.workspaceId, title: "Full", agentId: agent.id, approvedBy: context.ownerId, powers: {}, code }),
+  );
+  const [stored] = await context.db.select().from(db.triggers);
+  const { triggers, pages } = await exported(context);
+  expect(triggers[0]).toMatchObject({ nextFireAt: stored!.nextFireAt!.toISOString(), createdAt: stored!.createdAt.toISOString() });
+  expect(pages[0]!.approvals[0]!.code === code).toBe(true);
+});

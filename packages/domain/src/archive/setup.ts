@@ -78,6 +78,7 @@ import {
   SETUP_KINDS,
   type SetupKind,
   TableRecord,
+  Time,
   topKeys,
 } from "./format.ts";
 
@@ -128,7 +129,6 @@ export const EntryManifest = LongText(
   }),
 );
 
-const At = z.iso.datetime();
 /** What someone else defines, as JSON: measured before anything reads it. It holds no id of the archive. */
 const JsonObject = (max: number) =>
   z.custom<Record<string, unknown>>(
@@ -167,7 +167,7 @@ const PersonRecord = only({
 });
 
 /** An invitation nobody accepted yet. Its link never travels: whoever loads the archive sends another. */
-const InvitationRecord = only({ id: Id("invitations"), email: Email, role: Role, inviterId: Id("people"), expiresAt: At });
+const InvitationRecord = only({ id: Id("invitations"), email: Email, role: Role, inviterId: Id("people"), expiresAt: Time });
 
 /** A machine to pair again: what ran on one runner stays together. Its token never travels. */
 const RunnerRecord = only({ id: Id("runners"), name: RunnerName });
@@ -183,7 +183,7 @@ const cloud = {
   maxTokens: CloudFields.shape.maxTokens.unwrap().nullable(),
   temperature: CloudFields.shape.temperature.unwrap().nullable(),
   /** When an edit last changed its provider or address. */
-  addressChangedAt: At.nullable(),
+  addressChangedAt: Time.nullable(),
 };
 const HarnessRecord = oneOf("kind", [
   z.strictObject({ ...cli, kind: z.literal("claude-code"), permissionMode: ClaudePermissionMode }),
@@ -302,7 +302,7 @@ const tool = {
     )
     .max(MAX_ACTIONS),
   actionsLeftOut: z.array(McpAction.shape.name).max(MAX_ACTIONS),
-  refreshedAt: At.nullable(),
+  refreshedAt: Time.nullable(),
   disabled: z.array(McpAction.shape.name).max(MAX_ACTIONS),
   /** The actions a poll may read; null: those the server marks read-only. */
   pollable: z.array(McpAction.shape.name).max(MAX_ACTIONS).nullable(),
@@ -318,7 +318,7 @@ const ToolRecord = oneOf("kind", [
     transport: z.enum(TRANSPORTS),
     auth: z.enum(AUTHS),
     oauthStatus: z.enum(OAUTH_STATUSES).nullable(),
-    signedInAt: At.nullable(),
+    signedInAt: Time.nullable(),
   }),
   /** `runnerTool`: the server's name in the runner's own config; null for its plugin's. */
   z.strictObject({ ...tool, kind: z.literal("runner"), runnerId: Id("runners").nullable(), runnerTool: McpServerName.nullable() }),
@@ -424,18 +424,18 @@ const TriggerRecord = only({
   agentId: Id("agents"),
   enabled: z.boolean(),
   ...fires,
-  nextFireAt: At.nullable(),
+  nextFireAt: Time.nullable(),
   /** A poll's: when its baseline was recorded; null, its next poll is one. */
-  lastCheckedAt: At.nullable(),
+  lastCheckedAt: Time.nullable(),
   /** Where a poll's walk of its result's pages is; `nextPage` is what its server gave to ask for the next one. */
-  pollCursor: only({ lastPoll: At, startedAt: At, nextPage: StorableText(MAX_TOKEN).nullable() }).nullable(),
-  webhookUrlAt: At.nullable(),
+  pollCursor: only({ lastPoll: Time, startedAt: Time, nextPage: StorableText(MAX_TOKEN).nullable() }).nullable(),
+  webhookUrlAt: Time.nullable(),
   webhookSignature: z.enum(WEBHOOK_SIGNATURES).nullable(),
   workspaceKey: z.boolean(),
   changedById: Person,
   /** What a poll that found nothing yet reads from. */
-  createdAt: At,
-  updatedAt: At,
+  createdAt: Time,
+  updatedAt: Time,
   plugin: fromPlugin(z.strictObject(fires).partial().shape, ELEMENT_FIELDS.trigger.overridable),
 });
 
@@ -446,11 +446,11 @@ const ItemRecord = only({
   /** What its source calls it. */
   key: Bytes(MAX_ITEM_KEY).min(1),
   content: LongText(Bytes(MAX_ITEM_CONTENT)),
-  firstSeen: At,
+  firstSeen: Time,
   status: z.enum(POLL_ITEM_STATUSES),
   message: StorableText(SHORT).nullable(),
-  startedAt: At.nullable(),
-  contentRemovedAt: At.nullable(),
+  startedAt: Time.nullable(),
+  contentRemovedAt: Time.nullable(),
 });
 
 /** A change of a row that triggers still have to see: not `matched` with them yet, or waiting for the Job of some. */
@@ -467,7 +467,7 @@ const ChangeRecord = only({
   /** Who made it, or the agent whose Job did: an agent's own changes don't start it. */
   personId: Person,
   agentId: Agent,
-  createdAt: At,
+  createdAt: Time,
   matched: z.boolean(),
   waitingTriggerIds: z.array(Id("triggers")).max(MAX_RECORDS),
 })
@@ -551,14 +551,14 @@ const WorkflowRecord = only({
   savedById: Person,
   def: Def,
   /** Its schedule's times, as a trigger's; the schedule itself is in `def`. Null for a workflow a person starts. */
-  schedule: only({ ownerId: Person, enabled: z.boolean(), workspaceKey: z.boolean(), nextFireAt: At, lastCheckedAt: At }).nullable(),
+  schedule: only({ ownerId: Person, enabled: z.boolean(), workspaceKey: z.boolean(), nextFireAt: Time, lastCheckedAt: Time }).nullable(),
 }).refine((w) => (w.def.trigger.type === "schedule") === (w.schedule !== null), { path: ["schedule"] });
 
 /** A page of the workspace's: what each approval of it let it run. The latest is the page. */
 const PageRecord = only({
   id: Id("pages"),
   title: PageTitle,
-  createdAt: At,
+  createdAt: Time,
   approvals: z
     .array(
       only({
@@ -579,7 +579,7 @@ const PageRecord = only({
         /** The agent that built it. */
         agentId: Agent,
         approvedById: Person,
-        approvedAt: At,
+        approvedAt: Time,
       }),
     )
     .min(1)
@@ -600,10 +600,10 @@ const MemoryRecord = only({
   body: MemoryEntryInput.shape.body,
   /** The agent that wrote it as it is, and whether it could configure the workspace; null for a person. */
   writtenBy: only({ agentId: Agent, configure: z.boolean() }).nullable(),
-  acceptedAt: At.nullable(),
+  acceptedAt: Time.nullable(),
   /** A removed entry can be restored. */
-  removedAt: At.nullable(),
-  updatedAt: At,
+  removedAt: Time.nullable(),
+  updatedAt: Time,
 }).refine((m) => m.tableId === null || m.agentId === null, { path: ["agentId"] });
 
 const SettingsRecord = only({
@@ -612,7 +612,7 @@ const SettingsRecord = only({
   strictPermissions: z.boolean(),
   budgetTimeZone: TimeZoneInput.shape.timeZone.min(1).nullable(),
   /** When budgets started counting, for a workspace older than they are. */
-  budgetsSince: At.nullable(),
+  budgetsSince: Time.nullable(),
 });
 
 /** A budget, or a limit per Job, a person set: an agent's, a trigger's, else the workspace's. */

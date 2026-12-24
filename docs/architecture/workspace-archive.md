@@ -104,7 +104,7 @@ Any other fits a line. They are split rather than moved to files: a file counts 
 
 ## The setup
 
-`setup.ts` holds the schemas. A key is `null` when the thing has none. Times are ISO 8601, UTC.
+`setup.ts` holds the schemas. A key is `null` when the thing has none. Times are ISO 8601, UTC, as a row's: from year 1000 on.
 
 | Kind | Ids | A record holds |
 | --- | --- | --- |
