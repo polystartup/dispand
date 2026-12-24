@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import { isDeepStrictEqual } from "node:util";
 import { expect, test } from "vitest";
 import { z } from "zod";
@@ -952,6 +953,52 @@ test("a stream that can be read once only is refused, never written empty", asyn
   }
   // Rows nothing of the setup names are read once.
   await writeArchive(memoryArchive(), { ...DATA, rows: once(ROWS), files }, "dispand 0.1.0");
+});
+
+test("a stream whose passes give different records stops the writer: spent, changed, one added or one gone", async () => {
+  const { items, changes, ...held } = setup();
+  const files = [{ id: "a1", name: "SKILL.md", mediaType: "application/octet-stream" as const, size: BYTES.length, bytes: each([BYTES]) }];
+  const model = { ...DATA, rows: each(ROWS), files, ...held, items: each(items), changes: each(changes) };
+  /** Gives each pass its own records, the last ones from then on. */
+  const passes = <T>(...given: T[][]): AsyncIterable<T> => {
+    let pass = 0;
+    return {
+      async *[Symbol.asyncIterator]() {
+        yield* given[Math.min(pass++, given.length - 1)]!;
+      },
+    };
+  };
+  /** Its iterator isn't the stream itself, though it gives its records once. */
+  const wrapped = <T>(records: T[]): AsyncIterable<T> => {
+    const left = [...records];
+    return {
+      async *[Symbol.asyncIterator]() {
+        while (left.length > 0) yield left.shift()!;
+      },
+    };
+  };
+  const extra = { ...items[0]!, id: "it9", key: "m-9" };
+  const other = { ...items[1]!, content: "changed" };
+  const cases: [string, Partial<typeof model>][] = [
+    ["items", { items: Readable.from(items.slice(0, 2)) }],
+    ["items", { items: wrapped(items) }],
+    ["items", { items: passes(items, [...items, extra]) }],
+    ["items", { items: passes(items, items.slice(1)) }],
+    ["items", { items: passes(items, items.with(1, other)) }],
+    // As many records, in another order.
+    ["items", { items: passes(items, items.toReversed()) }],
+    ["changes", { changes: Readable.from(changes) }],
+    // Only the last of three passes differs.
+    ["changes", { changes: passes(changes, changes, changes.slice(1)) }],
+    ["rows", { rows: wrapped(ROWS) }],
+    // The row a change names is gone when the rows are written.
+    ["rows", { rows: passes(ROWS, []) }],
+  ];
+  for (const [i, [kind, over]] of cases.entries()) {
+    const archive = memoryArchive();
+    await expect(writeArchive(archive, { ...model, ...over }, "dispand 0.1.0"), `${i}`).rejects.toThrow(`The archive's ${kind} changed`);
+    expect(archive.bytes.has("manifest.json")).toBe(false);
+  }
 });
 
 test("the parts of a record go together", async () => {

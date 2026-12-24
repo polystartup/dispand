@@ -4,6 +4,7 @@ import type { EntryWriter } from "./entries.ts";
 import {
   type ArchiveField,
   type ArchiveModel,
+  type ArchiveRow,
   type ArchiveTable,
   checkCells,
   checkCount,
@@ -143,14 +144,14 @@ export async function writeArchive(out: EntryWriter, model: ArchiveModel & Parti
     (check) => check(),
   );
   const tableOfFile = new Map<string, string>();
-  const held = await checkSetup(model, { tables, fields, files }, tableOfFile);
+  const streams = streamsOf(model);
+  const held = await checkSetup(model, streams, { tables, fields, files }, tableOfFile);
 
   await add(README, single(encode(README_TEXT)));
   await addRecords("tables", tables.values());
   await addRecords("fields", fields.values());
   async function* rows() {
-    for await (const { id, tableId, createdAt, updatedAt, cells } of model.rows) {
-      const row = parseRecord(RowRecord, { id, tableId, createdAt, updatedAt, cells }, id);
+    for await (const row of streams.rows) {
       const table = tables.get(row.tableId) ?? refuse("archive.noTable", { record: row.id, id: row.tableId });
       checkCells(row, fields);
       checkFiles(row, fields, files, tableOfFile);
@@ -166,19 +167,43 @@ export async function writeArchive(out: EntryWriter, model: ArchiveModel & Parti
     if ((await add(entry, bytes)) !== file.size) refuse("archive.size", { entry });
     checkImage(entry, file.mediaType, tap.head);
   }
-  for (const kind of SETUP_KINDS) await addRecords(kind, kind === "items" || kind === "changes" ? parsed(kind, model[kind]) : held[kind].values());
+  for (const kind of SETUP_KINDS) await addRecords(kind, kind === "items" || kind === "changes" ? streams[kind] : held[kind].values());
 
   const manifest = { format: FORMAT, writtenBy, createdAt: new Date().toISOString(), workspace: model.workspace, counts, entries: [...entries.values()] };
   await out.add(MANIFEST, encode(`${JSON.stringify(parseRecord(Manifest, manifest, MANIFEST))}\n`));
 }
 
-/** A stream's records, each as its schema reads it. */
-async function* parsed<K extends StreamedKind>(kind: K, records: AsyncIterable<SetupRecord<K>> | undefined): AsyncGenerator<SetupRecord<K>> {
-  const schema = SETUP[kind] as unknown as z.ZodType<SetupRecord<K>>;
-  for await (const record of records ?? []) yield parseRecord(schema, pick(schema, record), record.id);
+/** The streams of a model, each record as its schema reads it. */
+type Streams = { rows: AsyncIterable<ArchiveRow> } & { [K in StreamedKind]: AsyncIterable<SetupRecord<K>> };
+function streamsOf(model: ArchiveModel & Partial<SetupModel>): Streams {
+  return {
+    rows: steady("rows", model.rows, RowRecord),
+    items: steady("items", model.items ?? [], SETUP.items),
+    changes: steady("changes", model.changes ?? [], SETUP.changes),
+  };
 }
 
-/** Stops on a generator: it gives its records once, so they would be checked and none written. */
+/** A stream's checked records, counted and hashed on each pass over them: one that doesn't give what the first gave throws at its end. */
+function steady<T extends { id: string }>(kind: Kind, records: Iterable<unknown> | AsyncIterable<unknown>, schema: z.ZodType<T>): AsyncIterable<T> {
+  let first: string | undefined;
+  return {
+    async *[Symbol.asyncIterator]() {
+      const hash = createHash("sha256");
+      let count = 0;
+      for await (const raw of records) {
+        const record = parseRecord(schema, pick(schema, raw), (raw as T).id);
+        count++;
+        for (const part of partsOf(kind, record)) hash.update(`${JSON.stringify(part)}\n`);
+        yield record;
+      }
+      const given = `${count} ${hash.digest("hex")}`;
+      first ??= given;
+      if (given !== first) throw new Error(`The archive's ${kind} changed while it was written: a second pass over them gave other records than the first`);
+    },
+  };
+}
+
+/** Stops on a generator before anything is written: it gives its records once, so they would be checked and none written. */
 function readAgain(stream: AsyncIterable<unknown> | undefined) {
   if (stream && (stream[Symbol.asyncIterator]() as unknown) === stream) throw new TypeError("The archive's writer reads this stream more than once");
 }
@@ -219,6 +244,7 @@ function measurer() {
  */
 async function checkSetup(
   model: ArchiveModel & Partial<SetupModel>,
+  streams: Streams,
   data: { tables: Map<string, ArchiveTable>; fields: Map<string, ArchiveField>; files: Map<string, unknown> },
   tableOfFile: Map<string, string>,
 ): Promise<Held> {
@@ -241,7 +267,7 @@ async function checkSetup(
     for (const { code } of approvals) for (const { id, kind } of idsInCode(code)) if (kind === "rows") named.add(id);
   const seen = { items: once(), changes: once() };
   const within = { items: measure("items"), changes: measure("changes") };
-  for await (const change of parsed("changes", model.changes)) {
+  for await (const change of streams.changes) {
     seen.changes(change.id);
     within.changes(change);
     if (change.rowId !== null) named.add(change.rowId);
@@ -251,7 +277,7 @@ async function checkSetup(
   const tableOfRow = new Map<string, string>();
   if (named.size > 0) {
     readAgain(model.rows);
-    for await (const { id, tableId, cells } of model.rows) {
+    for await (const { id, tableId, cells } of streams.rows) {
       if (named.has(id)) tableOfRow.set(id, tableId);
       for (const cell of Object.values(cells)) if (Array.isArray(cell)) for (const file of cell) if (named.has(file)) tableOfFile.set(file, tableId);
     }
@@ -260,12 +286,12 @@ async function checkSetup(
   const found: Partial<Record<Kind, Map<string, unknown>>> = { ...data, ...held, rows: tableOfRow };
   const check = setupChecker(held, (kind, id) => !!found[kind]?.has(id));
   for (const kind of HELD_KINDS) for (const record of held[kind].values()) check(kind, record);
-  for await (const item of parsed("items", model.items)) {
+  for await (const item of streams.items) {
     seen.items(item.id);
     within.items(item);
     check("items", item);
   }
-  for await (const change of parsed("changes", model.changes)) {
+  for await (const change of streams.changes) {
     check("changes", change);
     checkChange(change, data.fields, data.files, tableOfFile, tableOfRow);
   }
