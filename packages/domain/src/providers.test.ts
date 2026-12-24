@@ -235,6 +235,19 @@ test("the password can't be unlinked, a provider can, and linking and unlinking 
   ]);
 });
 
+test("the setup code's reset unlinks every provider: the old link makes no session, and each workspace gets an Audit row per provider", async () => {
+  const { owner } = await install();
+  await link(owner);
+  await owner.db.insert(account).values({ id: "acct_google", accountId: "subject-1", providerId: "google", userId: owner.ownerId });
+  await call(router.auth.resetPassword, { email: ADA.email, setupCode: owner.setupCode, password: "a brand new one" }, { context: owner });
+  expect((await owner.db.select().from(account)).map((a) => a.providerId)).toEqual(["credential"]);
+  expect(await signIn(owner)).toMatchObject({ to: "/login?error=account_not_linked", signedIn: false });
+  expect(await owner.db.$count(session)).toBe(0);
+  const rows = await auditOf(owner);
+  expect(rows).toHaveLength(4);
+  for (const provider of ["oidc", "google"]) expect(rows).toContainEqual(["profile.providerUnlinked", owner.workspaceId, owner.ownerId, { provider }]);
+});
+
 test("an ID token sent by the browser signs nobody in: a sign-in goes through the provider", async () => {
   const { owner, stub } = await install();
   await link(owner);

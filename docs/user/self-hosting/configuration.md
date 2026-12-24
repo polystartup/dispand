@@ -135,6 +135,9 @@ password, and the provider must give the same address as the account's, marked v
 keeps their password, so they can still sign in while the provider is down or after you remove the
 variables. A sign-in through the provider doesn't ask for Dispand's two-factor code.
 
+A [password reset with the setup code](../workspace/account.md#what-an-account-cant-do) also unlinks
+the account's provider. The person links it again with the new password.
+
 Changing `OIDC_ISSUER` unlinks everyone from the old provider: they sign in with their password and
 link the new one.
 
