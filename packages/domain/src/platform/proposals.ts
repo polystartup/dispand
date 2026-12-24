@@ -44,7 +44,7 @@ import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import { recordCreated } from "../plugins/created.ts";
-import { declared, destroys, type PageShown, type Powers } from "../pages/powers.ts";
+import { declared, destroys, type PageShown, type Powers, tableIdsOf as pageTables } from "../pages/powers.ts";
 import { english, isMessageKey, message, type Message, type MessageValues, say, sentence, type Text } from "../messages/index.ts";
 import { keptTeamName } from "../workspace/teams.ts";
 import { canonical } from "./approvals.ts";
@@ -1438,8 +1438,10 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
     ...view,
     ...(now ? { tables: now.tables, names: { ...view.names, ...now.names } } : {}),
     items: view.items.map((item, i) => {
+      const found = codes.get(pageOf(item)[0] ?? "");
       // The page of a table they may not open: its code may hold what it says.
-      const code = item.managersOnly ? undefined : codes.get(pageOf(item)[0] ?? "");
+      const closed = pageTables((item.input as { powers?: Powers }).powers ?? {}).includes(HIDDEN_TABLE);
+      const code = closed ? undefined : found;
       return { ...item, ...(code === undefined ? {} : { code }), ...(drops[i] ? { drops: drops[i] } : {}) };
     }),
     // A deletion is a loss already (`CONSEQUENCES`); a turn-off or a change is one while it drops something.
@@ -1811,9 +1813,14 @@ async function cardRowLabels(db: Db, caller: TableCaller, ids: string[], runId: 
 /**
  * The values of the rows the items write, by the names of their fields (`ProposalCell`), each read as its field will be by
  * then (`FieldWalk`): as it is now, with what the items before it still to be made change. Read in the workspace alone, as
- * any table is by its members; a file only of a table or of `runId`.
+ * any table is by its members; a file only of a table or of `runId`. A field of a table in `hidden` is as one that isn't there.
  */
-async function cellsOf(db: Db, caller: TableCaller, items: ProposalItem[], runId: string | null, beforeOf: (item: ProposalItem) => Input | undefined) {
+async function cellsOf(
+  db: Db,
+  { caller, hidden, runId }: { caller: TableCaller; hidden: Set<string>; runId: string | null },
+  items: ProposalItem[],
+  beforeOf: (item: ProposalItem) => Input | undefined,
+) {
   const { workspaceId } = caller;
   const valuesOf = (item: ProposalItem) =>
     item.tool === "rows_create" || item.tool === "rows_update" ? (item.input as { values?: Record<string, Cell> } | null)?.values : undefined;
@@ -1836,7 +1843,7 @@ async function cellsOf(db: Db, caller: TableCaller, items: ProposalItem[], runId
           .select({ id: fields.id, name: fields.name, type: fields.type, choices: fields.choices })
           .from(fields)
           .innerJoin(tables, eq(tables.id, fields.tableId))
-          .where(and(inArray(fields.id, ids), eq(tables.workspaceId, workspaceId)))
+          .where(and(inArray(fields.id, ids), eq(tables.workspaceId, workspaceId), notInArray(tables.id, [...hidden])))
       : []
     ).map((f) => [f.id, f]),
   );
@@ -1995,7 +2002,7 @@ export async function itemsView(db: Db, workspaceId: string, items: ProposalItem
   const caller: TableCaller | null = person && { type: "user", userId: person.userId, workspaceId };
   const hidden = caller ? await hiddenTables(db, caller) : new Set<string>();
   const closed = await closedItems(db, hidden, items);
-  const card = person && caller ? await cellsOf(db, caller, items, person.runId ?? null, beforeOf) : null;
+  const card = person && caller ? await cellsOf(db, { caller, hidden, runId: person.runId ?? null }, items, beforeOf) : null;
   const wanted = new Map<ProposalName["kind"], Set<string>>();
   for (const [kind, ids] of items.flatMap((item) => pointsAt(item, beforeOf(item)))) wanted.set(kind, new Set([...(wanted.get(kind) ?? []), ...ids]));
   const names: Record<string, ProposalName> = {};
