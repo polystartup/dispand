@@ -502,7 +502,7 @@ function says(text: string, structured: unknown): boolean {
  */
 function summarize(result: CallToolResult, clean: <T>(value: T) => T): Pick<ToolResult, "text" | "agentText"> {
   const structured = result.structuredContent;
-  let said = structured === undefined;
+  let said = structured === undefined || structured === null;
   const parts = result.content.map((part) => {
     switch (part.type) {
       case "text":
