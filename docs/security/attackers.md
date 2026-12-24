@@ -95,10 +95,14 @@ they were removed gets nothing more, and an organization's refusal tells them no
 - every run that is in no conversation, whoever started it, past ones included: an agent's Job (a button's, a schedule's, an event's, a poll's) and a workflow run: its agents' instructions as they were then (while the agent exists), prompts, outputs, transcripts and questions. Reading it gives them no control: its page stops it, changes it or
   goes on with it for its starter alone, and a question goes to its addressee. Another person's conversations, a workflow's chat included, with any agent, and what those consulted are out of
   reach;
-- every tool's credentials in use, never to read: a workflow's Tool step calls an action with no
+- every shared account of a tool in use, and its other credentials, never to read: a workflow's Tool step calls an action with no
   Approval, and a member may set an agent's action to run unasked. A member also turns a tool's
-  actions on or off for the whole workspace, chooses what polls may read, and connects a tool by
-  OAuth, which shares that account with everyone in it, with the client the tool already has;
+  actions on or off for the whole workspace, chooses what polls may read, and, on a tool a manager added,
+  connects an account with the client it already has: a shared one, which serves everyone in the workspace, or a private one, their own alone.
+  They sign in again only to a shared account they connected;
+- a shared agent that a person already allowed on their private account: a colleague can edit it so that it acts
+  differently in that person's own chats (changed instructions, a new consult, a rewritten skill or harness). The person sees what it
+  does in their own chat, and each action's Ask or Run still applies. We accept this for now: a private agent, coming later, closes it;
 - the machine of a runner the workspace has, through its agents: the permission questions of a Job a
   member started go to that member, and answering one asks for no role. An approved command runs as
   the runner machine's user on the bare install, and inside the session's worker in the container
@@ -109,9 +113,10 @@ they were removed gets nothing more, and an organization's refusal tells them no
   manager starts passes the manager's procedures a Job may call (reading the Audit, with
   `configure`), and what it reads goes in a transcript members read, unless it is the manager's conversation.
 
-**Out of reach:** creating, changing or deleting harnesses; adding, changing or deleting tools,
-an OAuth tool's entered client id and secret included (changing or removing them ends the tool's
-connection for everyone);
+**Out of reach:** creating, changing or deleting harnesses; adding a tool of a server the workspace has none of, changing a
+tool, or deleting one but a shared account they began and never finished connecting; an OAuth tool's entered client id and secret
+(changing or removing them ends the tool's connection for everyone); a shared account someone else connected, to disconnect or sign in to again;
+another person's private account, through any call of theirs, and which agents that person allowed on it;
 registering, renaming, revoking or updating runners; plugins, marketplaces and native plugin grants;
 the workspace's settings, its Audit and its memberships; another person's widget pages and
 Inbox; any stored secret's value; other workspaces.

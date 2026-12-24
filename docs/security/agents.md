@@ -152,7 +152,7 @@
   agents with it and without it (below), Stem as any other.
   A workflow saved by an agent (`workflows_save`, a grant: a new workflow, or an existing one's
   next version, checked as the editor's save is) runs with nobody asked at each step: its Tool steps call
-  their action with the tool's sign-in and no Approval, its data steps write rows inside the server. So
+  their action with the tool's shared sign-in, never a private account, and no Approval, its data steps write rows inside the server. So
   what approving it does is read from the definition, through one table that classifies every trigger
   field type, step type and data action (`WORKFLOW_EFFECTS`, `workflows/model.ts`; a test enumerates the
   model's and fails on one left out, and an unknown one shows as unclassified): a schedule runs it at
@@ -533,7 +533,7 @@
   when the approved call runs. The owner reads the address whole with the host set apart (a
   catalog entry by its name and address), and a manager enters the server's headers afterwards on the
   tool's page (a catalog entry's settings, `tools.fillSettings`, sealed in the headers its entry
-  names), or any member connects its OAuth sign-in. A catalog tool added this way starts with the actions its entry
+  names), or a member connects its first shared account by OAuth, or their private one ([services.md](services.md)). A catalog tool added this way starts with the actions its entry
   declares, so their flags and poll triggers can be approved with it; until its settings are
   filled (or, for OAuth, it is connected) it "needs sign-in": nothing calls it, lists it or
   polls it (`connectionTarget` and the scheduler refuse before any request), since some servers

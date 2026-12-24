@@ -339,6 +339,32 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a call that ran without asking is declined: nothing is sent, and the reason is Dispand's, never the server's words",
   "an approved call whose form asks for more (%s) is declined", "a second confirmation after the first is declined: one approval answers one, and the first stays recorded";
   [`tools-mcp.test.ts`](packages/domain/src/platform/tools-mcp.test.ts): "a server's confirmation is given for a call the owner approved, and declined for one that runs unasked, each in its Audit row".
+- **A person's private account on a tool is used only for their own, private work: never another person's, and never in place of it another account.**
+  [`own-sign-in-calls.test.ts`](packages/domain/src/tools/own-sign-in-calls.test.ts): "%s uses its person's sign-in or none, at every site" (their conversations and what those consult; shared ones, a button's or a trigger's Job, a workflow, a page's code and someone else's work use none),
+  "a conversation shared while its call is under way gets nothing of what the private account's server %s",
+  "a poll of a tool of private accounts is skipped with why, whoever is connected";
+  [`own-work.test.ts`](packages/domain/src/runners/own-work.test.ts): "a consult is its person's own work when every Job up its chain is theirs, from their unshared conversation".
+- **No call of a tool skips that choice**: each says whose work it is.
+  [`call-sites.test.ts`](packages/domain/src/tools/call-sites.test.ts): "every call of an installed tool, and every choice of its sign-in, is listed with whose work it passes".
+- **A person's sealed sign-in opens only for its tool and that person.**
+  [`own-sign-ins.test.ts`](packages/domain/src/tools/own-sign-ins.test.ts): "a person's sealed sign-in doesn't open from another person's row, nor from the tool's".
+- **An agent asks a person once before it uses their private account, whatever its settings say; only they answer, see which agents they allowed, or remove one, and an account connected again starts with none.**
+  [`own-sign-in-calls.test.ts`](packages/domain/src/tools/own-sign-in-calls.test.ts): "an agent's first call with a person's private account asks them, whatever its settings, with no always; approved, it asks no more",
+  "a call someone else approved is refused, on the Job endpoint and in a cloud session", "an account connected again asks again, whatever its person allowed the last one",
+  "an approval given with one sign-in covers neither the next one of that person nor another person's",
+  "a person lists the agents they allowed on their private account and removes one, which then asks again; nobody else can".
+- **A call whose sign-in ends or changes meanwhile fails; it never goes on without a token.**
+  [`own-sign-in-calls.test.ts`](packages/domain/src/tools/own-sign-in-calls.test.ts): "a call with a %s account %s meanwhile fails, and nothing is sent without a token".
+- **Someone who may no longer open the workspace has no private account there from the next call on.**
+  [`own-sign-in-calls.test.ts`](packages/domain/src/tools/own-sign-in-calls.test.ts): "someone %s has no sign-in from the next call on".
+- **What a server says of an action a private account doesn't have goes no further.**
+  [`own-sign-in-calls.test.ts`](packages/domain/src/tools/own-sign-in-calls.test.ts): "an action the person's own account doesn't have says so, at every site, with none of the server's words".
+- **A shared account is signed in to again only by who connected it, or a manager.**
+  [`own-sign-ins.test.ts`](packages/domain/src/tools/own-sign-ins.test.ts): "a shared account is signed in again by who connected it or a manager, and by no other member",
+  "members connect private accounts on a tool a manager added: the first makes the server's one private tool, with its client, the next join it".
+- **A poll keeps nothing it read with a sign-in that ended or changed, and starts from the present at the next one.**
+  [`poll-trigger.test.ts`](packages/domain/src/engine/poll-trigger.test.ts): "a poll whose tool's sign-in is %s while its call is under way records nothing, and drops its waiting items",
+  "a new sign-in on a poll's tool starts it from the present: no page token, waiting item or older item of the last account's goes on".
 - **A tool's headers never follow it to another origin or transport.** A change of path or query keeps them.
   [`procedures.test.ts`](packages/domain/src/tools/procedures.test.ts): "a tool's headers never follow it to another address: a new origin starts without them".
 - **In production the server never calls its own addresses for a tool.**

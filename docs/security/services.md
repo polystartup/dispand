@@ -104,7 +104,8 @@
   sent instead, is held to the same rule: one the server names in plain http, or any other
   scheme, starts no flow (`secureAddress`). An OAuth tool sends no static header and is
   reached only over https (or on this machine), and what it sends back is redacted of its
-  tokens and client secrets. Any member connects a tool, but only a manager enters, changes or
+  tokens and client secrets. Members connect accounts only on a tool a manager added, private or shared, and send no address and no client
+  (`tools.connect`); a shared account is signed in to again by who connected it or a manager (`maySignIn`), checked again as its tokens are saved. Only a manager enters, changes or
   removes its client id and secret, since that erases the tokens the whole workspace uses
   (`tools.authorize` with `client`). An entered client id and secret are bound to the authorization
   server they were first used with: another one the server names later never gets them. A flow
@@ -123,8 +124,35 @@
   while that Job's root goes on (until then the turn is owed, not given). What the agent asks its person to do
   elsewhere (`setup_steps`) is text of the agent's, shown under the rules of its messages; the person's tick
   (`tools.tickSetupStep`, their own conversation only) approves nothing and grants nothing. A tool whose refresh is refused is marked "re-authorize": its calls fail before
-  any request until someone in the workspace signs in again; a call never starts a flow. The client metadata
+  any request until its account is signed in to again (above); a call never starts a flow. A call whose sign-in ends or changes under way
+  (disconnected, removed, or the tool given another address, transport or client) fails, and never goes on without a token. The client metadata
   document (`/oauth/metadata`) is public on purpose: it holds the app's name and callback only.
+- **A person's private account serves only their own, private work.** A tool's shared account serves the workspace. On a tool of private
+  accounts, every call goes through one choice (`signInFor`, `tools/sign-in-for.ts`), read at the call from whose work it is (`ownWork`,
+  `runners/grants.ts`), and never from what the caller says of a person. A private account serves:
+  - its person's own conversation while they haven't shared it, a Stem conversation in an AI app they connected included;
+  - a consult started from one, when every Job up its chain is that person's.
+
+  Everything else gets none: a shared conversation and what it consulted, a workflow at any step, a page's button or code, a Job of a button or any
+  other trigger, a poll, and someone else's work. With none to use, or none connected, nothing is sent and the call says why: it falls back neither to another person's
+  account nor to a shared one. A conversation shared while a call is under way gets neither the result nor the server's words. What the conversation already held is
+  shared with it, as anything it says. Someone archived, removed from the workspace or out of the organization has none from the next call on.
+
+  The sealed sign-in opens only for its tool and person: both are in what it is sealed with. An approval, and an answer remembered for a run, hold only
+  for the sign-in they were given with, and only its person may approve a call with it. "Always" isn't offered, as it would be the agent's for everyone.
+- **An agent asks a person once before it uses their private account, and each action's Ask or Run applies on top.** The first call asks in their own
+  conversation, whatever the agent's settings or remembered answers say. The answer is kept per sign-in and agent (`tool_sign_in_agents`), until the
+  person removes the agent or the sign-in ends; one connected again starts with none. They alone list the agents they allowed (`tools.allowedAgents`) and remove one
+  (`tools.removeAllowedAgent`), never a manager nor a Job: no view names them, and the Audit row of a removal doesn't say which. The Audit does name the agent of each tool
+  call, as for any tool, so a manager can tell from it that an agent called a tool of private accounts.
+
+  An accepted limit: a colleague can edit a shared agent that a person already allowed on their private account, so that it acts differently in that person's own
+  chats (changed instructions, a new consult, a rewritten skill or harness). The person sees what it does in their own chat, and each action's Ask or Run still applies. A
+  private agent, coming later, closes this.
+- **An account ends with what was under way on it.** Its person disconnects a private account; who connected a shared one disconnects it, and a manager removes the tool.
+  Another address, transport or client ends them all, and leaving the workspace ends a person's private ones there. A refresh or a flow under way then
+  saves nothing, and a call fails. A poll whose sign-in ended or was replaced during its call records nothing and drops its waiting items; a new
+  sign-in, or another owner of the trigger, starts it from the present.
 - **A Web Push carries the item's kind, the name of its agent or workflow when there is one, a count and the newest item's id, nothing else.** What
   agents wait on reaches the browsers the item's addressee allowed (`push_subscriptions`, from the Inbox) through
   the browser vendor's push service: the payload is exactly `{ text, count, itemId }`, `text` a
