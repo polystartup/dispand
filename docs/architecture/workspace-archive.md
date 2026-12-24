@@ -56,10 +56,14 @@ escaped in six bytes, is 600,002 bytes, so a cell never needs two. `counts` coun
 ## Writing
 
 `writeArchive` streams rows and files' bytes. It makes each record key by key, so nothing else an object carries is
-written, and checks it with the reader's schemas. It splits a row only when its one record would pass the ceiling of a line. Before it adds any entry, it checks the tables and fields against each other as the reader does, and stops at the first
-problem: an install on PGlite tells apart names (`Ⓐ` and `ⓐ`) that every reader takes for the same, and its owner learns
-it at the export, while the field can still be renamed. It doesn't check that the rows and files a row names are there:
-the caller gives a whole model.
+written, and checks it with the reader's schemas. It splits a row only when its one record would pass the ceiling of a
+line.
+
+It stops at the first problem the reader would find, so an owner learns it while the workspace can still be changed.
+The tables and fields are checked against each other before any entry is added: an install on PGlite tells apart names
+(`Ⓐ` and `ⓐ`) that every reader takes for the same. Each row is checked as it is written: its table, its files, and
+its parent where its table requires one. Only two checks are left to the caller, as they would take every row's id:
+that no two rows have the same one, and that the row a reference names is there.
 
 ## Reading
 
