@@ -143,12 +143,12 @@
   against the pinned revision with every other changed file (markdown no hook or server names by
   path only, since its text is on the screen's other sections). Any change to the native revision
   makes an update stop on its screen, and the screen's token covers the whole revision, so one
-  that moved since is refused. Approving a native revision reads the plugin at its installed
-  commit, under today's listing, whether the listing moved past it or not. A runner gets
+  that moved since is refused. A runner gets
   a revision's files (`GET /runner/native-plugins/<plugin id>?digest=`) only while a live session
   on that runner holds it: the agent of that session's run is granted the plugin, in the plugin's workspace,
   and that digest is still the pinned one (`sessionHolds`), checked at each request; 404 once the session has
-  ended. Where it may go follows the sessions; who moves the pin does not change. The supervisor keeps a revision under
+  ended. Where it may go follows the sessions; who moves the pin does not change. Approving a native revision reads
+  the plugin at its installed commit, under today's listing, whether the listing moved past it or not. The supervisor keeps a revision under
   its own state folder's `native-plugins/<digest>` only after checking its files against the digest the start
   named (caps, safe paths, then the digest), written whole and read-only. Its safe paths are a skill
   package's, plus the plugin root's own `.mcp.json` (`isNativePluginPath`): a native revision is
