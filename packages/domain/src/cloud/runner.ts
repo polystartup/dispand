@@ -230,6 +230,9 @@ function nextCall(items: ChatItem[]): ToolCall | undefined {
   return last.toolCalls.find((c) => !done.has(c.id));
 }
 
+/** What an answer cut midway had shown, as the transcript keeps it: a later turn's model reads what the person can. */
+const partial = (text: string | undefined): ChatItem[] => (text ? [{ role: "assistant", text, toolCalls: [] }] : []);
+
 const cut = (s: string, max: number) => storableText(s.slice(0, max));
 
 /** Whether the session has `submit_outputs`: in a chat, which ends with it, or when the step expects outputs. */
@@ -385,8 +388,12 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
   async stop(sessionId: string): Promise<boolean> {
     if (this.gate && !(await this.drives("stop", sessionId))) return this.gate.carry.stop(sessionId);
     await this.locked(sessionId, async () => {
-      this.executions.get(sessionId)?.controller.abort();
-      await this.write(sessionId, { status: "done" });
+      const execution = this.executions.get(sessionId);
+      execution?.controller.abort();
+      const [row] = await this.db.select().from(cloudSessions).where(eq(cloudSessions.id, sessionId));
+      // Ended already, its transcript is written.
+      const items = row?.status === "running" ? { items: [...row.items, ...partial(execution?.text)] } : {};
+      await this.write(sessionId, { status: "done", ...items });
     });
     // A reopened session must not race the former model/tool loop on the same transcript.
     await this.driving.get(sessionId);
@@ -402,8 +409,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       if (!row || row.turnId !== turnId || !["running", "waiting"].includes(row.status)) return "stale";
       const execution = this.executions.get(sessionId);
       execution?.controller.abort();
-      const items = [...row.items];
-      if (execution?.text) items.push({ role: "assistant", text: execution.text, toolCalls: [] });
+      const items = [...row.items, ...partial(execution?.text)];
       for (let call = nextCall(items); call; call = nextCall(items)) {
         items.push({
           role: "tool",
@@ -611,7 +617,15 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
               this.again.delete(id);
               return;
             }
-            await this.active(id, execution, () => this.emit(id, { status: "done" }, { type: "error", message: stored("cloud.fail.internal") }));
+            await this.active(id, execution, async () => {
+              const [row] = await this.db.select().from(cloudSessions).where(eq(cloudSessions.id, id));
+              if (!row) return;
+              await this.emit(
+                id,
+                { items: [...row.items, ...partial(execution.text)], status: "done" },
+                { type: "error", message: stored("cloud.fail.internal") },
+              );
+            });
             return;
           } catch (e) {
             logError("cloud session failed", e, { ref: id });
@@ -872,7 +886,9 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
           .add(1, { "dispand.harness.kind": harness.kind });
         return;
       }
-      await this.active(id, execution, () => this.emit(id, { status: "done" }, { type: "error", message: providerError(err, harness) }));
+      await this.active(id, execution, () =>
+        this.emit(id, { items: [...items, ...partial(execution.text)], status: "done" }, { type: "error", message: providerError(err, harness) }),
+      );
       return;
     }
     try {

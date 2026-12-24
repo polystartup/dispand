@@ -289,7 +289,8 @@
   meanwhile joins it, as at any model call), up to 5 times, after what the provider asks (`retry-after-ms`, `retry-after`, at most 5
   minutes) or else 5 s doubling (`retryDelay`, `cloud/clients.ts`; the SDKs' own retries are
   off, as each bounds its waits its own way). Not once the answer's text began to stream, and in
-  this process only: the wait is kept nowhere, so a restart makes the call at once.
+  this process only: the wait is kept nowhere, so a restart makes the call at once. An answer cut
+  midway, by an error, a stop or an interrupt, leaves its text in the history: a chat continued after it reads what the person can.
   Each model call sends that history within a context budget (`budgetContext`,
   `cloud/model-client.ts`): the model's input limit (`contextBudget`, `cloud/models.ts`, a table
   by model id; 128k tokens for a model it doesn't know) less the answer's room (the harness's max

@@ -550,6 +550,56 @@ test("a failed cloud chat resumes its transcript on an explicit owner message", 
   expect((await stepOf(engine, runId, trigger.id)).sessionId).not.toBe(before.sessionId);
 });
 
+test("a chat continued after its answer failed midway gives the model the part the person can read", async () => {
+  const model = fakeModel(
+    say("Hello."),
+    (input) => {
+      input.onText("Step 1: I chose Postgres. Step 2:");
+      throw Object.assign(new Error("cut"), { status: 503 });
+    },
+    say("Step 2: the tables."),
+  );
+  const { engine, workflow } = await setup(chat, { client: model.client });
+  const runId = await engine.startRun(workflow.id);
+  await stepWhen(engine, runId, "n_chat", (s) => s.turnStatus === "idle");
+  await engine.sendChat(runId, "Plan it");
+  await until(engine, runId, "failed");
+  await engine.sendChat(runId, "Go on from there", undefined, [], true);
+  await whenRun(engine, runId, async () => model.inputs.length >= 3 || undefined);
+  expect(model.inputs[2]!.items.slice(-3)).toEqual([
+    { role: "user", text: "Plan it" },
+    { role: "assistant", text: "Step 1: I chose Postgres. Step 2:", toolCalls: [] },
+    { role: "user", text: expect.stringContaining("Go on from there") },
+  ]);
+});
+
+test.each(["stop", "outage"])("an answer cut midway by a %s keeps in the transcript the part already shown, once", async (cut) => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const model = fakeModel(async (input) => {
+    input.onText("Partial answer");
+    await held;
+    return { text: " and more" };
+  });
+  const { context, runner, sessionId, session } = await cloudChat(model);
+  onTestFinished(() => release());
+  const events: CloudEvent[] = [];
+  runner.onEvent(async (_id, event) => void events.push(event));
+  await runner.send(sessionId, "First input");
+  await vi.waitFor(() => expect(events).toContainEqual({ type: "text", delta: "Partial answer", newMessage: true }));
+  if (cut === "stop") await Promise.all([runner.stop(sessionId), runner.stop(sessionId)]);
+  else {
+    const outage = sessionWritesLost(context.db);
+    release();
+    await vi.waitFor(() => expect(outage.writes()).toBeGreaterThanOrEqual(2));
+    outage.back();
+  }
+  await vi.waitFor(async () => expect((await session()).status).toBe("done"), 5_000);
+  const kept = (await session()).items;
+  expect(kept.map((x) => x.role)).toEqual(["user", "assistant"]);
+  expect(kept[1]).toEqual({ role: "assistant", text: expect.stringMatching(/^Partial answer/), toolCalls: [] });
+});
+
 test("cloud chat activity starts with execution and returns to idle between turns", async () => {
   let finish!: () => void;
   const held = new Promise<void>((resolve) => {
