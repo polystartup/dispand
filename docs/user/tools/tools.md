@@ -122,7 +122,7 @@ The server sends you back to `https://app.dispand.com/oauth/callback`. Register 
 4. For a runner entry, follow [Run a tool on a runner](#run-a-tool-on-a-runner).
 5. Give the tool to an agent: open the account menu, then **Agents**, then the agent, then the **Settings** tab. Under **Tools**, choose **Add a tool**, pick the tool, then choose **Save**. See [What an agent may do with a tool](#what-an-agent-may-do-with-a-tool).
 
-An HTTP catalog tool added without its key (for example one an agent proposed) shows "Needs sign-in: enter its settings" until a manager opens it, fills the setting and clicks **Save settings**. Nothing lists, calls or polls it before that.
+An HTTP catalog tool added without its key (for example one an agent proposed) shows "Needs sign-in: enter its settings" until a manager opens it, fills the setting and clicks **Save settings**. Nothing lists, calls or polls it before that. A catalog tool with nothing to enter whose server refuses its first listing, such as Exa from an IPv6 address, shows the reason in the conversation's setup card, with **Try again** and **Open its settings**. If it keeps refusing, take the tool off the agents that hold it, then remove it, and the setup no longer waits for it.
 
 | Entry | Kind | What it does | Needs |
 | --- | --- | --- | --- |
