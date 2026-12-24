@@ -16,7 +16,7 @@ Dispand runs in two editions from the same public code. The app you use every da
 | First account | The first visit shows a setup screen that asks for a setup code you chose. | You sign up with your e-mail address, open the link you receive, and pick a plan. |
 | Workspaces | One per install. | Basic 1, Premium up to 10, Enterprise unlimited. |
 | Organizations | One, created by setup. | Your sign-up creates one, unless an invitation already waits for your address. An account can belong to several through invitations. |
-| E-mail | The app sends none. | Sign-up links and a notice when an address already has an account. Invitations are never e-mailed. |
+| E-mail | The app sends none. | Sign-up links and a notice when an address already has an account. When an invitation is e-mailed too, the dialog that creates it says so. |
 | Forgot a password | Whoever runs the server sets a new one with the setup code. | No reset exists. |
 | Push notifications | Need HTTPS. | Always HTTPS. |
 | HTTPS, upgrades, backups | Yours. | Dispand's. |
@@ -53,7 +53,7 @@ A self-hosted install sends no e-mail at all. When you invite someone, Dispand s
 :::
 
 :::hosted
-Dispand e-mails the sign-up link, and a notice when someone signs up with an address that already has an account. It does not e-mail invitations: the person who invites copies the invitation link and hands it over, as on a self-hosted install. The link expires after 7 days. A person without an account signs up from the link with the invited address, and comes back to the invitation once the account exists.
+Dispand e-mails the sign-up link, and a notice when someone signs up with an address that already has an account. The person who invites always gets an invitation link to copy and hand over. When Dispand also e-mails the invitation, the dialog says "Invitation sent to ..."; otherwise, handing the link over is up to them, as on a self-hosted install. The link expires after 7 days. A person without an account signs up from the link with the invited address, and comes back to the invitation once the account exists.
 :::
 
 ## Upgrades, backups and HTTPS

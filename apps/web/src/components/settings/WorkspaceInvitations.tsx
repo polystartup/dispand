@@ -14,6 +14,7 @@ type Scope = Parameters<typeof api.workspace.invitations>[0];
 type Names = { workspaceName: string; organizationName: string };
 type Invitation = Awaited<ReturnType<typeof api.workspace.invitations>>[number];
 type Role = Invitation["role"];
+type Emailed = Awaited<ReturnType<typeof api.workspace.invite>>["emailed"];
 /** The organization's workspaces its owner may invite to at once: only an owner's, and only with more than one. */
 type Choices = { workspaceId: string; name: string }[];
 
@@ -146,7 +147,7 @@ function InviteForm({ scope, names, choices, pending, onCreated }: InviteProps) 
   const [roles, setRoles] = useState<Record<string, Role | undefined>>({ [scope.workspaceId]: "member" });
   const picked = (choices ?? []).flatMap(({ workspaceId }) => (roles[workspaceId] ? [{ workspaceId, role: roles[workspaceId] }] : []));
   // `id`: the invitation this workspace's pending list shows, for an invitation to it alone; one to several stays shown.
-  const [issued, setIssued] = useState<{ id?: string; link: string; email: string }>();
+  const [issued, setIssued] = useState<{ id?: string; link: string; email: string; emailed: Emailed }>();
   const [copied, setCopied] = useState<"copied" | "manual">();
   const field = useRef<HTMLInputElement>(null);
   const invite = useMutation({
@@ -155,23 +156,31 @@ function InviteForm({ scope, names, choices, pending, onCreated }: InviteProps) 
       const address = email.trim().toLowerCase();
       const link = (token: string) => window.location.origin + "/invitation#" + token;
       if (!choices) {
-        const { id, token, expiresAt } = await api.workspace.invite({ ...scope, email, role });
+        const { id, token, expiresAt, emailed } = await api.workspace.invite({ ...scope, email, role });
         await onCreated({ id, expiresAt, email: address, role });
-        return setIssued({ id, email: address, link: link(token) });
+        return setIssued({ id, email: address, link: link(token), emailed });
       }
-      const { token, expiresAt, invitations } = await api.organization.invite({ email, workspaces: picked });
+      const { token, expiresAt, invitations, emailed } = await api.organization.invite({ email, workspaces: picked });
       const here = invitations.find((row) => row.workspaceId === scope.workspaceId);
       if (here) await onCreated({ id: here.id, expiresAt, email: address, role: roles[scope.workspaceId]! });
-      setIssued({ id: invitations.length === 1 ? here?.id : undefined, email: address, link: link(token) });
+      setIssued({ id: invitations.length === 1 ? here?.id : undefined, email: address, link: link(token), emailed });
     },
   });
 
+  const available = !!issued && (!pending || !issued.id || pending.some((row) => row.id === issued.id));
+  // At the same place in both dialogs, so the one live region is there, empty, before it says the e-mail went. Empty, it takes no room.
+  const sent = (
+    <p role="status" className="text-sm wrap-anywhere empty:absolute">
+      {available && issued.emailed === "sent" && t("invitations.sent", { email: issued.email })}
+    </p>
+  );
   if (issued) {
-    const available = !pending || !issued.id || pending.some((row) => row.id === issued.id);
     return (
       <DialogContent>
         <DialogTitle>{t("invitations.linkTitle")}</DialogTitle>
+        {sent}
         <DialogDescription className="wrap-anywhere">
+          {available && issued.emailed !== "off" && `${t(`invitations.byHand.${issued.emailed}`)} `}
           {available ? t("invitations.handoff", { email: issued.email }) : t("invitations.unavailable")}
         </DialogDescription>
         {available && (
@@ -219,6 +228,7 @@ function InviteForm({ scope, names, choices, pending, onCreated }: InviteProps) 
       }}
     >
       <DialogTitle>{t("invitations.invite")}</DialogTitle>
+      {sent}
       <DialogDescription className="wrap-anywhere">{t(choices ? "invitations.instructionsSeveral" : "invitations.instructions", names)}</DialogDescription>
       <form
         className="space-y-4"

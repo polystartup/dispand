@@ -107,6 +107,12 @@
     "discard": "Discard link and close",
     "linkTitle": "Share the invitation link",
     "handoff": "Verify that you’re speaking to {{email}}, then give them this link directly. Anyone holding it can use it to register a new account if the invitation allows that.",
+    "sent": "Invitation sent to {{email}}. It works for 7 days.",
+    "byHand": {
+      "sent": "You can also give them this link yourself.",
+      "failed": "The invitation is ready, but the e-mail didn't go. Give them this link yourself.",
+      "limited": "You've sent the most invitations for today. Give them this link yourself."
+    },
     "unavailable": "This invitation is no longer pending.",
     "linkLabel": "Invitation link",
     "copy": "Copy link",

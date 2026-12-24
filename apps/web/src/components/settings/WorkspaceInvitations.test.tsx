@@ -277,3 +277,31 @@ test("invites a person as Read-only", async () => {
   await screen.findByRole("textbox", { name: "Invitation link" });
   expect(workspace.invite.mock.calls[0]?.[0]).toEqual({ ...scope, email: "kim@example.com", role: "reader" });
 });
+
+const handoff =
+  "Verify that you’re speaking to sam@example.com, then give them this link directly. Anyone holding it can use it to register a new account if the invitation allows that.";
+test.each([
+  ["sent", "Invitation sent to sam@example.com. It works for 7 days.", "You can also give them this link yourself."],
+  ["failed", undefined, "The invitation is ready, but the e-mail didn't go. Give them this link yourself."],
+  ["limited", undefined, "You've sent the most invitations for today. Give them this link yourself."],
+  ["off", undefined, undefined],
+] as const)("the dialog says how the e-mail went (%s) and always keeps the link", async (emailed, announced, lead) => {
+  workspace.invitations.mockResolvedValue([]);
+  workspace.invite.mockImplementation(async () => {
+    workspace.invitations.mockResolvedValue([pending]);
+    return { id: pending.id, token, expiresAt: pending.expiresAt, emailed };
+  });
+  open();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Invite person" }));
+  const dialog = screen.getByRole("dialog");
+  // There before it speaks: a live region added with its words already in it may go unread.
+  const [live] = within(dialog).getAllByRole("status");
+  expect(live!.textContent).toBe("");
+  await user.type(within(dialog).getByLabelText("Email address"), pending.email);
+  await user.click(within(dialog).getByRole("button", { name: "Create link" }));
+  expect((await within(dialog).findByLabelText<HTMLInputElement>("Invitation link")).value).toContain("#" + token);
+  expect(live!.isConnected).toBe(true);
+  expect(live!.textContent).toBe(announced ?? "");
+  expect(document.getElementById(dialog.getAttribute("aria-describedby")!)!.textContent).toBe(lead ? `${lead} ${handoff}` : handoff);
+});

@@ -107,6 +107,12 @@
     "discard": "Abandonner le lien et fermer",
     "linkTitle": "Partager le lien d’invitation",
     "handoff": "Vérifiez que vous êtes en contact avec {{email}}, puis remettez-lui directement ce lien. Toute personne qui le détient peut s’en servir pour créer un compte si l’invitation le permet.",
+    "sent": "Invitation envoyée à {{email}}. Elle est valable 7 jours.",
+    "byHand": {
+      "sent": "Vous pouvez aussi lui remettre ce lien vous-même.",
+      "failed": "L’invitation est prête, mais l’e-mail n’est pas parti. Remettez-lui ce lien vous-même.",
+      "limited": "Vous avez atteint le nombre maximal d’invitations envoyées pour aujourd’hui. Remettez-lui ce lien vous-même."
+    },
     "unavailable": "Cette invitation n’est plus en attente.",
     "linkLabel": "Lien d’invitation",
     "copy": "Copier le lien",
