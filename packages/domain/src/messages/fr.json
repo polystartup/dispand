@@ -1159,6 +1159,7 @@
     "tooLargeSetup": "La configuration de l’archive, tout sauf ses tables, lignes et fichiers, dépasse les {{max}} octets auxquels elle a droit.",
     "noRecord": "{{record}} : « {{at}} » nomme {{id}}, qui n’est pas dans l’archive.",
     "oneOnly": "{{record}} a le même « {{at}} » qu’un autre enregistrement, alors qu’un espace de travail ne l’a qu’une fois.",
+    "repeated": "{{record}} : « {{at}} » contient {{id}} deux fois.",
     "secretField": "{{record}} est un secret, « {{field}} », de {{id}}, qui n’a pas de tel secret.",
     "secretOrigin": "{{record}} est un secret conservé pour une autre adresse que celle que {{id}} appelle."
   },

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { databaseLower, MAX_FIELDS } from "../data/fields.ts";
 import { originOf } from "../tools/store.ts";
 import { type ArchiveField, type ArchiveTable, type Attempt, checkCells, checkFiles, refuse, type RowCells, type SetupKind } from "./format.ts";
-import { checkIds, type Has, idsInCode } from "./ids.ts";
+import { checkIds, checkRepeats, type Has, idsInCode } from "./ids.ts";
 import type { HeldSetupKind, SetupRecord } from "./setup.ts";
 
 /** Refuses an id it was given before. */
@@ -88,6 +88,7 @@ const ONE: { [K in SetupKind]?: Record<string, (record: SetupRecord<K>) => unkno
   decisions: { action: (d) => [d.agentId, d.toolId, d.action] },
   secrets: {
     field: (s) => [s.field, "harnessId" in s ? s.harnessId : "toolId" in s ? s.toolId : s.triggerId, s.field === "header" ? s.name : null],
+    webhookUrlHash: (s) => (s.field === "webhookUrlHash" ? [s.value] : null),
   },
 };
 
@@ -115,6 +116,7 @@ export function setupChecker(held: Held, has: Has) {
   const taken = new Set<string>();
   return <K extends SetupKind>(kind: K, record: SetupRecord<K>): void => {
     checkIds(kind, record, has);
+    checkRepeats(kind, record);
     for (const [at, valuesOf] of Object.entries(ONE[kind] ?? {}) as [string, (record: SetupRecord<K>) => unknown[] | null][]) {
       const values = valuesOf(record);
       if (values === null) continue;

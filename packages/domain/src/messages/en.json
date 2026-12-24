@@ -1159,6 +1159,7 @@
     "tooLargeSetup": "The archive's setup, all but its tables, rows and files, is over the {{max}} bytes it may have.",
     "noRecord": "{{record}}: “{{at}}” names {{id}}, which isn't in the archive.",
     "oneOnly": "{{record}} has the same “{{at}}” as another record, where a workspace has it once.",
+    "repeated": "{{record}}: “{{at}}” holds {{id}} twice.",
     "secretField": "{{record}} is a secret, “{{field}}”, of {{id}}, which has no such secret.",
     "secretOrigin": "{{record}} is a secret kept for another address than the one {{id}} calls."
   },

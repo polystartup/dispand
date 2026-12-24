@@ -160,7 +160,7 @@ It stops at the first problem the reader would find, so an owner learns it while
 
 What the product stored before it had the limit it has now is repaired, not refused (`REPAIRS`, `write.ts`): a person's name
 is cut to 200 characters, or taken from their address when it is empty; a tool's `disabled` and `pollable` lose names twice in
-them, and past 200 the oldest its server no longer offers.
+them, and past 200 the oldest its server no longer offers; an id a list holds twice is there once.
 
 Before any entry is added, it checks:
 
@@ -188,7 +188,8 @@ It trusts nothing in the archive. In order, each only once the one before found 
 3. Each record against its schema, with the limits of the procedures that make those things by hand. A key or kind the
    format doesn't have is damage, and refused.
 4. What records name: tables, fields, rows, files and entries, then what the setup names (`IDS`), and what a workspace has
-   only one of (`checks.ts`), such as a tool's name. No id is used twice. The parts of a record are joined, and refused
+   only one of (`checks.ts`), such as a tool's name or a webhook's address. No id is used twice, and a list
+   of ids or of files' paths (`DISTINCT`, `ids.ts`) holds each once. The parts of a record are joined, and refused
    when one names another table, gives a key or a cell again or adds nothing, when a row's time is missing from the first
    or on a later one, when they don't follow each other, or when the last is missing.
 
