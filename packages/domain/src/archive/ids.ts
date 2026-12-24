@@ -27,6 +27,7 @@ export const IDS: Record<Kind, Record<string, Kind>> = {
     "tables[].tableId": "tables",
     "tables[].fields[].fieldId": "fields",
     "files[].fileId": "files",
+    "native.files[].fileId": "files",
   },
   tools: { ownerId: "people", runnerId: "runners", "plugin.pluginId": "plugins" },
   skills: { ownerId: "people", pluginId: "plugins", "requiredToolIds[]": "tools", "files[].fileId": "files", "upstream[].fileId": "files" },
@@ -138,6 +139,7 @@ const KEYED: Partial<Record<Kind, string[]>> = {
     "tables[].tableId",
     "tables[].fields[].fieldId",
     "files[].path",
+    "native.files[].path",
   ],
   skills: ["files[].path", "upstream[].path"],
 };

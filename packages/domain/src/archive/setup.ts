@@ -2,6 +2,7 @@ import {
   ClaudePermissionMode,
   CodexPermissionMode,
   ID as MAX_NAME,
+  isNativePluginPath,
   isSafeRelativePath,
   MAX_CLI_RULE_LENGTH,
   McpAction,
@@ -29,6 +30,7 @@ import { BUNDLES, MAX_AGENT_TABLES } from "../platform/bundles.ts";
 import { AgentFrontmatter, MAX_DEFINITIONS, PrimitiveDefinition } from "../plugins/definitions.ts";
 import { EntryRef, SourceUrl } from "../plugins/marketplace-procedures.ts";
 import { allStorable, MAX_MARKETPLACE_BYTES, MAX_SKILL_FOLDER, MAX_SKILL_FOLDERS } from "../plugins/marketplace.ts";
+import { MAX_RUNNER_FILES } from "../plugins/fs.ts";
 import { ELEMENT_FIELDS } from "../plugins/overrides.ts";
 import { Name as RunnerName } from "../runners/procedures.ts";
 import { MAX_DESCRIPTION, MAX_FILES, SKILL_NAME } from "../skills/package.ts";
@@ -255,8 +257,21 @@ const PluginRecord = oneOf("source", [
       skills: z.array(StorableText(MAX_SKILL_FOLDER)).max(MAX_SKILL_FOLDERS).optional(),
       manifest: EntryManifest.optional(),
     }).nullable(),
-    /** The files a manager approved for agents' sessions, and the commit they were read at. */
-    native: only({ sha: z.string().regex(/^[0-9a-f]{40}$/), digest: z.string().regex(/^sha256:[0-9a-f]{64}$/) }).nullable(),
+    /**
+     * The files a manager approved for agents' sessions, by the digest of their content, and the commit they were read at.
+     * They are read again there, or travel (`files`) once the plugin moved on without them: where they were read is then
+     * known no more.
+     */
+    native: only({
+      sha: z.string().regex(/^[0-9a-f]{40}$/),
+      digest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+      url: SourceUrl.nullable(),
+      root: StorableText(SHORT).nullable(),
+      files: z.array(only({ path: z.string().refine(isNativePluginPath), fileId: Id("files") })).max(MAX_RUNNER_FILES),
+    })
+      .refine((n) => (n.url === null) === n.files.length > 0, { path: ["files"] })
+      .refine((n) => n.url !== null || n.root === null, { path: ["root"] })
+      .nullable(),
   }),
   /** From a skill site, which serves only its latest version: its files as they were installed travel. */
   z.strictObject({ ...installed, source: z.literal("site"), files: z.array(PackageFile).max(MAX_FILES) }),

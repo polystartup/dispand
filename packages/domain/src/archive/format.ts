@@ -1,4 +1,3 @@
-import { MAX_FILE_BYTES } from "@dispand/runner-protocol";
 import { z } from "zod";
 import {
   type Cell,
@@ -15,6 +14,7 @@ import {
 } from "../data/fields.ts";
 import { detectImage } from "../data/files.ts";
 import { isMessageKey, type MessageKey, type MessageValues, SayError } from "../messages/index.ts";
+import { MAX_RUNNER_BYTES } from "../plugins/fs.ts";
 import { DisplayName, oneLine, StorableText } from "../text.ts";
 
 // The workspace archive's layout, records and ceilings (`docs/architecture/workspace-archive.md`).
@@ -30,6 +30,8 @@ const GIB = 1024 * MIB;
 export const MAX_ENTRIES = 100_000;
 /** The rows entry, the only large one: `MAX_ROWS` rows of 2 KiB each. A file has its own limit, `MAX_FILE_BYTES`. */
 export const MAX_ENTRY_BYTES = 4 * GIB;
+/** The largest file the product keeps: one of a plugin's native files, all of which may take this. An upload has 10 MiB. */
+const MAX_FILE_BYTES = MAX_RUNNER_BYTES;
 /** The tables and fields entries, which the reader holds whole. */
 export const MAX_HELD_BYTES = 64 * MIB;
 /** The files entry: a record takes at most 1,684 bytes, with a name of 255 characters each escaped in six. */

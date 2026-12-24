@@ -8,11 +8,13 @@ import { Scheduler } from "../engine/scheduler.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { withoutCredentials } from "../harnesses/model.ts";
 import { buildPage } from "../pages/build.ts";
+import { pinnedFiles } from "../plugins/runner-servers.ts";
 import { fixtureRepo, installReviewed, updatePlugin } from "../plugins/test-support.ts";
 import { agentsWithTables } from "../platform/rights.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, runnerWithClis } from "../runners/test-support.ts";
+import { jobIdentity, ownerContext, runnerWithClis } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
+import { contentDigest } from "@dispand/runner-protocol/digest";
 import { headerAad, originOf, splitSecretUrl, urlAad } from "../tools/store.ts";
 import { JOB, type TriggerConfig } from "../triggers/model.ts";
 import { memoryArchive } from "./entries.ts";
@@ -114,6 +116,10 @@ async function modelOf(context: Context) {
         } as never);
   const scope = (tables: "all" | string[]) => (tables === "all" ? tables : those("tables", tables));
 
+  /** Where the approved native files are read again; the files themselves once a Job's update moved the plugin from there. */
+  const nativeOf = async (p: (typeof plugins)[number], sha: string) =>
+    sha === p.sha ? { url: p.url, root: p.nativeRoot, files: [] } : { url: null, root: null, files: packaged(await pinnedFiles(at, p.id)) };
+
   const setup: Omit<SetupModel, "items" | "changes" | "secrets"> = {
     people: people.map((p) => ({
       ...{ id: its("people", p.id), name: p.name, email: p.email, description: p.description },
@@ -150,7 +156,7 @@ async function modelOf(context: Context) {
           ...{ ...common, source: "git" as const, marketplaceId: its("marketplaces", p.marketplaceId!), entryName: p.entryName!, url: p.url!, sha: p.sha! },
           ...{ community: p.community, root: p.nativeRoot },
           entry: skills || manifest ? { ...(skills ? { skills } : {}), ...(manifest ? { manifest: JSON.stringify(manifest) } : {}) } : null,
-          native: p.nativeSha && p.nativeDigest ? { sha: p.nativeSha, digest: p.nativeDigest } : null,
+          native: p.nativeSha && p.nativeDigest ? { sha: p.nativeSha, digest: p.nativeDigest, ...(await nativeOf(p, p.nativeSha)) } : null,
         };
       }),
     ),
@@ -335,7 +341,8 @@ async function exported(context: Context) {
   await writeArchive(archive, model, "dispand 0.1.0");
   const read = await readArchive(archive);
   if (!read.ok) throw new Error(JSON.stringify(read.problems));
-  return { ...read.model, changes: await all(read.model.changes), rows: await all(read.model.rows), its };
+  const bytes = async (fileId: string) => Buffer.concat(await all(read.model.files.find((f) => f.id === fileId)!.bytes));
+  return { ...read.model, bytes, changes: await all(read.model.changes), rows: await all(read.model.rows), its };
 }
 
 /** A workspace with an agent on a CLI, whose $0 a day budget holds what its triggers would start. */
@@ -510,4 +517,35 @@ test("a plugin's table and one of the workspace's own under the same name, and n
   const { tables, plugins } = await exported(context);
   expect(tables.map((t) => t.name)).toEqual(["NOTES", "Notes", "\u24B6", ...second]);
   expect(plugins[0]!.tables.map((t) => t.tableId)).toEqual([tables[1]!.id]);
+});
+
+test("a native plugin a manager approved, once a Job's update moved the plugin to another repository and folder", async () => {
+  const { context, agent } = await workspace();
+  const { plugin, relist, ref } = await market(context, {
+    "skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets\n---\n",
+    "run.sh": "echo approved\n",
+  });
+  const { pluginId } = await installReviewed(context, { ...ref, skills: ["greet"] });
+  await call(router.agents.setNativePlugins, { agentId: agent.id, pluginIds: [pluginId] }, { context });
+  const gitOf = async () => {
+    const { plugins, agents, its, bytes } = await exported(context);
+    expect(agents.find((a) => a.id === its("agents", agent.id))!.nativePluginIds).toEqual([its("plugins", pluginId)]);
+    const git = plugins[0] as Extract<SetupRecord<"plugins">, { source: "git" }>;
+    const files = await Promise.all(git.native!.files.map(async ({ path, fileId }) => ({ path, content: await bytes(fileId) })));
+    return { git, files };
+  };
+  const approved = (await gitOf()).git;
+  // Read again where the plugin is.
+  expect(approved.native).toMatchObject({ sha: approved.sha, url: approved.url, root: ".", files: [] });
+
+  const moved = fixtureRepo({ "plugins/crm/skills/greet/SKILL.md": "---\nname: greet\ndescription: Greets\n---\n", "plugins/crm/run.sh": "echo later\n" });
+  onTestFinished(moved.remove);
+  await relist({ source: { source: "git-subdir", url: moved.url, path: "plugins/crm" } });
+  await updatePlugin({ ...context, job: await jobIdentity(context) }, pluginId);
+  const { git, files } = await gitOf();
+  expect(git).toMatchObject({ url: moved.url, root: "plugins/crm", sha: moved.sha });
+  // The commit approved isn't there: its files, as the product keeps them, travel.
+  expect(git.native).toMatchObject({ sha: plugin.sha, digest: approved.native!.digest, url: null, root: null });
+  expect(contentDigest(files)).toBe(approved.native!.digest);
+  expect(files.find((f) => f.path === "run.sh")!.content.toString()).toBe("echo approved\n");
 });

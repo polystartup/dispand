@@ -130,11 +130,15 @@ Any other fits a line. They are split rather than moved to files: a file counts 
 
 - **Plugins** travel as the smallest record they can be made from again. `git`: the repository and the commit it was
   installed at, and what its marketplace's entry says of it (`entry`: its skills' folders, and the parts of a manifest it
-  carries, as the text of their JSON, up to the 5 MiB the product reads of a marketplace's file), as that is in the marketplace's repository, which may be another and changes; what it offers, its definitions and
-  its own files are read from there. `site` (a skill site, which serves
-  only its latest version): with its files. `generated` (what an approved setup made): with the agents it drafted, as it has
-  no package. An element of a plugin keeps the plugin's values and which of them its owner changed (`plugin`); a table's are
-  in the plugin's record.
+  carries, as the text of their JSON, up to the 5 MiB the product reads of a marketplace's file), as that is in the
+  marketplace's repository, which may be another and changes; what it offers, its definitions and its own files are read
+  from there. The files a manager approved for agents' sessions (`native`) have a commit of their own, as a Job's update
+  moves the plugin without them, to another repository or folder too: `native` says where they are read again, its `url` and
+  `root`, while the plugin is at that commit, and holds the files the product keeps (`files`) once it isn't, as nothing says
+  any more where they were read. Either way an import takes them only if their content has the `digest` approved. `site` (a
+  skill site, which serves only its latest version): with its files. `generated` (what an approved setup made): with the
+  agents it drafted, as it has no package. An element of a plugin keeps the plugin's values and which of them its owner
+  changed (`plugin`); a table's are in the plugin's record.
 - **Triggers go on from where they were.** `enabled`, `nextFireAt`, `lastCheckedAt`, `pollCursor` and every item seen travel
   as they are, so an import turns on what was on, with no new baseline and no item twice. What was waiting is an item with
   the status `deferred`, or a change: `matched: false` when no trigger was matched with it yet, else `waitingTriggerIds`.
@@ -177,9 +181,9 @@ What is repaired (`REPAIRS` and `fitChange`):
   tool's `disabled` and `pollable` lose names twice in them, and past 200 the oldest its server no longer offers; an id a list
   holds twice is there once.
 - **An address that holds a secret.** A tool's, and its plugin's own (`upstream`), are written as the product shows them
-  (`splitSecretUrl`): the value of each parameter whose name says it is secret is that name. The caller gives the whole address
-  as the tool's `url` secret, whether the product had sealed it or not. Of the parts kept to mask it in answers, one that decodes
-  to what no text may hold goes.
+  (`splitSecretUrl`): the value of each parameter whose name says it is secret is that name. The caller gives the whole
+  address as the tool's `url` secret, whether the product had sealed it or not. Of the parts kept to mask it in answers, one
+  that decodes to what no text may hold goes.
 - **An entry's manifest** whose numbers are longer as the database gives them than in its file, and pass 5 MiB, is left out: the
   marketplace is read again anyway.
 - **Names an install on PGlite tells apart** (`Ⓐ` and `ⓐ`) and every reader takes for the same: the second table, field or tool
@@ -194,11 +198,12 @@ Before any entry is added, it checks:
   which record has which secret, and the ceilings of its entries.
 
 So items and changes are read more than once, and the rows once more when a page or a change names one: these streams must
-give their records again, and the same: each pass is counted and hashed, and one that differs from the first stops the writer.
-So the caller reads the whole workspace inside one `REPEATABLE READ` transaction, where every query sees the same data, a
-row deleted or an item added meanwhile included. Only the tables of the rows and files so named are kept. Each row is checked as it is written: its
-table, its files, and its parent where its table requires one. Only two checks are left to the caller, as they would take
-every row's id: that no two rows have the same one, and that the row a reference in another row names is there.
+give their records again, and the same: each pass is counted and hashed, and one that differs from the first stops the
+writer. So the caller reads the whole workspace inside one `REPEATABLE READ` transaction, where every query sees the same
+data, a row deleted or an item added meanwhile included. Only the tables of the rows and files so named are kept. Each row
+is checked as it is written: its table, its files, and its parent where its table requires one. Only two checks are left to
+the caller, as they would take every row's id: that no two rows have the same one, and that the row a reference in another
+row names is there.
 
 ## Reading
 
@@ -233,7 +238,7 @@ The ceilings (`format.ts`) are checked from the manifest, then again while readi
 | The setup's entries but items and changes, together | 512 MiB, and 5,000,000 values |
 | An item's content; its key | 1.5 MiB and 2,000 bytes; 16 KiB |
 | A poll's arguments; a sign-in's client, tokens or discovery | 48 KiB; 256 KiB each, as JSON |
-| A file | 10 MiB, as an upload |
+| A file | 11 MiB, as much as a plugin's native files take; an upload has 10 |
 | All entries together | 16 GiB |
 | A line: one record, or a part of one | 1 MiB |
 | Lists and objects in a line of tables, fields, rows or files | 202: a row's own, its cells, and a list of files in each of 200 |
@@ -313,7 +318,8 @@ neither the setup's entries nor their counts reads as a workspace with none.
 - **Format (tables, rows, files):** `tables`, `fields`, `rows`, `attachments`.
 - **Setup:** `user` (name, address, description; passwords never), `workspaces` (its name), `workspace_members` (roles), `workspace_invitations` (no token), `workspace_settings`, `harnesses`, `marketplaces`, `tools`, `plugins`, `plugin_files`, `plugin_native_files`, `skill_packages`, `skill_package_tools`, `skills`, `skill_files`, `skill_file_upstream`, `agents`, `agent_skills`, `agent_tools`, `agent_tables`, `agent_consults`, `agent_escalations`, `agent_native_plugins`, `agent_tool_decisions`, `triggers`, `schedules`, `poll_items`, `events` (those not yet matched or still waiting for a Job), `workflows` and their current `workflow_versions`, the workspace's `pages` and `page_versions`, shared `memories`, `spending_limits`, `model_prices`, `runners` (name only).
 - **History and private records (a later piece):** `events` already processed, earlier `workflow_versions`, a person's own `pages`, `widgets` (on those pages only), `page_pins`, private `memories`, `memory_revisions`, `runs`, `step_runs`, `messages`, `message_parts`, `artifacts`, `artifact_consents`, `conversation_reads`, `chat_queue`, `cloud_sessions`, `questions`, `proposals`, `setup_steps`, `plugin_conflicts`, `roots`, `trigger_fires`, `schedule_fires`, `event_fires`, `polls`, `audit`, `spending`, `spending_calls`.
-- **Follow their runner or person (a later piece that moves runners):** `subscription_enrollments`, `subscription_limits`, `personal_grants`.
+- **Follow their runner or person (a later piece that moves runners):** `subscription_enrollments`, `subscription_limits`,
+  `personal_grants`.
 - **Stay in the install:** `directory_skills` (a cache, read again by the next search: the community mark travels on each plugin and skill); `organizations`, `organization_members` (they belong to the install); `session`, `account`, `verification` (signed per install, and passwords never leave it); `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_refresh_token`, `oauth_access_token`, `oauth_consent`, `oauth_client_assertion`, `connector_grants` (connected AI apps connect again: tokens are bound to the old address and stored as hashes); `push_keys`, `push_subscriptions`, `push_deliveries` (bound to the old install's notification key); `runner_pair_requests`, `subscription_challenges`, `spending_reservations` (they last minutes, and die with their request or process).
 
 ## What it never holds
@@ -326,6 +332,16 @@ encrypted container. It never holds:
 - the ids of the database, of users and of workspaces. Cells, files and other texts hold what people put in them, and are
   exported as they are.
 
+What the product doesn't keep, an archive can't hold:
+
+- **A plugin's marketplace entry as it was at its install.** Only the last sync's is stored, so `entry` is today's: when the
+  marketplace changed it since, reading the installed commit with it may give other parts of the plugin, or none. What was made
+  from the plugin (its skills with their files, its tools, its agents) has its own record and doesn't depend on it. The next
+  update reads both anew.
+- **Where native files were read, once a Job's update moved their plugin.** They travel instead. One case can't be told: an
+  update to the same commit at another folder. The files read there don't have the digest approved, so an import leaves the
+  plugin without native files until a manager approves it again.
+
 Not in it yet: what happened (conversations, Jobs and runs, the changes of Jobs that a trigger on Jobs still has to see, a
-workflow's earlier versions, a memory's earlier revisions, polls, the Audit, spending), and each person's private things (their own pages with their widgets, their pins, their
-private memory).
+workflow's earlier versions, a memory's earlier revisions, polls, the Audit, spending), and each person's private things
+(their own pages with their widgets, their pins, their private memory).
