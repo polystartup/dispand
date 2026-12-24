@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from "node:util";
 import { expect, onTestFinished, test } from "vitest";
 import { AUDIT_ACTIONS } from "../audit/model.ts";
 import { type EntryReader, type EntryWriter, type MemoryArchive, memoryArchive } from "./entries.ts";
-import { fileEntry, HISTORY_KINDS, type HistoryKind, recordsEntry } from "./format.ts";
+import { fileEntry, HISTORY_KINDS, type HistoryKind, marksOf, MAX_RECORD_CHARACTERS, recordsEntry } from "./format.ts";
 import type { HistoryRecord } from "./history.ts";
 import { inCode } from "./ids.ts";
 import { readArchive } from "./read.ts";
@@ -338,6 +338,19 @@ test("a record of many long texts gives its own entries to as many as it takes t
   const longer = outputs.with(59, { name: "o59", value: "z".repeat(1_500_000) });
   const mixed = (await readHistory(await withHistory({ steps: past.steps.with(2, { ...past.steps[2]!, outputs: longer }) }))).steps[2]!.outputs!;
   expect(mixed.map((o) => (o.value as { textId?: string }).textId)).toEqual(longer.map((_, i) => `tx${i + 1}`));
+});
+
+test("a record as large as one may be, less what its parts repeat, is one the reader takes", { timeout: 120_000 }, async () => {
+  const past = history();
+  const outputs = Array.from({ length: 46 }, (_, i) => ({ name: `o${i}`, value: "x".repeat(890_000) }));
+  const step = { ...past.steps[2]!, outputs };
+  // The keys and texts of the record alone are a hundred under the ceiling: each of its parts has the id and some keys again.
+  const { characters } = marksOf(Buffer.from(JSON.stringify(step)));
+  outputs[45] = { name: "o45", value: "x".repeat(890_000 + MAX_RECORD_CHARACTERS - 100 - characters) };
+  const archive = await withHistory({ steps: past.steps.with(2, step) });
+  const read = (await readHistory(archive)).steps[2]!.outputs!;
+  for (const [i, { value }] of read.entries())
+    expect((typeof value === "string" ? value : await textOf(archive, value)) === outputs[i]!.value, `o${i}`).toBe(true);
 });
 
 test("no secret, token or trace of the install is in a history, whatever its records carry", async () => {
