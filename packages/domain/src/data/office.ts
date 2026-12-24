@@ -1,0 +1,140 @@
+import { execFile } from "node:child_process";
+import { inSpan, meter, tracer } from "../telemetry/index.ts";
+
+// The one reader of Word (`.docx`) and Excel (`.xlsx`, `.xlsm`) files. A file may come from anyone, so nothing of it is opened in the
+// server's own process: a child reads it (`officeRead`), and decides what it is by its bytes, never by its name.
+
+const traces = tracer("files");
+const counts = meter("files");
+
+/** How long, and with how much memory, the child may read one file, and how much it may answer. */
+const READ_MS = 10_000;
+const READ_HEAP_MB = 128;
+/** All of the child's memory, not its heap alone: what a zip inflates to is held outside the heap, and its declared sizes can lie. */
+const READ_RSS_MB = 384;
+const READ_OUTPUT_BYTES = 8 * 1024 * 1024;
+
+type OfficeKind = "word" | "excel";
+/** Why a file wasn't read: not Word or Excel, encrypted, `.doc` or `.xls`, past the child's limits, or broken. */
+export type OfficeReason = "not-office" | "protected" | "old-format" | "too-complex" | "unreadable";
+export type OfficeRefusal = { kind?: OfficeKind; reason: OfficeReason };
+export type OfficeText = { kind: OfficeKind; text: string };
+/** One sheet's header (its first row with a value) and the rows after it, and the name of every sheet. */
+type OfficeSheet = { kind: "excel"; sheets: string[]; header: string[]; rows: string[][] };
+
+/**
+ * The child: the file on stdin; on stdout what it is, on a line, then the answer in JSON. It starts by watching its own memory from a
+ * thread, which a busy read doesn't hold back. mammoth's `extractRawText` puts each cell of a table on lines of its own, so the
+ * document it parsed is read through its `transformDocument` hook instead, and emptied: no HTML is made.
+ */
+const READ_SCRIPT = `
+import { once } from "node:events";
+import { Worker } from "node:worker_threads";
+const [want, maxRss, fflate, mammoth, excel] = process.argv.slice(1);
+const { text, sheet } = JSON.parse(want);
+const answer = (value) => process.stdout.write(JSON.stringify(value), () => process.exit(0));
+await once(new Worker(
+  "setInterval(() => process.memoryUsage.rss() > " + maxRss + " && process.kill(process.pid, 'SIGKILL'), 5)",
+  { eval: true },
+), "online");
+const chunks = [];
+for await (const c of process.stdin) chunks.push(c);
+const bytes = Buffer.concat(chunks);
+
+const oneLine = (s) => s.replace(/\\s+/g, " ").trim();
+const words = (el) => {
+  if (el.type === "text") return el.value;
+  if (el.type === "tab") return "\\t";
+  if (el.type === "break") return "\\n";
+  if (el.type === "tableRow") return el.children.map((c) => oneLine(words(c))).join("\\t") + "\\n";
+  return (el.children ?? []).map(words).join("") + (el.type === "paragraph" ? "\\n" : "");
+};
+const cell = (v) => (v === null ? "" : v instanceof Date ? (isNaN(v) ? "" : v.toISOString().slice(0, 10)) : oneLine(String(v)));
+
+async function read(kind) {
+  if (kind === "word") {
+    if (!text) throw new Error("not a workbook");
+    let found = "";
+    const { default: { convertToHtml } } = await import(mammoth);
+    await convertToHtml({ buffer: bytes }, { transformDocument: (doc) => ((found = words(doc)), { ...doc, children: [] }) });
+    return { text: found };
+  }
+  const { default: readXlsx } = await import(excel);
+  const sheets = await readXlsx(bytes);
+  if (text) return { text: sheets.map((s) => "Sheet: " + s.sheet + "\\n" + s.data.map((r) => r.map(cell).join("\\t") + "\\n").join("")).join("\\n") };
+  const one = sheet === undefined ? sheets[0] : sheets.find((s) => s.sheet === sheet);
+  const rows = one.data.map((r) => r.map(cell));
+  const first = rows.findIndex((r) => r.some((c) => c !== ""));
+  return { sheets: sheets.map((s) => s.sheet), header: rows[first] ?? [], rows: first < 0 ? [] : rows.slice(first + 1) };
+}
+
+function kindOf() {
+  if (bytes.readUInt32BE(0) === 0xd0cf11e0) return { reason: bytes.includes(Buffer.from("EncryptionInfo", "utf16le")) ? "protected" : "old-format" };
+  if (bytes.readUInt32BE(0) !== 0x504b0304) return { reason: "not-office" };
+  const name = "[Content_Types].xml";
+  // As much as the zip says it holds, and never more than 1 MiB.
+  const types = unzipSync(bytes, { filter: (f) => f.name === name && f.originalSize <= 1048576 })[name];
+  const said = types ? Buffer.from(types).toString() : "";
+  if (said.includes("wordprocessingml.document.main+xml") || said.includes("ms-word.document.macroEnabled.main+xml")) return { kind: "word" };
+  if (said.includes("spreadsheetml.sheet.main+xml") || said.includes("ms-excel.sheet.macroEnabled.main+xml")) return { kind: "excel" };
+  return { reason: "not-office" };
+}
+
+const { unzipSync } = await import(fflate);
+try {
+  const { kind, reason } = kindOf();
+  process.stdout.write((kind ?? "") + "\\n");
+  answer(reason ? { reason } : await read(kind));
+} catch (err) {
+  // A string, an array or a stack past what the engine holds.
+  answer({ reason: err instanceof RangeError ? "too-complex" : "unreadable" });
+}`;
+
+/** Whether the first bytes are a zip's or an OLE file's, which Office files are: only then is the child asked. */
+export const isOffice = (bytes: Uint8Array) => ["504b0304", "d0cf11e0"].includes(Buffer.from(bytes.subarray(0, 4)).toString("hex"));
+
+function inChild(bytes: Uint8Array, want: object): Promise<OfficeText | OfficeSheet | OfficeRefusal> {
+  const libraries = [import.meta.resolve("fflate"), import.meta.resolve("mammoth"), import.meta.resolve("read-excel-file/node")];
+  // Its permissions leave it no network, no process and no write.
+  const flags = [`--max-old-space-size=${READ_HEAP_MB}`, "--permission", "--allow-fs-read=*", "--allow-worker", "--input-type=module"];
+  return new Promise((resolve) => {
+    const child = execFile(
+      process.execPath,
+      [...flags, "-e", READ_SCRIPT, JSON.stringify(want), String(READ_RSS_MB * 1024 * 1024), ...libraries],
+      { env: {}, timeout: READ_MS, killSignal: "SIGKILL", maxBuffer: READ_OUTPUT_BYTES },
+      (err, stdout) => {
+        const end = stdout.indexOf("\n");
+        const kind = end > 0 ? { kind: stdout.slice(0, end) as OfficeKind } : {};
+        if (!err) return resolve({ ...kind, ...(JSON.parse(stdout.slice(end + 1)) as OfficeText | OfficeSheet | SheetRefusal) });
+        // Killed at a limit (time, memory, output) or ended by V8 at its heap's.
+        resolve({ ...kind, reason: err.signal || err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ? "too-complex" : "unreadable" });
+      },
+    );
+    child.stdin?.on("error", () => undefined).end(bytes);
+  });
+}
+
+/**
+ * What a Word or Excel file holds, for a model (`text`: a document's paragraphs and tables, a workbook's sheets one after the other) or
+ * as one sheet (the first, or the one named), or why it can't be read. Read in a child process with no environment and no network, 128 MB
+ * of heap (384 MB of memory in all), 10 seconds and 8 MB of answer: past any of them the child is killed, and the file is `too-complex`. Macros
+ * are never opened, links never followed, and a formula is its saved value.
+ */
+export function officeRead(bytes: Uint8Array, want: { text: true }): Promise<OfficeText | OfficeRefusal>;
+export function officeRead(bytes: Uint8Array, want: { sheet?: string }): Promise<OfficeSheet | OfficeRefusal>;
+export function officeRead(bytes: Uint8Array, want: { text?: true; sheet?: string }): Promise<OfficeText | OfficeSheet | OfficeRefusal> {
+  const asked = { "dispand.office.want": want.text ? "text" : "sheet", "dispand.office.bytes": bytes.length };
+  return inSpan(
+    traces,
+    "office.read",
+    asked,
+    () => "OfficeReadError",
+    async (span) => {
+      const read = await inChild(bytes, want);
+      const outcome = { ...(read.kind ? { "dispand.office.kind": read.kind } : {}), "dispand.result": "reason" in read ? read.reason : "ok" };
+      span.setAttributes(outcome);
+      counts.counter("dispand.office.read").add(1, outcome);
+      return read;
+    },
+  );
+}

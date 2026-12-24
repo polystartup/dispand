@@ -30,6 +30,8 @@ export const METRICS = {
   "dispand.runner.plugin_files": ["dispand.result"],
   // A Job's read of a file (`platform/files-read.ts`): ok (a model call carries it), cli (its runner copied it), not-found, no-session, old-runner, refused or unreached.
   "dispand.files.read": ["dispand.result"],
+  // A Word or Excel file opened by the reader (`data/office.ts`): ok, not-office, protected, old-format, too-complex or unreadable; its kind, when known.
+  "dispand.office.read": ["dispand.result", "dispand.office.kind"],
   // A Job's file handed over in its chat (`platform/files-save.ts`): ok, invalid, not-found, refused (a limit) or failed.
   "dispand.files.saved": ["dispand.result"],
   // A runner's copy of a file a session's agent read into its run folder (`files.fetch`): ok, refused or failed.

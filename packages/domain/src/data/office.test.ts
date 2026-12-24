@@ -1,0 +1,146 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, expect, onTestFinished, test } from "vitest";
+import { stopTelemetry } from "../telemetry/index.ts";
+import { captureTelemetry } from "../telemetry/testing.ts";
+import { officeRead } from "./office.ts";
+import { bomb, cellText, docx, ole, wordP, wordTable, xlsx, zipOf } from "../cloud/test-office.ts";
+
+// The one reader of Word and Excel files, on crafted ones: what it reads, and every way a file is refused.
+
+afterEach(() => stopTelemetry());
+
+const text = (bytes: Uint8Array) => officeRead(bytes, { text: true });
+
+test("a Word document reads as its paragraphs, one per line, and its tables as tab-separated rows", async () => {
+  const body = `${wordP("Offer &amp; terms")}${wordTable([
+    ["Item", "Price"],
+    ["Desk", "120"],
+  ])}${wordP("Signed.")}`;
+  expect(await text(docx(body))).toEqual({ kind: "word", text: "Offer & terms\nItem\tPrice\nDesk\t120\nSigned.\n" });
+});
+
+test("a Word document reads as it stands: insertions kept, deletions and comments left out, a line break and a tab kept", async () => {
+  const body =
+    '<w:p><w:r><w:t>One</w:t><w:br/><w:t>two</w:t><w:tab/><w:t>three</w:t></w:r><w:ins w:id="1"><w:r><w:t> added</w:t></w:r></w:ins><w:del w:id="2"><w:r><w:delText> removed</w:delText></w:r></w:del><w:r><w:commentReference w:id="0"/></w:r></w:p>';
+  expect(await text(docx(body))).toEqual({ kind: "word", text: "One\ntwo\tthree added\n" });
+});
+
+test("a cell of several paragraphs stays one cell of its row", async () => {
+  const cell = `<w:tbl><w:tr><w:tc>${wordP("a")}${wordP("b")}</w:tc><w:tc>${wordP("c")}</w:tc></w:tr></w:tbl>`;
+  expect(await text(docx(cell))).toEqual({ kind: "word", text: "a b\tc\n" });
+});
+
+// 46030 is 2026-01-08 in a workbook's count of days.
+const INVOICES = [
+  `<row r="1">${cellText("Client")}${cellText("Due")}${cellText("Total")}${cellText("Paid")}</row>`,
+  `<row r="2">${cellText("Acme")}<c s="1"><v>46030</v></c><c><v>1234.5</v></c><c t="b"><v>1</v></c></row>`,
+  `<row r="3">${cellText("Sum")}<c/><c><f>SUM(C2:C2)</f><v>1234.5</v></c><c><f>NOW()</f></c></row>`,
+].join("");
+
+test("a workbook reads sheet by sheet, its dates as yyyy-mm-dd, a formula as its saved value and nothing when it has none", async () => {
+  const notes = `<row r="1">${cellText("one\ntwo")}</row>`;
+  expect(
+    await text(
+      xlsx([
+        ["Invoices", INVOICES],
+        ["Notes", notes],
+      ]),
+    ),
+  ).toEqual({
+    kind: "excel",
+    text: "Sheet: Invoices\nClient\tDue\tTotal\tPaid\nAcme\t2026-01-08\t1234.5\ttrue\nSum\t\t1234.5\t\n\nSheet: Notes\none two\n",
+  });
+});
+
+test("one sheet reads as its header and rows, with the names of them all: the first, or the one named", async () => {
+  const file = xlsx([
+    ["Invoices", INVOICES],
+    ["Notes", `<row r="2">${cellText("Note")}</row><row r="3">${cellText("Call")}</row>`],
+  ]);
+  expect(await officeRead(file, {})).toEqual({
+    kind: "excel",
+    sheets: ["Invoices", "Notes"],
+    header: ["Client", "Due", "Total", "Paid"],
+    rows: [
+      ["Acme", "2026-01-08", "1234.5", "true"],
+      ["Sum", "", "1234.5", ""],
+    ],
+  });
+  expect(await officeRead(file, { sheet: "Notes" })).toMatchObject({ header: ["Note"], rows: [["Call"]] });
+  expect(await officeRead(file, { sheet: "Gone" })).toEqual({ kind: "excel", reason: "unreadable" });
+  expect(await officeRead(docx(wordP("x")), {})).toEqual({ kind: "word", reason: "unreadable" });
+});
+
+test("a workbook with macros is read as its values, its VBA part left alone", async () => {
+  const file = xlsx([["Data", `<row r="1">${cellText("kept")}</row>`]], { macros: true, extra: { "xl/vbaProject.bin": ole(false) } });
+  expect(await text(file)).toEqual({ kind: "excel", text: "Sheet: Data\nkept\n" });
+});
+
+test("a link to another workbook is never fetched: the value saved here is read", async () => {
+  let asked = 0;
+  const server = createServer((_req, res) => (asked++, res.end())).listen(0, "127.0.0.1");
+  onTestFinished(() => void server.close());
+  await new Promise((resolve) => server.once("listening", resolve));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/other.xlsx`;
+  const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const file = xlsx([["Data", `<row r="1"><c><f>[1]Sheet1!A1</f><v>7</v></c></row>`]], {
+    links: `<Relationship Id="x1" Type="${REL}/externalLink" Target="externalLinks/externalLink1.xml"/>`,
+    extra: {
+      "xl/externalLinks/externalLink1.xml": `<externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${REL}"><externalBook r:id="rId1"/></externalLink>`,
+      "xl/externalLinks/_rels/externalLink1.xml.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/externalLinkPath" Target="${url}" TargetMode="External"/></Relationships>`,
+    },
+  });
+  expect(await text(file)).toEqual({ kind: "excel", text: "Sheet: Data\n7\n" });
+  expect(asked).toBe(0);
+});
+
+test("a sheet of 100,000 rows is read whole", async () => {
+  const rows = Array.from({ length: 100_000 }, (_, i) => `<row r="${i + 1}"><c><v>${i}</v></c>${cellText(`name ${i}`)}<c s="1"><v>46030</v></c></row>`);
+  const read = await text(xlsx([["Big", rows.join("")]]));
+  expect("text" in read && read.text.split("\n").at(-2)).toBe("99999\tname 99999\t2026-01-08");
+});
+
+test.each([
+  ["word", false, "too-complex"],
+  ["word", true, "too-complex"],
+  ["excel", false, "too-complex"],
+  // The workbook's library inflates no more than the 100 bytes declared, then finds no workbook in them.
+  ["excel", true, "unreadable"],
+] as const)("a %s zip bomb (its declared size a lie: %s) ends as %s within the time limit, this process untouched", async (kind, lie, reason) => {
+  const file = bomb(kind, 600, lie);
+  expect(file.length).toBeLessThan(1024 * 1024);
+  const before = process.memoryUsage().rss;
+  const started = performance.now();
+  expect(await text(file)).toEqual({ kind, reason });
+  expect(performance.now() - started).toBeLessThan(11_000);
+  expect(process.memoryUsage().rss - before).toBeLessThan(100 * 1024 * 1024);
+});
+
+test("a file with a password, an old format, another zip, a renamed image and a broken file each get their reason", async () => {
+  expect(await text(ole(true))).toEqual({ reason: "protected" });
+  expect(await text(ole(false))).toEqual({ reason: "old-format" });
+  expect(await text(zipOf({ "notes.txt": "hi" }))).toEqual({ reason: "not-office" });
+  expect(await text(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toEqual({ reason: "not-office" });
+  expect(await text(docx(wordP("cut short")).subarray(0, 200))).toEqual({ reason: "unreadable" });
+  expect(
+    await text(zipOf({ "[Content_Types].xml": '<Override ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' })),
+  ).toEqual({
+    kind: "excel",
+    reason: "unreadable",
+  });
+});
+
+test("a read is traced and counted by kinds, outcome and size, never by a sheet's name, a cell or a text", async () => {
+  const t = await captureTelemetry();
+  const file = xlsx([["Salaries-sentinel", `<row r="1">${cellText("cell-sentinel")}</row>`]]);
+  await text(file);
+  await text(ole(true));
+  expect(t.spans().map((s) => [s.name, s.attributes])).toEqual([
+    ["office.read", { "dispand.office.want": "text", "dispand.office.kind": "excel", "dispand.result": "ok", "dispand.office.bytes": file.length }],
+    ["office.read", { "dispand.office.want": "text", "dispand.result": "protected", "dispand.office.bytes": ole(true).length }],
+  ]);
+  const all = await t.all();
+  expect(all).toContain("dispand.office.read");
+  expect(all).not.toContain("sentinel");
+});
