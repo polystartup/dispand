@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { type ServerToRunner, STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
+import { PROTOCOL_VERSION, type ServerToRunner } from "@dispand/runner-protocol";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { audit, directorySkills, plugins, runners, runs, skillPackages } from "../db/schema.ts";
@@ -41,7 +41,7 @@ async function setup({ listed = true, skills = [] as string[] } = {}) {
   const { runnerId } = await runnerWithClis(context);
   await context.db
     .update(runners)
-    .set({ protocolVersion: STEERED_START_PROTOCOL, clis: { claude: "2.1.248", sandboxed: true, modelKeys: ["anthropic"] } })
+    .set({ protocolVersion: PROTOCOL_VERSION, clis: { claude: "2.1.248", sandboxed: true, modelKeys: ["anthropic"] } })
     .where(eq(runners.id, runnerId));
   const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
   const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context });

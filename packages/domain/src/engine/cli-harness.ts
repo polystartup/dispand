@@ -1,5 +1,6 @@
 import {
   mcpActionName,
+  NATIVE_VIEW_PROTOCOL,
   parseRule,
   type Answer,
   type Grant,
@@ -13,7 +14,7 @@ import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { DataEvents } from "../data/events.ts";
 import type { FileStore } from "../data/file-store.ts";
 import type { Db } from "../db/client.ts";
-import { agents, messages, plugins, questions, runs, stepRuns, type MessageFile } from "../db/schema.ts";
+import { agents, messages, plugins, questions, runners, runs, stepRuns, type MessageFile } from "../db/schema.ts";
 import { inRunScope, inScope, SYSTEM } from "../db/scope.ts";
 import { MAX_SESSION_SKILLS, runnerServers, sessionTooling, type Tooling } from "./tooling.ts";
 import { runnerForRun } from "./session-harness.ts";
@@ -22,7 +23,7 @@ import { exposedName } from "../platform/exposed.ts";
 import { jobTokenOf } from "../platform/token.ts";
 import { jobMemoryFiles } from "../memory/read.ts";
 import { logError } from "../log.ts";
-import { meter } from "../telemetry/index.ts";
+import { emitLog, meter } from "../telemetry/index.ts";
 import type { NumberedInput, RunnerHub } from "../runners/hub.ts";
 import { Engine } from "./engine.ts";
 import { attributed, chatFiles } from "./answers.ts";
@@ -147,11 +148,20 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
     read?: Tooling,
   ): Promise<Pick<SessionStart, "skills" | "mcpServers" | "nativePlugins"> & { unasked: string[] }> {
     const tooling = read ?? (await sessionTooling(db, sessionId));
+    // Only to a runner that loads from them the parts their review screen listed (`NATIVE_VIEW_PROTOCOL`).
+    const [runner] = tooling.nativePlugins.length ? await db.select({ protocol: runners.protocolVersion }).from(runners).where(eq(runners.id, runnerId)) : [];
+    const nativePlugins = (runner?.protocol ?? 0) >= NATIVE_VIEW_PROTOCOL ? tooling.nativePlugins : [];
+    if (nativePlugins.length < tooling.nativePlugins.length)
+      emitLog("engine", "warn", "native plugins left out for an older runner", {
+        "dispand.session.id": sessionId,
+        "dispand.runner.id": runnerId,
+        "dispand.plugin.count": tooling.nativePlugins.length,
+      });
     kind ??= (await db.select({ harness: stepRuns.harness }).from(stepRuns).where(eq(stepRuns.sessionId, sessionId)))[0]?.harness?.kind;
     // What the session's own run holds: the runner's fetch of each is served for this session (`skills/runner-access.ts`).
     return {
       skills: tooling.skills.slice(0, MAX_SESSION_SKILLS),
-      ...(tooling.nativePlugins.length ? { nativePlugins: tooling.nativePlugins } : {}),
+      ...(nativePlugins.length ? { nativePlugins } : {}),
       mcpServers: startServers(tooling, runnerId, kind),
       // The actions the agent lets run unasked, under the names the tools endpoint lists them:
       // the CLI doesn't prompt for these. As many as the protocol carries; it prompts for the

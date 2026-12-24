@@ -49,7 +49,7 @@ export type HarnessCommand = z.infer<typeof HarnessCommands>[number];
  * Sent by the runner as the `Dispand-Protocol` header when it connects. Bumped by every change to
  * the messages; the hub turns away runners older than `OLDEST_PROTOCOL_VERSION`.
  */
-export const PROTOCOL_VERSION = 56;
+export const PROTOCOL_VERSION = 57;
 /**
  * The oldest runner the hub still takes: every message the server sends is one it parses and honors,
  * and what it sends lacks only fields the server can do without (48 added a call's `args`, 49 a command's
@@ -61,6 +61,11 @@ export const OLDEST_PROTOCOL_VERSION = 47;
 export const servedProtocol = (version: number) => version >= OLDEST_PROTOCOL_VERSION && version <= PROTOCOL_VERSION;
 /** The first version whose runners mark an action read-only only as `marksReadOnly` does: an older runner's marks count for nothing. */
 export const OPEN_WORLD_PROTOCOL = 56;
+/**
+ * The first version whose runners load from a native plugin only the parts its review screen lists (`plugin-parts.ts`):
+ * the server names native plugins only in a start to one. An older runner would load parts the screen leaves out.
+ */
+export const NATIVE_VIEW_PROTOCOL = 57;
 /** The first version whose runners take a steered start (`steered`): the server sends steering text only to a session on one. */
 export const STEERED_START_PROTOCOL = 46;
 /**

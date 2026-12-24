@@ -351,10 +351,13 @@
   },
   "native": {
     "title": "Runs natively",
-    "description": "What this revision runs in the conversations it is granted to, without asking: its hooks, its servers' launches and the files they run. Approving approves exactly this.",
+    "description": "What this revision runs in the conversations it is granted to, without asking: its hooks, its servers (MCP and language servers), its monitors, the commands it puts on the agent's path and the files they run. Approving approves exactly this.",
     "kind": {
       "hook": "Hook",
       "server": "Server",
+      "lsp": "Language server",
+      "monitor": "Monitor",
+      "command": "Command on the agent's path",
       "file": "File",
       "unreadable": "Declaration",
       "declaration": "Declaration",
