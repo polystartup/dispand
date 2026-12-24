@@ -8,12 +8,13 @@ here, and by whether it takes that party further than this page says.
 
 **Reaches:** the pages and static files (the runner's installer among them), sign-in, the procedures that need no session (first-run setup and its
 status, a password reset with the setup code, a new account's preview and sign-up through an invitation), runner pairing
-(`POST /runner/pair` and `/runner/pair-collect`), webhook URLs (`POST /hooks/<secret>`), the OAuth callback and client metadata, the health check, and `/mcp`
+(`POST /runner/pair` and `/runner/pair-collect`), webhook URLs (`POST /hooks/<secret>`), the OAuth callback and client metadata, the health check, the read API's OpenAPI document
+(`GET /api/v1/openapi.json`, the same for every install of a version), and `/mcp`
 with its protected resource metadata, which answer anyone without a connector token only with the 401 that starts
 sign-in.
 
-**What Dispand does:** every other procedure and endpoint asks for a session, a runner's token or a
-Job's token. Setup, and a password reset, need the server's setup code, and wrong codes and wrong sign-ins are throttled
+**What Dispand does:** every other procedure and endpoint asks for a session, a runner's token, a
+Job's token or, on `/api/v1`, an access token. Setup, and a password reset, need the server's setup code, and wrong codes and wrong sign-ins are throttled
 per `X-Real-IP`. A pairing request is collected only with its machine's secret, once a manager
 approved it; an invitation token is single-use or replaced on reissue; both expire. [browser.md](browser.md), [runner.md](runner.md), [workspaces.md](workspaces.md).
 
@@ -111,8 +112,8 @@ tries for them: as read-only access at the gate for members and managers, as not
   actions on or off for the whole workspace, chooses what polls may read, and connects a tool by
   OAuth, which shares that account with everyone in it, with the client the tool already has;
 - access tokens of their own for that workspace (`tokens/`), each until its end date (at most 365 days) for the read groups
-  they chose. Nothing takes one yet: the read API that will is a later change. Whoever holds one acts as the person
-  within those groups, so a copied token is theirs to revoke, or a manager's;
+  they chose. Whoever holds one reads as the person through `/api/v1`, within those groups and what the person may read
+  then, never a conversation, and changes nothing (600 calls an hour, [browser.md](browser.md)): a copied token is theirs to revoke, or a manager's;
 - the machine of a runner the workspace has, through its agents: the permission questions of a Job a
   member started go to that member, and answering one asks for no role. An approved command runs as
   the runner machine's user on the bare install, and inside the session's worker in the container

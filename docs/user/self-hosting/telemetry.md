@@ -80,6 +80,7 @@ and a duration in `_milliseconds` (`dispand.model.calls` is `dispand_model_calls
 | `dispand.rpc.duration` | API calls, by method and result. |
 | `dispand.runner.connections`, `dispand.runner.disconnects` | Runner connections by result (`accepted`, `outdated`...), and disconnects. |
 | `dispand.model.calls`, `dispand.model.duration`, `dispand.model.tokens` | Cloud model calls by kind of harness and result, their duration, and tokens by direction. |
+| `dispand.api.calls` | Calls to the read API by group, and whether they were let in, unauthorized, forbidden or past the limit. |
 | `dispand.audit.rows`, `dispand.audit.swept`, `dispand.retention.removed`, `dispand.people.purged` | Audit rows written and swept, content removed by retention, people deleted for good. |
 | `dispand.secrets.reseals` | Secrets sealed again at start. |
 
