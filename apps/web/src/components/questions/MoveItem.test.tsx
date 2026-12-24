@@ -72,7 +72,45 @@ test("the picker searches by name", async () => {
   expect(within(dialog).queryByRole("option", { name: "Alex, Member" })).toBeNull();
   expect(within(dialog).getByRole("option", { name: "Noor, Manager" })).toBeTruthy();
   await userEvent.type(within(dialog).getByRole("searchbox"), "zzz");
-  expect(within(dialog).getByText("No one by that name.")).toBeTruthy();
+  // Said politely, in a line that was there before; no list without an option.
+  expect(within(dialog).getByRole("status").textContent).toBe("No one by that name.");
+  expect(within(dialog).queryByRole("listbox")).toBeNull();
+});
+
+test("the people are one Tab stop: arrows, Home and End move in the list, and the one picked is where Tab comes back", async () => {
+  fake.questions.receivers.mockResolvedValue([...people, { id: "u_zoe", name: "Zoe", role: "member" as const }]);
+  mount({ pass: true });
+  const dialog = await openPass();
+  const option = (name: string) => within(dialog).getByRole("option", { name });
+  await within(dialog).findByRole("option", { name: "Alex, Member" });
+  const [alex, noor, zoe] = [option("Alex, Member"), option("Noor, Manager"), option("Zoe, Member")];
+  const stops = () => [alex, noor, zoe].map((o) => o.tabIndex);
+  expect(stops()).toEqual([0, -1, -1]);
+  await userEvent.click(within(dialog).getByRole("searchbox"));
+  await userEvent.tab();
+  expect(document.activeElement).toBe(alex);
+  for (const [key, to] of [
+    ["ArrowDown", noor],
+    ["End", zoe],
+    ["ArrowDown", zoe],
+    ["ArrowUp", noor],
+    ["Home", alex],
+    ["ArrowUp", alex],
+    ["ArrowDown", noor],
+  ] as const) {
+    await userEvent.keyboard(`{${key}}`);
+    expect(document.activeElement, key).toBe(to);
+  }
+  expect(stops()).toEqual([-1, 0, -1]);
+  await userEvent.keyboard("{Enter}");
+  expect(noor.getAttribute("aria-selected")).toBe("true");
+  await userEvent.tab();
+  expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
+  await userEvent.tab({ shift: true });
+  expect(document.activeElement).toBe(noor);
+  // One found by name is the stop when the last one isn't among them.
+  await userEvent.type(within(dialog).getByRole("searchbox"), "zo");
+  expect(option("Zoe, Member").tabIndex).toBe(0);
 });
 
 test("it shows the first 50 matches and says to type for more", async () => {
@@ -130,6 +168,28 @@ test("the button is disabled while the pass is sent, so a second press sends not
   await waitFor(() => expect(button.disabled).toBe(true));
   await userEvent.click(button);
   expect(fake.questions.pass).toHaveBeenCalledTimes(1);
+});
+
+test("whom it went to is who it was sent to: nobody else is picked while it is sent, and a failure names them too", async () => {
+  fake.questions.receivers.mockResolvedValue(people);
+  let reply!: { resolve: () => void; reject: (error: Error) => void };
+  fake.questions.pass.mockImplementation(() => new Promise<undefined>((resolve, reject) => (reply = { resolve: () => resolve(undefined), reject })));
+  const on = mount({ pass: true });
+  const dialog = await openPass();
+  await userEvent.click(await within(dialog).findByRole("option", { name: "Alex, Member" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Pass to Alex" }));
+  const noor = within(dialog).getByRole("option", { name: "Noor, Manager" });
+  await userEvent.click(noor);
+  expect(noor.getAttribute("aria-selected")).toBe("false");
+  reply.reject(new Error("offline"));
+  await within(dialog).findByRole("alert");
+  await userEvent.click(noor);
+  expect(within(dialog).getByRole("alert").textContent).toBe("Couldn't pass this to Alex. Try again.");
+  await userEvent.click(within(dialog).getByRole("option", { name: "Alex, Member" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Pass to Alex" }));
+  await userEvent.click(noor);
+  reply.resolve();
+  await waitFor(() => expect(on.onPassed.mock.calls).toEqual([["Alex"]]));
 });
 
 test("an item answered meanwhile closes the dialog and tells its card", async () => {

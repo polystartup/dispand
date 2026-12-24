@@ -73,6 +73,9 @@ test("a person passes an approval to a colleague, who sees it arrive", async ({ 
   await page.getByRole("menuitem", { name: "Pass to…" }).click();
   const dialog = page.getByRole("dialog", { name: "Pass this to a colleague" });
   await expect(dialog.getByRole("option", { name: "Alex, Member" })).toBeVisible();
+  await dialog.getByRole("searchbox", { name: "Search by name" }).fill("nobody of that name");
+  await expect(dialog.getByRole("status")).toHaveText("No one by that name.");
+  expect(await axeViolations(page, "[role=dialog]")).toEqual([]);
   await dialog.getByRole("searchbox", { name: "Search by name" }).fill("ale");
   expect(await axeViolations(page, "[role=dialog]")).toEqual([]);
   await dialog.getByRole("option", { name: "Alex, Member" }).click();

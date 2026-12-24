@@ -108,6 +108,7 @@ function PassDialog({
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
+  const [focused, setFocused] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const searchId = useId();
   const receivers = useQuery({ ...orpc.questions.receivers.queryOptions({ input: { questionId } }), retry: false, gcTime: 0 });
@@ -115,10 +116,13 @@ function PassDialog({
   const found = everyone.filter((p) => p.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
   const shown = found.slice(0, MOST_LISTED);
   const person = everyone.find((p) => p.id === picked);
+  const nameOf = (id: string) => everyone.find((p) => p.id === id)?.name ?? "";
+  // The list's one Tab stop: the option last focused, else the one picked, else the first.
+  const stop = [focused, picked].find((id) => shown.some((p) => p.id === id)) ?? shown[0]?.id;
   const pass = useMutation(
     orpc.questions.pass.mutationOptions({
-      onSuccess: () => {
-        onPassed(person!.name);
+      onSuccess: (_, { to }) => {
+        onPassed(nameOf(to));
         void queryClient.invalidateQueries({ queryKey: orpc.questions.key() });
         onClose();
       },
@@ -136,16 +140,17 @@ function PassDialog({
     onClose();
   }, [gone]); // eslint-disable-line react-hooks/exhaustive-deps -- once, when it is known
   const roleText = (role: string) => t(`move.role.${role}` as "move.role.member");
-  // Arrow keys move between the options, as in a listbox.
+  // Arrow keys move between the options, as in a listbox, and from the search into them; Home and End stay the search's own there.
   const onKeyDown = (event: React.KeyboardEvent) => {
-    const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
-    if (!step) return;
     const options = [...(list.current?.querySelectorAll<HTMLElement>("[role=option]") ?? [])];
     const at = options.indexOf(document.activeElement as HTMLElement);
-    options[Math.min(options.length - 1, Math.max(0, at + step))]?.focus();
+    const keys: Record<string, number> = { ArrowDown: at + 1, ArrowUp: at - 1, ...(at < 0 ? {} : { Home: 0, End: options.length - 1 }) };
+    const to = keys[event.key];
+    if (to === undefined) return;
+    options[Math.min(options.length - 1, Math.max(0, to))]?.focus();
     event.preventDefault();
   };
-  const sendError = pass.error ? (refusal(pass.error) ?? t("move.failed", { name: person?.name ?? "" })) : null;
+  const sendError = pass.error ? (refusal(pass.error) ?? t("move.failed", { name: nameOf(pass.variables.to) })) : null;
   return (
     <DialogContent aria-describedby={undefined} onCloseAutoFocus={onCloseAutoFocus}>
       <DialogTitle>{t("move.title")}</DialogTitle>
@@ -162,25 +167,32 @@ function PassDialog({
             {t("move.search")}
           </label>
           <Input id={searchId} type="search" value={search} onChange={(e) => setSearch(e.target.value)} autoComplete="off" onKeyDown={onKeyDown} />
-          <div ref={list} role="listbox" tabIndex={-1} aria-label={t("move.people")} className="flex max-h-64 flex-col overflow-y-auto" onKeyDown={onKeyDown}>
-            {shown.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                role="option"
-                aria-selected={p.id === picked}
-                onClick={() => setPicked(p.id)}
-                className="flex min-h-11 flex-col items-start rounded-lg px-3 py-2 text-left text-[14px] wrap-anywhere hover:bg-hover aria-selected:bg-soft aria-selected:font-semibold"
-              >
-                <span aria-hidden>{p.name}</span>
-                <span aria-hidden className="text-[12.5px] font-normal text-muted">
-                  {roleText(p.role)}
-                </span>
-                <span className="sr-only">{t("move.option", { name: p.name, role: roleText(p.role) })}</span>
-              </button>
-            ))}
-            {found.length === 0 && <p className="px-3 py-2 text-[14px] text-muted">{t("move.noMatch")}</p>}
-          </div>
+          {found.length > 0 && (
+            <div ref={list} role="listbox" tabIndex={-1} aria-label={t("move.people")} className="flex max-h-64 flex-col overflow-y-auto" onKeyDown={onKeyDown}>
+              {shown.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  role="option"
+                  aria-selected={p.id === picked}
+                  aria-disabled={pass.isPending}
+                  tabIndex={p.id === stop ? 0 : -1}
+                  onFocus={() => setFocused(p.id)}
+                  onClick={() => !pass.isPending && setPicked(p.id)}
+                  className="flex min-h-11 flex-col items-start rounded-lg px-3 py-2 text-left text-[14px] wrap-anywhere hover:bg-hover aria-selected:bg-soft aria-selected:font-semibold"
+                >
+                  <span aria-hidden>{p.name}</span>
+                  <span aria-hidden className="text-[12.5px] font-normal text-muted">
+                    {roleText(p.role)}
+                  </span>
+                  <span className="sr-only">{t("move.option", { name: p.name, role: roleText(p.role) })}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          <p role="status" className="px-3 text-[14px] text-muted">
+            {found.length === 0 && t("move.noMatch")}
+          </p>
           {found.length > MOST_LISTED && <p className="text-[13px] text-muted">{t("move.typeMore")}</p>}
         </div>
       )}
