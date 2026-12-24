@@ -139,7 +139,9 @@ test("reads a workbook's first sheet with a value, its header wherever it starts
     emptyFormulas: [],
   });
   expect(await readXlsx(file, "Clients 2025")).toMatchObject({ sheet: "Clients 2025", sheets: ["Clients 2026", "Clients 2025"], rows: [["Cy"]] });
-  expect(await readXlsx(file, "Blank")).toEqual({ problem: { key: "data.import.empty" } });
+  expect(await readXlsx(file, "Blank")).toEqual({
+    problem: { key: "data.import.emptySheet", values: { sheet: "Blank", sheets: ["Clients 2026", "Clients 2025"] } },
+  });
   expect(await readXlsx(file, "Gone")).toEqual({ problem: { key: "data.import.noSheet", values: { sheet: "Gone" } } });
 });
 
@@ -213,6 +215,22 @@ test("a formula with no saved value is an empty cell, counted by column; one sav
     ],
     emptyFormulas: [{ column: 1, count: 3 }],
   });
+});
+
+test("a sheet that can't be imported is refused with the names of the sheets that hold a value, and another can be read", async () => {
+  const data: [string, string] = ["Data", row(1, cellText("Name")) + row(2, cellText("Ada"))];
+  const long = row(1, cellText("n")) + Array.from({ length: MAX_IMPORT_ROWS + 1 }, (_, i) => row(i + 2, num(i))).join("");
+  const wide = row(1, ...Array.from({ length: 201 }, (_, i) => num(i))) + row(2, num(1));
+  const values = { sheet: "Cover", sheets: ["Cover", "Data"] };
+  for (const [first, problem] of [
+    [row(1, cellText("Report")), { key: "data.import.emptySheet", values }],
+    [long, { key: "data.import.tooManyRowsSheet", values: { ...values, max: MAX_IMPORT_ROWS } }],
+    [wide, { key: "data.import.tooManyColumnsSheet", values: { ...values, max: 200 } }],
+  ] as const) {
+    const file = xlsx([["Cover", first], ["Blank", ""], data]);
+    expect(await readXlsx(file)).toEqual({ problem });
+    expect(await readXlsx(file, "Data")).toMatchObject({ rows: [["Ada"]] });
+  }
 });
 
 test("a workbook that can't be imported says why", async () => {

@@ -140,8 +140,8 @@ test("a sheet past the rows or columns asked for is refused by the child, blank 
       ["2", ""],
     ],
   });
-  expect(await officeRead(file, { maxRows: 1 })).toEqual({ kind: "excel", reason: "too-many-rows" });
-  expect(await officeRead(file, { maxColumns: 1 })).toEqual({ kind: "excel", reason: "too-many-columns" });
+  expect(await officeRead(file, { maxRows: 1 })).toEqual({ kind: "excel", reason: "too-many-rows", sheets: ["Data"] });
+  expect(await officeRead(file, { maxColumns: 1 })).toEqual({ kind: "excel", reason: "too-many-columns", sheets: ["Data"] });
 });
 
 test("a workbook with macros is read as its values, its VBA part left alone", async () => {
