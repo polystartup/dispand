@@ -58,6 +58,8 @@ async function desk({ rateCap = 60, pageSize = 0 }: { rateCap?: number; pageSize
   const context = { ...naming(base, base), engine, now: () => at.now };
   const mailbox = [{ id: "m1" }];
   const calls: Record<string, unknown>[] = [];
+  // What the service's page tokens begin with: changed, it refuses those it gave before.
+  const tokens = { prefix: "" };
   await db.insert(toolsTable).values({
     id: "tool_mail",
     workspaceId: context.workspaceId,
@@ -126,9 +128,11 @@ async function desk({ rateCap = 60, pageSize = 0 }: { rateCap?: number; pageSize
     polls: {
       call: async (_tool, _action, args) => {
         calls.push(args);
-        const from = Number(args.page ?? 0);
+        const page = args.page as string | undefined;
+        if (page && !page.startsWith(tokens.prefix)) return { ok: false, error: "The page token expired." };
+        const from = Number(page?.slice(tokens.prefix.length) ?? 0);
         const to = pageSize ? from + pageSize : mailbox.length;
-        return { ok: true, data: { items: mailbox.slice(from, to), next: to < mailbox.length ? String(to) : null }, hasMore: false };
+        return { ok: true, data: { items: mailbox.slice(from, to), next: to < mailbox.length ? `${tokens.prefix}${to}` : null }, hasMore: false };
       },
     },
   });
@@ -149,7 +153,7 @@ async function desk({ rateCap = 60, pageSize = 0 }: { rateCap?: number; pageSize
   };
   const itemsOf = (triggerId: string) => db.select().from(pollItems).where(eq(pollItems.triggerId, triggerId)).orderBy(asc(pollItems.firstSeen));
   await tick("2026-11-05T09:10:00Z");
-  return { at, context, db, adapter, engine, runnerId, harness, agent, table, workflow, ids, mailbox, calls, deliver, tick, started, itemsOf };
+  return { at, context, db, adapter, engine, runnerId, harness, agent, table, workflow, ids, mailbox, calls, tokens, deliver, tick, started, itemsOf };
 }
 
 const NONE = { schedule: 0, poll: 0, table: 0, webhook: 0, workflow: 0 };
@@ -272,6 +276,33 @@ test("a poll with 1,000 items waiting stops reading, its cursor kept, and reads 
   expect(s.calls.slice(3)).toEqual([{ page: "1200" }, { page: "1600" }]);
   expect((await s.itemsOf(ids.poll)).length).toBe(1601);
   expect((await row()).cursor).toBeNull();
+});
+
+test("a poll whose service refuses the page token kept through a long hold reads its walk again from the first page, and loses nothing", async () => {
+  const s = await desk({ pageSize: 400, rateCap: 1 });
+  const { context, db, ids } = s;
+  await hold(context);
+  s.mailbox.push(...Array.from({ length: 1600 }, (_, i) => ({ id: `new_${i}` })));
+  await s.tick("2026-11-05T09:20:00Z");
+  const cursor = async () => (await db.select({ cursor: triggers.pollCursor }).from(triggers).where(eq(triggers.id, ids.poll)))[0]!.cursor;
+  const stopped = (await cursor())!;
+  expect(stopped.token).toBe("1200");
+  s.tokens.prefix = "week2:";
+  s.mailbox.push({ id: "late" });
+  s.calls.length = 0;
+
+  await release(context);
+  await s.tick("2026-11-12T09:20:00Z");
+  expect(s.calls).toEqual([{ page: "1200" }]);
+  expect(await cursor()).toEqual({ ...stopped, token: null });
+  await s.tick("2026-11-12T09:22:00Z");
+  expect(s.calls.slice(1)).toEqual([{}, { page: "week2:400" }, { page: "week2:800" }, { page: "week2:1200" }, { page: "week2:1600" }]);
+  expect(await cursor()).toBeNull();
+  const seen = async () => (await s.itemsOf(ids.poll)).map((i) => i.itemId).sort();
+  expect(await seen()).toEqual(s.mailbox.map((m) => m.id).sort());
+  s.mailbox.push({ id: "later" });
+  await s.tick("2026-11-12T09:24:00Z");
+  expect(await seen()).toEqual(s.mailbox.map((m) => m.id).sort());
 });
 
 test("on hold, a webhook trigger keeps its usual 100 deliveries waiting", async () => {

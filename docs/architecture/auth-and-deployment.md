@@ -179,7 +179,8 @@
     don't, so chats, people's Jobs, consults and running Jobs go on, and `refuseHeld` never reads it.
   - Polls are still read, unlike under a workspace hold: one that asks for recent items only would miss some after days. What they find
     is recorded and waits, as `Scheduler.room` is 0. A trigger with 1,000 items waiting (`MAX_HELD_POLL_ITEMS`) isn't claimed, nor its walk
-    continued (`pollFull`): its cursor and its times stay, and it reads on from there once released.
+    continued (`pollFull`): its cursor and its times stay, and it reads on from there once released
+    (from the walk's first page when that first call fails: a page token may expire meanwhile).
   - A webhook trigger keeps its usual 100 deliveries waiting.
   - Released, `released_at` is set as after a workspace hold. The two holds are apart: neither's release ends the other, holding or
     releasing automations is refused while the workspace is held, and `released_at` is acted on only once `held_at` is null.
