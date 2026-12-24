@@ -14,7 +14,7 @@ import { ensureAssistant } from "../agents/builtin.ts";
 import { lawFirm, lawFirmMarket } from "./test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { answerConflict, fileValue } from "./resolve.ts";
-import { MAX_FIELDS } from "../data/tables.ts";
+import { MAX_FIELDS } from "../data/fields.ts";
 import { TEXT } from "@dispand/runner-protocol";
 import { writeFields } from "./write-field.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";

@@ -10,7 +10,7 @@ import { inScope, SYSTEM } from "../db/scope.ts";
 import { message } from "../messages/index.ts";
 import { orgOwnerProcedure } from "../rpc/context.ts";
 import { authorizeOrganization } from "./authorize.ts";
-import { DisplayName } from "./lifecycle.ts";
+import { DisplayName } from "../text.ts";
 import { deleteWorkspaceIn } from "./deletion.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import { removeAssignments } from "./people.ts";

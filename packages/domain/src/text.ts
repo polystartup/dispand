@@ -10,6 +10,9 @@ import { z } from "zod";
  */
 export const StorableText = (max: number) => z.string().max(max).refine(storable, "contains a character Dispand can't store (NUL or a lone surrogate)");
 
+/** An organization's or a workspace's name, as people type it. */
+export const DisplayName = z.string().trim().min(1).pipe(StorableText(120));
+
 /** `s` made storable: NUL and lone surrogates become U+FFFD. */
 export function storableText(s: string): string {
   return s.replaceAll("\u0000", "\uFFFD").toWellFormed();
