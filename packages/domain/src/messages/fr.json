@@ -495,7 +495,13 @@
       "badField": "Chaque colonne remplit un champ différent de la table, que l’on peut remplir depuis un fichier.",
       "parentRequired": "Chaque ligne de cette table a besoin de son « {{field}} », qu’une importation ne sait pas encore remplir.",
       "unreadableNew": "« {{column}} » a {{count}} cellules qu’un champ texte ne peut pas contenir (plus de 10 000 caractères, ou un caractère qu’un texte ne peut pas stocker), la première ligne {{row}} : rien n’a été importé.",
-      "wider": "La ligne {{row}} du fichier a plus de cellules que ses {{count}} colonnes : vérifiez son séparateur et ses guillemets."
+      "wider": "La ligne {{row}} du fichier a plus de cellules que ses {{count}} colonnes : vérifiez son séparateur et ses guillemets.",
+      "unreadable": "Impossible de lire ce fichier comme un classeur Excel. Enregistrez-le à nouveau depuis Excel, ou au format CSV.",
+      "otherFormat": "Seuls les classeurs .xlsx et les fichiers CSV peuvent être importés. Dans Excel, choisissez Enregistrer sous → Classeur Excel (.xlsx).",
+      "protected": "Ce classeur est protégé par un mot de passe. Enregistrez-en une copie sans mot de passe, puis importez-la.",
+      "tooComplex": "Ce classeur est trop volumineux pour être lu ici. Ne gardez que la feuille utile, ou enregistrez-la au format CSV.",
+      "notStarted": "Le fichier n'a pas pu être lu pour l'instant. Réessayez dans un moment.",
+      "noSheet": "Ce classeur n’a pas de feuille « {{sheet}} »."
     }
   },
   "triggers": {

@@ -18,9 +18,9 @@ The table starts with one text field called Name. Names hold 1 to 100 characters
 
 The list shows each table with its number of rows.
 
-### Start from a CSV file
+### Start from a file
 
-To make a table from a spreadsheet, click **Import CSV** next to **New table**, choose the file and click **Import as a new table**. The table is named after the file; change the name before importing if you want. Each column of the file's first row becomes a text field, named after it (an empty name becomes "Column 3", a repeated one "Company 2"), and every other row becomes a row. The table opens once its rows are in, or nothing is made at all: a cell a text field can't hold (over 10,000 characters, or a character such as NUL) refuses the whole file, naming its column and row. Change a field's type afterwards, for example to Number: the cells it can't read are shown before anything changes. Only dates written like 2026-12-31 become a Date that way: for others, such as 31/12/2026, make the table with a Date field first and [import into it](#import-a-csv-file), choosing how the dates are written. The same limits apply as for [an import into a table](#import-a-csv-file).
+To make a table from a spreadsheet, click **Import a file** next to **New table**, choose a CSV or Excel (`.xlsx`) file and click **Import as a new table**. The table is named after the file; change the name before importing if you want. If an Excel file has more than one sheet with values, choose the **Sheet**; the first is chosen already. Each column of the file's first row becomes a text field, named after it (an empty name becomes "Column 3", a repeated one "Company 2"), and every other row becomes a row. The table opens once its rows are in, or nothing is made at all: a cell a text field can't hold (over 10,000 characters, or a character such as NUL) refuses the whole file, naming its column and row. Change a field's type afterwards, for example to Number: the cells it can't read are shown before anything changes. Only dates written like 2026-12-31 become a Date that way: for others, such as 31/12/2026, make the table with a Date field first and [import into it](#import-a-file), choosing how the dates are written. The same limits apply as for [an import into a table](#import-a-file).
 
 ## Fields
 
@@ -126,23 +126,32 @@ A poll that writes into the table, or an agent that only has the table, is not l
 
 While the table's changes aren't events, the tab says "Changes to this table aren't events yet, so no trigger can start from them." and offers **Events and parent**, the same setting as in the table's menu (see [Events and parent](#events-and-parent)). **New trigger** shows once they are.
 
-### Import a CSV file
+### Import a file
 
-Press **Import CSV** above the grid to add rows from a CSV file, such as an export from Excel, Google Sheets or another tool.
+Press **Import a file** above the grid to add rows from a CSV or Excel (`.xlsx`) file, such as an export from Google Sheets or another tool.
 
-1. Choose the file. Commas, semicolons and tabs are recognized, and so are files saved by older versions of Excel.
-2. For each column of the file, choose the field it fills, or **Leave out**. Columns named like a field are matched already. A files field or a link to a row can't be filled from a file, and a single select takes only the labels of its existing choices.
-3. For a date field, say whether the file writes dates **Day first** (31/12/2026) or **Month first** (12/31/2026). A two-digit year is read as spreadsheets read it: 00 to 29 in the 2000s, 30 to 99 in the 1900s. For a number field, say whether the file writes **Dot for decimals** (1,234.5) or **Comma for decimals** (1.234,5): `1,200` is twelve hundred in the first and one point two in the second, so it is never guessed. Both follow your language at first.
-4. Read what will happen: how many rows will be added, and per column how many cells can't be read. Those cells are left empty.
-5. Press **Import**. Every row is added at once, or none if something fails.
+1. Choose the file. In a CSV file, commas, semicolons and tabs are recognized, and so are files saved by older versions of Excel.
+2. If an Excel file has more than one sheet with values, choose the **Sheet**. The first is chosen already, and empty sheets are left out.
+3. For each column of the file, choose the field it fills, or **Leave out**. Columns named like a field are matched already. A files field or a link to a row can't be filled from a file, and a single select takes only the labels of its existing choices.
+4. For a date field, say whether the file writes dates **Day first** (31/12/2026) or **Month first** (12/31/2026). A two-digit year is read as spreadsheets read it: 00 to 29 in the 2000s, 30 to 99 in the 1900s. For an Excel file this is **Dates written as text**: a cell Excel stores as a date comes in as that date, whatever you choose. For a number field of a CSV file, say whether the file writes **Dot for decimals** (1,234.5) or **Comma for decimals** (1.234,5): `1,200` is twelve hundred in the first and one point two in the second, so it is never guessed. Both follow your language at first. An Excel file's numbers come in as Excel stores them.
+5. Read what will happen: how many rows will be added, and per column how many cells can't be read or are empty formulas. Those cells are left empty.
+6. Press **Import**. Every row is added at once, or none if something fails.
 
 A file downloaded from Dispand imports back as it was: the apostrophe its download puts in front of `=`, `+`, `-` or `@` is taken away.
 
 If triggers start on new rows of this table, the dialog names them, and **Don't start Jobs for these rows** is ticked: imported rows then start no Job. Untick it to let each row start its Jobs, like a row added by hand.
 
-An import takes at most 5,000 rows, in a file of 10 MiB at most. A file whose rows hold more cells than its header has columns is refused: check its separator and quotes. A table whose rows must each have a parent can't be imported into yet. Each import leaves one row in the Audit, with the table and the counts.
+From an Excel file:
 
-An agent that works on a table's data imports a CSV file the same way, with its `rows_import_file` tool: a file in a Files cell of a table it works on, or one a tool gave its Job. Its Jobs start no other Job unless it asks to. A steered Job asks your approval first, as for any other change.
+- The first row of the sheet with a value is the header, and blank rows are skipped. Hidden rows and columns come in too, and a merged cell gives its value to its first cell only.
+- A formula comes in as the value Excel last saved, never as the formula. A formula with no saved value, as some tools write them, is an empty formula: its cell stays empty. So does a cell that shows an error, such as `#DIV/0!`, without being counted.
+- A date with a time comes in as the date, and a time alone as text, such as 14:30:00.
+- Macros are never run or kept, and links to other files are never followed.
+- A workbook protected by a password, an old `.xls` file and a workbook too large to read are refused, with what to do instead. So is a workbook that has a chart on a sheet of its own: move the chart into a worksheet.
+
+An import takes at most 5,000 rows, in a file of 10 MiB at most. A CSV file whose rows hold more cells than its header has columns is refused: check its separator and quotes. A table whose rows must each have a parent can't be imported into yet. Each import leaves one row in the Audit, with the table and the counts.
+
+An agent that works on a table's data imports a CSV or Excel file the same way, with its `rows_import_file` tool: a file in a Files cell of a table it works on, or one a tool gave its Job. Its Jobs start no other Job unless it asks to. A steered Job asks your approval first, as for any other change.
 
 ### Download as CSV
 
@@ -157,7 +166,7 @@ Press **Download CSV** above the grid to save the rows the current filter and so
 
 ## Not available
 
-- Import and export are CSV only: no `.xlsx`. An import adds rows; it doesn't update rows that exist.
+- A download is CSV only: no `.xlsx`. An import takes one sheet at a time, not `.xls` or OpenDocument files. It adds rows; it doesn't update rows that exist.
 - There are no saved views.
 
 ## Limits
@@ -172,7 +181,7 @@ Press **Download CSV** above the grid to save the rows the current filter and so
 | Filters, sorts | 20, 3 |
 | Rows shown per page in the grid | 100 |
 | Rows in a CSV download | 100,500 |
-| Rows and size of a CSV import | 5,000, 10 MiB |
+| Rows and size of an import | 5,000, 10 MiB |
 | Tables an agent may be limited to | 100 |
 
 See [Limits and defaults](../reference/limits.md) for all limits.

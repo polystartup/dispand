@@ -407,13 +407,13 @@ Status: Prototype
     can be made primitive, so changes to its rows can start agents' Jobs, and given a parent
     table its rows belong to, field management (add, rename, reorder, retype,
     delete), sort and filter, a row detail and image upload, a CSV download of the rows
-    the filter and sort show, and a CSV import that matches columns to fields and says, before
+    the filter and sort show, and an import of a CSV file or an Excel sheet that matches columns to fields and says, before
     anything is added, how many rows come in and which cells can't be read, or makes a new table from the file's header. A retype shows how many cells
     would be cleared before anything changes. Data steps in a workflow create, update and find
     rows, and what they take from upstream is added to the agents' expected outputs. Grid and
     Table widgets show a table's rows on any page and update live; pages are made, renamed, pinned
     to the sidebar and deleted in Settings › Pages.
-  - **What it leaves out:** charts, import and export other than CSV, formulas and rollups, relations between
+  - **What it leaves out:** charts, import other than CSV and Excel (`.xlsx`), export other than CSV, formulas and rollups, relations between
     tables, saved views, and files from workflows (a Data step can't set a file field; files are
     uploaded by hand). Agents never read or write tables themselves: data reaches an agent only
     as values a workflow wires into its prompt.
