@@ -13,7 +13,8 @@
   200 actions; an action whose schema is over 64 KiB is left out alone, its name kept in
   `tools.actions_left_out` and shown on the tool's page) and `callAction` (5 min; text parts joined, others as
   `[image]`/`[resource <uri>]`, an embedded resource's text after its placeholder, the
-  structured content as JSON when no part holds text, cut at 200,000 characters with "[truncated]", NUL and lone
+  structured content as JSON unless a text already says it, cut at 200,000 characters with "[truncated]" (the
+  parts' text first, to half of it at most, then the structured content), NUL and lone
   surrogates made storable), one SDK client (`@modelcontextprotocol/client` v2) per listing or
   call. Its errors are `ToolError`s with a reason made here (host, status), never the server's
   text. Redirects are followed only within the tool's origin. Everything the server sends goes

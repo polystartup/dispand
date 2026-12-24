@@ -50,7 +50,11 @@ test("a tool error comes back as isError with its text, and structured content a
   ]);
   const target = { url: server.url, transport: "streamable-http" as const, headers: {} };
   expect(await connector.callAction(target, "fail", {}, signal())).toEqual({ text: "no such repo", isError: true });
-  expect(await connector.callAction(target, "make", {}, signal())).toEqual({ text: "{}", structured: { html_url: "https://x" }, isError: false });
+  expect(await connector.callAction(target, "make", {}, signal())).toEqual({
+    text: '{}\n{"html_url":"https://x"}',
+    structured: { html_url: "https://x" },
+    isError: false,
+  });
 });
 
 test("callAction cuts long text and summarizes other content", async () => {
@@ -101,6 +105,45 @@ test("a result without text gives its structured content as JSON", async () => {
   const target = { url: server.url, transport: "streamable-http" as const, headers: {} };
   expect(await connector.callAction(target, "count", {}, signal())).toEqual({ text: '{"total":3}', structured: { total: 3 }, isError: false });
   expect((await connector.callAction(target, "chart", {}, signal())).text).toBe('[image]\n{"total":3}');
+});
+
+test("a result with text gives its structured content too, redacted, unless a text already says it", async () => {
+  const structuredContent = { issues: [{ id: 7, title: "Login broken s3cret-value" }] };
+  const json = '{"issues":[{"id":7,"title":"Login broken ••••"}]}';
+  const text = (value: string) => ({ type: "text" as const, text: value });
+  const results = {
+    sentence: { content: [text("Found 1 issue.")], structuredContent },
+    resource: { content: [{ type: "resource" as const, resource: { uri: "a://b", text: "note" } }], structuredContent },
+    same: { content: [text("Found:"), text(JSON.stringify(structuredContent, null, 1))], structuredContent },
+    // As some servers wrap an action that returns plain text.
+    wrapped: { content: [text("plain")], structuredContent: { result: "plain" } },
+  };
+  const server = await fake(Object.entries(results).map(([name, result]) => ({ name, call: () => result })));
+  const target = { url: server.url, transport: "streamable-http" as const, headers: { authorization: "Bearer s3cret-value" } };
+  const said = async (name: keyof typeof results) => (await connector.callAction(target, name, {}, signal())).text;
+  expect(await said("sentence")).toBe(`Found 1 issue.\n${json}`);
+  expect(await said("resource")).toBe(`[resource a://b]\nnote\n${json}`);
+  expect(await said("same")).toBe(`Found:\n${JSON.stringify(structuredContent, null, 1).replace("s3cret-value", "••••")}`);
+  expect(await said("wrapped")).toBe("plain");
+});
+
+test("a long text is cut before the structured content is, and each cut is said", async () => {
+  const half = MAX_RESULT_TEXT / 2;
+  const result = (text: number, data: number) => () => ({
+    content: [{ type: "text" as const, text: "x".repeat(text) }],
+    structuredContent: { d: "y".repeat(data) },
+  });
+  const server = await fake([
+    { name: "longText", call: result(MAX_RESULT_TEXT, 10) },
+    { name: "longData", call: result(10, MAX_RESULT_TEXT) },
+    { name: "both", call: result(MAX_RESULT_TEXT, MAX_RESULT_TEXT) },
+  ]);
+  const target = { url: server.url, transport: "streamable-http" as const, headers: {} };
+  const said = async (name: string) => (await connector.callAction(target, name, {}, signal())).text;
+  const json = `{"d":"${"y".repeat(10)}"}`;
+  expect(await said("longText")).toBe(`${"x".repeat(MAX_RESULT_TEXT - json.length)}\n[truncated]\n${json}`);
+  expect(await said("longData")).toBe(`${"x".repeat(10)}\n{"d":"${"y".repeat(MAX_RESULT_TEXT - 16)}\n[truncated]`);
+  expect(await said("both")).toBe(`${"x".repeat(half)}\n[truncated]\n{"d":"${"y".repeat(half - 6)}\n[truncated]`);
 });
 
 test("an action whose schema is over 64 KiB is left out alone, its name kept; the others stay", async () => {
