@@ -35,15 +35,16 @@ Ids are `t1`, `f3`, `r120` or `a7`: a table's, a field's, a row's or a file's.
   whether every row must name a parent row. Only a `primitive` table is nested. Two tables may have the same name, since a
   plugin's table may share one with a person's: an import settles it.
 - **Field:** `choices` only for a single select, whose cells hold a choice's id; `referencesTableId` only for a reference.
-  Fields of a table have different names, as the database compares them (`databaseLower`), and positions 0 to one less than their number; the one at 0 is the
-  primary field.
+  Fields of a table have different names, as the database compares them (`databaseLower`), and positions 0 to one
+  less than their number; the one at 0 is the primary field.
 - **Row:** `cells` by field id. A reference holds a row's id, an attachment a list of file ids, any other cell its value as
   the product stores it (`data/fields.ts`). An empty cell is `null` or absent. A row too large for a line is several
   records, below.
-- **File:** `mediaType` is the image type its first bytes gave, else `application/octet-stream`. Cells of one table only name it.
+- **File:** `mediaType` is the image type its first bytes gave, else `application/octet-stream`. Cells of one
+  table only name it.
 
-A row the product allows may pass the ceiling of a line many times over. It is then written in parts, one record each, in
-a row: every part repeats `id` and `tableId`, every part but the last has `"more":true`, and each adds at least one cell,
+A row the product allows may pass the ceiling of a line many times over. It is then written in parts, one record each, one
+after the other: every part repeats `id` and `tableId`, every part but the last has `"more":true`, and each adds at least one cell,
 so a row has at most as many parts as its table has fields. The largest cell, a long text of 100,000 characters each
 escaped in six bytes, is 600,002 bytes, so a cell never needs two. `counts` counts records: each part is one.
 
@@ -55,8 +56,10 @@ escaped in six bytes, is 600,002 bytes, so a cell never needs two. `counts` coun
 ## Writing
 
 `writeArchive` streams rows and files' bytes. It makes each record key by key, so nothing else an object carries is
-written, and checks it with the reader's schemas. It splits a row only when its one record would pass the ceiling of a line. It doesn't check that what a record names is there: the caller gives a
-whole model.
+written, and checks it with the reader's schemas. It splits a row only when its one record would pass the ceiling of a line. Before it adds any entry, it checks the tables and fields against each other as the reader does, and stops at the first
+problem: an install on PGlite tells apart names (`Ⓐ` and `ⓐ`) that every reader takes for the same, and its owner learns
+it at the export, while the field can still be renamed. It doesn't check that the rows and files a row names are there:
+the caller gives a whole model.
 
 ## Reading
 

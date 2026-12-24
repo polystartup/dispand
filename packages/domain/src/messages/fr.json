@@ -1136,7 +1136,7 @@
     "cellTwice": "{{record}} a sa cellule « {{field}} » dans deux parties.",
     "fieldLimit": "{{record}} a plus de {{max}} champs, le maximum d’une table.",
     "noFields": "{{record}} n’a aucun champ : une table en garde au moins un.",
-    "nameTwice": "{{record}} : un autre champ de sa table s’appelle déjà « {{name}} ».",
+    "nameTwice": "{{record}} : dans la table « {{table}} », le champ « {{name}} » a le nom d’un autre, aux majuscules près. Renommez l’un des deux là d’où vient l’archive.",
     "positionTwice": "{{record}} : un autre champ de sa table est déjà à la position {{position}}.",
     "position": "{{record}} est à la position {{position}}, après {{last}}, la dernière pour laquelle sa table a des champs.",
     "parent": "{{record}} n’est pas imbriquée comme une table peut l’être : une table primitive, sous un de ses champs de référence qui nomme une autre table.",
