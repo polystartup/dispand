@@ -15,7 +15,8 @@
     "twoFactorOtherOrganization": "Cette personne appartient aussi à une autre organisation : vous ne pouvez pas désactiver sa connexion en deux étapes."
   },
   "organization": {
-    "refused": "Cette organisation ne peut pas être utilisée pour le moment."
+    "refused": "Cette organisation ne peut pas être utilisée pour le moment.",
+    "ownerNeedsPassword": "Le compte de cette personne n’a pas de mot de passe : elle ne peut pas être propriétaire de l’organisation."
   },
   "agent": {
     "assistant": {
