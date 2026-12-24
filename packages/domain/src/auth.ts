@@ -10,6 +10,7 @@ import { type AuditAction, type AuditDetails, PROVIDER_IDS, type ProviderId } fr
 import { connectorPlugins, type ProviderOptions } from "./connector/provider.ts";
 import type { Db, Tx } from "./db/client.ts";
 import * as schema from "./db/schema.ts";
+import { confirmInvited, invitationProvider, noteInvitedName } from "./invitation-provider.ts";
 import { logError } from "./log.ts";
 import { StorableText } from "./text.ts";
 
@@ -88,8 +89,8 @@ export type AuthOptions = {
    */
   audit?: (userId: string, action: AuditAction, details: AuditDetails) => Promise<void>;
   /**
-   * Identity providers, none by default. None makes an account, and an identity signs in only as the person who linked it
-   * (`profile.linkProvider`): the same address links nothing.
+   * Identity providers, none by default. None signs a person up: an identity signs in only as the person who linked it
+   * (`profile.linkProvider`, or as they made their account from an invitation, `invitation-provider.ts`): the same address links nothing.
    */
   providers?: SignInProviders;
   /**
@@ -123,6 +124,8 @@ export function createAuth(db: Db, opts: AuthOptions) {
     // The page language the user chose; null (unset) follows the browser's. Better Auth doesn't
     // check an enum's values on its own: the validator does.
     user: {
+      // Refuses nothing: it is where a provider's name for its person passes before a link.
+      validateUserInfo: async ({ user: person }) => noteInvitedName(person.name),
       additionalFields: {
         language: { type: ["en", "fr"], required: false, input: true, validator: { input: z.enum(["en", "fr"]).nullable() } },
         // The person's own note of where they were: it opens nothing, `workspace.mine` says what they can open.
@@ -152,7 +155,13 @@ export function createAuth(db: Db, opts: AuthOptions) {
     databaseHooks: {
       account: {
         // `encryptOAuthTokens` leaves the ID token in plain, and nothing reads it: not stored.
-        create: { before: async () => ({ data: { idToken: null } }), after: (row) => auditProvider(row, "profile.providerLinked") },
+        create: {
+          before: async (row, ctx) => {
+            await confirmInvited(db, row, ctx);
+            return { data: { idToken: null } };
+          },
+          after: (row) => auditProvider(row, "profile.providerLinked"),
+        },
         update: { before: async () => ({ data: { idToken: null } }) },
         delete: { after: (row) => auditProvider(row, "profile.providerUnlinked") },
       },
@@ -231,6 +240,7 @@ export function createAuth(db: Db, opts: AuthOptions) {
       ...connectorPlugins({ appUrl: opts.baseURL, ...(opts.fetchClientDocument && { fetchClientDocument: opts.fetchClientDocument }) }),
       // An authenticator app's codes and ten backup codes; no code by e-mail or SMS (no `sendOTP`).
       twoFactor({ issuer: "Dispand" }),
+      invitationProvider(),
       ...(oidc ? [oidcProvider(oidc)] : []),
     ],
     rateLimit: { enabled: opts.rateLimit, ...(opts.rateLimitStorage ? { customStorage: opts.rateLimitStorage } : {}) },
