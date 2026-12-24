@@ -55,6 +55,8 @@ test("a skill package given to an agent", async () => {
   const { ctx, uses } = await setUp();
   await ctx.db.insert(schema.agentSkills).values({ agentId: "a_mine", packageId: "sp_plugin" });
   expect(await uses({ changes: [{ kind: "skill", id: "sp_plugin" }] })).toEqual([use("skill:sp_plugin", "agent", "a_mine", "skillPackageIds")]);
+  // A change only to a skill its owner removed from the package reaches no agent.
+  expect(await uses({ changes: [{ kind: "skill", id: "sp_plugin", removed: true }] })).toEqual([]);
 });
 
 test("a plugin agent's trigger, and an agent consulting it", async () => {

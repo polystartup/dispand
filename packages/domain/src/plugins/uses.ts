@@ -54,7 +54,8 @@ export type PluginUse = {
 
 /** What `pluginUses` reads of an update's plan: its changes and conflicts by element, and its tables' differences. */
 export type UsesPlan = {
-  changes: { kind: string; id: string }[];
+  /** `removed`: a file of a skill its owner removed, which reaches no agent. */
+  changes: { kind: string; id: string; removed?: boolean }[];
   conflicts: { kind: string; id: string }[];
   tables: { tableId: string; changes: { field?: string }[]; fields: { id: string; pluginField: string | null }[] }[];
 };
@@ -67,7 +68,8 @@ export type UsesPlan = {
  */
 export async function pluginUses(db: Db | Tx, workspaceId: string, pluginId: string, plan: UsesPlan): Promise<PluginUse[]> {
   const conflicted = new Set(plan.conflicts.map((c) => `${c.kind}:${c.id}`));
-  const changed = (kind: string) => [...new Set(plan.changes.filter((c) => c.kind === kind).map((c) => c.id))].filter((id) => !conflicted.has(`${kind}:${id}`));
+  const changed = (kind: string) =>
+    [...new Set(plan.changes.filter((c) => c.kind === kind && !c.removed).map((c) => c.id))].filter((id) => !conflicted.has(`${kind}:${id}`));
   const agentIds = changed("agent");
   const skillIds = changed("skill");
   const triggerIds = changed("trigger");
