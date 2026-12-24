@@ -77,7 +77,13 @@ const ROWS: ArchiveRow[] = [
 ];
 // The first is longer than several of age's pieces, so the archive has a middle.
 const FILES = [
-  { id: "a1", name: "../logo.png", mediaType: "image/png" as const, size: 300_001, bytes: new Uint8Array(300_001).map((_, n) => n * 7) },
+  {
+    id: "a1",
+    name: "../logo.png",
+    mediaType: "image/png" as const,
+    size: 300_001,
+    bytes: new Uint8Array(300_001).map((_, n) => (n < 8 ? [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a][n]! : n * 7)),
+  },
   { id: "a2", name: "empty.txt", mediaType: "application/octet-stream" as const, size: 0, bytes: new Uint8Array() },
 ];
 const model = (): ArchiveModel => ({
