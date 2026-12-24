@@ -107,18 +107,21 @@ reference Compose project:
 
 Run it:
 
-1. Add a Grafana password to the `.env` next to `compose.yaml`:
+1. From the `deploy` folder, add a Grafana password and the files of the project to `.env`, your
+   `compose.override.yaml` included:
 
    ```sh
    echo "DISPAND_GRAFANA_PASSWORD=$(openssl rand -base64 24)" >> .env
+   echo "COMPOSE_FILE=compose.yaml:compose.override.yaml:otel/compose.yaml" >> .env
    ```
 
-2. From the `deploy` folder, start both files together, with your `compose.override.yaml`: a
-   command that names its files with `-f` reads no other. This also points the app at the
-   collector:
+   Every `docker compose` command run from this folder then covers the stack too, so an upgrade
+   keeps it, and `docker compose down -v` deletes its data as well.
+
+2. Start it. This also points the app at the collector:
 
    ```sh
-   docker compose -f compose.yaml -f compose.override.yaml -f otel/compose.yaml up -d
+   docker compose up -d
    ```
 
 3. Reach Grafana over an SSH tunnel, because it listens on the host's loopback only (`127.0.0.1:3001`;
