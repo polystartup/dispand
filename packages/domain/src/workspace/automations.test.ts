@@ -184,11 +184,11 @@ test("on hold, nothing starts by itself, polls are read, and all that came start
     ["Leads", 0, 1, []],
     ["Mail triage", 1, 0, []],
   ]);
-  // The latest time each missed, for which it starts.
-  const noon = new Date("2026-11-05T12:00:00Z");
+  // The first time each missed: since when it waits.
+  const ten = new Date("2026-11-05T10:00:00Z");
   expect(waits.schedules!.sort((a, b) => a.name.localeCompare(b.name))).toEqual([
-    { id: s.workflow.id, name: "Digest", since: noon },
-    { id: ids.schedule, name: "Hourly", since: noon },
+    { id: s.workflow.id, name: "Digest", since: ten },
+    { id: ids.schedule, name: "Hourly", since: ten },
   ]);
 
   expect(await release(context)).toEqual({ held: false });

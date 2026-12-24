@@ -6,7 +6,7 @@ import { deferredEventFire, deferredPollItem, dueSchedule, dueTrigger, pollFull 
 import { managerProcedure, notJob } from "../rpc/context.ts";
 import { closeAutomationsHeld, openAutomationsHeld } from "../spending/items.ts";
 import type { WhatWaits } from "../spending/waits.ts";
-import { latestFireBetween } from "../workflows/schedule.ts";
+import { latestFireBetween, nextFireAfter } from "../workflows/schedule.ts";
 import { hasRole } from "./authorize.ts";
 import { refuseHeld } from "./gate.ts";
 
@@ -107,7 +107,7 @@ export const waitingCounted = (workspaceId: string) => {
   ) waiting order by at limit ${enough}) counted`;
 };
 
-/** The enabled schedules with a time missed since they were last looked at, and the latest one, for which each starts: due alone isn't enough, as a budget's change makes every one due (`BudgetHolds.budgetChanged`). */
+/** The enabled schedules with a time missed since they were last looked at, and the first one, since when each waits: due alone isn't enough, as a budget's change makes every one due (`BudgetHolds.budgetChanged`). */
 async function schedulesMissed(db: Db, workspaceId: string, now: Date): Promise<NonNullable<WhatWaits["schedules"]>> {
   const due = [
     ...(await db
@@ -124,8 +124,8 @@ async function schedulesMissed(db: Db, workspaceId: string, now: Date): Promise<
   const missed = due.flatMap(({ id, name, config, checked }) => {
     if (!("cron" in config) || !checked) return [];
     try {
-      const since = latestFireBetween(config.cron, config.timezone, checked, now);
-      return since ? [{ id, name, since }] : [];
+      if (!latestFireBetween(config.cron, config.timezone, checked, now)) return [];
+      return [{ id, name, since: nextFireAfter(config.cron, config.timezone, checked) }];
     } catch {
       // Its times can't be read now: the scheduler starts nothing for it either, and logs it (`dueTimes`).
       return [];
