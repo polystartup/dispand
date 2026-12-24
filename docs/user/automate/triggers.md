@@ -78,7 +78,7 @@ If more arrive while you choose, **Release** and **Drop** change nothing: Dispan
 
 Editing a trigger on hold leaves it on hold. What waits is dropped if you change what a **Poll** reads (its tool, action, arguments, **Items at** or **Item id at**): the sheet says so before you save. It is refused if you turn the trigger off.
 
-An agent with the right [**Change tables and fields**](../agents/agents.md) can hold and release its own triggers without asking. For another agent's trigger, it needs your approval. An agent can never drop what waits.
+An agent with the right [**Change tables and fields**](../agents/agents.md) can hold its own triggers, and release those it held itself, without asking. To release a trigger a person put on hold, or to hold or release another agent's trigger, it needs your approval. An agent can never drop what waits.
 
 ## Chat
 

@@ -507,14 +507,18 @@ async function lockForHold(tx: Tx, workspaceId: string, id: string): Promise<Row
 /**
  * Puts a trigger on hold, or releases it: it goes on listening, and what arrives waits (`Scheduler.room`) until the tick after its
  * release. Neither is an edit: its owner, who changed it last and `updatedAt` stay, as a Job that fails in passing hands its item
- * back only to a trigger not edited since (`retryPollItem`). One already so is left as it is.
+ * back only to a trigger not edited since (`retryPollItem`). One already so is left as it is, but for a person's hold over its
+ * agent's own, which becomes theirs. An agent acting unasked (no item of a proposal a person approved) releases only a hold it
+ * set itself: checked here, under the lock, as a person may have held it since `ownHold` read it (`platform/tools.ts`).
  */
 async function setHold(context: InitialContext & Admitted, id: string, hold: boolean, expected?: number) {
   const row = await context.db.transaction(async (tx) => {
     const current = await lockForHold(tx, context.access.workspaceId, id);
     if (hold && current.kind === "manual") throw new ORPCError("BAD_REQUEST", message("triggers.cantHold"));
     if (hold && !current.enabled) throw new ORPCError("BAD_REQUEST", message("triggers.offNotHeld"));
-    if (!!current.heldAt === hold) return current;
+    const unasked = !!context.job && !context.approvedBy;
+    if (!!current.heldAt === hold && !(hold && current.heldByAgent && !unasked)) return current;
+    if (!hold && unasked && !current.heldByAgent) throw new ORPCError("FORBIDDEN", message("triggers.heldByPerson"));
     if (expected !== undefined) {
       const { table, where } = waitingOn(current);
       const [waiting] = await tx.select({ n: count() }).from(table).where(where);
@@ -523,7 +527,7 @@ async function setHold(context: InitialContext & Admitted, id: string, hold: boo
     const now = (context.now ?? (() => new Date()))();
     const [updated] = await tx
       .update(triggersTable)
-      .set(hold ? { heldAt: now, heldBy: personOfCall(context) ?? context.actorId } : { heldAt: null, heldBy: null })
+      .set(hold ? { heldAt: current.heldAt ?? now, heldBy: personOfCall(context), heldByAgent: unasked } : { heldAt: null, heldBy: null, heldByAgent: false })
       .where(eq(triggersTable.id, current.id))
       .returning();
     // No tick visits it from now on: what waits names no budget.

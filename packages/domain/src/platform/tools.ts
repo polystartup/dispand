@@ -186,11 +186,20 @@ async function ownTriggerOff(db: Db, job: JobIdentity, input: unknown): Promise<
   if (enabled !== false || Object.entries(rest).some(([key, v]) => key !== "id" && v !== undefined)) return false;
   return ownTrigger(db, job, input);
 }
-/** A trigger of the Job's own agent: holding or releasing it needs no proposal. */
+/** A trigger of the Job's own agent: holding it needs no proposal. */
 async function ownTrigger(db: Db, job: JobIdentity, input: unknown): Promise<boolean> {
   const { id } = input as { id: string };
   const [row] = await db.select({ agentId: triggers.agentId }).from(triggers).where(eq(triggers.id, id));
   return row?.agentId === job.agentId;
+}
+/** One it put on hold itself, or that isn't on hold: releasing it needs no proposal. A hold a person set or approved does (checked again under its lock, `setHold`). */
+async function ownHold(db: Db, job: JobIdentity, input: unknown): Promise<boolean> {
+  const { id } = input as { id: string };
+  const [row] = await db
+    .select({ agentId: triggers.agentId, heldAt: triggers.heldAt, heldByAgent: triggers.heldByAgent })
+    .from(triggers)
+    .where(eq(triggers.id, id));
+  return row?.agentId === job.agentId && (!row.heldAt || row.heldByAgent);
 }
 const named = (key: string) => async (_db: Db, _workspaceId: string, input: unknown) => [str(input, key)];
 /** A checkpoint change is proposed from the checkpoint as it is: the person approves the before they read. */
@@ -734,8 +743,8 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   tool(
     "triggers.release",
     "configure",
-    `Releases a trigger on hold: what waited starts its Jobs, within the trigger's hourly cap, and a schedule runs once for the latest time it missed. ${NEEDS_PROPOSAL} Except: a trigger of your own agent is released at once.`,
-    { tables: triggerTables, grant: true, direct: ownTrigger },
+    `Releases a trigger on hold: what waited starts its Jobs, within the trigger's hourly cap, and a schedule runs once for the latest time it missed. ${NEEDS_PROPOSAL} Except: a trigger of your own agent that you put on hold yourself is released at once.`,
+    { tables: triggerTables, grant: true, direct: ownHold },
   ),
   tool("triggers.delete", "configure", `Deletes a trigger. ${NEEDS_PROPOSAL}`, { tables: triggerTables, grant: true, shown: deletedTriggerBudget }),
   tool(

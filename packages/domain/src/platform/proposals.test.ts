@@ -579,7 +579,48 @@ test("an agent holds and releases its own trigger directly, never drops what wai
   const hold = s.idOf(await s.propose([{ tool: "triggers_hold", input: { id: theirs.id } }]));
   await s.settle(hold, "approved");
   expect(await s.tool("triggers_hold", { id: theirs.id })).toMatchObject({ ok: true });
+  // Approved, it is the hold of the person who approved it: that trigger's own agent may not release it unasked either.
+  expect(await s.context.db.select().from(triggers).where(eq(triggers.id, theirs.id))).toMatchObject([{ heldBy: s.context.ownerId, heldByAgent: false }]);
   expect(((await s.tool("triggers_release", { id: theirs.id })) as { error: string }).error).toMatch(NEEDS);
+});
+
+test("an agent releases a hold it set itself, never one a person set, over its own or not, without a proposal", async () => {
+  const s = await setup();
+  const own = await call(
+    router.triggers.create,
+    { agentId: s.agent.id, name: "Calls", instructions: "Work.", config: { kind: "webhook" } },
+    { context: s.context },
+  );
+  const held = async () => (await s.context.db.select().from(triggers).where(eq(triggers.id, own.id)))[0]!;
+  const personHolds = () => call(router.triggers.hold, { id: own.id }, { context: s.context });
+  expect(await s.tool("triggers_hold", { id: own.id })).toMatchObject({ ok: true });
+  expect(await held()).toMatchObject({ heldBy: null, heldByAgent: true });
+  expect(await s.tool("triggers_release", { id: own.id })).toMatchObject({ ok: true, output: { heldAt: null } });
+  // A person's hold; the agent's own, asked for again, takes nothing over.
+  await personHolds();
+  const { heldAt, heldBy } = await held();
+  expect(await s.tool("triggers_hold", { id: own.id })).toMatchObject({ ok: true });
+  expect(await held()).toMatchObject({ heldAt, heldBy: s.context.ownerId, heldByAgent: false });
+  expect(((await s.tool("triggers_release", { id: own.id })) as { error: string }).error).toMatch(NEEDS);
+  // Its person deleted: the hold stays a person's.
+  await s.context.db.update(triggers).set({ heldBy: null }).where(eq(triggers.id, own.id));
+  expect(((await s.tool("triggers_release", { id: own.id })) as { error: string }).error).toMatch(NEEDS);
+  await s.context.db.update(triggers).set({ heldBy }).where(eq(triggers.id, own.id));
+  const release = s.idOf(await s.propose([{ tool: "triggers_release", input: { id: own.id } }]));
+  expect(((await s.tool("triggers_release", { id: own.id })) as { error: string }).error).toMatch(NEEDS);
+  expect((await held()).heldAt).toEqual(heldAt);
+  await s.settle(release, "approved");
+  expect(await s.tool("triggers_release", { id: own.id })).toMatchObject({ ok: true, output: { heldAt: null } });
+  // Held by the agent, then by a person too: theirs from then on. A person releases either.
+  await s.tool("triggers_hold", { id: own.id });
+  await personHolds();
+  expect(((await s.tool("triggers_release", { id: own.id })) as { error: string }).error).toMatch(NEEDS);
+  // Even called past the check a person's hold may have slipped by.
+  await expect(call(router.triggers.release, { id: own.id }, { context: { ...s.context, job: s.job } as never })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await call(router.triggers.release, { id: own.id }, { context: s.context });
+  expect(await held()).toMatchObject({ heldAt: null, heldBy: null, heldByAgent: false });
+  await s.tool("triggers_hold", { id: own.id });
+  expect(await call(router.triggers.release, { id: own.id }, { context: s.context })).toMatchObject({ heldAt: null });
 });
 
 test("every tool marked as a grant is refused without a proposal", async () => {

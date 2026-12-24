@@ -40,7 +40,8 @@ Status: Prototype
     table-change trigger goes on listening and keeps what arrives (a webhook, up to 100 deliveries), and starts nothing until
     someone releases it: what waited then starts within its hourly cap and its budgets, and a schedule fires once, for its
     latest missed time. Any member holds and releases, which never changes whose the trigger is, or drops what waits, after a
-    second question. An agent with `configure` holds and releases its own agent's triggers without asking, and never drops.
+    second question. An agent with `configure` holds its own agent's triggers, and releases
+    those it held itself, without asking; releasing one a person held needs their approval. It never drops.
   - A schedule that falls due while a run of the same workflow is still going is **skipped**,
     and the skip shows in the workflow's recent fires.
   - Any agent may have a trigger on **other agents' Jobs** (created, finished, or failed or

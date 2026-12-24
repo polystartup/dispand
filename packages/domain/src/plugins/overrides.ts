@@ -72,7 +72,17 @@ export const ELEMENT_FIELDS = {
   trigger: {
     overridable: ["name", "instructions", "config", "concurrency", "rateCap"],
     // A webhook's URL is made by a person on this install, never a plugin's.
-    local: ["enabled", "workspaceKey", "webhookSecretHash", "webhookUrlAt", "webhookSignature", "webhookSigningSecretSealed", "heldAt", "heldBy"],
+    local: [
+      "enabled",
+      "workspaceKey",
+      "webhookSecretHash",
+      "webhookUrlAt",
+      "webhookSignature",
+      "webhookSigningSecretSealed",
+      "heldAt",
+      "heldBy",
+      "heldByAgent",
+    ],
     system: [
       "id",
       "ownerId",

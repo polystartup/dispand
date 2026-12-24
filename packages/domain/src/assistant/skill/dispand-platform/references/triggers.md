@@ -31,5 +31,6 @@ with its id and `enabled: false`. Turning it back on is a proposal item again.
 
 Off, a trigger loses what arrives. To stop its Jobs and keep what arrives, put it on hold: `triggers_hold`
 with its id, then `triggers_release`; what waited then starts, within `rateCap`, and a schedule
-runs once for the latest time it missed. On a trigger of your own agent both run at once; on
-another agent's each is a proposal item. Only a person drops what waits.
+runs once for the latest time it missed. On a trigger of your own agent a hold runs at once, and
+so does the release of a hold you set yourself; releasing a hold a person set or approved, and either on
+another agent's trigger, is a proposal item. Only a person drops what waits.
