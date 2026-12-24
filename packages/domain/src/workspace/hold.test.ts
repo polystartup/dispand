@@ -1,5 +1,5 @@
 import { call, isProcedure, ORPCError } from "@orpc/server";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { ensureAssistant } from "../agents/builtin.ts";
 import { storedToken } from "../connector/grants.ts";
@@ -48,7 +48,7 @@ import { handleToolOAuthCallback } from "../tools/oauth.ts";
 import { stateHash } from "../tools/oauth-store.ts";
 import type { PollCaller } from "../tools/poll.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
-import { receiveDelivery } from "../triggers/webhooks.ts";
+import { MAX_HELD_DELIVERIES, MAX_WAITING_DELIVERIES, receiveDelivery } from "../triggers/webhooks.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "./authorize.ts";
 
@@ -633,6 +633,45 @@ test("while held, a running Job is stopped by whoever may stop it, and by nobody
   await call(router.runs.stop, { runId: first }, { context: manager });
   await call(router.runs.stop, { runId: second }, { context });
   expect([await s.statusOf(first), await s.statusOf(second)]).toEqual(["failed", "failed"]);
+});
+
+test("while held, a trigger keeps ten minutes of deliveries waiting; its usual limit is back once released", async () => {
+  const s = await mailDesk();
+  const { context, db, agent } = s;
+  const { id } = await call(router.triggers.create, { agentId: agent.id, name: "Hook", instructions: "Go.", config: { kind: "webhook" } }, { context });
+  const { path } = await call(router.triggers.replaceUrl, { id }, { context });
+  const deliver = async () =>
+    (
+      await receiveDelivery(db, context.secrets, {
+        secret: path.slice("/hooks/".length),
+        body: "{}",
+        raw: Buffer.from("{}"),
+        signatures: { github: null, stripe: null, hmac: null },
+        bytes: 2,
+        contentType: "application/json",
+        key: null,
+      })
+    ).result;
+  await hold(context);
+  const results = [];
+  for (let i = 0; i < 130; i++) results.push(await deliver());
+  expect(results.filter((r) => r !== "stored")).toEqual([]);
+  // The rest of the ten minutes at once, but one.
+  const waiting = Array.from({ length: MAX_HELD_DELIVERIES - 131 }, (_, i) => ({
+    id: `item_${i}`,
+    ownerId: context.ownerId,
+    triggerId: id,
+    itemId: `new:${i}`,
+    content: "{}",
+    firstSeen: new Date(),
+    status: "deferred" as const,
+  }));
+  await db.insert(pollItems).values(waiting);
+  expect([await deliver(), await deliver()]).toEqual(["stored", "full"]);
+  await release(context);
+  expect(await deliver()).toBe("full");
+  await db.delete(pollItems).where(sql`${pollItems.id} not in (select id from ${pollItems} order by id limit ${MAX_WAITING_DELIVERIES - 1})`);
+  expect([await deliver(), await deliver()]).toEqual(["stored", "full"]);
 });
 
 test("a connected app reads a held workspace in the conversation it has, and neither starts one nor changes anything", async () => {

@@ -146,7 +146,9 @@
     step's. Schedules, polls, table events and deferred items stay due, unprocessed: a schedule then
     fires once, for its latest time, and a poll's next walk finds what came meanwhile.
   - A webhook delivery is stored (202) and waits with the rest, unlike in a refused organization, which
-    answers 503. The limit on deliveries waiting is the same as ever: past it, 429.
+    answers 503. A trigger keeps up to 1,300 waiting meanwhile (`MAX_HELD_DELIVERIES`: ten minutes of the 120 a
+    minute one address may send, and the usual 100); past it, 429. Released, the limit is 100 again: new
+    deliveries get 429 until fewer wait.
   - Released, `released_at` has every tick for a minute hand on what waited (`Engine.redrainReleased`),
     then is cleared: on the row, so a restart in between loses nothing.
   - A running Job goes on to its end: its calls of Dispand's tools (`platform/call.ts`, `member`), its installed

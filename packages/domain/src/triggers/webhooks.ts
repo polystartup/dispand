@@ -21,6 +21,11 @@ import { organizationRefusal } from "../workspace/gate.ts";
 export const MAX_WEBHOOK_BODY_BYTES = 256 * 1024;
 /** Deliveries of one trigger waiting for their Job, at most: past it, refused, so a flood can't fill the database. */
 export const MAX_WAITING_DELIVERIES = 100;
+/**
+ * The same while the trigger's workspace is held and starts none: ten minutes, as long as a hold lets running Jobs finish,
+ * of the most one address may send (120 a minute, `MAX_REQUESTS_PER_ADDRESS` in `apps/web`), on top of the usual 100.
+ */
+export const MAX_HELD_DELIVERIES = 10 * 120 + MAX_WAITING_DELIVERIES;
 
 /**
  * How long a delivery may wait for the trigger's other deliveries, here and on other replicas, before `busy`: well
@@ -130,7 +135,7 @@ export type Delivery = {
  * `not-found`, and nothing is stored. Only the sender's id says "the same event": a repeat of it stores nothing
  * (`duplicate`). Without one, each delivery is a new event under a random key, since a sender that always sends the
  * same body (a deploy hook, a ping) must start a Job each time. A trigger with a signature check (`signatures.ts`) refuses an
- * unsigned or wrongly signed delivery (`bad-signature`), answered as an unknown URL. Past `MAX_WAITING_DELIVERIES` waiting, `full`. Deliveries of one
+ * unsigned or wrongly signed delivery (`bad-signature`), answered as an unknown URL. Past `MAX_WAITING_DELIVERIES` waiting (`MAX_HELD_DELIVERIES` while its workspace is held), `full`. Deliveries of one
  * trigger sent together wait their turn up to `DELIVERY_WAIT_MS`, then `busy`. While the install refuses the trigger's organization
  * (`workspace/gate.ts`), a delivery it would take is `refused` before anything is stored, for the sender to retry later. Every result but `not-found`
  * and `refused` has its Audit row.
@@ -151,7 +156,13 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
   const hash = sha256(delivery.secret);
   const [found] = await inScope(SYSTEM, () =>
     db
-      .select({ id: triggers.id, hash: triggers.webhookSecretHash, workspaceId: agents.workspaceId, organizationId: workspaces.organizationId })
+      .select({
+        id: triggers.id,
+        hash: triggers.webhookSecretHash,
+        workspaceId: agents.workspaceId,
+        organizationId: workspaces.organizationId,
+        heldAt: workspaces.heldAt,
+      })
       .from(triggers)
       .innerJoin(agents, eq(agents.id, triggers.agentId))
       .innerJoin(workspaces, eq(workspaces.id, agents.workspaceId))
@@ -194,7 +205,7 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
           .select({ n: count() })
           .from(pollItems)
           .where(and(eq(pollItems.triggerId, trigger.id), eq(pollItems.status, "deferred")));
-        if ((waiting?.n ?? 0) >= MAX_WAITING_DELIVERIES) return record("full");
+        if ((waiting?.n ?? 0) >= (found.heldAt ? MAX_HELD_DELIVERIES : MAX_WAITING_DELIVERIES)) return record("full");
         const stored = await tx
           .insert(pollItems)
           .values({
