@@ -132,7 +132,8 @@ const setStrictPermissions = managerProcedure.input(z.object({ strict: z.boolean
 /** What could be better in the workspace (`assistant/review.ts`), its hours read in the workspace's budget time zone. */
 const review = memberProcedure.handler(async ({ context }) => {
   const { timeZone } = await limitsOf(context.db, context.access.workspaceId);
-  return reviewSignals(context.db, context.access.workspaceId, { id: context.actorId, job: context.job }, (context.now ?? (() => new Date()))(), timeZone);
+  const reader = { id: context.actorId, job: context.job };
+  return reviewSignals(context.db, context.access.workspaceId, reader, (context.now ?? (() => new Date()))(), timeZone, context.tools);
 });
 
 export const workspace = {

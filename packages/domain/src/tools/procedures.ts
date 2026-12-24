@@ -149,7 +149,6 @@ const add = managerProcedure
       // An agent never handles a tool's credentials: no user name and password, nor a query parameter holding a secret.
       url: Url.refine((u) => URL.canParse(u) && splitSecretUrl(u).secretUrl === undefined, "tools.urlCredentials" satisfies MessageKey),
       transport: z.enum(TRANSPORTS),
-      signInMode,
     }),
   )
   .handler(({ input, context }) => createTool(context, { ...input, headers: {} }));
@@ -252,12 +251,11 @@ const addFromCatalog = managerProcedure
           }
         }),
       name: Name.optional(),
-      signInMode,
     }),
   )
   .handler(async ({ input, context }) => {
     const entry = catalogEntry(input.catalogId) as HttpEntry;
-    return createTool(context, { ...fromEntry(entry, input.name), headers: {}, oauth: entry.oauth !== undefined, signInMode: input.signInMode });
+    return createTool(context, { ...fromEntry(entry, input.name), headers: {}, oauth: entry.oauth !== undefined });
   });
 
 /**
@@ -311,7 +309,7 @@ const fillSettings = managerProcedure
     if (!row) throw new ORPCError("CONFLICT", message("tools.changed"));
     const fresh = await refreshActions(context.db, context.secrets, context.tools, row);
     // A step of the conversation's setup just done: its agent carries on. A wake that fails never fails the save.
-    if (input.runId && blocksSetup(current) && !blocksSetup(fresh))
+    if (input.runId && blocksSetup(current, context.tools) && !blocksSetup(fresh, context.tools))
       await context.engine
         .wakeChat(input.runId, { kind: "event", event: "settings-saved", toolId: row.id, name: row.name }, context.actorId)
         .catch((error: unknown) => logError("setup wake failed", error, { ref: input.runId }));
@@ -553,6 +551,11 @@ const authorize = memberProcedure
         return ended!;
       });
       reviewed = reviewToken(now);
+      // Where each person signs in, the client was the tool's whole step: done here, never by the callback, which connects one person.
+      if (input.runId && now.signInMode === "each" && blocksSetup(row, context.tools) && !blocksSetup(now, context.tools))
+        await context.engine
+          .wakeChat(input.runId, { kind: "event", event: "settings-saved", toolId: row.id, name: row.name }, context.actorId)
+          .catch((error: unknown) => logError("setup wake failed", error, { ref: input.runId }));
     }
     const mine = now.signInMode === "each" ? await ownSignIn(context, now) : undefined;
     const store = mine ? personStore(context.db, context.secrets, now, mine) : oauthStore(context.db, context.secrets, now);

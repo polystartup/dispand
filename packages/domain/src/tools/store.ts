@@ -23,7 +23,7 @@ import { secretAad, type SecretBox } from "../secrets.ts";
 import { canonicalHash } from "../platform/approvals.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
-import { catalogEntry, signInOf } from "./catalog.ts";
+import { catalogEntry, oauthStatusOf, type ProvidesClient, signInOf } from "./catalog.ts";
 import { ToolError, type ToolAction, type ToolAuth, type ToolConnector, type ToolTarget, type ToolTransport } from "./mcp.ts";
 import { ReauthorizeError } from "./oauth-provider.ts";
 import { endSignIns, oauthStore, personStore, signInMark, UNOPENED } from "./oauth-store.ts";
@@ -129,7 +129,7 @@ export function unchangedSince(row: Row, reviewed: string | undefined) {
  * The owner's view: header names only, never their values (sealed or not). A secret URL shows
  * as its template, with `urlSet`.
  */
-function toView(row: Row, providedClient: boolean, plugin: PluginRef | null, pluginServer: PluginServerView | null = null, own: OwnView = {}) {
+function toView(row: Row, tools: ProvidesClient, plugin: PluginRef | null, pluginServer: PluginServerView | null = null, own: OwnView = {}) {
   return {
     id: row.id,
     name: row.name,
@@ -142,15 +142,15 @@ function toView(row: Row, providedClient: boolean, plugin: PluginRef | null, plu
     headerNames: Object.keys(row.headersSealed).sort(),
     overridden: row.overridden,
     auth: row.auth,
-    // OAuth: connected, needs authorization, or re-authorize; and the client id the owner entered (its secret stays sealed).
-    oauthStatus: row.auth === "oauth" ? (row.oauthStatus ?? "authorize") : null,
+    // OAuth: connected, needs authorization, or re-authorize (`oauthStatusOf`: the tool's, not a person's own, `mine`); and the client id the owner entered (its secret stays sealed).
+    oauthStatus: row.auth === "oauth" ? oauthStatusOf(row, tools) : null,
     enteredClientId: row.oauthClientId,
     signInMode: row.signInMode,
     ...own,
     // Whether the install provides a client for its sign-in: never which one.
-    providedClient,
+    providedClient: row.auth === "oauth" && (tools.providesClient?.(row) ?? false),
     // Whether it waits for its owner to sign in, and where in the app they do it.
-    signIn: signInOf(row),
+    signIn: signInOf(row, tools),
     signInPath: `/settings/tools?tool=${encodeURIComponent(row.id)}`,
     actions: row.actions,
     disabled: row.disabled,
@@ -189,7 +189,7 @@ async function ownViews(db: Db, { actorId, access }: Admitted, rows: Row[]): Pro
 
 /** The views of `rows` for the caller, with the plugin each came from. */
 /** `tools` says whether the install provides a client for a tool's sign-in. */
-export async function views({ db, tools, ...caller }: { db: Db; tools: Pick<ToolConnector, "providesClient"> } & Admitted, rows: Row[]): Promise<ToolView[]> {
+export async function views({ db, tools, ...caller }: { db: Db; tools: ProvidesClient } & Admitted, rows: Row[]): Promise<ToolView[]> {
   const own = await ownViews(db, caller, rows);
   const ids = [...new Set(rows.flatMap((r) => (r.pluginId ? [r.pluginId] : [])))];
   const found = ids.length
@@ -216,7 +216,7 @@ export async function views({ db, tools, ...caller }: { db: Db; tools: Pick<Tool
         plugin && PluginServer.safeParse({ tool: r.id, plugin: plugin.name, digest: plugin.digest, entry }).success
           ? { plugin: plugin.name, entry: entry!, digest: plugin.digest!, commandIsFile: file.length > 0 }
           : null;
-      return toView(r, r.auth === "oauth" && (tools.providesClient?.(r) ?? false), plugin ? { id: plugin.id, name: plugin.name } : null, server, own.get(r.id));
+      return toView(r, tools, plugin ? { id: plugin.id, name: plugin.name } : null, server, own.get(r.id));
     }),
   );
 }

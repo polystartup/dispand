@@ -117,6 +117,10 @@
   sign-in just made), and why it failed, a sign-in to make first included, is refused to them (`tools.refresh`),
   never stored in the tool's `actionsError`, which a switch to `each` clears; after the callback, the log has its kind alone. Each listing is another account's, so it only adds to the tool's actions (one it lists again takes its
   new description and schema) and ends no agent's Run (`storeListing`).
+  The tool's own setup is done once its client is in place (`oauthStatusOf`, for `signIn`, `oauthStatus` and the setup card):
+  entered or the install's for Google and Microsoft, which register none; any other server is taken to register one. Entering it from a
+  setup card wakes that conversation (`tools.authorize`); a person's missing sign-in is theirs (`mine`), never the tool's step.
+  A person picks the mode (`tools.create`, `installFromCatalog`, `setSignInMode`): what an agent may propose names none.
   No call uses a person's sign-in yet: `connectionTarget` refuses every tool in this mode, and its polls are
   recorded `skipped` with that reason. `tools.get` and `list` give `signInMode`, `mine` (the caller's own
   status and `forTriggers`, or null) and, to a manager only, `people`: each member's name and whether they are

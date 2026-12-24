@@ -24,7 +24,7 @@ type SetupEntry = { runId: string; agent: { id: string; name: string }; at: Date
  * bell counts. Not one whose person said "Not now", nor one its agent can't go on with (deleted, or the conversation's content removed).
  */
 export function setupsWaiting(
-  app: Pick<PlatformApp, "db"> & { hub: Pick<PlatformApp["hub"], "isOnline"> },
+  app: Pick<PlatformApp, "db" | "tools"> & { hub: Pick<PlatformApp["hub"], "isOnline"> },
   ownerId: string,
   { workspaceId, role }: Pick<Access, "workspaceId" | "role">,
 ): Promise<SetupEntry[]> {

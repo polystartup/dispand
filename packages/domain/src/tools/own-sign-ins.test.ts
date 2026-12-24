@@ -95,7 +95,8 @@ test("each person connects, renews and disconnects their own account only, and t
   const { as, mcp } = await server();
   const { owner, pat, sam } = await people();
   const { id } = await make(owner, mcp.url);
-  expect(await get(pat, id)).toMatchObject({ signInMode: "each", mine: null });
+  // Its server registers a client itself: the tool is set up, and Pat's own sign-in is Pat's to make.
+  expect(await get(pat, id)).toMatchObject({ signInMode: "each", signIn: "connected", oauthStatus: "connected", mine: null });
   await connect(pat, id);
   await connect(sam, id);
   expect(await who(owner, id)).toEqual([
@@ -197,13 +198,15 @@ test("only a tool that signs in with OAuth takes each person's sign-in: refused 
   await expect(
     call(router.tools.create, { kind: "runner", name: "Files", runnerId: "r", runnerTool: "files", signInMode: "each" }, { context }),
   ).rejects.toMatchObject(refused);
-  await expect(call(router.tools.add, { ...http, signInMode: "each" }, { context })).rejects.toMatchObject(refused);
-  await expect(call(router.tools.addFromCatalog, { catalogId: "github", signInMode: "each" }, { context })).rejects.toMatchObject(refused);
+  // What an agent may propose names no mode: only a person makes such a tool.
+  const unknown = { code: "BAD_REQUEST", message: expect.stringContaining("signInMode") as string };
+  await expect(call(router.tools.add, { ...http, signInMode: "each" } as typeof http, { context })).rejects.toMatchObject(unknown);
+  const gmail = { catalogId: "gmail" };
+  await expect(call(router.tools.addFromCatalog, { ...gmail, signInMode: "each" } as typeof gmail, { context })).rejects.toMatchObject(unknown);
   for (const catalogId of ["github", "imap", "fetch"])
     await expect(call(router.tools.installFromCatalog, { catalogId, settings: {}, signInMode: "each" }, { context })).rejects.toMatchObject(refused);
   expect(await owner.db.select().from(tools)).toEqual([]);
 
-  expect(await call(router.tools.addFromCatalog, { catalogId: "gmail", signInMode: "each" }, { context })).toMatchObject({ signInMode: "each" });
   const installed = await call(router.tools.installFromCatalog, { catalogId: "gmail", name: "Mine", settings: {}, signInMode: "each" }, { context });
   expect(installed).toMatchObject({ tool: { signInMode: "each" } });
   // Without the choice, as ever.

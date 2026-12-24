@@ -69,7 +69,7 @@ export function readSetup(app: PlatformApp, job: JobIdentity): Promise<Readiness
   return app.db.transaction(async (tx) => {
     // Before the read: a step done after it owes a turn again. A read that fails leaves the turn owed.
     await oweSetupWake(tx, job.runId, null);
-    return setupReadiness({ db: tx, hub: app.hub }, job.workspaceId, job.runId);
+    return setupReadiness({ ...app, db: tx }, job.workspaceId, job.runId);
   });
 }
 
@@ -148,7 +148,7 @@ const ACTIONS = { done: "conversation.stepTicked", open: "conversation.stepUntic
  * while a turn runs isn't lost. Unticked before that turn, it is owed no more. False when the step isn't there.
  */
 export async function tickStep(
-  app: Pick<PlatformApp, "db" | "hub" | "engine">,
+  app: Pick<PlatformApp, "db" | "hub" | "engine" | "tools">,
   caller: ReturnType<typeof calledBy>,
   { runId, stepId, state }: { runId: string; stepId: string; state: AskedStep["state"] },
 ): Promise<boolean> {
@@ -173,7 +173,7 @@ export async function tickStep(
         details: { setupStepId: stepId, elementKind: changed.required ? "required" : "optional" },
       });
       if (!changed.required) return { changed: true, wakes: false };
-      const setup = await setupReadiness({ db: tx, hub: app.hub }, caller.workspaceId, runId);
+      const setup = await setupReadiness({ ...app, db: tx }, caller.workspaceId, runId);
       const wakes = state !== "open" && ((state === "cant" && changed.otherwise === null) || !leftToPerson(setup));
       // To do again, so the agent has nothing to go on with, but for another step it must still find a way around.
       const stuck = setup.asked.some((s) => s.state === "cant" && holdsBack(s));

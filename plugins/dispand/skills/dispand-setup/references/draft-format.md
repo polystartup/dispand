@@ -144,13 +144,6 @@ Its JSON Schema:
               "streamable-http",
               "sse"
             ]
-          },
-          "signInMode": {
-            "type": "string",
-            "enum": [
-              "shared",
-              "each"
-            ]
           }
         },
         "required": [

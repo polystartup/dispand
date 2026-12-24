@@ -40,6 +40,7 @@ type ListingContext = {
   actorId: string;
   access: Pick<Access, "workspaceId" | "role">;
   hub: Parameters<typeof setupsWaiting>[0]["hub"];
+  tools: Parameters<typeof setupsWaiting>[0]["tools"];
   engine: { checkEscalation: (id: string, actor: { type: "user"; userId: string }) => Promise<string | null>; questionChanged: (workspaceId: string) => void };
 };
 

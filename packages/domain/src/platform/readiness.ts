@@ -25,7 +25,7 @@ import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
 import type { SetupRef } from "../messages/record-result.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
-import { signInOf } from "../tools/catalog.ts";
+import { type ProvidesClient, signInOf } from "../tools/catalog.ts";
 import { refusedListing } from "../tools/mcp.ts";
 import type { JobIdentity, PlatformApp } from "./call.ts";
 import { CREATES, generatedName, managersOf } from "./proposals.ts";
@@ -115,8 +115,8 @@ const stepRows = (db: PlatformApp["db"], runIds: string[]) =>
     .where(inArray(setupSteps.runId, runIds))
     .orderBy(asc(setupSteps.position));
 
-/** Where Readiness reads what runs now: the rows, and which runners are connected. */
-type ReadinessApp = Pick<PlatformApp, "db"> & { hub: Pick<PlatformApp["hub"], "isOnline"> };
+/** Where Readiness reads what runs now: the rows, which runners are connected, and which sign-ins the install provides a client for. */
+type ReadinessApp = Pick<PlatformApp, "db"> & { tools: ProvidesClient; hub: Pick<PlatformApp["hub"], "isOnline"> };
 
 export type Readiness = {
   /** Whether any proposal of the conversation made something: without one, there is no setup. */
@@ -149,14 +149,14 @@ function named(items: ProposalItem[], input: unknown, key: string): string | nul
 }
 
 /** Whether tool `t` is a setup's step: not signed in or set, or set but refused (401, 403) when its actions were listed (a wrong key). A timeout isn't one. */
-export const blocksSetup = (t: Parameters<typeof signInOf>[0] & { actionsError: string | null }): boolean =>
-  signInOf(t) === "needed" || refusedListing(t.actionsError);
+export const blocksSetup = (t: Parameters<typeof signInOf>[0] & { actionsError: string | null }, provides: ProvidesClient = {}): boolean =>
+  signInOf(t, provides) === "needed" || refusedListing(t.actionsError);
 
-const toolStep = (t: typeof tools.$inferSelect): SetupStep => ({
+const toolStep = (t: typeof tools.$inferSelect, provides: ProvidesClient): SetupStep => ({
   kind: t.auth === "oauth" ? "tool-sign-in" : "tool-settings",
   toolId: t.id,
   name: t.name,
-  ...(signInOf(t) === "connected" ? { refused: true as const } : {}),
+  ...(signInOf(t, provides) === "connected" ? { refused: true as const } : {}),
 });
 
 type Draft = { plugin: string; name: unknown };
@@ -274,7 +274,7 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
 }
 
 /** `setupReadiness` of each of these conversations of the workspace, in as many reads as for one. */
-export async function readinessOf({ db, hub }: ReadinessApp, workspaceId: string, runIds: string[]): Promise<Map<string, Readiness>> {
+export async function readinessOf({ db, hub, tools: provides }: ReadinessApp, workspaceId: string, runIds: string[]): Promise<Map<string, Readiness>> {
   if (runIds.length === 0) return new Map();
   const applied = await db
     .select({ runId: proposals.runId, items: proposals.items, plugin: proposals.plugin })
@@ -386,9 +386,10 @@ export async function readinessOf({ db, hub }: ReadinessApp, workspaceId: string
                 ? { kind: "harness", name: d.name, draft: true, pluginId: d.pluginId }
                 : { kind: "set-up", name: d.name, pluginId: d.pluginId },
           ),
-        ...rows.filter(blocksSetup).map(toolStep),
+        ...rows.filter((t) => blocksSetup(t, provides)).map((t) => toolStep(t, provides)),
       ];
-      for (const t of rows) if (!blocksSetup(t) && signInOf(t) === "connected") done.push({ kind: "tool", id: t.id, name: t.name, at: t.signedInAt });
+      for (const t of rows)
+        if (!blocksSetup(t, provides) && signInOf(t, provides) === "connected") done.push({ kind: "tool", id: t.id, name: t.name, at: t.signedInAt });
       const asked = askedRows.filter((a) => a.runId === runId).map(({ runId: _run, ...a }) => a);
       const waiting = open.filter((q) => q.runId === runId).length;
       const ready = (made || asked.length > 0) && steps.length === 0 && !asked.some(holdsBack) && waiting === 0;
@@ -436,7 +437,7 @@ export async function addSetupCard(app: PlatformApp, job: JobIdentity): Promise<
  * cleared. Once per harness: a conversation its event already woke isn't woken again by a later reconnect. Not a
  * personal subscription's chat: its turns are its subscriber's to start.
  */
-export async function wakeSetupsOnRunner(app: ReadinessApp & { engine: Pick<Engine, "wakeChat"> }, runnerId: string): Promise<void> {
+export async function wakeSetupsOnRunner(app: Omit<ReadinessApp, "tools"> & { engine: Pick<Engine, "wakeChat"> }, runnerId: string): Promise<void> {
   // In the runner's workspace, its connection's scope (`RunnerHub`), where every harness on it is: its CLI harnesses, newest
   // first, and their owners' running conversations with a setup card.
   const candidates = await app.db
@@ -452,7 +453,9 @@ export async function wakeSetupsOnRunner(app: ReadinessApp & { engine: Pick<Engi
     .innerJoin(messages, and(eq(messages.runId, runs.id), eq(messages.role, "tool"), sql`${messages.result}->>'kind' = 'setup'`))
     .where(and(eq(harnesses.runnerId, runnerId), eq(harnesses.type, "cli")))
     .orderBy(desc(harnesses.createdAt), asc(harnesses.id));
-  const offline = { ...app, hub: { isOnline: (id: string) => id !== runnerId && app.hub.isOnline(id) } };
+  // Only `runner` steps are compared below: a tool's sign-in changes none.
+  const online = { ...app, tools: {} };
+  const offline = { ...online, hub: { isOnline: (id: string) => id !== runnerId && app.hub.isOnline(id) } };
   const runnerSteps = (r: Readiness) => r.steps.filter((s) => s.kind === "runner").length;
   for (const runId of new Set(candidates.map((c) => c.runId))) {
     const mine = candidates.filter((c) => c.runId === runId);
@@ -471,7 +474,7 @@ export async function wakeSetupsOnRunner(app: ReadinessApp & { engine: Pick<Engi
         .from(stepRuns)
         .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId)));
       if (chat?.placement?.kind === "personal") return;
-      const [now, before] = await Promise.all([setupReadiness(app, workspaceId, runId), setupReadiness(offline, workspaceId, runId)]);
+      const [now, before] = await Promise.all([setupReadiness(online, workspaceId, runId), setupReadiness(offline, workspaceId, runId)]);
       if (runnerSteps(now) >= runnerSteps(before)) return;
       // Its name read in the run's scope; deleted meanwhile, there is nothing to announce. Its person is the harness's owner, as the join matched them.
       const named = await app.db.select({ name: harnesses.name }).from(harnesses).where(eq(harnesses.id, harness.harnessId));
