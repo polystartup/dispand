@@ -112,7 +112,7 @@ function checkEvents() {
         return;
       }
       const split = (pending.join("") + chunk).split(/\r\n|\r|\n/);
-      pending = [split.pop() ?? ""];
+      pending = split.splice(-1);
       for (const text of split) line(text, emit);
     },
     end(emit: Emit) {

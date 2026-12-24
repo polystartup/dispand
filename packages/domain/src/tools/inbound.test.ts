@@ -53,6 +53,12 @@ test("a long event in small chunks passes in linear time", async () => {
   expect(performance.now() - started).toBeLessThan(10_000);
 });
 
+test("an event stream's last event counts without the blank line after it", async () => {
+  const last = 'data: {"jsonrpc":"2.0","id":1,"result":{}}';
+  const s = screen(serving(last, "text/event-stream"));
+  expect(await (await s.fetch("http://x/mcp")).text()).toBe(`${last}\n\n`);
+});
+
 test("JSON is checked whatever the declared media type, as the SDK reads it", async () => {
   const big = JSON.stringify({ jsonrpc: "2.0", id: 1, result: { tools: new Array(201).fill({}) } });
   for (const type of ["Application/JSON", 'application/json; profile="text/event-stream"', "text/plain", ""]) {
