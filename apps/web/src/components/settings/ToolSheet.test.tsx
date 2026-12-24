@@ -334,7 +334,7 @@ test.each(["FORBIDDEN", "BAD_REQUEST"])("a %s refusal of a save shows the server
 });
 
 test("where each person signs in, managers still enter the client and read that changing it ends everyone's sign-in; members don't", () => {
-  const each = { ...tool, signInMode: "each", enteredClientId: "given-id", mine: null };
+  const each = { ...tool, signInMode: "each" as const, enteredClientId: "given-id", mine: null };
   sheet(each);
   expect((screen.getByLabelText("Client id") as HTMLInputElement).value).toBe("given-id");
   expect(screen.getByText(/Changing the client ends everyone.s sign-in\./)).toBeTruthy();

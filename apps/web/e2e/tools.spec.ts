@@ -2,6 +2,7 @@ import { expect, test, type Page, type Locator } from "@playwright/test";
 import { startFakeMcp, type FakeMcp } from "../../../packages/domain/src/tools/test-server.ts";
 import { FakeRunner } from "./fake-runner.ts";
 import { rpc, writer } from "./fixtures.ts";
+import { axeViolations } from "./axe.ts";
 import { openApp } from "./session.ts";
 
 async function shots(page: Page, name: string, focus?: Locator) {
@@ -327,4 +328,37 @@ test("workspace action availability survives reload and preserves an agent's sav
 
   await rpc(page, "agents/delete", { id: agent.id });
   await rpc(page, "tools/delete", { id: search.id });
+});
+
+test("a tool where each person signs in shows their own account, the client form to a manager, and asks before the mode changes", async ({ page }) => {
+  server = await startFakeMcp([]);
+  await openApp(page);
+  await page.goto("/settings/tools");
+  await page.getByRole("button", { name: "Add MCP server" }).click();
+  await page.getByLabel("Name").fill("Each mail");
+  await page.getByLabel("URL").fill(server.url);
+  await page.getByRole("combobox", { name: "Sign-in" }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("option", { name: "OAuth sign-in" }).click();
+  await page.getByRole("radio", { name: /Each person/ }).check();
+  await page.getByRole("button", { name: "Add server" }).click();
+
+  const sheet = page.getByRole("dialog");
+  const account = sheet.getByRole("region", { name: "Your account" });
+  await expect(account.getByText("Not connected", { exact: true })).toBeVisible();
+  // The client is the tool's, so a manager still enters it, and is told what changing it does.
+  await expect(sheet.getByLabel("Client id")).toBeVisible();
+  await expect(sheet.getByText(/Changing the client ends everyone.s sign-in/)).toBeVisible();
+  expect(await axeViolations(page, '[role="dialog"]')).toEqual([]);
+  await shots(page, "tools-your-account", account);
+
+  const change = sheet.getByRole("button", { name: "Change who signs in" });
+  await change.click();
+  const ask = page.getByRole("dialog", { name: "Switch to one account for the whole workspace?" });
+  await expect(ask).toBeVisible();
+  expect(await axeViolations(page, '[role="dialog"]:last-of-type')).toEqual([]);
+  await shots(page, "tools-mode-dialog");
+  await page.keyboard.press("Escape");
+  await expect(ask).toHaveCount(0);
+  await expect(change).toBeFocused();
 });
