@@ -107,7 +107,8 @@
   that listing's own answer, through the same screened, guarded fetch: nothing else is requested, and the
   metadata it names is fetched only once a person presses Connect, under the rules below. A plugin's or a catalog
   entry's tool is never changed this way.
-- **An OAuth tool's tokens, client secret and code verifier never leave the server.** They are
+- **An OAuth tool's tokens, client secret and code verifier never leave the server**, but the
+  tokens and the secret in a workspace export, encrypted ([secrets-and-telemetry.md](secrets-and-telemetry.md)). They are
   sealed per tool, keyed by authorization server, and go only where the MCP SDK's flow sends
   them: the access token to the tool's URL, the rest to its authorization server's token
   endpoint. Not to the browser (views say connected, needs authorization or re-authorize, and
