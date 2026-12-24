@@ -207,6 +207,11 @@
   PGlite); a query must be folded the same way. A read that throws (the store, the database) stores nothing: the file is tried
   again once no other waits. The row goes with its attachment (`on delete cascade`). Two replicas may read one file, the second
   insert doing nothing. Span `files.extract`, counter `dispand.files.extracted`.
+- **Search:** `files_search` (`platform/files-search.ts`) folds its words (`foldText`) and matches them with `websearch_to_tsquery` in
+  either language, ranked by the larger `ts_rank`. A language where the query leaves only stop words or excluded words takes no part, as it would
+  match every file. Files are ranked first, then `holdsFile` finds a row holding each, best first, until 20 are held, so a large table's rows aren't
+  read once per match. Passages come from `ts_headline` over a copy folded character by character, each at its place, since the words it
+  marks are folded; they are then cut from the text as written, so accents show. Span `files.search`, counter `dispand.files.searched`.
 - **Chat attachments:** the composer of every chat (`components/chat/Thread.tsx`, the library's
   attachment adapter, paste and an attach button) holds each file as it is added (`files.hold`:
   an attachment row with no table and no Job, checked against the organization's total). The next

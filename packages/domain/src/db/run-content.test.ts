@@ -70,6 +70,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/platform/cloud.ts", RUNNER],
   ["packages/domain/src/platform/exposed.ts", OWN_JOB],
   ["packages/domain/src/platform/files-read.ts", "the files its own Job may read now: that Job's, and its tables', never another run's"],
+  ["packages/domain/src/platform/files-search.ts", "the files rows of its own Job's tables hold now, never one only a run holds"],
   ["packages/domain/src/platform/files-save.ts", "hands over in its own Job's chat a new file, or one that Job may read now (`readableFiles`)"],
   ["packages/domain/src/platform/manager-items.ts", OWN_JOB],
   [
