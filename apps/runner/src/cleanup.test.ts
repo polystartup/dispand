@@ -188,6 +188,37 @@ test("a runner stopped partway through a removal can't resume in what is left; i
   expect(await m.left()).toEqual([]);
 });
 
+test("a session whose use can't be saved is refused, and no folder goes meanwhile, across a restart", async () => {
+  const m = await machine(90, { run_a: 91 });
+  // As on a full disk: no file of the state can be written.
+  for (const name of ["last-use.json.tmp", "sessions.json.tmp"]) await mkdir(join(m.state, name));
+  const sessions = m.runner();
+  await sessions.handle({ type: "session.start", start: start("ses_1", "run_a", "cli-run_a") });
+  await sessions.handle({ type: "session.start", start: start("ses_2", "run_b") });
+  // Not `cannot-resume`: the conversation is still here, and resumes once the disk has room.
+  const refused = { type: "error", message: "can't start: this runner can't save when its run folders were last used: the runner's log says why" };
+  expect(m.events).toEqual([
+    ["ses_1", refused],
+    ["ses_2", refused],
+  ]);
+  expect(sessions.ids()).toEqual([]);
+  await m.runner().cleanUpRuns(NOW);
+  expect(await m.left()).toEqual(["run_a"]);
+  expect(existsSync(join(m.root, "runs", "run_a", "src", "a.txt"))).toBe(true);
+});
+
+test("a session's end whose use can't be saved ends all the same", async () => {
+  const m = await machine(90);
+  const sessions = m.runner();
+  await sessions.handle({ type: "session.start", start: start("ses_1", "run_a") });
+  await vi.waitFor(() => expect(m.release).toHaveLength(1), { timeout: 20_000 });
+  await mkdir(join(m.state, "last-use.json.tmp"));
+  m.release[0]!();
+  await vi.waitFor(() => expect(sessions.ids()).toEqual([]), { timeout: 20_000 });
+  expect(m.events.at(-1)).toEqual(["ses_1", expect.objectContaining({ type: "result" })]);
+  expect(logged).toContainEqual(expect.stringMatching(/ended: succeeded$/));
+});
+
 test("a link in runs/ is removed once unused, never what it points to; a link inside a run folder likewise", async () => {
   const m = await machine(90, { old: 91 });
   const outside = join(m.base, "outside");

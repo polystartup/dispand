@@ -45,10 +45,11 @@ export class LastUse {
     return this.runs.get(runKey);
   }
 
-  touch(runKeys: string[], now = Date.now()): void {
-    if (runKeys.length === 0) return;
+  /** Whether the use was saved: a start is refused when it wasn't (`Sessions.start`), as a restart would read the time before it. */
+  touch(runKeys: string[], now = Date.now()): boolean {
+    if (runKeys.length === 0) return true;
     for (const key of runKeys) this.runs.set(key, now);
-    this.save();
+    return this.save();
   }
 
   forget(runKeys: string[]): void {
@@ -66,13 +67,15 @@ export class LastUse {
     return true;
   }
 
-  /** Never fails a session or a sweep: a full disk is what the sweep is there for, and this process keeps the times in memory. */
-  private save(): void {
+  /** Whether it could. Never fails a session's end or a sweep: a full disk is what the sweep is there for, and this process keeps the times in memory. */
+  private save(): boolean {
     try {
       mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
       writeDurable(this.path, JSON.stringify({ runs: Object.fromEntries(this.runs), told: this.told }), 0o600);
+      return true;
     } catch (err) {
       console.error(`dispand-runner: can't save when its run folders were last used: ${(err as NodeJS.ErrnoException).code}`);
+      return false;
     }
   }
 }

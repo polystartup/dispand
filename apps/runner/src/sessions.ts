@@ -175,6 +175,11 @@ class ResumeMap {
   }
 }
 
+/** A start whose use of its run folder can't be saved (`LastUse.touch`). Not `cannot-resume`: the folder is still here. */
+const USE_NOT_SAVED: HarnessEvent = {
+  type: "error",
+  message: "can't start: this runner can't save when its run folders were last used: the runner's log says why",
+};
 /** The sessions running on this machine, driven by the server's messages. */
 /** The error a session ends with when Dispand stops it. */
 export const STOPPED = "Stopped";
@@ -838,8 +843,8 @@ export class Sessions {
     if (start.resumeCliSessionId !== undefined && !resuming) {
       return emit({ type: "error", kind: "cannot-resume", message: "can't resume: this runner didn't run that CLI session in that folder" });
     }
+    if (!this.lastUse.touch([start.cwd.runKey])) return emit(USE_NOT_SAVED);
     this.starting.set(start.sessionId, start);
-    this.lastUse.touch([start.cwd.runKey]);
     let created: string | undefined;
     let worker: Worker | undefined;
     let sessionTools: SessionTools | undefined;
