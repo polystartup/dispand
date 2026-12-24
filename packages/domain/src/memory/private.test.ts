@@ -257,6 +257,19 @@ test("private memory › an approved proposal writes to the shared memory it nam
   expect((await call(router.memories.list, { scope: "workspace" }, { context: s.bo })).entries.map((e) => e.path)).toEqual(["business.md"]);
 });
 
+test("private memory › a write proposed for a table an earlier item creates names that table; a scope its tableId contradicts is refused", async () => {
+  const s = await setup();
+  const items = (scope: string) => [
+    { tool: "tables_create", input: { name: "Matters" } },
+    { tool: "memory_add", input: { scope, tableId: { $item: 0 }, ...entry("matters.md", "ours") } },
+  ];
+  expect(await s.tool(s.chat, "propose", { ...proposal("tables_create", {}), items: items("table") })).toMatchObject({ ok: true });
+  expect(await s.tool(s.chat, "propose", { ...proposal("tables_create", {}), items: items("workspace") })).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("A tableId names a table's memory"),
+  });
+});
+
 test("private memory › any self-learning target lets an agent write it, and none doesn't", async () => {
   const s = await setup(["data"]);
   expect(s.row.scope).toBe("person");

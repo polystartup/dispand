@@ -794,6 +794,7 @@ const sentences: [string, Record<string, unknown>, string[], string][] = [
   ["memory_add", { scope: "agent", path: "rules.md" }, [], "Add the memory entry rules.md in the proposing agent's own memory."],
   ["memory_add", { scope: "person", path: "rules.md" }, [], "Add the memory entry rules.md in your private memory with this agent."],
   ["memory_add", { scope: "table", tableId: "t1", path: "rules.md" }, ["tableId"], "Add the memory entry rules.md of Clients."],
+  ["memory_add", { scope: "table", tableId: { $item: 0 }, path: "rules.md" }, ["tableId"], "Add the memory entry rules.md of the thing item 1 creates."],
   // A table named with another scope is refused when proposed; a recorded one never reads as the table's.
   ["memory_add", { scope: "workspace", tableId: "t1", path: "rules.md" }, ["tableId"], "Add the memory entry rules.md."],
   ["memory_update", { scope: "workspace", path: "rules.md" }, [], "Rewrite the memory entry rules.md in the workspace's memory, which every agent reads."],
