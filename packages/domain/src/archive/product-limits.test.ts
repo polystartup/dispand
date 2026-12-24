@@ -20,13 +20,15 @@ import { MAX_HEADERS } from "../tools/store.ts";
 import { MAX_POLL_ARGUMENTS } from "../triggers/model.ts";
 import { MAX_WAITING_DELIVERIES, MAX_WEBHOOK_BODY_BYTES } from "../triggers/webhooks.ts";
 import { MAX_ITERATIONS } from "../workflows/loop.ts";
+import { memoryArchive } from "./entries.ts";
 import { SETUP_KINDS, type SetupKind } from "./format.ts";
 import { Ids } from "./held.ts";
 import { KEPT_KINDS, Known } from "./known.ts";
 import { PRODUCT, productProblem } from "./product.ts";
 import type { SetupRecord } from "./setup.ts";
-import { forged, handmade, put, readBack, refusal, type Setup, setup, T, written } from "./test-setup.ts";
-import { forge, problems } from "./test-support.ts";
+import { DATA, FILES, forged, handmade, put, readBack, refusal, ROWS, type Setup, setup, T, written } from "./test-setup.ts";
+import { each, forge, problems } from "./test-support.ts";
+import { writeArchive } from "./write.ts";
 
 // The reader takes what the product takes, and no more: `product.ts`, its one check, against the product's own limits.
 
@@ -291,7 +293,7 @@ test("a skill's files are a package the product would store: their paths, their 
   ] as const) {
     const skills = [{ ...skill, upstream: [], [path]: files }];
     expect(await handmade({ skills })).toEqual(at(path));
-    await expect(written({ skills })).rejects.toMatchObject({ say: at(path)[0] });
+    await expect(written({ skills })).rejects.toMatchObject({ say: { key: "archive.record", values: { record: "greet", at: path } } });
   }
   const sized = (sizes: number[]) => {
     const listed = sizes.map((_, i) => file(i === 0 ? "greet/SKILL.md" : `greet/${i}.md`, `a${i + 1}`));
@@ -313,6 +315,14 @@ test("a SKILL.md of more values than any has is refused before it is read as YAM
   const before = process.resourceUsage().maxRSS;
   expect(await problems(archive)).toContainEqual({ key: "archive.limit", values: { record: "sk1", at: "files", max: 50_000 } });
   expect((process.resourceUsage().maxRSS - before) / 1024).toBeLessThan(300);
+  // An export names the skill, for its owner to shorten it, before it writes anything.
+  const out = memoryArchive();
+  const { items: _items, changes: _changes, ...held } = setup();
+  const files = FILES.map((f) => (f.id === "a1" ? { ...f, size: bytes.length, bytes: each([bytes]) } : f));
+  await expect(writeArchive(out, { ...DATA, rows: each(ROWS), files, ...held }, "dispand 0.1.0")).rejects.toMatchObject({
+    say: { key: "archive.limit", values: { record: "greet", at: "files", max: 50_000 } },
+  });
+  expect(out.bytes.size).toBe(0);
 });
 
 test("a plugin's files are ones the product keeps: a skill site's as packages, and native ones of a session's size together", async () => {
