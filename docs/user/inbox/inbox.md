@@ -141,7 +141,7 @@ On the Job's page, under **Asked of**, a line says where the item is now: **Pass
 
 ## Take over an item
 
-A person who manages the workspace sees, on the Job's page, how long an item has waited: "Waiting on *name* since *time*." Once it has waited 24 hours for the same person, **More for this item** offers **Take over**. Before then, the line is shown and the button isn't. A dialog asks **Take over this Approval?** or **Take over this Question?** and says that the item moves to your Inbox and the person can no longer answer it. Focus starts on **Cancel**, and Escape cancels. Select **Take over** to confirm.
+A person who manages the workspace sees, on the Job's page, how long an item has waited: "Waiting on *name* since *time*." The page shows it only while you are in that Job's workspace. Once it has waited 24 hours for the same person, **More for this item** offers **Take over**. Before then, the line is shown and the button isn't. A dialog asks **Take over this Approval?** or **Take over this Question?** and says that the item moves to your Inbox and the person can no longer answer it. Focus starts on **Cancel**, and Escape cancels. Select **Take over** to confirm.
 
 If the person answers first, the first saved answer wins, and the other sees "This item was already answered, or it moved to someone else."
 

@@ -309,8 +309,8 @@ function StepQuestions({ asked, peopleNames, manages, movable }: { asked: Asked[
     !q.rootId &&
     q.placement !== "chat" &&
     (q.payload.kind === "permission" || !!q.escalation);
-  // What a manager is told of an item that waits on someone else: since when, with Take over once the server accepts.
-  const waiting = (q: Asked) => q.status === "pending" && !!q.waitsFor && !!q.waitingSince && manages;
+  // What a manager is told of an item that waits on someone else: since when, with Take over once the server accepts. Only in the Job's workspace: another's people have no names here.
+  const waiting = (q: Asked) => movable && q.status === "pending" && !!q.waitsFor && !!q.waitingSince && manages;
   if (asked.length === 0) return null;
   return (
     <>

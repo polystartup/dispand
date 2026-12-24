@@ -60,6 +60,18 @@ function Back({ run, w, archived, agentName }: Readonly<{ run: Run; w: string; a
   );
 }
 
+/** Reads once more when the run finishes while open: the poll stops then, and its last calls are recorded before the run ends. */
+function useReadOnceFinished(finished: boolean | undefined, refetch: () => unknown) {
+  const watched = useRef(false);
+  useEffect(() => {
+    if (finished === false) watched.current = true;
+    else if (finished && watched.current) {
+      watched.current = false;
+      void refetch();
+    }
+  }, [finished, refetch]);
+}
+
 /** One run as it goes: each step's model, transcript, instructions, outputs, error and questions, to debug it. Someone else's is read-only, and says whose it is. */
 function RunPage() {
   const { t } = useTranslation("runs");
@@ -107,17 +119,7 @@ function RunPage() {
   const onMine = !!spending.data?.subscription?.yours && !!state?.steps.some((s) => s.paused === "planLimit");
   const mine = useQuery({ ...orpc.spending.mine.queryOptions({ input: rangeOf("7", spending.data?.timeZone ?? "UTC") }), enabled: onMine });
   const own = onMine ? Object.fromEntries((mine.data?.enrollments ?? []).filter((e) => e.live).map((e) => [e.harness, e.caps])) : undefined;
-  // Read once more when it finishes while open: the poll stops then, and its last calls are recorded before the run ends.
-  const refetchSpending = spending.refetch;
-  const watched = useRef(false);
-  const finished = run ? !!run.finishedAt : undefined;
-  useEffect(() => {
-    if (finished === false) watched.current = true;
-    else if (finished && watched.current) {
-      watched.current = false;
-      void refetchSpending();
-    }
-  }, [finished, refetchSpending]);
+  useReadOnceFinished(run ? !!run.finishedAt : undefined, spending.refetch);
   // A conversation reached from a list of Jobs goes on, or is read, in the chat as the sidebar's link does.
   // It follows the run while it is open (continuation changes with the trigger and the steps), and only this run's own row counts.
   const found = useQuery({
@@ -222,7 +224,7 @@ function RunPage() {
           zone={spending.data?.timeZone}
           manages={manages}
           own={own}
-          movable={current?.workspaceId === check.data.workspaceId}
+          movable={current?.workspaceId === check.data?.workspaceId}
         />
       </ConversationPerson.Provider>
       {/* `canManage` is the run's starter, whatever their role: the Audit is the workspace's managers' (`audit.list`). */}

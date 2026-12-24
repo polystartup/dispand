@@ -250,6 +250,7 @@ export function InboxItem({
           </Link>
         )}
       </p>
+      <Started item={item} />
       {item.escalation && open && <EscalationLine escalation={item.escalation} from={from} />}
       {open && conflict ? (
         <p ref={line} role="status" tabIndex={-1} className="text-[14px] text-muted">

@@ -475,7 +475,7 @@ function itemOf(over: Record<string, unknown>) {
     ...over,
   } as unknown as RunSnapshot["questions"][number];
 }
-function showItems(questions: RunSnapshot["questions"], manages = true) {
+function showItems(questions: RunSnapshot["questions"], manages = true, movable = true) {
   const client = new QueryClient();
   const page = (questions: RunSnapshot["questions"]) => (
     <QueryClientProvider client={client}>
@@ -491,7 +491,7 @@ function showItems(questions: RunSnapshot["questions"], manages = true) {
           ])
         }
         manages={manages}
-        movable
+        movable={movable}
       />
     </QueryClientProvider>
   );
@@ -545,6 +545,12 @@ test("an item that waits on the reader offers Pass to…", async () => {
 test("what a manager is told of an item that waits on someone is open, not behind its fold", () => {
   showItems([itemOf({ waitsFor: "u_lea", waitingSince: new Date("2026-11-05T09:00:00Z"), takeOver: false })]);
   expect((screen.getByText("Questions (1)").closest("details") as HTMLDetailsElement).open).toBe(true);
+});
+
+test("on a tab of another workspace, whose people the page can't name, nobody is said to keep an item waiting", () => {
+  showItems([itemOf({ waitsFor: "u_other", waitingSince: new Date("2026-11-05T09:00:00Z"), takeOver: true })], true, false);
+  expect(screen.queryByText(/^Waiting on/)).toBeNull();
+  expect(screen.queryByText(/former member/)).toBeNull();
 });
 
 /** Passes the item shown to Alex, up to the press that sends it. */

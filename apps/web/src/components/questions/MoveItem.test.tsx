@@ -52,7 +52,7 @@ test("the dialog lists who may receive it with their role, and the button names 
   fake.questions.pass.mockResolvedValue(undefined);
   const on = mount({ pass: true });
   const dialog = await openPass();
-  const button = within(dialog).getByRole("button", { name: "Pass to…" }) as HTMLButtonElement;
+  const button = within(dialog).getByRole<HTMLButtonElement>("button", { name: "Pass to…" });
   expect(button.disabled).toBe(true);
   expect(await within(dialog).findByRole("option", { name: "Alex, Member" })).toBeTruthy();
   await userEvent.click(within(dialog).getByRole("option", { name: "Noor, Manager" }));
@@ -163,7 +163,7 @@ test("the button is disabled while the pass is sent, so a second press sends not
   mount({ pass: true });
   const dialog = await openPass();
   await userEvent.click(await within(dialog).findByRole("option", { name: "Alex, Member" }));
-  const button = within(dialog).getByRole("button", { name: "Pass to Alex" }) as HTMLButtonElement;
+  const button = within(dialog).getByRole<HTMLButtonElement>("button", { name: "Pass to Alex" });
   await userEvent.click(button);
   await waitFor(() => expect(button.disabled).toBe(true));
   await userEvent.click(button);
