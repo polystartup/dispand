@@ -13,6 +13,7 @@ import { readableIds } from "../workspace/access.ts";
 import { tableScope } from "../platform/rights.ts";
 import { pollProblem } from "../tools/pollable.ts";
 import { cronProblem, nextFireAfter } from "../workflows/schedule.ts";
+import { builtPowers } from "../pages/built.ts";
 import { overriddenAfter, refuseOwnDelete, sameValue } from "../plugins/overrides.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import type { AuditAction } from "../audit/model.ts";
@@ -542,7 +543,8 @@ const setSignature = memberProcedure
 
 /**
  * The forms on pages that start the trigger, which are deleted with it: how many in the workspace, and how many of them
- * are on other people's pages than `personId`'s. Never which pages: a person's page is theirs alone.
+ * are on other people's pages than `personId`'s. Never which pages: a person's page is theirs alone. `built`: how many
+ * built pages start it, which stay and no longer can.
  */
 export async function triggerForms(db: Db | Tx, workspaceId: string, triggerId: string, personId: string | null) {
   const owners = await db
@@ -550,7 +552,8 @@ export async function triggerForms(db: Db | Tx, workspaceId: string, triggerId: 
     .from(widgets)
     .innerJoin(pages, eq(pages.id, widgets.pageId))
     .where(and(eq(widgets.triggerId, triggerId), eq(pages.workspaceId, workspaceId)));
-  return { forms: owners.length, others: owners.filter((o) => o.ownerId !== personId).length };
+  const built = (await builtPowers(db, workspaceId)).filter((p) => p.startAgents?.includes(triggerId)).length;
+  return { forms: owners.length, others: owners.filter((o) => o.ownerId !== personId).length, built };
 }
 
 /** What deleting the trigger takes with it, for its confirmation. */

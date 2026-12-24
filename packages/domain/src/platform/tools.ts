@@ -202,11 +202,11 @@ async function checkpointBefore(app: PlatformApp, job: JobIdentity, input: unkno
 async function deletedTriggerBudget(app: PlatformApp, job: JobIdentity, input: unknown): Promise<unknown> {
   const triggerId = (input as { id: string }).id;
   const now = new Date();
-  // The forms on pages that go with it, everyone's: how many, never whose.
-  const { forms: count } = await triggerForms(app.db, job.workspaceId, triggerId, null);
-  const forms = count ? { forms: count } : {};
+  // The forms on pages that go with it, everyone's, and the built pages that start it: how many, never whose.
+  const { forms: count, built } = await triggerForms(app.db, job.workspaceId, triggerId, null);
+  const forms = { ...(count ? { forms: count } : {}), ...(built ? { built } : {}) };
   const { budget } = await triggerLimitsOf(app.db, job.workspaceId, triggerId, now);
-  if (!budget) return count ? forms : undefined;
+  if (!budget) return count || built ? forms : undefined;
   const applying = { scope: "trigger" as const, triggerId, name: null, budget };
   const row = await budgetRow(app.db, job.workspaceId, applying, (await limitsOf(app.db, job.workspaceId)).timeZone, now);
   if (!row.reached) return { ...forms, budget: { ...budget, reached: false, resetsAt: row.resetsAt } };

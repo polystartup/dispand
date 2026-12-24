@@ -2,6 +2,7 @@ import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { agents, audit, harnesses, spendingCalls, stepRuns } from "../db/schema.ts";
+import { buildPage } from "../pages/build.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, asCli, ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
 import { limitsOf } from "../spending/limits.ts";
@@ -201,13 +202,24 @@ test("spending proposals › a trigger deletion names its budget, held work and 
   // Go's form is on Mia's page: it goes with Go.
   const page = await call(router.pages.create, { title: "Mine" }, { context: s.mia });
   await call(router.widgets.create, { pageId: page.id, type: "trigger-form", triggerId: s.triggerId }, { context: s.mia });
+  // A built page presses it too.
+  await s.owner.db.transaction((tx) =>
+    buildPage(tx, {
+      workspaceId: s.owner.workspaceId,
+      title: "Desk",
+      code: "<p>Go</p>",
+      powers: { startAgents: [s.triggerId] },
+      agentId: s.agentId,
+      approvedBy: s.owner.ownerId,
+    }),
+  );
   const id = await s.approved(s.stem, [
     { tool: "triggers_delete", input: { id: s.triggerId } },
     { tool: "agents_delete", input: { id: s.agentId } },
   ]);
   const view = await proposalView(s.owner.db, "mia", id);
   expect(view!.items).toMatchObject([
-    { tool: "triggers_delete", shown: { forms: 1, budget: { period: "day", cents: 1000, reached: true, jobs: 1, items: 0 } } },
+    { tool: "triggers_delete", shown: { forms: 1, built: 1, budget: { period: "day", cents: 1000, reached: true, jobs: 1, items: 0 } } },
     { tool: "agents_delete", shown: { pausedJobs: 1 } },
   ]);
 });
