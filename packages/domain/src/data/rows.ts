@@ -610,6 +610,8 @@ const remove = memberProcedure.input(z.object({ ids: z.array(z.string()).min(1).
   const tableId = found[0]?.tableId;
   if (found.length !== ids.length || found.some((r) => r.tableId !== tableId)) throw new ORPCError("NOT_FOUND", message("data.row.notFound"));
   const { deleted, cleared } = await context.db.transaction(async (tx) => {
+    // One delete at a time in a workspace: two rows deleted at once, each naming the other, would wait on each other.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dispand:rows-delete:${context.access.workspaceId}`}))`);
     // The table before its rows, as every writer and schema change takes them.
     const [table] = await tx
       .select({ id: tablesTable.id, workspaceId: tablesTable.workspaceId, name: tablesTable.name, primitive: tablesTable.primitive })

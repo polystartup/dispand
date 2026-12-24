@@ -48,7 +48,7 @@
   is created, never by a retype) and its cell holds the id of one of that table's rows.
   `writeRow` checks the row exists in that table, the owner's, and holds it `FOR KEY SHARE`;
   deleting rows clears the references to them through `writeRow` in the same transaction
-  (`clearReferences`); a table another table's reference field names can't be deleted.
+  (`clearReferences`), one delete at a time in a workspace; a table another table's reference field names can't be deleted.
   `rows.list` and `rows.get` give `references`, each named row's first field as text. A
   table can be `primitive` (its row writes become events, node C) with a parent:
   `tables.setPrimitive` sets `tables.parent_field_id` (its reference field naming the parent

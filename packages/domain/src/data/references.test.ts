@@ -200,3 +200,22 @@ test.skipIf(!onPostgres)("a type change is previewed while a write names two of 
     await preview;
   });
 });
+
+// On PGlite's one connection the deletes run one after the other; on PostgreSQL they interleave.
+test("two rows deleted at once, each linked to the other, both go", async () => {
+  const s = await setup();
+  const last = await call(
+    router.fields.create,
+    { tableId: s.clients.id, name: "Last matter", type: "reference", referencesTableId: s.matters.id },
+    { context: s.context },
+  );
+  for (let i = 0; i < 10; i++) {
+    const client = await call(router.rows.create, { tableId: s.clients.id }, { context: s.context });
+    const matter = await call(router.rows.create, { tableId: s.matters.id, values: { [s.client.id]: client.id } }, { context: s.context });
+    await call(router.rows.update, { id: client.id, values: { [last.id]: matter.id } }, { context: s.context });
+    const deletes = await Promise.allSettled([client, matter].map(({ id }) => call(router.rows.delete, { ids: [id] }, { context: s.context })));
+    expect(deletes.filter((d) => d.status === "rejected")).toEqual([]);
+  }
+  expect((await call(router.rows.list, { tableId: s.clients.id }, { context: s.context })).total).toBe(1);
+  expect((await call(router.rows.list, { tableId: s.matters.id }, { context: s.context })).total).toBe(1);
+});
