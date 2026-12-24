@@ -755,8 +755,8 @@
     "notNowHint": "La liste reste dans la conversation.",
     "notNowFailed": "Impossible de la retirer de la boîte de réception. Réessayez.",
     "postponed": "Retirée de la boîte de réception.",
-    "finished": "Il ne vous reste rien à faire dans cette configuration.",
-    "loadFailed": "Impossible de charger vos configurations."
+    "finished": "Il ne vous reste rien à faire dans cette mise en place.",
+    "loadFailed": "Impossible de charger vos mises en place."
   },
   "failure": {
     "section": "En échec",

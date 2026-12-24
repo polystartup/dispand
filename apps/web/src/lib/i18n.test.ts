@@ -118,6 +118,8 @@ test("French uses one word per thing: the manager role, a poll, tokens, the setu
   expect(t("auth:reset.wrongCode")).toBe("Le code d’installation est incorrect.");
   expect(t("harnesses:subscription.start")).toBe("Inscrire mon abonnement");
   expect(t("questions:setup.entry", { title: "X" })).toBe("Mise en place : X");
+  expect(t("questions:setup.finished")).toBe("Il ne vous reste rien à faire dans cette mise en place.");
+  expect(t("questions:setup.loadFailed")).toBe("Impossible de charger vos mises en place.");
   expect(t("spending:shares.brief", { tokens: 5, value: "$1", range: "7 jours" })).toBe("5 jetons · $1 au prix catalogue · 7 jours");
 });
 
