@@ -4,13 +4,13 @@ import { useTranslation } from "react-i18next";
 import { orpc } from "../../lib/api.ts";
 import { useHandover } from "../../lib/handover-notice.ts";
 import { AuthCard } from "../auth/AuthCard.tsx";
-import { UserMenu } from "./UserMenu.tsx";
+import { type LinkReturnProps, UserMenu } from "./UserMenu.tsx";
 
 /** Focuses what it is put on as it appears. */
 const focusOnMount = (element: HTMLElement | null) => element?.focus();
 
 /** What a person sees when they belong to no workspace (their assignments were removed): the owner to ask in each of their organizations. */
-export function NoWorkspace({ user }: Pick<ComponentProps<typeof UserMenu>, "user">) {
+export function NoWorkspace({ user, ...link }: Pick<ComponentProps<typeof UserMenu>, "user"> & LinkReturnProps) {
   const { t } = useTranslation("shell");
   // Not kept once the screen goes: another account may sign in to this page.
   const contacts = useQuery(orpc.workspace.contacts.queryOptions({ gcTime: 0 }));
@@ -39,7 +39,7 @@ export function NoWorkspace({ user }: Pick<ComponentProps<typeof UserMenu>, "use
             </a>
           </p>
         ))}
-        <UserMenu user={user} workspace={undefined} />
+        <UserMenu user={user} workspace={undefined} {...link} />
       </div>
     </AuthCard>
   );

@@ -19,6 +19,7 @@ import type { ShellWorkspace } from "../../shell/contract.ts";
 import { LanguageChoice } from "./LanguageChoice.tsx";
 import { ProfileDialog } from "./ProfileDialog.tsx";
 import { ShellPlace, useShellText } from "./ShellPlace.tsx";
+import type { LinkReturn } from "./SignInMethods.tsx";
 import { ThemeToggle } from "./ThemeToggle.tsx";
 import { hasWorkspacePicker, WorkspacePickerDialog } from "./WorkspaceSwitcher.tsx";
 import { useHasConnections } from "../settings/ConnectedApps.tsx";
@@ -85,6 +86,9 @@ function WorkspaceEntries({ workspace, onNavigate, onSwitch }: { workspace: Shel
   );
 }
 
+/** What a provider link just came back with, for the Your profile that opens with it, and what tells that it was read. */
+export type LinkReturnProps = { returned?: LinkReturn; onReturnRead?: () => void };
+
 /** Signed-in user at the bottom of the sidebar: theme and language overrides, and sign out. `workspace`: the tab's, for a shell's entries. */
 export function UserMenu({
   user,
@@ -92,6 +96,8 @@ export function UserMenu({
   onNavigate,
   onSearch,
   onProfile,
+  returned,
+  onReturnRead,
 }: {
   user: { name: string; email: string; language: Language | null };
   workspace?: ShellWorkspace;
@@ -99,12 +105,12 @@ export function UserMenu({
   onSearch?: (opener: HTMLElement) => void;
   /** Opens Your profile where this menu's own container can't take it away; without it, the menu shows it itself. */
   onProfile?: (opener: HTMLElement) => void;
-}) {
+} & LinkReturnProps) {
   const { t } = useTranslation("shell");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [error, setError] = useState(false);
-  const [profile, setProfile] = useState(false);
+  const [profile, setProfile] = useState(!!returned);
 
   const [menu, setMenu] = useState(false);
   const [picker, setPicker] = useState(false);
@@ -205,7 +211,15 @@ export function UserMenu({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      <ProfileDialog open={profile} onOpenChange={setProfile} returnFocus={returnFocus} />
+      <ProfileDialog
+        open={profile}
+        onOpenChange={(next) => {
+          setProfile(next);
+          if (!next) onReturnRead?.();
+        }}
+        returnFocus={returnFocus}
+        returned={returned}
+      />
       {workspace && onNavigate && <WorkspacePickerDialog open={picker} onOpenChange={setPicker} onNavigate={onNavigate} returnFocus={returnFocus} />}
     </>
   );

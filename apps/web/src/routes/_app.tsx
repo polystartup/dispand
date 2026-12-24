@@ -13,7 +13,7 @@ import { ProfileDialog } from "../components/shell/ProfileDialog.tsx";
 import { Sidebar } from "../components/shell/Sidebar.tsx";
 import { AuthCard } from "../components/auth/AuthCard.tsx";
 import { Button } from "@/components/ui/button";
-import { UserMenu } from "../components/shell/UserMenu.tsx";
+import { type LinkReturnProps, UserMenu } from "../components/shell/UserMenu.tsx";
 import { WorkspaceSwitcherSlot } from "../components/shell/WorkspaceSwitcher.tsx";
 import { forgetHandover } from "../lib/handover-notice.ts";
 import { useSessionChange } from "../lib/sign-out-signal.ts";
@@ -49,12 +49,20 @@ function AppShell() {
   useEffect(() => {
     if (workspaces.length) forgetHandover();
   }, [workspaces.length]);
+  // Back from linking a provider: Your profile opens with what came of it, once, on whichever of these pages shows.
+  const router = useRouter();
+  const [returned, setReturned] = useState(() => linkReturn(router.state.location.searchStr, user.email));
+  useEffect(() => {
+    if (!returned) return;
+    window.history.replaceState(null, "", withoutLinkReturn(window.location.pathname, window.location.search));
+  }, [returned]);
+  const link = { returned: returned ?? undefined, onReturnRead: () => setReturned(null) };
   if (replaced) return null;
-  if (!workspaces.length) return <NoWorkspace user={user} />;
-  return refusal ? <Refused refusal={refusal} /> : <Shell />;
+  if (!workspaces.length) return <NoWorkspace user={user} {...link} />;
+  return refusal ? <Refused refusal={refusal} {...link} /> : <Shell {...link} />;
 }
 
-function Refused({ refusal }: { refusal: OrganizationRefusal }) {
+function Refused({ refusal, ...link }: { refusal: OrganizationRefusal } & LinkReturnProps) {
   const { t } = useTranslation(["shell", "messages"]);
   const { user } = Route.useRouteContext();
   const { current } = useWorkspaces();
@@ -72,13 +80,13 @@ function Refused({ refusal }: { refusal: OrganizationRefusal }) {
           {t("refused.retry")}
         </Button>
         <WorkspaceSwitcherSlot />
-        <UserMenu user={user} workspace={current} />
+        <UserMenu user={user} workspace={current} {...link} />
       </div>
     </AuthCard>
   );
 }
 
-function Shell() {
+function Shell({ returned, onReturnRead }: LinkReturnProps) {
   const { t } = useTranslation(["shell", "search"]);
   const { user } = Route.useRouteContext();
   // From the rendered matches, not `location`: that one changes when a navigation starts, before the next page shows.
@@ -89,13 +97,7 @@ function Shell() {
   const [search, setSearch] = useState<{ opener?: HTMLElement } | null>(null);
   const openSearch = (opener: HTMLElement) => setSearch({ opener });
   const profileOpener = useRef<HTMLElement>(null);
-  // Back from linking a provider: Your profile opens with what came of it, once.
-  const [returned, setReturned] = useState(() => linkReturn(router.state.location.searchStr, user.email));
   const [profile, setProfile] = useState(!!returned);
-  useEffect(() => {
-    if (!returned) return;
-    window.history.replaceState(null, "", withoutLinkReturn(window.location.pathname, window.location.search));
-  }, [returned]);
   const openProfile = (opener: HTMLElement) => {
     profileOpener.current = opener;
     setProfile(true);
@@ -141,10 +143,10 @@ function Shell() {
         open={profile}
         onOpenChange={(next) => {
           setProfile(next);
-          if (!next) setReturned(null);
+          if (!next) onReturnRead?.();
         }}
         returnFocus={() => profileOpener.current?.focus()}
-        returned={returned ?? undefined}
+        returned={returned}
       />
       <Sheet open={open} onOpenChange={setOpen}>
         <div className="min-h-dvh md:pl-[calc(16rem+env(safe-area-inset-left))]">
