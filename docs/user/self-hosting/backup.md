@@ -34,7 +34,7 @@ and the files match:
 (
   umask 077
   trap 'trap "" INT TERM HUP; docker compose start app' EXIT
-  trap 'exit 1' INT TERM HUP
+  trap 'trap "" INT TERM HUP; exit 1' INT TERM HUP
   docker compose stop app
   docker compose exec -T postgres pg_dump -U dispand -d dispand -Fc > dispand.dump
   docker compose run --rm --no-deps -T --entrypoint tar app -czf - -C /data . > dispand-files.tar.gz
@@ -65,7 +65,7 @@ umask 077 # the dump and the archive are for this account only
 cd /opt/dispand/deploy # the folder of compose.yaml and .env
 day=$(date +%F)
 trap 'trap "" INT TERM HUP; docker compose start app' EXIT # a second signal doesn't skip the restart
-trap 'exit 1' INT TERM HUP # sh skips the line above when a signal kills it
+trap 'trap "" INT TERM HUP; exit 1' INT TERM HUP # sh skips the line above when a signal kills it
 docker compose stop app
 docker compose exec -T postgres pg_dump -U dispand -d dispand -Fc > "dispand-$day.dump.part"
 docker compose run --rm --no-deps -T --entrypoint tar app -czf - -C /data . > "dispand-files-$day.tar.gz.part"
