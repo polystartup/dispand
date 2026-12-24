@@ -8,6 +8,7 @@ import { errorKind } from "../log.ts";
 import type { SecretBox } from "../secrets.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { authorize, listMine } from "../workspace/authorize.ts";
+import { changeRefusal } from "../workspace/gate.ts";
 import type { GrantStores } from "./grants.ts";
 import { clientLabel, KNOWN_LABELS, labelKind } from "./model.ts";
 import { connecting } from "./provider.ts";
@@ -258,7 +259,7 @@ async function describe(app: ConnectApp, handle: string, headers: Headers): Prom
 }
 
 /** What the press answers: where the browser goes next, or why it can't. */
-export type PressResult = { url: string } | { refused: "origin" | "lost" | "signIn" | "broken" | "workspace" | "model" | "used" };
+export type PressResult = { url: string } | { refused: "origin" | "lost" | "signIn" | "broken" | "workspace" | "held" | "model" | "used" };
 
 /**
  * The Connect or Cancel press, a same-origin POST from the consent page. Connect records the grant
@@ -291,6 +292,7 @@ async function press_(app: ConnectApp, handle: string, headers: Headers, press: 
   const userId = session.user.id;
   const place = (await openable(app, userId)).find((w) => w.workspaceId === press.workspaceId);
   if (!place) return { refused: "workspace" };
+  if (await changeRefusal(app.db, place, "request")) return { refused: "held" };
   if (!place.hasModel) return { refused: "model" };
   const { organizationId, workspaceId } = place;
   const label = clientLabel(pending.clientId);

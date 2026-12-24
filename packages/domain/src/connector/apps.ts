@@ -6,7 +6,7 @@ import { connectorGrants, oauthAccessToken, user } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
 import { memberProcedure, notJob } from "../rpc/context.ts";
 import { listMine } from "../workspace/authorize.ts";
-import { workspaceRefusal } from "../workspace/gate.ts";
+import { changeRefusal } from "../workspace/gate.ts";
 import { endGrant, holdsRefreshToken, type GrantStores } from "./grants.ts";
 
 // Settings › Connected apps: the AI hosts a person connected, in every workspace they may open, and
@@ -80,7 +80,7 @@ const disconnect = memberProcedure
   .handler(async ({ input, context }) => {
     const [placed] = await inScope(SYSTEM, () =>
       context.db
-        .select({ userId: connectorGrants.userId, workspaceId: connectorGrants.workspaceId })
+        .select({ userId: connectorGrants.userId, organizationId: connectorGrants.organizationId, workspaceId: connectorGrants.workspaceId })
         .from(connectorGrants)
         .where(eq(connectorGrants.id, input.grantId)),
     );
@@ -91,7 +91,7 @@ const disconnect = memberProcedure
     const { role, workspaceId } = context.access;
     const managed = placed?.workspaceId === workspaceId && (role === "owner" || role === "manager");
     if (!placed || (!own && !managed)) throw new ORPCError("NOT_FOUND", message("connector.notFound"));
-    const refused = await workspaceRefusal(context.db, placed.workspaceId, "request");
+    const refused = await changeRefusal(context.db, placed, "request");
     if (refused) throw refused;
     const ended = await endGrant(context, input.grantId, own ? "person" : "manager", { type: "user", userId: context.actorId });
     return { ended };

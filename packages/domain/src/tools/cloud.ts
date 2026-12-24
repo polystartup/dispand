@@ -1,19 +1,19 @@
 import { TOOL_TEXTS } from "@dispand/runner-protocol";
 import { stored, storedSentence } from "../messages/index.ts";
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { recordToolCall } from "../audit/tool-call.ts";
 import type { ToolCaller } from "../cloud/runner.ts";
 import type { FileStore } from "../data/file-store.ts";
 import { keepJobFiles } from "../data/files.ts";
 import type { Db } from "../db/client.ts";
-import { plugins } from "../db/schema.ts";
+import { plugins, workspaces } from "../db/schema.ts";
 import { logError } from "../log.ts";
 import { sessionTooling } from "../engine/tooling.ts";
 import { actionLabel } from "../plugins/names.ts";
 import type { SecretBox } from "../secrets.ts";
 import type { InstalledTools } from "./executor.ts";
 import { toolMark } from "./store.ts";
-import { workspaceRefusal } from "../workspace/gate.ts";
+import { heldRefusal, workspaceRefusal } from "../workspace/gate.ts";
 
 const PREFIX = "tool:";
 /** The tool as it is (`toolMark`) and the action: a call asked about under it is never made of the tool once it is another. */
@@ -61,7 +61,7 @@ export function installedToolCaller(db: Db, secrets: SecretBox, installed: Insta
       const { httpTools, jobId, jobOwnerId, filesOwnerId, agentId } = await sessionTooling(db, sessionId);
       const tool = httpTools.find((t) => t.id === toolId);
       if (!tool?.actions.some((a) => a.name === actionName)) return GONE;
-      const refused = await workspaceRefusal(db, tool.workspaceId, "job_call");
+      const refused = (await workspaceRefusal(db, tool.workspaceId, "job_call")) ?? (await heldRefusal(db, eq(workspaces.id, tool.workspaceId)));
       if (refused) return { text: refused.message, isError: true };
       if (typeof args !== "object" || args === null || Array.isArray(args)) return { text: "The arguments must be an object.", isError: true };
       const called =

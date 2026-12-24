@@ -11,6 +11,7 @@ import {
   type OAuthTokenVerifier,
   verifyBearerToken,
 } from "@modelcontextprotocol/server";
+import { ORPCError } from "@orpc/server";
 import type { BetterAuthRateLimitStorage } from "better-auth";
 import { eq } from "drizzle-orm";
 import { REQUEST_APPROVAL, REQUEST_APPROVAL_ARGUMENTS, REQUEST_APPROVAL_DESCRIPTION } from "@dispand/runner-protocol";
@@ -23,8 +24,9 @@ import { allowed } from "../platform/tools.ts";
 import { user, workspaces } from "../db/schema.ts";
 import { errorKind, logError } from "../log.ts";
 import { message } from "../messages/index.ts";
+import { toolChanges } from "../rpc/kinds.ts";
 import { inSpan, meter, recordError, tracer } from "../telemetry/index.ts";
-import { organizationRefusal } from "../workspace/gate.ts";
+import { changeRefusal, organizationRefusal } from "../workspace/gate.ts";
 import { conversationFor, type ConversationsApp, NoStem } from "./conversations.ts";
 import { connectorTokens, grantOf, type ConnectorGrant, type GrantStores } from "./grants.ts";
 import { answerStatus, requestApproval } from "./approvals.ts";
@@ -109,16 +111,18 @@ type ToolResult = { content: { type: "text"; text: string }[]; structuredContent
 
 /**
  * One workspace tool call for the grant: its span and counter carry the tool's name and outcome
- * only. While the install refuses the grant's organization, the call answers its refusal as a tool
- * error, and a failure as a fixed sentence. The work runs in the grant's scope.
+ * only. While the install refuses the grant's organization, or its workspace is held and the tool changes
+ * it (`rpc/kinds.ts`), the call answers that refusal as a tool error, and a failure as a fixed sentence. The work runs in the grant's scope.
  */
-function toolCall(app: ConnectorApp, grant: ConnectorGrant, name: string, work: () => Promise<ToolResult>): Promise<ToolResult> {
+function toolCall(app: ConnectorApp, grant: ConnectorGrant, tool: { name: string; path?: string }, work: () => Promise<ToolResult>): Promise<ToolResult> {
+  const { name } = tool;
+  const changing = toolChanges(tool);
   return inSpan(traces, "connector.tool", { "mcp.tool.name": name }, errorKind, async (span) => {
     const counted = (result: "ok" | "refused" | "limited" | "failed") => {
       span.setAttribute("dispand.result", result);
       toolCalls.add(1, { "mcp.tool.name": name, "dispand.result": result });
     };
-    const refused = organizationRefusal(app.db, grant.organizationId, "request");
+    const refused = changing ? await changeRefusal(app.db, grant, "request") : organizationRefusal(app.db, grant.organizationId, "request");
     if (refused) {
       counted("refused");
       return { content: [{ type: "text", text: refused.message }], isError: true };
@@ -171,7 +175,7 @@ async function serverFor(app: ConnectorApp, grant: ConnectorGrant | undefined): 
     try {
       return await conversationFor(app, grant, handle, start);
     } catch (err) {
-      if (err instanceof NoStem) return { content: [{ type: "text", text: err.message }], isError: true };
+      if (err instanceof NoStem || err instanceof ORPCError) return { content: [{ type: "text", text: err.message }], isError: true };
       throw err;
     }
   };
@@ -184,7 +188,7 @@ async function serverFor(app: ConnectorApp, grant: ConnectorGrant | undefined): 
       outputSchema: z.object({ conversation: z.string(), person: z.string(), workspace: z.string() }),
     },
     ({ conversation }) =>
-      toolCall(app, grant, "stem_start", async () => {
+      toolCall(app, grant, { name: "stem_start" }, async () => {
         const handle = await conversationOf(conversation, true);
         if (typeof handle !== "string") return handle;
         const [[person], [workspace]] = await Promise.all([
@@ -205,7 +209,7 @@ async function serverFor(app: ConnectorApp, grant: ConnectorGrant | undefined): 
       tool.name,
       { description: tool.description, inputSchema: (tool.input as z.ZodObject).extend({ conversation: CONVERSATION }) },
       (input: { conversation?: string }) =>
-        toolCall(app, grant, tool.name, async () => {
+        toolCall(app, grant, tool, async () => {
           const { conversation, ...rest } = input;
           const handle = await conversationOf(conversation, false);
           if (typeof handle !== "string") return handle;
@@ -226,7 +230,7 @@ async function serverFor(app: ConnectorApp, grant: ConnectorGrant | undefined): 
         }),
       },
       ({ conversation, ...args }) =>
-        toolCall(app, grant, REQUEST_APPROVAL, async () => {
+        toolCall(app, grant, { name: REQUEST_APPROVAL }, async () => {
           const handle = await conversationOf(conversation, false);
           if (typeof handle !== "string") return handle;
           return answered(handle, await requestApproval(app, grant, handle, args));
@@ -241,7 +245,7 @@ async function serverFor(app: ConnectorApp, grant: ConnectorGrant | undefined): 
         inputSchema: z.strictObject({ approval: z.string().max(64).describe("The id request_approval gave you"), conversation: CONVERSATION }),
       },
       ({ approval, conversation }) =>
-        toolCall(app, grant, "answer_status", async () => {
+        toolCall(app, grant, { name: "answer_status" }, async () => {
           const handle = await conversationOf(conversation, false);
           if (typeof handle !== "string") return handle;
           return answered(handle, await answerStatus(app, grant, approval));

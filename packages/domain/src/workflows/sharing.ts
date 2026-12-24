@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { recordAudit } from "../audit/record.ts";
 import type { Db } from "../db/client.ts";
-import { runs, user } from "../db/schema.ts";
+import { runs, user, workspaces } from "../db/schema.ts";
 import { lockRun } from "../engine/step-rows.ts";
 import { errorKind } from "../log.ts";
 import { message } from "../messages/index.ts";
@@ -11,6 +11,7 @@ import { notJob, signedInProcedure } from "../rpc/context.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { inReadableRun, runNotFound } from "../workspace/access.ts";
 import { hasRole } from "../workspace/authorize.ts";
+import { refuseHeld } from "../workspace/gate.ts";
 
 // Sharing a conversation with its workspace, and stopping: its person's own act. `runs.shared_at`, on the conversation's
 // own row, is all it writes about who reads: everything a run says is read through it, at use (`readableRun`).
@@ -39,6 +40,7 @@ const setShared = (shared: boolean) =>
       return inSpan(traces, "conversation.sharing", { "dispand.run.id": input.runId, "dispand.share.asked": asked }, errorKind, (span) =>
         inReadableRun(context, input.runId, async (found) => {
           if (found.conversationId !== found.id || found.ownerId !== ownerId) throw runNotFound();
+          await refuseHeld(db, eq(workspaces.id, found.workspaceId));
           const { state, changed } = await db.transaction(async (tx) => {
             const run = await lockRun(tx, found.id);
             if (!run) throw runNotFound();

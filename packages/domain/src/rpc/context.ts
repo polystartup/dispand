@@ -1,7 +1,7 @@
 import { ORPCError, os, ValidationError } from "@orpc/server";
 import { storable } from "@dispand/runner-protocol";
 import { eq } from "drizzle-orm";
-import { runs } from "../db/schema.ts";
+import { runs, workspaces } from "../db/schema.ts";
 import { inScope, refusalOf, refuses } from "../db/scope.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
 import { type Access, authorize, authorizeOrganization, ORGANIZATION_HEADER, placeOfRun, resolveWorkspace } from "../workspace/authorize.ts";
@@ -12,7 +12,8 @@ import type { Db, Tx } from "../db/client.ts";
 import type { Engine } from "../engine/engine.ts";
 import { startedByHand } from "../engine/routing.ts";
 import type { Scheduler } from "../engine/scheduler.ts";
-import { refuseOrganization } from "../workspace/gate.ts";
+import { refuseHeld, refuseOrganization } from "../workspace/gate.ts";
+import { changes } from "./kinds.ts";
 import { logError } from "../log.ts";
 import { external, isMessageKey, type Message, message, type MessageValues, SayError } from "../messages/index.ts";
 import type { RunnerHub } from "../runners/hub.ts";
@@ -319,14 +320,21 @@ export const signedIn = os.$context<InitialContext>().middleware(async ({ contex
  * on every call. A Job is admitted in its run's workspace as a member, whatever the request says,
  * with no membership join: a removed starter's Job keeps going. What follows gets the access and
  * the actor, never an owner: data is the workspace's, whoever made it. Once admitted, an
- * organization the install refuses answers its refusal (`workspace/gate.ts`).
+ * organization the install refuses answers its refusal, and a procedure that changes the workspace
+ * (`rpc/kinds.ts`) is refused while it is held (`workspace/gate.ts`).
  */
-export const member = os.$context<InitialContext>().middleware(async ({ context, next }) => {
+export const member = os.$context<InitialContext>().middleware(async ({ context, procedure, next }) => {
+  const unlessHeld = async (workspaceId: string) => {
+    if (changes(procedure)) await refuseHeld(context.db, eq(workspaces.id, workspaceId));
+  };
   const { ownerId: actorId, jobPlace } = await identify(context);
   if (jobPlace) {
     refuseOrganization(context.db, jobPlace.organizationId);
     const admitted: Admitted = { actorId, jobPlace, access: { ...jobPlace, userId: actorId, role: "member" } };
-    return inScope({ userId: actorId, ...jobPlace }, () => next({ context: admitted }));
+    return inScope({ userId: actorId, ...jobPlace }, async () => {
+      await unlessHeld(jobPlace.workspaceId);
+      return next({ context: admitted });
+    });
   }
   const [named, role] = await inScope({ userId: actorId }, async () => {
     const named = await resolveWorkspace(context.db, actorId, context.headers);
@@ -335,7 +343,10 @@ export const member = os.$context<InitialContext>().middleware(async ({ context,
   if (!named || !role) throw noWorkspace();
   refuseOrganization(context.db, named.organizationId);
   const admitted: Admitted = { actorId, jobPlace, access: { ...named, userId: actorId, role } };
-  return inScope({ userId: actorId, ...named }, () => next({ context: admitted }));
+  return inScope({ userId: actorId, ...named }, async () => {
+    await unlessHeld(named.workspaceId);
+    return next({ context: admitted });
+  });
 });
 
 /**

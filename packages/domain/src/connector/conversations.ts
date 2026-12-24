@@ -9,6 +9,7 @@ import { steerByCommunity } from "../engine/tooling.ts";
 import { errorKind, logError } from "../log.ts";
 import { message } from "../messages/index.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
+import { changeRefusal } from "../workspace/gate.ts";
 import type { ConnectorGrant } from "./grants.ts";
 
 // A connector conversation: one of the person's Stem conversations, held in an AI host. It is a Job of the workspace's
@@ -72,6 +73,9 @@ function outcome(span: { setAttribute(key: string, value: string): void }, resul
 
 /** A new conversation: a Job of the workspace's Stem for the grant's person, steered at once when Stem carries community content. */
 async function open(app: ConversationsApp, grant: ConnectorGrant): Promise<string> {
+  // A tool that only reads answers in a held workspace, but starts no conversation there.
+  const refused = await changeRefusal(app.db, grant, "request");
+  if (refused) throw refused;
   const stem = await findAssistant(app.db, grant.workspaceId);
   if (!stem?.triggerId) throw new NoStem(message("connector.noStem").message);
   const runId = await app.db.transaction((tx) =>

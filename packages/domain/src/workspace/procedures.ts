@@ -8,7 +8,7 @@ import { contacts, managed, mine, people, removePerson } from "./people.ts";
 import { reviewSignals } from "../assistant/review.ts";
 import { recordAudit } from "../audit/record.ts";
 import { strictPermissionsOf } from "../agents/tool-ask.ts";
-import { organizations, workspaceSettings } from "../db/schema.ts";
+import { organizations, workspaces, workspaceSettings } from "../db/schema.ts";
 import { checkpointOf, DEFAULT_CHECKPOINT } from "../engine/roots.ts";
 import { filesLimitOf } from "../data/files.ts";
 import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
@@ -129,6 +129,12 @@ const setStrictPermissions = managerProcedure.input(z.object({ strict: z.boolean
   return { strict };
 });
 
+/** Whether the workspace is held (`workspace/gate.ts`): what every page of it says at its top. */
+const held = memberProcedure.handler(async ({ context }) => {
+  const [row] = await context.db.select({ heldAt: workspaces.heldAt }).from(workspaces).where(eq(workspaces.id, context.access.workspaceId));
+  return { held: !!row?.heldAt };
+});
+
 /** What could be better in the workspace (`assistant/review.ts`), its hours read in the workspace's budget time zone. */
 const review = memberProcedure.handler(async ({ context }) => {
   const { timeZone } = await limitsOf(context.db, context.access.workspaceId);
@@ -155,5 +161,6 @@ export const workspace = {
   strictPermissions,
   setStrictPermissions,
   review,
+  held,
   ...lifecycle,
 };

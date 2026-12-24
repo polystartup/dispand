@@ -9,11 +9,11 @@ import { account, type InvitedWorkspace, organizationMembers, organizations, use
 import { newId } from "../ids.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { message } from "../messages/index.ts";
-import { asManager, requireManager, Scope } from "./people.ts";
+import { asManager, changeAsManager, requireManager, Scope } from "./people.ts";
 
 import { base, type InitialContext, notJob, orgOwnerProcedure, signedInProcedure } from "../rpc/context.ts";
 import { authorize, authorizeOrganization } from "./authorize.ts";
-import { refuseOrganization } from "./gate.ts";
+import { heldRefusal, refuseHeld, refuseOrganization, workPlace } from "./gate.ts";
 
 const Email = z.string().trim().max(254).toLowerCase().pipe(z.email());
 const Token = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
@@ -35,7 +35,7 @@ export const invite = signedInProcedure
   .use(notJob)
   .input(Scope.extend({ email: Email, role }))
   .handler(({ context, input }) =>
-    asManager(context.db, context.ownerId, input, () =>
+    changeAsManager(context.db, context.ownerId, input, () =>
       context.db.transaction(async (tx) => {
         await requireManager(tx, context.ownerId, input);
         const id = newId("inv");
@@ -82,6 +82,7 @@ export const inviteToWorkspaces = orgOwnerProcedure.input(z.object({ email: Emai
       .from(workspaces)
       .where(and(eq(workspaces.organizationId, organizationId), inArray(workspaces.id, ids)));
     if (found.length !== ids.length) throw missing();
+    await refuseHeld(tx, inArray(workspaces.id, ids));
     const invited: InvitedWorkspace[] = input.workspaces.map((w) => ({ ...w, workspaceName: found.find((f) => f.id === w.workspaceId)!.name }));
     const token = randomBytes(32).toString("base64url");
     const rows = await tx
@@ -135,7 +136,7 @@ export const revokeInvitation = signedInProcedure
   .use(notJob)
   .input(Scope.extend({ id: z.string().min(1) }))
   .handler(({ context, input }) =>
-    asManager(context.db, context.ownerId, input, () =>
+    changeAsManager(context.db, context.ownerId, input, () =>
       context.db.transaction(async (tx) => {
         await requireManager(tx, context.ownerId, input);
         const [row] = await tx
@@ -152,21 +153,23 @@ export const revokeInvitation = signedInProcedure
 type Part = { organizationId: string; workspaceId: string };
 
 /**
- * The workspaces a token's invitation is for, with their organization (always one), read under
+ * The workspaces a token's invitation is for, with their organization (always one), and one of them that is held, read under
  * SYSTEM: the token is all there is. What follows reads each in its own scope, and accepts in
  * `inPlace`.
  */
-async function partsOf(db: Db, token: string): Promise<Part[]> {
-  const parts = await inScope(SYSTEM, () =>
+async function partsOf(db: Db, token: string): Promise<{ parts: Part[]; held: Part | undefined }> {
+  const found = await inScope(SYSTEM, () =>
     db
-      .select({ organizationId: workspaces.organizationId, workspaceId: workspaces.id })
+      .select(workPlace)
       .from(workspaceInvitations)
       .innerJoin(workspaces, eq(workspaces.id, workspaceInvitations.workspaceId))
       .where(eq(workspaceInvitations.tokenHash, hash(token)))
       .orderBy(asc(workspaces.id)),
   );
-  if (!parts.length) throw missing();
-  return parts;
+  if (!found.length) throw missing();
+  const place = ({ organizationId, workspaceId }: Part): Part => ({ organizationId, workspaceId });
+  const held = found.find((w) => w.heldAt);
+  return { parts: found.map(place), held: held && place(held) };
 }
 
 /**
@@ -201,6 +204,9 @@ async function mayGrant(db: Db | Tx, inviterId: string, part: Part, several: boo
 function refusedFor(context: Pick<InitialContext, "db">, organizationId: string) {
   refuseOrganization(context.db, organizationId);
 }
+
+/** Why nobody may join the invitation's workspaces now: one of them, `held`, is. Read before the transaction that joins, where a recipient reads no workspace. */
+const refusedIn = (db: Db, held: Part | undefined) => held && inScope(held, () => heldRefusal(db, eq(workspaces.id, held.workspaceId)));
 
 /** The token's invitation to one of its workspaces, read in that workspace's scope. */
 async function findInvitation(db: Db | Tx, token: string, address: SQL, workspaceId: string) {
@@ -299,7 +305,7 @@ export const invitation = signedInProcedure
   .use(notJob)
   .input(Token)
   .handler(async ({ context, input }) => {
-    const parts = await partsOf(context.db, input.token);
+    const { parts } = await partsOf(context.db, input.token);
     const rows = await eachPart(context.db, parts, input.token, (db) => addressOf(db, context.ownerId), context.ownerId);
     const [row] = rows;
     // Before the refusal: an invitation its inviter may no longer grant says nothing of the organization.
@@ -314,7 +320,7 @@ export const registrationPreview = base
   .use(notJob)
   .input(Token.extend({ email: Email }))
   .handler(async ({ context, input }) => {
-    const parts = await partsOf(context.db, input.token);
+    const { parts } = await partsOf(context.db, input.token);
     const rows = await eachPart(context.db, parts, input.token, () => eq(workspaceInvitations.email, input.email));
     await inScope(parts[0]!, () => vouched(context.db, context, rows[0], parts[0]!));
     refusedFor(context, rows[0].organizationId);
@@ -355,15 +361,17 @@ export const acceptInvitation = signedInProcedure
   .use(notJob)
   .input(Token)
   .handler(async ({ context, input }) => {
-    const parts = await partsOf(context.db, input.token);
+    const { parts, held } = await partsOf(context.db, input.token);
     // The invitation as issued, and its workspaces deleted since, before anything commits: what the answer names.
     const [row] = await eachPart(context.db, parts.slice(0, 1), input.token, (db) => addressOf(db, context.ownerId), context.ownerId);
     const deleted = await deletedSince(context.db, row.invited);
+    const paused = await refusedIn(context.db, held);
     const granted = await inPlace(context.ownerId, parts, () =>
       context.db.transaction((tx) =>
         grant(tx, parts, ofToken(input.token, addressOf(tx, context.ownerId)), context.ownerId, async (inviterId) => {
           if (!(await mayGrant(tx, inviterId, parts[0]!, row.invited !== null))) throw missing();
           refusedFor(context, parts[0]!.organizationId);
+          if (paused) throw paused;
         }),
       ),
     );
@@ -395,12 +403,14 @@ export const registerInvitation = base
     }),
   )
   .handler(async ({ context, input }) => {
-    const parts = await partsOf(context.db, input.token);
+    const { parts, held } = await partsOf(context.db, input.token);
     const address = eq(workspaceInvitations.email, input.email);
     const [row] = await eachPart(context.db, parts, input.token, () => address);
     // Before any identity or password hash: on a separate authDb the identity commits on its own.
     await inScope(parts[0]!, () => vouched(context.db, context, row, parts[0]!));
     refusedFor(context, row.organizationId);
+    const paused = await refusedIn(context.db, held);
+    if (paused) throw paused;
     const deleted = await deletedSince(context.db, row.invited);
     const userId = newId("user");
     // As the new person where accepting writes, from the identity on.

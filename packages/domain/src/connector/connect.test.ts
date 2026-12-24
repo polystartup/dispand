@@ -190,6 +190,16 @@ test("Cancel sends the client access_denied with the issuer, and grants nothing"
   expect(await app.db.select().from(connectorGrants)).toEqual([]);
 });
 
+test("a press into a held workspace grants nothing, and goes through once it is released", async () => {
+  const app = await install();
+  const handle = begin(app)!;
+  await app.db.update(workspaces).set({ heldAt: new Date() }).where(eq(workspaces.id, app.workspaceId));
+  expect(await press(app, handle, { workspaceId: app.workspaceId })).toEqual({ refused: "held" });
+  expect(await app.db.select().from(connectorGrants)).toEqual([]);
+  await app.db.update(workspaces).set({ heldAt: null }).where(eq(workspaces.id, app.workspaceId));
+  expect(await press(app, handle, { workspaceId: app.workspaceId })).toHaveProperty("url");
+});
+
 test("a press from another site, without a session, or for a request this browser doesn't hold grants nothing", async () => {
   const app = await install();
   const handle = begin(app)!;

@@ -59,7 +59,7 @@ const OTHERS: Record<string, string[]> = {
       "audit.traceUrl",
     ],
     ...["workspace.invitations", "workspace.invitation", "workspace.registrationPreview", "workspace.mine", "workspace.managed", "workspace.contacts"],
-    ...["workspace.people", "workspace.checkpoint", "workspace.filesLimit", "workspace.strictPermissions"],
+    ...["workspace.people", "workspace.checkpoint", "workspace.filesLimit", "workspace.strictPermissions", "workspace.held"],
     ...["organization.directory", "organization.archived", "organization.retention", "organization.workspaceDeletion"],
   ],
   "what a provider or a source outside answers": ["harnesses.models", "harnesses.detect", "plugins.discover", "plugins.preview"],
@@ -74,7 +74,7 @@ const CHANGES = new Set(
     "retype editFiles upload hold authorize installFromCatalog addFromCatalog fillSettings tickSetupStep postponeSetup sendSetupStep setPollable setActionEnabled invite acceptInvitation",
     "registerInvitation revokeInvitation removePerson setCheckpoint setFilesLimit setStrictPermissions assign unassign removeMember archiveMember",
     "restoreMember transferOwnership setRetention deleteWorkspace stopJobs dropItems setBudget setJobLimit setTimeZone setPrice topUp approvePairing refusePairing replaceUrl setSignature",
-    "disconnect",
+    "disconnect holdWorkspace releaseWorkspace",
   ].flatMap((line) => line.split(" ")),
 );
 

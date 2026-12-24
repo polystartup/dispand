@@ -58,6 +58,7 @@ import { stepAgentId } from "../engine/tooling.ts";
 import { agentIdsOf, defaultWorkflowDef, StorableText, WorkflowDef } from "./model.ts";
 import { cronProblem, nextFireAfter } from "./schedule.ts";
 import { inReadableRun, readableIds, readableRun, runNotFound, type RunReader, stillReadable } from "../workspace/access.ts";
+import { refuseHeld } from "../workspace/gate.ts";
 import { privateReadsOf } from "../workspace/private-reads.ts";
 import { conversationRunners } from "./conversation-runners.ts";
 import { share, sharingOf, unshare } from "./sharing.ts";
@@ -1026,6 +1027,7 @@ const acknowledge = signedInProcedure
   .handler(async ({ input, context }) => {
     // In the run's own workspace, with the caller's role there, as `runs.access` offers it.
     const done = await inReadableRun(context, input.runId, async (_run, place) => {
+      await refuseHeld(context.db, eq(workspaces.id, place.workspaceId));
       // Seen: no role, so `mayAcknowledge` admits the run's own person alone.
       const role = input.seen ? null : await authorize(context.db, context.ownerId, place.organizationId, place.workspaceId);
       const done = await acknowledgeFailure(context.db, context, { workspaceId: place.workspaceId, role }, input.runId, input.earlier);

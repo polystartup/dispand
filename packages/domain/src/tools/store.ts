@@ -9,7 +9,7 @@ import { type Holder } from "../agents/usage.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { posix } from "node:path";
 import { OPEN_WORLD_PROTOCOL, PluginServer } from "@dispand/runner-protocol";
-import { pluginFiles, plugins, runners, tools as toolsTable } from "../db/schema.ts";
+import { pluginFiles, plugins, runners, tools as toolsTable, workspaces } from "../db/schema.ts";
 import type { PluginComponents } from "../plugins/read-plugin.ts";
 import { runnerTarget } from "../plugins/runner-servers.ts";
 import { isLoopback } from "../harnesses/model.ts";
@@ -21,7 +21,7 @@ import { message, plainText, stored, type MessageKey, type MessageValues } from 
 import { type RunnerHub, RunnerRequestFailed } from "../runners/hub.ts";
 import { secretAad, type SecretBox } from "../secrets.ts";
 import { canonicalHash } from "../platform/approvals.ts";
-import { workspaceRefusal } from "../workspace/gate.ts";
+import { heldRefusal, workspaceRefusal } from "../workspace/gate.ts";
 import { catalogEntry, signInOf } from "./catalog.ts";
 import { ToolError, type ToolAction, type ToolAuth, type ToolConnector, type ToolTarget, type ToolTransport } from "./mcp.ts";
 import { oauthStore, signInMark, UNOPENED } from "./oauth-store.ts";
@@ -388,7 +388,7 @@ export async function refreshRunnerActions(db: Db, hub: Pick<RunnerHub, "request
 /**
  * The runner tools never listed on `runnerId` (moved to it, or pointed at it, while it was away):
  * listed now that it has connected, each as `tools.refresh` lists one. Before each, a refused
- * organization starts no tool work (its runner still connects: they are listed at its next
+ * organization or a held workspace starts no tool work (its runner still connects: they are listed at its next
  * connection, or by a refresh); after each, running sessions
  * lose the grants the listing ended. One that fails (deleted meanwhile) leaves the others to list.
  */
@@ -399,7 +399,7 @@ export async function discoverUnlisted(db: Db, hub: Pick<RunnerHub, "request">, 
     .where(and(eq(toolsTable.kind, "runner"), eq(toolsTable.runnerId, runnerId), isNull(toolsTable.refreshedAt)));
   let listed = 0;
   for (const row of rows) {
-    if (await workspaceRefusal(db, row.workspaceId, "work")) break;
+    if ((await workspaceRefusal(db, row.workspaceId, "work")) ?? (await heldRefusal(db, eq(workspaces.id, row.workspaceId)))) break;
     try {
       await refreshRunnerActions(db, hub, row);
       listed++;

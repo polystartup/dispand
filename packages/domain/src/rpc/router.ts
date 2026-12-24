@@ -38,6 +38,7 @@ import { skills } from "../skills/procedures.ts";
 import { spending } from "../spending/procedures.ts";
 import { runs, workflows } from "../workflows/procedures.ts";
 import { base, type InitialContext, signedInProcedure } from "./context.ts";
+import { notePaths } from "./kinds.ts";
 import { recordAudit } from "../audit/record.ts";
 import { mine } from "../workspace/authorize.ts";
 import { message } from "../messages/index.ts";
@@ -224,5 +225,7 @@ export const router = {
   artifacts,
   spending,
 };
+
+notePaths(router);
 
 export type Router = typeof router;

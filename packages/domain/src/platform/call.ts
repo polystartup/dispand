@@ -5,10 +5,11 @@ import { recordAudit, recordAuditAfter, type AuditEntry } from "../audit/record.
 import { auditResource } from "../audit/resource.ts";
 import type { TableView } from "../data/tables.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { tables } from "../db/schema.ts";
+import { tables, workspaces } from "../db/schema.ts";
 import { logError } from "../log.ts";
 import { sentence } from "../messages/index.ts";
 import { inputRefusal, type InitialContext } from "../rpc/context.ts";
+import { toolChanges } from "../rpc/kinds.ts";
 import { router } from "../rpc/router.ts";
 import { emitLog, meter, recordError, tracer } from "../telemetry/index.ts";
 import { withFieldIds } from "./field-names.ts";
@@ -32,7 +33,7 @@ import { addSetupCard } from "./readiness.ts";
 import { setupAsksAgain } from "./setup-inbox.ts";
 import { readSetup } from "./setup-steps.ts";
 import { rightsOf, type JobIdentity } from "./rights.ts";
-import { workspaceRefusal } from "../workspace/gate.ts";
+import { heldRefusal, workspaceRefusal } from "../workspace/gate.ts";
 import { SPENDING_PROPOSALS } from "./spending-proposals.ts";
 import { tellPageMade } from "../pages/build.ts";
 import { isSteered, markSteered, onCloudHarness } from "../engine/steering.ts";
@@ -210,7 +211,9 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     const rights = await rightsOf(app.db, job);
     if (!rights) return refuse("over", OVER);
     // Before any item is taken: a refusal that lifts must not use up an approved one.
-    const refused = await workspaceRefusal(app.db, job.workspaceId, "job_call");
+    const refused =
+      (await workspaceRefusal(app.db, job.workspaceId, "job_call")) ??
+      (toolChanges(tool) ? await heldRefusal(app.db, eq(workspaces.id, job.workspaceId)) : undefined);
     if (refused) return refuse("forbidden", refused.message);
     if (!allowed(tool, rights)) return refuse("bundle", `This agent may not use ${tool.name}`);
     // What a procedure would refuse (`storableInput`), refused here: `tool.tables`, `takeItem` and a tool's `run` query with it first.

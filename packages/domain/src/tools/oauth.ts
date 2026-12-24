@@ -6,7 +6,7 @@ import type { Db } from "../db/client.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { runs, tools as toolsTable, workspaces } from "../db/schema.ts";
 import { asMember } from "../workspace/authorize.ts";
-import { answerRefusal } from "../workspace/gate.ts";
+import { answerRefusal, refuseHeld } from "../workspace/gate.ts";
 import { logError } from "../log.ts";
 import { stored } from "../messages/index.ts";
 import type { SecretBox } from "../secrets.ts";
@@ -68,7 +68,13 @@ export async function finishToolAuthorization(
       .innerJoin(workspaces, eq(workspaces.id, toolsTable.workspaceId))
       .where(eq(toolsTable.oauthStateHash, stateHash(state))),
   );
-  return (await asMember(app.db, ownerId, placed, () => finishFlow(app, ownerId, state, params))) ?? { ok: false };
+  return (
+    (await asMember(app.db, ownerId, placed, async () => {
+      // Before the flow is taken: it can be finished once the workspace is released.
+      await refuseHeld(app.db, eq(workspaces.id, placed!.workspaceId));
+      return finishFlow(app, ownerId, state, params);
+    })) ?? { ok: false }
+  );
 }
 
 async function finishFlow(

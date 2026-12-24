@@ -8,7 +8,7 @@ import { message } from "../messages/index.ts";
 import { signedInProcedure, notJob } from "../rpc/context.ts";
 import { inScope } from "../db/scope.ts";
 import { authorize, listMine } from "./authorize.ts";
-import { refuseOrganization } from "./gate.ts";
+import { refuseHeld, refuseOrganization } from "./gate.ts";
 import { endPersonSubscriptions } from "../runners/subscriptions.ts";
 
 export const Scope = z.object({ organizationId: z.string().min(1), workspaceId: z.string().min(1) });
@@ -47,6 +47,13 @@ export async function asManager<T>(db: Db, actorId: string, scope: z.infer<typeo
   refuseOrganization(db, scope.organizationId);
   return inScope({ userId: actorId, organizationId: scope.organizationId, workspaceId: scope.workspaceId }, work);
 }
+
+/** `asManager` for a procedure that changes the workspace: refused while it is held. */
+export const changeAsManager: typeof asManager = (db, actorId, scope, work) =>
+  asManager(db, actorId, scope, async () => {
+    await refuseHeld(db, eq(workspaces.id, scope.workspaceId));
+    return work();
+  });
 
 /** The workspaces the person can open, with their role in each: what a page lists to choose from. */
 export const mine = signedInProcedure.use(notJob).handler(({ context }) => listMine(context.db, context.ownerId));
@@ -155,7 +162,7 @@ export const removePerson = signedInProcedure
   .use(notJob)
   .input(Scope.extend({ userId: z.string().min(1) }))
   .handler(({ context, input }) =>
-    asManager(context.db, context.ownerId, input, () =>
+    changeAsManager(context.db, context.ownerId, input, () =>
       context.db.transaction(async (tx) => {
         const workspace = await requireManager(tx, context.ownerId, input);
         if (!(await removeAssignments(tx, input.organizationId, [workspace.id], input.userId, context.ownerId)).length) throw missing();
