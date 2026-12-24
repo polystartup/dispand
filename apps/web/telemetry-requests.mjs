@@ -5,13 +5,14 @@ import { URL } from "node:url";
 // test can read it without starting the instrumentation.
 
 /**
- * Paths whose requests make no span: a credential in their URL (a reset link's token) or body (a
+ * Paths whose requests make no span: a credential in their URL (a reset link's token, an identity provider's code) or body (a
  * runner's pairing secret, polled every 2 s) or path (a webhook's secret: its own span names the route), a pairing
  * code in the approval page's link, the key a webhook's sender chose, on the read API (its own span names the call), a host's authorization request and the handle that names it (`/connect`), an
  * upgrade that may never end, or noise.
  */
 const IGNORED = [
   /^\/api\/auth\/reset-password\//,
+  /^\/api\/auth\/callback\//,
   /^\/runner\/pair(-collect)?(\/|$)/,
   /^\/hooks\//,
   /^\/api\/v1\/triggers\//,

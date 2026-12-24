@@ -29,6 +29,8 @@ updates this page.
 - **Two-factor secrets and backup codes are encrypted by Better Auth** with XChaCha20-Poly1305 under a key derived
   from the same `BETTER_AUTH_SECRET`, so changing it makes them unreadable. The codes are RFC 6238's: HMAC-SHA1,
   six digits, 30 seconds.
+- **An identity provider's access and refresh tokens are encrypted by Better Auth** the same way, under the same secret.
+  Nothing reads them, and its ID token isn't stored ([browser.md](browser.md)).
 
 ## Web Push
 
