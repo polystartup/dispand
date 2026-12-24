@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { type AuthOptions, createAuth } from "./auth.ts";
 import { memoryRateLimits } from "./connector/limits.ts";
-import { account, audit, session, user } from "./db/schema.ts";
+import { account, audit, organizationMembers, session, user, verification, workspaceInvitations, workspaceMembers } from "./db/schema.ts";
 import { router } from "./rpc/router.ts";
 import { cookiesOf, enrollTwoFactor, jobIdentity, ownerContext } from "./runners/test-support.ts";
 import { captureTelemetry } from "./telemetry/testing.ts";
@@ -319,6 +319,212 @@ test("Google and Microsoft, where an edition sets them, make no account and link
     ["microsoft", true],
   ]);
   expect(trustedProviders).toEqual([]);
+});
+
+const NEW = { sub: "subject-new", email: "new@example.com", email_verified: true, name: "New at the provider" };
+const NEW_PASSWORD = "the new person's password";
+
+/** An install with a pending invitation for `NEW`, who has no account and no session, and whom the provider signs in. */
+async function invited() {
+  const { owner, stub } = await install();
+  stub.identity = { ...NEW };
+  const scope = { organizationId: owner.organizationId, workspaceId: owner.workspaceId };
+  const invite = (email = NEW.email) => call(router.workspace.invite, { ...scope, email, role: "manager" }, { context: owner });
+  const { token, id } = await invite();
+  return { owner, stub, scope, invite, token, id, guest: { ...owner, headers: new Headers() } };
+}
+
+/** The invitation page's button, the provider and back: where the browser lands, and the page's calls with the cookies it then holds. */
+async function continueWith(guest: Owner, token: string, email = NEW.email) {
+  const resHeaders = new Headers();
+  const { url } = await call(router.workspace.invitationProvider, { token, email, provider: "oidc" }, { context: { ...guest, resHeaders } });
+  const { response, to, signedIn } = await through(guest, url, cookiesOf(resHeaders));
+  const jar = new Map(
+    `${cookiesOf(resHeaders)}; ${cookiesOf(response.headers)}`
+      .split("; ")
+      .filter(Boolean)
+      .map((c) => [c.slice(0, c.indexOf("=")), c]),
+  );
+  const back = { ...guest, headers: new Headers({ cookie: [...jar.values()].join("; ") }), resHeaders: new Headers() };
+  return {
+    url,
+    to,
+    signedIn,
+    back,
+    returned: () => call(router.workspace.invitationReturn, undefined, { context: back }),
+    accept: (over: { token?: string; email?: string } = {}) =>
+      call(router.workspace.registerInvitation, { token, email, name: "New", password: NEW_PASSWORD, provider: "oidc", ...over }, { context: back }),
+  };
+}
+
+/** Everything a refused provider step must leave as it was. */
+const people = async ({ db }: Pick<Owner, "db">) => [
+  await db.$count(user),
+  await db.$count(account),
+  await db.$count(session),
+  await db.$count(workspaceMembers),
+];
+
+test("an invited person back from the provider chooses a password: the account, its link and the invitation in one", async () => {
+  const { owner, guest, scope, token, stub } = await invited();
+  const before = await people(owner);
+  const step = await continueWith(guest, token);
+  expect(step).toMatchObject({ to: "/invitation?provider=oidc", signedIn: false });
+  // Back from the provider nothing exists yet: the password comes first.
+  expect(await people(owner)).toEqual(before);
+  expect(await step.returned()).toEqual({ token, email: NEW.email, provider: "oidc", confirmed: true, name: NEW.name });
+  expect(await step.accept()).toEqual({ ...scope, workspaces: [{ workspaceId: scope.workspaceId, role: "manager" }], deleted: [] });
+  // The browser forgets the step.
+  expect(step.back.resHeaders.getSetCookie()).toEqual([expect.stringMatching(/invitation=;.*Max-Age=0/i)]);
+
+  const [made] = await owner.db.select().from(user).where(eq(user.email, NEW.email));
+  expect(made).toMatchObject({ name: "New", emailVerified: true });
+  const accounts = await owner.db.select().from(account).where(eq(account.userId, made!.id));
+  expect(accounts.map((a) => [a.providerId, a.accountId, !!a.password]).sort()).toEqual([
+    ["credential", made!.id, true],
+    ["oidc", `${stub.issuer} ${NEW.sub}`, false],
+  ]);
+  const rows = await owner.db.select().from(audit).where(eq(audit.ownerId, made!.id)).orderBy(audit.id);
+  expect(rows.map((r) => [r.action, r.workspaceId, r.details]).sort()).toEqual([
+    ["profile.providerLinked", scope.workspaceId, { provider: "oidc" }],
+    ["workspace.invitationAccepted", scope.workspaceId, {}],
+  ]);
+  expect((await owner.auth.api.signInEmail({ body: { email: NEW.email, password: NEW_PASSWORD } })).user.id).toBe(made!.id);
+  expect(await signIn(owner)).toMatchObject({ to: "/", signedIn: true });
+  // Used once.
+  await expect(step.accept()).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+test("a provider's address in other letters is the invitation's, as with a password", async () => {
+  const { guest, token, stub } = await invited();
+  stub.identity = { ...NEW, email: "NEW@Example.com" };
+  const step = await continueWith(guest, token, "New@example.com");
+  expect(await step.returned()).toMatchObject({ email: NEW.email, confirmed: true });
+  await expect(step.accept()).resolves.toMatchObject({ workspaces: [{ role: "manager" }] });
+});
+
+test.each([
+  ["an unverified address", { email_verified: false }, "unable_to_link_account"],
+  ["another address", { email: "other@example.com" }, "email_does_not_match"],
+])("%s at the provider makes no account and no link from an invitation", async (_, claims, error) => {
+  const { owner, guest, token, stub } = await invited();
+  stub.identity = { ...NEW, ...claims };
+  const before = await people(owner);
+  const step = await continueWith(guest, token);
+  expect(step).toMatchObject({ to: `/invitation?provider=oidc&error=${error}`, signedIn: false });
+  expect(await step.returned()).toEqual({ token, email: NEW.email, provider: "oidc", confirmed: false, name: null });
+  await expect(step.accept()).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  expect(await people(owner)).toEqual(before);
+  // The password alone still accepts it, and links nothing.
+  await call(router.workspace.registerInvitation, { token, email: NEW.email, name: "New", password: NEW_PASSWORD }, { context: step.back });
+  expect(await linksOf(owner)).toEqual([]);
+  expect((await owner.db.select().from(user).where(eq(user.email, NEW.email)))[0]).toMatchObject({ emailVerified: false });
+});
+
+test.each([
+  ["revoked", (s: Awaited<ReturnType<typeof invited>>) => call(router.workspace.revokeInvitation, { ...s.scope, id: s.id }, { context: s.owner })],
+  ["replaced", (s: Awaited<ReturnType<typeof invited>>) => s.invite()],
+  ["ended", (s: Awaited<ReturnType<typeof invited>>) => s.owner.db.update(workspaceInvitations).set({ expiresAt: new Date(0) })],
+  ["no longer vouched for by an owner", (s: Awaited<ReturnType<typeof invited>>) => s.owner.db.update(organizationMembers).set({ role: "member" })],
+])("an invitation %s while its person is at the provider makes no account and no link", async (_, meanwhile) => {
+  const s = await invited();
+  const before = await people(s.owner);
+  const step = await continueWith(s.guest, s.token);
+  await meanwhile(s);
+  // What the page reads on its return, then what accepting answers.
+  await expect(call(router.workspace.registrationPreview, { token: s.token, email: NEW.email }, { context: step.back })).rejects.toMatchObject({
+    code: "NOT_FOUND",
+  });
+  await expect(step.accept()).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await people(s.owner)).toEqual(before);
+  // Nor does another try start.
+  await expect(continueWith(s.guest, s.token)).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+test("a person who has an account gets no second one and no link through an invitation", async () => {
+  const { owner, guest, token, stub, invite } = await invited();
+  // At the provider while their account is made elsewhere.
+  const resHeaders = new Headers();
+  const { url } = await call(router.workspace.invitationProvider, { token, email: NEW.email, provider: "oidc" }, { context: { ...guest, resHeaders } });
+  const late = await continueWith(guest, token);
+  await owner.db.insert(user).values({ id: "user_new", name: "New", email: NEW.email });
+  const before = await people(owner);
+  expect(await through(guest, url, cookiesOf(resHeaders))).toMatchObject({ to: "/invitation?provider=oidc&error=account_exists", signedIn: false });
+  await expect(late.accept()).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(continueWith(guest, token)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await people(owner)).toEqual(before);
+  // The provider's identity is another person's link already, whatever its address is now.
+  stub.identity = { ...ADA };
+  await link(owner);
+  stub.identity = { ...ADA, email: "second@example.com" };
+  const { token: second } = await invite("second@example.com");
+  expect((await continueWith(guest, second, "second@example.com")).to).toBe("/invitation?provider=oidc&error=account_already_linked_to_different_user");
+  expect(await linksOf(owner)).toHaveLength(1);
+});
+
+test("a provider identity linked to another person after the step came back is not linked again", async () => {
+  const { owner, guest, token, stub } = await invited();
+  const step = await continueWith(guest, token);
+  await owner.db.insert(account).values({ id: "acct_taken", accountId: `${stub.issuer} ${NEW.sub}`, providerId: "oidc", userId: owner.ownerId });
+  const before = await people(owner);
+  await expect(step.accept()).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await people(owner)).toEqual(before);
+});
+
+test("the provider step is good for its own invitation, address and browser only", async () => {
+  const { owner, guest, token, invite } = await invited();
+  const { token: other } = await invite("other@example.com");
+  const step = await continueWith(guest, token);
+  const before = await people(owner);
+  await expect(step.accept({ token: other, email: "other@example.com" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  const accept = (headers: Headers) =>
+    call(
+      router.workspace.registerInvitation,
+      { token, email: NEW.email, name: "New", password: NEW_PASSWORD, provider: "oidc" },
+      { context: { ...guest, headers } },
+    );
+  await expect(accept(new Headers())).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  await expect(accept(new Headers({ cookie: "__Secure-better-auth.invitation=made-up" }))).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  expect(await call(router.workspace.invitationReturn, undefined, { context: guest })).toBeNull();
+  expect(await people(owner)).toEqual(before);
+});
+
+test("an uninvited address makes no account through any provider route", async () => {
+  const { owner, guest, token, stub } = await invited();
+  stub.identity = { ...NEW, sub: "subject-x", email: "stranger@example.com" };
+  const before = await people(owner);
+  const errors = [];
+  // The browser may put what it likes in a sign-in's request, not in what the server keeps of it.
+  const forged = { invitation: true, serverContext: { invitation: true }, link: { email: "stranger@example.com", userId: "user_x" } };
+  for (const body of [{}, { requestSignUp: true }, { additionalData: forged }, { requestSignUp: true, additionalData: forged }])
+    errors.push((await signIn(owner, body)).to);
+  expect(errors).toEqual(Array(4).fill("/login?error=signup_disabled"));
+  // The invited address too, outside its invitation.
+  stub.identity = { ...NEW };
+  expect(await signIn(owner, { additionalData: forged })).toMatchObject({ to: "/login?error=signup_disabled", signedIn: false });
+  await expect(continueWith(guest, token, "stranger@example.com")).rejects.toMatchObject({ code: "NOT_FOUND" });
+  const elsewhere = { ...guest, setup: false };
+  await expect(continueWith(elsewhere, token)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  for (const path of ["/start-invitation-provider", "/invitation-step", "/invitation-provider"]) expect((await post(owner, path, {})).status).toBe(404);
+  expect(await people(owner)).toEqual(before);
+});
+
+test("the invitation's token is in no address of the round trip, and not in clear in the database or the cookie", async () => {
+  const { owner, guest, token } = await invited();
+  const resHeaders = new Headers();
+  const { url } = await call(router.workspace.invitationProvider, { token, email: NEW.email, provider: "oidc" }, { context: { ...guest, resHeaders } });
+  expect(await owner.db.$count(verification)).toBe(1);
+  expect(JSON.stringify(await owner.db.select().from(verification))).not.toContain(token);
+  const { to, response } = await through(guest, url, cookiesOf(resHeaders));
+  expect([url, to, cookiesOf(resHeaders), cookiesOf(response.headers)].join()).not.toContain(token);
+  for (const cookie of [...resHeaders.getSetCookie(), ...response.headers.getSetCookie()].filter((c) => c.includes("invitation=")))
+    expect(cookie).toMatch(/HttpOnly/i);
+});
+
+test("a provider that is down starts nothing from an invitation", async () => {
+  const { guest, token, stub } = await invited();
+  stub.down = true;
+  await expect(continueWith(guest, token)).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
 });
 
 test("the provider's secret and tokens reach no log, span, Audit row or browser, and are stored encrypted or not at all", async () => {

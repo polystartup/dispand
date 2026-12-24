@@ -783,7 +783,8 @@
     "personOnly": "Only a person can do this, not an agent.",
     "wrongPassword": "That password isn't right.",
     "passwordThrottled": "Too many tries: wait a few seconds and try again.",
-    "providerUnavailable": "This identity provider can't be reached or isn't set up here: try again later."
+    "providerUnavailable": "This identity provider can't be reached or isn't set up here: try again later.",
+    "providerStepEnded": "This step with the provider ended. Open your invitation link again."
   },
   "audit": {
     "badCursor": "This cursor isn't valid: start the list again.",
