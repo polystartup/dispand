@@ -131,13 +131,20 @@
   accounts, every call goes through one choice (`signInFor`, `tools/sign-in-for.ts`), read at the call from whose work it is (`ownWork`,
   `runners/grants.ts`), and never from what the caller says of a person. A private account serves:
   - its person's own conversation while they haven't shared it;
-  - a consult started from one, when every Job up its chain is that person's.
+  - a Job of a trigger they own and opened that use of themselves (`ownTrigger`), started by itself or by hand by them, and that trigger's polls;
+  - a consult started from one of these, when every Job up its chain is that person's.
+
+  A trigger that uses one is private to its owner unless they open it to the workspace: everyone then reads its Jobs, with what they read in the account,
+  which only the owner may decide. Nobody else can open the use or point a trigger at a private account. A colleague's other edits of a workspace trigger,
+  its instructions included, are accepted and don't end the use: whoever opens such a trigger to the workspace trusts its members with
+  what it does in the account, and each action's Ask still goes to its owner. The use ends as the trigger changes owner, or as someone else has it poll another tool,
+  and is checked at each call, with nothing kept in step.
 
   The same rule covers a Stem conversation in an AI app they connected, but no private account is reachable there yet: the app's endpoint (`/mcp`) offers no
   installed tool and no consult.
 
-  Everything else gets none: a shared conversation and what it consulted, a workflow at any step, a page's button or code, a Job of a button or any
-  other trigger, a poll, and someone else's work. With none to use, or none connected, nothing is sent and the call says why: it falls back neither to another person's
+  Everything else gets none: a shared conversation and what it consulted, a workflow at any step, a page's button or code, a Job or a poll of any
+  other trigger, and someone else's work. With none to use, or none connected, nothing is sent and the call says why: it falls back neither to another person's
   account nor to a shared one. Whether a person has an account there, and whether it works, is told to a Job only in that person's own work: any other Job reads how the tool
   stands for the workspace. A conversation shared while a call is under way gets neither the result nor the server's words. What the conversation already held is
   shared with it, as anything it says. Someone archived, removed from the workspace or out of the organization has none from the next call on.
@@ -152,13 +159,16 @@
   (`tools.removeAllowedAgent`), never a manager nor a Job: no view names them, and the Audit row of a removal doesn't say which. The Audit does name the agent of each tool
   call, as for any tool, so a manager can tell from it that an agent called a tool of private accounts.
 
+  A poll is no call of the agent's, and isn't asked about: its owner chose the account and the action it reads. So a poll goes on handing its trigger's agent new items
+  after its person removed that agent from the account, until they change or turn off the trigger, though the agent's own calls are refused.
+
   An accepted limit: a colleague can edit a shared agent that a person already allowed on their private account, so that it acts differently in that person's own
-  chats (changed instructions, a new consult, a rewritten skill or harness). The person sees what it does in their own chat, and each action's Ask or Run still applies. A
+  chats and in the Jobs of their triggers (changed instructions, a new consult, a rewritten skill or harness). The person sees what it does there, and each action's Ask or Run still applies. A
   private agent, coming later, closes this.
-- **An account ends with what was under way on it.** Its person disconnects a private account; who connected a shared one disconnects it, and a manager removes the tool.
+- **An account ends with what was under way on it.** Its person disconnects a private account; who connected a shared one disconnects it, and only they or a manager connect it again; a manager removes the tool.
   Another address, transport or client ends them all, and leaving the workspace ends a person's private ones there. A refresh or a flow under way then
   saves nothing, and a call fails. A poll whose sign-in ended or was replaced during its call records nothing and drops its waiting items; a new
-  sign-in, or another owner of the trigger, starts it from the present.
+  sign-in starts it from the present, and so does another owner of a trigger that polls a private account.
 - **A Web Push carries the item's kind, the name of its agent or workflow when there is one, a count and the newest item's id, nothing else.** What
   agents wait on reaches the browsers the item's addressee allowed (`push_subscriptions`, from the Inbox) through
   the browser vendor's push service: the payload is exactly `{ text, count, itemId }`, `text` a
