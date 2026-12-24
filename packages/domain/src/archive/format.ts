@@ -95,7 +95,8 @@ export const FieldRecord = only({
     .array(only({ id: z.string(), label: z.string() }))
     .max(MAX_CHOICES)
     .pipe(Choices),
-  position: z.int().min(0),
+  // As the database stores it, a 32-bit integer.
+  position: z.int32().min(0),
   referencesTableId: z.string().regex(ID.table).nullable(),
 })
   .refine((f) => f.type === "single-select" || f.choices.length === 0, { path: ["choices"] })
