@@ -338,7 +338,8 @@ const Update = z.strictObject({
   location: Fields.location,
   body: Fields.body,
   attendees: Fields.attendees.describe("Replaces the list; Microsoft tells the people added and removed"),
-  repeat: Fields.repeat,
+  // Not `Fields.repeat`: its `until: null` or `count: null` would leave the series endless, where a change refuses null.
+  repeat: Repeat.optional(),
 });
 type Update = z.infer<typeof Update>;
 

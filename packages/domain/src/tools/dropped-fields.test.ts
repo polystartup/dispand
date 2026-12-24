@@ -115,7 +115,7 @@ test("a read ignores a field it doesn't have: nothing was approved, and a saved 
 });
 
 test.each(Object.keys(WRITES))(
-  "%s: `null` in an optional field is the field left out, but in a change to an event, where it could mean clear it",
+  "%s: `null` in an optional field is the field left out, but in a change to an event (nested fields too), where it could mean clear it",
   async (catalogId) => {
     const s = await setup(OPERATOR, catalogId);
     await connect(s);
@@ -131,7 +131,7 @@ test.each(Object.keys(WRITES))(
               name,
               changed(args, path, (o) => ({ ...o, [field]: null })),
             );
-            if (name === "update_event" && path.length === 0) expect(nulled, field).toEqual({ refused: expect.stringContaining(field), posted: [] });
+            if (name === "update_event") expect(nulled, [...path, field].join(".")).toEqual({ refused: expect.stringContaining(field), posted: [] });
             else {
               const without = await outcome(
                 s,
