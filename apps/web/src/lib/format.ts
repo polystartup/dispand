@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
  */
 export function formatters(language: string) {
   // French writes the first of a month "1er", never "1".
-  const first = (text: string) => (language.startsWith("fr") ? text.replace(/^(\p{L}+\. )?1 /u, "$11er ") : text);
+  const first = (text: string) => (language.startsWith("fr") ? text.replace(/^(\p{L}+\. )?1 /u, (_all, weekday = "") => `${weekday}1er `) : text);
   return {
     /** A date and time, by default "medium" date and "short" time. */
     dateTime: (date: Date | number | string, options: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" }) =>
