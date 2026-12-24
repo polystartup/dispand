@@ -89,7 +89,7 @@ From `examples/law-firm/plugin.json`:
 | `keywords` | list of text | Kept as written. |
 | `extensions` | object | Only `extensions["com.dispand"]` is read, and only its `description` (text, at most 1,000 characters). Another key of it, and every other extension, is ignored. An `extensions` that isn't an object is ignored and listed. |
 
-The plugin is refused when `plugin.json` is a link, is larger than 1 MiB, isn't a JSON object, has no `$schema`, targets another version, has no `name` or one that breaks the rule above (`Law Firm` is refused), has another field of the wrong type, or has an `author` with a key other than `name`, `email` and `url`. Without a `plugin.json`, Dispand reads the folder as a Claude plugin and silently ignores `com.dispand/`. A field that isn't in the table is ignored and listed as **Not imported**.
+The plugin is refused when `plugin.json` is a link, is larger than 1 MiB, isn't a JSON object, has no `$schema` (unless a `.claude-plugin/plugin.json` with a `name` is there too: the folder is then read as a Claude plugin), targets another version, has no `name` or one that breaks the rule above (`Law Firm` is refused), has another field of the wrong type, or has an `author` with a key other than `name`, `email` and `url`. Without a `plugin.json`, Dispand reads the folder as a Claude plugin and silently ignores `com.dispand/`. A field that isn't in the table is ignored and listed as **Not imported**.
 
 ## Skills
 
@@ -112,9 +112,9 @@ with its reference and why it matters.
 | Folder name | Lowercase words joined by single hyphens (`a-z`, `0-9` and `-`, so not `a--b` or `ab-`), 1 to 64 characters. |
 | `name` | Required. The same as the folder name. |
 | `description` | Required, not empty, at most 1,024 characters. |
-| Body | What the agent should do. Any other file in the folder (scripts, references, templates) comes with the skill. |
+| Body | What the agent should do. Any other file in the folder (scripts, references, templates) comes with the skill. A folder inside the skill that holds its own `SKILL.md` must follow the folder name rule too, or CLI sessions with the plugin's skills don't start. |
 
-A folder of `skills/` without a `SKILL.md` is not read and not listed. A skill is not imported when its name is wrong or taken by another skill of the plugin, its `SKILL.md` isn't UTF-8 text with front matter, or it has too many or too large files. A link, a file that isn't a regular file, a file over 2 MiB, and any path with a `.claude` or `.mcp.json` part, over 255 characters or more than 10 levels deep are left out of the skill and listed.
+A folder of `skills/` without a `SKILL.md` is not read and not listed. A skill is not imported when its name is wrong or taken by another skill of the plugin, its `SKILL.md` isn't UTF-8 text with front matter, or it has too many or too large files. A name with a double or final hyphen is imported, but CLI sessions with the plugin's skills then don't start. A link, a file that isn't a regular file, a file over 2 MiB, and any path with a `.claude` or `.mcp.json` part, over 255 characters or more than 10 levels deep, counted from the skill's folder name to the file name, both included, are left out of the skill and listed.
 
 ## mcp.json
 
@@ -176,7 +176,7 @@ One file per table, named as you like with the extension `.json`. From `examples
 | --- | --- | --- |
 | `name` | text | Required. 1 to 100 characters. |
 | `primitive` | true or false | Required. `true` makes the table primitive: changes to its rows are events a trigger can watch. |
-| `fields` | list | The table's fields, at most 200. Empty when left out. Every table comes with a `Name` field, so don't define one. |
+| `fields` | list | The table's fields, at most 199: the `Name` field every table comes with counts towards the limit of 200. Empty when left out. Don't define a `Name` field. |
 | `parent` | object | Makes each row belong to a row of another table: `field` (text, one of this table's `reference` fields) and `required` (true or false, whether every row needs a parent). |
 
 A field takes these keys and no other:
@@ -195,7 +195,7 @@ A table is not imported when it breaks a rule above, or when its `parent`:
 - points to the table itself;
 - points to a table that isn't a primitive table of this plugin.
 
-A table refused for its fields or its `parent` takes with it every trigger that watches it. A trigger whose table file is refused for another reason (an unknown key, say) is still imported, and **Set up** looks for a workspace table of that name.
+A table takes with it every trigger that watches it when it is refused for two fields of the same name, `references` missing or on the wrong type, `choices` on a field that isn't `single-select`, or one of the four `parent` reasons above. When its file is refused for any other reason (an unknown key or field type, duplicate choices, a missing `required`), the trigger is still imported, and **Set up** looks for a workspace table of that name.
 
 ## Agents (`com.dispand/agents`)
 
@@ -260,7 +260,7 @@ The kinds of `config`:
 | --- | --- |
 | `manual` | `placement`: `chat` or `button`. |
 | `schedule` | `cron` (5 fields: minute, hour, day, month, weekday) and `timezone` (an IANA zone such as `Europe/Paris`), each text of at most 100 characters. Both are checked only at **Set up**, which refuses the trigger and makes nothing after it. |
-| `primitive` | `table` (the name of a table, the plugin's or the workspace's), `operations` (1 to 3 of `created`, `updated`, `deleted`) and optionally `fields` (names of fields of the table, 1 or more: for `updated`, only a change to one of them fires). |
+| `primitive` | `table` (the name of a table, the plugin's or the workspace's), `operations` (1 to 3 of `created`, `updated`, `deleted`) and optionally `fields` (names of fields of the table, 1 or more: for `updated`, only a change to one of them fires). For a table of the plugin, only fields its file defines: not the built-in `Name`. |
 | `poll` | See below. |
 
 A `poll` calls an action of a tool on a timer and starts a Job for each new item it returns. From `examples/law-firm/com.dispand/triggers/new-client-email.json`:
@@ -292,7 +292,7 @@ A `poll` calls an action of a tool on a timer and starts a Job for each new item
 | `interval` | whole number | Seconds between polls, 60 to 86,400. The default is 300. |
 | `continuation` | object | How to read the next page: `path` (where the token is in the result), `argument` (the argument that takes it) and optionally `query` (when the token is a link, the name of the query parameter that holds it). |
 
-A trigger is not imported when it breaks a rule above, names an agent that isn't imported, watches a table of the plugin that is refused for its fields or `parent`, or that is not primitive, names a field the table doesn't have, watches a table named `Interaction` (no trigger can; the table is imported), uses an operation other than the three, or names a server or catalog entry that doesn't exist. A trigger made from a definition is on once the person has set it up. A webhook trigger can't be written in a plugin.
+A trigger is not imported when it breaks a rule above, names an agent that isn't imported, watches a table of the plugin that is refused for one of the reasons that take its triggers with it (see Tables), or that is not primitive, names a field the table doesn't have, watches a table named `Interaction` (no trigger can; the table is imported), uses an operation other than the three, or names a server or catalog entry that doesn't exist. A trigger made from a definition is on once the person has set it up. A webhook trigger can't be written in a plugin.
 
 ## Limits
 
@@ -304,7 +304,7 @@ A trigger is not imported when it breaks a rule above, names an agent that isn't
 | One skill | 500 files, 2 MiB a file, 8 MiB in all. |
 | MCP servers | 100 (more refuses the plugin). |
 | Each of tables, agents and triggers | 100 files (more refuses the plugin), 2 MiB a file. |
-| Fields in a table | 200. |
+| Fields in a table | 199, besides `Name`. |
 | Items listed as not imported | The first 200 are listed, the rest counted. |
 | Files kept for a `stdio` server | 500 files and 11 MiB. A larger plugin installs without them and can't add its `stdio` servers. |
 
@@ -314,7 +314,7 @@ Text in a definition file can't hold a NUL character or a lone surrogate half. T
 
 Dispand imports files. It doesn't run what the plugin brings, because you haven't approved it.
 
-- `hooks/`, `commands/`, `bin/`, and `agents/` or `.mcp.json` at the root: a plugin with a `plugin.json` has no place for them. The workspace import doesn't read them and the install sheet doesn't list them. A plugin installed natively (for example one listed through `marketplace.json`) has its hooks read and shown on the install sheet; they run only in a container runner, once a manager grants the plugin to an agent.
+- `hooks/`, `commands/`, `bin/`, and `agents/` or `.mcp.json` at the root: a plugin with a `plugin.json` has no place for them. The workspace import doesn't read them and the install sheet doesn't list them. A plugin installed natively (for example one listed through `marketplace.json`) has its hooks read and shown on the install sheet, except `PreToolUse` and `PermissionRequest` hooks, which never run. The others run only in a container runner, once a manager grants the plugin to an agent.
 - A `stdio` server isn't imported as a workspace tool: it runs a command, so it becomes a runner tool that a person allows on a runner.
 - A file in `com.dispand/` outside `primitives/`, `agents/` and `triggers/` is not read. A file in those folders with another extension than the folder's is listed as not imported.
 - Links are never followed. A symbolic link is listed and left out.
