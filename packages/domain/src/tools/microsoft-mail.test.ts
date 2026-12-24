@@ -191,7 +191,7 @@ test("drafts wait in the mailbox and run unasked; sending carries the whole mess
   expect(await callAction(s, "create_draft", { to: ["ada@example.com"], subject: "Hi", body: "Hello" })).toMatchObject({
     result: { isError: false, structured: { id: "draft-1", draft: true } },
   });
-  expect(await callAction(s, "create_draft", { replyToMessageId: "m1", body: "Thanks", subject: "ignored" })).toMatchObject({ result: { isError: false } });
+  expect(await callAction(s, "create_draft", { replyToMessageId: "m1", body: "Thanks" })).toMatchObject({ result: { isError: false } });
   expect(await callAction(s, "send_message", { to: ["ada@example.com"], cc: ["bob@example.com"], subject: "Hi", body: "Hello" })).toMatchObject({
     result: { isError: false, structured: { sent: true } },
   });
