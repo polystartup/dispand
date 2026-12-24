@@ -7,6 +7,9 @@ import { useFormat } from "../../lib/format.ts";
 import { Empty } from "../settings/parts.tsx";
 import { cell as textCell, numberCell, table } from "../spending/Table.tsx";
 
+// A week's cells share one line: a count that links is a 44 px target, centred, so every cell is centred with it.
+const weekCell = numberCell.replace("align-top", "align-middle");
+
 type Read = Awaited<ReturnType<typeof api.agents.record>>;
 type Week = Read["weeks"][number];
 type Mark = Read["marks"][number];
@@ -124,16 +127,16 @@ function Weeks({ record, agentId, triggerId, timeZone }: { record: Read; agentId
             {record.weeks.map((w) => (
               <Fragment key={w.start.getTime()}>
                 <tr>
-                  <th scope="row" className={`${numberCell} font-normal`}>
+                  <th scope="row" className={`${weekCell} font-normal`}>
                     {label(w)}
                   </th>
                   {w.jobs === 0 ? (
-                    <td colSpan={COLUMNS.length} className={`${textCell} text-muted`}>
+                    <td colSpan={COLUMNS.length} className={`${textCell.replace("align-top", "align-middle")} text-muted`}>
                       {t("record.noJobs")}
                     </td>
                   ) : (
                     COLUMNS.map((c) => (
-                      <td key={c} className={`${numberCell} tabular-nums`}>
+                      <td key={c} className={`${weekCell} tabular-nums`}>
                         {cell(w, c)}
                       </td>
                     ))
