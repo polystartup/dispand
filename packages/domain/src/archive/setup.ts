@@ -80,10 +80,12 @@ function maxOf(schema: z.core.$ZodType): number {
 const MAX_CREATED = 10_000;
 const MAX_ISSUERS = 20;
 const MAX_URL_SECRETS = 100;
+// Sizes, in bytes. Where the product counts characters, each may take three.
 const MAX_OAUTH_JSON = 256 * 1024;
-/** Node's limit on a request's headers, which a delivery's key comes in. */
+const MAX_ARGUMENTS_JSON = 3 * MAX_POLL_ARGUMENTS;
+/** A poll's key is at most 500 characters, a delivery's 204. */
 const MAX_ITEM_KEY = 16 * 1024;
-/** A delivery's body as JSON, where a control character takes six, and its content type. */
+/** A delivery's body as JSON, where a control character takes six, and its content type: more than an item a poll read, at three a character. */
 const MAX_ITEM_CONTENT = 6 * Math.max(MAX_ITEM_BYTES, MAX_WEBHOOK_BODY_BYTES) + 2000;
 
 /** A text that may pass the ceiling of a line alone: in parts, a list of its pieces (`parts.ts`). */
@@ -94,8 +96,13 @@ const At = z.iso.datetime();
 /** What someone else defines, as JSON: measured before anything reads it. It holds no id of the archive. */
 const JsonObject = (max: number) =>
   z.custom<Record<string, unknown>>(
-    (value) => typeof value === "object" && value !== null && !Array.isArray(value) && JSON.stringify(value).length <= max && allStorable(value),
+    (value) => typeof value === "object" && value !== null && !Array.isArray(value) && Buffer.byteLength(JSON.stringify(value)) <= max && allStorable(value),
   );
+/** A text of at most `max` bytes. */
+const Bytes = (max: number) =>
+  StorableText(max).superRefine((text, ctx) => {
+    if (Buffer.byteLength(text) > max) ctx.addIssue({ code: "too_big", origin: "string", maximum: max, inclusive: true, input: text });
+  });
 /** Who made it, or whose it is: null once they are gone. */
 const Person = Id("people").nullable();
 const Agent = Id("agents").nullable();
@@ -321,7 +328,7 @@ const Config = oneOf("kind", [
     kind: z.literal("poll"),
     toolId: Id("tools").nullable(),
     action: Poll.shape.action,
-    arguments: JsonObject(MAX_POLL_ARGUMENTS),
+    arguments: JsonObject(MAX_ARGUMENTS_JSON),
     itemsPath: Poll.shape.itemsPath.unwrap(),
     idPath: Poll.shape.idPath,
     interval: Poll.shape.interval.unwrap(),
@@ -363,8 +370,8 @@ const ItemRecord = only({
   id: Id("items"),
   triggerId: Id("triggers"),
   /** What its source calls it. */
-  key: StorableText(MAX_ITEM_KEY).min(1),
-  content: LongText(StorableText(MAX_ITEM_CONTENT)),
+  key: Bytes(MAX_ITEM_KEY).min(1),
+  content: LongText(Bytes(MAX_ITEM_CONTENT)),
   firstSeen: At,
   status: z.enum(POLL_ITEM_STATUSES),
   message: StorableText(SHORT).nullable(),

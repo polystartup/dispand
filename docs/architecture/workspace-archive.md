@@ -190,6 +190,8 @@ The ceilings (`format.ts`) are checked from the manifest, then again while readi
 | Decisions | 500,000 |
 | Any other kind of the setup | 100,000 records and 64 MiB, the pages entry 256 MiB |
 | The setup's entries but items and changes, together | 512 MiB |
+| An item's content; its key | 1.5 MiB and 2,000 bytes; 16 KiB |
+| A poll's arguments; a sign-in's client, tokens or discovery | 48 KiB; 256 KiB each, as JSON |
 | A file | 10 MiB, as an upload |
 | All entries together | 16 GiB |
 | A line: one record, or a part of one | 1 MiB |
@@ -197,6 +199,8 @@ The ceilings (`format.ts`) are checked from the manifest, then again while readi
 | A record, its parts together | 256 MiB |
 | The manifest | 32 MiB |
 | Lists, objects and commas in the manifest | Four for each of the 100,000 entries, and 100 |
+
+Every size is in bytes; a limit in characters is one the product has on what a person types.
 
 A line is parsed at once, so its ceiling bounds how long one parse holds the process. Its bytes don't bound the memory: 32 MiB
 of nested brackets take about 900 MB once parsed, and as many of flat keys over 300 MB. So the lists and
