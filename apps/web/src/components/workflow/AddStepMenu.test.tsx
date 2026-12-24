@@ -20,7 +20,10 @@ test("picking a step type hands it on and puts the focus back on the + without s
   await user.click(plus);
   await user.click(await screen.findByRole("menuitem", { name: /For each/ }));
   expect(onPick).toHaveBeenCalledWith("loop");
-  await vi.waitFor(() => expect(focus).toHaveBeenCalledWith({ preventScroll: true }));
+  await vi.waitFor(() => {
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(document.activeElement).toBe(plus);
+  });
   // The click on the "+" or on the list isn't a click on the card under it.
   expect(onCard).not.toHaveBeenCalled();
 });
