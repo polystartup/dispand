@@ -693,3 +693,21 @@ test("the Download menu is a menu button: Enter opens it, arrows move, Enter pic
   // An Excel file is a zip.
   expect([...new Uint8Array(await blobs[0]!.arrayBuffer()).slice(0, 2)]).toEqual([0x50, 0x4b]);
 });
+
+test("after picking a format focus is back on the Download button, and a failed build re-enables it and says so", async () => {
+  const user = setup([text("f_name", "Name")]);
+  const button = await screen.findByRole("button", { name: "Download" });
+  URL.createObjectURL = vi.fn(() => "blob:x");
+  URL.revokeObjectURL = vi.fn();
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  await user.click(button);
+  await user.click(await screen.findByRole("menuitem", { name: "CSV (.csv)" }));
+  await waitFor(() => expect(document.activeElement).toBe(button));
+
+  fake.rows.list.mockRejectedValueOnce(new Error("boom"));
+  await user.click(button);
+  await user.click(await screen.findByRole("menuitem", { name: "Excel (.xlsx)" }));
+  expect(await screen.findByText(/boom/)).toBeTruthy();
+  expect((button as HTMLButtonElement).disabled).toBe(false);
+  await waitFor(() => expect(document.activeElement).toBe(button));
+});
