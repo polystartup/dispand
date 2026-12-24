@@ -108,7 +108,7 @@ async function setup() {
           secret: path.slice("/hooks/".length),
           body,
           raw: Buffer.from(body),
-          signatures: { github: null, githubEvent: null, stripe: null, hmac: null },
+          signatures: { github: null, githubEvent: null, stripe: null, hmac: null, standard: null, standardId: null, standardTimestamp: null },
           bytes: Buffer.byteLength(body),
           contentType: "text/plain",
           key: body,

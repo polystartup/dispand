@@ -1,0 +1,2 @@
+ALTER TABLE "triggers" DROP CONSTRAINT "triggers_webhook_signature_check";--> statement-breakpoint
+ALTER TABLE "triggers" ADD CONSTRAINT "triggers_webhook_signature_check" CHECK ("triggers"."webhook_signature" in ('github', 'stripe', 'standard', 'hmac'));

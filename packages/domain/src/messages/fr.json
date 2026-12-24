@@ -523,6 +523,7 @@
       "doneWhenTable": "L’agent ne peut pas modifier cette table : la vérification ferait échouer chaque Job."
     },
     "notWebhook": "Seul un déclencheur Webhook a une URL.",
+    "notStandardSecret": "Ce n’est pas un secret Standard Webhooks. Copiez-le de nouveau depuis l’expéditeur, il commence par whsec_.",
     "checkThrottled": "Trop de vérifications : réessayez dans quelques minutes.",
     "try": {
       "personalOnly": "Cet agent ne fonctionne que sur un abonnement personnel, et un essai utilise l’identifiant de l’espace de travail : ajoutez une clé de l’espace de travail pour sa CLI sur le runner pour l’essayer.",

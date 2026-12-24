@@ -52,23 +52,46 @@ test("a body not all there 10 s after the request is refused with 408, before it
   expect(settled?.status).toBe(408);
 });
 
-test("a GitHub delivery's event is read from X-GitHub-Event: one the trigger's list leaves out gets 202 too, and stores nothing", async () => {
+/** A webhook trigger with this event list, and its URL's secret. */
+async function webhookFor(events: string[]) {
   const context = await ownerContext();
   const { runnerId } = await runnerWithClis(context);
   const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context });
   const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context });
-  const config = { kind: "webhook" as const, events: ["issues"] };
-  const { id } = await call(router.triggers.create, { agentId: agent.id, name: "GitHub", instructions: "Triage.", config }, { context });
+  const config = { kind: "webhook" as const, events };
+  const { id } = await call(router.triggers.create, { agentId: agent.id, name: "Events", instructions: "Triage.", config }, { context });
   const { path } = await call(router.triggers.replaceUrl, { id }, { context });
+  return { context, id, secret: path.slice("/hooks/".length) };
+}
+
+test("a GitHub delivery's event is read from X-GitHub-Event: one the trigger's list leaves out gets 202 too, and stores nothing", async () => {
+  const { context, id, secret } = await webhookFor(["issues"]);
   await call(router.triggers.setSignature, { id, preset: "github", secret: "shared" }, { context });
   const signature = `sha256=${createHmac("sha256", "shared").update("{}").digest("hex")}`;
   const send = async (event: string) => {
     const request = post("{}", { "x-hub-signature-256": signature, "x-github-event": event });
-    return (await handleWebhook(request, context.db, context.secrets, path.slice("/hooks/".length))).status;
+    return (await handleWebhook(request, context.db, context.secrets, secret)).status;
   };
   expect(await send("ping")).toBe(202);
   expect(await send("issues")).toBe(202);
   const view = await call(router.triggers.get, { id }, { context });
   expect(view.lastDeliveries).toHaveLength(1);
   expect(view.webhookFiltered).toMatchObject([{ name: "ping", count: 1 }]);
+});
+
+test("a Standard Webhooks delivery is checked with its webhook-id, webhook-timestamp and webhook-signature headers", async () => {
+  const { context, id, secret } = await webhookFor(["order.created"]);
+  const key = Buffer.alloc(24, "k");
+  await call(router.triggers.setSignature, { id, preset: "standard", secret: `whsec_${key.toString("base64")}` }, { context });
+  const body = '{"type":"order.created"}';
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const signature = `v1,${createHmac("sha256", key).update(`msg_1.${timestamp}.${body}`).digest("base64")}`;
+  const headers = { "webhook-id": "msg_1", "webhook-timestamp": timestamp, "webhook-signature": signature };
+  const send = async (over: Record<string, string> = {}) =>
+    (await handleWebhook(post(body, { ...headers, ...over }), context.db, context.secrets, secret)).status;
+  expect(await send()).toBe(202);
+  expect(await send()).toBe(202);
+  expect(await send({ "webhook-id": "msg_2" })).toBe(404);
+  const view = await call(router.triggers.get, { id }, { context });
+  expect(view.lastDeliveries).toMatchObject([{ itemId: "key:msg_1" }]);
 });

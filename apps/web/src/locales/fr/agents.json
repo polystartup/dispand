@@ -625,6 +625,7 @@
       "none": "Aucune",
       "github": "GitHub",
       "stripe": "Stripe",
+      "standard": "Standard Webhooks",
       "hmac": "HMAC (X-Signature)",
       "set": "Vérifie les signatures {{preset}}. Secret de signature : défini.",
       "replace": "Remplacer le secret",
@@ -632,9 +633,11 @@
       "secret": "Secret de signature",
       "save": "Enregistrer le secret",
       "cancel": "Annuler",
+      "badStandard": "Ce n’est pas un secret Standard Webhooks. Copiez-le de nouveau depuis l’expéditeur, il commence par whsec_.",
       "hint": {
         "github": "Le secret saisi dans les réglages du webhook sur GitHub.",
         "stripe": "Le secret de signature de l'endpoint, qui commence par whsec_.",
+        "standard": "Le secret de signature de l’endpoint, qui commence par whsec_. L’expéditeur envoie les en-têtes webhook-id, webhook-timestamp et webhook-signature.",
         "hmac": "L'expéditeur signe le corps en HMAC-SHA256 et envoie X-Signature: sha256=<hex>."
       }
     },
@@ -642,14 +645,16 @@
       "label": "Seulement ces événements",
       "hint": {
         "github": "Les noms tels que GitHub les envoie, par exemple issues ou pull_request. La première livraison de GitHub est ping : elle apparaît dans Filtrées, sauf si vous l’ajoutez. Laissez vide pour tous les événements.",
-        "stripe": "Les types d’événements, par exemple invoice.payment_failed ou charge.refunded. Laissez vide pour tous les événements."
+        "stripe": "Les types d’événements, par exemple invoice.payment_failed ou charge.refunded. Laissez vide pour tous les événements.",
+        "standard": "Les types d’événements de l’expéditeur, par exemple order.created. Laissez vide pour tous les événements."
       },
       "placeholder": {
         "github": "issues, pull_request",
-        "stripe": "invoice.payment_failed"
+        "stripe": "invoice.payment_failed",
+        "standard": "order.created"
       },
-      "pointer": "Vérifiez les signatures GitHub ou Stripe pour ne lancer des Jobs que pour certains événements.",
-      "warning": "Sans vérification GitHub ou Stripe, Dispand ne peut pas lire le nom des événements : toutes les livraisons sont filtrées et aucun Job ne démarre. Vérifiez de nouveau une signature, ou videz cette liste."
+      "pointer": "Vérifiez les signatures GitHub, Stripe ou Standard Webhooks pour ne lancer des Jobs que pour certains événements.",
+      "warning": "Sans vérification GitHub, Stripe ou Standard Webhooks, Dispand ne peut pas lire le nom des événements : toutes les livraisons sont filtrées et aucun Job ne démarre. Vérifiez de nouveau une signature, ou videz cette liste."
     },
     "filtered": {
       "title": "Filtrées",

@@ -1232,7 +1232,7 @@ export const SCHEDULE_FIRE_STATUSES = ["started", "skipped-overlap", "refused"] 
 export type ScheduleFireStatus = (typeof SCHEDULE_FIRE_STATUSES)[number];
 export const TRIGGER_KINDS = ["manual", "schedule", "primitive", "poll", "webhook"] as const;
 /** The signature checks a webhook trigger can make (`triggers/signatures.ts`). */
-export const WEBHOOK_SIGNATURES = ["github", "stripe", "hmac"] as const;
+export const WEBHOOK_SIGNATURES = ["github", "stripe", "standard", "hmac"] as const;
 export type WebhookSignature = (typeof WEBHOOK_SIGNATURES)[number];
 export type TriggerKind = (typeof TRIGGER_KINDS)[number];
 export const TRIGGER_CONCURRENCIES = ["parallel", "one-at-a-time"] as const;

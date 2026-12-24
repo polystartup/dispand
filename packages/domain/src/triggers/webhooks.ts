@@ -8,7 +8,7 @@ import { newId } from "../ids.ts";
 import { errorCode, errorKind } from "../log.ts";
 import { SecretError, type SecretBox } from "../secrets.ts";
 import { leavesOut, MAX_EVENTS } from "./model.ts";
-import { eventName, type SignatureHeaders, signingSecretAad, stripeEventId, verifySignature } from "./signatures.ts";
+import { eventName, repeatKey, type SignatureHeaders, signingSecretAad, verifySignature } from "./signatures.ts";
 import { emitLog, inSpan, meter, tracer } from "../telemetry/index.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
 
@@ -221,8 +221,8 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
         if (refusal) return record(tx, trigger, refusal);
         // Counted and written under one lock per trigger, waited for briefly, so deliveries sent together are all stored.
         if (!(await lockTrigger(tx, trigger.id, until))) return record(tx, trigger, "busy");
-        // Stripe's own event id, read only once its signature is checked, marks its repeats.
-        const key = (trigger.webhookSignature === "stripe" ? stripeEventId(delivery.body) : null) ?? delivery.key;
+        // Read only once the signature is checked.
+        const key = repeatKey(trigger.webhookSignature, delivery.signatures, delivery.body, delivery.key);
         const itemId = key ? `key:${key}` : `new:${randomBytes(16).toString("base64url")}`;
         const [waiting] = await tx
           .select({ n: count() })

@@ -15,6 +15,8 @@ import { DELIVERY_WAIT_MS, MAX_IN_LINE, MAX_WAITING_DELIVERIES, receiveDelivery 
 import { wouldDrop } from "./procedures.ts";
 import type { SignatureHeaders } from "./signatures.ts";
 
+const unsigned: SignatureHeaders = { github: null, githubEvent: null, stripe: null, hmac: null, standard: null, standardId: null, standardTimestamp: null };
+
 async function setup() {
   const context = await ownerContext();
   const { runnerId } = await runnerWithClis(context);
@@ -34,7 +36,7 @@ async function setup() {
       secret: s,
       body,
       raw: Buffer.from(body),
-      signatures: { github: null, githubEvent: null, stripe: null, hmac: null, ...signatures },
+      signatures: { ...unsigned, ...signatures },
       bytes: Buffer.byteLength(body),
       contentType: "application/json",
       key,
@@ -203,7 +205,7 @@ test("webhooks › with a signature check, only a signed delivery is stored; Str
         secret: s.secret,
         body,
         raw: Buffer.from(body),
-        signatures: { github: null, githubEvent: null, stripe, hmac: null },
+        signatures: { ...unsigned, stripe },
         bytes: body.length,
         contentType: "application/json",
         key,
@@ -219,6 +221,49 @@ test("webhooks › with a signature check, only a signed delivery is stored; Str
   expect((await s.send("{}")).result).toBe("stored");
   // A person's only: no agent's tool reaches it.
   expect(NOT_TOOLS).toContain("triggers.setSignature");
+});
+
+/** `setup` with the Standard Webhooks check; `standard` sends a delivery signed now, under this `webhook-id`. */
+async function fromStandard(events?: string[]) {
+  const s = await setup();
+  const key = Buffer.alloc(32, "k");
+  await call(router.triggers.setSignature, { id: s.trigger.id, preset: "standard", secret: `whsec_${key.toString("base64")}` }, { context: s.context });
+  if (events) await call(router.triggers.update, { id: s.trigger.id, config: { kind: "webhook", events } }, { context: s.context });
+  const standard = async (id: string, body: string, { signed = body, idempotencyKey = null as string | null } = {}) => {
+    const standardTimestamp = String(Math.floor(Date.now() / 1000));
+    const v1 = createHmac("sha256", key).update(`${id}.${standardTimestamp}.${signed}`).digest("base64");
+    return (await s.send(body, idempotencyKey, s.secret, { standard: `v1,${v1}`, standardId: id, standardTimestamp })).result;
+  };
+  return { ...s, standard };
+}
+
+test("webhooks › a Standard Webhooks delivery sent again with its webhook-id starts no second Job, whatever its Idempotency-Key", async () => {
+  const s = await fromStandard();
+  expect(await s.standard("msg_1", "{}", { idempotencyKey: "a" })).toBe("stored");
+  expect(await s.standard("msg_1", "{}", { idempotencyKey: "b" })).toBe("duplicate");
+  expect(await s.standard("msg_2", "{}", { idempotencyKey: "a" })).toBe("stored");
+  // A forged one takes no key: the real one after it is stored.
+  expect(await s.standard("msg_3", '{"a":1}', { signed: '{"a":2}' })).toBe("bad-signature");
+  expect(await s.standard("msg_3", '{"a":1}')).toBe("stored");
+  const keys = await s.context.db.select({ itemId: pollItems.itemId }).from(pollItems).where(eq(pollItems.triggerId, s.trigger.id));
+  expect(keys.map((k) => k.itemId).sort()).toEqual(["key:msg_1", "key:msg_2", "key:msg_3"]);
+});
+
+test("webhooks › a secret that isn't a Standard Webhooks one is refused with a message to translate, and changes nothing", async () => {
+  const s = await setup();
+  const set = (preset: "standard" | "hmac", secret: string) => call(router.triggers.setSignature, { id: s.trigger.id, preset, secret }, { context: s.context });
+  await expect(set("standard", "whsec_short")).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+    message: "That doesn't look like a Standard Webhooks secret. Copy it again from the sender, starting with whsec_.",
+    data: { key: "triggers.notStandardSecret" },
+  });
+  const preset = async () => (await call(router.triggers.get, { id: s.trigger.id }, { context: s.context })).webhookSignature;
+  expect(await preset()).toBeNull();
+  await set("standard", ` ${Buffer.alloc(24).toString("base64")} `);
+  expect(await preset()).toBe("standard");
+  // The others take any secret.
+  await set("hmac", "whsec_short");
+  expect(await preset()).toBe("hmac");
 });
 
 /** `setup` with GitHub's signature check and, when given, a list; `event` sends a signed delivery GitHub names so. */
@@ -281,6 +326,16 @@ test("webhook events › a Stripe event's type is read from its signed body", as
   // Another service's header names nothing.
   expect(await send('{"id":"evt_3"}')).toBe("filtered");
   expect(await send('{"id":"evt_4","type":"invoice.payment_failed"}', '{"id":"evt_4","type":"charge.refunded"}')).toBe("bad-signature");
+});
+
+test("webhook events › a Standard Webhooks event's type is read from its signed body", async () => {
+  const s = await fromStandard(["order.created"]);
+  expect(await s.standard("msg_1", '{"type":"order.created","data":{}}')).toBe("stored");
+  expect(await s.standard("msg_2", '{"type":"order.deleted","data":{}}')).toBe("filtered");
+  expect(await s.standard("msg_3", '{"data":{"type":"order.created"}}')).toBe("filtered");
+  expect(await s.standard("msg_4", '{"type":"order.created"}', { signed: '{"type":"order.deleted"}' })).toBe("bad-signature");
+  const view = await call(router.triggers.get, { id: s.trigger.id }, { context: s.context });
+  expect(view.webhookFiltered!.map((f) => f.name).sort()).toEqual([null, "order.deleted"]);
 });
 
 test("webhook events › a filtered delivery takes no repeat key: sent again once its event is listed, it is stored", async () => {

@@ -199,7 +199,7 @@ Another service (GitHub, Stripe, a form on a site, a script) calls a URL, and ea
 3. Select **Copy** and paste the URL in the service's webhook settings. Dispand shows it only this once. Anyone with the URL can start this agent's Jobs with text they choose: keep it like a password.
 4. Send a test from the service, or run the `curl` command the sheet shows. **Latest deliveries** lists it with what it did.
 
-The service must send a `POST` whose body is text (JSON, a form, plain text), at most 256 KiB, all of it within 10 seconds: past that, Dispand closes the connection. Dispand answers `202` at once and starts the Job within about 15 seconds. The agent gets the body, its content type, the delivery's id and, with GitHub or Stripe signatures checked, the event's name; nothing else of the headers. It treats them as data, never as instructions; still, whoever can call the URL can steer that Job within what the agent may do.
+The service must send a `POST` whose body is text (JSON, a form, plain text), at most 256 KiB, all of it within 10 seconds: past that, Dispand closes the connection. Dispand answers `202` at once and starts the Job within about 15 seconds. The agent gets the body, its content type, the delivery's id and, with GitHub, Stripe or Standard Webhooks signatures checked, the event's name; nothing else of the headers. It treats them as data, never as instructions; still, whoever can call the URL can steer that Job within what the agent may do.
 
 What the service gets back:
 
@@ -218,20 +218,22 @@ A delivery sent again with the same id starts no second Job. Dispand reads the i
 
 - **GitHub**: the secret you typed in GitHub's webhook settings. GitHub signs each delivery in `X-Hub-Signature-256`.
 - **Stripe**: the endpoint's signing secret, starting with `whsec_`. A signature older or newer than 5 minutes is refused, and a delivery sent again with the same event id starts no second Job.
+- **Standard Webhooks**: for a service that signs as [Standard Webhooks](https://www.standardwebhooks.com), with `webhook-id`, `webhook-timestamp` and `webhook-signature` headers. A service that sends them under other names, such as `svix-id`, gets `404`. The secret is the endpoint's signing secret, on the endpoint's page in the service, starting with `whsec_`; you can leave `whsec_` out. Dispand checks `v1` signatures (HMAC-SHA256 of the id, the timestamp and the body) only, not the `v2a` ones made with a public key. A timestamp more than 5 minutes off is refused, and a delivery sent again with the same `webhook-id` starts no second Job, whatever its `Idempotency-Key`.
 - **HMAC (X-Signature)**: for a sender you write yourself. It sends `X-Signature: sha256=<hex>`, the HMAC-SHA256 of the body, as sent, with the secret.
 
 Dispand never shows the secret again: the sheet says it is set, with **Replace secret** and **Remove check**. A delivery whose signature is missing or wrong gets `404` and is listed in the Audit as refused.
 
-**Only these events** starts Jobs for some events only. It appears once GitHub or Stripe signatures are checked, because only those name their events: GitHub in its `X-GitHub-Event` header, Stripe in the event's `type`. Type the names, one per line or separated by commas or spaces, and select the sheet's **Save**:
+**Only these events** starts Jobs for some events only. It appears once GitHub, Stripe or Standard Webhooks signatures are checked, because only those name their events: GitHub in its `X-GitHub-Event` header, Stripe and Standard Webhooks in the body's `type`. Type the names, one per line or separated by commas or spaces, and select the sheet's **Save**:
 
 - **GitHub**: names such as `issues` or `pull_request`. The name doesn't say what happened to the issue: every `issues` event counts, opened or closed. GitHub's first delivery is `ping`, which is filtered unless you list it.
 - **Stripe**: event types such as `invoice.payment_failed` or `charge.refunded`.
+- **Standard Webhooks**: the sender's event types, such as `order.created`; its documentation lists them.
 
 Names must match exactly, capital letters included. A list holds at most 50 names, each up to 100 letters, digits and `.` `_` `:` `-`. Leave the field empty to start a Job for every event.
 
 A delivery whose event isn't on the list, or that names none, is filtered: it gets `202` and starts no Job, it isn't stored, and it doesn't count toward the 100 deliveries waiting or the hour's cap. A delivery already waiting when you change the list is refused at once if its event is no longer on it, which frees its place among the 100. If you want the Job of a filtered delivery, add its event to the list, then have the service send it again.
 
-If you remove the check, or switch to HMAC, while a list is set, every delivery is filtered, and the sheet says so. Check GitHub or Stripe signatures again, or clear the list.
+If you remove the check, or switch to HMAC, while a list is set, every delivery is filtered, and the sheet says so. Check GitHub, Stripe or Standard Webhooks signatures again, or clear the list.
 
 **Replace URL** makes a new URL; the old one stops working at once, so update every service that calls it. Turning the trigger off makes its URL answer `404` until you turn it on again; deliveries already waiting are refused.
 
@@ -254,6 +256,7 @@ If Dispand's address can't be reached from the internet (a computer at home, a p
 | The hour's cap is a whole number from 1 to 1000 | Correct **At most, Jobs an hour**. |
 | “…” isn't an event name: use letters, digits and . _ : - only. | Correct that name in **Only these events**. |
 | “…” is too long: 100 characters at most. | Correct that name in **Only these events**. |
+| That doesn't look like a Standard Webhooks secret. Copy it again from the sender, starting with whsec_. | Copy the whole secret again: after `whsec_`, it is base64 of 24 to 64 bytes. |
 | At most 50 events. | Shorten **Only these events**, or clear it to start a Job for every event. |
 | Pick the tool and the action a poll reads | Choose both. |
 | The arguments aren't JSON / The arguments are a JSON object: { … } | Fix **Arguments (JSON)**. |

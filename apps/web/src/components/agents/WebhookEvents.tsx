@@ -53,11 +53,11 @@ export function useEventList(config?: TriggerConfig) {
 
 /**
  * The only events that start a Job, one name per line, saved with the sheet. It follows the saved signature check: only
- * GitHub's and Stripe's name events, so without one a list filters every delivery, which the warning says.
+ * GitHub's, Stripe's and Standard Webhooks' name events, so without one a list filters every delivery, which the warning says.
  */
 export function WebhookEvents({ preset, events }: { preset: SignaturePreset | null; events: EventList }) {
   const { t } = useTranslation("agents");
-  const named = preset === "github" || preset === "stripe" ? preset : null;
+  const named = preset !== "hmac" ? preset : null;
   const listed = events.saved.length > 0 || events.text.trim() !== "";
   return (
     <div className="mt-2 grid gap-2">

@@ -1135,8 +1135,42 @@ test("TriggerSheet › a webhook just created says its signing secret is set onc
   expect(await screen.findByText("Checks GitHub signatures. Signing secret: set.")).toBeTruthy();
 });
 
+test("TriggerSheet › the signature check offers Standard Webhooks after the other services, and refuses a secret that isn't one under the field", async () => {
+  fake.triggers.setSignature.mockResolvedValue({ ok: true });
+  const { user } = mount(hook(null));
+  const group = screen.getByRole("radiogroup", { name: "Check signatures" });
+  expect(
+    within(group)
+      .getAllByRole("radio")
+      .map((r) => r.textContent),
+  ).toEqual(["None", "GitHub", "Stripe", "Standard Webhooks", "HMAC (X-Signature)"]);
+  await user.click(screen.getByRole("radio", { name: "Standard Webhooks" }));
+  expect(screen.getByText(/^The endpoint's signing secret, starting with whsec_\. The sender sends webhook-id,/)).toBeTruthy();
+  const field = screen.getByLabelText<HTMLInputElement>("Signing secret");
+  await user.type(field, "whsec_short");
+  await user.click(screen.getByRole("button", { name: "Save secret" }));
+  const words = "That doesn't look like a Standard Webhooks secret. Copy it again from the sender, starting with whsec_.";
+  expect(screen.getByRole("alert").textContent).toBe(words);
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  expect(document.getElementById(field.getAttribute("aria-describedby")!.split(" ")[0]!)!.textContent).toBe(words);
+  expect(document.activeElement).toBe(field);
+  expect(fake.triggers.setSignature).not.toHaveBeenCalled();
+  // Typing again takes the refusal away; the secret is good with or without whsec_.
+  await user.clear(field);
+  expect(screen.queryByRole("alert")).toBeNull();
+  await user.type(field, "MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw{Enter}");
+  expect(fake.triggers.setSignature.mock.calls[0]![0]).toEqual({ id: expect.any(String), preset: "standard", secret: "MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw" });
+});
+
+test("TriggerSheet › with Standard Webhooks checked, the sheet says so and offers Only these events", () => {
+  mount(hook("standard"));
+  expect(screen.getByText("Checks Standard Webhooks signatures. Signing secret: set.")).toBeTruthy();
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Only these events").placeholder).toBe("order.created");
+  expect(screen.getByText("The sender's event types, such as order.created. Leave empty for every event.")).toBeTruthy();
+});
+
 /** A webhook trigger as the sheet gets it: its saved check, its saved list and what that filtered. */
-const hook = (webhookSignature: "github" | "stripe" | "hmac" | null, events?: string[], webhookFiltered: unknown[] = []) =>
+const hook = (webhookSignature: "github" | "stripe" | "standard" | "hmac" | null, events?: string[], webhookFiltered: unknown[] = []) =>
   triggerRow({
     kind: "webhook",
     config: { kind: "webhook", ...(events ? { events } : {}) },
@@ -1193,8 +1227,8 @@ test("TriggerSheet › a bad event name is told on blur and on Save, which keeps
 });
 
 test("TriggerSheet › without a check that names events, a list can only be cleared, with a warning; without a list, a line points to the check", () => {
-  const warning = /^Without a GitHub or Stripe check, Dispand can't read event names, so every delivery is filtered/;
-  const pointer = "Check GitHub or Stripe signatures to start Jobs only for some events.";
+  const warning = /^Without a GitHub, Stripe or Standard Webhooks check, Dispand can't read event names, so every delivery is filtered/;
+  const pointer = "Check GitHub, Stripe or Standard Webhooks signatures to start Jobs only for some events.";
   for (const check of ["hmac", null] as const) {
     mount(hook(check));
     expect(screen.queryByLabelText("Only these events")).toBeNull();
