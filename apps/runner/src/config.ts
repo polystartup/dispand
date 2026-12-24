@@ -46,6 +46,8 @@ export const PluginEntry = z.strictObject({
   cwd: z.string().optional(),
 });
 
+const KEEP_RUNS_DAYS = "keepRunsDays must be a whole number of days (0 turns cleanup off)";
+
 /**
  * The machine's own rules for the runner, edited on the machine only: the server never changes
  * them. Sessions may only work under `roots`, and on the bare install `bypassPermissions` needs `allowBypass` (the container's worker is the sandbox).
@@ -90,6 +92,8 @@ const RunnerConfig = z.object({
       tmpfs: DockerSize.optional(),
     })
     .optional(),
+  /** Run folders nobody used for this many days are removed (`cleanup.ts`). Absent or 0: none ever is; only a fresh pairing writes it. */
+  keepRunsDays: z.number(KEEP_RUNS_DAYS).int(KEEP_RUNS_DAYS).min(0, KEEP_RUNS_DAYS).optional(),
   /** The runner's token, in the same file so pairing writes both at once (mode 0600). */
   token: z.string().min(1).optional(),
   /** Which runner this machine is paired as: its state lives in `state/<runnerId>/`. One path segment. */
@@ -246,7 +250,11 @@ function checkRoots(config: RunnerConfig, runnerConfigDir: string, env: NodeJS.P
 
 /** The config at `path`; refused when a root contains (or is inside) the machine's config, see `machineConfigPaths`. */
 export function loadConfig(path: string, env: NodeJS.ProcessEnv = process.env, home = homedir()): RunnerConfig {
-  return checkRoots(RunnerConfig.parse(JSON.parse(readFileSync(path, "utf8"))), dirname(resolve(path)), env, home);
+  const { data, error } = RunnerConfig.safeParse(JSON.parse(readFileSync(path, "utf8")));
+  const days = error?.issues.find((issue) => issue.path[0] === "keepRunsDays");
+  if (days) throw new Error(days.message);
+  if (error) throw error;
+  return checkRoots(data, dirname(resolve(path)), env, home);
 }
 
 /** A pairing's own state: the seq checkpoint, the unacked events, the resume map. */

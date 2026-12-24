@@ -119,6 +119,19 @@ test("CODEX_HOME is made absolute and real once, and must exist", async () => {
   expect(() => codexEnv({ CODEX_HOME: "missing-codex-home" })).toThrow(/CODEX_HOME/);
 });
 
+test("keepRunsDays is a whole number of days, 0 or absent for off; anything else is refused in its own words", async () => {
+  const dir = await mkdtemp(join(SCRATCH, "config-"));
+  made.push(dir);
+  const path = join(dir, "config.json");
+  const load = async (keepRunsDays: unknown) => {
+    await writeFile(path, JSON.stringify({ server: "https://dispand.lan", roots: ["/srv/work"], keepRunsDays }));
+    return () => loadConfig(path);
+  };
+  for (const days of [undefined, 0, 90]) expect((await load(days))().keepRunsDays).toBe(days);
+  for (const bad of ["90", 1.5, -1, null])
+    expect(await load(bad), String(bad)).toThrow(/^keepRunsDays must be a whole number of days \(0 turns cleanup off\)$/);
+});
+
 describe("the token lives in config.json", () => {
   async function dir() {
     const base = await realpath(await mkdtemp(join(SCRATCH, "token-")));
