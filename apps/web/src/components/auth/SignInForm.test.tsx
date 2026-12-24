@@ -198,3 +198,14 @@ test.each([
   expect(screen.getByRole("alert").textContent).toBe(text);
   expect(document.activeElement).toBe(screen.getByLabelText("Email"));
 });
+
+test.each([
+  ["the provider is down", 404, "Signing in with Google didn't finish. Try again, or sign in with your password."],
+  ["there are too many tries", 429, "Too many attempts. Wait a moment and try again."],
+  ["the server can't be reached", 0, "Could not reach the server. Try again."],
+])("a provider sign-in that can't start because %s says so", async (_, status, text) => {
+  auth.signInWithProvider.mockRejectedValue(new AuthCallError(status));
+  render(<SignInForm onSuccess={vi.fn()} providers={PROVIDERS} />);
+  await userEvent.setup().click(screen.getByRole("button", { name: "Continue with Google" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(text);
+});

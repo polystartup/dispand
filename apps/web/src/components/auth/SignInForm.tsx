@@ -3,7 +3,16 @@ import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Field, FormError, SubmitButton } from "./AuthCard.tsx";
 import { ShellPlace, useShellText } from "../shell/ShellPlace.tsx";
-import { authErrorMessage, codeErrorMessage, codesAreLocked, signIn, signInIsOver, signInWithCode, signInWithProvider } from "../../lib/auth-call.ts";
+import {
+  AuthCallError,
+  authErrorMessage,
+  codeErrorMessage,
+  codesAreLocked,
+  signIn,
+  signInIsOver,
+  signInWithCode,
+  signInWithProvider,
+} from "../../lib/auth-call.ts";
 import { returnPath } from "../../lib/return-path.ts";
 
 type Provider = { id: string; name: string };
@@ -142,7 +151,9 @@ function PasswordSignIn({ email, onSuccess, providers = [], returnTo, failed }: 
                 try {
                   await signInWithProvider(provider.id, redirect ?? "/", back);
                 } catch (error) {
-                  setError(authErrorMessage(t, error));
+                  // No answer and too many tries have words of their own; for any other, the provider didn't start.
+                  const known = !(error instanceof AuthCallError) || error.status === 0 || error.status === 429;
+                  setError(known ? authErrorMessage(t, error) : t("signIn.providerFailed", { name: provider.name }));
                 }
               }}
             >
