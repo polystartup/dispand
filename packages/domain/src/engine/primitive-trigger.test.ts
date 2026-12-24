@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agents, eventFires, events, harnesses, roots, runs, tables, workspaces } from "../db/schema.ts";
+import { agents, eventFires, events, harnesses, roots, runs, tables, triggers, workspaces } from "../db/schema.ts";
 import { forced, settled, waitingSessions } from "../db/test-support.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { tableScope } from "../platform/rights.ts";
@@ -265,6 +265,26 @@ test("a field a trigger that is on watches can't be deleted: the refusal names t
   await call(router.triggers.update, { id: moved.id, enabled: false }, { context: s.context });
   await remove();
   expect((await call(router.tables.get, { id: s.clients.id }, { context: s.context })).fields.map((f) => f.name)).toEqual(["Name"]);
+});
+
+test("a trigger that doesn't start at changed rows keeps no fields, and holds back no field's deletion", async () => {
+  const s = await setup();
+  const config = { operations: ["created" as const], fields: [s.city.id] };
+  const made = await s.watch(s.clerk.id, config);
+  expect(made.config).toEqual({ kind: "primitive", tableId: s.clients.id, operations: ["created"] });
+  const edited = await call(
+    router.triggers.update,
+    { id: made.id, config: { kind: "primitive", tableId: s.clients.id, ...config, operations: ["deleted"] } },
+    { context: s.context },
+  );
+  expect(edited.config).toEqual({ kind: "primitive", tableId: s.clients.id, operations: ["deleted"] });
+  // One saved with its fields before they were dropped: nothing in its settings shows them.
+  await s.context.db
+    .update(triggers)
+    .set({ config: { kind: "primitive", tableId: s.clients.id, ...config } })
+    .where(eq(triggers.id, made.id));
+  await call(router.fields.delete, { id: s.city.id }, { context: s.context });
+  expect(await call(router.triggers.update, { id: made.id, name: "Renamed" }, { context: s.context })).toMatchObject({ name: "Renamed" });
 });
 
 test("a table a trigger that is on watches can't be deleted, nor its row events turned off: the refusal names those triggers with their agents", async () => {

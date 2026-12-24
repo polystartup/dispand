@@ -77,7 +77,9 @@ export const TriggerConfig = z.discriminatedUnion("kind", [
       error: "triggers.invalid.operations" satisfies MessageKey,
       path: ["operations"],
     })
-    .refine((c) => c.tableId !== JOB || !c.fields, { error: "triggers.invalid.noFields" satisfies MessageKey, path: ["fields"] }),
+    .refine((c) => c.tableId !== JOB || !c.fields, { error: "triggers.invalid.noFields" satisfies MessageKey, path: ["fields"] })
+    // Fields are for changed rows only: kept without them, they would matter to nothing and show nowhere.
+    .overwrite(({ fields, ...c }) => (fields && c.operations.includes("updated") ? { ...c, fields } : c)),
   /**
    * Fired by a poll: every `interval` seconds the scheduler calls `action` of the tool with
    * `arguments` (where `{{lastPoll}}` stands for the time the newest recorded item was found, and

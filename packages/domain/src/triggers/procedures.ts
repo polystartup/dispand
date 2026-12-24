@@ -73,7 +73,7 @@ export async function checkConfig(db: Db | Tx, agent: Awaited<ReturnType<typeof 
   if (refused) throw new ORPCError("BAD_REQUEST", message(refused));
   // Jobs (the built-in `job`): their events are ids and a status, so any agent may be started by them.
   if (config.kind !== "primitive" || config.tableId === JOB) return;
-  if (config.fields) {
+  if (config.fields && config.operations.includes("updated")) {
     const found = await db
       .select({ id: fields.id })
       .from(fields)

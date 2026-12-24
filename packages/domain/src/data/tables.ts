@@ -645,7 +645,8 @@ async function refuseIfParent(tx: Tx, field: FieldRow) {
 
 /** A field can't go while a trigger that is on names it among those it watches: the trigger would stay on and start nothing. */
 async function refuseIfWatched(tx: Tx, field: FieldRow) {
-  const watching = await triggersOn(tx, sql`${triggers.config} -> 'fields' @> ${JSON.stringify([field.id])}::jsonb`);
+  // Its fields count for changed rows only: a trigger saved before they were dropped may still hold some.
+  const watching = await triggersOn(tx, sql`${triggers.config} @> ${JSON.stringify({ operations: ["updated"], fields: [field.id] })}::jsonb`);
   if (watching.length > 0) throw new ORPCError("CONFLICT", message("data.field.watched", { ...namedTriggers(watching), field: field.name }));
 }
 
