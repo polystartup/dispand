@@ -8,7 +8,9 @@ import type { Sessions } from "./sessions.ts";
 export async function diskReport(config: Pick<RunnerConfig, "roots" | "keepRunsDays">, runsBytes: () => number): Promise<RunnerDiskMessage> {
   // What a program without root's reserve can still write (`bavail`), as `df` says it.
   const { bavail, blocks, bsize } = await statfs(config.roots[0]!);
-  return { type: "runner.disk", freeBytes: bavail * bsize, totalBytes: blocks * bsize, runsBytes: runsBytes(), keepRunsDays: config.keepRunsDays || null };
+  // 8 PiB and up is past the whole numbers the protocol takes.
+  const bytes = (count: number) => Math.min(count * bsize, Number.MAX_SAFE_INTEGER);
+  return { type: "runner.disk", freeBytes: bytes(bavail), totalBytes: bytes(blocks), runsBytes: runsBytes(), keepRunsDays: config.keepRunsDays || null };
 }
 
 /** Sends the report when connected, and only then: the next `hello` is followed by another. Never throws. */
