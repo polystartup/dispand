@@ -1,12 +1,11 @@
 import { like, sql } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
-import { closeDb, openDb } from "./client.ts";
+import { expect, test } from "vitest";
+import { emptyDb } from "../runners/test-support.ts";
 import { agentEscalations, agents, audit, questions, runs } from "./schema.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
 test("on upgrade Stem's first-consult Approvals go, with their Audit rows but the general ones, the Jobs they held or whose person refused consult nobody any more, nor does a scheduled Stem's that nobody let, a scheduled Stem's question stays its person's, and a Stem that asked no one may ask that person", async () => {
-  const db = await openDb("pglite://memory");
-  onTestFinished(() => closeDb(db));
+  const db = await emptyDb();
   await migrateTo(db, "0181_private_memory");
   await db.execute(sql`insert into organizations (id) values ('org')`);
   await db.execute(sql`insert into workspaces (id, organization_id) values ('space', 'org')`);

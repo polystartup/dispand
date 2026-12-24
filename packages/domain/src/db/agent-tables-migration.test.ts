@@ -1,12 +1,12 @@
 import { sql } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
-import { closeDb, migrateDb, openDb } from "./client.ts";
+import { expect, test } from "vitest";
+import { migrateDb } from "./client.ts";
+import { emptyDb } from "../runners/test-support.ts";
 import { agents, agentTables } from "./schema.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
 test("an agent's list of tables becomes one row each on upgrade, the workspace's tables only; all stays all", async () => {
-  const db = await openDb("pglite://memory");
-  onTestFinished(() => closeDb(db));
+  const db = await emptyDb();
   await migrateTo(db, "0158_drop_delivering");
   // Two workspaces: past the install's limit of one.
   await db.execute(sql`alter table workspaces disable trigger workspaces_limit`);

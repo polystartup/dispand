@@ -1,12 +1,12 @@
 import { sql } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
-import { closeDb, migrateDb, openDb } from "./client.ts";
+import { expect, test } from "vitest";
+import { migrateDb } from "./client.ts";
+import { emptyDb } from "../runners/test-support.ts";
 import { triggers } from "./schema.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
 test("on upgrade a review stays as its person left it, on with its schedule or off", async () => {
-  const db = await openDb("pglite://memory");
-  onTestFinished(() => closeDb(db));
+  const db = await emptyDb();
   await migrateTo(db, "0175_stem_row_settings");
   await db.execute(sql`insert into organizations (id) values ('org')`);
   await db.execute(sql`insert into workspaces (id, organization_id) values ('space', 'org')`);

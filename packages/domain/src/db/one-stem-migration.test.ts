@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { call } from "@orpc/server";
 import { asc, eq, sql } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
+import { expect, test } from "vitest";
 import { Scheduler } from "../engine/scheduler.ts";
 import { type JobIdentity } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { type Ids, readBy, readByJob, telling } from "../rpc/test-support.ts";
-import { emptyContext, firedBySchedule, signedInAs } from "../runners/test-support.ts";
+import { emptyContext, emptyDb, firedBySchedule, signedInAs } from "../runners/test-support.ts";
 import { readableIds } from "../workspace/access.ts";
-import { closeDb, type Db, migrateDb, openDb } from "./client.ts";
+import { type Db, migrateDb } from "./client.ts";
 import { agents, audit, conversationReads, eventFires, memories, memoryRevisions, questions, runs, spending, spendingCalls, spendingLimits } from "./schema.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
@@ -54,8 +54,7 @@ async function put(db: Db, table: string, ...rows: Row[]) {
 const read = async <T>(db: Db, query: ReturnType<typeof sql>) => ((await db.execute(query)) as unknown as { rows: T[] }).rows;
 
 async function old() {
-  const db = await openDb("pglite://memory");
-  onTestFinished(() => closeDb(db));
+  const db = await emptyDb();
   await migrateTo(db, BEFORE);
   await db.execute(sql`alter table workspaces disable trigger workspaces_limit`);
   return db;
