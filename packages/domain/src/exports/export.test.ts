@@ -1,0 +1,401 @@
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { call } from "@orpc/server";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { openArchive } from "../archive/envelope.ts";
+import { readArchive } from "../archive/read.ts";
+import { all } from "../archive/test-support.ts";
+import * as db from "../db/schema.ts";
+import { ALL_TOOLS } from "../platform/call.ts";
+import { newId } from "../ids.ts";
+import { router } from "../rpc/router.ts";
+import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
+import { jobIdentity, ownerContext, personContext } from "../runners/test-support.ts";
+import { onPostgres } from "../runners/test-tags.ts";
+import { fileName, startExport } from "./start.ts";
+
+const PASSPHRASE = "a passphrase of the owner's";
+const MARK = "MARKER-do-not-tell";
+type Owner = Awaited<ReturnType<typeof setUp>>;
+
+/** The person's requests, naming the owner's organization and workspace. */
+const naming = <C extends { headers: Headers }>(context: C, owner: { organizationId: string; workspaceId: string }): C => ({
+  ...context,
+  headers: new Headers({ cookie: context.headers.get("cookie")!, [ORGANIZATION_HEADER]: owner.organizationId, [WORKSPACE_HEADER]: owner.workspaceId }),
+});
+
+/** A workspace with a model's key, a table with a row and a file, and a member's private memory. */
+async function setUp() {
+  const exportsDir = await mkdtemp(join(tmpdir(), "export-test-"));
+  onTestFinished(() => rm(exportsDir, { recursive: true, force: true }));
+  const owner = await ownerContext();
+  const context = { ...naming(owner, owner), exportsDir };
+  const harness = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "Claude", kind: "anthropic", model: "some-model", systemPrompt: "", apiKey: `${MARK}-key` },
+    { context },
+  );
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: `${MARK}-prompt` }, { context });
+  const member = naming(await personContext(owner, "mia", "member"), owner);
+  await context.db.insert(db.memories).values({
+    ...{ id: newId("mem"), workspaceId: context.workspaceId, ownerId: "mia", personId: "mia", agentId: agent.id, scope: "person", path: "likes.md" },
+    ...{ name: "Likes", description: "What Mia likes", type: "reference", body: `${MARK}-private`, author: { type: "user" }, revision: 1 },
+  });
+  const table = await call(router.tables.create, { name: "Deals" }, { context });
+  const field = await call(router.fields.create, { tableId: table.id, name: "Stage", type: "text" }, { context });
+  await call(router.rows.create, { tableId: table.id, values: { [field.id]: `${MARK}-cell` } }, { context });
+  return { ...context, member, agentId: agent.id, tableId: table.id, fieldId: field.id };
+}
+
+/** Rows enough that the tar and its encryption take several pieces. */
+const fill = (context: Owner) =>
+  context.db
+    .insert(db.rows)
+    .values(Array.from({ length: 3000 }, (_, i) => ({ id: newId("row"), tableId: context.tableId, values: { [context.fieldId]: `${MARK}-${i}` } })));
+const confirmed = (context: Owner) => call(router.organization.confirm, { password: "correct horse battery" }, { context });
+const start = (context: Owner, purpose: "move" | "backup" = "backup", passphrase = PASSPHRASE) =>
+  call(startExport, { workspaceId: context.workspaceId, purpose, passphrase }, { context });
+const bytesOf = async (body: ReadableStream<Uint8Array>) => Buffer.concat(await all(body as AsyncIterable<Uint8Array>));
+async function opened(bytes: Uint8Array, passphrase = PASSPHRASE) {
+  const dir = await mkdtemp(join(tmpdir(), "export-read-"));
+  onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  const archive = await openArchive(
+    (async function* () {
+      yield bytes;
+    })(),
+    { passphrase },
+    dir,
+    1e9,
+  );
+  return readArchive(archive);
+}
+const auditOf = ({ db: at, workspaceId }: Owner, action: "workspace.exported" | "workspace.held" | "workspace.released") =>
+  at
+    .select()
+    .from(db.audit)
+    .where(and(eq(db.audit.workspaceId, workspaceId), eq(db.audit.action, action)))
+    .orderBy(desc(db.audit.at));
+
+let context: Owner;
+beforeEach(async () => {
+  context = await setUp();
+});
+
+test("an exported workspace opens with its passphrase alone, and holds its secrets nowhere in clear", async () => {
+  await confirmed(context);
+  const { name, body } = await start(context);
+  expect(name).toMatch(/^main-workspace-\d{4}-\d\d-\d\d\.dispand$/);
+  const bytes = await bytesOf(body);
+  expect(bytes.includes(MARK)).toBe(false);
+  expect(bytes.subarray(0, 21).toString()).toBe("age-encryption.org/v1");
+  const read = await opened(bytes);
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  expect(read.model).toMatchObject({ workspace: "Main workspace", address: "https://dispand.test", purpose: "backup" });
+  expect((await all(read.model.secrets)).map((s) => s.value)).toContain(`${MARK}-key`);
+  expect((await all(read.model.privateMemories)).map((m) => m.body)).toEqual([`${MARK}-private`]);
+  expect((await all(read.model.accounts)).length).toBe(2);
+  expect(await opened(bytes, "another passphrase")).toMatchObject({ ok: false, problems: [{ key: "archive.wrongPassphrase" }] });
+});
+
+test("only the organization's owner exports a workspace or releases it: not a manager, a member or a Job", async () => {
+  await confirmed(context);
+  const manager = { ...context, ...naming(await personContext(context, "max", "manager"), context) };
+  const member = { ...context, ...context.member };
+  const job = { ...context, job: { runId: "run_none", ownerId: context.ownerId, workspaceId: context.workspaceId, agentId: context.agentId } };
+  const { workspaceId } = context;
+  for (const who of [manager, member, job]) {
+    await expect(start(who as Owner), "export").rejects.toMatchObject({ code: "NOT_FOUND" });
+    for (const [procedure, input] of [
+      [router.organization.exportPlan, { workspaceId }],
+      [router.organization.confirmation, undefined],
+      [router.organization.confirm, { password: "max's password" }],
+      [router.organization.releaseWorkspace, { workspaceId }],
+    ] as const)
+      await expect(call(procedure as never, input as never, { context: who as never })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  }
+  // Nor is any of it a tool of an agent or a connected app, or on the API.
+  const mine = ["organization.exportPlan", "organization.confirmation", "organization.confirm", "organization.releaseWorkspace"];
+  expect(ALL_TOOLS.filter((t) => t.path && mine.includes(t.path))).toEqual([]);
+  expect(Object.keys(router.organization)).not.toContain("startExport");
+  expect(await auditOf(context, "workspace.exported")).toEqual([]);
+  // Another organization's owner names it and learns nothing.
+  await expect(call(router.organization.exportPlan, { workspaceId: "ws_other" }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+test("an export and a release each need the owner confirmed in the last five minutes, in the session that asks", async () => {
+  const { workspaceId } = context;
+  const release = () => call(router.organization.releaseWorkspace, { workspaceId }, { context });
+  const refused = async () => {
+    for (const act of [() => start(context), release]) await expect(act()).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "export.notConfirmed" } });
+  };
+  await refused();
+  expect(await call(router.organization.confirmation, undefined, { context })).toEqual({ by: "password", confirmed: false });
+  await expect(call(router.organization.confirm, { password: "wrong" }, { context })).rejects.toMatchObject({ data: { key: "export.wrongPassword" } });
+  await refused();
+
+  await confirmed(context);
+  expect(await call(router.organization.confirmation, undefined, { context })).toEqual({ by: "password", confirmed: true });
+  await expect(release()).resolves.toEqual({ held: false });
+  await bytesOf((await start(context)).body);
+
+  // Another session of the same owner confirmed nothing.
+  const signedIn = await context.auth.api.signInEmail({ body: { email: "ada@example.com", password: "correct horse battery" }, returnHeaders: true });
+  const cookie = signedIn.headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .join("; ");
+  const headers = new Headers(context.headers);
+  headers.set("cookie", cookie);
+  await expect(start({ ...context, headers })).rejects.toMatchObject({ data: { key: "export.notConfirmed" } });
+
+  // Five minutes later, no more: just before, still.
+  const later = (ms: number) => ({ ...context, now: () => new Date(Date.now() + ms) });
+  await expect(call(router.organization.confirmation, undefined, { context: later(4 * 60_000) })).resolves.toMatchObject({ confirmed: true });
+  await expect(start(later(5 * 60_000 + 1000))).rejects.toMatchObject({ data: { key: "export.notConfirmed" } });
+});
+
+test("someone with no password confirms by signing in again: a session older than five minutes is refused", async () => {
+  await context.db.update(db.account).set({ password: null, providerId: "somewhere" }).where(eq(db.account.userId, context.ownerId));
+  expect(await call(router.organization.confirmation, undefined, { context })).toEqual({ by: "signIn", confirmed: true });
+  await context.db.update(db.session).set({ createdAt: sql`now() - interval '6 minutes'` });
+  await expect(start(context)).rejects.toMatchObject({ data: { key: "export.signInAgain" } });
+  await expect(confirmed(context)).rejects.toMatchObject({ data: { key: "export.wrongPassword" } });
+});
+
+test("a person's tries at their password are counted, whichever session makes them", async () => {
+  const limited = { ...context, rateLimits: (await import("../connector/limits.ts")).memoryRateLimits() };
+  const attempt = () => call(router.organization.confirm, { password: "wrong" }, { context: limited });
+  for (let i = 0; i < 5; i++) await expect(attempt()).rejects.toMatchObject({ data: { key: "export.wrongPassword" } });
+  await expect(attempt()).rejects.toMatchObject({ code: "TOO_MANY_REQUESTS", data: { key: "export.tooManyTries" } });
+});
+
+test("while an export is made, nothing plain reaches the disk, and nothing stays there once it ends, fails or is left", async () => {
+  await fill(context);
+  await confirmed(context);
+  const { body } = await start(context);
+  const reader = body.getReader();
+  let seen = 0;
+  const look = async () => {
+    for (const file of await readdir(context.exportsDir, { recursive: true, withFileTypes: true })) {
+      if (!file.isFile()) continue;
+      const held = await readFile(join(file.parentPath, file.name)).catch(() => Buffer.alloc(0));
+      if (held.length === 0) continue;
+      seen++;
+      expect(held.includes(MARK)).toBe(false);
+      expect(held.subarray(0, 21).toString()).toBe("age-encryption.org/v1");
+    }
+  };
+  for (let over = false; !over;) {
+    ({ done: over } = await reader.read());
+    await look();
+  }
+  expect(seen).toBeGreaterThan(0);
+  expect(await readdir(context.exportsDir)).toEqual([]);
+
+  // Left halfway: what waited goes, the transaction ends, and another export starts.
+  const left = (await start(context)).body.getReader();
+  await left.read();
+  await left.cancel();
+  expect(await readdir(context.exportsDir)).toEqual([]);
+  await bytesOf((await start(context)).body);
+  expect(await readdir(context.exportsDir)).toEqual([]);
+});
+
+test("an export that fails midway ends as an error, what was given reads as cut short, and starting again works", async () => {
+  await fill(context);
+  await call(router.files.upload, { tableId: context.tableId, file: new File(["contents"], "notes.txt") }, { context });
+  await confirmed(context);
+  const stream = context.files.stream.bind(context.files);
+  let reads = 0;
+  // There as the workspace is checked, gone from the store as its turn comes.
+  const files = { ...context.files, stream: (owner: string, id: string) => (++reads > 2 ? Promise.resolve(null) : stream(owner, id)) };
+  const { body } = await start({ ...context, files });
+  const given: Uint8Array[] = [];
+  await expect(
+    (async () => {
+      for await (const piece of body as AsyncIterable<Uint8Array>) given.push(piece);
+    })(),
+  ).rejects.toThrow();
+  expect(await opened(Buffer.concat(given))).toMatchObject({ ok: false, problems: [{ key: "archive.cutShort" }] });
+  expect(await readdir(context.exportsDir)).toEqual([]);
+  const read = await opened(await bytesOf((await start(context)).body));
+  expect(read.ok).toBe(true);
+});
+
+test("a file the store has lost is refused by its name before anything is given", async () => {
+  await call(router.files.upload, { tableId: context.tableId, file: new File(["contents"], "notes.txt") }, { context });
+  const lost = { ...context, files: { ...context.files, stream: () => Promise.resolve(null) } };
+  const { workspaceId } = context;
+  await expect(call(router.organization.exportPlan, { workspaceId }, { context: lost })).rejects.toMatchObject({
+    data: { key: "export.fileLost", values: { file: "notes.txt" } },
+  });
+  // The next check isn't kept out by the one refused.
+  await expect(call(router.organization.exportPlan, { workspaceId }, { context })).resolves.toEqual({ changes: [], more: 0 });
+});
+
+test("the check names each change the format needs by its item, and never by a value; one of a private thing without its name", async () => {
+  const { workspaceId } = context;
+  // A widget on someone's own page still names a field that is gone.
+  await context.db.insert(db.pages).values({ id: newId("page"), workspaceId, ownerId: "mia", title: `${MARK}-title` });
+  await context.db.insert(db.widgets).values({
+    ...{
+      id: newId("widget"),
+      ownerId: "mia",
+      pageId: sql`(select id from pages where owner_id = 'mia')`,
+      type: "grid",
+      title: `${MARK}-widget`,
+      tableId: context.tableId,
+    },
+    ...{
+      config: { fieldIds: ["fld_gone"], coverFieldId: null } as never,
+      layout: Object.fromEntries(["lg", "md", "sm"].map((k) => [k, { x: 0, y: 0, w: 1, h: 4 }])) as never,
+    },
+  });
+  const plan = await call(router.organization.exportPlan, { workspaceId }, { context });
+  expect(plan).toEqual({ changes: [{ key: "export.unnamed.removed", values: { at: "fieldIds" } }], more: 0 });
+  expect(JSON.stringify(plan)).not.toContain(MARK);
+});
+
+test("each export writes one Audit row, of kinds and counts, and tells every member in their Inbox", async () => {
+  await confirmed(context);
+  await bytesOf((await start(context)).body);
+  const rows = await auditOf(context, "workspace.exported");
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ actor: { type: "user", userId: context.ownerId }, resourceType: "workspace", resourceId: context.workspaceId, result: "ok" });
+  expect(rows[0]!.details).toEqual({
+    purpose: "backup",
+    people: 2,
+    tables: 1,
+    rows: 1,
+    files: 0,
+    agents: 1,
+    triggers: 0,
+    workflows: 0,
+    tools: 0,
+    jobs: 0,
+    messages: 0,
+  });
+
+  const max = { ...context, ...naming(await personContext(context, "max", "manager"), context) };
+  const noticesOf = (who: object) => call(router.questions.notices, { status: "pending" }, { context: who as Owner });
+  for (const who of [context, context.member]) {
+    const [notice, ...others] = await noticesOf(who);
+    expect(others).toEqual([]);
+    expect(notice!.notice).toEqual({
+      kind: "notice",
+      notice: "exported",
+      by: "Ada",
+      workspace: "Main workspace",
+      at: expect.any(String) as string,
+      purpose: "backup",
+    });
+  }
+  // Theirs alone: whoever joined since, a manager too, was told nothing, and closing one's own leaves the others'.
+  expect(await noticesOf(max)).toEqual([]);
+  const [mine] = await noticesOf(context.member);
+  await expect(call(router.questions.acknowledge, { questionId: mine!.id }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await call(router.questions.acknowledge, { questionId: mine!.id }, { context: context.member });
+  expect(await noticesOf(context.member)).toEqual([]);
+  expect(await noticesOf(context)).toHaveLength(1);
+});
+
+test("to move, the workspace is held first and stays so until its owner, confirmed again, releases it", async () => {
+  await confirmed(context);
+  const { workspaceId } = context;
+  const read = await opened(await bytesOf((await start(context, "move")).body));
+  expect(read).toMatchObject({ ok: true, model: { purpose: "move" } });
+  const held = () => call(router.workspace.held, undefined, { context: context.member });
+  expect(await held()).toEqual({ held: true, exportedAt: expect.any(Date) as Date });
+  await expect(call(router.tables.create, { name: "Late" }, { context })).rejects.toMatchObject({ data: { key: "workspace.held" } });
+  expect((await auditOf(context, "workspace.held")).length).toBe(1);
+  // A member of a held workspace still closes what tells them.
+  const [notice] = await call(router.questions.notices, { status: "pending" }, { context: context.member });
+  expect(notice!.notice).toMatchObject({ notice: "exported", purpose: "move" });
+  await call(router.questions.acknowledge, { questionId: notice!.id }, { context: context.member });
+
+  await context.db.delete(db.verification);
+  await expect(call(router.organization.releaseWorkspace, { workspaceId }, { context })).rejects.toMatchObject({ data: { key: "export.notConfirmed" } });
+  expect((await held()).held).toBe(true);
+  await confirmed(context);
+  await call(router.organization.releaseWorkspace, { workspaceId }, { context });
+  expect(await held()).toEqual({ held: false, exportedAt: null });
+  expect((await auditOf(context, "workspace.released")).length).toBe(1);
+  await call(router.tables.create, { name: "Late" }, { context });
+});
+
+test("to move while a Job is at work, the workspace is held and the file waits for it: nobody is told of a copy that wasn't made", async () => {
+  await confirmed(context);
+  const { runId } = await jobIdentity(context);
+  await vi.waitFor(async () => expect(await context.db.select().from(db.stepRuns).where(eq(db.stepRuns.working, true))).toHaveLength(1));
+  await expect(start(context, "move")).rejects.toMatchObject({ code: "CONFLICT", data: { key: "export.jobsRunning", values: { count: 1 } } });
+  expect(await call(router.workspace.held, undefined, { context })).toEqual({ held: true, exportedAt: null });
+  expect(await auditOf(context, "workspace.exported")).toEqual([]);
+  expect(await call(router.questions.notices, { status: "pending" }, { context })).toEqual([]);
+  await context.db.update(db.stepRuns).set({ working: false, status: "succeeded" }).where(eq(db.stepRuns.runId, runId));
+  await context.db.update(db.runs).set({ status: "succeeded", finishedAt: new Date() }).where(eq(db.runs.id, runId));
+  await bytesOf((await start(context, "move")).body);
+  expect(await auditOf(context, "workspace.exported")).toHaveLength(1);
+});
+
+test("one export at a time, and one nobody reads any more ends by itself", async () => {
+  await confirmed(context);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const { body } = await start(context);
+  const reader = body.getReader();
+  await reader.read();
+  await expect(start(context)).rejects.toMatchObject({ code: "CONFLICT", data: { key: "export.underWay" } });
+  vi.advanceTimersByTime(2 * 60_000);
+  await expect(reader.read()).rejects.toThrow();
+  vi.useRealTimers();
+  await vi.waitFor(async () => expect(await readdir(context.exportsDir)).toEqual([]));
+  await vi.waitFor(async () => bytesOf((await start(context)).body));
+});
+
+test("a workspace's file holds nothing of another's, nor how someone who left it signs in", async () => {
+  const other = { organizationId: "org_other", workspaceId: "ws_other" };
+  await context.db.execute(sql`alter table workspaces disable trigger workspaces_limit`);
+  await context.db.insert(db.organizations).values({ id: other.organizationId, name: `${MARK}-other` });
+  await context.db.insert(db.workspaces).values({ id: other.workspaceId, name: `${MARK}-other`, organizationId: other.organizationId });
+  await context.db.insert(db.user).values({ id: "olga", name: "Olga", email: "olga@example.com" });
+  await context.db.insert(db.account).values({ id: "acct_olga", accountId: "olga", providerId: "credential", userId: "olga", password: "hash" });
+  await context.db.insert(db.tables).values({ id: newId("tbl"), workspaceId: other.workspaceId, ownerId: "olga", name: `${MARK}-other` });
+  // Mia made something here, then left.
+  await context.db.update(db.tables).set({ ownerId: "mia" }).where(eq(db.tables.id, context.tableId));
+  await context.db.delete(db.workspaceMembers).where(eq(db.workspaceMembers.userId, "mia"));
+  await confirmed(context);
+  const read = await opened(await bytesOf((await start(context)).body));
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  const { model } = read;
+  expect((await all(model.tables)).map((t) => t.name)).toEqual(["Deals"]);
+  expect((await all(model.people)).map((p) => [p.name, p.role, p.organizationRole])).toEqual([
+    ["Ada", null, "owner"],
+    ["mia", null, "member"],
+  ]);
+  expect((await all(model.accounts)).map((a) => a.personId)).toEqual(["p1"]);
+  expect((await all(model.organizations)).map((o) => o.name)).toEqual(["My organization"]);
+});
+
+// PGlite has one connection: nothing else writes while the export reads.
+test.skipIf(!onPostgres)("all of it is of one moment, whatever is written while the file is read", async () => {
+  await confirmed(context);
+  const { body } = await start(context);
+  const reader = body.getReader();
+  const pieces = [(await reader.read()).value!];
+  await call(router.tables.create, { name: "Late" }, { context });
+  await call(router.tables.delete, { id: context.tableId }, { context });
+  for (let next = await reader.read(); !next.done; next = await reader.read()) pieces.push(next.value);
+  const read = await opened(Buffer.concat(pieces));
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  expect((await all(read.model.tables)).map((t) => t.name)).toEqual(["Deals"]);
+  expect(await all(read.model.rows)).toHaveLength(1);
+});
+
+test("a file's name is one any system keeps", () => {
+  const at = new Date("2026-03-04T23:00:00Z");
+  expect(fileName("Élan & Co. / Ventes", at)).toBe("elan-co-ventes-2026-03-04.dispand");
+  expect(fileName("../..", at)).toBe("workspace-2026-03-04.dispand");
+  expect(fileName("営業", at)).toBe("営業-2026-03-04.dispand");
+});

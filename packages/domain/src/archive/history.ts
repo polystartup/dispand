@@ -81,6 +81,7 @@ import {
   oneOf,
   only,
   Person,
+  PURPOSES,
   type SetupKind,
   Time,
   topKeys,
@@ -577,6 +578,8 @@ const Payload = oneOf("kind", [
   ...ASKED,
   z.discriminatedUnion("notice", [
     z.strictObject({ kind: z.literal("notice"), notice: z.literal("upgrade"), budgetCents: Cents, jobLimitCents: Cents }),
+    /** An export of the workspace, told to each of its members. */
+    z.strictObject({ kind: z.literal("notice"), notice: z.literal("exported"), personId: Named("people"), at: Time, purpose: z.enum(PURPOSES) }),
     z.strictObject({ kind: z.literal("notice"), notice: z.literal("warned"), ...period, limitCents: Count, ...spend }),
     z.strictObject({
       kind: z.literal("notice"),
@@ -1275,6 +1278,8 @@ export type WorkspaceModel = {
   workspace: string;
   /** The public address of the install it comes from. */
   address: string;
+  /** A backup's workspace kept working where it was. */
+  purpose: (typeof PURPOSES)[number];
   tables: AsyncIterable<ArchiveTable>;
   fields: AsyncIterable<ArchiveField>;
   rows: AsyncIterable<ArchiveRow>;

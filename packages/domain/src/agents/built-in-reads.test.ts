@@ -32,6 +32,7 @@ const LISTED: [string, string, number, string][] = [
   ["packages/domain/src/data/table-access.ts", "opened", 1, "nor opens one it named before"],
   ["packages/domain/src/db/schema.ts", "agents", 2, "one per workspace"],
   ["packages/domain/src/db/schema.ts", "skillPackages", 1, "a skill's"],
+  ["packages/domain/src/exports/setup.ts", "skillsOf", 1, "a skill's"],
   [
     "packages/domain/src/platform/rights.ts",
     "agentRights",

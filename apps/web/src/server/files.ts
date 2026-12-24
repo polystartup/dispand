@@ -3,7 +3,7 @@ import { answerRefusal, openAttachment, type Auth, type Db, type FileStore } fro
 type FilesApp = { db: Db; auth: Auth; files: FileStore };
 
 /** RFC 5987 `filename*`: every byte but unreserved characters percent-encoded, so no quote or CRLF survives. */
-const encodedName = (name: string) => encodeURIComponent(name).replace(/['()*!]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+export const encodedName = (name: string) => encodeURIComponent(name).replace(/['()*!]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
 /**
  * `GET /files/<id>`: an authorized session's attachment. Only images sniffed on upload

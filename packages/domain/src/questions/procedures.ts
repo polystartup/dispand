@@ -31,6 +31,7 @@ import {
   alreadyAnswered,
   answererOf,
   closeRelieved,
+  exportOf,
   hiddenSource,
   isNotice,
   muteNotice,
@@ -445,7 +446,12 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
       ),
     };
     out.push({
-      ...noticeView(q, hidden, await answererOf(context.db, context.access.workspaceId, q, context.actorId)),
+      ...noticeView(
+        q,
+        hidden,
+        await answererOf(context.db, context.access.workspaceId, q, context.actorId),
+        await exportOf(context.db, context.access.workspaceId, q),
+      ),
       ...(by ? { waiting: await waitingCounts(context.db, context.access.workspaceId, by, reader) } : {}),
       // The other limits on the same work (which say when a top-up leaves it held), and the trigger spending most.
       ...(reads ?? {}),

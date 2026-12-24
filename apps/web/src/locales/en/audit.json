@@ -193,7 +193,8 @@
       "filesLimitChanged": "Files limit changed from {{from}} to {{to}}",
       "contentRemoved": "Content removed by retention",
       "releaseNotesOn": "Stem set to read release notes",
-      "releaseNotesOff": "Stem no longer reads release notes"
+      "releaseNotesOff": "Stem no longer reads release notes",
+      "exported": "Workspace exported"
     },
     "team": {
       "created": "Created the workspace team {{teamName}}",
@@ -406,7 +407,13 @@
     "provider": "Identity provider",
     "why": "Went on after",
     "answer": "Answer",
-    "via": "Through"
+    "via": "Through",
+    "purpose": "Exported",
+    "people": "People",
+    "rows": "Rows",
+    "files": "Files",
+    "workflows": "Workflows",
+    "messages": "Messages"
   },
   "download": {
     "button": "Download",

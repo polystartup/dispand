@@ -39,6 +39,9 @@ const PERSON = "only what is the asking person's, or addressed to them";
 const RUNNER = "reads by the session a runner holds, for that runner";
 const COUNTS = "answers amounts, counts and ids, never a run's words";
 
+/** A workspace's export, whole: the organization's owner alone starts one, confirmed again, and it goes nowhere but into the encrypted file (`exports/start.ts`). */
+const EXPORT = "an export, which its owner alone starts and only its encrypted file holds";
+
 /** [file, what keeps its reads right]. */
 const LISTED: [string, string][] = [
   ["packages/domain/src/agents/action-counts.ts", COUNTS],
@@ -58,6 +61,11 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/data/file-text.ts", "keeps the text of tables' files, never one only a run holds, and answers no one"],
   ["packages/domain/src/data/files.ts", RULE],
   ["packages/domain/src/data/tables.ts", COUNTS],
+  ["packages/domain/src/exports/history.ts", EXPORT],
+  ["packages/domain/src/exports/install.ts", EXPORT],
+  ["packages/domain/src/exports/scope.ts", EXPORT],
+  ["packages/domain/src/exports/setup.ts", EXPORT],
+  ["packages/domain/src/exports/start.ts", "counts the Jobs at work, and names none"],
   ["packages/domain/src/harnesses/procedures.ts", COUNTS],
   ["packages/domain/src/jobs/case-runs.ts", RULE],
   ["packages/domain/src/jobs/cases.ts", RULE],
