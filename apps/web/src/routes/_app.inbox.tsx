@@ -12,6 +12,7 @@ import { PageHeader } from "../components/Placeholder.tsx";
 import { notificationPermission } from "../components/shell/NotificationsBell.tsx";
 import { orpc } from "../lib/api.ts";
 import { loadPart } from "../lib/chunk-reload.ts";
+import { moveFocus } from "../lib/move-focus.ts";
 import { currentSubscription, pushSupported, subscribeDevice } from "../lib/push.ts";
 import { useWaitingSetups } from "../lib/waiting-setups.ts";
 
@@ -32,11 +33,6 @@ const NotLoaded = ({ children }: { children: string }) => (
 
 /** With the questions, newest first: what waits by when it came, what is done by when it was. */
 const newest = (a: { at: Date }, b: { at: Date }) => new Date(b.at).getTime() - new Date(a.at).getTime();
-
-function focusOn(target: HTMLElement) {
-  if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
-  target.focus();
-}
 
 /** What an item takes the focus on: its heading, else the whole item. */
 function itemHeading(id: string) {
@@ -103,25 +99,24 @@ function Inbox() {
   // After an action on an item: what it did, said as a polite status (shown when another person had
   // answered it `first`, as nothing the reader did says it), and focus on the next waiting
   // item's heading (its own while it `stays`), or on Done's once none is left (there once the lists are read again;
-  // a failure isn't listed there, so the last one may leave only the page's title).
+  // a failure isn't listed there, so the last one may leave only the page's title), unless they are in another item by then.
   const [said, setSaid] = useState({ text: "", first: false, count: 0 });
-  const focusTo = useRef<string | null>(null);
+  const focusTo = useRef<{ from: string; to: string } | null>(null);
   const doneHeading = useRef<HTMLHeadingElement>(null);
   const acted =
     (id: string, stays = false) =>
     (text: string, first = false) => {
       const ids = [...waitingNow.map((e) => e.id), ...failed.map((f) => `failure-${f.id}`)];
       const at = ids.indexOf(id);
-      focusTo.current = stays ? id : (ids[at + 1] ?? ids[at - 1] ?? (id.startsWith("failure-") && doneNow.length === 0 ? "title" : "done"));
+      const next = ids[at + 1] ?? ids[at - 1] ?? (id.startsWith("failure-") && doneNow.length === 0 ? "title" : "done");
+      focusTo.current = { from: id, to: stays ? id : next };
       setSaid((was) => ({ text, first, count: was.count + 1 }));
     };
   useEffect(() => {
-    const to = focusTo.current;
-    if (!to) return;
+    if (!focusTo.current) return;
+    const { from, to } = focusTo.current;
     const target = to === "done" ? doneHeading.current : to === "title" ? document.querySelector("h1") : itemHeading(to);
-    if (!target) return;
-    focusOn(target);
-    focusTo.current = null;
+    if (moveFocus(target, document.getElementById(`item-${from}`))) focusTo.current = null;
   });
   return (
     <>

@@ -1,5 +1,6 @@
 import { type ComponentProps, createContext, useContext, useEffect, useState } from "react";
 import { Dialog as DialogPrimitive } from "radix-ui";
+import { moveFocus } from "@/lib/move-focus";
 
 /** What an open dialog gives the focus back to: what opened it, then what opened the dialog it was opened from. */
 const Openers = createContext<HTMLElement[]>([]);
@@ -41,7 +42,7 @@ export function FocusReturnContent({ onCloseAutoFocus, children, ...props }: Com
         if (event.defaultPrevented || !back) return;
         event.preventDefault();
         // Not from where it went meanwhile: another dialog, a field the page focused.
-        if (document.activeElement === document.body) back.focus();
+        moveFocus(back);
       }}
     >
       <OnPage openers={openers} />
