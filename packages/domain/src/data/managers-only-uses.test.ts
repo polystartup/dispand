@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agentTables, pages, pageVersions, triggers as triggersTable, widgets } from "../db/schema.ts";
+import { agentTables, artifacts, messages, pages, pageVersions, proposals, questions, triggers as triggersTable, widgets } from "../db/schema.ts";
 import { say } from "../messages/index.ts";
 import { itemsView } from "../platform/proposals.ts";
 import { router } from "../rpc/router.ts";
@@ -290,6 +290,53 @@ test("managers only › a card says an item writes to it, and nothing else of it
   expect(whole.items.some((i) => "managersOnly" in i)).toBe(false);
   expect(JSON.stringify(whole)).toContain("Boss earns 7");
   expect(whole.names[s.salaries.id]).toMatchObject({ name: "Salaries" });
+});
+
+test("managers only › a proposal a member holds tells neither the code of a page on it nor what an earlier item calls its fields", async () => {
+  const s = await setup();
+  const configurer = await call(router.agents.create, { ...s.agentInput("Setup", "all"), bundles: ["data", "configure"] }, { context: s.owner });
+  const job = await jobIdentity(s.owner, configurer.id);
+  const page = (id: string, tableId: string) => ({ tool: "pages_build", input: { artifactId: id, title: "Page", powers: { read: [tableId] } } });
+  await s.owner.db.insert(messages).values({ id: "msg_pages", runId: job.runId, role: "assistant", text: "" });
+  const artifact = { runId: job.runId, messageId: "msg_pages", title: "Page", format: "html" as const };
+  await s.owner.db.insert(artifacts).values([
+    { ...artifact, id: "art_pay", code: "<p>Boss earns 9</p>" },
+    { ...artifact, id: "art_clients", code: "<p>Acme</p>" },
+  ]);
+  const clientName = s.clients.fields[0]!.id;
+  const watching = (tableId: string, field: string) => ({
+    tool: "triggers_create",
+    input: { agentId: s.clerk.id, name: "T", instructions: "x", config: { kind: "primitive", tableId, operations: ["updated"], fields: [field] } },
+  });
+  const items = [
+    page("art_pay", s.salaries.id),
+    page("art_clients", s.clients.id),
+    { tool: "fields_update", input: { id: s.nameId, name: "Boss" } },
+    watching(s.salaries.id, s.nameId),
+    { tool: "fields_update", input: { id: clientName, name: "Company" } },
+    watching(s.clients.id, clientName),
+  ];
+  const proposal = { id: "prop_pay", ownerId: s.owner.ownerId, runId: job.runId, agentId: job.agentId, status: "asked", questionId: "q_pay" };
+  await s.owner.db.insert(proposals).values({ ...proposal, items } as never);
+  await s.owner.db.insert(questions).values({
+    ...{ id: "q_pay", ownerId: s.owner.ownerId, runId: job.runId, addresseeId: "mem", status: "pending", placement: "notifications", kind: "approval" },
+    ...{ proposalId: "prop_pay", payload: { kind: "permission", toolName: "request_approval", input: { proposal: "prop_pay" }, canAlwaysAllow: false } },
+  } as never);
+  const held = async () => {
+    const card = (await call(router.questions.list, { status: "pending" }, { context: s.member })).find((q) => q.id === "q_pay")!.proposal!;
+    return { text: JSON.stringify(card), items: card.items as { code?: string; fieldNames?: Record<string, string> }[] };
+  };
+  const open = await held();
+  expect(open.items[0]!.code).toBe("<p>Boss earns 9</p>");
+  expect(open.items[3]!.fieldNames).toEqual({ [s.nameId]: "Boss" });
+  await s.mark(true);
+  const closed = await held();
+  expect(closed.items[0]).not.toHaveProperty("code");
+  expect(closed.items[3]).not.toHaveProperty("fieldNames");
+  expect(closed.text).not.toMatch(/Boss|Salaries/);
+  // What is on another table reads as before.
+  expect(closed.items[1]!.code).toBe("<p>Acme</p>");
+  expect(closed.items[5]!.fieldNames).toEqual({ [clientName]: "Company" });
 });
 
 test("managers only › an agent's change of what reaches it is its approver's act, and no Job's own", async () => {

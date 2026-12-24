@@ -40,7 +40,7 @@
   reads the table at once and a former one is refused at the next call, an open view of its rows included. A member or a Read-only person gets for the
   table, a row, a field or a file of it exactly what an id of nothing gets. Where something else names it, they read that it does and no more:
   a link to its row has no label (`hidden`); a trigger's config and a workflow's data step name `managers-only` in place of its id, the step without its literal values;
-  a built page that names it in its powers gives no code and answers no call; a proposal's item that writes to it holds nothing but that;
+  a built page that names it in its powers gives no code and answers no call; a proposal's item that writes to it holds nothing but that, and one that builds a page on it gives no code;
   a plugin update's Approval, once its holder no longer manages the workspace, says of the table's changes only that;
   a plugin's list, previews and uninstall leave out its name and fields; the search leaves out its fields and its memory.
   "All tables", an agent's or a page's, never includes it (`inScope`, the one place a scope is compared with "all").
