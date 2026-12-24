@@ -1,7 +1,9 @@
+import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { runners, subscriptionEnrollments, subscriptionLimits, subscriptionPlanCaps, workspaceMembers } from "../db/schema.ts";
-import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { audit, runners, subscriptionEnrollments, subscriptionLimits, subscriptionPlanCaps, workspaceMembers } from "../db/schema.ts";
+import { router } from "../rpc/router.ts";
+import { jobIdentity, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { enrollmentHolds, planHolds, windowKey } from "./plan-holds.ts";
 
 const NOW = new Date("2026-12-20T12:00:00Z");
@@ -47,8 +49,8 @@ test("a model's own window has its own limit, and the hold lasts until the lates
 /** Lea's account A on two runners and account B on a third, and Max's on a fourth, all of one workspace. */
 async function accounts() {
   const owner = await ownerContext();
-  await personContext(owner, "lea", "member");
-  await personContext(owner, "max", "manager");
+  const lea = await personContext(owner, "lea", "member");
+  const max = await personContext(owner, "max", "manager");
   const { db, workspaceId } = owner;
   const enroll = async (id: string, userId: string, identity: string) => {
     const { runnerId } = await runnerWithClis(owner, id);
@@ -66,7 +68,7 @@ async function accounts() {
       .values({ enrollmentId, workspaceId, userId, limits: { windows, reached: false }, reportedAt: new Date(NOW.getTime() - minutesAgo * 60_000) });
   const cap = (userId: string, identity: string, caps: Record<string, number>) =>
     db.insert(subscriptionPlanCaps).values({ workspaceId, userId, harness: "claude-code", identity, caps });
-  return { owner, db, laptop, report, cap };
+  return { owner, lea, max, db, laptop, report, cap };
 }
 
 test("two runners of one account share its limit and each window's latest report", async () => {
@@ -117,4 +119,91 @@ test("an enrollment that ended, or whose person lost access, holds nothing", asy
   expect(await enrollmentHolds(db, "enr_gone", NOW)).toEqual(NONE);
   await db.delete(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, owner.workspaceId), eq(workspaceMembers.userId, "lea")));
   expect(await enrollmentHolds(db, "enr_a1", NOW)).toEqual(NONE);
+});
+
+const capsOf = (db: Awaited<ReturnType<typeof accounts>>["db"]) =>
+  db
+    .select({ userId: subscriptionPlanCaps.userId, identity: subscriptionPlanCaps.identity, caps: subscriptionPlanCaps.caps })
+    .from(subscriptionPlanCaps)
+    .orderBy(subscriptionPlanCaps.userId, subscriptionPlanCaps.identity);
+
+test("a subscriber sets a limit per window on their account, and removes it with null", async () => {
+  const { db, lea } = await accounts();
+  const set = (enrollmentId: string, window: string, percent: number | null) =>
+    call(router.spending.setPlanLimit, { enrollmentId, window, percent }, { context: lea });
+  await set("enr_a1", "300", 80);
+  // From the account's other runner: the same limit.
+  await set("enr_a2", "10080:Opus", 60);
+  await set("enr_a2", "300", 70);
+  expect(await capsOf(db)).toEqual([{ userId: "lea", identity: "sha256:a", caps: { "300": 70, "10080:Opus": 60 } }]);
+  await set("enr_a1", "300", null);
+  expect(await capsOf(db)).toEqual([{ userId: "lea", identity: "sha256:a", caps: { "10080:Opus": 60 } }]);
+});
+
+test("the limit outlives its enrollment: the account enrolled again finds it, another account doesn't", async () => {
+  const { owner, db, lea, laptop } = await accounts();
+  await call(router.spending.setPlanLimit, { enrollmentId: "enr_a1", window: "300", percent: 80 }, { context: lea });
+  await db.delete(subscriptionEnrollments).where(eq(subscriptionEnrollments.userId, "lea"));
+  const again = (id: string, identity: string, harness: "claude-code" | "codex") =>
+    db.insert(subscriptionEnrollments).values({ id, workspaceId: owner.workspaceId, runnerId: laptop, userId: "lea", harness, identity });
+  await again("enr_again", "sha256:a", "claude-code");
+  await again("enr_codex", "sha256:a", "codex");
+  const mine = await call(router.spending.mine, { from: "2026-12-01", to: "2026-12-31" }, { context: lea });
+  expect(mine.enrollments.map((e) => [e.enrollmentId, e.caps])).toEqual([
+    ["enr_again", { "300": 80 }],
+    ["enr_codex", {}],
+  ]);
+});
+
+test("a limit is refused with one same error to anyone but the live enrollment's subscriber, and changes nothing", async () => {
+  const { owner, db, lea, max, laptop } = await accounts();
+  const set = (context: typeof owner, enrollmentId: string) =>
+    call(router.spending.setPlanLimit, { enrollmentId, window: "300", percent: 50 }, { context }).then(
+      () => "ok",
+      (e: { code: string; message: string }) => `${e.code} ${e.message}`,
+    );
+  const unknown = await set(lea, "enr_nobody");
+  expect(unknown).toMatch(/^NOT_FOUND /);
+  const zoe = await personContext(owner, "zoe", "member");
+  for (const context of [zoe, max, owner]) expect(await set(context, "enr_a1")).toBe(unknown);
+  // Its runner revoked, then the enrollment removed.
+  await db.update(runners).set({ revokedAt: NOW, tokenHash: null }).where(eq(runners.id, laptop));
+  expect(await set(lea, "enr_a1")).toBe(unknown);
+  await call(router.runners.endSubscription, { enrollmentId: "enr_a2" }, { context: lea });
+  expect(await set(lea, "enr_a2")).toBe(unknown);
+  // A Job never sets one, the subscriber's own included.
+  expect(await set({ ...owner, job: await jobIdentity(owner) } as typeof owner, "enr_a1")).toMatch(/^FORBIDDEN /);
+  expect(await capsOf(db)).toEqual([]);
+  expect(await db.select().from(audit).where(eq(audit.action, "budget.set"))).toEqual([]);
+});
+
+test("a share is a whole number from 1 to 99, and a window a length in minutes with at most a model's name", async () => {
+  const { db, lea } = await accounts();
+  const set = (window: string, percent: number | null) => call(router.spending.setPlanLimit, { enrollmentId: "enr_a1", window, percent }, { context: lea });
+  for (const percent of [0, 100, -1, 50.5]) await expect(set("300", percent)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  for (const window of ["", "week", "300:", ":Opus", "300 ", "-300", "__proto__", "300:a\u0000", "300:\ud800", `300:${"x".repeat(101)}`])
+    await expect(set(window, 50), window).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  expect(await capsOf(db)).toEqual([]);
+  await set("300", 1);
+  await set(`10080:${"x".repeat(100)}`, 99);
+  await set("10080:Claude 5: Opus", 50);
+  expect(Object.values((await capsOf(db))[0]!.caps).sort()).toEqual([1, 50, 99]);
+});
+
+test("a limit's Audit row is its person's alone to read: no other manager, and no Job of theirs", async () => {
+  const { owner, db, max } = await accounts();
+  await call(router.spending.setPlanLimit, { enrollmentId: "enr_max", window: "10080:Opus", percent: 80 }, { context: max });
+  await call(router.spending.setPlanLimit, { enrollmentId: "enr_max", window: "10080:Opus", percent: null }, { context: max });
+  await call(router.spending.setJobLimit, { scope: "workspace", cents: 1000 }, { context: owner });
+  const rows = await db.select().from(audit).where(eq(audit.action, "budget.set")).orderBy(audit.id);
+  expect(rows.slice(0, 2).map((r) => [r.ownerId, r.actor, r.resourceType, r.resourceId, r.details])).toEqual([
+    ["max", { type: "user", userId: "max" }, "budget", null, { setting: "plan-limit", harnessKind: "claude-code", window: "10080:Opus", percent: 80 }],
+    // A removal keeps no share, as a removed budget no amount.
+    ["max", { type: "user", userId: "max" }, "budget", null, { setting: "plan-limit", harnessKind: "claude-code", window: "10080:Opus" }],
+  ]);
+  const read = async (context: typeof owner) => (await call(router.audit.list, { action: "budget.set" }, { context })).rows.map((r) => r.details.setting);
+  expect(await read(max)).toEqual(["job-limit", "plan-limit", "plan-limit"]);
+  expect(await read(owner)).toEqual(["job-limit"]);
+  const job = await jobIdentity(owner);
+  for (const context of [owner, max]) expect(await read({ ...context, job } as typeof owner)).toEqual(["job-limit"]);
 });
