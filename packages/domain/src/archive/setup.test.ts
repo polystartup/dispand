@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,6 +24,7 @@ import {
   ID,
   type Kind,
   KINDS,
+  MAX_INLINE,
   MAX_LINE_BYTES,
   MAX_RECORD_CHARACTERS,
   MAX_RECORD_VALUES,
@@ -36,7 +38,7 @@ import { joined, partsOf } from "./parts.ts";
 import { readArchive } from "./read.ts";
 import type { Repair } from "./repairs.ts";
 import { DATA as DATA_RECORDS, SETUP, type SetupRecord } from "./setup.ts";
-import { all, decode, each, editManifest, forge, forgeRecord, manifestOf, problems } from "./test-support.ts";
+import { all, decode, each, editManifest, encode, forge, forgeRecord, manifestOf, problems } from "./test-support.ts";
 import { DATA, FILES, forged, type Forged, HASH, MARK, put, readBack, refusal, ROWS, type Setup, setup, T, written } from "./test-setup.ts";
 import { writeArchive } from "./write.ts";
 
@@ -1161,6 +1163,32 @@ test("a plugin's address is held to what the product reads before it is parsed, 
   const servers = { long: { url: `https://docs.example.com/${"x".repeat(MAX_JSON_BYTES)}` }, docs: { url: "https://docs.example.com" } };
   const plugin = await readPlugin(root, { name: "docs", source: { type: "path", path: "." }, manifest: { mcpServers: servers } });
   expect([plugin.mcpServers.map((s) => s.name), plugin.notImported.map((n) => n.name)]).toEqual([["docs"], ["long"]]);
+});
+
+test("long texts are named in their order: thousands named backwards don't have their list read again for each", async () => {
+  const [git, ...others] = setup().plugins as [Extract<SetupRecord<"plugins">, { source: "git" }>, ...Setup["plugins"]];
+  const count = 2_000;
+  const named = (order: (n: number) => number) =>
+    Array.from({ length: count }, (_, i) => ({ ...git, id: `pl${i + 10}`, entryName: `e${i}`, entry: { manifest: { textId: `tx${order(i + 1)}` } } }));
+  const lines = (records: object[]) => records.map((record) => `${JSON.stringify(record)}\n`).join("");
+  const archive = await written({ plugins: [{ ...git, entry: { manifest: `{"a":"${"x".repeat(MAX_INLINE)}"}` } }, ...others] });
+  const bytes = encode("{}");
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const ids = Array.from({ length: count + 1 }, (_, i) => `tx${i + 1}`);
+  for (const id of ids) archive.bytes.set(`texts/${id}`, bytes);
+  forge(archive, recordsEntry("texts"), () => lines(ids.map((id) => ({ id, size: bytes.length, sha256 }))));
+  const read = async (plugins: object[]) => {
+    forge(archive, recordsEntry("plugins"), () => lines([{ ...git, entry: { manifest: { textId: "tx1" } } }, ...others, ...plugins]));
+    let listed = 0;
+    const open = (name: string) => ((listed += name === recordsEntry("texts") ? 1 : 0), archive.open(name));
+    const result = await readArchive({ entries: () => archive.entries(), open });
+    return { listed, problems: result.ok ? [] : result.problems };
+  };
+  const forward = await read(named((n) => n + 1));
+  expect(forward.problems).toEqual([]);
+  const backward = await read(named((n) => count + 2 - n));
+  expect(backward.problems[0]).toEqual({ key: "archive.record", values: { record: "pl11", at: "entry.manifest" } });
+  expect(backward.listed).toBeLessThanOrEqual(forward.listed);
 });
 
 /** Places of a list's items that name a record, or a path, more than once may: what the items say of it differs. */
