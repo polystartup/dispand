@@ -35,6 +35,39 @@ export const Route = createFileRoute("/_app/settings/data/$tableId")({
   component: TablePage,
 });
 
+/** A reader's table heading: the name, as text, and its "Read-only" badge. */
+function ReadOnlyTitle({ name }: { name: string }) {
+  const { t } = useTranslation("data");
+  return (
+    <>
+      <h1 className="min-h-11 min-w-0 truncate px-1 font-heading text-[1.75rem] font-semibold leading-tight tracking-[-0.035em] sm:text-[2.125rem]">{name}</h1>
+      <span className="shrink-0 rounded-full bg-hover px-2.5 py-0.5 text-[13px] font-medium text-muted">{t("table.readOnly")}</span>
+    </>
+  );
+}
+
+/** The table's menu: its events and Delete. */
+function TableMenu({ onEvents, onDelete }: { onEvents: () => void; onDelete: () => void }) {
+  const { t } = useTranslation("data");
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" aria-label={t("table.menu")}>
+          <Ellipsis />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={onEvents}>
+          <Zap /> {t("table.events")}
+        </DropdownMenuItem>
+        <DropdownMenuItem variant="destructive" onSelect={onDelete}>
+          <Trash2 /> {t("table.delete")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function TablePage() {
   const { t } = useTranslation("data");
   const { tableId } = Route.useParams();
@@ -113,12 +146,7 @@ function TablePage() {
       </Link>
       <div className="mb-6 flex items-center gap-2">
         {reader ? (
-          <>
-            <h1 className="min-h-11 min-w-0 truncate px-1 font-heading text-[1.75rem] font-semibold leading-tight tracking-[-0.035em] sm:text-[2.125rem]">
-              {table.data.name}
-            </h1>
-            <span className="shrink-0 rounded-full bg-hover px-2.5 py-0.5 text-[13px] font-medium text-muted">{t("table.readOnly")}</span>
-          </>
+          <ReadOnlyTitle name={table.data.name} />
         ) : (
           <input
             aria-label={t("table.name")}
@@ -136,23 +164,7 @@ function TablePage() {
             className="min-h-11 min-w-0 flex-1 rounded-lg bg-transparent px-1 font-heading text-[1.75rem] font-semibold leading-tight tracking-[-0.035em] hover:bg-hover focus:bg-hover sm:text-[2.125rem]"
           />
         )}
-        {!reader && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label={t("table.menu")}>
-                <Ellipsis />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => setSettingEvents(true)}>
-                <Zap /> {t("table.events")}
-              </DropdownMenuItem>
-              <DropdownMenuItem variant="destructive" onSelect={() => setConfirmDelete(true)}>
-                <Trash2 /> {t("table.delete")}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
+        {!reader && <TableMenu onEvents={() => setSettingEvents(true)} onDelete={() => setConfirmDelete(true)} />}
       </div>
       {rename.error && (
         <p role="alert" className="mb-4 text-[13px] text-danger">

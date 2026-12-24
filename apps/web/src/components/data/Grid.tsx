@@ -212,6 +212,47 @@ function DownloadButton({
   );
 }
 
+/** A column's head: its type, its name, and its menu unless the table is read-only. */
+function FieldHeader({
+  field,
+  fields,
+  tableId,
+  onChanged,
+  onMoveFailed,
+  readOnly,
+}: {
+  field: FieldSchema;
+  fields: FieldSchema[];
+  tableId: string;
+  onChanged: () => void;
+  onMoveFailed: (message: string | null) => void;
+  readOnly: boolean;
+}) {
+  const typeLabel = useFieldTypeLabel();
+  const { Icon } = FIELD_TYPE_UI[field.type];
+  return (
+    <div className="flex w-48 items-center gap-1.5">
+      <Icon size={14} aria-label={typeLabel(field.type)} className="shrink-0" />
+      <span className="truncate text-fg">{field.name}</span>
+      <span className="ml-auto" />
+      {!readOnly && <FieldMenu field={field} fields={fields} tableId={tableId} onChanged={onChanged} onMoveFailed={onMoveFailed} />}
+    </div>
+  );
+}
+
+/** What stands under the rows: loading, a failed read, or (for a reader, who can't add one) that the table holds none. */
+function RowsState({ pending, failed, empty }: { pending: boolean; failed: boolean; empty: boolean }) {
+  const { t } = useTranslation(["data", "common"]);
+  if (pending) return <p className="px-4 py-3 text-[13px] text-muted">{t("common:loading")}</p>;
+  if (failed)
+    return (
+      <p role="alert" className="px-4 py-3 text-[13px] text-danger">
+        {t("grid.loadFailed")}
+      </p>
+    );
+  return empty ? <p className="px-4 py-3 text-[13px] text-muted">{t("grid.empty")}</p> : null;
+}
+
 /** The rows loaded so far, page by page, with the files and references their cells name. `busy`: the owner is on a cell. */
 function useRows(tableId: string, query: RowQuery, busy: boolean) {
   const rowsQuery = useInfiniteQuery(
@@ -291,7 +332,6 @@ function useReadWhenLeft(tableId: string, busy: boolean) {
 
 export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, query, onQueryChange, onOpenRow, requiredParent, readOnly = false }: Props) {
   const { t } = useTranslation(["data", "common"]);
-  const typeLabel = useFieldTypeLabel();
   const [adding, setAdding] = useState(false);
   const queryClient = useQueryClient();
   // By ids, never by position: rows read again may have moved.
@@ -511,7 +551,9 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
       </div>
       <div
         // A reader reaches the cells the scroll hides: the box takes the focus, and says which table it holds.
-        {...(readOnly && { role: "region", tabIndex: 0, "aria-label": name })}
+        role={readOnly ? "region" : undefined}
+        tabIndex={readOnly ? 0 : undefined}
+        aria-label={readOnly ? name : undefined}
         className="overflow-auto rounded-2xl @xl:scroll-pl-[19.5rem] has-[table:focus-visible]:outline-2 has-[table:focus-visible]:outline-offset-3 has-[table:focus-visible]:outline-accent focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent"
       >
         <table
@@ -546,15 +588,7 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
                       )}
                     >
                       {field ? (
-                        <div className="flex w-48 items-center gap-1.5">
-                          {(() => {
-                            const { Icon } = FIELD_TYPE_UI[field.type];
-                            return <Icon size={14} aria-label={typeLabel(field.type)} className="shrink-0" />;
-                          })()}
-                          <span className="truncate text-fg">{field.name}</span>
-                          <span className="ml-auto" />
-                          {!readOnly && <FieldMenu field={field} fields={fields} tableId={tableId} onChanged={onSchemaChanged} onMoveFailed={setError} />}
-                        </div>
+                        <FieldHeader field={field} fields={fields} tableId={tableId} onChanged={onSchemaChanged} onMoveFailed={setError} readOnly={readOnly} />
                       ) : (
                         flexRender(header.column.columnDef.header, header.getContext())
                       )}
@@ -647,15 +681,7 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
             ))}
           </tbody>
         </table>
-        {readOnly && !rowsQuery.isPending && !rowsQuery.error && rows.length === 0 && !filtered && (
-          <p className="px-4 py-3 text-[13px] text-muted">{t("grid.empty")}</p>
-        )}
-        {rowsQuery.isPending && <p className="px-4 py-3 text-[13px] text-muted">{t("common:loading")}</p>}
-        {rowsQuery.error && (
-          <p role="alert" className="px-4 py-3 text-[13px] text-danger">
-            {t("grid.loadFailed")}
-          </p>
-        )}
+        <RowsState pending={rowsQuery.isPending} failed={!!rowsQuery.error} empty={readOnly && rows.length === 0 && !filtered} />
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {!readOnly && (

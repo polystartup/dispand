@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { AttachmentView } from "@dispand/domain";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { api, orpc } from "../../lib/api.ts";
@@ -13,6 +14,26 @@ import { useFormat } from "../../lib/format.ts";
 import { useTableWatch } from "../../lib/table-watch.ts";
 import { FIELD_TYPE_UI, useFieldTypeLabel } from "./field-types.ts";
 import { listCell, patchListRows, rowWrites, sameCell, setListCell } from "./row-writes.ts";
+
+/** A field's value in full, as text, and its files open: a Read-only person's view of it. */
+function ReadOnlyValue({
+  field,
+  value,
+  files,
+  references,
+}: {
+  field: FieldSchema;
+  value: Cell;
+  files: Record<string, AttachmentView>;
+  references: Record<string, { label: string }>;
+}) {
+  if (field.type === "attachment") return <AttachmentCell ids={Array.isArray(value) ? value : []} files={files} />;
+  return (
+    <div className="whitespace-pre-wrap break-words text-[14px]">
+      <CellView field={field} value={value} references={references} full />
+    </div>
+  );
+}
 
 /**
  * One row in a side panel (`?row=<id>`): every field in order, each saved when it is left, its
@@ -143,13 +164,7 @@ export function RowDetail({
                     <Icon size={13} aria-label={typeLabel(field.type)} /> {field.name}
                   </h3>
                   {readOnly ? (
-                    field.type === "attachment" ? (
-                      <AttachmentCell ids={Array.isArray(value) ? value : []} files={row.data.attachments} />
-                    ) : (
-                      <div className="whitespace-pre-wrap break-words text-[14px]">
-                        <CellView field={field} value={value} references={row.data.references} full />
-                      </div>
-                    )
+                    <ReadOnlyValue field={field} value={value} files={row.data.attachments} references={row.data.references} />
                   ) : field.type === "attachment" ? (
                     <AttachmentEditor
                       label={field.name}

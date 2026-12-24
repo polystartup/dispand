@@ -110,13 +110,15 @@ function CreateInvitation(props: InviteProps) {
 const selectClass = "h-11 w-full rounded-md border border-input bg-surface px-3 text-sm";
 const roleOf = (value: string): Role => (value === "manager" || value === "reader" ? value : "member");
 
+const ROLE_CHOICES = ["manager", "member", "reader"] as const;
+
 /** The role to give, one choice with its one line of what it allows. */
 function RoleChoice({ name, value, disabled, onChange }: { name: string; value: Role; disabled: boolean; onChange: (role: Role) => void }) {
   const { t } = useTranslation("settings");
   return (
     <fieldset className="space-y-2" disabled={disabled}>
       <legend className="mb-2 text-sm font-medium">{t("roleChoice.legend")}</legend>
-      {(["manager", "member", "reader"] as const).map((role) => (
+      {ROLE_CHOICES.map((role) => (
         <label key={role} className="flex min-h-11 items-start gap-3 rounded-md border border-input px-3 py-2">
           <input
             type="radio"

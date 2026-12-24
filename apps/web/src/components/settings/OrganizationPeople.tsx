@@ -119,6 +119,17 @@ export function OrganizationPeople({
   );
 }
 
+function RoleOptions() {
+  const { t } = useTranslation("settings");
+  return (
+    <>
+      <option value="member">{t("people.role.member")}</option>
+      <option value="manager">{t("people.role.manager")}</option>
+      <option value="reader">{t("people.role.reader")}</option>
+    </>
+  );
+}
+
 function MemberRow({
   person,
   directory,
@@ -250,9 +261,7 @@ function MemberRow({
                 disabled={busy}
                 onChange={(e) => setRole(e.target.value === "manager" || e.target.value === "reader" ? e.target.value : "member")}
               >
-                <option value="member">{t("people.role.member")}</option>
-                <option value="manager">{t("people.role.manager")}</option>
-                <option value="reader">{t("people.role.reader")}</option>
+                <RoleOptions />
               </select>
               <SaveButton
                 pending={busy}

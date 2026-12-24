@@ -28,15 +28,14 @@ function ReaderSidebar({ user, onNavigate }: { user: SidebarProps["user"]; onNav
         <DispandWordmark className="w-26 md:w-36" />
       </div>
       <nav aria-label={t("main")} className="-m-1.5 min-h-0 flex-1 overflow-y-auto p-1.5">
-        {[
-          { to: "/settings/data", label: t("nav.data"), Icon: Table2 },
-          { to: "/settings/pages", label: t("nav.pages"), Icon: FileText },
-        ].map(({ to, label, Icon }) => (
-          <Link key={to} to={to} className={`${row} mt-1`} activeProps={active} onClick={onNavigate}>
-            <Icon size={18} className="shrink-0 text-fg" aria-hidden />
-            {label}
-          </Link>
-        ))}
+        <Link to="/settings/data" className={`${row} mt-1`} activeProps={active} onClick={onNavigate}>
+          <Table2 size={18} className="shrink-0 text-fg" aria-hidden />
+          {t("nav.data")}
+        </Link>
+        <Link to="/settings/pages" className={`${row} mt-1`} activeProps={active} onClick={onNavigate}>
+          <FileText size={18} className="shrink-0 text-fg" aria-hidden />
+          {t("nav.pages")}
+        </Link>
       </nav>
       <div className="pt-2">
         <UserMenu user={user} workspace={current} onNavigate={onNavigate} />

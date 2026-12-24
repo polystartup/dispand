@@ -27,8 +27,7 @@ export function BuiltPage({
   heading: (onRestored: (version: number) => void) => ReactNode;
 }) {
   const { id } = page;
-  const { t } = useTranslation("dashboard");
-  const { t: tc } = useTranslation("common");
+  const { t } = useTranslation(["dashboard", "common"]);
   const queryClient = useQueryClient();
   const [failed, setFailed] = useState(false);
   const reader = isReader(useWorkspaces().current?.role);
@@ -71,7 +70,7 @@ export function BuiltPage({
       </header>
       {reader && refused && (
         <p role="status" className="bg-soft px-4 py-3 text-[14px]">
-          {tc("readOnlyRefused")}
+          {t("common:readOnlyRefused")}
         </p>
       )}
       {latest.version !== version && (
