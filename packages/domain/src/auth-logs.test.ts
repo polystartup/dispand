@@ -1,6 +1,6 @@
 import { call } from "@orpc/server";
 import { sql } from "drizzle-orm";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { router } from "./rpc/router.ts";
 import { emptyContext } from "./runners/test-support.ts";
 
@@ -47,6 +47,13 @@ test("a failed session or sign-in query prints no token, e-mail or password hash
 
   // Every query on sessions fails from now on, as when the database goes away.
   await context.db.execute(sql`alter table "session" rename column "token" to "token_gone"`);
+  let renamed = true;
+  // The schema outlives the test on a shared PostgreSQL server: put it back whatever happens.
+  onTestFinished(async () => {
+    if (renamed) await context.db.execute(sql`alter table "session" rename column "token_gone" to "token"`);
+    await context.db.execute(sql`drop trigger if exists refuse on account`);
+    await context.db.execute(sql`drop function if exists refuse()`);
+  });
   // Each failure on its own: one that throws doesn't keep the next from running.
   const failures = [
     () => context.auth.handler(new Request(`${BASE}/api/auth/get-session`, { headers: { cookie, origin: BASE } })),
@@ -63,6 +70,7 @@ test("a failed session or sign-in query prints no token, e-mail or password hash
 
   // A password change whose write fails: its new hash is in the failed query.
   await context.db.execute(sql`alter table "session" rename column "token_gone" to "token"`);
+  renamed = false;
   await context.db.execute(sql`create function refuse() returns trigger language plpgsql as $$ begin raise exception 'refused'; end $$`);
   await context.db.execute(sql`create trigger refuse before update on account for each row execute function refuse()`);
   const failed = vi.fn();
