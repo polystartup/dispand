@@ -121,6 +121,8 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     if (problems.length > 0) return;
 
     const tableOfRow = new Map<string, string>();
+    /** The table whose rows first named each file: a file is of one table. */
+    const tableOfFile = new Map<string, string>();
     for await (const record of records("rows")) {
       attempt(() => {
         const row = parse("rows", RowRecord, record);
@@ -133,8 +135,12 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
         const parent = table.parentRequired && table.parentFieldId !== null ? fields.get(table.parentFieldId) : undefined;
         if (parent && (row.cells[parent.id] ?? null) === null) refuse("archive.parentRequired", { record: row.id, field: parent.name });
         for (const [id, cell] of Object.entries(row.cells)) {
-          const missing = Array.isArray(cell) ? cell.find((file) => !files.has(file)) : undefined;
-          if (missing !== undefined) refuse("archive.noFile", { record: row.id, field: fields.get(id)!.name, id: missing });
+          if (!Array.isArray(cell)) continue;
+          for (const file of cell) {
+            if (!files.has(file)) refuse("archive.noFile", { record: row.id, field: fields.get(id)!.name, id: file });
+            if ((tableOfFile.get(file) ?? table.id) !== table.id) refuse("archive.fileOfOther", { record: row.id, field: fields.get(id)!.name, id: file });
+            tableOfFile.set(file, table.id);
+          }
         }
       });
     }
