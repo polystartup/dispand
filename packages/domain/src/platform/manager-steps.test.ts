@@ -328,6 +328,32 @@ test("manager steps › an item a restart cut stops the step, which its person c
   expect(await w.db.select({ id: questions.id }).from(questions).where(eq(questions.status, "pending"))).toHaveLength(1);
 });
 
+test.each([true, false])("manager steps › an item a restart cut, settled as made: %s, completes the step with no second Approval", async (made) => {
+  const w = await world();
+  const stepId = (await w.propose([GMAIL])).managerStep!.stepId;
+  expect(await w.tool("setup_steps", { send: { stepId, to: "mia" } })).toMatchObject({ ok: true });
+  const [approval] = await w.db.select({ id: questions.id, proposalId: questions.proposalId }).from(questions).where(isNotNull(questions.proposalId));
+  const gmail = () => w.db.select({ id: tools.id }).from(tools).where(eq(tools.catalogId, "gmail"));
+  if (made) await call(router.questions.answer, { questionId: approval!.id, answer: { kind: "permission", decision: "allow" } }, { context: w.mia });
+  else await w.mia.engine.answer(approval!.id, { kind: "permission", decision: "allow" }, { type: "user", userId: "mia" });
+  // Its item claimed, the process gone before its outcome.
+  const claimed = { items: [{ ...GMAIL, usedAt: new Date().toISOString(), pending: true as const }] };
+  await w.db.update(proposals).set(claimed).where(eq(proposals.id, approval!.proposalId!));
+  await w.db.update(setupSteps).set({ state: "open" }).where(eq(setupSteps.id, stepId));
+  await closeInterruptedItems(w.db);
+  await applyManagerStep(w.context, approval!.id);
+  const state = async () => (await w.db.select({ state: setupSteps.state }).from(setupSteps).where(eq(setupSteps.id, stepId)))[0]!.state;
+  expect(await state()).toBe("open");
+  const [step] = (await w.read()).steps;
+  expect(step).toMatchObject({ interrupted: true, proposalId: approval!.proposalId, item: 0 });
+  const found = made ? { id: (await gmail())[0]!.id } : {};
+  expect(await w.tool("setup_steps", { settle: { proposalId: approval!.proposalId, item: 0, made, ...found } })).toMatchObject({ ok: true });
+  expect(await state()).toBe("done");
+  expect(await gmail()).toHaveLength(1);
+  expect((await w.read()).steps.filter((s) => "tool" in s)).toEqual([]);
+  expect(await w.db.select({ id: questions.id }).from(questions).where(isNotNull(questions.proposalId))).toHaveLength(1);
+});
+
 test("manager steps › a manager's setup is unchanged, and spending items for a manager keep today's order and words", async () => {
   const w = await world("owner");
   const made = await w.propose(setup(w.harness.id));

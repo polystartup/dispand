@@ -250,7 +250,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   ["engine/engine.ts", "Engine.tellPerson", "if (row?.ownerId) this.attentionChanged(row.workspaceId, row.ownerId);", 1, "identity"],
   // So does a change of their conversation's setup (`platform/setup-inbox.ts`).
   ["platform/call.ts", "showSetup", "app.engine.attentionChanged(job.workspaceId, job.ownerId);", 1, "identity"],
-  ["platform/setup-steps.ts", "askSteps", "app.engine.attentionChanged(job.workspaceId, job.ownerId);", 1, "identity"],
+  ["platform/setup-steps.ts", "askSteps", "app.engine.attentionChanged(job.workspaceId, job.ownerId);", 2, "identity"],
   // A manager's step of a conversation (`platform/manager-steps.ts`): its Job's identity, whose person sends it and is woken once it is made.
   [
     "platform/manager-steps.ts",

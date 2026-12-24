@@ -431,7 +431,7 @@ export function applyProposal(app: PlatformApp, job: JobIdentity, proposalId: st
       const interrupted = outcomes.filter((o) => o.outcome === "interrupted").map((o) => o.$item + 1);
       // Said however the apply ends: only the agent can find out whether it was made.
       const check = interrupted.length
-        ? ` But item${interrupted.length > 1 ? "s" : ""} ${interrupted.join(", ")} ${interrupted.length > 1 ? "were" : "was"} cut short by a restart of Dispand and may have been made: check, and propose again only what is missing.`
+        ? ` But item${interrupted.length > 1 ? "s" : ""} ${interrupted.join(", ")} ${interrupted.length > 1 ? "were" : "was"} cut short by a restart of Dispand and may have been made: check, then say what you found of each with setup_steps (settle, its $item as item). One you settle as not made is made by the next proposal_apply.`
         : "";
       result = stopped ? "stopped" : refusedBefore.length || check ? "partial" : "done";
       span.setAttributes({ "dispand.proposal.items": first.length, "dispand.proposal.made": made });

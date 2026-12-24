@@ -1,6 +1,6 @@
 import { JOB_SERVER_NAME, storable } from "@dispand/runner-protocol";
 import { randomBytes } from "node:crypto";
-import { and, asc, eq, getTableColumns, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
@@ -13,6 +13,7 @@ import {
   harnesses,
   organizationMembers,
   pages,
+  pageVersions,
   plugins,
   proposals,
   questions,
@@ -945,6 +946,81 @@ async function closedItem(tx: Tx, at: { proposalId: string; runId: string; index
       ? await tx.select({ id: fields.id }).from(fields).where(eq(fields.tableId, made.id)).orderBy(asc(fields.position)).limit(1)
       : [];
   return { ...item, createdId: made.id, ...(name ? { nameFieldId: name.id } : {}) };
+}
+
+/** What the Job's agent found of an item a restart cut (`setup_steps`): `made`, as the element `id` when the item creates one, or not. */
+export type Settled = { proposalId: string; item: number; made: boolean; id?: string };
+
+/**
+ * Settles an `interrupted` item of the Job's as its agent found it: made, for the items that name it, or free to be made
+ * again under the same approval. Null, or why not. The agent's word, but for the element: the items after it act on that
+ * one, so it must be what this item could have made (`couldHaveMade`), never another the approval didn't mean.
+ */
+export async function settleInterrupted(db: Db, job: JobIdentity, { proposalId, item: index, made, id }: Settled): Promise<string | null> {
+  const refused = await db.transaction(async (tx) => {
+    // The run first, as every path that takes both locks them.
+    await lockRun(tx, job.runId);
+    const [row] = await tx
+      .select({ items: proposals.items, createdAt: proposals.createdAt })
+      .from(proposals)
+      .where(and(eq(proposals.id, proposalId), eq(proposals.runId, job.runId), eq(proposals.agentId, job.agentId)))
+      .for("update");
+    const item = row?.items[index];
+    if (!item?.interrupted) return "Only an item a restart cut can be settled: setup_readiness gives its proposalId and item (interrupted)";
+    const creates = createsOf(item.tool) ?? (item.tool === "pages_build" ? "page" : undefined);
+    if (made && creates && !id) return `Give the id of the ${creates} it made`;
+    if (id && !(made && creates)) return "Give an id only for an item that was made and creates something";
+    if (id && !(await couldHaveMade(tx, job, { kind: creates!, input: item.input, proposedAt: row!.createdAt }, id)))
+      return `This item didn't make that ${creates}: give the one it made, or settle it as not made`;
+    const { failed: _failed, interrupted: _interrupted, usedAt, ...rest } = item;
+    const settled: ProposalItem = { ...rest, ...(made ? { usedAt } : {}), ...(id ? { createdId: id } : {}) };
+    await tx
+      .update(proposals)
+      .set({ items: row!.items.map((it, i) => (i === index ? settled : it)) })
+      .where(eq(proposals.id, proposalId));
+    // A manager's step it stopped goes on with the approval it has.
+    await tx
+      .update(setupSteps)
+      .set({ manager: sql`${setupSteps.manager} - 'stopped'` })
+      .where(and(eq(setupSteps.runId, job.runId), ne(setupSteps.state, "done"), sql`${setupSteps.manager} ->> 'proposalId' = ${proposalId}`));
+    return null;
+  });
+  if (refused) return refused;
+  await recordInPlugin(db, job.runId, proposalId).catch((e: unknown) => logError("generated plugin not recorded", e, { ref: proposalId }));
+  return null;
+}
+
+/**
+ * Whether `id` can be what `item` made: an element of its kind in the Job's workspace, that no other item made, and that
+ * this Job created by its Audit row (a tool, a trigger), or that came after the proposal under the item's name (an agent)
+ * or by this agent (a page), as neither leaves such a row.
+ */
+async function couldHaveMade(tx: Tx, job: JobIdentity, item: { kind: string; input: unknown; proposedAt: Date }, id: string): Promise<boolean> {
+  const { kind, proposedAt } = item;
+  const [taken] = await tx
+    .select({ id: proposals.id })
+    .from(proposals)
+    .where(and(eq(proposals.runId, job.runId), sql`${proposals.items} @> ${JSON.stringify([{ createdId: id }])}::jsonb`))
+    .limit(1);
+  if (taken) return false;
+  if (kind === "agent") {
+    const { name } = item.input as { name: string };
+    const at = and(eq(agents.id, id), eq(agents.workspaceId, job.workspaceId), eq(agents.name, name), gt(agents.createdAt, proposedAt));
+    return (await tx.select({ id: agents.id }).from(agents).where(at)).length > 0;
+  }
+  if (kind === "page") {
+    const by = and(eq(pages.id, id), eq(pages.workspaceId, job.workspaceId), eq(pageVersions.agentId, job.agentId), gt(pageVersions.createdAt, proposedAt));
+    return (await tx.select({ id: pages.id }).from(pages).innerJoin(pageVersions, eq(pageVersions.pageId, pages.id)).where(by).limit(1)).length > 0;
+  }
+  const created = and(
+    eq(audit.jobId, job.runId),
+    eq(audit.workspaceId, job.workspaceId),
+    eq(audit.action, kind === "tool" ? "tool.created" : "trigger.created"),
+    eq(audit.resourceId, id),
+  );
+  if (!(await tx.select({ id: audit.id }).from(audit).where(created).limit(1)).length) return false;
+  const table = kind === "tool" ? toolsTable : triggers;
+  return (await tx.select({ id: table.id }).from(table).where(eq(table.id, id))).length > 0;
 }
 
 /** A proposal of the Job's, for `proposal_apply`: its items when approved, or why not. */

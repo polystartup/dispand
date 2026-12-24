@@ -2015,6 +2015,108 @@ test("a deleted element of one proposal never stops the items a restart cut in t
   expect(outcomes(await s.tool("proposal_apply", { proposalId: first }))).toEqual(["made before", "made before", "made"]);
 });
 
+test("an item a restart cut that was in fact made is settled as made, by the element the agent found: what names it is made, and nothing is left", async () => {
+  const s = await setup();
+  const { db } = s.context;
+  const id = await approveFor(s, "Shop", [
+    { tool: "agents_create", input: s.newAgent },
+    { tool: "triggers_create", input: { agentId: { $item: 0 }, name: "Daily", instructions: "Go.", config: { kind: "manual", placement: "button" } } },
+  ]);
+  const older = await call(router.agents.create, { ...s.newAgent, name: "Older" } as never, { context: s.context });
+  await db
+    .update(agents)
+    .set({ createdAt: new Date(0) })
+    .where(eq(agents.id, older.id));
+  expect(await s.tool("agents_create", s.newAgent)).toMatchObject({ ok: true });
+  const [clerk] = await db.select().from(agents).where(eq(agents.name, "Clerk"));
+  await cut(s, id, 0);
+  await closeInterruptedItems(db);
+  // Told which item it is, to settle it once checked.
+  expect(await s.tool("setup_readiness")).toMatchObject({ output: { ready: false, steps: [{ interrupted: true, proposalId: id, item: 0 }, {}] } });
+  const settle = (more: object) => s.tool("setup_steps", { settle: { proposalId: id, item: 0, made: true, ...more } });
+  // Never as another agent, which the items after it would then change.
+  for (const wrong of [{}, { id: s.agent.id }, { id: older.id }, { id: "agent_none" }]) expect(await settle(wrong)).toMatchObject({ ok: false });
+  await db.update(agents).set({ name: "Clerk" }).where(eq(agents.id, older.id));
+  expect(await settle({ id: older.id })).toMatchObject({ ok: false });
+  expect(await settle({ id: clerk!.id })).toMatchObject({ ok: true, output: { made: true } });
+  expect((await db.select().from(pluginsTable))[0]!.created).toMatchObject({ agent: [clerk!.id] });
+  expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made before", "made"]);
+  expect(await db.select().from(triggers).where(eq(triggers.agentId, clerk!.id))).toHaveLength(1);
+  expect(await s.tool("setup_readiness")).toMatchObject({
+    // Its CLI's runner isn't connected here: the agent it made is what the setup reads now.
+    output: { made: true, steps: [{ kind: "runner", name: "Clerk" }] },
+  });
+  const [row] = await db
+    .select()
+    .from(audit)
+    .where(and(eq(audit.action, "platform.call"), eq(audit.result, "ok"), sql`${audit.details} ->> 'outcome' = 'made'`));
+  expect(row!.details).toEqual({ tool: "setup_steps", items: 0, proposalId: id, item: 0, outcome: "made" });
+});
+
+test("an item a restart cut that wasn't made is settled as not made: the next apply makes it, under the same approval", async () => {
+  const s = await setup();
+  const id = await approve(s, [
+    { tool: "agents_create", input: s.newAgent },
+    { tool: "tables_create", input: { name: "Orders" } },
+  ]);
+  await cut(s, id, 0);
+  await closeInterruptedItems(s.context.db);
+  expect(await s.tool("setup_steps", { settle: { proposalId: id, item: 0, made: false } })).toMatchObject({ ok: true });
+  expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made", "made"]);
+  expect(await s.context.db.select().from(agents).where(eq(agents.name, "Clerk"))).toHaveLength(1);
+});
+
+test("only an item a restart cut, of the Job's own proposal, is settled by its agent", async () => {
+  const s = await setup();
+  const id = await approve(s, [
+    { tool: "agents_create", input: s.newAgent },
+    { tool: "agents_create", input: { ...s.newAgent, name: "Other", harnessId: "harness_none" } },
+    { tool: "tables_create", input: { name: "Orders" } },
+  ]);
+  // Made, refused, and not made yet.
+  await s.tool("proposal_apply", { proposalId: id });
+  const before = await s.context.db.select().from(proposals).where(eq(proposals.id, id));
+  expect(before[0]!.items.map((i) => [!!i.usedAt, !!i.failed])).toEqual([
+    [true, false],
+    [true, true],
+    [false, false],
+  ]);
+  for (const item of [0, 1, 2, 3])
+    for (const made of [true, false]) expect(await s.tool("setup_steps", { settle: { proposalId: id, item, made } }), `${item}`).toMatchObject({ ok: false });
+  expect(await s.context.db.select().from(proposals).where(eq(proposals.id, id))).toEqual(before);
+  const mine = await approve(s, [{ tool: "agents_create", input: { ...s.newAgent, name: "Third" } }]);
+  await cut(s, mine, 0);
+  await closeInterruptedItems(s.context.db);
+  expect(await s.tool("setup_steps", { settle: { proposalId: mine, item: 0, made: false } }, await s.start())).toMatchObject({ ok: false });
+});
+
+test("a tool, a trigger and a change with no element of its own, each cut once made, are settled as made", async () => {
+  const s = await setup();
+  const { db } = s.context;
+  const id = await approve(s, [
+    { tool: "tools_add_from_catalog", input: { catalogId: "gmail" } },
+    { tool: "triggers_create", input: { agentId: s.agent.id, name: "Daily", instructions: "Go.", config: { kind: "manual", placement: "button" } } },
+    { tool: "agents_update", input: { id: s.agent.id, name: "Builder", harnessId: s.harness.id, systemPrompt: "Build well." } },
+  ]);
+  const applied = (await s.tool("proposal_apply", { proposalId: id })) as Applied;
+  expect(applied.output.items.map((i) => i.outcome)).toEqual(["made", "made", "made"]);
+  const [gmail, daily] = applied.output.items.map((i) => i.id!);
+  // Made by its person, not by this Job.
+  const theirs = await call(router.tools.addFromCatalog, { catalogId: "github" }, { context: s.context });
+  for (const i of [0, 1, 2]) await cut(s, id, i);
+  await closeInterruptedItems(db);
+  const settle = (item: number, element?: string) =>
+    s.tool("setup_steps", { settle: { proposalId: id, item, made: true, ...(element ? { id: element } : {}) } });
+  expect(await settle(0, theirs.id)).toMatchObject({ ok: false });
+  expect(await settle(0, daily)).toMatchObject({ ok: false });
+  expect(await settle(0, gmail)).toMatchObject({ ok: true });
+  expect(await settle(1, daily)).toMatchObject({ ok: true });
+  // It makes nothing an id could name.
+  expect(await settle(2, s.agent.id)).toMatchObject({ ok: false });
+  expect(await settle(2)).toMatchObject({ ok: true });
+  expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made before", "made before", "made before"]);
+});
+
 test("applying again after a refusal never says every item is made", async () => {
   const s = await setup();
   await call(router.tables.create, { name: "Clients" }, { context: s.context });

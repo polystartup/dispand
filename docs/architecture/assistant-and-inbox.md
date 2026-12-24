@@ -234,7 +234,8 @@
   for a catalog tool without its settings, by `signInOf`, either `refused` when the server answered
   its sign-in or key with 401 or 403; `item-refused` and `item-not-made` for
   each item of an applied proposal that wasn't made, until an item of the same tool is made after
-  it, each made item replacing one, as the agent is told to propose what is left again), the
+  it, each made item replacing one, as the agent is told to propose what is left again; one a restart cut
+  is `interrupted`, with its `proposalId` and `item`, until the agent settles it, below), the
   steps already `done` (a tool signed in or set, a draft set up, read from the same rows, never
   stored), the Questions still `waiting`, `ready` and a `title` (the business name of its first proposal that
   creates an agent, table or trigger). States only: ids, names and kinds, but for `asked`: the
@@ -247,7 +248,9 @@
   required, never its words, or say they can't do one (`cant`, `conversation.stepDeclined`): with the
   agent's `otherwise` (what it does instead) it holds nothing back; without one a required
   step wakes the agent at once, and holds `ready` back until the agent removes it or its person does
-  it after all. The Job reads it with
+  it after all. The agent settles an `interrupted` item with `setup_steps` too (`settle`, `settleInterrupted`,
+  `platform/proposals.ts`): made, as the element it found, or free to be made again under the same approval; a
+  manager's step's proposal is then applied again. The Job reads it with
   `setup_readiness` (`configure`) and in `proposal_apply`'s output (`setup`); its person with
   `tools.setupReadiness`, their own run only. The card (`components/chat/SetupPart.tsx`) reads
   it live and puts each step's action in place: `ToolSignIn` with the run's id, so the callback

@@ -37,6 +37,9 @@ import { CREATES, generatedName, managersOf } from "./proposals.ts";
 const traces = tracer("platform");
 const counts = meter("platform");
 
+/** An item a restart cut in its call: it may have been made, which the agent settles by its proposal and index (`settleInterrupted`). */
+type Interrupted = { interrupted: true; proposalId: string; item: number };
+
 /**
  * One thing that stops the setup from running, with the action that clears it: a tool to sign in
  * to or set; an agent (`name`) that needs a model (`harness`) or Claude Code or Codex on a
@@ -47,7 +50,7 @@ const counts = meter("platform");
  */
 export type SetupStep =
   | { kind: "tool-sign-in" | "tool-settings"; toolId: string; name: string; refused?: true }
-  | { kind: "item-refused" | "item-not-made"; tool: string; name: string | null; /** A restart cut its call: it may have been made. */ interrupted?: true }
+  | ({ kind: "item-refused" | "item-not-made"; tool: string; name: string | null } & Partial<Interrupted>)
   | { kind: "harness" | "runner"; name: string; draft: boolean; pluginId?: string }
   | { kind: "set-up"; name: string; pluginId: string };
 
@@ -210,7 +213,7 @@ function draftsWaiting(drafts: Draft[], held: Awaited<ReturnType<typeof draftPlu
 }
 
 /** What the items of a conversation's applied proposals, oldest first, made or changed, and which weren't made. */
-function appliedItems(applied: Pick<typeof proposals.$inferSelect, "items" | "plugin">[]) {
+function appliedItems(applied: Pick<typeof proposals.$inferSelect, "id" | "items" | "plugin">[]) {
   const agentIds = new Set<string>();
   const toolIds = new Set<string>();
   const triggerIds = new Set<string>();
@@ -219,7 +222,8 @@ function appliedItems(applied: Pick<typeof proposals.$inferSelect, "items" | "pl
   let first: string | null = null;
   let made = false;
   // Unmade items, as of their proposal's last apply (`since`), and made items, as of their own.
-  const unmade: { tool: string; about: string | null; name: string | null; refused: boolean; interrupted?: true; since: string; proposal: number }[] = [];
+  const unmade: { tool: string; about: string | null; name: string | null; refused: boolean; interrupted?: Interrupted; since: string; proposal: number }[] =
+    [];
   const madeItems: { tool: string; about: string | null; usedAt: string; proposal: number }[] = [];
   for (const [index, proposal] of applied.entries()) {
     const { items } = proposal;
@@ -228,7 +232,7 @@ function appliedItems(applied: Pick<typeof proposals.$inferSelect, "items" | "pl
     if (!since) continue;
     // Made: taken and ended without a refusal (an item still being made is `pending`).
     const done = items.filter((item) => item.usedAt !== undefined && !item.failed && !item.pending);
-    for (const item of items)
+    for (const [at, item] of items.entries())
       if (done.includes(item)) madeItems.push({ tool: item.tool, about: aboutOf(item.tool, item.input), usedAt: item.usedAt!, proposal: index });
       // A refusal stands as of its own apply; a later item of the proposal applied after it doesn't move it.
       else
@@ -237,7 +241,7 @@ function appliedItems(applied: Pick<typeof proposals.$inferSelect, "items" | "pl
           about: aboutOf(item.tool, item.input),
           name: id((item.input as { name?: unknown } | null)?.name),
           refused: item.failed === true,
-          ...(item.interrupted ? { interrupted: true as const } : {}),
+          ...(item.interrupted ? { interrupted: { interrupted: true as const, proposalId: proposal.id, item: at } } : {}),
           since: (item.failed && item.usedAt) || since,
           proposal: index,
         });
@@ -278,7 +282,7 @@ export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: st
 export async function readinessOf({ db, hub }: ReadinessApp, workspaceId: string, runIds: string[]): Promise<Map<string, Readiness>> {
   if (runIds.length === 0) return new Map();
   const applied = await db
-    .select({ runId: proposals.runId, items: proposals.items, plugin: proposals.plugin })
+    .select({ id: proposals.id, runId: proposals.runId, items: proposals.items, plugin: proposals.plugin })
     .from(proposals)
     .where(and(inArray(proposals.runId, runIds), eq(proposals.status, "approved")))
     .orderBy(asc(proposals.createdAt), asc(proposals.id));
@@ -376,7 +380,7 @@ export async function readinessOf({ db, hub }: ReadinessApp, workspaceId: string
           kind: u.refused ? "item-refused" : "item-not-made",
           tool: u.tool,
           name: u.name,
-          ...(u.interrupted ? { interrupted: true as const } : {}),
+          ...u.interrupted,
         })),
         // An agent made on a harness that can't run now: its CLI's runner isn't connected.
         ...madeAgents.flatMap((a): SetupStep[] => {
