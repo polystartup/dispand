@@ -196,6 +196,23 @@ test("a writer or a source that fails gives its own error, and a reader that sto
   await expect(readArchive(archive)).rejects.toMatchObject({ code: "ENOENT" });
 });
 
+test("a file that changes while it is exported ends the export with its name; what was given by then is refused as cut short, and another export works", async () => {
+  const { identity, recipient } = await moveKey();
+  const files = model().files.map((f) => (f.id === "a1" ? { ...f, bytes: again([FILES[0]!.bytes, new Uint8Array(1)]) } : f));
+  const given: Uint8Array[] = [];
+  const exporting = async (changed: ArchiveModel["files"]) => {
+    given.length = 0;
+    for await (const chunk of sealArchive({ recipient }, dir, (out) => writeArchive(out, { ...model(), files: changed }, "dispand 0.1.0"))) given.push(chunk);
+  };
+  await expect(exporting(files)).rejects.toMatchObject({ say: { key: "archive.size", values: { entry: "files/a1" } } });
+  expect(given.length).toBeGreaterThan(0);
+  expect(await problems(Buffer.concat(given), { identity })).toEqual([{ key: "archive.cutShort" }]);
+  await exporting(model().files);
+  const archive = await openArchive(each([Buffer.concat(given)]), { identity }, dir, ROOM);
+  expect((await readArchive(archive)).ok).toBe(true);
+  await archive.close();
+});
+
 test("a wrong passphrase and a wrong key each say so", async () => {
   const wrong = await problems(await sealed(PASSPHRASE), { passphrase: "another" });
   expect(wrong).toEqual([{ key: "archive.wrongPassphrase" }]);
