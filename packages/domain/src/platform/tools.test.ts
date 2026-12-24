@@ -183,6 +183,7 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
     "audit.traceUrl",
     "organization.retention",
     "organization.setRetention",
+    "organization.disableTwoFactor",
     "workspace.strictPermissions",
     "workspace.setStrictPermissions",
   ]) {

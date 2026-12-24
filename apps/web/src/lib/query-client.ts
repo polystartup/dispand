@@ -60,6 +60,7 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "organization.assign": ["organization", "workspace"],
   "organization.unassign": ["organization", "workspace"],
   "organization.archiveMember": ["organization", "workspace"],
+  "organization.disableTwoFactor": ["workspace"],
   "organization.restoreMember": ["organization", "workspace"],
   "organization.removeMember": ["organization", "workspace"],
   // The caller owns the organization no longer: its owner's reads would only be refused now.
