@@ -4,6 +4,7 @@ import type { z } from "zod";
 import { databaseLower } from "../data/fields.ts";
 import { detectImage } from "../data/files.ts";
 import { unusedName } from "../data/tables.ts";
+import { BUNDLES } from "../platform/bundles.ts";
 import { splitSecretUrl } from "../tools/store.ts";
 import { checkChange, checkHeld, checkReferences, fitChange, NUMBERED, recordChecker, SkillTexts, type TableOfRow } from "./checks.ts";
 import type { EntryWriter } from "./entries.ts";
@@ -467,7 +468,12 @@ const REPAIRS: { [K in SetupKind | HistoryKind]?: (record: RecordOf<K>, fields: 
   },
   changes: (change, fields) => ({ ...change, changedFieldIds: change.changedFieldIds.filter((id) => fields.has(id)) }),
   workflows: (workflow, fields) => ({ ...workflow, def: defWith(workflow.def, fields) }),
-  jobs: (job, fields) => ({ ...job, def: job.def && defWith(job.def, fields) }),
+  jobs: (job, fields) => ({
+    ...job,
+    def: job.def && defWith(job.def, fields),
+    // One a later version took from the agents gives nothing in a Job made before (`rightsOf`).
+    agent: job.agent && { ...job.agent, bundles: job.agent.bundles && job.agent.bundles.filter((bundle) => BUNDLES.includes(bundle)) },
+  }),
   versions: (version, fields) => ({ ...version, def: defWith(version.def, fields) }),
   audit: (row) => ({ ...row, details: fitDetails(row.details) }),
   widgets: (widget, fields) => {
