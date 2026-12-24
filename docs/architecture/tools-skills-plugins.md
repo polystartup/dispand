@@ -145,7 +145,7 @@
   No call uses a person's sign-in yet: `connectionTarget` refuses every tool in this mode, and its polls are
   recorded `skipped` with that reason. `tools.get` and `list` give `signInMode`, `mine` (the caller's own
   status, or null) and, to a manager only, `people`: each member's name and whether they are
-  connected. `tool_sign_in_agents` (the agents a person lets use their sign-in) is not read or written yet.
+  connected, never to a Job. `connectedByMe` says whether the reader connected the shared account, so is the one to disconnect it. `tool_sign_in_agents` (the agents a person lets use their sign-in) is not read or written yet.
   The catalog (`tools/catalog.ts`) is a code constant: `github`
   (`https://api.githubcopilot.com/mcp/`) and `firecrawl` (`https://mcp.firecrawl.dev/v2/mcp`) are
   HTTP entries whose header templates (`Authorization: Bearer {token}`) are filled from the

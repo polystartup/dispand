@@ -12,12 +12,13 @@ import { ownerContext, personContext, secondWorkspace } from "../runners/test-su
 import { SecretError } from "../secrets.ts";
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
-import { ORGANIZATION_HEADER } from "../workspace/authorize.ts";
+import { type Access, ORGANIZATION_HEADER } from "../workspace/authorize.ts";
 import { InstalledTools } from "./executor.ts";
 import { createMcpConnector, ToolError } from "./mcp.ts";
 import { finishToolAuthorization } from "./oauth.ts";
 import { openState, personStore } from "./oauth-store.ts";
 import { pollCaller } from "./poll.ts";
+import { views } from "./store.ts";
 import { startFakeAuthServer } from "./test-auth-server.ts";
 import { startFakeMcp, type FakeAction } from "./test-server.ts";
 
@@ -659,6 +660,31 @@ test("a shared account never finished is its person's to connect again under its
   await call(router.tools.disconnectMine, { id: made }, { context: pat });
   await expect(remove(pat, made)).rejects.toMatchObject(forbidden);
   await expect(support(pat)).rejects.toMatchObject(taken);
+});
+
+test("a shared account says to each reader whether they connected it", async () => {
+  const { mcp } = await server();
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url, "shared");
+  expect(await get(pat, id)).toMatchObject({ connectedByMe: false });
+  await connect(pat, id);
+  expect(await get(pat, id)).toMatchObject({ connectedByMe: true });
+  expect((await call(router.tools.list, undefined, { context: pat }))[0]).toMatchObject({ connectedByMe: true });
+  for (const other of [owner, sam]) expect(await get(other, id)).toMatchObject({ connectedByMe: false });
+});
+
+test("a tool's view made for a Job names nobody connected, whatever its person's role", async () => {
+  const { mcp } = await server();
+  const { owner, pat } = await people();
+  const { id } = await make(owner, mcp.url);
+  await connect(pat, id);
+  const { organizationId, workspaceId, ownerId: actorId } = owner;
+  const access: Access = { organizationId, workspaceId, userId: actorId, role: "owner" };
+  const job = { runId: "run_x", ownerId: actorId, agentId: "agent_x", workspaceId };
+  const reader = { db: owner.db, tools: owner.tools, secrets: owner.secrets, actorId, access, jobPlace: undefined };
+  const rows = [await toolRow(owner, id)];
+  expect((await views(reader, rows))[0]).toHaveProperty("people");
+  expect((await views({ ...reader, job }, rows))[0]).not.toHaveProperty("people");
 });
 
 test("a member can't rename or remove a shared account, their own included; a manager can, and the Audit says so", async () => {

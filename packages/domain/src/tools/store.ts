@@ -131,7 +131,7 @@ export function unchangedSince(row: Row, reviewed: string | undefined) {
  * The owner's view: header names only, never their values (sealed or not). A secret URL shows
  * as its template, with `urlSet`.
  */
-function toView(row: Row, tools: ProvidesClient, plugin: PluginRef | null, pluginServer: PluginServerView | null = null, own: OwnView = {}) {
+function toView(row: Row, tools: ProvidesClient, plugin: PluginRef | null, pluginServer: PluginServerView | null, own: OwnView & { connectedByMe: boolean }) {
   return {
     id: row.id,
     name: row.name,
@@ -184,10 +184,11 @@ function ownError({ secrets, actorId, job }: OwnReader, toolId: string, sealed: 
 
 /** `OwnView` of each of `rows` of private accounts, by the tool's id, for the caller. */
 async function ownViews(db: Db, caller: OwnReader, rows: Row[]): Promise<Map<string, OwnView>> {
-  const { actorId, access } = caller;
+  const { actorId, access, job } = caller;
   const ids = rows.filter((r) => r.signInMode === "private").map((r) => r.id);
   if (ids.length === 0) return new Map();
-  const manages = access.role === "owner" || access.role === "manager";
+  // Never in a Job's read, as `ownError`.
+  const manages = !job && (access.role === "owner" || access.role === "manager");
   const found = await db
     .select({
       toolId: toolSignIns.toolId,
@@ -244,7 +245,11 @@ export async function views({ db, tools, ...caller }: { db: Db; tools: ProvidesC
         plugin && PluginServer.safeParse({ tool: r.id, plugin: plugin.name, digest: plugin.digest, entry }).success
           ? { plugin: plugin.name, entry: entry!, digest: plugin.digest!, commandIsFile: file.length > 0 }
           : null;
-      return toView(r, tools, plugin ? { id: plugin.id, name: plugin.name } : null, server, own.get(r.id));
+      return toView(r, tools, plugin ? { id: plugin.id, name: plugin.name } : null, server, {
+        ...own.get(r.id),
+        // The shared account it holds is the reader's, to disconnect (`tools.disconnectMine`).
+        connectedByMe: r.connectedBy === caller.actorId,
+      });
     }),
   );
 }
