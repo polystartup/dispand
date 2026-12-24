@@ -504,6 +504,48 @@ test("a decision that would drop what waits on a trigger a person holds waits fo
   }
 });
 
+test("a decision that points a tool elsewhere waits for the owner's Approval while a person holds a poll on it, and applies at once otherwise", async () => {
+  const s = await setUp();
+  try {
+    const [mine, next] = ["http://127.0.0.1:9/mine", "http://127.0.0.1:9/next"];
+    const { runId } = await stemJob(s);
+    const asJob = { ...s.ctx, job: { runId, ownerId: s.ctx.ownerId, workspaceId: s.ctx.workspaceId, agentId: s.agent.id } };
+    const hold = (as: unknown, id: string) => call(router.triggers.hold, { id }, { context: as as typeof s.ctx });
+    const decided = async (name: string, held?: "person" | "agent") => {
+      const id = `tool_${name}`;
+      const on = { ownerId: s.ctx.ownerId, pluginId: s.agent.pluginId! };
+      const http = { kind: "http" as const, transport: "streamable-http" as const };
+      const actions = [{ name: "list", description: "", inputSchema: {}, readOnly: true as const }];
+      const upstream = { name, url: next, transport: "streamable-http" };
+      await s.ctx.db
+        .insert(schema.tools)
+        .values({ ...on, ...http, id, workspaceId: s.ctx.workspaceId, name, url: mine, actions, pluginComponent: name, upstream, overridden: ["url"] });
+      const config = { kind: "poll" as const, toolId: id, action: "list", arguments: {}, itemsPath: "", idPath: "id", interval: 60 };
+      const trigger = { id: `trg_${name}`, agentId: s.agent.id, ownerId: s.ctx.ownerId, name, kind: "poll" as const, instructions: "Work.", config };
+      await s.ctx.db.insert(schema.triggers).values(trigger);
+      if (held) await hold(held === "person" ? s.ctx : asJob, trigger.id);
+      const conflict = { ...on, id: `conflict_${name}`, kind: "tool" as const, elementId: id, field: "url", old: null, mine, next, status: "stem" as const };
+      await s.ctx.db.insert(schema.pluginConflicts).values({ ...conflict, runId });
+      return decide(asJob, { type: "job", runId }, conflict.id, { kind: "reset" }, runId);
+    };
+    const urlOf = async (name: string) =>
+      (
+        await s.ctx.db
+          .select()
+          .from(schema.tools)
+          .where(eq(schema.tools.id, `tool_${name}`))
+      )[0]!.url;
+    expect(await decided("free")).toBe("applied");
+    expect(await decided("own", "agent")).toBe("applied");
+    expect(await decided("held", "person")).toBe("approval");
+    expect([await urlOf("free"), await urlOf("own"), await urlOf("held")]).toEqual([next, next, mine]);
+    expect(await answerConflict(s.ctx, s.actor, "conflict_held", true)).toBe("applied");
+    expect(await urlOf("held")).toBe(next);
+  } finally {
+    s.remove();
+  }
+});
+
 test("an update whose person is gone asks its Approval of whom the Job's questions go to", async () => {
   const s = await setUp();
   try {

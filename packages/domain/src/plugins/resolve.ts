@@ -187,7 +187,7 @@ async function reopen(context: Context, actor: AuditActor, c: Conflict): Promise
 /**
  * Applies Stem's decision on one conflict it holds: a reset takes the plugin's value; a merge
  * within the two values applies; any other merge waits for the owner's Approval (`merged`), and so does
- * a value that would drop what waits on a trigger a person holds (its update refuses a Job that). A
+ * a value that would drop what waits on a trigger a person holds, a tool's new address under a held poll included (its update refuses a Job that). A
  * conflict that changed since it was handed off applies nothing and is the owner's again.
  */
 export async function decide(

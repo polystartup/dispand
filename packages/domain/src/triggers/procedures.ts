@@ -158,6 +158,16 @@ function refuseOnPersonsHold(context: Pick<InitialContext, "job" | "approvedBy">
 }
 
 /**
+ * `refuseOnPersonsHold` for a tool pointed elsewhere: what waits on a held poll of it would fail at its release. Every poll of
+ * the tool is locked, by id, so a hold that lands meanwhile is seen.
+ */
+export async function refuseMoveOnPersonsHold(tx: Tx, context: Pick<InitialContext, "job" | "approvedBy">, toolId: string) {
+  if (!context.job) return;
+  const reads = and(eq(triggersTable.kind, "poll"), sql`${triggersTable.config}->>'toolId' = ${toolId}`);
+  for (const row of await tx.select().from(triggersTable).where(reads).orderBy(asc(triggersTable.id)).for("no key update")) refuseOnPersonsHold(context, row);
+}
+
+/**
  * Refuses an agent what loses what a person's hold keeps: unasked, or by an item proposed before that hold, whose person hadn't
  * put the trigger on hold yet: the later word wins, and the agent proposes again. Read under the trigger's lock.
  */
