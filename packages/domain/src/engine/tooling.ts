@@ -3,6 +3,7 @@ import { JOB_SERVER_NAME, JOB_TOOLS_SERVER, type PluginServer } from "@dispand/r
 import { runnerTarget } from "../plugins/runner-servers.ts";
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { RememberedPermissions } from "../agents/remember.ts";
+import { judge, type LimitsNow } from "../agents/limits.ts";
 import { savedPermissions, toolPermissionTarget } from "../agents/tool-ask.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -51,9 +52,10 @@ export type Tooling = {
   }[];
   /**
    * Tools reached by URL: called on the server only, where their sealed headers stay. `unasked`
-   * names the actions allowed by current agent permissions or remembered for this run.
+   * names the actions allowed by current agent permissions or remembered for this run; `limits`, by action, what a person let
+   * run or refused by a call's arguments (`agents/limits.ts`): decided at each call, on what it sends (`judgeCall`).
    */
-  httpTools: (ToolRow & { unasked: string[]; chosen: boolean })[];
+  httpTools: (ToolRow & { unasked: string[]; chosen: boolean; limits: Map<string, LimitsNow> })[];
   /**
    * The native plugins granted to its agent, each by its native revision's digest (only ones a
    * revision is kept for), read now: none in a restricted session.
@@ -180,6 +182,7 @@ async function permittedTooling(
       denied,
       runUnasked,
       chosen: mine.chosen,
+      limits: mine.limits,
     };
   });
   const runnerTools: Tooling["runnerTools"] = [];
@@ -432,11 +435,20 @@ export async function steerByCommunity(db: Db, runId: string, nodeId?: string): 
   return true;
 }
 
-/** `tooling` with every action asking first: nothing unasked, nothing remembered, no "always" offered. */
+/** What becomes of a call of `action` of an agent's HTTP tool with exactly these arguments: as the tool was read with it. */
+export const judgeCall = (tool: Pick<Tooling["httpTools"][number], "actions" | "unasked" | "limits">, action: string, args: unknown) =>
+  judge(tool.limits.get(action), tool.unasked.includes(action), tool.actions.find((a) => a.name === action)?.inputSchema ?? {}, args);
+
+/** `tooling` with every action asking first: nothing unasked, not even within a limit, nothing remembered, no "always" offered. What limits refuse stays refused. */
 function asksAlways(tooling: Tooling): Tooling {
   return {
     ...tooling,
-    httpTools: tooling.httpTools.map((t) => ({ ...t, unasked: [], chosen: false })),
+    httpTools: tooling.httpTools.map((t) => ({
+      ...t,
+      unasked: [],
+      chosen: false,
+      limits: new Map([...t.limits].map(([action, limits]) => [action, { ...limits, runWhen: [] }])),
+    })),
     runnerTools: tooling.runnerTools.map((t) => ({ ...t, unasked: [], runUnasked: [] })),
   };
 }

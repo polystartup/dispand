@@ -224,7 +224,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "audit/tool-call.ts",
     "recordToolCall",
-    'return recordAuditAfter(db, { workspaceId: tool.workspaceId, ownerId: job.ownerId, actor: { type: "job", runId: job.runId }, ...(job.agentId !== undefined ? { agentId: job.agentId } : {}), jobId: job.runId, action: "tool.call", resource: { type: "tool", id: tool.id }, result, details: { toolId: tool.id, toolName: tool.name, action, ...(reason ? { reason } : {}), ...(outcome !== "not-approved" ? { personAsked: outcome.asked ? ("yes" as const) : ("no" as const) } : {}), ...(outcome !== "not-approved" && outcome.confirmation ? { confirmation: outcome.confirmation } : {}) } });',
+    'return recordAuditAfter(db, { workspaceId: tool.workspaceId, ownerId: job.ownerId, actor: { type: "job", runId: job.runId }, ...(job.agentId !== undefined ? { agentId: job.agentId } : {}), jobId: job.runId, action: "tool.call", resource: { type: "tool", id: tool.id }, result, details: { toolId: tool.id, toolName: tool.name, action, ...(reason ? { reason } : {}), ...(called ? { personAsked: called.asked ? ("yes" as const) : ("no" as const) } : {}), ...(called?.confirmation ? { confirmation: called.confirmation } : {}), ...(called?.limited ? { limit: "allowed" as const } : {}), ...(outcome !== "not-approved" && "refusedBy" in outcome ? { limit: "refused" as const, rule: outcome.refusedBy } : {}) } });',
     1,
     "identity",
   ],

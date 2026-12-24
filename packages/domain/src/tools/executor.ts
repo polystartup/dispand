@@ -107,6 +107,9 @@ export class InstalledTools {
   }
 }
 
+/** Counts a call its action's limits decided (`agents/limits.ts`). */
+export const countLimit = (outcome: "allowed" | "refused" | "asked") => counts.counter("dispand.tool.limits").add(1, { "dispand.tool.limit": outcome });
+
 /** Runs Tool steps. The engine hands it each ready step with its wired values (`toolValues`). */
 export interface ToolExecutor {
   run(

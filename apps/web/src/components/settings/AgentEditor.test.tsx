@@ -374,7 +374,9 @@ test("after a save, the next one is read from what the server kept: a name it tr
 
 test("how a tool's action was used shows once its counts are read: nothing of it while they load, nor when they can't be read", async () => {
   const last30Days = { asked: 2, allowed: 1, declined: 1, people: 1, ran: 0 };
-  const read = [{ toolId: "tool_mail", name: "Mail", actions: [{ name: "send", description: "", readOnly: false, permission: "ask" as const, last30Days }] }];
+  const read = [
+    { toolId: "tool_mail", name: "Mail", actions: [{ name: "send", description: "", readOnly: false, permission: "ask" as const, last30Days, limits: null }] },
+  ];
   const shown = { ...agent, tools: [{ toolId: "tool_mail", name: "Mail", explicit: true, lockedBy: [] }] } as unknown as Agent;
   // `mount` sets the read's answer as it renders, so each is set after it and read again.
   const again = async (answer: Promise<typeof read>) => {

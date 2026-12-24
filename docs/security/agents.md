@@ -817,6 +817,23 @@
   reconnect; re-enabling applies in a new CLI session because a running one only narrows its
   permissions, and so does what the server stored for it (a disable undone before its narrowing
   read the session narrows nothing: see the invariant above).
+- **A limit is a partial Run, and only a person sets one.** On an action of a tool reached by URL, a member may set at most three "run when" and
+  three "never when" rules on its top-level arguments (`agents/limits.ts`; saved on the action's `agent_tool_decisions` row, by `agents/tool-ask.ts` alone).
+  `agents.setToolLimits` is a person's act (`notJob`), no tool and no proposal item, so an approved proposal can't carry one, and no answer to an Approval writes one.
+  - **The call decides, on what it sends.** `judge` reads the very object the tool gets, with the limits read at that call (`judgeCall`, in `tools/cloud.ts` and
+    `platform/tools-mcp.ts`). Any "never when" that holds refuses the call, whatever a Run, an allow remembered for the run, an approval of that call or a "run when" says; nobody is asked.
+    All of "run when" must hold for a call to run unasked. A missing argument, one of another type, one the input doesn't name, or an input that isn't an object: the call asks,
+    on Run too when the action has a "never when" to judge. A rule on a text with an `@` holds only for one bare address, so a list ending with a good one asks.
+  - **It ends as a Run ends** (above: the agent loses the tool, the tool stands for another server, the action is no longer listed: `endRuns`), and when the
+    action's input changes (its schema's fingerprint, checked at each use and ended by the listing that changes it, whose `agent.updated` row says `input-changed`). Under strict permissions it is also bound
+    to the strict target, as a Run. Ended, nothing makes it hold again but a person saving it: calls ask, those of an action on Run included if a "never when" ended. A save names the input the person saw, and is refused if it isn't the tool's now.
+    A change to Run, Ask or Off, by a person, a proposal or a future-run answer, leaves the limits as they are.
+  - **A steered Job ignores "run when"** and still applies "never when" (`asksAlways`).
+  - **On a CLI session only "never when" applies**: refused at the runner's prompt (answered by nobody, in nobody's Inbox) and again at the server's call. Its runner prompts
+    before a call whatever "run when" says, and Dispand answers no prompt for a person. An action on Run isn't prompted for there, so a call its "never when" can't judge is refused with why.
+  - A call a limit let run was approved by nobody: its server's confirmation request is declined. Its Audit row (`tool.call`) says `limit` (`allowed`, `refused`) and, refused, the rule's place in the list; never
+    what the rule or the call says. The Job's steps, which hold content, show the rule.
+  - Accepted: a limit looks at one call at a time, so an agent can split one into several. Polls and workflow Tool steps have no agent asking and no limits.
 - **The runner is told which of the Job's tools run unasked, and that only spares prompts.**
   A Job's session start may carry `unasked`: names of the tools endpoint's tools (at most 500,
   each at most 48 characters of `a-z0-9_-` with no `__`). The runner makes the CLI's tool names

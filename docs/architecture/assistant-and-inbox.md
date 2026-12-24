@@ -134,6 +134,7 @@
   strict permissions on (`workspace.setStrictPermissions`, migration 0081), a Run holds only while its `strict_target` (the target with the tool's listed actions and schemas, its
   plugin's commit, the `fingerprint` of each package that brings a tool the agent didn't choose, and the agent's `revision`) still matches
   (`holds`); whatever takes the tool from the agent, points it at another server or takes the action from its listing makes it an Ask (`endLostRuns`, `askAgain`, `endUnlistedRuns`). What each rule protects against: [security/agents.md](../security/agents.md).
+  An action's limits are on the same row (`limits`, migration 0229; `agents/limits.ts`): they decide a call by its arguments (`judgeCall`), so a cloud spec's `ask` is then a function of them.
   Every read and write of these rows is in `agents/tool-ask.ts` (a test holds the rest of the code
   to it); `savedPermissions` there is what `toolingOf`, `agents.toolAsk` and proposals read, `unaskedByAgent` what polls do.
   A Job's session start names those actions (`unasked`, their

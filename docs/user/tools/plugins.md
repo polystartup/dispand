@@ -141,10 +141,11 @@ These kinds stay behind with no line, because they are never part of a file:
 
 ### Permissions
 
-A tool action that was Off or Ask here can be freer in the other workspace, because a tool added there starts with its own defaults. For each one the dialog adds a line under **Tool actions that would be freer there**, in one of these forms:
+A tool action that was Off or Ask here, or had a **Never when** limit, can be freer in the other workspace, because a tool added there starts with its own defaults and no limits. For each one the dialog adds a line under **Tool actions that would be freer there**, in one of these forms:
 
 - "`<action>` of `<tool>` was Off for `<agent>`: set it again"
 - "`<action>` of `<tool>` was Ask for `<agent>`: set it again"
+- "`<action>` of `<tool>` had limits that refuse calls for `<agent>`: set them again" (its **Never when** rules)
 - "`<action>` of `<tool>` was Off for the whole workspace: set it again"
 - "`<action>` of `<tool>` was Off for polls: set it again"
 

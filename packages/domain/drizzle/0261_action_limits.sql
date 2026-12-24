@@ -1,0 +1,1 @@
+ALTER TABLE "agent_tool_decisions" ADD COLUMN "limits" jsonb;

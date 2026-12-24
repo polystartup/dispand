@@ -1828,6 +1828,13 @@
       "when": 1798293388281,
       "tag": "0260_number_and_chart_widgets",
       "breakpoints": true
+    },
+    {
+      "idx": 261,
+      "version": "7",
+      "when": 1798293436239,
+      "tag": "0261_action_limits",
+      "breakpoints": true
     }
   ]
 }

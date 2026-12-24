@@ -720,7 +720,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   tool(
     "agents.toolAsk",
     "configure",
-    "Lists the actions of each tool an agent chose, with their Run, Ask or Off permissions and how often each was asked about and ran in the last 30 days.",
+    "Lists the actions of each tool an agent chose, with their Run, Ask or Off permissions, the limits a person set on their arguments (you can't set them: a person does, on the agent's page) and how often each was asked about and ran in the last 30 days.",
     { tables: none },
   ),
   tool(
@@ -1539,6 +1539,8 @@ export const NOT_TOOLS: string[] = [
   // Saved native CLI permissions belong to the owner, never to Job tools.
   "agents.cliRules",
   "agents.removeCliRule",
+  // What lets a call run with nobody asked: a person sets it on the agent's page, never a Job, whoever approved it.
+  "agents.setToolLimits",
   // Native plugins run whole in a conversation: a manager grants them, never a Job.
   "agents.setNativePlugins",
   "agents.nativePlugins",
