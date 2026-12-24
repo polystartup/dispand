@@ -1,0 +1,83 @@
+# The workspace archive
+
+One archive holds a workspace's data, for its owner to load into an empty workspace of another Dispand install. Only the
+format exists so far (`packages/domain/src/archive/`): no container file, export or import yet. It holds tables, fields,
+rows and the files in cells.
+
+It is a documented model, not a copy of the database: one record per thing a person recognises, named by ids local to the
+archive. An import builds every database value from a parsed record and makes new ids; it never copies a column or an id
+through.
+
+## Layout
+
+The format writes to and reads from named entries (`EntryWriter`, `EntryReader` in `entries.ts`), which a container file
+implements. An entry's name is matched whole against those below, never used as a file path.
+
+| Entry | What it holds |
+| --- | --- |
+| `README.txt` | What the archive is, for a person who opens it |
+| `workspace/tables.jsonl`, `fields.jsonl`, `rows.jsonl`, `files.jsonl` | One JSON record per line |
+| `files/<file id>` | A file's bytes |
+| `manifest.json` | Written last: `format`, `writtenBy` (the build), `createdAt`, `workspace` (its name), `counts` of each kind, and `entries`: every other entry's `name`, `size` in bytes and `sha256` |
+
+## Records
+
+Ids are `t1`, `f3`, `r120` or `a7`: a table's, a field's, a row's or a file's.
+
+```json
+{"id":"t2","name":"Contacts","primitive":true,"parentFieldId":"f11","parentRequired":true}
+{"id":"f8","tableId":"t1","name":"Status","type":"single-select","choices":[{"id":"c1","label":"Active"}],"position":7,"referencesTableId":null}
+{"id":"r1","tableId":"t1","cells":{"f1":"Acme","f7":["a1"],"f8":"c1","f9":"r3"}}
+{"id":"a1","name":"logo.png","mediaType":"image/png","size":8120,"entry":"files/a1"}
+```
+
+- **Table:** nested under another when `parentFieldId` names its reference field to that table; `parentRequired` says
+  whether every row must name a parent row. Only a `primitive` table is nested. Two tables may have the same name, since a
+  plugin's table may share one with a person's: an import settles it.
+- **Field:** `choices` only for a single select, whose cells hold a choice's id; `referencesTableId` only for a reference.
+  Fields of a table have different names and positions; the lowest position is the primary field.
+- **Row:** `cells` by field id. A reference holds a row's id, an attachment a list of file ids, any other cell its value as
+  the product stores it (`data/fields.ts`). An empty cell is `null` or absent.
+- **File:** `mediaType` is the image type its first bytes gave, else `application/octet-stream`.
+
+## Writing
+
+`writeArchive` streams rows and files' bytes. It makes each record key by key, so nothing else an object carries is
+written, and checks it with the reader's schemas. It doesn't check that what a record names is there: the caller gives a
+whole model.
+
+## Reading
+
+`readArchive` returns the model or its problems (keyed messages, `archive.*`, at most 100 and one saying there are more).
+It trusts nothing in the archive. In order, each only once the one before found nothing:
+
+1. The entries the container lists, the manifest and its format, then each listed entry's name, size and presence. An
+   entry the manifest doesn't list is refused.
+2. Each entry's bytes against its size and SHA-256, never reading past the size.
+3. Each record against its schema, with the limits of the procedures that make those things by hand. A key or kind the
+   format doesn't have is damage, and refused.
+4. What records name: tables, fields, rows, files and entries. No id is used twice.
+
+The ceilings (`format.ts`) are checked from the manifest, then again while reading:
+
+| Ceiling | Value |
+| --- | --- |
+| Entries besides the manifest | 100,000 |
+| Rows | 2,000,000 |
+| Rows entry | 4 GiB |
+| Tables, fields and files entries, each | 64 MiB |
+| A file | 10 MiB, as an upload |
+| All entries together | 16 GiB |
+| A line, and the manifest | 32 MiB |
+
+## The format's version
+
+`format` is the archive's own version, not the database's migration number. It goes up by one only when what a record
+means changes, and then a step goes at the end of `UPGRADES` (`upgrades.ts`) that reads the previous format's records as
+the new one's. An older archive goes through every step from its format on; a newer one is refused, with a message that
+says to update the install.
+
+## What it never holds
+
+Passwords, keys, tokens, sessions and people's accounts; the ids of the database, of owners and of workspaces; who did
+something and when. Cells and files hold what people put in them, and are exported as they are.
