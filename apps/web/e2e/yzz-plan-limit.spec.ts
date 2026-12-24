@@ -55,12 +55,13 @@ test("a person stops Dispand at a share of their subscription: Your usage, a hel
   const own = await rpc<{ id: string }>(page, "pages/create", { title: "A limited chat" });
   await rpc(page, "widgets/create", { pageId: own.id, type: "trigger-form", triggerId: chatTrigger.id, title: "Limited chat" });
 
+  const resets = Date.now() + 82 * 60_000;
   // 86% of the 5-hour window is used; the person stops Dispand at 80%, on Your usage.
   runner.reply({
     type: "plan.limits",
     harness: "codex",
     enrollmentId,
-    limits: { windows: [{ minutes: 300, usedPercent: 86, resetsAt: Date.now() + 82 * 60_000 }], reached: false },
+    limits: { windows: [{ minutes: 300, usedPercent: 86, resetsAt: resets }], reached: false },
   });
   await page.goto("/usage");
   const select = page.getByRole("combobox", { name: "Dispand stops at, 5-hour" });
@@ -101,7 +102,7 @@ test("a person stops Dispand at a share of their subscription: Your usage, a hel
     const body = await res.json();
     await route.fulfill({
       response: res,
-      json: { ...body, json: { ...body.json, consultPlan: { harness: "codex", window: "300", until: new Date(Date.now() + 82 * 60_000).toISOString() } } },
+      json: { ...body, json: { ...body.json, consultPlan: { harness: "codex", window: "300", until: new Date(resets).toISOString() } } },
     });
   });
   await page.reload();

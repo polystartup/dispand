@@ -750,6 +750,7 @@ function ChatThreadView({
                       <ChatPlanLimit
                         runId={run.run.id}
                         plan={step?.paused === "planLimit" ? step.plan : undefined}
+                        canContinue={run.run.source === "agent"}
                         onContinued={() => root.current?.querySelector<HTMLTextAreaElement>('textarea[name="input"]')?.focus()}
                       />
                     )}

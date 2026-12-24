@@ -393,6 +393,8 @@
   },
   "planLimit": {
     "past": "La fenêtre {{window}} de votre abonnement {{subscription}} a dépassé les {{percent}} que vous avez fixés pour Dispand ({{used}} utilisés).",
+    "pastNoShare": "La fenêtre {{window}} de votre abonnement {{subscription}} a dépassé la limite que vous avez fixée pour Dispand.",
+    "consultPastNoShare": "Le travail de cette conversation attend : la fenêtre {{window}} de votre abonnement {{subscription}} a dépassé la limite que vous avez fixée pour Dispand.",
     "waits": "La réponse attend sa réinitialisation, le {{time}}.",
     "consultPast": "Le travail de cette conversation attend : la fenêtre {{window}} de votre abonnement {{subscription}} a dépassé les {{percent}} que vous avez fixés pour Dispand.",
     "consultWaits": "Il reprend à la réinitialisation de la fenêtre, à {{time}}.",

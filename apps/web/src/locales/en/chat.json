@@ -393,6 +393,8 @@
   },
   "planLimit": {
     "past": "Your {{subscription}} subscription's {{window}} window is past the {{percent}} you set for Dispand ({{used}} used).",
+    "pastNoShare": "Your {{subscription}} subscription's {{window}} window is past the limit you set for Dispand.",
+    "consultPastNoShare": "Work in this chat waits: your {{subscription}} subscription's {{window}} window is past the limit you set for Dispand.",
     "waits": "The reply waits until it resets at {{time}}.",
     "consultPast": "Work in this chat waits: your {{subscription}} subscription's {{window}} window is past the {{percent}} you set for Dispand.",
     "consultWaits": "It goes on when the window resets at {{time}}.",
