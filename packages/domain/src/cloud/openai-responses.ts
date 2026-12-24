@@ -4,6 +4,7 @@ import {
   fileInput,
   generatedBytes,
   parseArgs,
+  replayedArgs,
   strictCompatible,
   type ChatFile,
   type ChatItem,
@@ -120,7 +121,11 @@ function toInput(items: ChatItem[]): ResponseInputItem[] {
     }
     // An empty answer is left out: an assistant message needs content.
     if (item.role === "assistant")
-      return item.raw !== undefined ? (item.raw as ResponseInputItem[]) : item.text.trim() ? [{ role: "assistant", content: item.text }] : [];
+      return item.raw !== undefined
+        ? (item.raw as ResponseInputItem[]).map((x) => (x.type === "function_call" ? { ...x, arguments: replayedArgs(x.arguments) } : x))
+        : item.text.trim()
+          ? [{ role: "assistant", content: item.text }]
+          : [];
     return [{ type: "function_call_output", call_id: item.callId, output: item.result }];
   });
 }

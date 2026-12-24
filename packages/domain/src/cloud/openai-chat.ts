@@ -4,6 +4,7 @@ import {
   fileInput,
   generatedBytes,
   parseArgs,
+  replayedArgs,
   type ChatFile,
   type ChatItem,
   type ClientDeps,
@@ -155,7 +156,11 @@ function toMessages(items: ChatItem[]): Message[] {
       return [{ role: "user", content: [{ type: "text", text: item.text }, ...item.files.map(filePart)] }];
     }
     if (item.role === "assistant") {
-      const message = item.raw === undefined ? { role: "assistant" as const, content: item.text } : (item.raw as Assistant);
+      const raw = item.raw === undefined ? { role: "assistant" as const, content: item.text } : (item.raw as Assistant);
+      const calls = raw.tool_calls?.map((c) =>
+        c.type === "function" ? { ...c, function: { ...c.function, arguments: replayedArgs(c.function.arguments) } } : c,
+      );
+      const message: Assistant = calls ? { ...raw, tool_calls: calls } : raw;
       // An empty answer is left out: servers refuse an assistant message with neither content nor tool calls.
       return (typeof message.content === "string" ? message.content.trim() : message.content?.length) || message.tool_calls?.length || message.refusal
         ? [message]

@@ -266,6 +266,20 @@ describe("openai-compatible chat client", () => {
     ]);
   });
 
+  it.each(['{"query":"unfinish', ""])("replays a call whose arguments aren't JSON (%j) with none, for servers that read them", async (args) => {
+    const { fetch, sent } = fakeFetch("chat-end.sse");
+    const call = (id: string, given: string) => ({ id, type: "function", function: { name: "web_search", arguments: given } });
+    const raw = { role: "assistant", content: "", tool_calls: [call("a", args), call("b", '{"query": "dispand"}')] };
+    const items: ChatItem[] = [
+      user,
+      { role: "assistant", text: "", toolCalls: [], raw },
+      { role: "tool", callId: "a", name: "web_search", result: "Not JSON", isError: true },
+      { role: "tool", callId: "b", name: "web_search", result: "3 results", isError: false },
+    ];
+    await createModelClient(harness, { fetch }).turn({ system: "", items, tools, ...collect() });
+    expect((sent[0]!.body.messages as object[])[1]).toEqual({ ...raw, tool_calls: [call("a", "{}"), raw.tool_calls[1]] });
+  });
+
   it("maps a refusal to stop refusal", async () => {
     const { fetch } = fakeFetch("chat-refusal.sse");
     const turn = await createModelClient(harness, { fetch }).turn({ system: "", items: [user], tools, ...collect() });

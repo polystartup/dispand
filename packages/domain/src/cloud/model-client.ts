@@ -111,6 +111,16 @@ export function parseArgs(text: string): unknown {
   }
 }
 
+/** A call's arguments as its history sends them back: none when they aren't JSON, as a server that reads them would refuse every later call. */
+export function replayedArgs(text: string): string {
+  try {
+    JSON.parse(text);
+    return text;
+  } catch {
+    return "{}";
+  }
+}
+
 /**
  * What one model call may carry of a chat's files, whatever the provider, so an attachment within
  * Dispand's own limits never gets the call refused (which would end the session, and every later
