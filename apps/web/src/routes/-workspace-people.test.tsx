@@ -43,7 +43,7 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-type Workspace = { organizationId: string; workspaceId: string; name: string; role: "owner" | "manager" | "member" };
+type Workspace = { organizationId: string; workspaceId: string; name: string; role: "owner" | "manager" | "member" | "reader" };
 
 /** Has the open page's root read the person's workspaces again, as `router.invalidate()` does. */
 let readRoles: (workspaces: Workspace[]) => void;
@@ -348,6 +348,36 @@ test("the former owner's page follows their new role at once, with no notice of 
   expect(await screen.findByText("Sam now owns the organization.")).toBe(document.activeElement);
   expect(screen.queryByRole("heading", { name: "Organization members" })).toBeNull();
   expect(screen.queryByText(/Your role in/)).toBeNull();
+});
+
+test("a former owner who keeps only Read-only here still sees who now owns the organization, focused", async () => {
+  const user = userEvent.setup();
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([owner, member]);
+  let done!: () => void;
+  organization.transferOwnership.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        done = () => resolve({ transferred: true });
+      }),
+  );
+  organization.directory.mockResolvedValue({
+    workspaces: [{ workspaceId: "w", name: "Engineering" }],
+    people: [
+      { userId: "owner", name: "Ada", email: "ada@example.com", role: "owner", elsewhere: false, workspaces: [{ workspaceId: "w", role: "reader" }] },
+      { userId: "member", name: "Sam", email: "sam@example.com", role: "member", elsewhere: false, workspaces: [] },
+    ],
+  });
+  invalidate.mockImplementation(async () => readRoles([{ ...scope, name: "Engineering", role: "reader" }]));
+  open();
+  await user.click(await screen.findByRole("button", { name: "Make owner: Sam" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Make owner" }));
+  // As over a network: the answer comes once the dialog has closed and given its focus away.
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Saving…"));
+  done();
+  expect(await screen.findByText("Sam now owns the organization.")).toBe(document.activeElement);
+  // The page keeps the role it opened with, which says it changed, rather than turning to "You can't open this".
+  expect(screen.getByText("Your role in Engineering changed. Reload to see what you can do now.")).toBeTruthy();
 });
 
 test("a workspace manager who doesn't own the organization sees no Delete and no Deleted people", async () => {

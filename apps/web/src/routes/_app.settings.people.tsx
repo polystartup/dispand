@@ -33,10 +33,11 @@ function People() {
   const router = useRouter();
   const [newOwner, setNewOwner] = useState<string>();
   // The root's guard holds the person's roles: read again, as their ownership is gone.
-  const transferred = async (name: string, noWorkspace: boolean) => {
+  const transferred = async (name: string, noWorkspace: boolean, keptRoles: Record<string, string>) => {
     // With no role left, the invalidation replaces this page with the no-workspace screen, which says it.
     if (noWorkspace) noteHandover(name);
-    applyRoles();
+    // A role that stays Read-only is said by the role-changed notice: applied, the page would turn to "You can't open this".
+    if (keptRoles[current?.workspaceId ?? ""] !== "reader") applyRoles();
     await router.invalidate();
     setNewOwner(name);
   };
@@ -73,7 +74,7 @@ function People() {
 }
 
 /** What only the organization's owner manages: all its people, those it deleted, and its data retention. */
-function OwnerSections({ onTransferred }: { onTransferred: (name: string, noWorkspace: boolean) => void }) {
+function OwnerSections({ onTransferred }: { onTransferred: (name: string, noWorkspace: boolean, keptRoles: Record<string, string>) => void }) {
   const retention = useQuery(orpc.organization.retention.queryOptions());
   return (
     <>
