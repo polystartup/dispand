@@ -1,6 +1,6 @@
 import { and, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, runs, spending, spendingReservations, stepRuns, workspaces } from "../db/schema.ts";
+import { runs, spending, spendingReservations, stepRuns, workspaces } from "../db/schema.ts";
 import { inScope, type Scope, SYSTEM } from "../db/scope.ts";
 import { limitsOf } from "./limits.ts";
 import { periodOf } from "./periods.ts";
@@ -140,30 +140,4 @@ export function staleReservationScopes(db: Db, now: Date): Promise<Scope[]> {
       .innerJoin(workspaces, eq(workspaces.id, spendingReservations.workspaceId))
       .where(sql`${spendingReservations.createdAt} < ${new Date(now.getTime() - RESERVATION_TTL_MS).toISOString()}::timestamptz`),
   );
-}
-
-/**
- * The budgets that hold a trigger's new work now (`by`, in lock order: its Jobs would wait at their
- * start, a spent workspace's, agent's or trigger's period), and until when at most: the
- * latest of their ends. It makes no Job meanwhile, and its waiting items name the first (`Scheduler.room`).
- */
-export async function triggerHold(
-  db: Db | Tx,
-  trigger: { id: string; name: string; agentId: string },
-  now = new Date(),
-): Promise<{ by: (Applying & { state: PeriodState })[]; until: Date } | null> {
-  const { agentId } = trigger;
-  const [agent] = await db.select({ workspaceId: agents.workspaceId }).from(agents).where(eq(agents.id, agentId));
-  if (!agent) return null;
-  const limits = await limitsFor(
-    db,
-    { workspaceId: agent.workspaceId, agentId, chat: false, placement: null, trigger: { id: trigger.id, name: trigger.name } },
-    now,
-  );
-  const by: (Applying & { state: PeriodState })[] = [];
-  for (const b of limits.budgets) {
-    const state = await periodState(db, agent.workspaceId, b, { zone: limits.timeZone, now });
-    if (noRoom(state, 0)) by.push({ ...b, state });
-  }
-  return by.length === 0 ? null : { by, until: new Date(Math.max(...by.map((b) => b.state.end.getTime()))) };
 }

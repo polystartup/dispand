@@ -2,12 +2,13 @@ import { givePermissions } from "../agents/test-support.ts";
 import { call } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { agents, eventFires, events, pollItems, runs, spending, spendingLimits, stepRuns, tools, triggers } from "../db/schema.ts";
+import { agents, eventFires, events, pollItems, runs, spending, spendingLimits, stepRuns, subscriptionEnrollments, tools, triggers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
 import { stored } from "../messages/index.ts";
 import { waitingAt, waitingCounts } from "../spending/waits.ts";
 import { Engine } from "./engine.ts";
+import { JOB_STEP } from "./job-def.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { Scheduler } from "./scheduler.ts";
 
@@ -50,7 +51,7 @@ async function setup(month = MONTH) {
     return id;
   };
   const jobsOf = async (triggerId: string) => (await db.select({ id: runs.id }).from(runs).where(eq(runs.triggerId, triggerId))).length;
-  return { context: { ...context, engine }, db, ownerId, workspaceId, agent, engine, scheduler, clock, trigger, jobsOf };
+  return { context: { ...context, engine }, db, ownerId, workspaceId, runnerId, agent, engine, scheduler, clock, trigger, jobsOf };
 }
 
 test("poll items and table changes wait while a budget holds their trigger, say why, and start once it goes on", async () => {
@@ -190,6 +191,44 @@ test("a held schedule takes no claim meanwhile, and fires once at the end of the
   // Checked up to now: the hours it missed make no more Jobs.
   await s.scheduler.claim();
   expect(await s.jobsOf(schedule)).toBe(1);
+});
+
+test("a spent budget never holds a person's schedule on their own subscription, only one that runs on the workspace's key", async () => {
+  const s = await setup(thisMonth());
+  const at = { nextFireAt: PAST, lastCheckedAt: new Date("2026-11-05T07:30:00Z") };
+  await s.db.insert(subscriptionEnrollments).values({
+    id: "enr",
+    workspaceId: s.workspaceId,
+    runnerId: s.runnerId,
+    userId: s.ownerId,
+    harness: "claude-code",
+    identity: `sha256:${"a".repeat(64)}`,
+  });
+  const own = await s.trigger("schedule", at);
+  const onKey = await s.trigger("schedule", { ...at, workspaceKey: true });
+  // Two "Match tags" agents: one takes the subscription first, the other only the workspace's keys.
+  const tagged = async (name: string, billing: ("user" | "workspace")[]) => {
+    const agent = await call(router.agents.create, { name, harnessId: s.agent.harnessId, systemPrompt: "" }, { context: s.context });
+    await s.db
+      .update(agents)
+      .set({ modelRule: { v: 1, class: [], provider: ["anthropic"], billing, harness: [], effort: null } })
+      .where(eq(agents.id, agent.id));
+    return s.trigger("schedule", at, agent.id);
+  };
+  const matched = await tagged("Matched", []);
+  const metered = await tagged("Metered", ["workspace"]);
+  const started = await s.scheduler.claim();
+  expect(await Promise.all([own, onKey, matched, metered].map(s.jobsOf))).toEqual([1, 0, 1, 0]);
+  // Their Jobs start, on the subscription.
+  for (const runId of started) await s.engine.continueRun(runId);
+  const steps = await s.db
+    .select({ status: stepRuns.status, placement: stepRuns.placement })
+    .from(stepRuns)
+    .where(and(inArray(stepRuns.runId, started), eq(stepRuns.nodeId, JOB_STEP)));
+  const placed = { status: "running", placement: { kind: "personal", enrollmentId: "enr", actorId: s.ownerId } };
+  expect(steps).toEqual([placed, placed]);
+  const listed = await call(router.triggers.list, { agentId: s.agent.id }, { context: s.context });
+  expect(Object.fromEntries(listed.map((t) => [t.id, t.waitingForBudget]))).toEqual({ [own]: false, [onKey]: true });
 });
 
 test("21 held schedules don't keep another workspace's due one from firing", async () => {

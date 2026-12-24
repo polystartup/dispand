@@ -570,7 +570,9 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   its message, written by `markWaiting` under the trigger's lock, re-marked when another budget holds
   it, cleared once none does), and a
   schedule moves to the hold's end, taking no claim meanwhile, then fires once for its latest time;
-  `budgetChanged` brings the workspace's schedules back at once. A button's or a person's start
+  `budgetChanged` brings the workspace's schedules back at once. A schedule whose Jobs run on its owner's
+  own subscription is held by none (`spending/trigger-hold.ts` asks `placementFor`, or a "Match tags" agent's
+  rule, as the Job's start will). A button's or a person's start
   still makes its Job, held at its start, and so does a consult, whose asker waits.
   `spending/waits.ts` counts what a reached budget holds (held Jobs, chats, consults and workflow
   runs, by their steps' marks; waiting items and changes, by their `held_by`), naming none. A

@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, eventFires, fields, plugins, pollItems, polls, tables, triggerFires, triggers as triggersTable, WEBHOOK_SIGNATURES } from "../db/schema.ts";
-import { triggerHold } from "../spending/holds.ts";
+import { triggerHold } from "../spending/trigger-hold.ts";
 import { deleteTriggers } from "../spending/kept.ts";
 import { lockFires } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
@@ -257,7 +257,7 @@ async function view(context: Caller, row: Row) {
     // Someone other than its owner changed it last: who, and when.
     ...(kind !== "manual" && row.changedBy && row.changedBy !== row.ownerId ? { changedBy: await changedByOf(db, row) } : {}),
     // A budget holds its new Jobs now, read at use (`triggerHold`): its list row says it waits for a budget.
-    waitingForBudget: !!(await triggerHold(db, { id: row.id, name: row.name, agentId: row.agentId })),
+    waitingForBudget: !!(await triggerHold(db, row)),
     lastFires: fires.map((f) => ({
       scheduledFor: f.scheduledFor,
       status: f.status,

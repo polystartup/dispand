@@ -10,9 +10,10 @@ import { stepView } from "../engine/views.ts";
 import { router } from "../rpc/router.ts";
 import { jobIdentity, jobStepOf, ownerContext, personContext } from "../runners/test-support.ts";
 import { recordResumed, sameBy } from "./audit.ts";
-import { budgetHolds, callHeld, heldBy, triggerHold } from "./holds.ts";
+import { budgetHolds, callHeld, heldBy } from "./holds.ts";
 import { recordCall } from "./ledger.ts";
 import { decide, jobLimitOf } from "./reservations.ts";
+import { triggerHold } from "./trigger-hold.ts";
 import { waitingCounts } from "./waits.ts";
 
 type Context = Awaited<ReturnType<typeof ownerContext>>;
@@ -93,8 +94,8 @@ test("scopes › an agent's budget holds its Jobs, chats, consults and workflow 
   });
   expect(await callHeld(context.db, flow, 1)).toMatchObject({ hold: "budget", by: { scope: "agent", agentId: a } });
   // Its triggers make no Job meanwhile, until its day ends; the other agent's do.
-  expect((await triggerHold(context.db, { id: "trg_a", name: "Watch", agentId: a }))?.until).toBeInstanceOf(Date);
-  expect(await triggerHold(context.db, { id: "trg_b", name: "Watch", agentId: b })).toBeNull();
+  expect((await triggerHold(context.db, { id: "trg_a", name: "Watch", agentId: a, ownerId: context.ownerId }))?.until).toBeInstanceOf(Date);
+  expect(await triggerHold(context.db, { id: "trg_b", name: "Watch", agentId: b, ownerId: context.ownerId })).toBeNull();
 });
 
 test("scopes › Stem's day is everyone's: what one person's chat spends holds another's, until the next day", async () => {
@@ -130,7 +131,7 @@ test("scopes › Stem's budget, its triggers' and its limit per Job hold as any 
   expect(await budgetHolds(context.db, pats)).toBeNull();
   await agentBudget(context, stem, 0, "day");
   expect(await budgetHolds(context.db, pats)).toBe("budget");
-  expect((await triggerHold(context.db, { id: "trg_stem", name: "Watch", agentId: stem }))?.until).toBeInstanceOf(Date);
+  expect((await triggerHold(context.db, { id: "trg_stem", name: "Watch", agentId: stem, ownerId: context.ownerId }))?.until).toBeInstanceOf(Date);
 });
 
 test("scopes › a Job held by two budgets goes on at the later reset", async () => {

@@ -74,7 +74,7 @@ An agent or a trigger can have its own budget, per day or per month, and its own
 
 The section also shows what was spent in the period ("{spent} of {limit} today · resets at midnight") and **Also limited by** the other limits on the same work. A chat has no limit per Job: the trigger of a chat takes a budget instead ("A chat has no limit per Job: give this trigger a budget instead.").
 
-For a **Schedule** trigger, a reached budget makes the schedule wait, then fire once for its latest time.
+For a **Schedule** trigger, a reached budget makes the schedule wait, then fire once for its latest time. A schedule whose Jobs run on its owner's own subscription goes on, since they cost the workspace nothing.
 
 :::note
 An agent can propose a budget or a setting, for example when Stem suggests one. A proposal is applied only once a person who manages the workspace approves it. See [Stem](../agents/stem.md) and [The Inbox](../inbox/inbox.md).
