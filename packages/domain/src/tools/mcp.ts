@@ -638,7 +638,9 @@ export function createMcpConnector(opts: ConnectorOptions = {}): ToolConnector {
    */
   async function using(target: ToolTarget, secrets: Set<string>): Promise<ConnectionAuth | undefined> {
     if (!target.oauth) return undefined;
-    for (const secret of stateSecrets(await target.oauth.read())) secrets.add(secret);
+    const state = await target.oauth.read();
+    if (!state) throw new ToolError("tools.fail.signInEnded");
+    for (const secret of stateSecrets(state)) secrets.add(secret);
     return { ...provider(target, target.oauth, { kind: "use" }, secrets), onInsufficientScope: "throw" };
   }
 

@@ -72,7 +72,8 @@
   is bound to its sign-in the same way: the sealed state has the sign-in's id (`signIn`), another one
   once a callback saves tokens or a client is entered or removed (`newSignIn`, which also drops a flow
   not finished) or the tool starts over (`noSignIn`: pointed elsewhere, or back to OAuth). A refresh, a call or a flow that started with
-  another sign-in reads and writes nothing, and marks nothing `reauthorize`. A listing
+  another sign-in reads and writes nothing, and marks nothing `reauthorize`; a listing or call then fails there
+  (`tools.fail.signInEnded`), so it never goes on without a token. A listing
   saves neither its actions nor its failure once the tool is pointed elsewhere, given other headers or signed in otherwise, and a call is
   refused when that happened since its caller read the tool (`sameTool`). A
   token endpoint's refusal (any status) is reduced to its error code (`bareTokenErrors`, after

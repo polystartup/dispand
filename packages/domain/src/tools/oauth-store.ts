@@ -189,7 +189,7 @@ function storeAt(db: Db | Tx, place: Place, was: OAuthState, signedIn?: (tx: Tx)
     });
   return {
     key: place.key,
-    read: async () => own(await place.read(db, false)) ?? emptyState(),
+    read: async () => own(await place.read(db, false)),
     change: (edit) =>
       locked(async (tx, state) => {
         const tokens = () => state.issuers[state.current ?? ""]?.tokens;

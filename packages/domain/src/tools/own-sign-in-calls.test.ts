@@ -1,6 +1,6 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { call } from "@orpc/server";
-import { desc, eq } from "drizzle-orm";
+import { call, ORPCError } from "@orpc/server";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { givePermissions } from "../agents/test-support.ts";
 import {
@@ -28,6 +28,7 @@ import { storedSentence } from "../messages/index.ts";
 import { installedToolCaller } from "./cloud.ts";
 import { connectorToolExecutor, InstalledTools } from "./executor.ts";
 import { createMcpConnector, ToolError } from "./mcp.ts";
+import { sealState } from "./oauth-store.ts";
 import { pollCaller } from "./poll.ts";
 import { startFakeMcp } from "./test-server.ts";
 import { signInOwn } from "./test-support-own.ts";
@@ -257,6 +258,49 @@ test.each(["gives", "fails with"])("a conversation shared while its call is unde
     expect(s.accounts()).toEqual(["pat"]);
   }
 });
+
+const ENDED = "The sign-in to this tool ended or changed during the call: nothing more was sent.";
+/** What ends the sign-in a call goes with, private or shared, between its choice and what it sends. */
+const ENDS: Record<string, (s: Setup) => Promise<unknown>> = {
+  disconnected: ({ pat: context, toolId: id }) => call(router.tools.disconnectMine, { id }, { context }),
+  "given another address": ({ context, toolId: id }) => call(router.tools.update, { id, url: "https://elsewhere.example.com/mcp" }, { context }),
+  "given another transport": ({ context, toolId: id }) => call(router.tools.update, { id, transport: "sse" }, { context }),
+  "given another client": ({ context, toolId: id }) =>
+    call(router.tools.authorize, { id, client: { clientId: "another" } }, { context }).catch((error: unknown) => expect(error).toBeInstanceOf(ORPCError)),
+  removed: async ({ context, toolId: id, agent, clerk }) => {
+    await call(router.agents.update, { ...clerk, id: agent.id, toolIds: [] }, { context });
+    await call(router.tools.delete, { id }, { context });
+  },
+};
+const MODES = ["private", "shared"] as const;
+
+test.each(Object.entries(ENDS).flatMap(([how, end]) => MODES.map((mode) => [mode, how, end] as const)))(
+  "a call with a %s account %s meanwhile fails, and nothing is sent without a token",
+  async (mode, _, end) => {
+    const s = await setup();
+    await s.signIn("pat");
+    if (mode === "shared") {
+      const state = {
+        signIn: "one",
+        current: "https://as.test",
+        issuers: { "https://as.test": { tokens: { access_token: "at-shared", token_type: "Bearer" } } },
+      };
+      const signedIn = { ...sealState(s.context.secrets, s.toolId, state), signInMode: mode, oauthStatus: "connected" as const, connectedBy: "pat" };
+      await s.context.db.update(tools).set(signedIn).where(eq(tools.id, s.toolId));
+    }
+    expect(await s.sites.cloud()).toContain("echoed");
+    expect(s.accounts()).toEqual([mode === "shared" ? "shared" : "pat"]);
+    const callAction = s.context.tools.callAction;
+    vi.spyOn(s.context.tools, "callAction").mockImplementation(async (...args) => {
+      await end(s);
+      // Entering a client asks the server how to sign in, without a token.
+      s.accounts();
+      return callAction(...args);
+    });
+    expect(await s.sites.cloud()).toBe(ENDED);
+    expect(s.accounts()).toEqual([]);
+  },
+);
 
 test("a poll of a tool of private accounts is skipped with why, whoever is connected", async () => {
   const s = await setup();

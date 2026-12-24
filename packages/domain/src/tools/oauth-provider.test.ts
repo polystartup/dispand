@@ -176,3 +176,14 @@ test("oauth-provider: the install's client goes to Google's issuer only, is neve
   );
   expect(await finish.provider.clientInformation({ issuer: GOOGLE_ISSUER })).toBeUndefined();
 });
+
+test("oauth-provider: a connection whose sign-in ended asks for no token and refreshes nothing: it fails", async () => {
+  const gone: OAuthStore = { ...memoryStore("tool-gone", []), read: async () => undefined, change: async () => false };
+  const { provider, release } = connection(gone);
+  const ended = { say: { key: "tools.fail.signInEnded" } };
+  await expect((async () => provider.tokens())()).rejects.toMatchObject(ended);
+  await expect((async () => provider.tokens(ctx))()).rejects.toMatchObject(ended);
+  await expect((async () => provider.clientInformation(ctx))()).rejects.toMatchObject(ended);
+  release();
+  expect(refreshTurns()).toBe(0);
+});

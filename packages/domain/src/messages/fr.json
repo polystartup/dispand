@@ -155,6 +155,7 @@
       "ownMissingOf": "{{name}} a besoin de la connexion de {{person}} : cette personne ouvre Outils › {{name}} et sélectionne Connecter mon compte.",
       "connectYours": "Connectez votre compte pour actualiser ses actions.",
       "listFailed": "Impossible de lister les actions de l’outil.",
+      "signInEnded": "La connexion à cet outil a pris fin ou a changé pendant l’appel : rien de plus n’a été envoyé.",
       "signInRefused": "La connexion a été refusée ou annulée : connectez de nouveau l’outil.",
       "providedClientRefused": "Google a refusé la connexion avec le client que fournit cette installation, ou elle a été annulée. Si Google n’autorise pas votre compte à l’utiliser, saisissez votre propre client OAuth Google Cloud sur la page de l’outil, puis connectez de nouveau l’outil.",
       "microsoftRefused": "Microsoft a refusé la connexion, ou elle a été annulée. Avec un compte professionnel ou scolaire, l’administrateur de votre organisation doit peut-être d’abord approuver Dispand : demandez-le-lui, puis connectez de nouveau l’outil. Un compte Outlook.com personnel n’a besoin d’aucune approbation.",

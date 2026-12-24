@@ -155,6 +155,7 @@
       "ownMissingOf": "{{name}} needs {{person}}'s own sign-in: they open Tools › {{name}} and select Connect my account.",
       "connectYours": "Connect your account to refresh its actions.",
       "listFailed": "Couldn't list the tool's actions.",
+      "signInEnded": "The sign-in to this tool ended or changed during the call: nothing more was sent.",
       "signInRefused": "The sign-in was refused or cancelled: connect the tool again.",
       "providedClientRefused": "Google refused the sign-in with the client this install provides, or it was cancelled. If Google doesn't let your account use it, enter your own Google Cloud OAuth client on the tool's page, then connect again.",
       "microsoftRefused": "Microsoft refused the sign-in, or it was cancelled. With a work or school account, your organization's administrator may have to approve Dispand first: ask them, then connect again. A personal Outlook.com account needs no approval.",
