@@ -1,3 +1,4 @@
+import { visibleDeep, visibleText } from "@dispand/domain/visible-text";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
@@ -17,7 +18,9 @@ type Harness = Awaited<ReturnType<typeof api.harnesses.list>>[number];
 type Offered = { primitives: { name: string; setUp?: boolean }[]; agents: AgentDefinition[]; triggers: { name: string; agent: string; setUp?: boolean }[] };
 
 /** What an agent definition's Jobs may do, in words: shown before it is made when no proposal shows it. */
-export function AgentRights({ d }: { d: AgentDefinition }) {
+export function AgentRights({ d: askedD }: { d: AgentDefinition }) {
+  // Shown with its hidden characters written out (`visibleText`).
+  const d = visibleDeep(askedD);
   const { t, i18n } = useTranslation(["plugins", "agents"]);
   const { list } = useFormat();
   const { bundles = [], tools = [], consults = [], selfLearning = [] } = d;
@@ -98,7 +101,7 @@ export function useDefinitionPicks(definitions: Offered, harnesses: Harness[] | 
                 <Check
                   checked={picked.has(d.name)}
                   onChange={() => setPicked((prev) => toggled(prev, d.name))}
-                  label={d.name}
+                  label={visibleText(d.name)}
                   detail={d.setUp ? t("picks.tableMade") : t("picks.notSetUp")}
                 />
               </li>
@@ -114,17 +117,17 @@ export function useDefinitionPicks(definitions: Offered, harnesses: Harness[] | 
                 <Check
                   checked={pickedAgents.has(d.name)}
                   onChange={() => setPickedAgents((prev) => toggled(prev, d.name))}
-                  label={d.name}
+                  label={visibleText(d.name)}
                   detail={[
-                    d.setUp ? t("picks.agentMade") : d.description || t("picks.notSetUp"),
-                    !rights && d.selfLearning?.length ? t("picks.learnsInto", { list: list(d.selfLearning) }) : "",
+                    d.setUp ? t("picks.agentMade") : d.description ? visibleText(d.description) : t("picks.notSetUp"),
+                    !rights && d.selfLearning?.length ? t("picks.learnsInto", { list: visibleText(list(d.selfLearning)) }) : "",
                   ]
                     .filter(Boolean)
                     .join(" · ")}
                 />
                 {pickedAgents.has(d.name) && !d.setUp && harnesses && harnesses.length > 0 && (
                   <Select value={harnessOf(d) ?? ""} onValueChange={(id) => setChosen((prev) => ({ ...prev, [d.name]: id }))}>
-                    <SelectTrigger aria-label={t("picks.harnessOf", { name: d.name })} className="ml-7 w-[calc(100%-1.75rem)]">
+                    <SelectTrigger aria-label={t("picks.harnessOf", { name: visibleText(d.name) })} className="ml-7 w-[calc(100%-1.75rem)]">
                       <SelectValue placeholder={t("picks.pickHarness")} />
                     </SelectTrigger>
                     <SelectContent>
@@ -151,8 +154,8 @@ export function useDefinitionPicks(definitions: Offered, harnesses: Harness[] | 
                 <Check
                   checked={!unticked.has(tr.name)}
                   onChange={() => setUnticked((prev) => toggled(prev, tr.name))}
-                  label={tr.name}
-                  detail={t("picks.startsJobs", { agent: tr.agent })}
+                  label={visibleText(tr.name)}
+                  detail={t("picks.startsJobs", { agent: visibleText(tr.agent) })}
                 />
               </li>
             ))}

@@ -1,3 +1,4 @@
+import { visibleDeep } from "@dispand/domain/visible-text";
 import type { Answer, QuestionPayload } from "@dispand/runner-protocol";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -62,7 +63,7 @@ function useInboxText() {
 
 /** One Question or Approval of the Inbox: answerable while it waits, then shown with its answer, who gave it and when. */
 export function InboxItem({
-  item,
+  item: askedItem,
   notices = [],
   onNotices,
 }: {
@@ -70,6 +71,7 @@ export function InboxItem({
   /** What an answer to a plugin update's item couldn't make: kept by the Inbox, since this item moves to Done once answered. */ notices?: string[];
   onNotices?: (notices: string[]) => void;
 }) {
+  const item = visibleDeep(askedItem); // shown; the forms below get it as asked, and show it their own way
   const { t } = useTranslation("questions");
   const { t: tm } = useTranslation("messages");
   const format = useFormat();
@@ -91,7 +93,6 @@ export function InboxItem({
   );
   // A workflow run's item names its workflow, a Job's its agent and its trigger.
   const from = (item.workflow ?? item.agent)?.name ?? t("run");
-  const tag = item.kind === "approval" ? t("approval") : t("question");
   const open = item.status === "pending";
   // An agent's inbox: a consult, answered by a Job of that agent, never here.
   const consult = item.kind === "consult";
@@ -105,7 +106,7 @@ export function InboxItem({
     >
       <p className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted wrap-anywhere">
         <span className={`rounded-lg px-2 py-1 text-xs font-semibold ${item.kind === "approval" ? "bg-warning/10 text-warning" : "bg-soft text-accent"}`}>
-          {tag}
+          {item.kind === "approval" ? t("approval") : t("question")}
         </span>
         <span>{from}</span>
         {item.trigger && (
@@ -156,7 +157,7 @@ export function InboxItem({
           {t("answeredElsewhere")}
         </p>
       ) : open && item.update ? (
-        <PluginUpdateItem update={item.update} onNotices={onNotices} />
+        <PluginUpdateItem update={askedItem.update!} onNotices={onNotices} />
       ) : open && consult ? (
         <div className="space-y-2 text-[14px]">
           <p className="whitespace-pre-wrap break-words text-muted">{askedText(item.payload)}</p>
@@ -170,7 +171,7 @@ export function InboxItem({
         </div>
       ) : open ? (
         <QuestionForm
-          question={item}
+          question={askedItem}
           busy={answer.isPending}
           error={answer.error?.message ?? null}
           onAnswer={(a) => answer.mutate({ questionId: item.id, answer: a })}
@@ -203,7 +204,7 @@ export function InboxItem({
           ) : (
             <p className="text-[13px] text-faint">{item.update ? t("update.expired") : item.orphaned ? t("expiredRestarted") : t("expiredEnded")}</p>
           )}
-          {item.proposal && <RecordedProposalScope proposal={item.proposal} />}
+          {askedItem.proposal && <RecordedProposalScope proposal={askedItem.proposal} />}
           <ConsentPrompt question={item} />
         </div>
       )}

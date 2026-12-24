@@ -3,7 +3,7 @@ import { say } from "@dispand/domain/messages/index.ts";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
-import { ProposalItems, type ProposalView } from "./ProposalItems.tsx";
+import { ProposalItems, type ProposalView, shownProposal } from "./ProposalItems.tsx";
 
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to, params, search }: { children: ReactNode; to: string; params: { tableId: string }; search: { row: string } }) => (
@@ -446,9 +446,9 @@ test("what an earlier item makes reads, until made, by the name that item gives 
   };
   render(<ProposalItems proposal={setup} />);
   const [, , , trigger, permission, , spare] = screen.getAllByRole("listitem");
-  // A direction mark in a name stays inside it: it can't move the number of the item that makes it.
+  // A direction mark in a name is written out and stays inside it: it can't move the number of the item that makes it.
   expect(spare!.textContent).toContain("” (item 6)");
-  expect(spare!.querySelector("bdi")!.textContent).toBe("Spare\u2069\u202E)1 meti(");
+  expect(spare!.querySelector("bdi")!.textContent).toBe("Spare⟨U+2069⟩⟨U+202E⟩)1 meti(");
   expect(trigger!.textContent).toContain("Create a trigger that starts Jobs of the new agent “Planner” (item 1).");
   expect(trigger!.textContent).toContain("Polls the new tool “GitHub” (item 2)");
   // A catalog entry no longer listed gives no name: read by its number.
@@ -881,6 +881,23 @@ test("agent-authored instructions render as text, never HTML", () => {
   );
   expect(container.querySelector("img")).toBeNull();
   expect(container.textContent).toContain("<img src=x onerror=alert(1)>");
+});
+
+test("an instruction changed only by a hidden character still reads as changed, through the summary card too", () => {
+  const proposal: ProposalView = {
+    id: "p",
+    status: "asked",
+    names: named,
+    items: [
+      { tool: "agents_update", input: { id: "a1", systemPrompt: "A⟨U+200B⟩\nKeep" }, before: { systemPrompt: "A\u200B\nKeep" }, refs: ["id"], used: false },
+    ],
+  };
+  // Handed on already shown, as the summary card does.
+  for (const given of [proposal, shownProposal(proposal)]) {
+    const { container, unmount } = render(<ProposalItems proposal={given} />);
+    expect([...container.querySelectorAll(".line-through")].map((l) => l.textContent)).toEqual(["Removed:A⟨U+200B⟩"]);
+    unmount();
+  }
 });
 
 test("a self-learning change keeps the words and the workspace warning", () => {

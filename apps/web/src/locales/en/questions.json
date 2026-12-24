@@ -576,6 +576,8 @@
       "named": "{{what}}: <0/>.",
       "bare": "{{what}}.",
       "inTables": "in <0/>",
+      "agentChanged_one": "{{count}} existing agent's instructions or settings change",
+      "agentChanged_other": "{{count}} existing agents' instructions or settings change",
       "accessOther_one": "{{count}} other agent also gets access, listed below.",
       "accessOther_other": "{{count}} other agents also get access, listed below.",
       "accessNew_one": "{{count}} new agent can <0/>.",
@@ -949,5 +951,6 @@
       "waited": { "day": "{{name}} chose to wait until midnight.", "month": "{{name}} chose to wait until {{date}}." },
       "toppedUp": "{{name}} let it spend {{amount}} more."
     }
-  }
+  },
+  "hiddenText": "This holds characters that show as nothing; each is written out as ⟨U+…⟩. Approving sends it exactly as it is."
 }

@@ -11,6 +11,7 @@ import type { SecretBox } from "../secrets.ts";
 import { hiddenSource, isFor, mayBeFor } from "../spending/items.ts";
 import { inSpan, meter, recordError, tracer } from "../telemetry/index.ts";
 import { authorize } from "../workspace/authorize.ts";
+import { visibleText } from "../visible-text.ts";
 import { subscriptionKeysAad, vapidKeys } from "./keys.ts";
 
 const traces = tracer("push");
@@ -236,7 +237,12 @@ export class PushSender {
   }
 
   /** What a push for `count` items says, by the newest: whose budget holds work or whose limit per Job is reached, never an amount nor whether a budget was spent, nor a Job hidden from its recipient. */
-  private async textOf({ kind, payload, ownerId, agentName, workflowName }: Waiting, language: Language, count: number): Promise<string> {
+  private async textOf(waiting: Waiting, language: Language, count: number): Promise<string> {
+    // Names an agent or a workflow chose: their hidden characters written out, as on every screen.
+    return visibleText(await this.wordsOf(waiting, language, count));
+  }
+
+  private async wordsOf({ kind, payload, ownerId, agentName, workflowName }: Waiting, language: Language, count: number): Promise<string> {
     if (payload.kind === "notice" && payload.notice === "reached")
       return rendered(language, `inbox.budget.push.${payload.scope}`, {
         // By its agent's name then.

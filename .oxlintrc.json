@@ -137,7 +137,7 @@
     {
       "files": ["packages/domain/src/connector/view/*.js"],
       "env": { "browser": true },
-      "globals": { "App": "readonly", "PostMessageTransport": "readonly", "render": "readonly" }
+      "globals": { "App": "readonly", "PostMessageTransport": "readonly", "render": "readonly", "visibleText": "readonly" }
     },
     // OpenTelemetry's SDK is known to one module only (`packages/domain/src/telemetry/`), which
     // owns redaction: nothing reaches an exporter without going through it.

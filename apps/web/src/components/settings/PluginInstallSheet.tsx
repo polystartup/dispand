@@ -1,3 +1,4 @@
+import { visibleText } from "@dispand/domain/visible-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -166,7 +167,13 @@ function InstallForm({
           <ul className="space-y-1">
             {preview.skills.map((s) => (
               <li key={s.name}>
-                <Check checked={skills.has(s.name)} onChange={() => setSkills((prev) => toggled(prev, s.name))} label={s.name} detail={s.description} mono />
+                <Check
+                  checked={skills.has(s.name)}
+                  onChange={() => setSkills((prev) => toggled(prev, s.name))}
+                  label={visibleText(s.name)}
+                  detail={visibleText(s.description)}
+                  mono
+                />
               </li>
             ))}
           </ul>
@@ -193,13 +200,13 @@ function InstallForm({
                   <Check
                     checked={servers.has(s.name)}
                     onChange={() => setServers((prev) => toggled(prev, s.name))}
-                    label={s.name}
-                    detail={s.url ?? t("install.httpServer")}
+                    label={visibleText(s.name)}
+                    detail={s.url == null ? t("install.httpServer") : visibleText(s.url)}
                   />
                   {servers.has(s.name) &&
                     s.settings.map((name) => (
                       <div key={name} className="pl-8">
-                        <FormField label={name} htmlFor={`setting-${s.name}-${name}`}>
+                        <FormField label={visibleText(name)} htmlFor={`setting-${s.name}-${name}`}>
                           <Input
                             id={`setting-${s.name}-${name}`}
                             type="password"
@@ -217,7 +224,7 @@ function InstallForm({
                   <label className="flex items-start gap-2.5 px-2 py-1.5 opacity-60">
                     <input type="checkbox" disabled checked={false} onChange={() => undefined} className={box} />
                     <span>
-                      <span className="block text-[13px] font-medium">{s.name}</span>
+                      <span className="block text-[13px] font-medium">{visibleText(s.name)}</span>
                       <span className="block text-[13px] text-muted">{t("install.commandServer")}</span>
                     </span>
                   </label>
@@ -236,8 +243,8 @@ function InstallForm({
                 <Check
                   checked={agents.has(a.name)}
                   onChange={() => setAgents((prev) => toggled(prev, a.name))}
-                  label={a.name}
-                  detail={a.description || t("install.agent")}
+                  label={visibleText(a.name)}
+                  detail={a.description ? visibleText(a.description) : t("install.agent")}
                 />
               </li>
             ))}
@@ -265,7 +272,7 @@ function InstallForm({
       {defined > 0 && (
         <>
           <p className="text-[12px] text-faint">
-            {definitions.description ? t("install.definitions", { description: definitions.description }) : t("install.definitionsDefault")}
+            {definitions.description ? t("install.definitions", { description: visibleText(definitions.description) }) : t("install.definitionsDefault")}
           </p>
           {definitionPicks.sections}
         </>
@@ -278,7 +285,7 @@ function InstallForm({
             {preview.notImported.map((n, i) => (
               <li key={i} className="px-3 py-2 text-[13px]">
                 <span className="text-muted">{t(`component.${n.component}`)} </span>
-                <span className="break-all font-mono">{n.name}</span>
+                <span className="break-all font-mono">{visibleText(n.name)}</span>
                 <span className="block text-faint">{text(n.reason)}</span>
               </li>
             ))}

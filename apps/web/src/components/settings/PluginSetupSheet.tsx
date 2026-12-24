@@ -1,3 +1,4 @@
+import { visibleText } from "@dispand/domain/visible-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { useState } from "react";
@@ -68,7 +69,7 @@ export function PluginSetupSheet({ plugin, runId, onClose }: { plugin: Plugin; r
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent className="w-full overflow-y-auto bg-surface sm:max-w-lg">
         <SheetHeader className="px-6 pt-6">
-          <SheetTitle className="text-[20px] tracking-tight">{t("setup.title", { name: plugin.name })}</SheetTitle>
+          <SheetTitle className="text-[20px] tracking-tight">{t("setup.title", { name: visibleText(plugin.name) })}</SheetTitle>
           <SheetDescription>{t("setup.description")}</SheetDescription>
         </SheetHeader>
         <div className="space-y-6 px-6 pb-6">
@@ -83,7 +84,7 @@ export function PluginSetupSheet({ plugin, runId, onClose }: { plugin: Plugin; r
                       <Trans
                         t={t}
                         i18nKey="setup.line"
-                        values={{ item: madeFrom(t, o), outcome: t(`setup.outcome.${o.outcome}`) }}
+                        values={{ item: visibleText(madeFrom(t, o)), outcome: t(`setup.outcome.${o.outcome}`) }}
                         components={[<span className={o.outcome === "refused" ? "text-danger" : o.outcome === "made" ? "" : "text-faint"} />]}
                       />
                       {o.error && <span className="block text-danger">{text(o.error)}</span>}
@@ -107,16 +108,16 @@ export function PluginSetupSheet({ plugin, runId, onClose }: { plugin: Plugin; r
                         <Check
                           checked={pickedServers.has(s.name)}
                           onChange={() => setPickedServers((prev) => toggled(prev, s.name))}
-                          label={s.name}
-                          detail={
+                          label={visibleText(s.name)}
+                          detail={visibleText(
                             s.type === "stdio"
                               ? t("setup.stdioServer", { command: [s.entry!.command, ...(s.entry!.args ?? [])].join(" ") })
-                              : t("setup.server", { url: s.url ?? "" })
-                          }
+                              : t("setup.server", { url: s.url ?? "" }),
+                          )}
                         />
                         {s.type === "stdio" && pickedServers.has(s.name) && (
                           <Select value={runnerOf[s.name] ?? ""} onValueChange={(v) => setRunnerOf((prev) => ({ ...prev, [s.name]: v }))}>
-                            <SelectTrigger aria-label={t("setup.runnerFor", { name: s.name })} className="w-full">
+                            <SelectTrigger aria-label={t("setup.runnerFor", { name: visibleText(s.name) })} className="w-full">
                               <SelectValue placeholder={t("setup.pickRunner")} />
                             </SelectTrigger>
                             <SelectContent>
@@ -150,7 +151,7 @@ export function PluginSetupSheet({ plugin, runId, onClose }: { plugin: Plugin; r
                     <ul aria-label={t("setup.notMade")} className="space-y-1 text-[13px]">
                       {preview.data.waiting.map((w, i) => (
                         <li key={i}>
-                          <span className="font-medium">{w.definition}</span> <span className="text-muted">{text(w.reason)}</span>
+                          <span className="font-medium">{visibleText(w.definition)}</span> <span className="text-muted">{text(w.reason)}</span>
                         </li>
                       ))}
                     </ul>

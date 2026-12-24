@@ -1,3 +1,4 @@
+import { visibleText } from "@dispand/domain/visible-text";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -57,7 +58,7 @@ export function RunsNatively({ after, before }: { after: NativeEntry[]; before?:
             <li key={key} className="space-y-1">
               <p className="text-[13px]">
                 <span className="text-muted">{t(`native.kind.${entry.kind}`)} </span>
-                <span className="font-mono">{entry.label}</span>
+                <span className="font-mono">{visibleText(entry.label)}</span>
                 {(removed || added || changed) && (
                   <span className="ml-1.5 text-muted">({t(removed ? "native.removed" : added ? "native.added" : "native.changed")})</span>
                 )}
@@ -70,9 +71,17 @@ export function RunsNatively({ after, before }: { after: NativeEntry[]; before?:
                 <p className="text-[13px] text-muted">{t("native.instructionsChanged")}</p>
               ) : diff ? (
                 <LineDiff lines={diff} />
+              ) : changed ? (
+                // Too large to diff: both versions, the pinned one struck.
+                <>
+                  <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-hover p-2 text-[12px] line-through">
+                    {visibleText(was.text ?? "")}
+                  </pre>
+                  <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-hover p-2 text-[12px]">{visibleText(now.text ?? "")}</pre>
+                </>
               ) : (
                 <pre className={`overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-hover p-2 text-[12px] ${removed ? "line-through" : ""}`}>
-                  {(now ?? was)!.text ?? ""}
+                  {visibleText((now ?? was)!.text ?? "")}
                 </pre>
               )}
             </li>
@@ -119,7 +128,7 @@ export function NativeApproveSheet({
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent className="w-full overflow-y-auto bg-surface sm:max-w-lg">
         <SheetHeader className="px-6 pt-6">
-          <SheetTitle className="text-[20px] tracking-tight">{t("approveNative.title", { name })}</SheetTitle>
+          <SheetTitle className="text-[20px] tracking-tight">{t("approveNative.title", { name: visibleText(name) })}</SheetTitle>
           <SheetDescription>{t("approveNative.description")}</SheetDescription>
         </SheetHeader>
         <div className="space-y-5 px-6 pb-6">
