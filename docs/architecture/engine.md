@@ -570,7 +570,8 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   naming the first budget in lock order that holds it (`held_by`, and `spending.waitingAt.<scope>` in
   its message, written by `markWaiting` under the trigger's lock, re-marked when another budget holds
   it, cleared once none does), and a
-  schedule moves to the hold's end, taking no claim meanwhile, then fires once for its latest time;
+  schedule moves to its next time, or the hold's end if sooner, and is checked again there (its work may
+  cost nothing by then), then fires once for its latest time;
   `budgetChanged` brings the workspace's schedules back at once. A schedule whose Jobs run on its owner's
   own subscription is held by none, nor is any trigger whose agent's model doesn't charge
   (`spending/trigger-hold.ts` asks `placementFor`, the model's price, or a "Match tags" agent's rule, as the

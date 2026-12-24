@@ -6,6 +6,7 @@ import {
   agents,
   eventFires,
   events,
+  modelPrices,
   pollItems,
   runners,
   runs,
@@ -24,9 +25,12 @@ import { Engine } from "./engine.ts";
 import { JOB_STEP } from "./job-def.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { Scheduler } from "./scheduler.ts";
+import { nextFireAfter } from "../workflows/schedule.ts";
 
 const SAVED = new Date("2026-11-05T09:05:00Z");
 const PAST = new Date("2026-11-05T08:00:00Z");
+/** The next time of `trigger`'s hourly schedule after SAVED. */
+const NEXT_HOUR = new Date("2026-11-05T10:00:00Z");
 const MONTH = { start: new Date("2026-11-01T00:00:00Z"), end: new Date("2026-12-01T00:00:00Z") };
 /** The workspace's monthly budget, as a waiting item names it. */
 const WORKSPACE = { scope: "workspace", period: "month" } as const;
@@ -191,12 +195,23 @@ test("Stem's budget names its trigger's waiting items, which only that budget li
   expect(await s.db.select({ status: pollItems.status }).from(pollItems)).toEqual([{ status: "stopped" }]);
 });
 
-test("a held schedule takes no claim meanwhile, and fires once at the end of the hold for its latest time", async () => {
+test("a held schedule whose next time is after its budget's reset is checked again at the reset", async () => {
+  const s = await setup();
+  const yearly = await s.trigger("schedule", {
+    nextFireAt: PAST,
+    lastCheckedAt: new Date("2026-11-05T07:30:00Z"),
+    config: { kind: "schedule", cron: "0 8 5 11 *", timezone: "UTC" },
+  });
+  await s.scheduler.claim();
+  expect(await s.db.select({ next: triggers.nextFireAt }).from(triggers).where(eq(triggers.id, yearly))).toEqual([{ next: MONTH.end }]);
+});
+
+test("a held schedule starts no Job meanwhile, and fires once at the end of the hold for its latest time", async () => {
   const s = await setup();
   const schedule = await s.trigger("schedule", { nextFireAt: PAST, lastCheckedAt: new Date("2026-11-05T07:30:00Z") });
   await s.scheduler.claim();
   expect(await s.jobsOf(schedule)).toBe(0);
-  expect((await s.db.select({ next: triggers.nextFireAt }).from(triggers).where(eq(triggers.id, schedule)))[0]!.next).toEqual(MONTH.end);
+  expect((await s.db.select({ next: triggers.nextFireAt }).from(triggers).where(eq(triggers.id, schedule)))[0]!.next).toEqual(NEXT_HOUR);
   // A new month, hours after it began: one Job, for the latest hour.
   s.clock.set(new Date("2026-12-01T03:30:00Z"));
   await s.scheduler.claim();
@@ -280,6 +295,51 @@ test("a spent budget holds a rule's schedule while its owner's subscription need
   expect(steps).toEqual([{ matched: expect.objectContaining({ billing: "workspace" }), placement: { kind: "workspace" } }]);
 });
 
+test.each(["its owner signs in again", "it leaves the workspace's key", "its agent moves to a model that doesn't charge"])(
+  "a held schedule goes on at its next time once its work costs nothing: %s",
+  async (way) => {
+    const s = await setup();
+    const signingIn = way === "its owner signs in again";
+    await s.db.insert(subscriptionEnrollments).values({
+      id: "enr",
+      workspaceId: s.workspaceId,
+      runnerId: s.runnerId,
+      userId: s.ownerId,
+      harness: "claude-code",
+      identity: `sha256:${"a".repeat(64)}`,
+      signInNeeded: signingIn,
+    });
+    if (signingIn) {
+      await s.db
+        .update(runners)
+        .set({ clis: { claude: "2.1.248", modelKeys: ["anthropic"] } })
+        .where(eq(runners.id, s.runnerId));
+      await s.db
+        .update(agents)
+        .set({ modelRule: { v: 1, class: [], provider: ["anthropic"], billing: [], harness: [], effort: null } })
+        .where(eq(agents.id, s.agent.id));
+    }
+    const schedule = await s.trigger("schedule", { nextFireAt: PAST, lastCheckedAt: new Date("2026-11-05T07:30:00Z"), workspaceKey: !signingIn });
+    await s.scheduler.claim();
+    expect(await s.jobsOf(schedule)).toBe(0);
+
+    if (signingIn) await s.db.update(subscriptionEnrollments).set({ signInNeeded: false });
+    else if (way === "it leaves the workspace's key") await s.db.update(triggers).set({ workspaceKey: false }).where(eq(triggers.id, schedule));
+    else {
+      const local = await call(
+        router.harnesses.create,
+        { type: "cloud", name: "Local", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "m", systemPrompt: "" } as never,
+        { context: s.context },
+      );
+      await s.db.insert(modelPrices).values({ harnessId: local.id, model: "m", free: true });
+      await s.db.update(agents).set({ harnessId: local.id }).where(eq(agents.id, s.agent.id));
+    }
+    s.clock.set(new Date("2026-11-05T11:05:00Z"));
+    await s.scheduler.claim();
+    expect(await s.jobsOf(schedule)).toBe(1);
+  },
+);
+
 test("21 held schedules don't keep another workspace's due one from firing", async () => {
   const s = await setup();
   const { b } = await secondWorkspace(s.context, "ws_b");
@@ -294,9 +354,9 @@ test("21 held schedules don't keep another workspace's due one from firing", asy
   await s.scheduler.claim();
   expect(await s.jobsOf(due)).toBe(1);
   expect((await s.db.select({ id: runs.id }).from(runs).where(inArray(runs.triggerId, held))).length).toBe(0);
-  // Once each was moved to the hold's end, none comes due again before it.
+  // Once each was moved to its next time, none comes due again before it.
   expect(new Set((await s.db.select({ next: triggers.nextFireAt }).from(triggers).where(inArray(triggers.id, held))).map((t) => t.next!.getTime()))).toEqual(
-    new Set([MONTH.end.getTime()]),
+    new Set([NEXT_HOUR.getTime()]),
   );
 });
 
@@ -306,7 +366,9 @@ test("a raised budget brings a held schedule back at once", async () => {
   const schedule = await s.trigger("schedule", { nextFireAt: PAST, lastCheckedAt: new Date("2026-11-05T07:30:00Z") });
   await s.scheduler.claim();
   expect(await s.jobsOf(schedule)).toBe(0);
-  expect((await s.db.select({ next: triggers.nextFireAt }).from(triggers).where(eq(triggers.id, schedule)))[0]!.next).toEqual(month.end);
+  expect((await s.db.select({ next: triggers.nextFireAt }).from(triggers).where(eq(triggers.id, schedule)))[0]!.next).toEqual(
+    nextFireAfter("0 * * * *", "UTC", s.clock.now()),
+  );
   const release = await s.db.transaction(async (tx) => {
     await tx.update(spendingLimits).set({ amountCents: 1000 }).where(eq(spendingLimits.id, "lim"));
     return s.engine.budgetChanged(tx, s.workspaceId);
@@ -368,5 +430,5 @@ test("a budget of $0 holds a trigger before any call made the month's row", asyn
   const schedule = await s.trigger("schedule", { nextFireAt: PAST, lastCheckedAt: new Date("2026-11-05T07:30:00Z") });
   await s.scheduler.claim();
   expect(await s.jobsOf(schedule)).toBe(0);
-  expect((await s.db.select({ next: triggers.nextFireAt }).from(triggers).where(eq(triggers.id, schedule)))[0]!.next).toEqual(MONTH.end);
+  expect((await s.db.select({ next: triggers.nextFireAt }).from(triggers).where(eq(triggers.id, schedule)))[0]!.next).toEqual(NEXT_HOUR);
 });
