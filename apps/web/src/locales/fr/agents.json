@@ -385,6 +385,8 @@
     "dropsWaiting_other": "Enregistrer abandonne les {{count}} éléments en attente : ils ont été trouvés avec les anciens réglages, et ne lancent aucun Job.",
     "dropsChanges_one": "{{count}} changement attend : enregistrer l’abandonne si les nouveaux réglages ne lui correspondent plus, et il ne lance aucun Job.",
     "dropsChanges_other": "{{count}} changements attendent : enregistrer abandonne ceux auxquels les nouveaux réglages ne correspondent plus, et ils ne lancent aucun Job.",
+    "dropsDeliveries_one": "{{count}} livraison attend : enregistrer l’abandonne si son événement n’est pas dans la nouvelle liste, et elle ne lance aucun Job.",
+    "dropsDeliveries_other": "{{count}} livraisons attendent : enregistrer abandonne celles dont l’événement n’est pas dans la nouvelle liste, et elles ne lancent aucun Job.",
     "dropsMissedRun": "1 exécution attend, pour l’heure que cette planification a manquée : enregistrer l’abandonne, et elle ne lance aucun Job."
   },
   "try": {

@@ -60,7 +60,11 @@ const segment =
 type Source = { toolId: string; action: string; arguments?: unknown; itemsPath?: string | undefined; idPath: string };
 /** A trigger's settings as typed: a poll's arguments may still be text. */
 type Edited =
-  ({ kind: "poll" } & Source) | ({ kind: "primitive" } & ChangeConfig) | { kind: "schedule"; cron: string; timezone: string } | { kind: "webhook" | "manual" };
+  | ({ kind: "poll" } & Source)
+  | ({ kind: "primitive" } & ChangeConfig)
+  | { kind: "schedule"; cron: string; timezone: string }
+  | { kind: "webhook"; events?: string[] | undefined }
+  | { kind: "manual" };
 
 /** What a poll reads, as text to compare: its tool, action, arguments and paths. Arguments that aren't JSON yet stay as typed. */
 function sourceOf({ toolId, action, arguments: args, itemsPath = "", idPath }: Source): string {
@@ -79,6 +83,9 @@ const watchesLess = (from: ChangeConfig, to: ChangeConfig) =>
   from.operations.some((op) => !to.operations.includes(op)) ||
   (from.operations.includes("updated") && !!to.fields && (!from.fields || from.fields.some((f) => !to.fields!.includes(f))));
 
+/** Whether a webhook's event list may leave out a delivery the one before took. None: every event is taken. */
+const takesLess = (from: string[] = [], to: string[] = []) => to.length > 0 && (from.length === 0 || from.some((name) => !to.includes(name)));
+
 /** What waits on a trigger on hold, a schedule's missed run included; undefined when it isn't on hold. */
 function waitingOn(trigger: Trigger | undefined): number | undefined {
   if (!trigger?.heldAt || !trigger.enabled) return undefined;
@@ -94,7 +101,9 @@ function dropsOf(trigger: Trigger | undefined, config: Edited | undefined): numb
       ? sourceOf(saved) !== sourceOf(config)
       : saved?.kind === "primitive" && config?.kind === "primitive"
         ? watchesLess(saved, config)
-        : saved?.kind === "schedule" && config?.kind === "schedule" && (saved.cron !== config.cron || saved.timezone !== config.timezone);
+        : saved?.kind === "webhook" && config?.kind === "webhook"
+          ? takesLess(saved.events, config.events)
+          : saved?.kind === "schedule" && config?.kind === "schedule" && (saved.cron !== config.cron || saved.timezone !== config.timezone);
   return drops ? waitingOn(trigger) : undefined;
 }
 
@@ -109,7 +118,9 @@ function DropsWaiting({ trigger, config }: { trigger?: Trigger; config: Edited }
         ? t("sheet.dropsMissedRun")
         : config.kind === "primitive"
           ? t("sheet.dropsChanges", { count })
-          : t("sheet.dropsWaiting", { count })}
+          : config.kind === "webhook"
+            ? t("sheet.dropsDeliveries", { count })
+            : t("sheet.dropsWaiting", { count })}
     </p>
   );
 }
@@ -408,6 +419,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
           {starts === "webhook" ? (
             <>
               <WebhookTriggerPanel trigger={trigger} rateCap={rateCap} onRateCap={setRateCap} makeNow={!!created} events={events} />
+              <DropsWaiting trigger={trigger} config={events.config()} />
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeWebhook" />
               {trigger && <Enabled enabled={enabled} onChange={setEnabled} />}
             </>

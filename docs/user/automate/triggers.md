@@ -104,6 +104,7 @@ Editing a trigger on hold leaves it on hold. Some edits drop what waits, and the
 - **Poll**: you change what it reads (its tool, action, arguments, **Items at** or **Item id at**). All its items are dropped.
 - **Table change**: you pick another table, or fewer changes or fields. The changes that the new settings no longer match are dropped.
 - **Schedule**: you change its times or its **Timezone**. The run it missed is dropped.
+- **Webhook**: you change **Only these events**. The deliveries whose event is no longer on the list are dropped.
 
 What waits is dropped too if you turn the trigger off or delete it. When you turn it off, Dispand first asks "Turn off and drop {count} waiting?": choose **Turn off and drop** to go on, or **Keep on hold** to change nothing. The delete confirmation says how many wait.
 
@@ -228,7 +229,7 @@ Dispand never shows the secret again: the sheet says it is set, with **Replace s
 
 Names must match exactly, capital letters included. A list holds at most 50 names, each up to 100 letters, digits and `.` `_` `:` `-`. Leave the field empty to start a Job for every event.
 
-A delivery whose event isn't on the list, or that names none, is filtered: it gets `202` and starts no Job, it isn't stored, and it doesn't count toward the 100 deliveries waiting or the hour's cap. A delivery already waiting when you change the list is refused if its event is no longer on it. If you want the Job of a filtered delivery, add its event to the list, then have the service send it again.
+A delivery whose event isn't on the list, or that names none, is filtered: it gets `202` and starts no Job, it isn't stored, and it doesn't count toward the 100 deliveries waiting or the hour's cap. A delivery already waiting when you change the list is refused at once if its event is no longer on it, which frees its place among the 100. If you want the Job of a filtered delivery, add its event to the list, then have the service send it again.
 
 If you remove the check, or switch to HMAC, while a list is set, every delivery is filtered, and the sheet says so. Check GitHub or Stripe signatures again, or clear the list.
 

@@ -385,6 +385,8 @@
     "dropsWaiting_other": "Saving drops the {{count}} items that wait: they were found under the former settings, and start no Job.",
     "dropsChanges_one": "{{count}} change waits: saving drops it if the new settings no longer match it, and it starts no Job.",
     "dropsChanges_other": "{{count}} changes wait: saving drops those the new settings no longer match, and they start no Job.",
+    "dropsDeliveries_one": "{{count}} delivery waits: saving drops it if its event isn't on the new list, and it starts no Job.",
+    "dropsDeliveries_other": "{{count}} deliveries wait: saving drops those whose event isn't on the new list, and they start no Job.",
     "dropsMissedRun": "1 run waits, for the time this schedule missed: saving drops it, and it starts no Job."
   },
   "try": {

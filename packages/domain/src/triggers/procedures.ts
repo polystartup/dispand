@@ -21,6 +21,7 @@ import {
 } from "../db/schema.ts";
 import { triggerHold } from "../spending/trigger-hold.ts";
 import { deleteTriggers } from "../spending/kept.ts";
+import { webhookEvent } from "../engine/job-def.ts";
 import { lockFires } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
 import { type Message, message, type MessageKey, say, stored } from "../messages/index.ts";
@@ -45,6 +46,7 @@ import {
   configChecked,
   DoneWhen,
   JOB,
+  leavesOut,
   needsPrimitive,
   PollConfig,
   RateCap,
@@ -211,12 +213,26 @@ export function rebaselines(previous: { config: TriggerConfig; enabled: boolean 
   return calls(previous.config) !== calls(config) || (!previous.enabled && enabled);
 }
 
+/** Whether a change gives a webhook trigger another event list. */
+const relists = (previous: TriggerConfig, config: TriggerConfig) => canonicalJson(webhookEvents(previous)) !== canonicalJson(webhookEvents(config));
+
+/** A webhook trigger's waiting deliveries that this config's event list leaves out, by id. */
+async function leftWaiting(db: Db | Tx, triggerId: string, config: TriggerConfig): Promise<string[]> {
+  const waiting = await db
+    .select({ id: pollItems.id, content: pollItems.content })
+    .from(pollItems)
+    .where(and(eq(pollItems.triggerId, triggerId), eq(pollItems.status, "deferred")));
+  return waiting.filter((d) => leavesOut(config, webhookEvent(d.content))).map((d) => d.id);
+}
+
 /**
- * Whether a change loses what a trigger on hold keeps: it is turned off, a poll reads something else (`rebaselines`), or
- * a table-change trigger or a schedule has another config, whose waiting changes or missed time may no longer be its own.
+ * Whether a change loses what a trigger on hold keeps: it is turned off, a poll reads something else (`rebaselines`), a
+ * webhook has another event list, or a table-change trigger or a schedule has another config, whose waiting changes or
+ * missed time may no longer be its own.
  */
 function dropsWaiting(previous: { config: TriggerConfig; enabled: boolean }, config: TriggerConfig, enabled: boolean): boolean {
   if (previous.enabled && !enabled) return true;
+  if (config.kind === "webhook") return relists(previous.config, config);
   return config.kind === "poll" ? rebaselines(previous, config, enabled) : canonicalJson(previous.config) !== canonicalJson(config);
 }
 
@@ -646,14 +662,38 @@ const update = memberProcedure
         throw new ORPCError("CONFLICT", message("triggers.moreWaiting"));
       // What the save loses goes with it, as the person was told: a later save or tick brings none of it back.
       if (drops) await dropLost(tx, context, previous, config, enabled);
-      // Items a poll found waiting under the trigger's old source are never told under the new one.
-      if (rebaselines(previous, config, enabled)) {
-        const waiting = and(eq(pollItems.triggerId, previous.id), eq(pollItems.status, "deferred"));
+      const relisted = relists(previous.config, config);
+      // Items a poll found waiting under the trigger's old source are never told under the new one; a new event list refuses
+      // the waiting deliveries it leaves out now, so they don't keep the places of wanted ones.
+      if (rebaselines(previous, config, enabled) || relisted) {
+        let waiting = and(eq(pollItems.triggerId, previous.id), eq(pollItems.status, "deferred"));
+        if (relisted) {
+          const left = await leftWaiting(tx, previous.id, config);
+          waiting = inArray(pollItems.id, left);
+          if (left.length && !previous.heldAt)
+            // As the scheduler records the ones it refuses; on hold, they are recorded as dropped, below.
+            await recordAudit(tx, {
+              workspaceId: context.access.workspaceId,
+              ownerId: previous.ownerId,
+              actor: { type: "agent", agentId: previous.agentId },
+              action: "job.skipped",
+              resource: { type: "trigger", id: previous.id },
+              result: "refused",
+              details: {
+                triggerId: previous.id,
+                triggerName: previous.name,
+                agentId: previous.agentId,
+                firing: "webhook",
+                reason: "refused",
+                items: left.length,
+              },
+            });
+        }
         // By id first, as every path that locks several takes them (`lockFires`).
         await lockFires(tx, { items: waiting }, "no key update");
         const changed = await tx
           .update(pollItems)
-          .set({ status: "refused", message: stored("engine.fire.changed") })
+          .set({ status: "refused", message: stored(relisted ? "engine.fire.notWatching" : "engine.fire.changed") })
           .where(waiting)
           .returning({ id: pollItems.id });
         if (previous.heldAt && changed.length) await recordTrigger(tx, context, "trigger.dropped", previous, { items: changed.length });
@@ -687,7 +727,7 @@ const update = memberProcedure
           ),
           ...scheduleColumns(config, previous, enabled, now),
           // Its filtered counts are those of its event list.
-          ...(canonicalJson(webhookEvents(previous.config)) === canonicalJson(webhookEvents(config)) ? {} : { webhookFiltered: {} }),
+          ...(relisted ? { webhookFiltered: {} } : {}),
           ...owned,
           changedBy: personOfCall(context) ?? context.actorId,
           updatedAt: now,
@@ -724,7 +764,8 @@ async function refuseMoreWaiting(tx: Tx, row: Pick<Row, "id" | "kind">, expected
 
 /**
  * How many of the items that wait on a trigger on hold a proposed change (its `triggers.update` input), or its deletion
- * (`change` null), would drop now, for the proposal's card. A table change that still watches what waits drops none of it.
+ * (`change` null), would drop now, for the proposal's card. A table change that still watches what waits drops none of it, nor
+ * an event list that names it.
  */
 export async function wouldDrop(
   db: Db,
@@ -736,6 +777,7 @@ export async function wouldDrop(
   if (!row?.heldAt || !row.enabled) return 0;
   const { enabled = true, config = row.config } = change ?? { enabled: false };
   if (!dropsWaiting(row, config, enabled)) return 0;
+  if (enabled && config.kind === "webhook") return (await leftWaiting(db, row.id, config)).length;
   if (!enabled || config.kind !== "primitive") return countWaiting(db, row);
   const waiting = await db
     .select({ tableId: events.tableId, operation: events.operation, changedFieldIds: events.changedFieldIds })
@@ -748,7 +790,8 @@ export async function wouldDrop(
 /**
  * Drops, in the transaction of the save that loses it (`dropsWaiting`), what waits on a trigger: all of it when the save turns
  * the trigger off, and on a table-change trigger on hold what its new config no longer watches. A poll whose source changes
- * starts over in the save (`rebaselines`), recorded there. Recorded as `trigger.dropped`, with how many.
+ * starts over in the save (`rebaselines`), and a webhook's new event list refuses there what it leaves out, recorded there.
+ * Recorded as `trigger.dropped`, with how many.
  */
 async function dropLost(tx: Tx, context: InitialContext & Admitted, previous: Row, config: TriggerConfig, enabled: boolean) {
   const off = previous.enabled && !enabled;

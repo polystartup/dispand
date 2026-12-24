@@ -1230,6 +1230,22 @@ test("TriggerSheet › a webhook just created shows Only these events once its c
   expect(await screen.findByLabelText("Only these events")).toBeTruthy();
 });
 
+test("TriggerSheet › on hold, an event list that takes less says what waits may be dropped and sends the number shown; one that takes more doesn't", async () => {
+  fake.triggers.update.mockRejectedValue(new Error("More arrived"));
+  const { user } = mount({ ...hook("github", ["issues"]), heldAt: new Date(), waiting: 3 });
+  const field = screen.getByLabelText("Only these events");
+  const save = screen.getByRole("button", { name: "Save" });
+  await user.type(field, " push");
+  expect(screen.queryByText(/saving drops/)).toBeNull();
+  await user.click(save);
+  expect(fake.triggers.update.mock.lastCall![0]).not.toHaveProperty("expected");
+  await user.clear(field);
+  await user.type(field, "push");
+  expect(screen.getByText("3 deliveries wait: saving drops those whose event isn't on the new list, and they start no Job.")).toBeTruthy();
+  await user.click(save);
+  expect(fake.triggers.update.mock.lastCall![0]).toMatchObject({ config: { events: ["push"] }, expected: 3 });
+});
+
 test("TriggerSheet › Filtered lists each name with its count and last time, as text, and says when nothing was", () => {
   mount(hook("github"));
   expect(screen.queryByText("Filtered")).toBeNull();

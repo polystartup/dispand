@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { call } from "@orpc/server";
-import { asc, eq, sql } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { audit, pollItems, runs, triggers } from "../db/schema.ts";
 import { NOT_TOOLS } from "../platform/tools.ts";
@@ -11,6 +11,7 @@ import { router } from "../rpc/router.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { asCli, ownerContext, refusing, runnerWithClis } from "../runners/test-support.ts";
 import { MAX_IN_LINE, MAX_WAITING_DELIVERIES, receiveDelivery } from "./webhooks.ts";
+import { wouldDrop } from "./procedures.ts";
 import type { SignatureHeaders } from "./signatures.ts";
 
 async function setup() {
@@ -326,6 +327,68 @@ test("webhook events › the counts keep the 50 latest names, and start again wh
   expect(await s.filtered()).toHaveLength(50);
   await s.only(["issues", "push"]);
   expect(await s.filtered()).toEqual([]);
+});
+
+test("webhook events › with the hour's cap used up, a new list refuses the 100 waiting deliveries it leaves out at once, and a wanted one is accepted", async () => {
+  const s = await fromGitHub();
+  await call(router.triggers.update, { id: s.trigger.id, rateCap: 1 }, { context: s.context });
+  expect(await s.event("issues", "guid-first")).toBe("stored");
+  await s.scheduler.claim();
+  for (let i = 0; i < MAX_WAITING_DELIVERIES; i++) expect(await s.event("push", `guid-${i}`)).toBe("stored");
+  expect(await s.event("issues", "guid-full")).toBe("full");
+  await s.only(["issues"]);
+  expect((await s.items()).filter((i) => i.status === "deferred")).toEqual([]);
+  expect(await s.event("issues", "guid-wanted")).toBe("stored");
+  // The Audit says how many, as when the scheduler refuses them.
+  const skipped = await s.context.db.select().from(audit).where(eq(audit.action, "job.skipped"));
+  expect(skipped.map((r) => [r.result, r.details])).toEqual([
+    ["refused", expect.objectContaining({ triggerId: s.trigger.id, firing: "webhook", reason: "refused", items: MAX_WAITING_DELIVERIES })],
+  ]);
+});
+
+test("webhook events › unwanted deliveries waiting ahead of a wanted one don't delay its Job once the list is set", async () => {
+  const s = await fromGitHub();
+  // Room for one Job at a time: the scheduler looks at one waiting delivery each tick.
+  await call(router.triggers.update, { id: s.trigger.id, concurrency: "one-at-a-time" }, { context: s.context });
+  for (let i = 0; i < 20; i++) expect(await s.event("push", `guid-${i}`)).toBe("stored");
+  expect(await s.event("issues", "guid-wanted")).toBe("stored");
+  await s.only(["issues"]);
+  await s.scheduler.claim();
+  expect((await s.jobs()).map((j) => (j.cause as { itemId: string }).itemId)).toEqual(["key:guid-wanted"]);
+});
+
+test("webhook events › on hold, a new list drops only the waiting deliveries it leaves out, as announced, recorded as dropped", async () => {
+  const s = await fromGitHub();
+  expect(await s.event("push", "guid-1")).toBe("stored");
+  expect(await s.event("issues", "guid-2")).toBe("stored");
+  await call(router.triggers.hold, { id: s.trigger.id }, { context: s.context });
+  const config = { kind: "webhook" as const, events: ["issues"] };
+  expect(await wouldDrop(s.context.db, s.context.workspaceId, s.trigger.id, { config })).toBe(1);
+  // The same events in another order, or a list that takes them all: nothing goes.
+  expect(await wouldDrop(s.context.db, s.context.workspaceId, s.trigger.id, { config: { ...config, events: ["push", "issues"] } })).toBe(0);
+  await s.only(["issues"]);
+  expect((await s.items()).map((i) => [i.itemId, i.status]).sort()).toEqual([
+    ["key:guid-1", "refused"],
+    ["key:guid-2", "deferred"],
+  ]);
+  const rows = await s.context.db
+    .select()
+    .from(audit)
+    .where(inArray(audit.action, ["trigger.dropped", "job.skipped"]));
+  expect(rows.map((r) => [r.action, r.details])).toEqual([["trigger.dropped", expect.objectContaining({ items: 1 })]]);
+});
+
+test("webhook events › the scheduler refuses a waiting delivery the list leaves out", async () => {
+  const s = await fromGitHub();
+  expect(await s.event("push", "guid-1")).toBe("stored");
+  // Written past the procedure, which would refuse it itself.
+  await s.context.db
+    .update(triggers)
+    .set({ config: { kind: "webhook", events: ["issues"] } })
+    .where(eq(triggers.id, s.trigger.id));
+  await s.scheduler.claim();
+  expect(await s.jobs()).toEqual([]);
+  expect((await s.items()).map((i) => i.status)).toEqual(["refused"]);
 });
 
 test("webhook events › a delivery already waiting starts no Job once the list leaves its event out", async () => {
