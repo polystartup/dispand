@@ -42,10 +42,10 @@ export function MoveMenu({
   const [dialog, setDialog] = useState<"pass" | "takeOver" | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   if (!pass && !takeOver) return null;
-  // Back on the button the dialog came from, unless the item has left.
+  // Back on the button the dialog came from, unless the page moved focus as the item left.
   const back = (event: Event) => {
     event.preventDefault();
-    trigger.current?.focus();
+    if (document.activeElement === document.body) trigger.current?.focus();
   };
   return (
     <>

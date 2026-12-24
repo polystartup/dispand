@@ -222,6 +222,7 @@ function RunPage() {
           zone={spending.data?.timeZone}
           manages={manages}
           own={own}
+          movable={current?.workspaceId === check.data.workspaceId}
         />
       </ConversationPerson.Provider>
       {/* `canManage` is the run's starter, whatever their role: the Audit is the workspace's managers' (`audit.list`). */}
