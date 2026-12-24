@@ -10,6 +10,7 @@ import { ChatSessionsProvider } from "../lib/chat-sessions.tsx";
 import { NoWorkspace } from "../components/shell/NoWorkspace.tsx";
 import { isWorkspaceSearchShortcut, WorkspaceSearch } from "../components/shell/WorkspaceSearch.tsx";
 import { Sidebar } from "../components/shell/Sidebar.tsx";
+import { ReaderCantOpen, readerMay } from "../components/shell/RouteStates.tsx";
 import { AuthCard } from "../components/auth/AuthCard.tsx";
 import { Button } from "@/components/ui/button";
 import { UserMenu } from "../components/shell/UserMenu.tsx";
@@ -86,6 +87,7 @@ function Shell() {
   // From the rendered matches, not `location`: that one changes when a navigation starts, before the next page shows.
   const assistant = useRouterState({ select: (state) => state.matches.some((match) => match.routeId === "/_app/assistant") });
   const router = useRouter();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
   const [open, setOpen] = useState(false);
   const leaveDrawerForResult = useRef(false);
   const [search, setSearch] = useState<{ opener?: HTMLElement } | null>(null);
@@ -186,9 +188,7 @@ function Shell() {
                 : "mx-auto max-w-4xl px-5 py-8 has-[[data-wide]]:max-w-6xl has-[[data-fills-screen]]:max-w-none has-[[data-fills-screen]]:p-0 md:px-12 md:py-14"
             }
           >
-            <WhatWaitsHost navigations={router}>
-              <Outlet />
-            </WhatWaitsHost>
+            <WhatWaitsHost navigations={router}>{reader && !readerMay(pathname) ? <ReaderCantOpen /> : <Outlet />}</WhatWaitsHost>
           </main>
         </div>
       </Sheet>

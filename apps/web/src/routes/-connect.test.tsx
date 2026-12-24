@@ -7,6 +7,8 @@ import { afterEach, expect, test, vi } from "vitest";
 import { createI18n } from "../lib/i18n.ts";
 import { ConnectPage } from "./connect/-consent.tsx";
 
+let mine: { organizationId: string; workspaceId: string; name: string; role: "owner" | "manager" | "member" | "reader" }[] = [];
+vi.mock("../lib/workspace.tsx", () => ({ useWorkspaces: () => ({ workspaces: mine, current: mine[0] }) }));
 const HANDLE = "h".repeat(22);
 const ready = (over: Partial<Extract<ConnectView, { state: "ready" }>> = {}): ConnectView => ({
   state: "ready",
@@ -117,4 +119,25 @@ test("a press refused for its workspace says so; one already used reads the requ
   ).toBeTruthy();
   expect(screen.getByText("tool.example. It will send you back to claude.ai.")).toBeTruthy();
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Connect" }).disabled).toBe(true);
+});
+
+test.each([
+  { language: "en", sentence: "Your role is Read-only, so you can’t connect AI apps. Ask a manager to change your role." },
+  { language: "fr", sentence: "Votre rôle est Lecture seule : vous ne pouvez pas connecter d’applications d’IA. Demandez à un manager de changer votre rôle." },
+] as const)("a $language Read-only person is told why they can't connect, instead of the consent", async ({ language, sentence }) => {
+  mine = [{ organizationId: "o", workspaceId: "ws_1", name: "Operations", role: "reader" }];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json(ready({ workspaces: [] }))),
+  );
+  render(
+    <I18nextProvider i18n={createI18n(language)}>
+      <QueryClientProvider client={new QueryClient()}>
+        <ConnectPage handle={HANDLE} />
+      </QueryClientProvider>
+    </I18nextProvider>,
+  );
+  expect(await screen.findByText(sentence)).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
+  mine = [];
 });

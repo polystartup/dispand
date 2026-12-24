@@ -5,6 +5,8 @@ import { useTranslation } from "react-i18next";
 import { AuthCard, FormError } from "../../components/auth/AuthCard.tsx";
 import { SignInForm } from "../../components/auth/SignInForm.tsx";
 import { useHydratedMark } from "../../lib/hydrated-mark.ts";
+import { isReader } from "../../lib/roles.ts";
+import { useWorkspaces } from "../../lib/workspace.tsx";
 
 // The consent page an AI host's authorize leads to (`/connect/authorize`). What it shows and the
 // press are the pending request's own calls (`/connect/request/<handle>`): the handle names a
@@ -59,6 +61,9 @@ function Consent({ handle, view, onLost }: Readonly<{ handle: string; view: Extr
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const place = view.workspaces.find((w) => w.workspaceId === workspaceId);
+  // The server lists no workspace for a Read-only person: this page says why, rather than "ask to be invited".
+  const { workspaces } = useWorkspaces();
+  const readOnly = view.workspaces.length === 0 && workspaces.some((w) => isReader(w.role));
 
   async function press(body: { workspaceId: string } | { cancel: true }) {
     setBusy(true);
@@ -91,6 +96,12 @@ function Consent({ handle, view, onLost }: Readonly<{ handle: string; view: Extr
   const noModel = !!place && !place.hasModel;
   const managers = new Intl.ListFormat(i18n.language).format(place?.managers ?? []);
 
+  if (readOnly)
+    return (
+      <AuthCard title={t("connect.title", { client })} subtitle={who}>
+        <p role="status">{t("connect.readOnly")}</p>
+      </AuthCard>
+    );
   return (
     <AuthCard title={t("connect.title", { client })} subtitle={who}>
       <form
