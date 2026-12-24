@@ -393,6 +393,15 @@ test("rows_import_file: an agent imports a CSV file of a table it works on, by i
     ok: true,
     output: { added: 2, sheets: ["2025", "2026"], sheet: "2026", emptyFormulas: [{ column: 1, count: 1 }] },
   });
+  // A sheet refused names the others, so the agent can ask for one.
+  const cover = xlsx([
+    ["Cover", `<row r="1">${textCell("Report")}</row>`],
+    ["Data", `<row r="1">${textCell("Name")}</row><row r="2">${textCell("Ada")}</row>`],
+  ]);
+  const covered = (await call(router.files.upload, { tableId: table.id, file: new File([cover], "c.xlsx") }, { context })).id;
+  expect(JSON.stringify(await callPlatformTool(context, job, "rows_import_file", { tableId: table.id, attachmentId: covered, dryRun: true }))).toContain(
+    "Cover and Data",
+  );
   // A person sends the file itself.
   await expect(call(router.rows.importFile, { tableId: table.id, attachmentId: mine, dryRun: true }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });

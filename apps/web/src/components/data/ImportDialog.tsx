@@ -1,4 +1,6 @@
+import type { Message } from "@dispand/domain";
 import { type FieldSchema, IMPORTABLE_TYPES } from "@dispand/domain/data/fields";
+import { ORPCError } from "@orpc/client";
 import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Upload } from "lucide-react";
@@ -41,6 +43,12 @@ function FileInput({ disabled, onChange }: { disabled: boolean; onChange: (file:
 
 /** The workbook's sheets that hold a value and the one read, as the server last said: kept while another is read. */
 type Book = { sheets: string[]; sheet?: string };
+
+/** The same from the refusal of a sheet that can't be imported, which names them where there are others. */
+function refusedBook(error: unknown): Book | null {
+  const { values } = ((error instanceof ORPCError && error.data) || {}) as Partial<Message>;
+  return Array.isArray(values?.sheets) ? { sheets: values.sheets, sheet: String(values.sheet) } : null;
+}
 
 /** Which sheet of a workbook to read, where there is a choice. */
 function SheetSelect({ book, disabled, onChange }: { book: Book | null; disabled: boolean; onChange: (sheet: string) => void }) {
@@ -91,6 +99,7 @@ export function ImportDialog({ tableId, name, fields, onClose }: { tableId: stri
     check.mutate(
       { tableId, file: next, sheet, map: nextMap, dryRun: true },
       {
+        onError: (err) => setBook((shown) => refusedBook(err) ?? shown),
         // The server's guess, with dates and numbers written as in the person's language: counted again if that changes it.
         onSuccess: (p) => {
           setPreview(p);
@@ -293,7 +302,10 @@ export function ImportTableButton() {
     // A name is asked for, and this makes nothing: the file's does.
     read.mutate(
       { name: next.name.slice(0, 100), file: next, sheet, dryRun: true },
-      { onSuccess: (r) => setBook({ sheets: r.sheets, sheet: r.sheet ?? undefined }) },
+      {
+        onError: (err) => setBook((shown) => refusedBook(err) ?? shown),
+        onSuccess: (r) => setBook({ sheets: r.sheets, sheet: r.sheet ?? undefined }),
+      },
     );
   };
   const close = () => {
