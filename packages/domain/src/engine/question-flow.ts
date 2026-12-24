@@ -15,7 +15,7 @@ import { TURN_LIMIT } from "../cloud/builtins.ts";
 import { answerWithoutWords } from "../retention/words.ts";
 import type { SecretBox } from "../secrets.ts";
 import { meter } from "../telemetry/index.ts";
-import { mayReceive, reachedAt, staysPut, TAKE_OVER_MS } from "../questions/receive.ts";
+import { mayReceive, reachedAt, staysPut, takeOverAfter } from "../questions/receive.ts";
 import { manages } from "../workspace/authorize.ts";
 import { addresseeOf } from "./addressee.ts";
 import { answerText, REPLIED } from "./answers.ts";
@@ -174,7 +174,7 @@ export class QuestionFlow {
 
   /**
    * A person moves a waiting item (`questions/receive.ts` says which, and to whom): its addressee passes it to `to`, or a
-   * manager takes over (`to` themselves) one that waited `TAKE_OVER_MS` for the same person. All of it is read in the
+   * manager takes over (`to` themselves) one that waited `takeOverAfter` for the same person. All of it is read in the
    * transaction that writes, once the item is checked at use as an answer checks it. Its new addressee has it as their
    * own: a Question for a fresh 72 h, then on along its chain past everyone it asked; an Approval with no deadline.
    */
@@ -197,7 +197,7 @@ export class QuestionFlow {
         if (!(await manages(tx, run!.workspaceId, by))) return new EngineError("FORBIDDEN", message("workspace.managerOnly"));
         // Settled, or moved on, by that check: it waits no more, or only starts to for someone else.
         if (holder === null && q.addresseeId) return notPending;
-        if (holder !== q.addresseeId || Date.now() - (await reachedAt(tx, run!.workspaceId, q)).getTime() < TAKE_OVER_MS)
+        if (holder !== q.addresseeId || Date.now() - (await reachedAt(tx, run!.workspaceId, q)).getTime() < takeOverAfter.ms)
           return new EngineError("INVALID", message("questions.move.tooSoon"));
       }
       if (!(await mayReceive(tx, to, q))) return new EngineError("INVALID", message("questions.move.receiver"));

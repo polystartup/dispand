@@ -111,6 +111,13 @@ test("a shorter first hop only in development, as a number of milliseconds", () 
     expect(() => loadServerConfig({ DATABASE_URL: "pglite://memory", DISPAND_STARTER_HOP_MS: bad }, "development")).toThrow("DISPAND_STARTER_HOP_MS");
 });
 
+test("a shorter wait before a take over only in development, as a number of milliseconds", () => {
+  expect(loadServerConfig({ ...full, DISPAND_TAKE_OVER_MS: "1000" }, "production").takeOverMs).toBeUndefined();
+  expect(loadServerConfig({ DATABASE_URL: "pglite://memory", DISPAND_TAKE_OVER_MS: "1000" }, "development").takeOverMs).toBe(1000);
+  for (const bad of ["0", "-5", "soon"])
+    expect(() => loadServerConfig({ DATABASE_URL: "pglite://memory", DISPAND_TAKE_OVER_MS: bad }, "development")).toThrow("DISPAND_TAKE_OVER_MS");
+});
+
 test("DISPAND_TRACE_URL is optional, and an http(s) URL with {traceId} when set", () => {
   expect(loadServerConfig(full, "production").traceUrl).toBeUndefined();
   expect(loadServerConfig({ ...full, DISPAND_TRACE_URL: "https://traces.example.com/trace/{traceId}" }, "production").traceUrl).toBe(

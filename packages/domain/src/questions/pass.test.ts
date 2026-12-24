@@ -368,8 +368,7 @@ describe("taking over an item", () => {
   test("the Job's page says since when an item waits on someone else, and whether its reader may take it over now", async () => {
     const s = await setup();
     const id = await s.ask("approval");
-    const seen = async (as: typeof s.context) =>
-      (await call(router.runs.get, { runId: s.runId }, { context: as })).questions.find((q) => q.id === id)!;
+    const seen = async (as: typeof s.context) => (await call(router.runs.get, { runId: s.runId }, { context: as })).questions.find((q) => q.id === id)!;
     expect(await seen(s.noor)).toMatchObject({ waitsFor: s.ownerId, takeOver: false });
     await s.waited(id);
     const day = await seen(s.noor);
