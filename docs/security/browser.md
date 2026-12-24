@@ -162,7 +162,7 @@
   nobody else, that such a person belongs elsewhere, without naming where) and the setup code's reset, below.
   **Accepted:** a member whose two-factor the owner turned off signs in with the password alone until they turn it on again.
 - **Signing in, signing out and changing a password leave Audit rows, with no address and no device.** Each workspace the person
-  can open gets `profile.signedIn` once a sign-in made its session (after the code, with two-factor on), `profile.signedOut` or
+  can open gets `profile.signedIn` once a sign-in made its session (after the code, with two-factor sign-in on), `profile.signedOut` or
   `profile.passwordChanged`: ids only, never an IP address, a user agent or an e-mail address. A refused sign-in leaves none, and a
   row that can't be written stops nothing. Managers of those workspaces read them; they may filter the Audit by person and
   download it (`audit.download`, which leaves its own row when it gave any), and an agent may do neither. An agent that reads the Audit

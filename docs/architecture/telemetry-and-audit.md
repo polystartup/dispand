@@ -171,7 +171,7 @@
   scheduler (an end found at use: refresh tokens gone, access lost) is the actor.
   What a person does to their own account through Better Auth is written through one callback (`AuthOptions.audit`, built by the
   app on the domain database with `auditPerson`), one row per workspace they can open, on the `user` resource: `profile.signedIn`
-  for a completed sign-in only (an email and password that made a session, or the two-factor code or backup code that did;
+  for a completed sign-in only (an email and password that made a session, or the two-factor sign-in code or backup code that did;
   never the password step before a code, nor any other session the server makes, as a password change that signs out the
   other devices does), `profile.signedOut`, `profile.passwordChanged` (Your profile's form; the setup code's reset writes
   `profile.passwordReset`), and `profile.twoFactorEnabled` and `profile.twoFactorDisabled`. None holds an IP address, a device or a
