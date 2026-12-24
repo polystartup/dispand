@@ -45,8 +45,8 @@ export type HarnessFacts = {
   key: boolean;
   /** A budget holds this Job's metered work on it now: never on an endpoint that doesn't charge. */
   held: boolean;
-  /** The requester's live enrollment on this CLI's runner: `ok`, or `signIn` when it must be signed in again; null: none. */
-  enrollment: "ok" | "signIn" | null;
+  /** The requester's live enrollment on this CLI's runner: `ok`, `signIn` when it must be signed in again, or `planLimit` when their own limit on it holds; null: none. */
+  enrollment: "ok" | "signIn" | "planLimit" | null;
 };
 
 export type Candidate = {
@@ -55,7 +55,7 @@ export type Candidate = {
   model: string | null;
   billing: Billing;
   /** Why it can't take the work now; absent: available. */
-  blocked?: "busy" | "offline" | "signIn" | "budget";
+  blocked?: "busy" | "offline" | "signIn" | "planLimit" | "budget";
 };
 
 const providerOf = (kind: HarnessFacts["kind"]) =>
@@ -92,8 +92,8 @@ export function matches(rule: ModelRule, harnesses: readonly HarnessFacts[]): Ca
         const blocked =
           billing === "workspace" && h.held
             ? "budget"
-            : billing === "user" && h.enrollment === "signIn"
-              ? "signIn"
+            : billing === "user" && (h.enrollment === "signIn" || h.enrollment === "planLimit")
+              ? h.enrollment
               : !h.online
                 ? "offline"
                 : !h.free

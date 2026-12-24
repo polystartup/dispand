@@ -1,7 +1,19 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { agents, audit, harnesses, modelPrices, runners, runs, spendingLimits, stepRuns, subscriptionEnrollments } from "../db/schema.ts";
+import {
+  agents,
+  audit,
+  harnesses,
+  modelPrices,
+  runners,
+  runs,
+  spendingLimits,
+  stepRuns,
+  subscriptionEnrollments,
+  subscriptionLimits,
+  subscriptionPlanCaps,
+} from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { JOB_STEP } from "../engine/job-def.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
@@ -12,6 +24,7 @@ import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import type { ModelRule } from "./match.ts";
+import { availableNow } from "./resolve.ts";
 
 // A "Match tags" agent (`models/resolve.ts`): Mia enrolled her Codex subscription on the runner, which has no OpenAI
 // model key; the workspace also has an OpenAI API harness. The Codex harness takes one session at a time.
@@ -151,6 +164,49 @@ test("with the budget spent, a Job waits for the busy endpoint that doesn't char
     expect(waiting.candidates!.map((c) => c.harnessId)).toContain(local.id);
     expect(waiting.queuedAt).not.toBeNull();
   }
+});
+
+test("a subscription at its person's own limit is passed over for the key, and a subscription-only rule waits for it, never on a key", async () => {
+  const { context, codex, api, setRule, job } = await setup();
+  await context.db
+    .insert(subscriptionPlanCaps)
+    .values({ workspaceId: context.workspaceId, userId: "mia", harness: "codex", identity: `sha256:${"a".repeat(64)}`, caps: { "300": 80 } });
+  await context.db.insert(subscriptionLimits).values({
+    enrollmentId: "enr_1",
+    workspaceId: context.workspaceId,
+    userId: "mia",
+    limits: { windows: [{ minutes: 300, usedPercent: 80, resetsAt: Date.now() + 3_600_000 }], reached: false },
+    reportedAt: new Date(),
+  });
+  await setRule(rule({ provider: ["openai"] }));
+  const keyed = await job("mia");
+  expect(keyed.matched).toMatchObject({ harnessId: api.id, billing: "workspace" });
+  expect(keyed.status).toBe("running");
+  await setRule(rule({ billing: ["user"] }));
+  const waiting = await job("mia");
+  expect(waiting.matched).toMatchObject({ harnessId: codex.id, billing: "user" });
+  expect(waiting).toMatchObject({ status: "pending", working: false, queuedAt: null, placement: { kind: "personal" }, pendingAction: { paused: "planLimit" } });
+});
+
+test("a waiting step is never handed a subscription at its person's own limit, and is again once the limit is off", async () => {
+  const { context, codex, setRule, job } = await setup();
+  await setRule(rule({ billing: ["user"] }));
+  const step = await job("mia");
+  const [run] = await context.db.select().from(runs).where(eq(runs.id, step.runId));
+  const [h] = await context.db.select({ runnerId: harnesses.runnerId }).from(harnesses).where(eq(harnesses.id, codex.id));
+  const offer = { harnessId: codex.id, model: null, effort: null, billing: "user" as const, runnerId: h!.runnerId, bypass: false };
+  expect(await availableNow(context.db, run!, step.id, offer)).toMatchObject({ kind: "personal", enrollmentId: "enr_1" });
+  await context.db.insert(subscriptionPlanCaps).values({ workspaceId: context.workspaceId, userId: "mia", harness: "codex", caps: { "300": 80 } });
+  await context.db.insert(subscriptionLimits).values({
+    enrollmentId: "enr_1",
+    workspaceId: context.workspaceId,
+    userId: "mia",
+    limits: { windows: [{ minutes: 300, usedPercent: 85, resetsAt: Date.now() + 3_600_000 }], reached: false },
+    reportedAt: new Date(),
+  });
+  expect(await availableNow(context.db, run!, step.id, offer)).toBeNull();
+  await context.db.update(subscriptionPlanCaps).set({ caps: {} });
+  expect(await availableNow(context.db, run!, step.id, offer)).toMatchObject({ kind: "personal" });
 });
 
 test("a step keeps its choice once made: a Job holds the rule it started with, and a new rule fails only new Jobs", async () => {

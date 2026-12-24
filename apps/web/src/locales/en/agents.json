@@ -653,7 +653,8 @@
       "busy": "Busy",
       "offline": "Offline",
       "signIn": "Sign in again",
-      "budget": "Budget reached"
+      "budget": "Budget reached",
+      "planLimit": "Past your limit"
     },
     "emptySave": "Select at least one tag before saving."
   }
