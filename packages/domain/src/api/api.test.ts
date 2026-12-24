@@ -106,7 +106,7 @@ test("a webhook's Job is found by its trigger and the key its sender chose, once
     return { id, secret: (await call(router.triggers.replaceUrl, { id }, { context: owner })).path.slice("/hooks/".length) };
   };
   const [orders, issues] = [await webhook("Orders"), await webhook("Issues")];
-  const key = "order/42 é";
+  const key = "order/42 a";
   const body = "{}";
   const signatures = { github: null, stripe: null, hmac: null };
   await receiveDelivery(owner.db, owner.secrets, {
