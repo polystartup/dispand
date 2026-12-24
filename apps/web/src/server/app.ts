@@ -304,7 +304,8 @@ async function start(): Promise<App> {
     .then(async (db) => {
       // Development only (`DISPAND_UNLIMITED_WORKSPACES`): e2e tests of several workspaces.
       if (config.unlimitedWorkspaces) await db.execute("alter table workspaces disable trigger workspaces_limit");
-      return buildApp(db, config);
+      // Development only (`DISPAND_DEV_PLUGIN_SCANS`): a stand-in scanner, never loaded otherwise.
+      return buildApp(db, config, config.devPluginScans ? { pluginScans: (await import("./dev-plugin-scans.ts")).devPluginScans() } : {});
     })
     .catch((error: unknown) => {
       delete globalForApp.__dispandBuilt;

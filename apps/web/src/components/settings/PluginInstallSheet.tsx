@@ -1,5 +1,5 @@
 import { visibleText } from "@dispand/domain/visible-text";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useText } from "../../lib/message.ts";
@@ -13,12 +13,26 @@ import { refusal } from "../../lib/refusal.ts";
 import { box, Check, FormField, Section, toggled } from "./parts.tsx";
 import { useDefinitionPicks } from "./PluginDefinitionPicks.tsx";
 import { CommunityNote, RunsNatively } from "./PluginNative.tsx";
+import { acceptedScan, asScan, PluginScan, restartScanPolls, scanAllows, useLiveScan } from "./PluginScan.tsx";
+import { useWorkspaces } from "../../lib/workspace.tsx";
 
 type Preview = Awaited<ReturnType<typeof api.plugins.preview>>;
 
 /** The install sheet of a plugin: what it brings (skills and agents ticked by default, MCP servers not), and what is never imported. Mount it only while open. */
-export function PluginInstallSheet({ marketplaceId, entryName, onClose }: { marketplaceId: string; entryName: string; onClose: () => void }) {
+export function PluginInstallSheet({
+  marketplaceId,
+  entryName,
+  description,
+  onClose,
+}: {
+  marketplaceId: string;
+  entryName: string;
+  /** The entry's description, quoted on the scan's card as the plugin's own words. */
+  description?: string | null;
+  onClose: () => void;
+}) {
   const { t } = useTranslation("plugins");
+  const queryClient = useQueryClient();
   // Read once per opening, and again only on a CONFLICT (`reread`): an install's invalidation of the plugins
   // queries doesn't fetch the repository again under the open sheet, and a closed sheet keeps no copy for the next opening to show unread.
   const preview = useQuery({ ...orpc.plugins.preview.queryOptions({ input: { marketplaceId, entryName } }), retry: false, staleTime: "static", gcTime: 0 });
@@ -27,6 +41,20 @@ export function PluginInstallSheet({ marketplaceId, entryName, onClose }: { mark
   const reread = (message: string) => {
     setChanged(message);
     void preview.refetch();
+  };
+  // Scan again: the entry read again, and its scan asked for again.
+  const [again, setAgain] = useState(false);
+  const scanAgain = async () => {
+    setAgain(true);
+    try {
+      const read = await api.plugins.preview({ marketplaceId, entryName, scanAgain: true });
+      queryClient.setQueryData(orpc.plugins.preview.queryKey({ input: { marketplaceId, entryName } }), read);
+      await restartScanPolls(queryClient);
+    } catch (e) {
+      setChanged(refusal(e, t("install.readFailed")));
+    } finally {
+      setAgain(false);
+    }
   };
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
@@ -42,9 +70,13 @@ export function PluginInstallSheet({ marketplaceId, entryName, onClose }: { mark
             </p>
           )}
           {preview.data ? (
-            // A new read starts the form over: nothing stays ticked from the old one.
+            // A new read of other content starts the form over: nothing stays ticked from the old one. The same content
+            // with another scan state (read again after its scan finished) keeps what was ticked and typed.
             <InstallForm
-              key={preview.data.reviewed}
+              key={preview.data.digest ?? preview.data.reviewed}
+              description={description}
+              again={again}
+              onScanAgain={() => void scanAgain()}
               marketplaceId={marketplaceId}
               entryName={entryName}
               preview={preview.data}
@@ -68,16 +100,26 @@ function InstallForm({
   marketplaceId,
   entryName,
   preview,
+  description,
+  again,
+  onScanAgain,
   onClose,
   onChanged,
 }: {
   marketplaceId: string;
   entryName: string;
   preview: Preview;
+  description?: string | null;
+  again: boolean;
+  onScanAgain: () => void;
   onClose: () => void;
   onChanged: (message: string) => void;
 }) {
   const { t } = useTranslation("plugins");
+  const workspace = useWorkspaces().current;
+  const manages = workspace?.role === "owner" || workspace?.role === "manager";
+  const live = useLiveScan(preview.digest, asScan(preview.scan));
+  const scan = live.scan;
   const text = useText();
   const harnesses = useQuery(orpc.harnesses.list.queryOptions());
   const install = useMutation(orpc.plugins.install.mutationOptions());
@@ -97,7 +139,7 @@ function InstallForm({
   const definitionPicks = useDefinitionPicks(preview.definitions, harnesses.data, true);
   const setSetting = (server: string, name: string, value: string) => setSettings((prev) => ({ ...prev, [server]: { ...prev[server], [name]: value } }));
 
-  async function submit() {
+  async function submit(unscanned = false) {
     setError(null);
     const mcpServers = httpServers.map((s) => s.name).filter((n) => servers.has(n));
     try {
@@ -107,6 +149,7 @@ function InstallForm({
         skills: preview.skills.map((s) => s.name).filter((n) => skills.has(n)),
         mcpServers,
         reviewed: preview.reviewed,
+        ...(unscanned ? { scan: "unscanned" as const } : acceptedScan(scan)),
         ...(native ? { nativeInstall: true } : {}),
         agents: preview.agents.map((a) => a.name).filter((n) => agents.has(n)),
         ...(agents.size > 0 ? { harnessId } : {}),
@@ -124,7 +167,9 @@ function InstallForm({
       if (!notes.length) onClose();
     } catch (e) {
       const message = refusal(e, t("install.failed"));
-      if (typeof e === "object" && e !== null && "code" in e && e.code === "CONFLICT") onChanged(message);
+      // Its scan finished, or changed, since it was shown: read again, and say so in the scan's words.
+      if (scanChanged(e)) onChanged(t("scan.finishedMeanwhile"));
+      else if (typeof e === "object" && e !== null && "code" in e && e.code === "CONFLICT") onChanged(message);
       else setError(message);
     }
   }
@@ -132,6 +177,39 @@ function InstallForm({
   const { definitions } = preview;
   const defined = definitions.primitives.length + definitions.agents.length + definitions.triggers.length;
   const picked = skills.size + servers.size + agents.size;
+  // What the form needs before it can be sent, with a scan or without one.
+  const complete = (picked > 0 || defined > 0 || native) && (agents.size === 0 || !!harnessId);
+  const runsCode = preview.mcpServers.some((s) => s.type === "stdio") || preview.runsNatively.length > 0;
+  const scanBlock = scan && preview.digest && preview.by && (
+    <>
+      {!manages && <p className="text-[13px] text-muted">{t("member.install", { workspace: workspace?.name ?? "" })}</p>}
+      <PluginScan
+        scan={scan}
+        by={preview.by}
+        digest={preview.digest}
+        says={description}
+        action="install"
+        manages={manages}
+        runsCode={runsCode}
+        unknown={live.unknown}
+        busy={install.isPending || again}
+        ready={complete}
+        onScanAgain={onScanAgain}
+        onUnscanned={() => void submit(true)}
+      />
+    </>
+  );
+  // Malware, or a member reading the scan: nothing to pick and no way to install it, only the scan and Close.
+  if (scan && scanBlock && (!manages || (scan.status === "scanned" && scan.verdict === "malicious"))) {
+    return (
+      <div className="space-y-6">
+        {scanBlock}
+        <Button type="button" variant="secondary" onClick={onClose}>
+          {t("blocked.close")}
+        </Button>
+      </div>
+    );
+  }
   if (setupNotes.length) {
     return (
       <div className="space-y-4">
@@ -160,6 +238,7 @@ function InstallForm({
         void submit();
       }}
     >
+      {scanBlock}
       <Section id="install-skills" title={t("install.skills")}>
         {preview.skills.length === 0 ? (
           <p className="text-[13px] text-faint">{t("install.noSkill")}</p>
@@ -299,7 +378,7 @@ function InstallForm({
         </p>
       )}
       <div className="flex items-center gap-2">
-        <SaveButton pending={install.isPending} disabled={(picked === 0 && defined === 0 && !native) || (agents.size > 0 && !harnessId)}>
+        <SaveButton pending={install.isPending} disabled={!complete || !scanAllows(scan)}>
           {install.isPending ? t("install.installing") : t("install.submit")}
         </SaveButton>
         <Button type="button" variant="ghost" onClick={onClose}>
@@ -309,3 +388,7 @@ function InstallForm({
     </form>
   );
 }
+
+/** A write refused because the scan it named isn't the content's scan now (`plugins.scan.changed`). */
+export const scanChanged = (e: unknown) =>
+  typeof e === "object" && e !== null && "data" in e && (e as { data?: { key?: string } }).data?.key === "plugins.scan.changed";

@@ -61,3 +61,59 @@ test("single-select commits the choice id, and Clear empties it", async () => {
   await user.click(screen.getByRole("button", { name: "Clear" }));
   expect(onCommit).toHaveBeenLastCalledWith(null);
 });
+
+const stages = field("single-select", [
+  { id: "c_new", label: "New" },
+  { id: "c_live", label: "Live" },
+  { id: "c_won", label: "Won" },
+  { id: "c_wait", label: "Waiting" },
+]);
+const focused = () => document.activeElement?.textContent;
+
+test("the arrows, Home and End move in a choice list without choosing", async () => {
+  const { onCommit, user } = setup(stages);
+  expect(focused()).toBe("New");
+  await user.keyboard("{ArrowUp}");
+  expect(focused()).toBe("New");
+  await user.keyboard("{ArrowDown}{ArrowDown}");
+  expect(focused()).toBe("Won");
+  await user.keyboard("{ArrowUp}");
+  expect(focused()).toBe("Live");
+  await user.keyboard("{End}");
+  expect(focused()).toBe("Waiting");
+  await user.keyboard("{ArrowDown}");
+  expect(focused()).toBe("Waiting");
+  await user.keyboard("{Home}");
+  expect(focused()).toBe("New");
+  expect(onCommit).not.toHaveBeenCalled();
+});
+
+test("typing a letter in a choice list goes to the next choice that starts with it", async () => {
+  const { user } = setup(stages);
+  await user.keyboard("w");
+  expect(focused()).toBe("Won");
+  await user.keyboard("w");
+  expect(focused()).toBe("Waiting");
+  await user.keyboard("w");
+  expect(focused()).toBe("Won");
+  await user.keyboard("z");
+  expect(focused()).toBe("Won");
+});
+
+test.each([" ", "{Enter}"])("'%s' chooses the focused choice", async (key) => {
+  const { onCommit, user } = setup(stages);
+  await user.keyboard(`{ArrowDown}${key}`);
+  expect(onCommit).toHaveBeenCalledExactlyOnceWith("c_live");
+});
+
+test("a choice list is one Tab stop: its chosen option, then the one the arrows reached", async () => {
+  const user = userEvent.setup();
+  render(<CellEditor field={stages} value="c_live" inline={false} onCommit={() => {}} onCancel={() => {}} />);
+  await user.tab();
+  expect(focused()).toBe("Live");
+  await user.keyboard("{ArrowDown}");
+  await user.tab();
+  expect(focused()).toBe("Clear");
+  await user.tab({ shift: true });
+  expect(focused()).toBe("Won");
+});

@@ -3,6 +3,7 @@ import { ArrowUp, MessageSquarePlus, Paperclip, Square } from "lucide-react";
 import { type ComponentProps, type ReactElement, type ReactNode, useEffect, useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { touchOnly } from "@/lib/touch";
 import { AssistantInput } from "../assistant/AssistantInput.tsx";
 import { ComposerAttachment } from "./Attachment.tsx";
 import { useDictation } from "./Dictation.tsx";
@@ -113,7 +114,7 @@ export function ChatComposer({
       placeholder={over ? t("over") : t(!shared ? "message" : window.matchMedia("(max-width: 639px)").matches ? "messageSharedShort" : "messageShared")}
       onKeyDown={(e) => {
         // The stock input blocks Enter during a turn without a queue; Dispand accepts steering.
-        if (running && canSend && e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing) {
+        if (running && canSend && e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing && !touchOnly()) {
           e.preventDefault();
           e.currentTarget.closest("form")?.requestSubmit();
         }
@@ -208,7 +209,9 @@ export function ChatComposer({
           </div>
         </ComposerPrimitive.Root>
       </ComposerPrimitive.AttachmentDropzone>
-      {!waiting && !locked && <p className="mx-auto mt-2 hidden max-w-[50rem] px-1 text-xs text-faint md:block">{t("hintSend")}</p>}
+      {!waiting && !locked && (
+        <p className="mx-auto mt-2 hidden max-w-[50rem] px-1 text-xs text-faint md:block pointer-coarse:not-any-pointer-fine:hidden">{t("hintSend")}</p>
+      )}
     </div>
   );
 }

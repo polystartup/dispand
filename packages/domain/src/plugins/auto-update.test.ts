@@ -83,6 +83,7 @@ async function setUp() {
   const during: { then?: () => Promise<unknown>; check?: (digest: string) => Promise<unknown> } = {};
   const offer: { latest: { sha: string; digest: string } | null } = { latest: null };
   const scans: PluginScans = {
+    by: { name: "Scanner", contact: "scans@example.com" },
     stateOf: async (digest) => (await during.then?.(), states[digest] ?? { status: "pending" }),
     scanOf: async (digest) => (await during.check?.(digest), states[digest] ?? null),
     latestScanned: async () => offer.latest,

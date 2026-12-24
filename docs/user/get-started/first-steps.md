@@ -76,7 +76,7 @@ The other settings (skills, tools, what its Jobs may do with tables, memory, who
 
 1. In the sidebar, choose **New conversation**.
 2. Choose the button by the message box that shows the agent and model (Stem at first), then pick your agent in its **Agents** column. See [Chat with agents](../agents/chats.md#start-a-conversation).
-3. Type a message in the **Message** box. **Enter** sends it, **Shift+Enter** makes a new line.
+3. Type a message in the **Message** box. **Enter** sends it, **Shift+Enter** makes a new line. On a phone or a tablet with no mouse or trackpad, the Return key makes a new line: tap the send button (the arrow).
 
 The agent answers in the conversation. If you send a message while it is working, the message is queued and sends when it finishes its turn. The stop button, a square beside the message box, interrupts the current turn. More in [Chat with agents](../agents/chats.md).
 
