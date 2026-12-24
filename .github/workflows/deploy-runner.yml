@@ -18,6 +18,12 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run of its older commit; other events (merge queue, main,
+# a release) each get a group of their own, so nothing else is cancelled or held.
+concurrency:
+  group: deploy-runner-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   cloud-init:
     runs-on: ubuntu-latest
