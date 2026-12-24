@@ -5,6 +5,8 @@
   "description": "A small law firm's workspace: clients, their matters and the research on them.",
   "license": "Apache-2.0",
   "extensions": {
-    "com.dispand": { "description": "Tables for clients, matters and research, agents that take in client mail, research and draft, and the triggers that start them." }
+    "com.dispand": {
+      "description": "Tables for clients, matters and research, agents that take in client mail, research and draft, and the triggers that start them."
+    }
   }
 }

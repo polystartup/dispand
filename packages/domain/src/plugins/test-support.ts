@@ -22,9 +22,9 @@ export function writeTree(dir: string, files: Record<string, FixtureFile>): void
   }
 }
 
-/** The law-firm fixture (`fixtures/law-firm/`, an Agent Plugins plugin with `com.dispand` definitions), as files to write. */
+/** The law-firm example (`examples/law-firm/` at the repository root, an Agent Plugins plugin with `com.dispand` definitions), as files to write. */
 export function lawFirm(): Record<string, string> {
-  const root = fileURLToPath(new URL("./fixtures/law-firm/", import.meta.url));
+  const root = fileURLToPath(new URL("../../../../examples/law-firm/", import.meta.url));
   return Object.fromEntries(
     readdirSync(root, { recursive: true, withFileTypes: true })
       .filter((d) => d.isFile())
