@@ -13,6 +13,7 @@ vi.mock("../lib/auth-call.ts", async (original) => ({
   signOut: vi.fn(),
   saveLanguage: vi.fn(),
   saveLastWorkspace: async () => null,
+  linkedProviders: async () => [],
   twoFactorState: async () => ({ on: false, email: "ada@example.com" }),
 }));
 const { fake } = await import("../test/fake-api.ts");
@@ -23,7 +24,7 @@ afterEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
 });
-async function open(desktop = true, workspaces: Workspace[] = [workspaceA, workspaceB], pending?: Promise<void>) {
+async function open(desktop = true, workspaces: Workspace[] = [workspaceA, workspaceB], pending?: Promise<void>, search = "") {
   vi.stubGlobal("scrollTo", vi.fn());
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: desktop && query === "(min-width: 768px)",
@@ -69,7 +70,7 @@ async function open(desktop = true, workspaces: Workspace[] = [workspaceA, works
   );
   const router = createRouter({
     routeTree: root.addChildren([app.addChildren(routes) as never]),
-    history: createMemoryHistory({ initialEntries: [`/?w=${workspaces[0]!.workspaceId}`] }),
+    history: createMemoryHistory({ initialEntries: [`/?w=${workspaces[0]!.workspaceId}${search}`] }),
   });
   await act(async () => {
     render(<RouterProvider router={router as never} />);
@@ -117,6 +118,18 @@ test("workspace settings follow account preferences and a single picker restores
   expect(within(picker).getByRole("button", { name: "Beta" })).toBeTruthy();
   await user.keyboard("{Escape}");
   await waitFor(() => expect(document.activeElement).toBe(opener));
+});
+
+test("back from a refused provider link, Your profile says so once: closed and opened again, it says nothing", async () => {
+  fake.auth.status.mockResolvedValue({ needsSetup: false, enrollsAccounts: true, providers: [{ id: "google", name: "Google" }] });
+  fake.profile.get.mockResolvedValue({ description: null });
+  const { user } = await open(true, undefined, undefined, "&link=google&error=access_denied");
+  expect(await screen.findByText("Google wasn't linked. Try again.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await user.click(await screen.findByRole("button", { name: /Account menu/ }));
+  await user.click(await screen.findByRole("menuitem", { name: "Your profile" }));
+  expect(await screen.findByText("Google: not linked")).toBeTruthy();
+  expect(screen.queryByText("Google wasn't linked. Try again.")).toBeNull();
 });
 
 test("Connected apps joins the account menu once the person has a connection", async () => {

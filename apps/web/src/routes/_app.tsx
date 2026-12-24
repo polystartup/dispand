@@ -90,7 +90,7 @@ function Shell() {
   const openSearch = (opener: HTMLElement) => setSearch({ opener });
   const profileOpener = useRef<HTMLElement>(null);
   // Back from linking a provider: Your profile opens with what came of it, once.
-  const [returned] = useState(() => linkReturn(router.state.location.searchStr, user.email));
+  const [returned, setReturned] = useState(() => linkReturn(router.state.location.searchStr, user.email));
   const [profile, setProfile] = useState(!!returned);
   useEffect(() => {
     if (!returned) return;
@@ -137,7 +137,15 @@ function Shell() {
         }}
       />
       {/* Outside the drawer, which closes itself when a phone is rotated: the profile may be showing backup codes. */}
-      <ProfileDialog open={profile} onOpenChange={setProfile} returnFocus={() => profileOpener.current?.focus()} returned={returned ?? undefined} />
+      <ProfileDialog
+        open={profile}
+        onOpenChange={(next) => {
+          setProfile(next);
+          if (!next) setReturned(null);
+        }}
+        returnFocus={() => profileOpener.current?.focus()}
+        returned={returned ?? undefined}
+      />
       <Sheet open={open} onOpenChange={setOpen}>
         <div className="min-h-dvh md:pl-[calc(16rem+env(safe-area-inset-left))]">
           <header
