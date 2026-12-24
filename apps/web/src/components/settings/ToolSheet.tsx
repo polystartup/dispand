@@ -20,6 +20,7 @@ import { type SignInMode, WhoSignsIn } from "./WhoSignsIn.tsx";
 import { Overridden } from "./Overridden.tsx";
 import { StemMarks } from "./StemMarks.tsx";
 import { useStored } from "@/lib/message";
+import { useWorkspaces } from "../../lib/workspace.tsx";
 
 export type Tool = Awaited<ReturnType<typeof api.tools.list>>[number];
 type Action = Tool["actions"][number];
@@ -393,6 +394,7 @@ function SignInSection({
   onModeChanged: (tool: Tool) => void;
 }) {
   const { t } = useTranslation("tools");
+  const { current } = useWorkspaces();
   if (!tool.oauthStatus) return null;
   // A sign-in is for the saved server: an address or transport not saved yet would get it (and the client entered for it).
   if (unsavedTarget)
@@ -404,7 +406,21 @@ function SignInSection({
   return (
     <>
       {tool.signInMode === "each" ? (
-        <OwnAccount tool={tool} busy={busy} connecting={connecting} onConnect={() => onConnect()} onChanged={onChanged} />
+        <>
+          {/* The client stays the tool's when the mode switches: managers still enter it. */}
+          {current && current.role !== "member" && (
+            <ToolSignIn
+              key={tool.reviewed}
+              clientOnly
+              status={tool.oauthStatus}
+              clientId={tool.enteredClientId}
+              busy={busy}
+              askClient={askClient}
+              onConnect={onConnect}
+            />
+          )}
+          <OwnAccount tool={tool} busy={busy} connecting={connecting} onConnect={() => onConnect()} onChanged={onChanged} />
+        </>
       ) : (
         <ToolSignIn
           // A client is typed for the tool as it was then: read again with another address or sign-in, it starts over.

@@ -6,6 +6,10 @@ import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
+const workspace = { role: "manager" };
+vi.mock("../../lib/workspace.tsx", () => ({
+  useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: workspace.role } }),
+}));
 const { fake } = await import("../../test/fake-api.ts");
 const { ToolSheet } = await import("./ToolSheet.tsx");
 const { createI18n } = await import("../../lib/i18n.ts");
@@ -23,6 +27,7 @@ async function pick(user: UserEvent, label: string, option: string) {
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+  workspace.role = "manager";
 });
 
 const tool = {
@@ -326,4 +331,17 @@ test.each(["FORBIDDEN", "BAD_REQUEST"])("a %s refusal of a save shows the server
   await user.type(screen.getByLabelText("URL"), "https://mail.example.com/mcp");
   await user.click(screen.getByRole("button", { name: "Add server" }));
   expect((await screen.findByRole("alert")).textContent).toBe("Only a manager of this workspace can do this.");
+});
+
+test("where each person signs in, managers still enter the client and read that changing it ends everyone's sign-in; members don't", () => {
+  const each = { ...tool, signInMode: "each", enteredClientId: "given-id", mine: null };
+  sheet(each);
+  expect((screen.getByLabelText("Client id") as HTMLInputElement).value).toBe("given-id");
+  expect(screen.getByText(/Changing the client ends everyone.s sign-in\./)).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Your account" })).toBeTruthy();
+  cleanup();
+  workspace.role = "member";
+  sheet(each);
+  expect(screen.queryByLabelText("Client id")).toBeNull();
+  expect(screen.getByRole("heading", { name: "Your account" })).toBeTruthy();
 });

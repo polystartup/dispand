@@ -135,6 +135,8 @@ Dispand first tries to register itself with the server automatically, with a cli
 
 Only a manager or the organization owner can enter, change or remove a client. Doing so signs the tool out of the workspace, so connect it again afterwards.
 
+On a tool where each person signs in, the client form stays above **Your account**, for managers only: the client belongs to the tool, not to anyone's account. Its button is **Save the client and connect my account**, and the page says "Changing the client ends everyone's sign-in."
+
 :::self-hosted
 The server sends you back to `https://dispand.example.com/oauth/callback`, with your own host in place of `dispand.example.com`. Register this address with the server if it asks for a redirect URI.
 :::

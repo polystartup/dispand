@@ -81,6 +81,8 @@
     "enterClient": "Saisir un identifiant client",
     "providedClient": "Utilise le client Google que fournit cette installation. Si Google refuse votre compte, saisissez plutôt votre propre client.",
     "providedMicrosoft": "Utilise le client Microsoft que fournit cette installation. Avec un compte professionnel ou scolaire, l’administrateur de votre organisation doit peut-être d’abord approuver Dispand ; un compte Outlook.com personnel n’a besoin d’aucune approbation.",
+    "clientEnds": "Changer de client met fin à la connexion de chacun.",
+    "saveClient": "Enregistrer le client et connecter mon compte",
     "needed": "{{tool}} a besoin que vous vous connectiez",
     "signInTo": "Se connecter à {{tool}}"
   },
