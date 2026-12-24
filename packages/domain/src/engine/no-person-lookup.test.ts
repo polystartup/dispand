@@ -447,7 +447,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   // Who a personal action acts for (its actor, `runners/grants.ts`), and its Audit rows.
   ["runners/grants.ts", "ownActor", "const person = run.ownerId;", 1, "identity"],
   // Whether a consult's asking Jobs are all the person's, and whose private account a tool's call may use.
-  ["runners/grants.ts", "firstByHand", "if (asker?.ownerId !== run.ownerId) return null;", 1, "identity"],
+  ["runners/grants.ts", "firstOf", "if (asker?.ownerId !== run.ownerId) return null;", 1, "identity"],
   ["runners/grants.ts", "ownWork", "return found.sharedAt ? { person: null, shared: true } : { person: found.run.ownerId, shared: false };", 1, "identity"],
   [
     "engine/personal-grants.ts",

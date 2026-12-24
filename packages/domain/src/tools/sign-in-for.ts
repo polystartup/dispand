@@ -4,7 +4,7 @@ import { runs, stepRuns, tools, toolSignInAgents, toolSignIns, user, workspaces 
 import { CLOUD_SOURCE } from "../engine/harness.ts";
 import { ACTIVE_STEP } from "../engine/step-status.ts";
 import { type MessageKey, type MessageValues, stored } from "../messages/index.ts";
-import { ownWork } from "../runners/grants.ts";
+import { ownTrigger, ownWork } from "../runners/grants.ts";
 import { authorize } from "../workspace/authorize.ts";
 
 // Which credential a call of a tool uses: the one choice every call goes through. A shared account is its tool's own. On the tool
@@ -15,7 +15,7 @@ type ToolRow = typeof tools.$inferSelect;
 
 /**
  * Whose work a call is: a run's, made by its agent `agentId` (null for a workflow's Tool step, which no agent makes), or a
- * poll's own call for its trigger, before any Job.
+ * poll's own call for its trigger, before any Job, which its owner set and no agent makes.
  */
 export type Work = { runId: string; agentId: string | null } | { triggerId: string };
 
@@ -35,12 +35,16 @@ export async function signInFor(db: Db | Tx, tool: ToolRow, work: Work): Promise
     refused: stored(key, { name: tool.name, ...values }),
     kind,
   });
-  // A poll reads for its trigger, and a Tool step for its workflow: no one's conversation.
-  if ("triggerId" in work || work.agentId === null) return none("refused", "tools.fail.ownNobody");
-  const own = await ownWork(db, work.runId);
+  // A Tool step works for its workflow, no one's own.
+  const run = "runId" in work ? work : null;
+  if (run?.agentId === null) return none("refused", "tools.fail.ownNobody");
+  // A poll reads for its trigger: its owner's, while its private use holds.
+  const trigger = "triggerId" in work ? await ownTrigger(db, work.triggerId) : null;
+  const own = run ? await ownWork(db, run.runId) : { person: trigger?.person ?? null, shared: false };
+  const agentId = run?.agentId ?? trigger?.agentId;
   // Everyone in the workspace reads what a shared conversation says, and what it consulted.
   if (own.shared) return none("refused", "tools.fail.ownShared");
-  if (!own.person) return none("refused", "tools.fail.ownNobody");
+  if (!own.person || !agentId) return none("refused", "tools.fail.ownNobody");
   const [found] = await db
     .select({
       name: user.name,
@@ -49,21 +53,22 @@ export async function signInFor(db: Db | Tx, tool: ToolRow, work: Work): Promise
       organizationId: workspaces.organizationId,
       conversationId: runs.conversationId,
     })
-    .from(runs)
-    .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
+    .from(workspaces)
     .innerJoin(user, eq(user.id, own.person))
+    .leftJoin(runs, eq(runs.id, run?.runId ?? ""))
     .leftJoin(toolSignIns, and(eq(toolSignIns.userId, user.id), eq(toolSignIns.toolId, tool.id)))
-    .leftJoin(toolSignInAgents, and(eq(toolSignInAgents.signInId, toolSignIns.id), eq(toolSignInAgents.agentId, work.agentId)))
-    .where(eq(runs.id, work.runId));
+    .leftJoin(toolSignInAgents, and(eq(toolSignInAgents.signInId, toolSignIns.id), eq(toolSignInAgents.agentId, agentId)))
+    .where(eq(workspaces.id, tool.workspaceId));
   const mine = found?.mine;
   // One who may no longer open the workspace has none there, whatever row is left.
   if (!mine || mine.oauthStatus === "authorize" || !(await authorize(db, own.person, found.organizationId, tool.workspaceId)))
     // Said to its person in their conversation; by a consulted agent, to the one that asked it.
-    return found?.conversationId === work.runId
+    return !run || found?.conversationId === run.runId
       ? none("missing", "tools.fail.ownMissing")
       : none("missing", "tools.fail.ownMissingOf", { person: found?.name ?? "" });
   if (mine.oauthStatus === "reauthorize") return none("missing", "tools.fail.reauthorize");
-  return { tool, mine, agentId: work.agentId, asks: found.allowed === null };
+  // The agent makes no call of a poll's: its owner chose what it reads, and is asked as the agent first calls the tool itself.
+  return { tool, mine, agentId, asks: !!run && found.allowed === null };
 }
 
 /**
