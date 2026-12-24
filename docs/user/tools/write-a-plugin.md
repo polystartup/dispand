@@ -20,7 +20,25 @@ Out of scope here:
 
 ## Start from the example
 
-The folder [`examples/law-firm`](https://github.com/polystartup/dispand/tree/main/examples/law-firm) is a small law firm's intake: tables for clients, matters and research, three agents, three triggers, a skill and an MCP server. Copy it, rename it, and change the files. Every snippet on this page is a file of it.
+The folder [`examples/law-firm`](https://github.com/polystartup/dispand/tree/main/examples/law-firm) is a small law firm's intake: tables for clients, matters and research, three agents, three triggers, a skill and an MCP server. Every snippet on this page is a file of it.
+
+Start your plugin as a copy of it, under a name of your own. This needs Node.js 26 or later:
+
+```sh
+npx dispand plugin new acme-intake
+```
+
+It makes the folder `acme-intake` in the current folder, with that name in its `plugin.json`, and prints:
+
+```text
+Made acme-intake/ from the law-firm example.
+Next: edit it, then run npx dispand plugin check ./acme-intake
+Guide: https://github.com/polystartup/dispand/blob/main/docs/user/tools/write-a-plugin.md
+```
+
+The name follows the rule of the manifest's [`name`](#pluginjson). If a file or folder already has that name, the command stops and changes nothing.
+
+You can also copy `examples/law-firm` by hand and change `name` in its `plugin.json`.
 
 ## The layout
 

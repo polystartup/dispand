@@ -1,6 +1,7 @@
 // Bundles the CLI into `dist/dispand.mjs`, the package's `bin`, which checks the Node version and loads
 // `dist/main.mjs`, the commands; both use Node's own modules only. `dist/plugin/check.mjs` is the check of
-// `npx dispand plugin check`: the domain's plugin reader without the server (`plugin-check-bundle.ts`), loaded only by that command. And `npx dispand try`'s server into `dist/try/` (loaded only by that command):
+// `npx dispand plugin check`: the domain's plugin reader without the server (`plugin-check-bundle.ts`), loaded only by that command
+// and `plugin new`, which copies `dist/plugin/law-firm/`. And `npx dispand try`'s server into `dist/try/` (loaded only by that command):
 //   dist/try/server/server.mjs  the app's server built with the demo shell, the domain, PGlite and the demo
 //   dist/try/server/*.wasm|data PGlite's files, which it loads next to its code
 //   dist/try/server/skill/      Stem's platform skill, which the domain reads next to its code
@@ -50,6 +51,8 @@ await build({
   logLevel: "warning",
 });
 const pluginCheck = await build({ ...pluginCheckBundle, outfile: "dist/plugin/check.mjs" });
+// The example `plugin new` copies.
+cpSync("../../examples/law-firm", "dist/plugin/law-firm", { recursive: true });
 for (const file of ["LICENSE", "NOTICE"]) copyFileSync(`../../${file}`, `dist/${file}`);
 
 // The web app with the demo shell (`apps/web/src/shell/try.tsx`), production mode compiled in.
