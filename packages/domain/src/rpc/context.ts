@@ -254,7 +254,7 @@ export function validationKey(issue: Issue): Message {
 }
 
 /** A rejected input answers with the keyed message of its first issue, in every language the page speaks. */
-const validation = os.$context<InitialContext>().middleware(async ({ next }) => {
+export const validation = os.$context<object>().middleware(async ({ next }) => {
   try {
     return await next();
   } catch (err) {
@@ -342,7 +342,7 @@ const said = os.$context<InitialContext>().middleware(async ({ next }) => {
   }
 });
 
-const storableInput = os.$context<InitialContext>().middleware(({ next }, input) => {
+export const storableInput = os.$context<object>().middleware(({ next }, input) => {
   const refused = inputRefusal(input);
   if (refused) throw new ORPCError("BAD_REQUEST", message(refused.key, refused.values));
   return next();

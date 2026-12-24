@@ -29,7 +29,7 @@ import { message } from "../messages/index.ts";
 const asReader = (c: Pick<InitialContext, "db" | "job"> & Pick<Admitted, "actorId">) => ({ db: c.db, job: c.job, ownerId: c.actorId });
 
 /** The workspace's Jobs a reader may read (`readableRun`), a person and a Job alike. */
-const visibleJobs = (c: Pick<InitialContext, "db" | "job"> & Pick<Admitted, "actorId" | "access">) =>
+export const visibleJobs = (c: Pick<InitialContext, "db" | "job"> & Pick<Admitted, "actorId" | "access">) =>
   and(eq(runs.workspaceId, c.access.workspaceId), eq(runs.source, "agent"), readableRun(asReader(c)));
 
 /** Starts a Job of a manual trigger, in the owner's `timezone` when the browser gives it; a chat placement also gives the conversation's session. */

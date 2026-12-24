@@ -17,6 +17,9 @@ export const ADDRESS_LIMIT: Rule = { window: 60, max: 60 };
 export const GRANT_CALLS: Rule = { window: 60, max: 120 };
 export const PERSON_CALLS: Rule = { window: 60, max: 300 };
 
+/** An hour: calls to the read API (`api/`) with one access token. */
+export const TOKEN_CALLS: Rule = { window: 3600, max: 600 };
+
 /**
  * Each vendor's outbound addresses, as it publishes them. Refreshed with releases.
  * Anthropic: https://platform.claude.com/docs/en/api/ip-addresses ("Outbound"), read 2026-12-21.
@@ -84,6 +87,12 @@ export async function callRefused(storage: BetterAuthRateLimitStorage, grant: { 
     if (!counted.allowed) return Math.max(1, counted.retryAfter ?? 1);
   }
   return null;
+}
+
+/** Counts one read API call of the access token `tokenId`; the seconds to wait when it is over its limit, else null. */
+export async function tokenRefused(storage: BetterAuthRateLimitStorage, tokenId: string): Promise<number | null> {
+  const counted = await storage.consume(`api:token:${tokenId}`, TOKEN_CALLS);
+  return counted.allowed ? null : Math.max(1, counted.retryAfter ?? 1);
 }
 
 /** The rate-limit storage of a single process: counts in memory, as Better Auth's own default does. */
