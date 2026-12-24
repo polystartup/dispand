@@ -40,14 +40,14 @@ export const deferredEventFire = eq(eventFires.status, "deferred");
 export const deferredPollItem = eq(pollItems.status, "deferred");
 
 /**
- * The organizations a tick's claims may take work of: those the install was asked about and allows
- * (`Scheduler.claim`), or null when it refuses none. Anything else stays due, unclaimed, like a
- * paused root's events: a refused organization's, and one with nothing due when they were asked.
+ * The workspaces a tick's claims may take work of: those asked about whose work doesn't wait
+ * (`Scheduler.allowedWorkspaces`), or null when none can. Anything else stays due, unclaimed, like a
+ * paused root's events: a refused organization's, a held workspace's, and one with nothing due when they were asked.
  */
 export type Allowed = string[] | null;
-/** A claimed row's workspace (`of`, a scalar subquery) in one of the `allowed` organizations. */
+/** A claimed row's workspace (`of`, a scalar subquery) among the `allowed` ones. */
 const within = (allowed: Allowed, of: SQL) =>
-  allowed === null ? undefined : sql`${of} in (select ${workspaces.id} from ${workspaces} where ${inArray(workspaces.organizationId, allowed)})`;
+  allowed === null ? undefined : sql`${of} in (select ${workspaces.id} from ${workspaces} where ${inArray(workspaces.id, allowed)})`;
 const agentWorkspace = sql`(select ${agents.workspaceId} from ${agents} where ${agents.id} = ${triggers.agentId})`;
 const triggerWorkspace = (triggerId: typeof eventFires.triggerId | typeof pollItems.triggerId) =>
   sql`(select ${agents.workspaceId} from ${triggers} join ${agents} on ${agents.id} = ${triggers.agentId} where ${triggers.id} = ${triggerId})`;
@@ -300,6 +300,14 @@ const consultsToOpen = (db: Db) => () =>
 /** Workspaces with a consult to open (`Engine.redrain`, on every tick, gate or not). */
 export function consultScopes(db: Db): Promise<Scope[]> {
   return listed(consultsToOpen(db));
+}
+
+/** A workspace whose hold ended, what it held not yet all handed on. */
+export const released = and(isNotNull(workspaces.releasedAt), isNull(workspaces.heldAt));
+
+/** Workspaces released since their work was last handed on (`Engine.redrainReleased`). */
+export function releasedScopes(db: Db): Promise<Scope[]> {
+  return listed(() => db.selectDistinct(scope).from(workspaces).where(released));
 }
 
 /** Every workspace: for the startup routines, which bring each one up to this build. */

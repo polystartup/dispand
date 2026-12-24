@@ -11,6 +11,7 @@ import { meter, spanEvent } from "../telemetry/index.ts";
 import { recordInteraction } from "./interactions.ts";
 import type { Refused } from "./slots.ts";
 import { budgetHolds } from "../spending/holds.ts";
+import { workPlace } from "../workspace/gate.ts";
 
 // A root cause and its checkpoints. Every Job is counted against its root in
 // `Engine.createJob`, with the root's row locked (`lockRoot`, before the trigger's and the
@@ -45,7 +46,7 @@ export async function newRoot(db: Db | Tx, ownerId: string | null, workspaceId: 
 
 /**
  * Whether the run may work: its root cause is going (a workflow run has none, and goes), and its
- * install doesn't refuse its organization; and, asked for one of its steps, no budget holds that
+ * workspace's work doesn't wait (`workWaits`); and, asked for one of its steps, no budget holds that
  * step (`spending/holds.ts`), a workflow run's agent step included.
  */
 export async function rootGoing(db: Db | Tx, runId: string, refused: Refused, stepId?: string): Promise<boolean> {
@@ -53,15 +54,11 @@ export async function rootGoing(db: Db | Tx, runId: string, refused: Refused, st
   return (!row || row.state === "going") && !(await refusedRun(db, runId, refused)) && !(stepId && (await budgetHolds(db, stepId)));
 }
 
-/** Whether the install refuses the run's organization now; read only when it may refuse one. */
+/** Whether the work of the run's workspace waits now. */
 export async function refusedRun(db: Db | Tx, runId: string, refused: Refused): Promise<boolean> {
   if (!refused) return false;
-  const [row] = await db
-    .select({ organizationId: workspaces.organizationId })
-    .from(runs)
-    .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
-    .where(eq(runs.id, runId));
-  return !!row && refused(row.organizationId);
+  const [row] = await db.select(workPlace).from(runs).innerJoin(workspaces, eq(workspaces.id, runs.workspaceId)).where(eq(runs.id, runId));
+  return !!row && refused(row);
 }
 
 /**

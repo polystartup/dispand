@@ -182,7 +182,7 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
           !!trigger.webhookSignature &&
           !signed(secrets, { id: trigger.id, preset: trigger.webhookSignature, sealed: trigger.webhookSigningSecretSealed }, delivery, now);
         // The organization gate, as for its Jobs: while it refuses, nothing is stored or audited, and only a delivery the
-        // trigger would take hears so.
+        // trigger would take hears so. A held workspace's is stored: it waits for its Job with the rest.
         if (organizationRefusal(db, found.organizationId, "request")) return forged ? "bad-signature" : "refused";
         if (forged) return record("bad-signature");
         // Counted and written under one lock per trigger, waited for briefly, so deliveries sent together are all stored.

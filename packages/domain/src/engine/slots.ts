@@ -1,9 +1,8 @@
 import { and, asc, count, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { harnesses, runs, stepRuns, workspaces, type PendingAction, type QueueClass, type StepStatus } from "../db/schema.ts";
-import { refuses } from "../db/scope.ts";
 import { meter, spanEvent } from "../telemetry/index.ts";
-import { organizationRefusal } from "../workspace/gate.ts";
+import { workPlace, type WorkPlace, workWaits } from "../workspace/gate.ts";
 
 export type { QueueClass };
 
@@ -16,15 +15,15 @@ export type { QueueClass };
 const counts = meter("engine");
 
 /**
- * Whether the install refuses an organization now (`Tenancy.refusal`), asked inside these
- * transactions: synchronous, from memory. Null when it refuses none, so nothing is looked up.
+ * Whether a workspace's work waits now (`workWaits`), asked inside these transactions of the row they
+ * read: synchronous. Null where the caller asks only about the root.
  * A required argument of everything that grants a slot, so no path forgets it.
  */
-export type Refused = ((organizationId: string) => boolean) | null;
+export type Refused = ((place: WorkPlace) => boolean) | null;
 
-/** Whether the install refuses an organization now, counted (`organizationRefusal`); null when it refuses none. */
-export function refusedOf(db: Db): Refused {
-  return refuses(db) ? (organizationId) => !!organizationRefusal(db, organizationId, "work") : null;
+/** Whether a workspace's work waits now, counted (`workWaits`). */
+export function refusedOf(db: Db): NonNullable<Refused> {
+  return (place) => workWaits(db, place, "work");
 }
 
 const OPEN: StepStatus[] = ["pending", "running", "waiting"];
@@ -59,7 +58,7 @@ export async function take(
     return "queued";
   }
   const harness = await lockHarness(tx, step.harnessId);
-  // A refused organization's step gets no free place: it queues, and waits its turn once allowed.
+  // A step of a refused organization or a held workspace gets no free place: it queues, and waits its turn once allowed.
   const free = harness ? (await workingOn(tx, step.harnessId)) < harness.maxWorking && !(await refusedOn(tx, harness.id, refused)) : true;
   await tx
     .update(stepRuns)
@@ -103,8 +102,8 @@ type HarnessRow = { id: string; kind: string; maxWorking: number };
 async function hand(tx: Tx, harness: HarnessRow, refused: Refused): Promise<string[]> {
   const free = harness.maxWorking - (await workingOn(tx, harness.id));
   const handed: string[] = [];
-  // A harness is one workspace's: a refused organization's queue stays as it is, its places free,
-  // and nothing of another organization waits behind it.
+  // A harness is one workspace's: one refused or held keeps its queue as it is, its places free,
+  // and nothing of another workspace waits behind it.
   if (free > 0 && !(await refusedOn(tx, harness.id, refused))) {
     // Only steps of runs still going: a run that failed left its queue (`Engine.fail`).
     const queued = await tx
@@ -146,15 +145,11 @@ function lockHarness(tx: Tx, harnessId: string): Promise<HarnessRow | undefined>
     .then(([row]) => row);
 }
 
-/** Whether the install refuses the harness's organization now; read without a lock, only when it may refuse one. */
+/** Whether the work of the harness's workspace waits now; read without a lock. */
 async function refusedOn(tx: Tx, harnessId: string, refused: Refused): Promise<boolean> {
   if (!refused) return false;
-  const [row] = await tx
-    .select({ organizationId: workspaces.organizationId })
-    .from(harnesses)
-    .innerJoin(workspaces, eq(workspaces.id, harnesses.workspaceId))
-    .where(eq(harnesses.id, harnessId));
-  return !!row && refused(row.organizationId);
+  const [row] = await tx.select(workPlace).from(harnesses).innerJoin(workspaces, eq(workspaces.id, harnesses.workspaceId)).where(eq(harnesses.id, harnessId));
+  return !!row && refused(row);
 }
 
 async function workingOn(tx: Tx, harnessId: string): Promise<number> {

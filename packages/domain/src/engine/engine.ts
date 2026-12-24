@@ -5,10 +5,11 @@ import type { CloudEvent, SetupEvent } from "../messages/record-result.ts";
 import { offerForQuestion } from "../agents/remember.ts";
 import { EventPublisher } from "@orpc/server";
 import { type Answer, cutToolArgs, GRANT_ENDED, type HarnessEvent, type QuestionPayload, toolArgs } from "@dispand/runner-protocol";
-import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
 import { eachScope, inRunScope, inScope, refusalOf, refuses, SYSTEM } from "../db/scope.ts";
+import { type WorkPlace, workPlace, workWaits } from "../workspace/gate.ts";
 import {
   ACTIVE_RUN,
   activeRun,
@@ -25,6 +26,8 @@ import {
   recoverScopes,
   consultScopes,
   redrainScopes,
+  released,
+  releasedScopes,
   sessionlessEnded,
   unansweredConsult,
 } from "./discovery.ts";
@@ -409,7 +412,7 @@ export class Engine {
     return admitted(this.gate!, work, step);
   }
 
-  /** Whether the install refuses an organization now, counted (`organizationRefusal`); null when it refuses none. */
+  /** Whether a workspace's work waits now, read at each use (`refusedOf`). */
   private get refused(): Refused {
     return refusedOf(this.db);
   }
@@ -1615,10 +1618,10 @@ export class Engine {
    * queued steps are handed the free places, in their queue's order, then its held steps go on
    * and its waiting consults open.
    * Called by the scheduler's tick. When the install refuses none, only the consults to open: one whose
-   * opening failed after its root went on (`goOn`).
+   * opening failed after its root went on (`goOn`). A workspace's hold is handed on by `redrainReleased`.
    */
   async redrain(): Promise<void> {
-    const allowed = (organizationId: string) => !refusalOf(this.db, organizationId);
+    const allowed = (place: WorkPlace) => !workWaits(this.db, place);
     if (!refuses(this.db)) {
       await eachScope(this.db, consultScopes, async () => {
         const consults = await this.openConsultsHere(allowed);
@@ -1628,22 +1631,43 @@ export class Engine {
     }
     await eachScope(
       this.db,
-      async (db) => (await redrainScopes(db)).filter((s) => allowed(s.organizationId!)),
+      async (db) => (await redrainScopes(db)).filter((s) => !refusalOf(db, s.organizationId!)),
       () => this.redrainHere(allowed),
     );
   }
 
-  private async redrainHere(allowed: (organizationId: string) => boolean): Promise<void> {
+  /**
+   * What a workspace's hold held, once it is released, as `redrain` does for an organization's: on every tick
+   * for a minute, so work whose check met the hold as it ended isn't left waiting; then the release is
+   * forgotten. Kept on the workspace, so a restart in between loses none of it.
+   */
+  async redrainReleased(now: Date): Promise<void> {
+    const scopes = await releasedScopes(this.db);
+    if (!scopes.length) return;
+    const work = async () => {
+      const found = await this.db.select({ id: workspaces.id }).from(workspaces).where(released);
+      const ids = found.map((w) => w.id);
+      if (!ids.length) return;
+      await this.redrainHere((place) => ids.includes(place.workspaceId) && !workWaits(this.db, place));
+      await this.db
+        .update(workspaces)
+        .set({ releasedAt: null })
+        .where(and(inArray(workspaces.id, ids), released, lte(workspaces.releasedAt, new Date(now.getTime() - 60_000))));
+    };
+    await eachScope(this.db, async () => scopes, work);
+  }
+
+  private async redrainHere(allowed: (place: WorkPlace) => boolean): Promise<void> {
     // The queues first: a held step takes a free place directly (`wake`), ahead of them.
     const rooms = await this.db
-      .selectDistinct({ harnessId: harnesses.id, organizationId: workspaces.organizationId })
+      .selectDistinct({ harnessId: harnesses.id, ...workPlace })
       .from(harnesses)
       .innerJoin(workspaces, eq(workspaces.id, harnesses.workspaceId))
       .innerJoin(stepRuns, eq(stepRuns.harnessId, harnesses.id))
       .where(queuedWithRoom);
     let handed = 0;
-    for (const { harnessId, organizationId } of rooms) {
-      if (!allowed(organizationId)) continue;
+    for (const { harnessId, ...place } of rooms) {
+      if (!allowed(place)) continue;
       const ids = await this.db.transaction((tx) => next(tx, harnessId, this.refused));
       if (ids.length === 0) continue;
       handed += ids.length;
@@ -1653,15 +1677,15 @@ export class Engine {
     // Ids only here; each step is read again in its run's scope. One that kept its slot is handed
     // over, one not started yet starts as its run advances.
     const held = await this.db
-      .select({ id: stepRuns.id, runId: stepRuns.runId, sessionId: stepRuns.sessionId, working: stepRuns.working, organizationId: workspaces.organizationId })
+      .select({ id: stepRuns.id, runId: stepRuns.runId, sessionId: stepRuns.sessionId, working: stepRuns.working, ...workPlace })
       .from(stepRuns)
       .innerJoin(runs, eq(runs.id, stepRuns.runId))
       .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
       .leftJoin(roots, eq(roots.id, runs.rootId))
       .where(heldWork);
     const advanced = new Set<string>();
-    for (const { id, runId, sessionId, working, organizationId } of held) {
-      if (!allowed(organizationId) || (!sessionId && advanced.has(runId))) continue;
+    for (const { id, runId, sessionId, working, ...place } of held) {
+      if (!allowed(place) || (!sessionId && advanced.has(runId))) continue;
       await inRunScope(this.db, runId, async () => {
         if (working) return this.handOver(id);
         if (!sessionId) {
@@ -1678,17 +1702,17 @@ export class Engine {
       spanEvent("engine.redrain", { "dispand.redrain.handed": handed, "dispand.redrain.held": held.length, "dispand.redrain.consults": consults });
   }
 
-  /** The consults to open (`consultToOpen`) of allowed organizations, each run on its own: one failing leaves the others to open. How many runs had some. */
-  private async openConsultsHere(allowed: (organizationId: string) => boolean): Promise<number> {
+  /** The consults to open (`consultToOpen`) of allowed workspaces, each run on its own: one failing leaves the others to open. How many runs had some. */
+  private async openConsultsHere(allowed: (place: WorkPlace) => boolean): Promise<number> {
     const consults = await this.db
-      .selectDistinct({ runId: runs.id, organizationId: workspaces.organizationId })
+      .selectDistinct({ runId: runs.id, ...workPlace })
       .from(questions)
       .innerJoin(runs, eq(runs.id, questions.runId))
       .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
       .innerJoin(roots, eq(roots.id, runs.rootId))
       .where(consultToOpen);
-    for (const { runId, organizationId } of consults)
-      if (allowed(organizationId))
+    for (const { runId, ...place } of consults)
+      if (allowed(place))
         await inRunScope(this.db, runId, () => this.consults.openWaitingConsults([runId])).catch((err: unknown) =>
           logError("waiting consults failed", err, { ref: runId }),
         );

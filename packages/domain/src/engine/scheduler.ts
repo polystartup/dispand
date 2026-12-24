@@ -1,4 +1,4 @@
-import { and, asc, type Column, count, desc, eq, gt, inArray, isNull, max, notInArray, sql } from "drizzle-orm";
+import { and, asc, type Column, count, desc, eq, gt, inArray, isNotNull, isNull, max, notInArray, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { detached, eachScope, inRunScope, inScope, refuses, type Scope, SYSTEM } from "../db/scope.ts";
 import {
@@ -16,6 +16,7 @@ import {
   triggers,
   workflows,
   workflowVersions,
+  workspaces,
   type EventFireStatus,
   type JobCause,
   type PollCursor,
@@ -26,7 +27,7 @@ import { newId } from "../ids.ts";
 import { type AuditEntry, recordAudit, recordAuditAfter } from "../audit/record.ts";
 import { errorKind, logError } from "../log.ts";
 import { say, stored } from "../messages/index.ts";
-import { organizationRefusal } from "../workspace/gate.ts";
+import { workPlace, workWaits } from "../workspace/gate.ts";
 import { tableScope } from "../platform/rights.ts";
 import { annotate, meter, recordError, spanEvent, tracer } from "../telemetry/index.ts";
 import { fillLastPoll, itemsOf, MAX_ITEM_BYTES, nextToken, noPolls, type PollCaller } from "../tools/poll.ts";
@@ -368,6 +369,8 @@ export class Scheduler {
     // What the organization gate held goes on once allowed again (nothing without a gate), before
     // new work takes the free places; its failure leaves the claims below to go on.
     await this.engine.redrain().catch((err: unknown) => logError("engine.redrain failed", err));
+    // And what a workspace's hold held, once it is released.
+    await this.engine.redrainReleased(now).catch((err: unknown) => logError("engine.redrainReleased failed", err));
     // Reservations whose process died before their call settled are given back, then what a budget
     // held goes on once none holds it (a period reset), in each workspace with some.
     await eachScope(
@@ -385,7 +388,7 @@ export class Scheduler {
     // Per workspace with due work (`eachScope`): the claims in turn, then each one's poll claim,
     // whose walks run at once, after all of them. One pass, as is, on a single-tenant database.
     const started: string[] = [];
-    const allowed = await this.allowedOrganizations(now);
+    const allowed = await this.allowedWorkspaces(now);
     const claimScopes = async (db: Db) => unique([...(await scheduledScopes(db, now)), ...(await eventScopes(db)), ...(await pollScopes(db, now))]);
     const claims: Claims = { started, failed: 0 };
     let walks: Promise<string[]>;
@@ -450,25 +453,30 @@ export class Scheduler {
   }
 
   /**
-   * The organizations with work due that the install allows (`Tenancy.refusal`), each refused one
-   * counted once: the claims take only theirs, and leave the rest due, to fire once allowed. Asked
-   * before the claims' transactions, never under their locks; without a hook, nothing is read.
+   * The workspaces of the organizations with work due whose work doesn't wait (`workWaits`), each one that
+   * does counted once: the claims take only theirs, and leave the rest due, to fire once allowed. Asked
+   * before the claims' transactions, never under their locks; without a hook or a held workspace, no more is read.
    */
-  private async allowedOrganizations(now: Date): Promise<Allowed> {
-    if (!refuses(this.db)) return null;
-    return (await claimOrganizations(this.db, now)).filter((id) => !organizationRefusal(this.db, id, "work"));
+  private async allowedWorkspaces(now: Date): Promise<Allowed> {
+    if (!refuses(this.db)) {
+      const [held] = await inScope(SYSTEM, () => this.db.select({ id: workspaces.id }).from(workspaces).where(isNotNull(workspaces.heldAt)).limit(1));
+      if (!held) return null;
+    }
+    const organizations = await claimOrganizations(this.db, now);
+    const places = await inScope(SYSTEM, () => this.db.select(workPlace).from(workspaces).where(inArray(workspaces.organizationId, organizations)));
+    return places.filter((place) => !workWaits(this.db, place, "work")).map((place) => place.workspaceId);
   }
 
   /**
    * The claims of a tick: due fires recorded, their runs created (not started), only of `allowed`
-   * organizations. The workflows' schedules, each trigger's claim and each event's (its matching
+   * workspaces. The workflows' schedules, each trigger's claim and each event's (its matching
    * triggers together) commit in a transaction of their own (`unit`), in the passes' order: a claim
    * never waits for a trigger while it holds another's, and one that fails leaves the others' Jobs.
    * Each one's runs go to `claims` once it commits, and so does each failure.
    */
   async claim(given?: Allowed, claims: Claims = { started: [], failed: 0 }): Promise<string[]> {
     const now = this.now();
-    const allowed = given !== undefined ? given : await this.allowedOrganizations(now);
+    const allowed = given !== undefined ? given : await this.allowedWorkspaces(now);
     await this.unit(claims, (tx) => this.claimSchedules(tx, now, allowed));
     // An agent's schedule triggers, under the same rules; each fire is a Job. The batch: those due now
     // that no other scheduler holds (one statement's `SKIP LOCKED`, let go as it ends), each claimed after.
@@ -581,10 +589,10 @@ export class Scheduler {
     return (await this.startPolls()).walks;
   }
 
-  /** Claims the due polls of `allowed` organizations; their walks run on, the promise of the runs they start returned. */
+  /** Claims the due polls of `allowed` workspaces; their walks run on, the promise of the runs they start returned. */
   private async startPolls(given?: Allowed): Promise<{ walks: Promise<string[]> }> {
     const now = this.now();
-    const allowed = given !== undefined ? given : await this.allowedOrganizations(now);
+    const allowed = given !== undefined ? given : await this.allowedWorkspaces(now);
     const claimed = await this.db.transaction((tx) => this.claimPolls(tx, now, allowed));
     const queues = new Map<string, Claimed[]>();
     for (const c of claimed) {

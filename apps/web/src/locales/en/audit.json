@@ -148,6 +148,8 @@
       "retentionChanged": "Data retention changed",
       "organizationRenamed": "Organization renamed",
       "deleted": "Workspace deleted",
+      "held": "Workspace paused",
+      "released": "Workspace no longer paused",
       "strictPermissionsSwitched": "Strict permissions switched",
       "strictPermissionsSwitched_on": "Strict permissions switched on",
       "strictPermissionsSwitched_off": "Strict permissions switched off",

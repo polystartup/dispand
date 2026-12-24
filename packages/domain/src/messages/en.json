@@ -11,7 +11,8 @@
     "deletionName": "Type the workspace's name exactly as it is to delete it.",
     "deletionLast": "An organization keeps at least one workspace.",
     "selfHostedLimit": "Self-hosted version is restricted to one workspace",
-    "otherOrganization": "This person belongs to another organization too."
+    "otherOrganization": "This person belongs to another organization too.",
+    "held": "{{workspace}} is paused for a few minutes. You can read everything, but not change anything."
   },
   "organization": {
     "refused": "This organization can't be used right now."

@@ -114,7 +114,7 @@ export class SessionStarts {
     return admitted(this.gate!, work, step);
   }
 
-  /** Whether the install refuses an organization now, read at each use (`refusedOf`). */
+  /** Whether a workspace's work waits now, read at each use (`refusedOf`). */
   private get refused(): Refused {
     return refusedOf(this.db);
   }
