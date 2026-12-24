@@ -57,8 +57,7 @@ disconnect the app, or after 30 days without use.
 
 ## See and disconnect your apps
 
-Open the account menu, then **Connected apps**. It is there once you have a connection, or, for a
-manager, once someone in the workspace has one. Each line says the app, the workspace, when you connected
+Open the account menu, then **Connected apps**. Each line says the app, the workspace, when you connected
 it and when it was last used. An app you connected in several workspaces has one line for each.
 
 Press **Disconnect** and confirm. The app loses access at once: its next call is refused, and the

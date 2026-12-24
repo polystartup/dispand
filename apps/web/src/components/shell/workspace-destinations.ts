@@ -40,11 +40,10 @@ export const workspaceDestinations = [
   { to: "/settings/harnesses", label: "nav.harnesses", aliases: [{ to: "/settings/harnesses/runners", label: "nav.runners" }] },
   { to: "/settings/people", label: "nav.people", managerOnly: true, aliases: [] },
   { to: "/settings/spending", label: "nav.spending", aliases: [] },
-  { to: "/settings/connected-apps", label: "nav.connectedApps", connectedOnly: true, aliases: [] },
+  { to: "/settings/connected-apps", label: "nav.connectedApps", aliases: [] },
   { to: "/settings/system", label: "nav.system", managerOnly: true, aliases: [] },
-] as const satisfies readonly (Destination & { managerOnly?: boolean; connectedOnly?: boolean; aliases: readonly Destination[] })[];
+] as const satisfies readonly (Destination & { managerOnly?: boolean; aliases: readonly Destination[] })[];
 
-/** `connected`: the person sees a connection there (theirs, or as a manager the workspace's); Connected apps shows only then. */
-export function visibleWorkspaceDestinations(managesWorkspace: boolean, connected = false) {
-  return workspaceDestinations.filter((item) => (managesWorkspace || !("managerOnly" in item)) && (connected || !("connectedOnly" in item)));
+export function visibleWorkspaceDestinations(managesWorkspace: boolean) {
+  return workspaceDestinations.filter((item) => managesWorkspace || !("managerOnly" in item));
 }

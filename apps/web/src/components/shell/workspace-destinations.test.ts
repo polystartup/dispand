@@ -12,17 +12,13 @@ test("workspace members can find spending and resource sections; managers also g
     "/settings/plugins",
     "/settings/harnesses",
     "/settings/spending",
+    "/settings/connected-apps",
   ]);
   expect(
     visibleWorkspaceDestinations(true)
       .map((item) => item.to)
       .filter((to) => !members.includes(to)),
   ).toEqual(["/audit", "/settings/people", "/settings/system"]);
-});
-
-test("Connected apps shows only to someone with a connection", () => {
-  expect(visibleWorkspaceDestinations(false).some((d) => d.to === "/settings/connected-apps")).toBe(false);
-  expect(visibleWorkspaceDestinations(false, true).some((d) => d.to === "/settings/connected-apps")).toBe(true);
 });
 
 test("resource aliases point to actionable routes inside their family", () => {

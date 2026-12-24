@@ -21,7 +21,6 @@ import { ProfileDialog } from "./ProfileDialog.tsx";
 import { ShellPlace, useShellText } from "./ShellPlace.tsx";
 import { ThemeToggle } from "./ThemeToggle.tsx";
 import { hasWorkspacePicker, WorkspacePickerDialog } from "./WorkspaceSwitcher.tsx";
-import { useHasConnections } from "../settings/ConnectedApps.tsx";
 import { visibleWorkspaceDestinations } from "./workspace-destinations.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { isWorkspaceSearchShortcut } from "./WorkspaceSearch.tsx";
@@ -54,7 +53,6 @@ function WorkspaceEntries({ workspace, onNavigate, onSwitch }: { workspace: Shel
   const { workspaces } = useWorkspaces();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const currentLabel = useId();
-  const connected = useHasConnections();
   return (
     <>
       <DropdownMenuSeparator />
@@ -71,7 +69,7 @@ function WorkspaceEntries({ workspace, onNavigate, onSwitch }: { workspace: Shel
           <ArrowLeftRight className="text-muted-foreground group-focus:text-inherit" aria-hidden />
         </DropdownMenuItem>
       )}
-      {visibleWorkspaceDestinations(workspace.role !== "member", connected).map((item) => {
+      {visibleWorkspaceDestinations(workspace.role !== "member").map((item) => {
         const selected = [item, ...item.aliases].some(({ to }) => pathname === to || pathname.startsWith(to + "/"));
         return (
           <DropdownMenuItem key={item.to} asChild onSelect={onNavigate}>
