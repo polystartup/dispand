@@ -368,8 +368,9 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
       `  Back up: ${DOCS}/backup.md`,
       "  Remove:  docker compose down   (keeps the data; docker compose down --volumes deletes it for good)",
       `To reach it from other machines, put HTTPS in front of it: ${DOCS}/reverse-proxy.md`,
-      `Next, for agents that use Claude Code or Codex, add a runner. It needs an https:// address first: ${DOCS}/reverse-proxy.md`,
+      `Next, for agents that use Claude Code or Codex, add a runner. A container or VM runner needs an https:// address first: ${DOCS}/reverse-proxy.md`,
       "  Then: npx dispand runner --server https://<your address>",
+      `  Without HTTPS, only a bare runner on this same machine (Linux, no sandbox) can connect: ${DOCS.replace("self-hosting", "runners")}/bare-install.md`,
     ].join("\n"),
   );
 }
