@@ -580,17 +580,17 @@ const SessionRecord = only({
   /** What joins its transcript before its next model call. */
   queued: z.array(only({ text: Long, files: Files })).max(MAX_LISTED),
   /** The question it waits on, by its own name for it (`sessionQuestion` of the question's record), for one call. */
-  pending: only({ sessionQuestion: Name, callId: Short, payload: Asked, tool: ToolKey.nullable() }).nullable(),
-  approved: only({ callId: Short, tool: ToolKey.nullable() }).nullable(),
+  pending: only({ sessionQuestion: Name, callId: Long, payload: Asked, tool: ToolKey.nullable() }).nullable(),
+  approved: only({ callId: Long, tool: ToolKey.nullable() }).nullable(),
   /** The call running as the archive was written: never run again. */
-  running: only({ callId: Short, tool: ToolKey }).nullable(),
+  running: only({ callId: Long, tool: ToolKey }).nullable(),
   reminded: z.boolean(),
   seq: Count,
   /** Its last event, handed to the engine again when it starts. */
   lastEvent: Json.nullable(),
   createdAt: Time,
 });
-/** One item of a cloud session as its model sees it, in their order. */
+/** One item of a cloud session as its model sees it, in their order. A call's id is its provider's, and its name the model's: both are kept however long. */
 const TranscriptRecord = oneOf("role", [
   z.strictObject({ id: Id("transcript"), sessionId: Id("sessions"), role: z.literal("user"), text: Long, files: Files }),
   z.strictObject({
@@ -598,7 +598,7 @@ const TranscriptRecord = oneOf("role", [
     sessionId: Id("sessions"),
     role: z.literal("assistant"),
     text: Long,
-    toolCalls: z.array(only({ callId: Short, name: Short, args: Json })).max(MAX_LISTED),
+    toolCalls: z.array(only({ callId: Long, name: Long, args: Json })).max(MAX_LISTED),
     /** What the provider sent, given back to it as it is: null for a turn cut short. */
     raw: Json.nullable(),
   }),
@@ -606,8 +606,8 @@ const TranscriptRecord = oneOf("role", [
     id: Id("transcript"),
     sessionId: Id("sessions"),
     role: z.literal("tool"),
-    callId: Short,
-    name: Short,
+    callId: Long,
+    name: Long,
     result: Long,
     isError: z.boolean(),
   }),
