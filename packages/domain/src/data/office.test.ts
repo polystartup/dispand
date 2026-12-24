@@ -125,10 +125,25 @@ test("one sheet reads as its header and rows, with the names of them all: the fi
       ["Acme", "2026-01-08", "1234.5", "true"],
       ["Sum", "", "1234.5", ""],
     ],
+    dates: [[1], []],
+    emptyFormulas: [{ column: 3, count: 1 }],
   });
   expect(await officeRead(file, { sheet: "Notes" })).toMatchObject({ header: ["Note"], rows: [["Call"]] });
-  expect(await officeRead(file, { sheet: "Gone" })).toEqual({ kind: "excel", reason: "unreadable" });
+  expect(await officeRead(file, { sheet: "Gone" })).toEqual({ kind: "excel", reason: "no-sheet" });
   expect(await officeRead(docx(wordP("x")), {})).toEqual({ kind: "word", reason: "unreadable" });
+});
+
+test("a sheet past the rows or columns asked for is refused by the child, blank rows not counted", async () => {
+  const row = (n: number, cells: string) => `<row r="${n}">${cells}</row>`;
+  const file = xlsx([["Data", row(1, cellText("A") + cellText("B")) + row(2, cellText("1")) + row(5, cellText("2"))]]);
+  expect(await officeRead(file, { maxRows: 2, maxColumns: 2 })).toMatchObject({
+    rows: [
+      ["1", ""],
+      ["2", ""],
+    ],
+  });
+  expect(await officeRead(file, { maxRows: 1 })).toEqual({ kind: "excel", reason: "too-many-rows" });
+  expect(await officeRead(file, { maxColumns: 1 })).toEqual({ kind: "excel", reason: "too-many-columns" });
 });
 
 test("a workbook with macros is read as its values, its VBA part left alone", async () => {
@@ -174,6 +189,12 @@ test.each([
   expect(await text(file)).toEqual({ kind, reason });
   expect(performance.now() - started).toBeLessThan(11_000);
   expect(process.memoryUsage().rss - before).toBeLessThan(100 * 1024 * 1024);
+});
+
+test.each([false, true])("a zip bomb asked for as a sheet ends the same way (its declared size a lie: %s)", async (lie) => {
+  const started = performance.now();
+  expect(await officeRead(bomb("excel", 600, lie), {})).toEqual({ kind: "excel", reason: lie ? "unreadable" : "too-complex" });
+  expect(performance.now() - started).toBeLessThan(11_000);
 });
 
 test("a file with a password, an old format, another zip, a renamed image and a broken file each get their reason", async () => {
