@@ -202,6 +202,57 @@ test("one save of the model and the instructions marks both, the model with its 
   expect(await s.marks(s.bob)).toEqual([{ at: expect.any(Date), kinds: ["model"], model }]);
 });
 
+test("a switch to another harness marks the model, with the harness's own when the agent sets none; the same harness and model, nothing", async () => {
+  const s = await live();
+  const cloud = (name: string, model: string) =>
+    call(
+      router.harnesses.create,
+      { type: "cloud", name, kind: "openai-compatible", baseUrl: "https://llm.test/v1", model, systemPrompt: "" },
+      { context: s.owner },
+    );
+  const [small, large, twin] = [await cloud("Small", "small"), await cloud("Large", "large"), await cloud("Twin", "large")];
+  await s.save({ harnessId: small.id });
+  await s.start();
+  await s.save({ harnessId: small.id });
+  await s.start();
+  expect(await s.marks()).toEqual([]);
+  await s.save({ harnessId: large.id });
+  await s.start();
+  const switched = { at: expect.any(Date), kinds: ["model"], model: { from: "small", to: "large" } };
+  for (const reader of [undefined, s.bob]) expect(await s.marks(reader)).toEqual([switched]);
+  await s.save({ harnessId: twin.id });
+  await s.start();
+  expect(await s.marks()).toEqual([{ at: expect.any(Date), kinds: ["model"], model: { from: "large", to: "large" } }, switched]);
+});
+
+test("a switch between harnesses with no model to name is a change like another", async () => {
+  const s = await live();
+  const second = await harnessIn(s.owner.db, s.owner.workspaceId, s.owner.ownerId, "harness_second");
+  await s.start();
+  await s.save({ harnessId: second.harnessId });
+  await s.start();
+  for (const reader of [undefined, s.bob]) expect(await s.marks(reader)).toEqual([{ at: expect.any(Date), kinds: ["other"] }]);
+});
+
+test("a harness that is gone names no model: a Job's own is still named, and another harness is a change like another", async () => {
+  const s = await setup();
+  const on = (id: string, at: string, harnessId: string, model?: string) =>
+    job(
+      s,
+      id,
+      at,
+      {},
+      { snapshot: { id: s.clerk.id, name: "Clerk", harnessId, systemPrompt: "", ...(model ? { model } : {}), skills: [], tools: [], revision: 0 } },
+    );
+  await on("run_1", "2026-03-09T09:00:00Z", "harness_gone");
+  await on("run_2", "2026-03-09T10:00:00Z", "harness_gone_too");
+  await on("run_3", "2026-03-09T11:00:00Z", "harness_gone_too", "large");
+  expect((await record(s)).marks).toEqual([
+    { at: new Date("2026-03-09T11:00:00Z"), kinds: ["model"], model: { from: null, to: "large" } },
+    { at: new Date("2026-03-09T10:00:00Z"), kinds: ["other"] },
+  ]);
+});
+
 test("asking agents first, or escalation turned on while nobody has a profile, is one mark each", async () => {
   for (const change of [{ preferAgents: true }, { escalateMode: "auto" }] as const) {
     const s = await live();

@@ -1,6 +1,7 @@
 import { and, desc, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client.ts";
-import { agents, audit, runs, triggers } from "../db/schema.ts";
+import { agents, audit, harnesses, runs, triggers } from "../db/schema.ts";
 import { readableRows } from "../audit/list.ts";
 import { countedJobs, jobCounts } from "../jobs/counts.ts";
 import { errorKind } from "../log.ts";
@@ -42,7 +43,9 @@ const MOVING = sql.raw("'{revision,tables,consults,escalations}'::text[]");
 /**
  * Where the agent differs between two Jobs in a row of `counted`, newest first, at the later one: their snapshots do, or the
  * Audit says it changed between the two (a tool's permission, a native plugin: no snapshot holds them). Its model, and what the
- * Audit's rows say. A snapshot made before it kept the agent's revision is compared by its model alone.
+ * Audit's rows say. A snapshot made before it kept the agent's revision is compared by its harness and model alone.
+ * The model is the snapshot's own, else its harness's as it is now: null when that one has none or is gone. Another harness
+ * is a change of model too, unless there is no model to name.
  */
 async function marksOf(db: Db, workspaceId: string, agentId: string, counted: ReturnType<typeof countedJobs>, reader: RecordReader) {
   const before = sql`over (order by ${runs.createdAt}, ${runs.id})`;
@@ -59,7 +62,12 @@ async function marksOf(db: Db, workspaceId: string, agentId: string, counted: Re
     .as("each_job");
   // `offset 0` keeps the two as read here: each long snapshot is decompressed once, not at every use.
   const pair = sql`(select ${each.snapshot} - 'catalog' as "now", ${each.beforeSnapshot} - 'catalog' as "was" offset 0) as "pair"`;
-  const model = { from: sql<string | null>`"pair"."was"->>'model'`, to: sql<string | null>`"pair"."now"->>'model'` };
+  const harnessWas = alias(harnesses, "harness_was");
+  const harnessNow = alias(harnesses, "harness_now");
+  const model = {
+    from: sql<string | null>`coalesce("pair"."was"->>'model', ${harnessWas.model})`,
+    to: sql<string | null>`coalesce("pair"."now"->>'model', ${harnessNow.model})`,
+  };
   const has = (detail: "instructions" | "access" | "permissions" | "modelMode") => sql`${audit.details}->>${sql.raw(`'${detail}'`)} is not null`;
   // A save that changed nothing leaves its row too: no detail, or a grant's count alone.
   const between = and(
@@ -75,7 +83,8 @@ async function marksOf(db: Db, workspaceId: string, agentId: string, counted: Re
       (case when ${has("instructions")} then 'instructions' end), (case when ${has("permissions")} then 'tools' end),
       (case when ${has("modelMode")} then 'model' end), (case when ${has("access")} then 'other' end)) as said(kind)
     where kind is not null and ${and(between, reader.audit === "job" && reader.readable ? readableRows(reader.readable) : undefined)})`;
-  const differs = sql<boolean>`${model.to} is distinct from ${model.from}`;
+  const differs = sql<boolean>`(${model.to} is distinct from ${model.from}
+    or (${model.to} is not null and "pair"."now"->>'harnessId' is distinct from "pair"."was"->>'harnessId'))`;
   const snapshots = sql`case when "pair"."now"->'revision' = "pair"."was"->'revision' then "pair"."now" - ${MOVING} <> "pair"."was" - ${MOVING}
     when "pair"."now"->'revision' <> "pair"."was"->'revision' then "pair"."now" - 'revision' <> "pair"."was" - 'revision' end`;
   const rows = await db
@@ -87,6 +96,8 @@ async function marksOf(db: Db, workspaceId: string, agentId: string, counted: Re
     })
     .from(each)
     .crossJoinLateral(pair)
+    .leftJoin(harnessWas, and(sql`${harnessWas.id} = "pair"."was"->>'harnessId'`, eq(harnessWas.workspaceId, workspaceId)))
+    .leftJoin(harnessNow, and(sql`${harnessNow.id} = "pair"."now"->>'harnessId'`, eq(harnessNow.workspaceId, workspaceId)))
     .where(sql`${each.beforeAt} is not null and (${differs} or ${snapshots} or exists (select 1 from ${audit} where ${between}))`)
     .orderBy(desc(each.at), desc(each.id));
   return rows.map((r): { at: Date; kinds: MarkKind[]; model?: { from: string | null; to: string | null } } =>
@@ -98,7 +109,7 @@ async function marksOf(db: Db, workspaceId: string, agentId: string, counted: Re
 
 /**
  * The Jobs of an agent, or of one of its triggers, over the last `weeks` weeks, newest first, each counted in the week it started
- * (`jobCounts`), and where its settings changed among them (`marksOf`; a null model: the harness's default). Null when the
+ * (`jobCounts`), and where its settings changed among them (`marksOf`; a null model: the harness's default, which it doesn't name). Null when the
  * workspace has no such agent, or the agent no such trigger.
  */
 export function agentRecord(db: Db, workspaceId: string, of: Of, reader: RecordReader, now: Date) {
