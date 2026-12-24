@@ -10,8 +10,10 @@ A plugin brings skills, tools and agents that other people made. You find plugin
 Open the account menu, then **Plugins**. Plugins are on its **Discover** and **Installed** tabs (the same page has the **Tools** and **Skills** tabs). Browsing is open to every member. Adding, syncing and removing sources, installing, setting up, updating and uninstalling are for managers and the organization owner.
 
 :::note
-Dispand imports skills, MCP servers, agents and the plugin's definitions (tables, agents, triggers) into the workspace. It never brings hooks, commands or the plugin's programs in `bin/` into the workspace, because they would run code you haven't approved. The install sheet lists them under **Not imported**.
+Dispand imports skills, MCP servers, agents and the plugin's definitions (tables, agents, triggers) into the workspace. It never brings hooks, commands or the plugin's programs in `bin/` into the workspace, because they would run code you haven't approved. The install sheet lists them under **Not imported**. A plugin in the Agent Plugins layout (a root `plugin.json`) has no place for them, so they are not read and not listed.
 :::
+
+To write a plugin of your own, see [Write a plugin](write-a-plugin.md).
 
 ## Add a marketplace
 

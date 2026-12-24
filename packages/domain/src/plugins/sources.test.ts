@@ -6,7 +6,7 @@ import { skillFiles } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext } from "../runners/test-support.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
-import { fakeSite, type FixtureFile, fixtureRepo, installReviewed, removePlugin, skillMd, updatePlugin } from "./test-support.ts";
+import { fakeSite, type FixtureFile, fixtureRepo, installReviewed, lawFirm, removePlugin, skillMd, updatePlugin } from "./test-support.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -175,4 +175,28 @@ test("a skill site must be https", async () => {
     code: "BAD_REQUEST",
     message: "Use an https:// address.",
   });
+});
+
+test("a repository that is a standard plugin installs as it is, or listed with a source of ./ when it has no skills/", async () => {
+  const ctx = await context();
+  const files = lawFirm();
+  const whole = fixtureRepo(files);
+  const market = await call(router.marketplaces.add, { url: whole.url }, { context: ctx });
+  const name = whole.dir.split("/").pop()!;
+  const preview = await call(router.plugins.preview, { marketplaceId: market.id, entryName: name }, { context: ctx });
+  expect(preview.notImported).toEqual([]);
+  expect(preview.definitions?.agents.map((d) => d.name)).toEqual(["Drafting", "Intake and research", "Matter upkeep"]);
+  expect(preview.definitions?.primitives).toHaveLength(3);
+  expect(preview.definitions?.triggers).toHaveLength(3);
+
+  const bare = Object.fromEntries(Object.entries(files).filter(([path]) => !path.startsWith("skills/")));
+  bare["com.dispand/agents/intake-and-research.md"] = bare["com.dispand/agents/intake-and-research.md"]!.replace("skills: [legal-research]\n", "");
+  await expect(call(router.marketplaces.add, { url: fixtureRepo(bare).url }, { context: ctx })).rejects.toMatchObject({
+    data: { key: "marketplaceFile.neither" },
+  });
+  const listed = fixtureRepo({ ...bare, ".claude-plugin/marketplace.json": JSON.stringify({ name: "firms", plugins: [{ name: "law-firm", source: "./" }] }) });
+  const firms = await call(router.marketplaces.add, { url: listed.url }, { context: ctx });
+  const got = await call(router.plugins.preview, { marketplaceId: firms.id, entryName: "law-firm" }, { context: ctx });
+  expect(got.notImported).toEqual([]);
+  expect(got.definitions?.agents).toHaveLength(3);
 });
