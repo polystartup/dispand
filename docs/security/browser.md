@@ -181,7 +181,8 @@
   (`ACCOUNT_ACTIONS`), whatever it filters by, the person's id as `resourceId` included.
 - **A provider identity signs in only as the person who linked it.** An install may name identity providers
   (`createAuth`'s `providers`; a self-hosted one names a single OpenID Connect provider, with `OIDC_*`), through Better Auth: PKCE, a
-  `state` tied to the browser's cookie, and an ID token whose signature, issuer, audience and nonce are checked. A sign-in finds
+  `state` tied to the browser's cookie, and an ID token whose signature, issuer, audience and nonce are checked. An ID token
+  sent by the browser itself (`idToken` to `/sign-in/social`) is refused. A sign-in finds
   its person by an `account` row alone (the provider's id and the subject, with the issuer for an OpenID Connect provider, so another
   provider set in its place signs in nobody it didn't link), never by address, and a provider makes no
   account: an unknown identity, or one whose address is an account's that hasn't linked it, gets no session and no row.
