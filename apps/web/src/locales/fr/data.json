@@ -25,7 +25,7 @@
     "delete": "Supprimer la table",
     "tabs": "Table",
     "confirm": "Supprimer « {{name}} » ?",
-    "confirmText": "Ses champs, lignes et fichiers sont supprimés aussi. C’est irréversible.",
+    "confirmText": "Ses champs, ses lignes, ses fichiers et sa mémoire sont supprimés aussi. C’est irréversible.",
     "cancel": "Annuler"
   },
   "fieldType": {

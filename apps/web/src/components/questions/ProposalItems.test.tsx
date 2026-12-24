@@ -110,7 +110,7 @@ test("deletions and asking flags read as what they do, with names; a value that 
   };
   render(<ProposalItems proposal={more} />);
   const [table, field, flag] = screen.getAllByRole("listitem");
-  expect(within(table!).getByText("Delete a table, with its rows")).toBeTruthy();
+  expect(within(table!).getByText("Delete a table, with its rows and its memory")).toBeTruthy();
   expect(within(table!).getByText("This can't be undone.")).toBeTruthy();
   expect(within(flag!).queryByText("This can't be undone.")).toBeNull();
   expect(table!.textContent).toContain("Clients");
@@ -734,7 +734,7 @@ const sentences: [string, Record<string, unknown>, string[], string][] = [
   ["tables_rename", { id: "t1", name: "People" }, ["id"], "Rename Clients to People."],
   ["tables_set_primitive", { id: "t1", primitive: true }, ["id"], "Make Clients a primitive table."],
   ["tables_set_primitive", { id: "t1", primitive: false }, ["id"], "Stop Clients being a primitive table."],
-  ["tables_delete", { id: "t1" }, ["id"], "Delete the table Clients and its rows."],
+  ["tables_delete", { id: "t1" }, ["id"], "Delete the table Clients, its rows and its memory."],
   ["fields_update", { id: "f1", name: "Mobile" }, ["id"], "Change the field Phone."],
   ["fields_reorder", { tableId: "t1", fieldIds: ["f1"] }, ["tableId", "fieldIds"], "Reorder the fields of Clients."],
   ["fields_delete", { id: "f1" }, ["id"], "Delete the field Phone and its values."],

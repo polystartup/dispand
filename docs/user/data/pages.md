@@ -38,7 +38,7 @@ A page is approved with a list of powers. A page has only the powers on the card
 | Change rows | Change values of rows in the tables |
 | Delete rows | Delete rows in the tables |
 | Change tables | Rename the tables, add, change, retype and delete their fields |
-| Delete tables | Delete the tables with all their rows |
+| Delete tables | Delete the tables with all their rows and their memory |
 | Create tables | Make new tables |
 | Start agents | Press named buttons of agents. "This can cost money" |
 | Start workflows | Start named workflows. "This can cost money" |

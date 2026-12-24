@@ -90,7 +90,7 @@ When you turn on a required parent, rows with no parent block the change: fill t
 
 ## Delete a table
 
-In the table's menu, choose **Delete table**. The dialog warns: "Its fields, rows and files are deleted too. This can't be undone."
+In the table's menu, choose **Delete table**. The dialog warns: "Its fields, rows, files and memory are deleted too. This can't be undone." Its [memory](../agents/memory.md) is everything people and agents recorded in its **Memory** tab, with its history.
 
 ## Agents and tables
 

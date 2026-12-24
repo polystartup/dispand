@@ -675,7 +675,10 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     tables: none,
     grant: true,
   }),
-  tool("tables.delete", "configure", `Deletes a table with its rows: this can't be undone. ${NEEDS_PROPOSAL}`, { tables: named("id"), grant: true }),
+  tool("tables.delete", "configure", `Deletes a table with its rows and its memory: this can't be undone. ${NEEDS_PROPOSAL}`, {
+    tables: named("id"),
+    grant: true,
+  }),
   tool(
     "fields.delete",
     "configure",
