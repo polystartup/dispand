@@ -363,7 +363,6 @@
       "out-of-scope": "Skipped: the agent may no longer read this action",
       "refused": "Refused",
       "stopped": "Stopped",
-      "own": "Made by one of this trigger's Jobs: no Job",
       "withMessage": "{{status}}: {{message}}"
     },
     "tool": "Tool",

@@ -7,6 +7,7 @@ import { plainText, stored } from "../messages/index.ts";
 import { runnerTarget } from "../plugins/runner-servers.ts";
 import { type RunnerHub, RunnerRequestFailed } from "../runners/hub.ts";
 import type { PollContinuation } from "../triggers/model.ts";
+import { recordAuditAfter } from "../audit/record.ts";
 import { catalogEntry } from "./catalog.ts";
 import type { InstalledTools } from "./executor.ts";
 import type { ToolResult } from "./mcp.ts";
@@ -123,7 +124,7 @@ export function itemsOf(
   continuation?: PollContinuation,
 ): { items: PolledItem[]; noId: number } | { error: string } {
   const list = at(data, itemsPath);
-  // A result with nothing in it (`{}`): Google's servers leave an empty list out.
+  // A result with nothing in it (`{}`), as Google's servers may answer when nothing matches: their list isn't required.
   // Nor on a page holding only its next page's token: Drive may return one empty before the end of a large search.
   if (list === undefined && typeof data === "object" && data !== null && !Array.isArray(data) && Object.keys(data).every((key) => key === continuation?.path))
     return { items: [], noId: 0 };
@@ -183,7 +184,7 @@ export function nextToken(data: unknown, continuation: PollContinuation): { toke
 export async function recordOwnItems(
   db: Db,
   runId: string,
-  tool: Pick<ToolRow, "id" | "catalogId">,
+  tool: Pick<ToolRow, "id" | "catalogId" | "workspaceId">,
   action: string,
   called: { ok: true; result: ToolResult } | { ok: false },
 ): Promise<void> {
@@ -191,18 +192,37 @@ export async function recordOwnItems(
   const read = called.result.structured ? { ok: true as const, data: called.result.structured } : parse(called.result.text, false);
   if (!read.ok) return;
   const started = await db
-    .selectDistinct({ id: triggers.id, ownerId: triggers.ownerId, config: triggers.config })
+    .selectDistinct({ id: triggers.id, ownerId: triggers.ownerId, agentId: triggers.agentId, name: triggers.name, config: triggers.config })
     .from(pollItems)
     .innerJoin(triggers, eq(triggers.id, pollItems.triggerId))
     .where(eq(pollItems.runId, runId));
-  const values = started.flatMap((t) => {
-    if (t.config.kind !== "poll" || t.config.toolId !== tool.id) return [];
+  for (const t of started) {
+    if (t.config.kind !== "poll" || t.config.toolId !== tool.id) continue;
     const found = itemsOf({ items: [read.data] }, "items", t.config.idPath);
     const id = "items" in found ? found.items[0]?.id : undefined;
+    if (!id) continue;
     // Its id only: what the Job made isn't kept.
-    return id
-      ? [{ id: newId("item"), ownerId: t.ownerId, triggerId: t.id, itemId: id, content: JSON.stringify({ id }), firstSeen: new Date(), status: "own" as const }]
-      : [];
-  });
-  if (values.length) await db.insert(pollItems).values(values).onConflictDoNothing();
+    const row = {
+      id: newId("item"),
+      ownerId: t.ownerId,
+      triggerId: t.id,
+      itemId: id,
+      content: JSON.stringify({ id }),
+      firstSeen: new Date(),
+      status: "own" as const,
+    };
+    const [kept] = await db.insert(pollItems).values(row).onConflictDoNothing().returning({ id: pollItems.id });
+    // As the scheduler's other skips: no Job for it, by its trigger, never its id (what the tool read).
+    if (kept)
+      await recordAuditAfter(db, {
+        workspaceId: tool.workspaceId,
+        ownerId: t.ownerId,
+        actor: { type: "agent", agentId: t.agentId },
+        jobId: runId,
+        action: "job.skipped",
+        resource: { type: "trigger", id: t.id },
+        result: "ok",
+        details: { triggerId: t.id, triggerName: t.name, agentId: t.agentId, firing: "poll", reason: "own", items: 1 },
+      });
+  }
 }

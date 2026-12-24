@@ -9,7 +9,7 @@ import { call } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
 import { JOB_STEP } from "../engine/job-def.ts";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
-import { harnesses, audit, questions, runs, stepRuns, tools as toolsTable } from "../db/schema.ts";
+import { harnesses, audit, pollItems, questions, runs, stepRuns, tools as toolsTable } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
 import { createSecretBox } from "../secrets.ts";
@@ -17,7 +17,7 @@ import { InstalledTools } from "../tools/executor.ts";
 import { createMcpConnector } from "../tools/mcp.ts";
 import { toolMark } from "../tools/store.ts";
 import { changesOfTool, refreshTokens, signInAs } from "../tools/test-support-changes.ts";
-import { startFakeMcp, type FakeMcp } from "../tools/test-server.ts";
+import { startFakeMcp, type FakeAction, type FakeMcp } from "../tools/test-server.ts";
 import { jobTokenOf } from "./token.ts";
 import { runnerGrantCurrent, exposedName, exposedTools } from "./exposed.ts";
 import { handleJobToolsMcp } from "./tools-mcp.ts";
@@ -32,8 +32,14 @@ const SECRET = "Bearer s3cret-value";
 /**
  * A CLI agent with the HTTP tool "GitHub", a Job of it still going, and an MCP client on the tools endpoint with the Job's token.
  * `confirms`: its server speaks 2026-07-28, and `create_issue` asks for a confirmation (Google's form) until it gets `ALLOW_ONCE`.
+ * `moreActions`: further actions on its server.
  */
-async function setup(withTool = true, extraTools: (context: Awaited<ReturnType<typeof ownerContext>>) => Promise<string[]> = async () => [], confirms = false) {
+async function setup(
+  withTool = true,
+  extraTools: (context: Awaited<ReturnType<typeof ownerContext>>) => Promise<string[]> = async () => [],
+  confirms = false,
+  moreActions: FakeAction[] = [],
+) {
   const context = { ...(await ownerContext()), tools: createMcpConnector({ appUrl: "https://dispand.test" }) };
   const calls: [string, Record<string, unknown>][] = [];
   const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
@@ -71,6 +77,7 @@ async function setup(withTool = true, extraTools: (context: Awaited<ReturnType<t
         inputSchema: { type: "object", properties: {} },
         call: (args) => (calls.push(["list_issues", args]), { ...text("[]"), structuredContent: { total: 0 } }),
       },
+      ...moreActions,
     ],
     "streamable-http",
     confirms ? { serving: "modern" } : {},
@@ -730,4 +737,49 @@ test("agents cannot remember an offered permission and legacy Always cannot bypa
   ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   expect((await s.context.db.select().from(questions).where(eq(questions.id, id)))[0]!.status).toBe("pending");
   expect((await s.context.db.select().from(runs).where(eq(runs.id, s.runId)))[0]!.remembered).toEqual({ allow: [], deny: [] });
+});
+
+test("a file a poll's Job creates through its Drive tool is recorded as that trigger's own, with an Audit row naming no file", async () => {
+  const file = { id: "file-1", name: "Summary" };
+  const s = await setup(true, undefined, false, [
+    { name: "search_files", annotations: { readOnlyHint: true } },
+    {
+      name: "create_file",
+      inputSchema: { type: "object", properties: {} },
+      call: () => ({ content: [{ type: "text" as const, text: JSON.stringify(file) }] }),
+    },
+  ]);
+  // The tool stands for Google Drive's entry; a poll trigger on it started this Job.
+  await s.context.db.update(toolsTable).set({ catalogId: "google-drive" }).where(eq(toolsTable.id, s.tool.id));
+  const poll = await call(
+    router.triggers.create,
+    {
+      agentId: s.agent.id,
+      name: "New files",
+      instructions: "Summarize.",
+      config: { kind: "poll", toolId: s.tool.id, action: "search_files", arguments: {}, itemsPath: "files", idPath: "id", interval: 300 },
+    },
+    { context: s.context },
+  );
+  await s.context.db.insert(pollItems).values({
+    id: "item_human",
+    ownerId: s.context.ownerId,
+    triggerId: poll.id,
+    itemId: "human-1",
+    content: "{}",
+    firstSeen: new Date(),
+    status: "started",
+    runId: s.runId,
+  });
+  const create = await named(s.client, "github_create_file");
+  await s.approve(`mcp__job_tools__${create}`, {});
+  expect(textOf(await s.client.callTool({ name: create, arguments: {} }))).toContain("file-1");
+  const items = await s.context.db.select().from(pollItems).where(eq(pollItems.triggerId, poll.id));
+  expect(items.map((i) => [i.itemId, i.status]).sort()).toEqual([
+    ["file-1", "own"],
+    ["human-1", "started"],
+  ]);
+  const [skip] = await s.context.db.select().from(audit).where(eq(audit.action, "job.skipped"));
+  expect(skip).toMatchObject({ jobId: s.runId, resourceId: poll.id, details: { firing: "poll", reason: "own", items: 1 } });
+  expect(JSON.stringify(skip)).not.toContain("file-1");
 });
