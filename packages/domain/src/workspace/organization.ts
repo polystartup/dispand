@@ -9,7 +9,7 @@ import { withIdentity } from "../auth.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { message } from "../messages/index.ts";
 import { notJob, orgOwnerProcedure } from "../rpc/context.ts";
-import { authorizeOrganization, mine } from "./authorize.ts";
+import { authorize, authorizeOrganization, mine } from "./authorize.ts";
 import { DisplayName } from "./lifecycle.ts";
 import { deleteWorkspaceIn } from "./deletion.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
@@ -116,8 +116,9 @@ const assign = orgOwnerProcedure.input(Assignment.extend({ role: z.enum(WORKSPAC
       .insert(workspaceMembers)
       .values({ workspaceId: input.workspaceId, userId: input.userId, role: input.role })
       .onConflictDoUpdate({ target: [workspaceMembers.workspaceId, workspaceMembers.userId], set: { role: input.role } });
-    // A reader starts nothing: their personal subscriptions there end, as with a removal.
-    if (input.role === "reader") await endPersonSubscriptions(tx, [input.workspaceId], input.userId, context.ownerId);
+    // Someone left to read only starts nothing: their personal subscriptions there end, as with a removal. The owner stays one.
+    if (!(await authorize(tx, input.userId, organizationId, input.workspaceId)))
+      await endPersonSubscriptions(tx, [input.workspaceId], input.userId, context.ownerId);
     await audited(tx, context, input.workspaceId, "workspace.memberAssigned", { userId: input.userId, role: input.role });
     return { assigned: true };
   }),

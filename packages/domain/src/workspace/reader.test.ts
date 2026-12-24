@@ -254,9 +254,11 @@ test("someone who becomes a reader loses the personal subscriptions they held th
   expect(await held()).toEqual(["pat"]);
   await call(router.organization.assign, { userId: "pat", workspaceId, role: "reader" }, { context: orgOf(owner) });
   expect(await held()).toEqual([]);
-  // The former owner keeps only what their own role gives: a reader's gives none.
+  // The owner stays one whatever role they are given, and keeps theirs.
   await enrolled(owner, owner.ownerId);
-  await db.insert(workspaceMembers).values({ workspaceId, userId: owner.ownerId, role: "reader" });
+  await call(router.organization.assign, { userId: owner.ownerId, workspaceId, role: "reader" }, { context: orgOf(owner) });
+  expect(await held()).toEqual([owner.ownerId]);
+  // The former owner keeps only what their own role gives: a reader's gives none.
   await call(router.organization.transferOwnership, { userId: "pat" }, { context: orgOf(owner) });
   expect(await held()).toEqual([]);
 });
