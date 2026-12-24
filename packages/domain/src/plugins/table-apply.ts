@@ -113,9 +113,15 @@ export async function applyTable(
   const lower = (s: string | null) => (s ?? "").toLowerCase();
   // The keys of the changes that failed: their part of the definition stays as it was, so the next update offers them again.
   const refused = new Set<string>();
-  const run = async (key: string, path: string[], procedure: unknown, input: object, element?: { pluginId: string; component: string }): Promise<unknown> => {
+  const run = async (
+    key: string,
+    path: string[],
+    procedure: unknown,
+    input: object,
+    plugins: Pick<PluginContext, "pluginElement" | "pluginChoices"> = {},
+  ): Promise<unknown> => {
     try {
-      return await call(procedure as never, input as never, { context: { ...context, ...(element ? { pluginElement: element } : {}) } as never, path });
+      return await call(procedure as never, input as never, { context: { ...context, ...plugins } as never, path });
     } catch (err) {
       if (!(err instanceof ORPCError)) throw err;
       refused.add(key);
@@ -149,14 +155,14 @@ export async function applyTable(
           ...(def.choices ? { choices: def.choices } : {}),
           ...(def.references ? { referencesTableId: tableNamed(def.references) } : {}),
         },
-        { pluginId: row.id, component: def.name },
+        { pluginElement: { pluginId: row.id, component: def.name } },
       );
       // Recorded as a setup records it: a later setup finds it by id.
       const id = (made as { id?: string } | undefined)?.id;
       if (id) await recordCreated(context.db, row.id, "field", id, `field:${plan.kept.name}.${def.name}`);
     } else if (change.kind === "remove" && field) await run(change.key, ["fields", "delete"], fields.delete, { id: field.id });
     else if (change.kind === "retype" && field && def)
-      await run(change.key, ["fields", "retype"], fields.retype, { id: field.id, type: def.type, dryRun: false });
+      await run(change.key, ["fields", "retype"], fields.retype, { id: field.id, type: def.type, dryRun: false }, { pluginChoices: def.choices });
     else if (change.kind === "choices" && field && def)
       await run(change.key, ["fields", "update"], fields.update, { id: field.id, choices: def.choices ?? [] });
     else if (change.kind === "move") {

@@ -705,7 +705,7 @@ async function answerTable(
             const rowIds = await tx.transaction(async (sp) => {
               const [field] = await sp.select().from(fieldsTable).where(eq(fieldsTable.id, fieldId));
               if (change.kind === "remove") return (await removeFieldIn(sp, field!), []);
-              if (change.kind === "retype") return (await retypeIn(sp, field!, def!.type, false)).rowIds;
+              if (change.kind === "retype") return (await retypeIn(sp, field!, def!.type, false, def!.choices)).rowIds;
               return (await updateFieldIn(sp, field!, { choices: def?.choices ?? [] })).cleared;
             });
             applied.push({ tableId: plan.tableId, rowIds });

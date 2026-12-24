@@ -868,3 +868,45 @@ test("an update whose table file isn't read moves no trigger, agent or field to 
     remove();
   }
 });
+
+const STAGES = [
+  { id: "won", label: "Won" },
+  { id: "lost", label: "Lost" },
+];
+
+test("a text field a new version makes a single select takes the plugin's choices, and its cells keep their values under them", async () => {
+  const { ctx, pluginId, files, preview, publish, remove } = await setUp();
+  try {
+    const [clients] = await ctx.db.select().from(schema.tables).where(eq(schema.tables.pluginComponent, "Clients"));
+    const fieldNow = async (name: string) =>
+      (await ctx.db.select().from(schema.fields).where(eq(schema.fields.pluginField, name))).find((f) => f.pluginField === name)!;
+    const row = async (values: Record<string, unknown>) =>
+      (await call(router.rows.create, { tableId: clients!.id, values } as never, { context: ctx })) as { id: string; values: Record<string, unknown> };
+    const [email, conclusions] = [await fieldNow("Email"), await fieldNow("Conclusions")];
+    const won = await row({ [email.id]: "won" });
+    const other = await row({ [email.id]: "Paused" });
+    const select = (file: string, name: string) => {
+      const definition = JSON.parse(file) as { fields: { name: string }[] };
+      return JSON.stringify({
+        ...definition,
+        fields: definition.fields.map((f) => (f.name === name ? { name, type: "single-select", choices: STAGES } : f)),
+      });
+    };
+    publish({ [CLIENTS]: select(files[CLIENTS]!, "Email"), [MATTERS]: select(files[MATTERS]!, "Conclusions") });
+    const shown = await preview();
+    const tables = Object.fromEntries(shown.tables.map((t) => [t.tableId, t.changes.map((c) => c.key)]));
+    expect(Object.values(tables).sort()).toEqual([["retype:Conclusions"], ["retype:Email"]]);
+    expect((await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed, tables }, { context: ctx })).failed).toBeUndefined();
+    // An empty table gets them too: its agents have values to write.
+    expect((await fieldNow("Conclusions")).choices).toEqual(STAGES);
+    expect(conclusions.id).toBe((await fieldNow("Conclusions")).id);
+    // A value that is none of the plugin's stays, as a choice of its own.
+    const after = await fieldNow("Email");
+    expect(after.choices).toEqual([...STAGES, { id: expect.any(String), label: "Paused" }]);
+    const values = Object.fromEntries((await ctx.db.select().from(schema.rows)).map((r) => [r.id, r.values[email.id]]));
+    expect(values).toEqual({ [won.id]: "won", [other.id]: after.choices[2]!.id });
+    await row({ [email.id]: "lost" });
+  } finally {
+    remove();
+  }
+});

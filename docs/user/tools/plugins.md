@@ -94,7 +94,7 @@ The screen has these parts, shown when they apply:
 - **Changes that give more**: an agent may do more (its rights, tables, skills, tools, consults or escalations), a tool gets another URL or transport, or a trigger fires otherwise or runs more Jobs. A tool's new address "Clears its sign-in, and its saved headers when the origin or the transport changes: enter them again on the tool's page."
 - Wording changes ("`<n>` wording changes"): before and after text. A skill file change names who it reaches.
 - Other changes that follow the plugin silently.
-- **Changes to the plugin's tables**: ticked boxes ("Add the field…", "Remove the field…", "Change the type of…"). Ticking one that removes values shows how many rows it affects ("Ticked, it removes the values of `<n>` rows."). A change you leave unticked stays on the plugin's row with an **Apply** button.
+- **Changes to the plugin's tables**: ticked boxes ("Add the field…", "Remove the field…", "Change the type of…"). Ticking one that removes values shows how many rows it affects ("Ticked, it removes the values of `<n>` rows."). A field that becomes a single select takes the plugin's choices: a value that matches one keeps it, and any other value stays as a choice of its own. A change you leave unticked stays on the plugin's row with an **Apply** button.
 - **New in this version**: the update creates none of these. **Set up** opens afterwards so you can pick them.
 - **No longer in this version**: what the plugin dropped. If it is in use, you choose **Keep as yours** or **Delete**, as for an uninstall.
 - **Native installs**: whether a native install moves to the new version or stays.
