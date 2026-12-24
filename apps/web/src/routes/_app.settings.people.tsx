@@ -46,7 +46,8 @@ function People() {
           {t("organizationPeople.madeOwner", { name: newOwner })}
         </p>
       )}
-      {managed.isError ? (
+      {/* A later read that fails takes nothing away: an open invitation dialog may hold a link that is shown once. */}
+      {managed.isLoadingError ? (
         <p role="alert">{t("people.loadFailed")}</p>
       ) : !managed.data ? (
         <p role="status">{t("loading")}</p>

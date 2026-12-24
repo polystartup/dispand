@@ -118,6 +118,18 @@ test("a denied refresh clears the directory, including an open confirmation", as
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+test("an open invitation dialog stays when the page's own read fails in the background", async () => {
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([owner]);
+  const client = open();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Invite person" }));
+  await user.type(screen.getByLabelText("Email address"), "sam@example.com");
+  workspace.managed.mockRejectedValue(new Error("offline"));
+  await act(() => client.invalidateQueries());
+  expect(screen.getByLabelText<HTMLInputElement>("Email address").value).toBe("sam@example.com");
+});
+
 test("submitting closes the dialog and a later failure is announced in the directory", async () => {
   workspace.managed.mockResolvedValue([managedScope]);
   workspace.people.mockResolvedValue([owner, member]);
