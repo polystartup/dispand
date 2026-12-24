@@ -321,3 +321,28 @@ test("Discover says which entries are blocked, only where the install scans plug
     m.remove();
   }
 });
+
+test("the installed row carries its version's scan for a person, asking nothing; none for a Job, nothing without plugin scans", async () => {
+  const { scans, states, asked } = fakeScans();
+  const m = await market(scans);
+  try {
+    const shown = await m.preview();
+    states[shown.digest!] = scanned("notes", "scan-1");
+    const { pluginId } = await m.install({ scanId: "scan-1" });
+    const before = asked.length;
+    const rowOf = async (ctx: object) => (await call(router.plugins.list, undefined, { context: ctx as typeof m.ctx })).find((p) => p.id === pluginId)!;
+    const row = await rowOf(m.ctx);
+    expect(row).toMatchObject({ scan: { status: "scanned", scanId: "scan-1" }, scannedBy: { name: "Scanner" }, availableSha: null });
+    expect(JSON.stringify(row)).toContain("secret-quote");
+    const forJob = await rowOf({ ...m.ctx, job: await jobIdentity(m.ctx) });
+    expect(forJob).not.toHaveProperty("scan");
+    expect(JSON.stringify(forJob)).not.toContain("secret-quote");
+    expect(asked.length).toBe(before);
+    // Installed before scans: no digest kept, none read.
+    await m.ctx.db.update(pluginsTable).set({ contentDigest: null }).where(eq(pluginsTable.id, pluginId));
+    expect(await rowOf(m.ctx)).toHaveProperty("scan", null);
+    expect(await rowOf({ ...m.ctx, pluginScans: undefined })).not.toHaveProperty("scan");
+  } finally {
+    m.remove();
+  }
+});

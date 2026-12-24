@@ -178,7 +178,27 @@
     "applyMayStop_other": "Appliqué, il peut arrêter les workflows {{workflows}} : leurs étapes de données nomment ce champ.",
     "applied": "Appliqué à {{table}}.",
     "appliedExcept": "Non appliqué : {{failed}}.",
-    "applyFailed": "Impossible d’appliquer le changement. Il a peut-être changé depuis : regardez-le à nouveau."
+    "applyFailed": "Impossible d’appliquer le changement. Il a peut-être changé depuis : regardez-le à nouveau.",
+    "nativeAfterAuto": "Son code sur vos runners reste à la révision approuvée par un responsable jusqu’à ce qu’un responsable approuve la nouvelle : la mise à jour automatique ne le déplace jamais, car personne ne vérifie ces versions.",
+    "scanned": "Analysé le {{date}} · {{summary}}",
+    "report": "Voir le rapport",
+    "unscanned": "Non analysé : il a été installé avant la fin de son analyse.",
+    "unscannedFailed": "Non analysé : son analyse n’a pas abouti.",
+    "unscannedLimited": "Non analysé : la limite d’analyse est atteinte pour le moment.",
+    "beforeScans": "Pas encore analysé : installé avant que les plugins soient analysés.",
+    "rescanMoved": "Sa source a été déplacée : cette version ne peut plus être analysée à nouveau.",
+    "newer": "Une version plus récente est proposée : <0>{{sha}}</0>.",
+    "malware": {
+      "title": "Logiciel malveillant trouvé dans la version installée",
+      "text": "Une analyse de la version installée a trouvé un logiciel malveillant : {{kinds}}. Il est toujours installé, et les agents qui en disposent l’utilisent encore. Retirez-le maintenant, sauf si vous savez pourquoi c’est une erreur.",
+      "textNative": "Une analyse de la version installée a trouvé un logiciel malveillant : {{kinds}}. Sa version native ne se charge plus dans les nouvelles sessions ; les sessions déjà en cours la gardent jusqu’à leur fin. Ses compétences restent aux agents qui en disposent. Retirez-le maintenant, sauf si vous savez pourquoi c’est une erreur.",
+      "told": "Les responsables ont été prévenus."
+    },
+    "withheld": {
+      "works": "Ses compétences, agents et outils fonctionnent toujours ; les sessions déjà en cours gardent son code natif jusqu’à leur fin.",
+      "approve": "Approuvez le code natif de la version installée maintenant, ou retirez le plugin.",
+      "act": "Retirez le plugin, ou mettez-le à jour vers une version sans logiciel malveillant."
+    }
   },
   "removal": {
     "kind": {
@@ -372,7 +392,8 @@
     "changed": "modifié",
     "unreadable": "Cette déclaration est illisible : le runner l’ignore.",
     "declarationChanged": "Cette déclaration a changé : ce qu’elle lance est listé ci-dessus ; ses valeurs (environnement, en-têtes) ne sont pas affichées.",
-    "instructionsChanged": "Modifié : son texte est affiché avec les skills, commandes et agents ci-dessus."
+    "instructionsChanged": "Modifié : son texte est affiché avec les skills, commandes et agents ci-dessus.",
+    "withheld": "Son code natif ne se charge plus dans les nouvelles sessions : un logiciel malveillant a été trouvé dans cette version."
   },
   "approveNative": {
     "title": "Approuver {{name}} pour l’exécution native",
@@ -512,5 +533,16 @@
   "member": {
     "install": "Seul un responsable peut installer des plugins. Demandez à un responsable de {{workspace}}.",
     "update": "Seul un responsable peut mettre à jour des plugins. Demandez à un responsable de {{workspace}}."
+  },
+  "auto": {
+    "label": "Mise à jour automatique",
+    "text": "Quand une version plus récente est analysée et que son analyse ne trouve rien de nouveau à signaler, Dispand l’installe. Le texte des compétences et le code qu’il exécute sur vos runners changent alors sans que personne les relise. Ce qui donne plus aux agents, modifie ce qui est dit à ses agents ou touche du texte que vous avez modifié attend toujours un responsable.",
+    "textNoScan": "Quand sa marketplace propose une version plus récente, Dispand l’installe. Personne ne vérifie ces versions : le texte des compétences change alors sans que personne le relise. Les changements du code qu’il exécute sur vos runners attendent toujours qu’un responsable les approuve, comme ceux qui donnent plus aux agents, modifient ce qui est dit à ses agents ou touchent du texte que vous avez modifié.",
+    "on": "Se met à jour automatiquement",
+    "needsScan": "S’active une fois la version installée analysée.",
+    "site": "Un site de compétences n’a pas de versions à suivre : mettez-le à jour vous-même.",
+    "stopped": "Arrêtée : un logiciel malveillant a été trouvé dans la version installée.",
+    "by": "Activée par {{name}}.",
+    "failed": "Impossible de modifier la mise à jour automatique. Réessayez."
   }
 }

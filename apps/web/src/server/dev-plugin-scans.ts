@@ -84,7 +84,7 @@ function report(entry: string, update: boolean): { verdict: Extract<ScanState, {
 /**
  * Development only (`DISPAND_DEV_PLUGIN_SCANS`, the e2e tests): a stand-in for an install's plugin scans, which answers by a
  * word of the entry's name: `malware`, `warning`, `notes` or `clean` are finished, `failed` and `limited` are those states
- * (Scan again starts a scan that finishes as clean), `soon` finishes with warnings 6 s after it is first asked for, and
+ * (Scan again starts a scan that finishes as clean), `soon` finishes with warnings 6 s after it is first asked for, `late` with malware, and
  * anything else, or any update, stays pending.
  */
 export function devPluginScans(): PluginScans {
@@ -104,6 +104,7 @@ export function devPluginScans(): PluginScans {
     if (s.entry.includes("failed")) return { status: "failed" };
     if (s.entry.includes("limited")) return { status: "limited" };
     if (s.entry.includes("soon")) return Date.now() - s.at > SOON_MS ? { ...done(), ...report("warning", false) } : { status: "pending" };
+    if (s.entry.includes("late")) return Date.now() - s.at > SOON_MS ? { ...done(), ...report("malware", false) } : { status: "pending" };
     return ["malware", "warning", "notes", "clean"].some((w) => s.entry.includes(w)) ? done() : { status: "pending" };
   };
   return {
