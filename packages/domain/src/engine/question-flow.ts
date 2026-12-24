@@ -175,8 +175,9 @@ export class QuestionFlow {
   /**
    * A person moves a waiting item (`questions/receive.ts` says which, and to whom): its addressee passes it to `to`, or a
    * manager takes over (`to` themselves) one that waited `takeOverAfter` for the same person. All of it is read in the
-   * transaction that writes, once the item is checked at use as an answer checks it. Its new addressee has it as their
-   * own: a Question for a fresh 72 h, then on along its chain past everyone it asked; an Approval with no deadline.
+   * transaction that writes, once the item is checked at use as an answer checks it (a take over refused by that check moves
+   * nothing). Its new addressee has it as their own: a Question for a fresh 72 h, then on along its chain past everyone
+   * it asked; an Approval with no deadline.
    */
   async reassign(questionId: string, { by, to, reason }: { by: string; to: string; reason: "passed" | "taken" }): Promise<void> {
     const out: Out[] = [];
@@ -189,15 +190,14 @@ export class QuestionFlow {
       if (q.status !== "pending") return notPending;
       const kept = await staysPut(tx, q);
       if (kept) return new EngineError("INVALID", message(kept.key, kept.values));
-      const holder = await this.checkLocked(tx, q, { type: "user", userId: by }, out);
-      if (reason === "passed" && holder !== by) return new EngineError("NOT_FOUND", message("questions.notFound"));
-      if (holder === to) return new EngineError("INVALID", message("questions.move.already"));
+      if (reason === "passed" && (await this.checkLocked(tx, q, { type: "user", userId: by }, out)) !== by)
+        return new EngineError("NOT_FOUND", message("questions.notFound"));
+      if (q.addresseeId === to) return new EngineError("INVALID", message("questions.move.already"));
       if (reason === "taken") {
         const [run] = await tx.select({ workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, q.runId));
         if (!(await manages(tx, run!.workspaceId, by))) return new EngineError("FORBIDDEN", message("workspace.managerOnly"));
-        // Settled, or moved on, by that check: it waits no more, or only starts to for someone else.
-        if (holder === null && q.addresseeId) return notPending;
-        if (holder !== q.addresseeId || Date.now() - (await reachedAt(tx, run!.workspaceId, q)).getTime() < takeOverAfter.ms)
+        // The same check at use, without its move: a take over refused leaves the item as it was, for its next use to move on.
+        if (!(await qualifies(tx, q)) || Date.now() - (await reachedAt(tx, run!.workspaceId, q)).getTime() < takeOverAfter.ms)
           return new EngineError("INVALID", message("questions.move.tooSoon"));
       }
       if (!(await mayReceive(tx, to, q))) return new EngineError("INVALID", message("questions.move.receiver"));
@@ -229,7 +229,7 @@ export class QuestionFlow {
       out.push({ type: "question", question: questionView(runBound(moved!)) });
       return undefined;
     });
-    // A refusal keeps what the check at use did, as a refused answer does.
+    // A refused pass keeps what the check at use did, as a refused answer does.
     this.host.settled(out);
     if (refused) throw refused;
   }

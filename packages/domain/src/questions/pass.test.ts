@@ -365,7 +365,7 @@ describe("taking over an item", () => {
     }
   });
 
-  test("the Job's page says since when an item waits on someone else, and whether its reader may take it over now", async () => {
+  test("the Job's page tells a manager since when an item waits on someone else, and whether they may take it over now", async () => {
     const s = await setup();
     const id = await s.ask("approval");
     const seen = async (as: typeof s.context) => (await call(router.runs.get, { runId: s.runId }, { context: as })).questions.find((q) => q.id === id)!;
@@ -374,13 +374,49 @@ describe("taking over an item", () => {
     const day = await seen(s.noor);
     expect(day.takeOver).toBe(true);
     expect(Date.now() - day.waitingSince!.getTime()).toBeGreaterThanOrEqual(DAY);
-    // Its addressee has it already; a person who doesn't manage can't; the day counts from the last move.
+    // Its addressee has it already; the day counts from the last move.
     expect(await seen(s.context)).not.toHaveProperty("takeOver");
-    await s.role("noor", "member");
-    expect(await seen(s.noor)).toMatchObject({ takeOver: false });
-    await s.role("noor", "manager");
     await s.pass(id, "lea");
     expect(await seen(s.noor)).toMatchObject({ takeOver: false });
+    // That move's time is the Audit's: a person who doesn't manage the workspace is told neither.
+    expect(await seen(s.max)).toMatchObject({ waitsFor: "lea" });
+    await s.role("noor", "member");
+    for (const as of [s.max, s.noor]) for (const told of ["waitingSince", "takeOver"]) expect(await seen(as), told).not.toHaveProperty(told);
+  });
+
+  test("an item whose addressee may no longer be asked isn't offered, and a refused take over leaves it as it was", async () => {
+    const s = await setup();
+    const offered = async (id: string) => (await call(router.runs.get, { runId: s.runId }, { context: s.noor })).questions.find((q) => q.id === id)!.takeOver;
+    // A Question at its agent's creator, and an Approval passed to Lea, each for a day.
+    const question = await s.ask("question", { ownerId: "max", addresseeId: "max", route: { hop: 2, reason: "noFit", tried: [s.ownerId, "max"] } });
+    const approval = await s.ask("approval");
+    await s.pass(approval, "lea");
+    await s.db
+      .update(audit)
+      .set({ at: new Date(Date.now() - DAY) })
+      .where(and(eq(audit.resourceId, approval), eq(audit.action, "question.rerouted")));
+    await s.waited(question);
+    for (const id of [question, approval]) expect(await offered(id)).toBe(true);
+    // Escalation disabled since: the check at use would settle the Question, answered by nobody. Lea only reads: it would move the Approval.
+    await s.db.update(agents).set({ escalateMode: "disabled" }).where(eq(agents.id, s.agentId));
+    await s.role("lea", "reader");
+    for (const id of [question, approval]) {
+      const [before, moves] = [await s.row(id), await s.moves(id)];
+      expect(await offered(id)).toBe(false);
+      await expect(s.take(id)).rejects.toMatchObject(refusal("questions.move.tooSoon"));
+      await expect(s.take(id, s.max)).rejects.toMatchObject({ code: id === question ? "BAD_REQUEST" : "FORBIDDEN" });
+      expect(await s.row(id)).toEqual(before);
+      expect(await s.moves(id)).toEqual(moves);
+    }
+  });
+
+  test("an item whose addressee's account is gone is offered, as the server accepts it", async () => {
+    const s = await setup();
+    const id = await s.ask("approval", { addresseeId: null });
+    await s.waited(id);
+    expect((await call(router.runs.get, { runId: s.runId }, { context: s.noor })).questions.find((q) => q.id === id)).toMatchObject({ takeOver: true });
+    await s.take(id);
+    expect(await s.row(id)).toMatchObject({ addresseeId: "noor" });
   });
 
   test("nobody but a manager takes over, and not one who has it already", async () => {
