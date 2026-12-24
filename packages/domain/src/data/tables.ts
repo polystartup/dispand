@@ -30,7 +30,7 @@ import { refuseOwnDelete } from "../plugins/overrides.ts";
 import { callerReaches, joinCreatedTable } from "../platform/rights.ts";
 import { refuseNaming, usesOf } from "./managers-only.ts";
 import { mayOpenTable, openTables, type TableCaller, tableCaller, tableMark, tellTables } from "./table-access.ts";
-import { type Cell, Choice, Choices, convertCells, FIELD_TYPES, type FieldSchema, type FieldType, MAX_CHOICES, MAX_FIELDS, Name } from "./fields.ts";
+import { type Cell, Choice, Choices, convertCells, databaseLower, FIELD_TYPES, type FieldSchema, type FieldType, MAX_CHOICES, MAX_FIELDS, Name } from "./fields.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 import { manages } from "../workspace/authorize.ts";
 
@@ -339,7 +339,7 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
   publish(context.dataEvents, input.id);
 });
 
-/** `base`, or `base (2)`, `base (3)`… : the first not in `taken` (lower case), at most 100 characters. */
+/** `base`, or `base (2)`, `base (3)`… : the first not in `taken`, names as `databaseLower` gives them, at most 100 characters. */
 export function unusedName(base: string, taken: Set<string>): string {
   for (let i = 1; ; i++) {
     const suffix = i === 1 ? "" : ` (${i})`;
@@ -350,7 +350,7 @@ export function unusedName(base: string, taken: Set<string>): string {
       .slice(0, 100 - suffix.length)
       .replace(/[\uD800-\uDBFF]$/, "")
       .trimEnd()}${suffix}`;
-    if (!taken.has(name.toLowerCase())) return name;
+    if (!taken.has(databaseLower(name))) return name;
   }
 }
 
@@ -392,7 +392,7 @@ const setPrimitive = memberProcedure
         if (existing) parentFieldId = existing.id;
         else {
           if (fields.length >= MAX_FIELDS) throw new ORPCError("BAD_REQUEST", message("data.table.fieldLimit", { max: MAX_FIELDS }));
-          const name = unusedName(parentTable.name, new Set(fields.map((f) => f.name.toLowerCase())));
+          const name = unusedName(parentTable.name, new Set(fields.map((f) => databaseLower(f.name))));
           const [field] = await tx
             .insert(fieldsTable)
             .values({

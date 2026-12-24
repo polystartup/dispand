@@ -36,7 +36,7 @@ import {
   TableRecord,
   withHead,
 } from "./format.ts";
-import { checkChange, checkData, checkReferences, type Held, once, setupChecker } from "./checks.ts";
+import { checkChange, checkData, checkReferences, checkTableNames, type Held, once, setupChecker } from "./checks.ts";
 import { checkIds, type Has } from "./ids.ts";
 import { joined, type Line } from "./parts.ts";
 import { HELD_KINDS, type HeldSetupKind, SETUP, type SetupRecord, type StreamedKind, type WorkspaceModel } from "./setup.ts";
@@ -102,6 +102,7 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     const found: Partial<Record<Kind, Map<string, unknown>>> = { tables, fields, files, ...setup };
     const has: Has = (kind, id) => (kind === "rows" ? tableOfRow.has(id) : !!found[kind]?.has(id));
     checkData({ tables, fields, files }, has, attempt);
+    checkTableNames(tables, setup.plugins, attempt);
     checkFileEntries(files, entries, heads, attempt);
     if (problems.length > 0) return;
 

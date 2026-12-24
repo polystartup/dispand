@@ -55,6 +55,26 @@ function checkTables(tables: Map<string, ArchiveTable>, fields: Map<string, Arch
   }
 }
 
+/** Of each table that is a plugin's, that plugin. */
+export const pluginOfTables = (plugins: Iterable<SetupRecord<"plugins">>) =>
+  new Map([...plugins].flatMap((plugin) => plugin.tables.map((table) => [table.tableId, plugin.id] as const)));
+
+/** Checks that a table is of one plugin at most, and has its name alone among the tables of that plugin, or of none: the database's unique key. */
+export function checkTableNames(tables: Map<string, ArchiveTable>, plugins: Map<string, SetupRecord<"plugins">>, attempt: Attempt) {
+  const pluginOf = new Map<string, string>();
+  for (const plugin of plugins.values())
+    for (const { tableId } of plugin.tables) {
+      if ((pluginOf.get(tableId) ?? plugin.id) !== plugin.id) attempt(() => refuse("archive.oneOnly", { record: plugin.id, at: "tables[].tableId" }));
+      pluginOf.set(tableId, plugin.id);
+    }
+  const taken = new Set<string>();
+  for (const { id, name } of tables.values()) {
+    const key = JSON.stringify([pluginOf.get(id), databaseLower(name)]);
+    if (taken.has(key)) attempt(() => refuse("archive.oneOnly", { record: id, at: "name" }));
+    taken.add(key);
+  }
+}
+
 /** Checks that each reference cell names a row of the table its field refers to. */
 export function checkReferences(row: RowCells, fields: Map<string, ArchiveField>, tableOfRow: Map<string, string>): void {
   for (const [fieldId, cell] of Object.entries(row.cells)) {

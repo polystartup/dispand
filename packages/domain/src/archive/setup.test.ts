@@ -964,12 +964,14 @@ test("every list of every record has a maximum, which refuses a longer one befor
     }
 });
 
-/** The problems of an archive with one more record of a kind. The writer says the same, before it writes anything. */
+/** The problems of an archive with one more record of a kind. The writer says the same, before it writes anything, but of a tool, to which it gives a name of its own. */
 async function repeated<K extends SetupKind>(kind: K, record: Setup[K][number]) {
   const archive = await written();
   forge(archive, recordsEntry(kind), (text) => `${text}${JSON.stringify(record)}\n`);
   const found = await problems(archive);
-  expect(found).toContainEqual(await refusal({ [kind]: [...setup()[kind], record] }));
+  const over = { [kind]: [...setup()[kind], record] };
+  if (kind === "tools") expect((await readBack(await written(over))).tools.at(-1)!.name).toBe("MAIL (2)");
+  else expect(found).toContainEqual(await refusal(over));
   return found;
 }
 
@@ -980,7 +982,7 @@ test("what a workspace has one of is refused twice", async () => {
     [await repeated("people", { ...people[0]!, id: "p3" }), "p3", "email"],
     [await repeated("invitations", { ...invitations[0]!, id: "in2" }), "in2", "email"],
     [await repeated("marketplaces", { ...marketplaces[0]!, id: "mk3" }), "mk3", "url"],
-    [await repeated("plugins", { ...plugins[0]!, id: "pl4" }), "pl4", "entryName"],
+    [await repeated("plugins", { ...plugins[0]!, id: "pl4", tables: [] }), "pl4", "entryName"],
     [await repeated("tools", { ...tools[0]!, id: "tl6", name: "MAIL" }), "tl6", "name"],
     [await repeated("skills", { ...skills[1]!, id: "sk3", name: "another" }), "sk3", "builtIn"],
     [await repeated("agents", { ...agents[1]!, id: "ag3" }), "ag3", "builtIn"],
@@ -1009,6 +1011,22 @@ test("what a workspace has one of is refused twice", async () => {
   // The same id, in a kind held whole and in each stream.
   for (const kind of ["agents", "items", "changes"] as const)
     expect(await repeated(kind, setup()[kind][0]!)).toContainEqual({ key: "archive.twice", values: { record: setup()[kind][0]!.id } });
+});
+
+test("a table is of one plugin at most, and its name is its own among the tables of that plugin, or of none", async () => {
+  const [git, site, ...rest] = setup().plugins as [Setup["plugins"][number], ...Setup["plugins"]];
+  const twin = [{ ...site!, tables: [{ ...git.tables[0]!, fields: [] }] }] as Setup["plugins"];
+  const archive = await written();
+  forge(archive, recordsEntry("plugins"), () => [git, ...twin, ...rest].map((p) => `${JSON.stringify(p)}\n`).join(""));
+  const say = { key: "archive.oneOnly", values: { record: "pl2", at: "tables[].tableId" } };
+  expect(await problems(archive)).toEqual([say]);
+  expect(await refusal({ plugins: [git, ...twin, ...rest] })).toEqual(say);
+  // t1 is the plugin's, t2 the workspace's own: the same name twice.
+  const named = await written();
+  forgeRecord(named, "tables", "t2", (r) => (r.name = "COMPANIES"));
+  expect((await readArchive(named)).ok).toBe(true);
+  forgeRecord(named, "plugins", "pl1", (r) => (r.tables = []));
+  expect(await problems(named)).toEqual([{ key: "archive.oneOnly", values: { record: "t2", at: "name" } }]);
 });
 
 test("the writer refuses a setup past the ceiling of an entry before it writes anything", async () => {
