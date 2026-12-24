@@ -64,7 +64,7 @@ export type MyEnrollment = {
   signInNeeded: boolean;
   /** Its account's windows, whichever of my runners reported them last, mine alone: they may count use outside Dispand. Null until one does. */
   limits: AccountLimits | null;
-  /** My limits on its account's windows (`plan-holds.ts`): window key to share. */
+  /** My limits on its CLI's windows, the same on all my subscriptions of it (`plan-holds.ts`): window key to share. */
   caps: PlanCaps;
 };
 

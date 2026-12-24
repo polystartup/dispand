@@ -66,16 +66,15 @@ async function accounts() {
     db
       .insert(subscriptionLimits)
       .values({ enrollmentId, workspaceId, userId, limits: { windows, reached: false }, reportedAt: new Date(NOW.getTime() - minutesAgo * 60_000) });
-  const cap = (userId: string, identity: string, caps: Record<string, number>) =>
-    db.insert(subscriptionPlanCaps).values({ workspaceId, userId, harness: "claude-code", identity, caps });
+  const cap = (userId: string, caps: Record<string, number>) => db.insert(subscriptionPlanCaps).values({ workspaceId, userId, harness: "claude-code", caps });
   return { owner, lea, max, db, laptop, report, cap };
 }
 
-test("two runners of one account share its limit and each window's latest report", async () => {
+test("two runners of one account share each window's latest report, under their person's limit", async () => {
   const { db, laptop, report, cap } = await accounts();
   await report("enr_a1", "lea", 5, five(85, ahead), { minutes: 10080, usedPercent: 10, resetsAt: ahead });
   await report("enr_a2", "lea", 60, five(20, ahead), { minutes: 10080, model: "Opus", usedPercent: 70, resetsAt: ahead });
-  await cap("lea", "sha256:a", { "300": 80, "10080:Opus": 70 });
+  await cap("lea", { "300": 80, "10080:Opus": 70 });
   const both = { windows: [held("300", 80, 85, ahead), held("10080:Opus", 70, 70, ahead)], until: ahead };
   for (const id of ["enr_a1", "enr_a2"]) expect(await enrollmentHolds(db, id, NOW)).toEqual(both);
   // Only live enrollments count: with that runner revoked, its report goes.
@@ -93,28 +92,27 @@ test("a window kept from an earlier report counts from that report, not from its
   });
   await report("enr_a1", "lea", 1, five(10, ahead), weekly(40, 90));
   await report("enr_a2", "lea", 30, weekly(75));
-  await cap("lea", "sha256:a", { "10080": 70 });
+  await cap("lea", { "10080": 70 });
   expect(await enrollmentHolds(db, "enr_a1", NOW)).toEqual({ windows: [held("10080", 70, 75, ahead)], until: ahead });
 });
 
-test("another account of the person, and another person's, share neither windows nor limit", async () => {
+test("two accounts of one person share the limit, never their windows, and another person's limit never applies", async () => {
   const { db, report, cap } = await accounts();
   await report("enr_a1", "lea", 5, five(20, ahead));
   await report("enr_b", "lea", 1, five(95, ahead));
   await report("enr_max", "max", 1, five(99, ahead));
-  await cap("lea", "sha256:a", { "300": 50 });
+  await cap("max", { "300": 10 });
+  for (const id of ["enr_a1", "enr_b"]) expect(await enrollmentHolds(db, id, NOW)).toEqual(NONE);
+  await cap("lea", { "300": 90 });
   expect(await enrollmentHolds(db, "enr_a1", NOW)).toEqual(NONE);
-  expect(await enrollmentHolds(db, "enr_b", NOW)).toEqual(NONE);
-  expect(await enrollmentHolds(db, "enr_max", NOW)).toEqual(NONE);
-  await cap("lea", "sha256:b", { "300": 90 });
   expect((await enrollmentHolds(db, "enr_b", NOW)).windows).toEqual([held("300", 90, 95, ahead)]);
-  expect(await enrollmentHolds(db, "enr_max", NOW)).toEqual(NONE);
+  expect((await enrollmentHolds(db, "enr_max", NOW)).windows).toEqual([held("300", 10, 99, ahead)]);
 });
 
 test("an enrollment that ended, or whose person lost access, holds nothing", async () => {
   const { owner, db, report, cap } = await accounts();
   await report("enr_a1", "lea", 5, five(99, ahead));
-  await cap("lea", "sha256:a", { "300": 50 });
+  await cap("lea", { "300": 50 });
   expect((await enrollmentHolds(db, "enr_a1", NOW)).windows).toHaveLength(1);
   expect(await enrollmentHolds(db, "enr_gone", NOW)).toEqual(NONE);
   await db.delete(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, owner.workspaceId), eq(workspaceMembers.userId, "lea")));
@@ -123,31 +121,34 @@ test("an enrollment that ended, or whose person lost access, holds nothing", asy
 
 const capsOf = (db: Awaited<ReturnType<typeof accounts>>["db"]) =>
   db
-    .select({ userId: subscriptionPlanCaps.userId, identity: subscriptionPlanCaps.identity, caps: subscriptionPlanCaps.caps })
+    .select({ userId: subscriptionPlanCaps.userId, harness: subscriptionPlanCaps.harness, caps: subscriptionPlanCaps.caps })
     .from(subscriptionPlanCaps)
-    .orderBy(subscriptionPlanCaps.userId, subscriptionPlanCaps.identity);
+    .orderBy(subscriptionPlanCaps.userId, subscriptionPlanCaps.harness);
 
-test("a subscriber sets a limit per window on their account, and removes it with null", async () => {
+test("a subscriber sets one limit per window for their CLI, from any of its enrollments, and removes it with null", async () => {
   const { db, lea } = await accounts();
   const set = (enrollmentId: string, window: string, percent: number | null) =>
     call(router.spending.setPlanLimit, { enrollmentId, window, percent }, { context: lea });
   await set("enr_a1", "300", 80);
-  // From the account's other runner: the same limit.
+  // From another runner, and from another sign-in: the same limit.
   await set("enr_a2", "10080:Opus", 60);
-  await set("enr_a2", "300", 70);
-  expect(await capsOf(db)).toEqual([{ userId: "lea", identity: "sha256:a", caps: { "300": 70, "10080:Opus": 60 } }]);
+  await set("enr_b", "300", 70);
+  expect(await capsOf(db)).toEqual([{ userId: "lea", harness: "claude-code", caps: { "300": 70, "10080:Opus": 60 } }]);
   await set("enr_a1", "300", null);
-  expect(await capsOf(db)).toEqual([{ userId: "lea", identity: "sha256:a", caps: { "10080:Opus": 60 } }]);
+  expect(await capsOf(db)).toEqual([{ userId: "lea", harness: "claude-code", caps: { "10080:Opus": 60 } }]);
 });
 
-test("the limit outlives its enrollment: the account enrolled again finds it, another account doesn't", async () => {
-  const { owner, db, lea, laptop } = await accounts();
+test("a limit set before a new sign-in still holds after it, for that CLI alone", async () => {
+  const { owner, db, lea, laptop, report } = await accounts();
   await call(router.spending.setPlanLimit, { enrollmentId: "enr_a1", window: "300", percent: 80 }, { context: lea });
   await db.delete(subscriptionEnrollments).where(eq(subscriptionEnrollments.userId, "lea"));
   const again = (id: string, identity: string, harness: "claude-code" | "codex") =>
     db.insert(subscriptionEnrollments).values({ id, workspaceId: owner.workspaceId, runnerId: laptop, userId: "lea", harness, identity });
-  await again("enr_again", "sha256:a", "claude-code");
-  await again("enr_codex", "sha256:a", "codex");
+  await again("enr_again", "sha256:new", "claude-code");
+  await again("enr_codex", "sha256:new", "codex");
+  for (const id of ["enr_again", "enr_codex"]) await report(id, "lea", 1, five(85, ahead));
+  expect(await enrollmentHolds(db, "enr_again", NOW)).toEqual({ windows: [held("300", 80, 85, ahead)], until: ahead });
+  expect(await enrollmentHolds(db, "enr_codex", NOW)).toEqual(NONE);
   const mine = await call(router.spending.mine, { from: "2026-12-01", to: "2026-12-31" }, { context: lea });
   expect(mine.enrollments.map((e) => [e.enrollmentId, e.caps])).toEqual([
     ["enr_again", { "300": 80 }],

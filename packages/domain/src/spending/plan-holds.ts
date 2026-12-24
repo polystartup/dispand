@@ -5,8 +5,9 @@ import { subscriptionEnrollments, subscriptionLimits, subscriptionPlanCaps, work
 import { liveEnrollments } from "../runners/enrollments.ts";
 
 // A person's own limit on their own subscription: per window its provider reports, the share at which Dispand starts no
-// new turn on it. The provider's figure counts all their use, in Dispand or not. The limit is its subscriber's alone, and
-// belongs to the account (`identity`): every enrollment of it, on whichever runner, shares its limit and its windows.
+// new turn on it. The provider's figure counts all their use, in Dispand or not. The limit is its subscriber's alone,
+// one per CLI: every enrollment of theirs for it, on whichever runner and account, has it. The windows are the account's
+// (`identity`): its enrollments share them. Claude's digest names a sign-in, not its account, so each keeps its own.
 
 /** Window key (`windowKey`) to the share, 1 to 99, at which it holds. */
 export type PlanCaps = Record<string, number>;
@@ -38,7 +39,7 @@ export type AccountLimits = { windows: PlanWindow[]; reached: boolean; reportedA
 
 /**
  * Each of `live`'s accounts: its windows, per key the latest report across its enrollments (null: none reported yet), and
- * its caps. `live`: one person's live enrollments in the workspace, every one of the accounts read.
+ * the person's caps for its CLI. `live`: one person's live enrollments in the workspace, every one of the accounts read.
  */
 export async function planAccounts(db: Db | Tx, workspaceId: string, userId: string, live: Enrollment[]) {
   const ids = live.map((e) => e.id);
@@ -69,7 +70,7 @@ export async function planAccounts(db: Db | Tx, workspaceId: string, userId: str
     const [last] = rows;
     return {
       limits: last ? { windows: [...latest.values()].map((l) => l.window), reached: last.limits.reached, reportedAt: last.reportedAt.toISOString() } : null,
-      caps: set.find(same)?.caps ?? {},
+      caps: set.find((c) => c.harness === of.harness)?.caps ?? {},
     };
   };
 }
@@ -86,7 +87,7 @@ export async function liveEnrollment(db: Db | Tx, enrollmentId: string) {
   return enrollment && { ...enrollment, ...place };
 }
 
-/** What holds the account of the enrollment a step is placed on, at its subscriber's own limit. An ended enrollment: nothing. */
+/** What holds the enrollment a step is placed on: its account's windows at its subscriber's own limit for that CLI. An ended enrollment: nothing. */
 export async function enrollmentHolds(db: Db | Tx, enrollmentId: string, now: Date): Promise<PlanHolds> {
   const e = await liveEnrollment(db, enrollmentId);
   if (!e) return { windows: [], until: null };

@@ -2,10 +2,9 @@ CREATE TABLE "subscription_plan_caps" (
 	"workspace_id" text NOT NULL,
 	"user_id" text NOT NULL,
 	"harness" text NOT NULL,
-	"identity" text NOT NULL,
 	"caps" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "subscription_plan_caps_workspace_id_user_id_harness_identity_pk" PRIMARY KEY("workspace_id","user_id","harness","identity"),
+	CONSTRAINT "subscription_plan_caps_workspace_id_user_id_harness_pk" PRIMARY KEY("workspace_id","user_id","harness"),
 	CONSTRAINT "subscription_plan_caps_harness_check" CHECK ("subscription_plan_caps"."harness" in ('claude-code', 'codex'))
 );
 --> statement-breakpoint

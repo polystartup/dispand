@@ -1,5 +1,5 @@
 {
-  "id": "959de997-0770-4d4f-b793-f953f2a4612f",
+  "id": "506451ab-2c0f-4ce3-b936-b2ed6c7de8ec",
   "prevId": "bc629e93-15c2-49ad-a9a8-736510787584",
   "version": "7",
   "dialect": "postgresql",
@@ -11299,12 +11299,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "identity": {
-          "name": "identity",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
         "caps": {
           "name": "caps",
           "type": "jsonb",
@@ -11350,13 +11344,12 @@
         }
       },
       "compositePrimaryKeys": {
-        "subscription_plan_caps_workspace_id_user_id_harness_identity_pk": {
-          "name": "subscription_plan_caps_workspace_id_user_id_harness_identity_pk",
+        "subscription_plan_caps_workspace_id_user_id_harness_pk": {
+          "name": "subscription_plan_caps_workspace_id_user_id_harness_pk",
           "columns": [
             "workspace_id",
             "user_id",
-            "harness",
-            "identity"
+            "harness"
           ]
         }
       },

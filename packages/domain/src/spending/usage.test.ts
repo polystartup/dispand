@@ -186,7 +186,7 @@ test("my usage: an account's windows are the latest of its runners' reports, wit
   await db
     .insert(subscriptionLimits)
     .values({ enrollmentId: "enr_desk", workspaceId, userId: "lea", limits: { windows: [weekly], reached: true }, reportedAt: later });
-  const cap = (userId: string, caps: Record<string, number>) => ({ workspaceId, userId, harness: "claude-code" as const, identity, caps });
+  const cap = (userId: string, caps: Record<string, number>) => ({ workspaceId, userId, harness: "claude-code" as const, caps });
   await db.insert(subscriptionPlanCaps).values([cap("lea", { "300": 80 }), cap("max", { "300": 33 })]);
   const read = async (context: Owner) => (await call(router.spending.mine, RANGE, { context: at(context) })).enrollments;
   const limits = { windows: [weekly, { minutes: 300, usedPercent: 42 }], reached: true, reportedAt: later.toISOString() };

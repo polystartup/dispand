@@ -464,8 +464,8 @@ export const subscriptionLimits = pgTable("subscription_limits", {
 });
 
 // The share of each plan window at which a person has Dispand stop using their own subscription (`spending/plan-holds.ts`):
-// its subscriber's alone, as its limits above. Kept by account (`identity`, the enrollments' digest), not by enrollment:
-// an account's runners share it, and a re-enrollment finds it again.
+// its subscriber's alone, as its limits above. One per person and CLI, whatever the account: it holds on every runner of
+// theirs and after a new sign-in, and two accounts of one CLI share it.
 export const subscriptionPlanCaps = pgTable(
   "subscription_plan_caps",
   {
@@ -476,12 +476,11 @@ export const subscriptionPlanCaps = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     harness: text("harness", { enum: SUBSCRIPTION_HARNESSES }).notNull(),
-    identity: text("identity").notNull(),
     // Window key (`windowKey`) to share, 1 to 99.
     caps: jsonb("caps").$type<Record<string, number>>().notNull().default({}),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.workspaceId, t.userId, t.harness, t.identity] }), oneOf(t.harness, SUBSCRIPTION_HARNESSES)],
+  (t) => [primaryKey({ columns: [t.workspaceId, t.userId, t.harness] }), oneOf(t.harness, SUBSCRIPTION_HARNESSES)],
 );
 
 // A personal action's grant (`runners/grants.ts`): the step it runs, on whose enrollment, for whom,

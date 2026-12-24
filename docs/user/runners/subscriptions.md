@@ -98,6 +98,7 @@ If someone else answers a question in your personal step, the step goes on with 
 Open the account menu and choose **Your usage**. It shows only your own subscriptions in this workspace, one block per subscription, with its CLI and runner, so two subscriptions of one provider are told apart.
 
 - **Limits** comes first. For each usage window it shows what is left, when it resets, and, when its next reset is known, an even-pace mark: where you would be if you used it evenly. Select a window for its exact reset time, when the runner last saw it, and a reminder that your provider counts your use outside Dispand too. **Sign in again on its runner** and **No limits reported yet** have their own words.
+- A limit on your own subscription is yours per CLI, not per account: it holds on every runner where you enrolled that CLI, and still holds after a new sign-in. If you use two accounts with one CLI, they share one limit. It never applies to anyone else.
 - **Tokens** and **Costs** show what your work in Dispand used, over **This month** or the last 7, 30 or 90 days, as a chart by day and rows by subscription and model (tokens in, of which cached, and out) or by day. **Costs** is that work's value at list price: your subscription includes it, you aren't charged for it, and no budget counts it. A removed subscription keeps its rows here. Days no longer kept say **Not kept**.
 - The provider and subscription choices stay as you switch between the three.
 

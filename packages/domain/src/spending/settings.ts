@@ -431,11 +431,11 @@ export async function setPrice(tx: Tx, at: Setter, harnessId: string, model: str
   return changed(tx, at, { setting: "price", harnessId, model, before, after: price });
 }
 
-/** A person's limit on one window (`windowKey`) of their own subscription, by an enrollment of its account: a share, 1 to 99, or null to remove it. */
+/** A person's limit on one window (`windowKey`) of their own subscriptions of one CLI, named by an enrollment of theirs: a share, 1 to 99, or null to remove it. */
 export type PlanLimit = { enrollmentId: string; window: string; percent: number | null };
 
 /**
- * Writes `limit` on the account of `at.by`'s own live enrollment; false, and nothing written, for any other enrollment.
+ * Writes `limit` for `at.by` on the CLI of their own live enrollment; false, and nothing written, for any other enrollment.
  * Unlike the settings above, it is its person's and not the workspace's, and so is its Audit row (`audit/list.ts` `ownRows`).
  */
 export async function setPlanLimit(tx: Tx, at: Setter, { enrollmentId, window, percent }: PlanLimit): Promise<boolean> {
@@ -444,9 +444,9 @@ export async function setPlanLimit(tx: Tx, at: Setter, { enrollmentId, window, p
   const caps = percent === null ? {} : { [window]: percent };
   await tx
     .insert(subscriptionPlanCaps)
-    .values({ workspaceId: e.workspaceId, userId: e.userId, harness: e.harness, identity: e.identity, caps })
+    .values({ workspaceId: e.workspaceId, userId: e.userId, harness: e.harness, caps })
     .onConflictDoUpdate({
-      target: [subscriptionPlanCaps.workspaceId, subscriptionPlanCaps.userId, subscriptionPlanCaps.harness, subscriptionPlanCaps.identity],
+      target: [subscriptionPlanCaps.workspaceId, subscriptionPlanCaps.userId, subscriptionPlanCaps.harness],
       // In one statement, on the stored windows: another window set meanwhile stays.
       set: { caps: sql`(${subscriptionPlanCaps.caps} - ${window}::text) || excluded.caps`, updatedAt: new Date() },
     });
