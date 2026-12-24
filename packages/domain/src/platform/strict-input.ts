@@ -39,8 +39,18 @@ const unknownInUnion: z.core.$ZodErrorMap = (issue) =>
     (option) => option.length > 0 && option.every((i) => i.code === "unrecognized_keys"),
   )?.[0]!.message;
 
+const closedInputs = new WeakSet<z.ZodType>();
+/** Whether `strictInput` made this input. Such a tool never goes to a provider in strict mode: what it refuses is refused here. */
+export const madeStrict = (input: z.ZodType): boolean => closedInputs.has(input);
+
 /** A write tool's input: `schema`, whose every object, nested ones included, refuses a field it doesn't have. */
 export function strictInput<T extends z.ZodType>(schema: T): T {
+  const input = closed(schema);
+  closedInputs.add(input);
+  return input;
+}
+
+function closed<T extends z.ZodType>(schema: T): T {
   const def = schema._zod.def as unknown as Def;
   switch (def.type) {
     case "object": {

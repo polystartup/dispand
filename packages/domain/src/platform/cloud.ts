@@ -7,6 +7,7 @@ import type { RecordResult } from "../messages/record-result.ts";
 import type { Db } from "../db/client.ts";
 import { runs, stepRuns } from "../db/schema.ts";
 import { callPlatformTool, toolsOf, type JobIdentity, type PlatformApp } from "./call.ts";
+import { madeStrict } from "./strict-input.ts";
 
 const PREFIX = "platform:";
 
@@ -55,7 +56,12 @@ export function platformToolCaller(app: () => PlatformApp): ToolCaller {
         const spec = {
           key: `${PREFIX}${tool.name}`,
           label: tool.name,
-          spec: { name: "", description: tool.description, inputSchema: z.toJSONSchema(tool.input, { io: "input" }) as Record<string, unknown> },
+          spec: {
+            name: "",
+            description: tool.description,
+            inputSchema: z.toJSONSchema(tool.input, { io: "input" }) as Record<string, unknown>,
+            ...(madeStrict(tool.input) ? { strict: false as const } : {}),
+          },
           ask: false as const,
           // What the person must read of a call beyond its name (a search's words), from its input as the tool parses it.
           ...(tool.trace
