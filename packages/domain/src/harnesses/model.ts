@@ -66,6 +66,9 @@ export function isLoopback(url: URL): boolean {
   return host === "localhost" || host === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(host);
 }
 
+/** Whether a cloud harness of this kind may set a temperature: the others' models refuse one. */
+export const takesTemperature = (kind: CloudKind): boolean => kind === "openai-compatible";
+
 /** The rule a cloud harness breaks that the schema can't say alone (`hasKey`: whether it will hold a key), and the field it is on. */
 export function cloudRefusal(kind: CloudKind, baseUrl: string | undefined, hasKey: boolean): { field: "baseUrl" | "apiKey"; key: MessageKey } | undefined {
   if (kind === "openai-compatible" && !baseUrl) return { field: "baseUrl", key: "harness.cloud.needsBaseUrl" };

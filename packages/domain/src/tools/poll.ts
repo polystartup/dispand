@@ -20,7 +20,8 @@ type ToolRow = typeof toolsTable.$inferSelect;
 export const POLL_TIMEOUT_MS = 60_000;
 /** An item's content as JSON, at most: a larger one is recorded, refused, and starts nothing. */
 export const MAX_ITEM_BYTES = 256 * 1024;
-const MAX_ITEM_ID = 500;
+/** An item's id, at most: one without, or with a longer one, isn't kept. */
+export const MAX_ITEM_ID = 500;
 /** A continuation token, at most: it is kept on the trigger and sent back as an argument. */
 export const MAX_TOKEN = 8 * 1024;
 

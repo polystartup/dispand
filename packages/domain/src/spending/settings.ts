@@ -304,15 +304,20 @@ export async function setTriggerJobLimit(tx: Tx, at: Setter, triggerId: string, 
   return changed(tx, at, { setting: "triggerJobLimit", agentId: trigger.agentId, triggerId: trigger.id, triggerName: trigger.name, before, after: cents });
 }
 
+/** `zone` as the browser names it: a place's zone ("Europe/Paris") or UTC, as the Audit keeps it. Null for an offset, an abbreviation ("CET") or one it doesn't know. */
+export function namedZone(zone: string): string | null {
+  if (!knownTimezone(zone)) return null;
+  const named = new Intl.DateTimeFormat("en-US", { timeZone: zone }).resolvedOptions().timeZone;
+  return named === "UTC" || /^[A-Za-z][^/]*\//.test(named) ? named : null;
+}
+
 /**
  * `zone` as the database and the browser both name it, or null for one either doesn't know or an
  * offset ("+01:00"), which isn't a place's time.
  */
 export async function budgetZone(db: Db, zone: string, now: Date): Promise<string | null> {
-  if (!knownTimezone(zone)) return null;
-  const named = new Intl.DateTimeFormat("en-US", { timeZone: zone }).resolvedOptions().timeZone;
-  // A place's zone ("Europe/Paris") or UTC, as the Audit keeps it: no offset, no abbreviation ("CET").
-  if (named !== "UTC" && !/^[A-Za-z][^/]*\//.test(named)) return null;
+  const named = namedZone(zone);
+  if (named === null) return null;
   // Every period is cut in the database, which must know it too.
   return periodOf(db, "month", named, now).then(
     () => named,

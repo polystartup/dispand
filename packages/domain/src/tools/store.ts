@@ -57,7 +57,7 @@ export const originOf = (url: string) => {
 export const Name = z.string().trim().min(1).max(100);
 export const Url = z.url({ protocol: /^https?$/ }).max(2000);
 // RFC 9110 token; stored in lower case (header names are case-insensitive).
-const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,100}$/;
+export const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,100}$/;
 // No control characters but tab: a value is one header line.
 export const oneLine = (v: string) => [...v].every((c) => c === "\t" || (c >= " " && c !== "\u007f"));
 export const HeaderValue = z

@@ -471,6 +471,22 @@ const update = managerProcedure
     return view(context, changed && listable ? await refreshActions(context.db, context.secrets, context.tools, row) : row);
   });
 
+/** The client a person enters for a tool's sign-in, as its authorization server gave it to them. */
+export const OAuthClient = z.object({
+  clientId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(500)
+    .refine(oneLine, "tools.oneLine" satisfies MessageKey),
+  clientSecret: z
+    .string()
+    .trim()
+    .max(2000)
+    .refine(oneLine, "tools.oneLine" satisfies MessageKey)
+    .optional(),
+});
+
 /**
  * Starts an OAuth tool's sign-in (Connect, Re-authorize) and gives the URL to send the owner to.
  * Any member connects. `client` is the client id (and secret) the authorization server gave the
@@ -483,23 +499,7 @@ const authorize = memberProcedure
   .input(
     z.object({
       id: z.string(),
-      client: z
-        .object({
-          clientId: z
-            .string()
-            .trim()
-            .min(1)
-            .max(500)
-            .refine(oneLine, "tools.oneLine" satisfies MessageKey),
-          clientSecret: z
-            .string()
-            .trim()
-            .max(2000)
-            .refine(oneLine, "tools.oneLine" satisfies MessageKey)
-            .optional(),
-        })
-        .nullable()
-        .optional(),
+      client: OAuthClient.nullable().optional(),
       /** The caller's conversation the sign-in starts from (a setup card): the callback returns there. */
       runId: z.string().max(100).optional(),
       /** The tool's `reviewed` as the page shows it, with `client`: refused when its address or sign-in changed since. */

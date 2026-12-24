@@ -22,6 +22,8 @@ const hash = (token: string) => createHash("sha256").update(token).digest("hex")
 const missing = () => new ORPCError("NOT_FOUND", message("workspace.invitationNotFound"));
 const live = () => gt(workspaceInvitations.expiresAt, sql`clock_timestamp()`);
 const role = z.enum(["manager", "member"]);
+/** Who is invited to a workspace, and as what. */
+export const Invited = z.object({ email: Email, role });
 
 function auditChange(
   tx: Tx,
@@ -34,7 +36,7 @@ function auditChange(
 
 export const invite = signedInProcedure
   .use(notJob)
-  .input(Scope.extend({ email: Email, role }))
+  .input(Scope.extend(Invited.shape))
   .handler(({ context, input }) =>
     asManager(context.db, context.ownerId, input, () =>
       context.db.transaction(async (tx) => {
