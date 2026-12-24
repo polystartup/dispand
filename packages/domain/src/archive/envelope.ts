@@ -1,9 +1,10 @@
-import { Decrypter, Encrypter, generateX25519Identity, identityToRecipient } from "age-encryption";
+import { Decrypter, Encrypter, generateX25519Identity, identityToRecipient, type Recipient, Stanza } from "age-encryption";
+import { createCipheriv, randomBytes, scrypt } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { ReadableStream } from "node:stream/web";
+import { ReadableStream as NodeStream } from "node:stream/web";
 import { setImmediate } from "node:timers/promises";
 import { extract, type Header, pack } from "tar-stream";
 import { type MessageKey, SayError } from "../messages/index.ts";
@@ -44,8 +45,32 @@ export async function moveKey(): Promise<{ identity: string; recipient: string }
   return { identity, recipient: await identityToRecipient(identity) };
 }
 
+/**
+ * A passphrase as age's scrypt recipient (https://age-encryption.org/v1, "The scrypt recipient type"), its key made on Node's
+ * thread pool. The library's own (`setPassphrase`) makes it in JavaScript, which would hold the whole server for more than a
+ * second at each export; its `Recipient` is what it offers for another. `Decrypter.addPassphrase` opens it as its own.
+ */
+function passphraseRecipient(passphrase: string): Recipient {
+  return {
+    async wrapFileKey(fileKey) {
+      const salt = randomBytes(16);
+      const options = { N: 2 ** SCRYPT_LOG_N, r: 8, p: 1, maxmem: 2 * 1024 * 2 ** SCRYPT_LOG_N };
+      const key = await new Promise<Buffer>((resolve, reject) =>
+        scrypt(passphrase, Buffer.concat([Buffer.from("age-encryption.org/v1/scrypt"), salt]), 32, options, (err, made) => (err ? reject(err) : resolve(made))),
+      );
+      // A key used once: its nonce is zero, as the format says.
+      const cipher = createCipheriv("chacha20-poly1305", key, Buffer.alloc(12), { authTagLength: 16 });
+      const body = Buffer.concat([cipher.update(fileKey), cipher.final(), cipher.getAuthTag()]);
+      return [new Stanza(["scrypt", salt.toString("base64").replace(/=+$/, ""), String(SCRYPT_LOG_N)], new Uint8Array(body))];
+    },
+  };
+}
+
 /** The same characters typed on two systems may come as different code points: both ends read them as one form. */
 const typed = (passphrase: string) => passphrase.normalize("NFC");
+
+/** As the library takes it: by the name its own types give a stream, which a browser's types give another. */
+const streamOf = (bytes: AsyncIterable<Uint8Array>) => NodeStream.from(bytes) as unknown as ReadableStream<Uint8Array>;
 
 type Spooled = { size: number; open(): AsyncGenerator<Uint8Array>; remove(): Promise<void> };
 type Spool = {
@@ -66,7 +91,7 @@ function spooled(path: string, size: number, decrypter: Decrypter): Spooled {
 async function* opened(path: string, decrypter: Decrypter): AsyncGenerator<Uint8Array> {
   const file = createReadStream(path);
   try {
-    yield* await decrypter.decrypt(ReadableStream.from<Uint8Array>(file));
+    yield* await decrypter.decrypt(streamOf(file));
   } finally {
     file.destroy();
   }
@@ -91,7 +116,7 @@ async function spoolIn(dir: string): Promise<Spool> {
           yield chunk;
         }
       }
-      await pipeline(await encrypter.encrypt(ReadableStream.from(measured())), createWriteStream(path, { flags: "wx", mode: 0o600 }), { signal });
+      await pipeline(await encrypter.encrypt(streamOf(measured())), createWriteStream(path, { flags: "wx", mode: 0o600 }), { signal });
       return spooled(path, size, decrypter);
     },
     open: (n) => opened(join(folder, String(n)), decrypter),
@@ -112,10 +137,7 @@ export async function* sealArchive(
   signal?: AbortSignal,
 ): AsyncGenerator<Uint8Array> {
   const encrypter = new Encrypter();
-  if ("passphrase" in lock) {
-    encrypter.setPassphrase(typed(lock.passphrase));
-    encrypter.setScryptWorkFactor(SCRYPT_LOG_N);
-  } else encrypter.addRecipient(lock.recipient);
+  encrypter.addRecipient("passphrase" in lock ? passphraseRecipient(typed(lock.passphrase)) : lock.recipient);
 
   const spool = await spoolIn(dir);
   const tar = pack();
@@ -131,7 +153,7 @@ export async function* sealArchive(
   })();
   writing.catch((err: Error) => tar.destroy(err));
   try {
-    yield* await encrypter.encrypt(ReadableStream.from(tar as AsyncIterable<Uint8Array>));
+    yield* await encrypter.encrypt(streamOf(tar as AsyncIterable<Uint8Array>));
     await writing;
   } finally {
     tar.destroy();
@@ -279,7 +301,7 @@ async function* decrypted(source: AsyncIterable<Uint8Array>, key: ArchiveKey): A
 
   const bytes = pieces();
   try {
-    const plain = await decrypter.decrypt(ReadableStream.from(bytes)).catch((err: unknown) => fail(err, "archive.notArchive"));
+    const plain = await decrypter.decrypt(streamOf(bytes)).catch((err: unknown) => fail(err, "archive.notArchive"));
     opened = true;
     let given = 0;
     /** Whether the piece that failed is the last there is: only the last says so, thus a file cut short fails there. */
