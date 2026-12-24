@@ -22,7 +22,7 @@ const cause = sql`${runs.cause}->>'kind'`;
 const notTrial = sql`(${runs.trigger}->>'trial') is null`;
 
 /** A Job, not a conversation nor what one agent asked another. */
-const isJob = and(eq(runs.source, "agent"), isNull(runs.conversationId), sql`${cause} is distinct from 'consult'`);
+export const isJob = and(eq(runs.source, "agent"), isNull(runs.conversationId), sql`${cause} is distinct from 'consult'`);
 
 export type CountedJobs = {
   /** The first instant counted, and the one the range ends before: each at a week's edge for whole weeks. */

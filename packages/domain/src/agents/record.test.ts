@@ -101,6 +101,21 @@ test("agents.record of a trigger counts its Jobs alone, and refuses another agen
   await expect(record(s, { triggerId: s.elsewhere.id })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
+test("runs.list with jobsOnly lists the Jobs the record counts: no chat and no consult", async () => {
+  const s = await setup();
+  const at = "2026-03-10T09:00:00Z";
+  await job(s, "run_job", at);
+  await job(s, "chat_1", at, {}, { conversationId: "chat_1" });
+  await job(s, "run_consult", at, {}, { cause: { kind: "consult", questionId: "q", jobId: "run_job", depth: 1 } });
+  const [week] = (await record(s, { weeks: 1 })).weeks;
+  expect([week!.jobs, week!.finished]).toEqual([1, 1]);
+  const listed = async (over: { jobsOnly?: true; status?: "finished" }) =>
+    (await call(router.runs.list, { agentId: s.clerk.id, from: week!.start, to: week!.end, ...over }, { context: s.owner })).map((r) => r.id).sort();
+  expect(await listed({ jobsOnly: true })).toEqual(["run_job"]);
+  expect(await listed({ jobsOnly: true, status: "finished" })).toEqual(["run_job"]);
+  expect(await listed({})).toEqual(["chat_1", "run_consult", "run_job"]);
+});
+
 test("agents.record finds no agent of another workspace, and takes a zone's name and 1 to 26 weeks", async () => {
   const s = await setup();
   const { a, b } = await secondWorkspace(s.owner);
