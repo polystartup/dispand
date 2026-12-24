@@ -264,7 +264,11 @@ test("Graph's own words never reach the agent, and a page token elsewhere gets n
     expect(await callAction(s, "search_messages", { pageToken })).toMatchObject({
       result: { isError: true, text: "That page token isn't one of this mailbox's." },
     });
-  expect(s.ms.seen.slice(before).map((r) => new URL(r.url).pathname)).toEqual(["/v1.0/me/messages/nope", "/v1.0/me/messages/nope/attachments"]);
+  // The message and its attachments are asked for together, in no set order.
+  expect(s.ms.seen.slice(before).map((r) => new URL(r.url).pathname)).toEqual(
+    expect.arrayContaining(["/v1.0/me/messages/nope", "/v1.0/me/messages/nope/attachments"]),
+  );
+  expect(s.ms.seen.length - before).toBe(2);
   expect(await callAction(s, "get_attachment", { messageId: "m1", attachmentId: "a2" })).toMatchObject({
     result: { isError: true, text: expect.stringMatching(/isn't a file/) },
   });
