@@ -203,6 +203,15 @@ function staleNotRunning(step: StepRow): boolean {
   return stale;
 }
 
+/**
+ * A CLI's turn goes on after its outputs (`submit_outputs`: a chat, or a step that expects outputs) ended the step: the
+ * words it writes then are its answer (its result, which repeats them, is not stored). A step that ended any other way
+ * takes none.
+ */
+function lateAnswer(step: StepRow, event: CloudEvent): boolean {
+  return event.type === "text" && step.status === "succeeded" && !!(step.start?.interactive || step.start?.expectedOutputs.length);
+}
+
 /** A question as it is stored: an ask's `to` is the Job's input to routing, never kept (`ask.ts`). */
 function withoutTo(payload: QuestionPayload): QuestionPayload {
   return payload.kind === "choice" && payload.to !== undefined ? { kind: "choice", questions: payload.questions } : payload;
@@ -1915,15 +1924,8 @@ export class Engine {
   private async apply(tx: Tx, step: StepRow, event: CloudEvent, out: Out[], own = false): Promise<"advance" | "resume" | "wake" | "limits" | "stop" | null> {
     // What a session's calls used counts whatever became of its step: its outputs may have completed it first.
     if (event.type === "usage") return this.meterUsage(tx, step, event);
-    // A CLI's turn goes on after its outputs (`submit_outputs`: a chat, or a step that expects outputs) ended the step:
-    // the words it writes then are its answer (its result, which repeats them, is not stored). A step that ended any
-    // other way keeps its transcript as it was.
-    if (event.type === "text" && step.status === "succeeded" && (step.start?.interactive || step.start?.expectedOutputs.length)) {
-      await this.text(tx, step, event, out);
-      return null;
-    }
-    // A closed step keeps its transcript and questions as they were.
-    if (!OPEN_STEP.includes(step.status)) return null;
+    // A closed step keeps its transcript and questions as they were, but for a CLI's words after its outputs (`lateAnswer`).
+    if (!OPEN_STEP.includes(step.status) && !lateAnswer(step, event)) return null;
     switch (event.type) {
       case "record-start": {
         if (!own || (step.start?.interactive && step.turnId !== event.turnId)) return null;
