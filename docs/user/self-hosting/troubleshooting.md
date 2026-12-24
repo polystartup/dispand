@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting
-description: Fix a self-hosted Dispand that won't start, refuses sign-in or setup, answers 413 or 502 behind a proxy, or reports a lost lock or unreadable secrets.
+description: Fix a self-hosted Dispand that won't start, refuses sign-in or setup, answers 413 or 502 behind a proxy, or loses its lock or secrets.
 editions: [self-hosted]
 sidebar:
   order: 10

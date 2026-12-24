@@ -3,6 +3,17 @@
 - **Every API procedure checks authorization**: it admits its caller through a gate (`signedIn`,
   `reader`, `member`, `manager`, `orgOwner`), but the five meant to be public (`auth.setup`, `auth.resetPassword`, `auth.status`,
   `workspace.registerInvitation`, `workspace.registrationPreview`).
+- **The read API (`/api/v1`) takes an access token and nothing else.** Its router (`packages/domain/src/api/`) is apart from
+  the app's, holds only `GET` calls that read, and admits a caller through one gate of its own (`api/gate.ts`), which reads the
+  `Authorization` header: no session, no cookie, no CSRF header (a browser sends no bearer by itself) and no header naming a
+  workspace, as the token names it. The app's gates never look at a token, so none reaches `/api/rpc`. At each call the gate
+  reads the token and its person's role, counts the call (600 an hour for each token), then checks the call's group, that the
+  person still manages the workspace for `audit` and `usage`, and that the install doesn't refuse the organization. Every missing or
+  dead token gets one 401 and every other refusal one 403, neither saying why; a token of another shape makes no query. Each call runs the read
+  the app runs for that person; a Job's adds that the run is in no conversation, and gives the agent's outputs, never what its
+  trigger was told, which may be a row's values. Answers are `no-store`, and each holds only what its output schema names. The key in a
+  delivery's path is its sender's, so that request makes no HTTP span (`telemetry-requests.mjs`). The OpenAPI document alone needs no token: it holds the calls' schemas, nothing of the install.
+  Requests without a live token have no limit of their own: each costs at most one indexed lookup.
 - **A page loads from, and connects to, the app's own origin only.** Every HTML page is
   served with a Content-Security-Policy that keeps scripts and stylesheets (plus inline ones),
   images (plus inline `data:` and `blob:`), media and fonts to the app's origin, connections
