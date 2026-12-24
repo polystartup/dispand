@@ -77,6 +77,7 @@
     "oauthOrNoneNoHeaders": "A tool that signs in with OAuth, or not at all, has no headers.",
     "oauthNoSecretUrl": "A tool whose URL holds a secret can't sign in with OAuth.",
     "notOauth": "This tool doesn't sign in with OAuth.",
+    "notPrivate": "This tool has no private accounts.",
     "notYourAccount": "Only the person who connected this account can disconnect it.",
     "privateOauth": "A tool of private accounts always signs in with OAuth.",
     "privateExists": "The workspace already has a tool of private accounts for this server.",

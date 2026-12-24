@@ -1223,6 +1223,7 @@ export const NOT_TOOLS: string[] = [
   // A person's own sign-in is theirs alone: never a Job's.
   "tools.connect",
   "tools.disconnectMine",
+  "tools.shareMine",
   // A conversation's setup card, read by its person: a Job reads its own through `setup_readiness`.
   "tools.setupReadiness",
   // A step its agent asked of them, ticked by the conversation's person alone.

@@ -723,6 +723,89 @@ test("an account whose sign-in can't start leaves no tool made for it, but keeps
   expect((await who(sam, kept!.id)).map(([person]) => person)).toEqual(["pat", "sam"]);
 });
 
+test("a person shares their private account: its tokens move to a shared tool no agent has, and their private sign-in is gone", async () => {
+  const { as, mcp } = await server({ client: { id: GIVEN.clientId, secret: GIVEN.clientSecret } });
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url);
+  await call(router.tools.authorize, { id, client: GIVEN }, { context: owner });
+  await connect(pat, id);
+  await connect(sam, id);
+  await clerk(owner, id, []);
+  const [token, before] = [await tokenOf(pat, id), await toolRow(owner, id)];
+  // A flow of theirs under way ends with the private sign-in.
+  const under = await start(pat, id);
+
+  const shared = await call(router.tools.shareMine, { id, name: "Support" }, { context: pat });
+  expect(shared).toMatchObject({ name: "Support", signInMode: "shared", oauthStatus: "connected", actions: [{ name: "echo" }] });
+  expect(mcp.requests.at(-1)!.authorization).toBe(`Bearer ${token}`);
+  const row = await toolRow(owner, shared.id);
+  expect(row).toMatchObject({ url: mcp.url, transport: "streamable-http", connectedBy: "pat", oauthStateHash: null, signedInAt: expect.any(Date) as Date });
+  const state = openState(owner.secrets, shared.id, row.oauthSealed);
+  expect(state.issuers[state.current!]!.tokens!.access_token).toBe(token);
+  expect(state.entered).toEqual({ client_id: GIVEN.clientId, client_secret: GIVEN.clientSecret, issuer: as.url });
+  expect(state).not.toHaveProperty("pending");
+  expect((await who(owner, id)).filter(([person]) => person !== owner.ownerId)).toEqual([["sam", "connected"]]);
+  expect(await toolRow(owner, id)).toEqual(before);
+  expect(await finishToolAuthorization(pat, "pat", under)).toEqual({ ok: false });
+  // The agent that has the private tool didn't get the shared one.
+  expect(await owner.db.select({ toolId: agentTools.toolId }).from(agentTools)).toEqual([{ toolId: id }]);
+
+  // Ids and kinds, but for the name every tool made is recorded with.
+  expect((await audits(owner, id)).at(-1)).toEqual(["pat", "tool.updated", { operation: "shared", userId: "pat", toolId: shared.id }]);
+  const made = await owner.db.select().from(audit).where(eq(audit.resourceId, shared.id)).orderBy(asc(audit.id));
+  expect(made.map((r) => [r.ownerId, r.action, r.details])).toEqual([
+    ["pat", "tool.created", { toolName: "Support" }],
+    ["pat", "tool.signedIn", {}],
+  ]);
+
+  // It renews as any shared account, and is Pat's to disconnect.
+  as.expireAccessTokens();
+  expect(await refresh(owner, shared.id)).toMatchObject({ actionsError: null, oauthStatus: "connected" });
+  await expect(call(router.tools.disconnectMine, { id: shared.id }, { context: sam })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await call(router.tools.disconnectMine, { id: shared.id }, { context: pat });
+});
+
+test("nobody shares another person's account, nor one not connected; a name taken changes nothing", async () => {
+  const { mcp } = await server();
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url);
+  await connect(pat, id);
+  await start(sam, id);
+  const before = await signIns(owner, id);
+  const share = (context: Ctx, name = "Support", tool = id) => call(router.tools.shareMine, { id: tool, name }, { context });
+  for (const other of [owner, sam]) await expect(share(other)).rejects.toMatchObject({ data: { key: "tools.fail.notConnected" } });
+  await expect(share(pat, "mail")).rejects.toMatchObject({ code: "CONFLICT", data: { key: "tools.exists" } });
+  expect(await signIns(owner, id)).toEqual(before);
+  expect(await toolCount(owner)).toBe(1);
+  await owner.db.update(toolSignIns).set({ oauthStatus: "reauthorize" }).where(eq(toolSignIns.userId, "pat"));
+  await expect(share(pat)).rejects.toMatchObject({ data: { key: "tools.fail.reauthorize" } });
+  const shared = await add(pat, id, { account: "shared", name: "Ours" });
+  await expect(share(pat, "Again", shared)).rejects.toMatchObject({ data: { key: "tools.notPrivate" } });
+});
+
+test("sharing while a refresh is under way keeps the tokens it renews", async () => {
+  let during: (() => void) | undefined;
+  const beforeToken = async () => {
+    during?.();
+    during = undefined;
+    // Long enough for a sharing that didn't wait to be done first.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  };
+  const { as, mcp } = await server({ metadataDocuments: true, beforeToken });
+  const { owner, pat } = await people();
+  const { id } = await make(owner, mcp.url);
+  await connect(pat, id);
+  as.expireAccessTokens();
+  const sharing = new Promise<{ id: string }>((resolve, reject) => {
+    during = () => void call(router.tools.shareMine, { id, name: "Support" }, { context: pat }).then(resolve, reject);
+  });
+  await refresh(pat, id).catch(() => undefined);
+  const shared = await sharing;
+  as.expireAccessTokens();
+  expect(await refresh(owner, shared.id)).toMatchObject({ actionsError: null, oauthStatus: "connected" });
+  expect(await signIns(owner, id)).toEqual([]);
+});
+
 test("a manager reads who is connected by name only; a member reads their own alone; a shared tool shows neither", async () => {
   const { mcp } = await server();
   const { owner, pat, sam } = await people();
@@ -794,7 +877,7 @@ test("an owner who hands the organization over keeps their sign-ins only where t
   expect(await owner.db.select().from(toolSignIns)).toEqual([]);
 });
 
-test("a disconnection leaves its span, its count and a log with ids and kinds only", async () => {
+test("a disconnection and a sharing leave their span, its count and a log with ids and kinds only", async () => {
   const { mcp } = await server();
   const { owner } = await people();
   const { id } = await make(owner, mcp.url);
@@ -802,13 +885,13 @@ test("a disconnection leaves its span, its count and a log with ids and kinds on
   const token = await tokenOf(owner, id);
   const t = await captureTelemetry();
   await call(router.tools.disconnectMine, { id }, { context: owner });
-  await expect(call(router.tools.disconnectMine, { id: "tool_none" }, { context: owner })).rejects.toThrow();
-  const steps = ["disconnect", "disconnect"];
+  await expect(call(router.tools.shareMine, { id, name: "Support" }, { context: owner })).rejects.toThrow();
+  const steps = ["disconnect", "share"];
   const spans = t.spans().filter((s) => s.name.startsWith("tool.oauth."));
   expect(spans.map((s) => [s.name, s.attributes["dispand.result"]])).toEqual(steps.map((s, i) => [`tool.oauth.${s}`, i === 1 ? "refused" : "ok"]));
   const logged = t.logs().filter((l) => l.body === "tool sign-in changed");
   expect(logged.map((l) => l.attributes)).toMatchObject(
-    steps.map((s, i) => ({ "dispand.tool.id": i === 1 ? "tool_none" : id, "dispand.oauth.step": s, "dispand.result": i === 1 ? "refused" : "ok" })),
+    steps.map((s, i) => ({ "dispand.tool.id": id, "dispand.oauth.step": s, "dispand.result": i === 1 ? "refused" : "ok" })),
   );
   expect(JSON.stringify([spans.map((s) => s.attributes), logged.map((l) => l.attributes)])).not.toContain(token);
 });

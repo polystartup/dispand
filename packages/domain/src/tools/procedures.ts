@@ -28,11 +28,15 @@ import {
   noSignIn,
   oauthStep,
   oauthStore,
+  openState,
+  ownKey,
   personStore,
   sameTarget,
   sealOwn,
+  sealState,
   signInChange,
 } from "./oauth-store.ts";
+import { refreshTurn } from "./oauth-provider.ts";
 import { pollableActions, pollableNames } from "./pollable.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
 import type { SecretBox } from "../secrets.ts";
@@ -335,7 +339,7 @@ export const recordToolUpdated = (
   tx: Tx,
   context: Parameters<typeof calledBy>[0],
   toolId: string,
-  details: Pick<AuditDetails, "address" | "permissions" | "content" | "operation" | "polls" | "action" | "status" | "userId">,
+  details: Pick<AuditDetails, "address" | "permissions" | "content" | "operation" | "polls" | "action" | "status" | "userId" | "toolId">,
 ) => recordAudit(tx, { ...calledBy(context), action: "tool.updated", resource: { type: "tool", id: toolId }, details });
 
 /** Records who ended the tool's OAuth sign-in, if `was` had one, or people's own (`own`): the next one may never be made. */
@@ -745,6 +749,47 @@ const disconnectMine = memberProcedure.input(z.object({ id: z.string() })).handl
   }),
 );
 
+/**
+ * Makes the caller's private account a shared one: a tool of its own with the name they give, that no agent has yet, which takes
+ * their tokens sealed for it as their private sign-in goes. Their own only: nobody else, a manager included, shares it.
+ */
+const shareMine = memberProcedure.input(z.object({ id: z.string(), name: Name })).handler(({ input, context }) =>
+  signInChange("share", input.id, async () => {
+    // A refresh under way saves its new tokens first: the ones it used up would be all the shared tool got.
+    const giveBack = await refreshTurn(ownKey(input.id, context.actorId));
+    const row = await context.db.transaction((tx) => shareSignIn(tx, context, input)).finally(giveBack);
+    return view(context, await refreshActions(context.db, context.secrets, context.tools, row));
+  }),
+);
+
+async function shareSignIn(tx: Tx, context: Pick<InitialContext, "secrets" | "job"> & Admitted, { id, name }: { id: string; name: string }): Promise<Row> {
+  const from = await find(tx, context.access.workspaceId, id, true);
+  if (from.signInMode !== "private") bad("tools.notPrivate");
+  const [mine] = await tx
+    .delete(toolSignIns)
+    .where(and(eq(toolSignIns.toolId, from.id), eq(toolSignIns.userId, context.actorId)))
+    .returning();
+  if (mine?.oauthStatus === "reauthorize") bad("tools.fail.reauthorize");
+  if (mine?.oauthStatus !== "connected") bad("tools.fail.notConnected", { name: from.name });
+  const made = await toolLike(tx, context, from, name, "shared");
+  const { failed: _failed, ...state } = openState(context.secrets, from.id, mine.oauthSealed, context.actorId);
+  newSignIn(state);
+  const entered = enteredClient(context.secrets, made.id, made.oauthSealed);
+  const [row] = await tx
+    .update(toolsTable)
+    .set({
+      ...sealState(context.secrets, made.id, { ...state, ...(entered ? { entered } : {}) }),
+      oauthStatus: "connected",
+      signedInAt: new Date(),
+      connectedBy: context.actorId,
+    })
+    .where(eq(toolsTable.id, made.id))
+    .returning();
+  await recordToolUpdated(tx, context, from.id, { operation: "shared", userId: context.actorId, toolId: made.id });
+  await recordSignedIn(tx, calledBy(context), made.id);
+  return row!;
+}
+
 /** The caller's own conversation in this workspace, as they may read it; not found otherwise, alike. */
 export async function ownRun(context: Pick<InitialContext, "db" | "job"> & Admitted, runId: string): Promise<void> {
   const [row] = await context.db
@@ -930,6 +975,7 @@ export const tools = {
   authorize,
   connect,
   disconnectMine,
+  shareMine,
   setupReadiness: setupReadinessOf,
   tickSetupStep,
   sendSetupStep,

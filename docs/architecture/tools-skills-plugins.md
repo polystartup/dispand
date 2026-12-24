@@ -82,7 +82,7 @@
   last one saved; a connection gives its turn back as it ends, or, when it had sent a refresh,
   once that one is saved or fails (30 s at most), so no other sends the same token meanwhile (a turn that
   comes after the connection ended is given back at once, and that attempt stops). Telemetry: `tool.oauth.<step>` spans and
-  `dispand.tool.oauth` (step, result), also for a disconnection (`signInChange`, which logs it). Settings → Tools
+  `dispand.tool.oauth` (step, result), also for a disconnection and a sharing (`signInChange`, which logs them). Settings → Tools
   (`_app.settings.tools.tsx`, `ToolSheet.tsx`) lists the tools, adds and edits them (header
   values are password fields, shown as "Set" once stored) and shows each action's parameters.
   A page may be open since before someone else's save, so a save sends only what its person
@@ -116,8 +116,10 @@
   one is listed. A sign-in that can't start leaves no tool made for it. The callback finishes either as below.
   `tools.authorize` then starts the caller's own sign-in, the callback finds its flow in either table, and
   `tools.disconnectMine` ends the caller's own row alone. On a shared tool it ends the account for the person who connected it (`tools.connected_by`, set by the
-  callback, null once the sign-in ends or they are deleted) and for nobody else: the tool stays, on its agents too, with its client; a manager renames
-  or removes it (`tools.update`, `tools.delete`). A failed sign-in
+  callback or as they shared it, null once the sign-in ends or they are deleted) and for nobody else: the tool stays, on its agents too, with its client; a manager renames
+  or removes it (`tools.update`, `tools.delete`). `tools.shareMine` makes the caller's private account a shared tool with the name they give, in one transaction: a new tool (`toolLike`),
+  their tokens sealed for it, them as `connected_by`, and their private sign-in deleted. It waits for a refresh of theirs under way (`refreshTurn`), whose
+  new tokens it would lose, and nobody else can share their account. A failed sign-in
   is said to nobody else: nothing of it goes in the tool's `actionsError`. The callback keeps its reason in the person's sealed state (`failed`)
   and brings them to the tool's page, where `mine.error` gives it to them alone (null to a Job, whose conversation others may read), until
   they start another sign-in or a listing of theirs works; a listing of theirs that fails leaves its reason there too. Another address, transport or client ends every person's

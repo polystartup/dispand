@@ -9,8 +9,10 @@ import { ToolError } from "./errors.ts";
 import type { OAuthState, OAuthStore } from "./oauth-provider.ts";
 
 /** Where a tool's OAuth state is sealed; with `userId`, that person's own on it (`tool_sign_ins`), which opens from no one else's row. */
-export const oauthAad = (toolId: string, userId?: string) => (userId === undefined ? secretAad("tools", toolId, "oauth") : ownAad(`${toolId}:${userId}`));
-/** `oauthAad` of a person's sign-in, from its key (`tool:person`). */
+export const oauthAad = (toolId: string, userId?: string) => (userId === undefined ? secretAad("tools", toolId, "oauth") : ownAad(ownKey(toolId, userId)));
+/** The key of a person's own sign-in on the tool: its refreshes run one at a time. */
+export const ownKey = (toolId: string, userId: string) => `${toolId}:${userId}`;
+/** `oauthAad` of a person's sign-in, from its key (`ownKey`). */
 export const ownAad = (key: string) => secretAad("tool_sign_ins", key, "oauth");
 
 /** What the callback finds a flow by: the `state` itself is only in the seal. */
@@ -137,7 +139,7 @@ export function personStore(
 ): OAuthStore {
   const own = eq(toolSignIns.id, mine.id);
   const place: Place = {
-    key: `${tool.id}:${mine.userId}`,
+    key: ownKey(tool.id, mine.userId),
     async read(db, lock) {
       // The tool's row first, as everything that locks both.
       const query = db
@@ -218,8 +220,8 @@ const traces = tracer("tools");
 const counts = meter("tools");
 
 export type OAuthStep = "authorize" | "callback" | "refresh" | SignInChange;
-/** What a person changes of a sign-in besides making it: ends their own. */
-type SignInChange = "disconnect";
+/** What a person changes of their sign-in besides making it: ends it, or shares it. */
+type SignInChange = "disconnect" | "share";
 
 /** Counts a step of a sign-in and how it ended: never a token, code, verifier, secret or the server's words. */
 export function countOAuth(step: OAuthStep, result: string): void {
