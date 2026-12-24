@@ -1,9 +1,9 @@
-import { and, eq, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
-import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { and, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { audit, organizations, questions, spending, spendingCalls, workspaces } from "../db/schema.ts";
+import { audit, questions, spending, spendingCalls, workspaces } from "../db/schema.ts";
 import { eachScope, inScope, type Scope, SYSTEM } from "../db/scope.ts";
 import { errorKind } from "../log.ts";
+import { pastAuditPeriod } from "../retention/period.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 
 const traces = tracer("audit");
@@ -13,15 +13,11 @@ const spendingCounts = meter("spending");
 /** Rows deleted per statement, so one sweep never holds a long lock on a large table. */
 export const SWEEP_BATCH = 1000;
 
-/** Its organization's retention, `organizations.audit_retention_days`, before `now`, for a row of workspace `workspaceId`. */
-const cutoff = (now: Date, workspaceId: AnyPgColumn) =>
-  sql`${now.toISOString()}::timestamptz - make_interval(days => (select ${organizations.auditRetentionDays} from ${organizations} join ${workspaces} on ${workspaces.organizationId} = ${organizations.id} where ${workspaces.id} = ${workspaceId}))`;
-
 /** Rows past their organization's retention, set by its owner. */
-const past = (now: Date) => lt(audit.at, cutoff(now, audit.workspaceId));
+const past = (now: Date) => pastAuditPeriod(audit.at, audit.workspaceId, now);
 
 /** Model calls of the ledger past it, as Audit rows are (`spending/ledger.ts`). */
-const pastCalls = (now: Date) => lt(spendingCalls.at, cutoff(now, spendingCalls.workspaceId));
+const pastCalls = (now: Date) => pastAuditPeriod(spendingCalls.at, spendingCalls.workspaceId, now);
 
 /**
  * A budget's period that ended past it, or a limit per Job's source whose items closed past it:
@@ -32,8 +28,8 @@ const pastSpending = (now: Date) => {
   return and(
     sql`not exists (select 1 from ${questions} where ${questions.spendingId} = ${spending.id} and ${questions.status} = 'pending')`,
     or(
-      lt(spending.periodEnd, cutoff(now, spending.workspaceId)),
-      and(isNull(spending.periodEnd), lt(items(sql`max(${questions.answeredAt})`), cutoff(now, spending.workspaceId))),
+      pastAuditPeriod(spending.periodEnd, spending.workspaceId, now),
+      and(isNull(spending.periodEnd), pastAuditPeriod(items(sql`max(${questions.answeredAt})`), spending.workspaceId, now)),
     ),
   );
 };
