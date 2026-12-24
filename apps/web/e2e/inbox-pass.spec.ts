@@ -7,7 +7,7 @@ import { signIn } from "./session.ts";
 
 // A person passes an item to a colleague, who sees it arrive; a manager takes over one that waited. The real server, three
 // people. On the app of consent-escalation.spec.ts (`playwright.config.ts`), where a manager may take an item over after
-// 4 seconds instead of a day (`DISPAND_TAKE_OVER_MS`, development only). Approvals have no deadline, so none of them moves on its own there.
+// 20 seconds instead of a day (`DISPAND_TAKE_OVER_MS`, development only). Approvals have no deadline, so none of them moves on its own there.
 const BASE = "http://localhost:3107";
 test.use({ baseURL: BASE });
 
@@ -105,7 +105,8 @@ test("a manager takes over an approval that waited, and the person it left no lo
   // Before it has waited long enough: the line, and no way to take it over.
   await expect(manager.getByText(/^Waiting on Ada since /)).toBeVisible();
   await expect(manager.getByRole("button", { name: "More for this item" })).toHaveCount(0);
-  await manager.waitForTimeout(4500);
+  // Waited `DISPAND_TAKE_OVER_MS` since before the page opened: long enough that opening it never uses it up.
+  await manager.waitForTimeout(20_500);
   await manager.reload();
   await hydrated(manager);
   await manager.getByRole("button", { name: "More for this item" }).click();
