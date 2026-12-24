@@ -351,10 +351,13 @@
   },
   "native": {
     "title": "S’exécute en natif",
-    "description": "Ce que cette révision exécute sans demander dans les conversations qui y ont accès : ses hooks, le lancement de ses serveurs et les fichiers qu’ils exécutent. Approuver approuve exactement ceci.",
+    "description": "Ce que cette révision exécute sans demander dans les conversations qui y ont accès : ses hooks, ses serveurs (MCP et de langage), ses moniteurs, les commandes qu’il ajoute au chemin de l’agent et les fichiers qu’ils exécutent. Approuver approuve exactement ceci.",
     "kind": {
       "hook": "Hook",
       "server": "Serveur",
+      "lsp": "Serveur de langage",
+      "monitor": "Moniteur",
+      "command": "Commande dans le chemin de l’agent",
       "file": "Fichier",
       "unreadable": "Déclaration",
       "declaration": "Déclaration",

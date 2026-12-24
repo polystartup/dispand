@@ -7,7 +7,12 @@ import { refusal } from "../../lib/refusal.ts";
 import { lineDiff } from "../../lib/line-diff.ts";
 import { LineDiff } from "../questions/LineDiff.tsx";
 
-export type NativeEntry = { key: string; kind: "hook" | "server" | "file" | "unreadable" | "declaration" | "instructions"; label: string; text: string | null };
+export type NativeEntry = {
+  key: string;
+  kind: "hook" | "server" | "lsp" | "monitor" | "command" | "file" | "unreadable" | "declaration" | "instructions";
+  label: string;
+  text: string | null;
+};
 
 /** Says a plugin, or a workspace skill, is a community one and what that means where its native version is granted or installed. */
 export function CommunityNote({

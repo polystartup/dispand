@@ -67,7 +67,7 @@ async function world() {
   return { context, plugin, propose, apply, installed, remove: () => (plugin.remove(), repo.remove()) };
 }
 
-test("a proposed plugin install shows what it runs natively, values left out, and installs that revision once approved", async () => {
+test("a proposed plugin install shows what it runs natively and installs that revision once approved", async () => {
   const w = await world();
   try {
     const proposalId = await w.propose();
@@ -80,13 +80,13 @@ test("a proposed plugin install shows what it runs natively, values left out, an
         expect.objectContaining({ kind: "file", label: "server.mjs" }),
       ]),
     );
-    // As on the install screen: only hooks, stdio servers and the files they run; an http server and
-    // the skills' markdown are shown by the item's other lines.
-    expect(shown.runsNatively.map((e) => e.label)).not.toContain("case-law");
+    // As on the install screen: a URL server by its address; the skills' markdown is shown by the item's other lines.
+    expect(shown.runsNatively).toContainEqual(
+      expect.objectContaining({ kind: "server", label: "case-law", text: expect.stringContaining("https://case-law.example.com/mcp") }),
+    );
     expect(shown.runsNatively.some((e) => e.label.endsWith(".md"))).toBe(false);
-    // An environment value never reaches the screen, only its name.
-    expect(JSON.stringify(shown)).not.toContain("s3cret-value");
-    expect(JSON.stringify(shown)).toContain("TOKEN");
+    // A launch's environment as its author wrote it.
+    expect(JSON.stringify(shown)).toContain("TOKEN=s3cret-value");
     expect((await w.apply(proposalId)).map((i) => i.outcome)).toEqual(["made"]);
     // Approved by a person: the revision shown is the one pinned.
     expect((await w.installed())[0]?.nativeDigest).toMatch(/^sha256:/);

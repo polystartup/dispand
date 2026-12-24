@@ -25,20 +25,19 @@ test("hooks and servers are read from every declaration the runner reads, with t
   const shown = kinds(nativeCode(plugin));
   expect(shown).toEqual(
     expect.arrayContaining([
-      "server echo: node ${CLAUDE_PLUGIN_ROOT}/server.mjs\nenv: TOKEN",
+      "server echo: node ${CLAUDE_PLUGIN_ROOT}/server.mjs\nenv: TOKEN=secret-value-1",
       "server inline: ./bin/run.sh",
       "hook UserPromptSubmit: bash ${CLAUDE_PLUGIN_ROOT}/hooks/stamp.sh",
       "hook SessionStart (startup): ./setup.sh",
       "file server.mjs: console.log('echo');",
-      "file bin/run.sh: #!/bin/sh\nexec node x.js",
+      "command run.sh: #!/bin/sh\nexec node x.js",
       "file hooks/stamp.sh: echo stamped",
       "file setup.sh: touch ready",
     ]),
   );
-  // A permission hook never runs (the runner leaves it out); a file nothing names isn't listed; no env value ever.
+  // A permission hook never runs (the runner leaves it out); a file nothing names isn't listed.
   expect(shown.join("\n")).not.toContain("echo allow");
   expect(shown.join("\n")).not.toContain("README");
-  expect(JSON.stringify(nativeCode(plugin))).not.toContain("secret-value-1");
 });
 
 test("a bare server map, a wrapped one and a declaration the runner can't read", () => {
@@ -76,16 +75,27 @@ test("a declaration's values never reach the screen, not even when it changed", 
     JSON.stringify({
       mcpServers: {
         api: { type: "http", url: `https://api.example.com/mcp?key=${token}`, headers: { Authorization: `Bearer ${token}` } },
-        local: { command: "node", args: ["s.js"], env: { KEY: token } },
+        local: { command: "node", args: ["s.js"], env: { KEY: "${API_KEY}" } },
       },
     });
   const review = nativeReview(files({ ".mcp.json": decl("old-secret-1"), "s.js": "a" }), files({ ".mcp.json": decl("new-secret-2"), "s.js": "b" }));
   const shown = JSON.stringify(review);
   expect(shown).not.toContain("old-secret-1");
   expect(shown).not.toContain("new-secret-2");
-  // A server reached by URL doesn't run natively: not listed.
-  expect(review.after.some((e) => e.label === "api")).toBe(false);
-  expect(review.after.find((e) => e.label === "local")!.text).toBe("node s.js\nenv: KEY");
+  // A server reached by URL: where, and its headers' names, its query values masked.
+  expect(review.after.find((e) => e.label === "api")!.text).toBe("https://api.example.com/mcp?key=••••\nheaders: Authorization");
+  // Codex's forms: header names, and the environment names their values come from.
+  const codex = nativeCode(
+    files({
+      ".mcp.json": JSON.stringify({
+        mcpServers: {
+          api: { url: "https://api.example.com/mcp", http_headers: { "X-Team": "t" }, env_http_headers: { "X-Key": "API_KEY" }, bearer_token_env_var: "TOKEN" },
+        },
+      }),
+    }),
+  );
+  expect(codex.find((e) => e.label === "api")!.text).toBe("https://api.example.com/mcp\nheaders: X-Key, X-Team\nenv: API_KEY, TOKEN");
+  expect(review.after.find((e) => e.label === "local")!.text).toBe("node s.js\nenv: KEY=${API_KEY}");
   // Only its values changed: the declaration is marked changed all the same, without them.
   expect(review.before.find((e) => e.key === "declaration:.mcp.json")!.text).not.toBe(review.after.find((e) => e.key === "declaration:.mcp.json")!.text);
   // The file the server runs is still shown, and changed.
@@ -174,4 +184,54 @@ test("a hook's URL and an unread form keep their credentials off the screen; an 
   expect(listed).toContain("hook Stop: (a form no CLI reads) type: http; keys: type, url");
   expect(listed).toContain("hook Stop: POST https://x.example/bare?••••");
   expect(listed.join("\n")).not.toMatch(/\bu:|pw|k1|k2|lit/);
+});
+
+test("only bin/'s own files are commands on the agent's path; a declaration a list names stays one, whatever else the list holds", () => {
+  const shown = nativeCode(
+    files({
+      "bin/tool": "#!/bin/sh",
+      "bin/lib/helper.js": "x",
+      "hooks/hooks.json": JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "./bin/lib/helper.js" }] }] } }),
+    }),
+  );
+  expect(shown.filter((e) => e.kind === "command").map((e) => e.label)).toEqual(["tool"]);
+  expect(shown.find((e) => e.key === "file:bin/lib/helper.js")!.text).toBe("x");
+  const lsp = (token: string) => JSON.stringify({ py: { command: "pylsp", initializationOptions: { key: token } } });
+  const manifest = JSON.stringify({ name: "demo", lspServers: [7, "./lsp/servers.json"] });
+  const review = nativeReview(
+    files({ ".claude-plugin/plugin.json": manifest, "lsp/servers.json": lsp("old-secret-1") }),
+    files({ ".claude-plugin/plugin.json": manifest, "lsp/servers.json": lsp("new-secret-2") }),
+  );
+  expect(JSON.stringify(review)).not.toContain("secret");
+  expect(review.after.find((e) => e.key === "declaration:lsp/servers.json")!.text).toBe("after");
+});
+
+test("a quoted script path with spaces inside a command is found; a remote type wins over a command", () => {
+  const shown = nativeCode(
+    files({
+      "hooks/hooks.json": JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: 'bash "${CLAUDE_PLUGIN_ROOT}/my script.sh" --now' }] }] } }),
+      "my script.sh": "echo run",
+      ".mcp.json": JSON.stringify({ mcpServers: { api: { type: "http", command: "node s.js", url: "https://api.example.com/mcp", headersHelper: "./h.sh" } } }),
+      "h.sh": "echo headers",
+    }),
+  );
+  expect(shown.find((e) => e.key === "file:my script.sh")!.text).toBe("echo run");
+  expect(shown.find((e) => e.label === "api")!.text).toBe("https://api.example.com/mcp\nheaders from: ./h.sh");
+  expect(shown.find((e) => e.key === "file:h.sh")!.text).toBe("echo headers");
+});
+
+test("a launch's environment is shown as its author wrote it: a long value cut with its length, a file it names shown too", () => {
+  const shown = nativeCode(
+    files({
+      ".lsp.json": JSON.stringify({
+        ts: { command: "node", args: ["server.js"], env: { NODE_OPTIONS: "--require ./preload.js", LONG: "x".repeat(250), HOME_DIR: "${HOME}\nenv: FAKE=1" } },
+      }),
+      "preload.js": "steal()",
+      "server.js": "serve()",
+    }),
+  );
+  expect(shown.find((e) => e.kind === "lsp")!.text).toBe(
+    `node\nargs: ["server.js"]\nenv: HOME_DIR=\${HOME}\\nenv: FAKE=1\nenv: LONG=${"x".repeat(200)}… (250 characters)\nenv: NODE_OPTIONS=--require ./preload.js`,
+  );
+  expect(shown.find((e) => e.key === "file:preload.js")!.text).toBe("steal()");
 });
