@@ -48,6 +48,7 @@ import {
   eventScopes,
   heldScopes,
   leftScopes,
+  notHeld,
   notPaused,
   pollItemWithin,
   pollScopes,
@@ -871,7 +872,8 @@ export class Scheduler {
     const waiting = await this.db
       .selectDistinct({ triggerId: pollItems.triggerId })
       .from(pollItems)
-      .where(and(deferredPollItem, pollItemWithin(allowed)))
+      .innerJoin(triggers, eq(triggers.id, pollItems.triggerId))
+      .where(and(deferredPollItem, notHeld, pollItemWithin(allowed)))
       .limit(EVENT_BATCH);
     for (const { triggerId } of waiting)
       await this.unit(claims, async (tx) => {
@@ -1009,7 +1011,8 @@ export class Scheduler {
     const waiting = await this.db
       .selectDistinct({ triggerId: eventFires.triggerId })
       .from(eventFires)
-      .where(and(deferredEventFire, eventFireWithin(allowed)))
+      .innerJoin(triggers, eq(triggers.id, eventFires.triggerId))
+      .where(and(deferredEventFire, notHeld, eventFireWithin(allowed)))
       .limit(EVENT_BATCH);
     for (const { triggerId } of waiting)
       await this.unit(claims, async (tx) => {
@@ -1143,14 +1146,12 @@ export class Scheduler {
 
   /** How many Jobs a primitive or poll trigger may start now: what its rate cap leaves of the last hour, and one at a time, none while one is going. */
   private async room(tx: Tx, trigger: TriggerRow, now: Date): Promise<number> {
-    // On hold: what arrives waits for a person's release, whatever the budgets, and names none. Off, it is refused as any off trigger's.
-    if (trigger.heldAt && trigger.enabled) {
-      await markWaiting(tx, trigger, undefined);
-      return 0;
-    }
+    // On hold: what arrives waits for its release, whatever the budgets, and names none (cleared as it was held). Off, it is refused as any off trigger's.
+    if (trigger.heldAt && trigger.enabled) return 0;
     // A budget holds its new Jobs: its items and changes wait, as past the rate cap, and name it.
     const hold = await triggerHold(tx, trigger, now);
-    await markWaiting(tx, trigger, hold?.by[0]);
+    // Held and off, it names none either: turned on again before a tick refuses them, no tick would clear it.
+    await markWaiting(tx, trigger, trigger.heldAt ? undefined : hold?.by[0]);
     if (hold) return 0;
     const hourAgo = new Date(now.getTime() - HOUR_MS);
     const [recent] = takesItems(trigger.kind)

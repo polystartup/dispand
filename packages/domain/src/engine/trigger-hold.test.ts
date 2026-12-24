@@ -252,6 +252,8 @@ test("trigger hold › what waits on a trigger on hold names no budget, which ne
   const counted = () => waitingCounts(s.db, s.context.workspaceId, { scope: "workspace", period: "month" });
   expect(await counted()).toMatchObject({ pollItems: 1, tableChanges: 1 });
   for (const t of [change, hook]) await s.hold(t.id);
+  // At once: no tick visits a held trigger.
+  expect(await counted()).toMatchObject({ pollItems: 0, tableChanges: 0 });
   await send("b");
   await s.scheduler.tick();
   expect(await counted()).toMatchObject({ pollItems: 0, tableChanges: 0 });
@@ -283,4 +285,46 @@ test("trigger hold › a chat, a button and a trigger that is off can't be held;
   s.time.add(DAY);
   await s.write("Bob");
   expect(await s.scheduler.tick()).toEqual([]);
+});
+
+/** More held triggers than a tick visits (`EVENT_BATCH`), each made before the live ones. */
+const HELD = 130;
+const LIVE = 10;
+
+test("trigger hold › more held webhooks than a tick visits never keep the live ones from starting", async () => {
+  const s = await setup();
+  const watchAll = async (n: number) => {
+    const made = [];
+    for (let i = 0; i < n; i++) made.push(await s.watch("webhook"));
+    return made;
+  };
+  const held = await watchAll(HELD);
+  for (const t of held) {
+    await s.hold(t.id);
+    expect(await (await s.sender(t.id))("waits")).toBe("stored");
+  }
+  s.time.add(MINUTE);
+  const live = await watchAll(LIVE);
+  for (const t of live) expect(await (await s.sender(t.id))("starts")).toBe("stored");
+  expect(await s.scheduler.tick()).toHaveLength(LIVE);
+  for (const t of live) expect(await s.jobsOf(t.id)).toHaveLength(1);
+  expect(await s.scheduler.tick()).toEqual([]);
+});
+
+test("trigger hold › more held table-change triggers than a tick visits never keep a live one's waiting changes from starting", async () => {
+  const s = await setup();
+  const held = [];
+  for (let i = 0; i < HELD; i++) held.push(await s.watch("primitive"));
+  for (const t of held) await s.hold(t.id);
+  const live = [];
+  for (let i = 0; i < LIVE; i++) live.push(await s.watch("primitive", 1));
+  await s.write("Ada");
+  await s.write("Bob");
+  // Each live one starts its first change, and its second waits for the hour's cap beside the held ones'.
+  expect(await s.scheduler.tick()).toHaveLength(LIVE);
+  for (const t of live) expect(await s.get(t.id)).toMatchObject({ waiting: 1 });
+  s.time.add(61 * MINUTE);
+  expect(await s.scheduler.tick()).toHaveLength(LIVE);
+  for (const t of live) expect(await s.jobsOf(t.id)).toHaveLength(2);
+  expect(await s.get(held[0]!.id)).toMatchObject({ waiting: 2 });
 });

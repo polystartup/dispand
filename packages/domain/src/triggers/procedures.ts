@@ -19,6 +19,7 @@ import type { AuditAction } from "../audit/model.ts";
 import { pages, user, widgets, workspaces } from "../db/schema.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, takesItems, TriggerConfig, TriggerFields } from "./model.ts";
+import { markWaiting } from "../spending/waits.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
 import { signingSecretAad } from "./signatures.ts";
 import { ownershipAfter, ownershipChanges, personOfCall } from "../runners/grants.ts";
@@ -512,6 +513,8 @@ const holding = (hold: boolean) =>
         .set(hold ? { heldAt: now, heldBy: personOfCall(context) ?? context.actorId } : { heldAt: null, heldBy: null })
         .where(eq(triggersTable.id, current.id))
         .returning();
+      // No tick visits it from now on: what waits names no budget.
+      if (hold) await markWaiting(tx, updated!, undefined);
       await recordTrigger(tx, context, hold ? "trigger.held" : "trigger.released", updated!);
       return updated!;
     });
