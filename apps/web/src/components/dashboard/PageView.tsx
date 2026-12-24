@@ -2,6 +2,7 @@ import { Plus } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { moveFocus } from "../../lib/move-focus.ts";
 import { WidgetDeleted } from "../widgets/WidgetHeader.tsx";
 import type { Widget } from "../widgets/WorkflowFormWidget.tsx";
 import { AddWidgetSheet } from "./AddWidgetSheet.tsx";
@@ -15,14 +16,13 @@ export function PageView({ page, heading }: { page: { id: string; widgets: Widge
   const widgets = page.widgets;
   const addButton = useRef<HTMLButtonElement>(null);
   const [deleted, setDeleted] = useState<{ id: string; title: string }>();
-  /** Says it, and moves the focus from the deleted widget to the next one, or to Add widget once none is left. */
+  /** Says it, and moves the focus from the deleted widget to the next one, or to Add widget once none is left (`moveFocus`). */
   const onDeleted = (widget: { id: string; title: string }) => {
     setDeleted(widget);
     const at = widgets.findIndex((w) => w.id === widget.id);
     const next = widgets[at + 1] ?? widgets[at - 1];
     const section = next && document.querySelector<HTMLElement>(`#widget-${CSS.escape(next.id)} > section`);
-    section?.setAttribute("tabindex", "-1");
-    (section ?? addButton.current)?.focus();
+    moveFocus(section ?? addButton.current, document.getElementById(`widget-${widget.id}`));
   };
   return (
     <>
