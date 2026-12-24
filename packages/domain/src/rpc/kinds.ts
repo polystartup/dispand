@@ -242,6 +242,8 @@ export const WRITES: string[] = [
   "workspace.setCheckpoint",
   "workspace.setFilesLimit",
   "workspace.setStrictPermissions",
+  "workspace.holdAutomations",
+  "workspace.releaseAutomations",
   "workspace.rename",
   "organization.deleteWorkspace",
   "organization.assign",

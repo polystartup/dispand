@@ -1,0 +1,154 @@
+import { and, count, eq, isNull, max, min, sql } from "drizzle-orm";
+import { recordAudit } from "../audit/record.ts";
+import type { Db } from "../db/client.ts";
+import { agents, eventFires, events, pollItems, runs, schedules, triggers, user, workflows, workspaces } from "../db/schema.ts";
+import { deferredEventFire, deferredPollItem, dueSchedule, dueTrigger, pollFull } from "../engine/discovery.ts";
+import { managerProcedure, notJob } from "../rpc/context.ts";
+import { closeAutomationsHeld, openAutomationsHeld } from "../spending/items.ts";
+import type { WhatWaits } from "../spending/waits.ts";
+import { hasRole } from "./authorize.ts";
+import { refuseHeld } from "./gate.ts";
+
+// The automations hold (`workspace/gate.ts`): a manager puts on hold everything of the workspace that starts by itself, and
+// releases it; what waits meanwhile, as the banner counts it and "See what waits" lists it.
+
+/** Whether trigger `triggers` would start a Job for event `events`, not matched yet: `watches` in `engine/scheduler.ts`, as a condition, less its own agent's writes. */
+const watched = sql`${triggers.config}->>'tableId' = ${events.tableId}
+  and ${triggers.config}->'operations' @> to_jsonb(${events.operation})
+  and (${events.operation} <> 'updated' or ${triggers.config}->'fields' is null
+    or exists (select 1 from jsonb_array_elements(${triggers.config}->'fields') field where ${events.changedFieldIds} @> field))
+  and not exists (select 1 from ${runs} where ${runs.id} = ${events.actorRunId} and ${runs.source} = 'agent' and ${runs.agentId} = ${triggers.agentId})`;
+
+/** What a workspace's enabled triggers and schedules have waiting, by trigger, oldest first: a schedule is one, however many times it missed. */
+export async function automationsWait(
+  db: Db,
+  workspaceId: string,
+  now = new Date(),
+): Promise<Pick<WhatWaits, "items"> & Required<Pick<WhatWaits, "schedules">>> {
+  const ours = and(eq(agents.workspaceId, workspaceId), eq(triggers.enabled, true));
+  const of = { triggerId: triggers.id, name: triggers.name, n: count() };
+  const polled = await db
+    .select({ ...of, first: min(pollItems.firstSeen), last: max(pollItems.firstSeen) })
+    .from(pollItems)
+    .innerJoin(triggers, eq(triggers.id, pollItems.triggerId))
+    .innerJoin(agents, eq(agents.id, triggers.agentId))
+    .where(and(ours, deferredPollItem))
+    .groupBy(triggers.id);
+  // Changes matched before the hold, past a cap or behind a Job, then those since, which wait unmatched.
+  const deferred = await db
+    .select({ ...of, first: min(eventFires.createdAt), last: max(eventFires.createdAt) })
+    .from(eventFires)
+    .innerJoin(triggers, eq(triggers.id, eventFires.triggerId))
+    .innerJoin(agents, eq(agents.id, triggers.agentId))
+    .where(and(ours, deferredEventFire))
+    .groupBy(triggers.id);
+  const changed = await db
+    .select({ ...of, first: min(events.createdAt), last: max(events.createdAt) })
+    .from(events)
+    .innerJoin(agents, eq(agents.workspaceId, events.workspaceId))
+    .innerJoin(triggers, and(eq(triggers.agentId, agents.id), eq(triggers.kind, "primitive")))
+    .where(and(ours, isNull(events.processedAt), watched))
+    .groupBy(triggers.id);
+  const items = new Map<string, WhatWaits["items"][number]>();
+  for (const [rows, kind] of [
+    [polled, "pollItems"],
+    [[...deferred, ...changed], "tableChanges"],
+  ] as const)
+    for (const { triggerId, name, n, first, last } of rows) {
+      const at = items.get(triggerId) ?? {
+        triggerId,
+        name,
+        pollItems: 0,
+        tableChanges: 0,
+        firstSeen: first!,
+        lastSeen: last!,
+        pollItemIds: [],
+        tableChangeIds: [],
+      };
+      at[kind] += n;
+      if (first! < at.firstSeen) at.firstSeen = first!;
+      if (last! > at.lastSeen) at.lastSeen = last!;
+      items.set(triggerId, at);
+    }
+  const due = [
+    ...(await db
+      .select({ id: triggers.id, name: triggers.name, since: triggers.nextFireAt })
+      .from(triggers)
+      .innerJoin(agents, eq(agents.id, triggers.agentId))
+      .where(and(ours, dueTrigger("schedule", now)))),
+    ...(await db
+      .select({ id: workflows.id, name: workflows.name, since: schedules.nextFireAt })
+      .from(schedules)
+      .innerJoin(workflows, eq(workflows.id, schedules.workflowId))
+      .where(and(eq(workflows.workspaceId, workspaceId), isNull(workflows.archivedAt), dueSchedule(now)))),
+  ];
+  return {
+    items: [...items.values()].sort((a, b) => a.firstSeen.getTime() - b.firstSeen.getTime()),
+    // Due: its next time is set.
+    schedules: due.map(({ since, ...s }) => ({ ...s, since: since! })).sort((a, b) => a.since.getTime() - b.since.getTime()),
+  };
+}
+
+/** What every page of a workspace whose automations are on hold says: since when, who held them, how much waits, and the polls that stopped reading. All null while they aren't. */
+export async function automationsHold(db: Db, workspaceId: string, now = new Date()) {
+  const [row] = await db
+    .select({ at: workspaces.automationsHeldAt, by: user.name })
+    .from(workspaces)
+    // By name while they may still open the workspace, as whoever closed a notice (`answererOf`).
+    .leftJoin(user, and(eq(user.id, workspaces.automationsHeldBy), hasRole(db, user.id, workspaceId)))
+    .where(eq(workspaces.id, workspaceId));
+  if (!row?.at) return { automationsHeldAt: null, automationsHeldBy: null, waiting: null };
+  const { items, schedules } = await automationsWait(db, workspaceId, now);
+  const stopped = await db
+    .select({ name: triggers.name })
+    .from(triggers)
+    .innerJoin(agents, eq(agents.id, triggers.agentId))
+    .where(and(eq(agents.workspaceId, workspaceId), eq(triggers.kind, "poll"), eq(triggers.enabled, true), pollFull))
+    .orderBy(triggers.name);
+  const since = [...items.map((i) => i.firstSeen), ...schedules.map((s) => s.since)].map((d) => d.getTime());
+  return {
+    automationsHeldAt: row.at,
+    automationsHeldBy: row.by,
+    waiting: {
+      count: items.reduce((n, i) => n + i.pollItems + i.tableChanges, 0) + schedules.length,
+      oldest: since.length ? new Date(Math.min(...since)) : null,
+      stoppedPolls: stopped.map((t) => t.name),
+    },
+  };
+}
+
+/**
+ * Holds or releases every automation of the workspace, for a person who manages it, with one notice to the other managers. Refused
+ * while the workspace itself is held, read again under its row's lock. Asked again, it changes and records nothing. Released,
+ * `released_at` has the scheduler hand on what waited, as after a workspace's hold (`Engine.redrainReleased`), whose own end leaves this hold on.
+ */
+const setAutomationsHeld = (hold: boolean) =>
+  managerProcedure.use(notJob).handler(async ({ context }) => {
+    const { workspaceId } = context.access;
+    const userId = context.actorId;
+    const now = context.now?.() ?? new Date();
+    const changed = await context.db.transaction(async (tx) => {
+      const here = eq(workspaces.id, workspaceId);
+      const [found] = await tx.select({ at: workspaces.automationsHeldAt }).from(workspaces).where(here).for("no key update");
+      await refuseHeld(tx, here);
+      if (!!found?.at === hold) return false;
+      await tx
+        .update(workspaces)
+        .set(hold ? { automationsHeldAt: now, automationsHeldBy: userId } : { automationsHeldAt: null, automationsHeldBy: null, releasedAt: now })
+        .where(here);
+      await recordAudit(tx, {
+        workspaceId,
+        ownerId: userId,
+        actor: { type: "user", userId },
+        action: hold ? "workspace.automationsHeld" : "workspace.automationsReleased",
+        resource: { type: "workspace", id: workspaceId },
+        details: {},
+      });
+      await (hold ? openAutomationsHeld : closeAutomationsHeld)(tx, workspaceId, userId, now);
+      return true;
+    });
+    if (changed) context.engine.questionChanged(workspaceId);
+    return { held: hold };
+  });
+
+export const automations = { holdAutomations: setAutomationsHeld(true), releaseAutomations: setAutomationsHeld(false) };

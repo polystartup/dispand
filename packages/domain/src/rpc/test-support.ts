@@ -89,7 +89,11 @@ export const READERS: Record<string, (s: Ids) => unknown[]> = {
   "spending.job": eachRun,
   "spending.agent": eachAgent,
   "spending.trigger": (s) => s.triggers.map((triggerId) => ({ triggerId })),
-  "spending.waits": (s) => [{ subject: { scope: "workspace" } }, ...s.agents.map((agentId) => ({ subject: { scope: "agent", agentId } }))],
+  "spending.waits": (s) => [
+    { subject: { scope: "workspace" } },
+    { subject: { scope: "automations" } },
+    ...s.agents.map((agentId) => ({ subject: { scope: "agent", agentId } })),
+  ],
   "spending.pastJobLimit": () => [{ subject: { scope: "workspace" }, cents: 1 }],
   "spending.mine": () => [USAGE_RANGE()],
   "spending.usage": () => [USAGE_RANGE()],

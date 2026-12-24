@@ -157,6 +157,8 @@ export type WhatWaits = {
     pollItemIds: string[];
     tableChangeIds: string[];
   }[];
+  /** Of the automations hold only (`automationsWait`): the schedules due, with the first time each missed. */
+  schedules?: { id: string; name: string; since: Date }[];
   /**
    * The Jobs the reader may not see: another person's conversations and what those consulted, counted for a manager
    * alone (nobody else is told that a private conversation is there).

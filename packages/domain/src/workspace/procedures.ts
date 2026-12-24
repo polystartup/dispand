@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { acceptInvitation, invitation, invitations, invite, registerInvitation, registrationPreview, revokeInvitation } from "./invitations.ts";
 import { lifecycle } from "./lifecycle.ts";
+import { automations, automationsHold } from "./automations.ts";
 import { contacts, managed, mine, people, removePerson } from "./people.ts";
 import { reviewSignals } from "../assistant/review.ts";
 import { recordAudit } from "../audit/record.ts";
@@ -129,10 +130,11 @@ const setStrictPermissions = managerProcedure.input(z.object({ strict: z.boolean
   return { strict };
 });
 
-/** Whether the workspace is held (`workspace/gate.ts`): what every page of it says at its top. */
+/** Whether the workspace is held (`workspace/gate.ts`), and its automations, with what waits: what every page of it says at its top. */
 const held = memberProcedure.handler(async ({ context }) => {
-  const [row] = await context.db.select({ heldAt: workspaces.heldAt }).from(workspaces).where(eq(workspaces.id, context.access.workspaceId));
-  return { held: !!row?.heldAt };
+  const { workspaceId } = context.access;
+  const [row] = await context.db.select({ heldAt: workspaces.heldAt }).from(workspaces).where(eq(workspaces.id, workspaceId));
+  return { held: !!row?.heldAt, ...(await automationsHold(context.db, workspaceId, context.now?.())) };
 });
 
 /** What could be better in the workspace (`assistant/review.ts`), its hours read in the workspace's budget time zone. */
@@ -162,5 +164,6 @@ export const workspace = {
   setStrictPermissions,
   review,
   held,
+  ...automations,
   ...lifecycle,
 };

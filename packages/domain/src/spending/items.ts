@@ -59,7 +59,9 @@ export type NoticePayload =
       subscriptionMicros: number;
     }
   | ReachedPayload
-  | JobLimitPayload;
+  | JobLimitPayload
+  // `by`: the manager who put the workspace's automations on hold; every other one reads it (`isFor`), with their name read then.
+  | { kind: "notice"; notice: "automationsHeld"; by: string };
 
 /**
  * Jobs held at their limit per Job (`jobLimit`, `spending/job-items.ts`): their source (the trigger
@@ -119,6 +121,7 @@ export type NoticeAnswer =
   | { kind: "notice"; action: "raised"; budget: Budget | null }
   | { kind: "notice"; action: "reset" }
   // A limit-per-Job item: its last Jobs let go on (each up to `cents`), stopped, or released (no limit per Job holds them any more).
+  // `released` too: the automations a notice told of are no longer on hold.
   | { kind: "notice"; action: "let-go-on"; cents: number }
   | { kind: "notice"; action: "stopped" }
   | { kind: "notice"; action: "released" };
@@ -130,13 +133,13 @@ export const isNotice = (q: StoredQuestion): q is NoticeRow => q.kind === "notic
 /**
  * Whether an Inbox item is `userId`'s, asked each time one is listed, counted, answered or pushed: the person a question is
  * addressed to; for a notice about the workspace's spending, whoever manages the workspace then, whatever addressee an older
- * version left on it. A workflow run's limit-per-Job item is its addressee's too, its starter's, who alone may stop it, whatever
+ * version left on it, but the one whose own act it tells (`by`). A workflow run's limit-per-Job item is its addressee's too, its starter's, who alone may stop it, whatever
  * their role. It reads what a notice is about, so in its workspace's scope only: `mayBeFor` is for a listing under SYSTEM.
  */
 export const isFor = (db: Db | Tx, userId: string | Column, workspaceId: string | Column) =>
   or(
     and(eq(questions.addresseeId, userId), or(ne(questions.kind, "notice"), sql`${questions.payload}->'source'->>'kind' = 'workflowRun'`)),
-    and(eq(questions.kind, "notice"), isManager(db, userId, workspaceId)),
+    and(eq(questions.kind, "notice"), isManager(db, userId, workspaceId), sql`${questions.payload}->>'by' is distinct from ${userId}`),
   );
 
 /** Every item `isFor` gives `userId`, and any other they are the addressee of: ids, kinds and roles only, so a listing may read it under SYSTEM. */
@@ -166,7 +169,8 @@ export async function hiddenSource(db: Db | Tx, p: NoticePayload, readerId: stri
 
 /** A notice's words as a reader gets them: of a run hidden from them, no Job, no agent, and at most that a private conversation paused. */
 type NoticeWords =
-  | Exclude<NoticePayload, JobLimitPayload | ReachedPayload>
+  | Exclude<NoticePayload, JobLimitPayload | ReachedPayload | { by: string }>
+  | { kind: "notice"; notice: "automationsHeld" }
   | (Omit<JobLimitPayload, "source"> & { source: JobLimitPayload["source"] | { kind: HiddenSource } })
   | (Omit<ReachedPayload, "reopened"> & { reopened?: { kind: "chat" | "job" | "private"; since: string } });
 
@@ -187,6 +191,16 @@ export async function answererOf(
     .from(user)
     .where(and(eq(user.id, by.userId), hasRole(db, by.userId, workspaceId)));
   return person ? { you: by.userId === readerId, name: person.name } : null;
+}
+
+/** What an automations hold's notice names: the workspace, and who held them, while they may still open it. */
+export async function holderOf(db: Db | Tx, workspaceId: string, userId: string): Promise<{ workspace: string; name: string | null }> {
+  const [row] = await db
+    .select({ workspace: workspaces.name, name: user.name })
+    .from(workspaces)
+    .leftJoin(user, and(eq(user.id, userId), hasRole(db, userId, workspaceId)))
+    .where(eq(workspaces.id, workspaceId));
+  return { workspace: row?.workspace ?? "", name: row?.name ?? null };
 }
 
 /** The refusal of a second answer to a notice of this workspace: who gave the first, when it was a person still there and the notice is still `readerId`'s. */
@@ -211,7 +225,8 @@ export function noticeView(q: NoticeRow, hidden: HiddenSource | null, by: Awaite
     const { reopened, ...words } = payload;
     const kind = hidden ? "private" : reopened?.kind;
     notice = { ...words, ...(reopened && kind && hidden !== "gone" ? { reopened: { kind, since: reopened.since } } : {}) };
-  } else notice = payload;
+  } else if (payload.notice === "automationsHeld") notice = { kind: "notice", notice: payload.notice };
+  else notice = payload;
   return { id, kind: q.kind, status, notice, answer, createdAt, answeredAt, answeredBy: by };
 }
 
@@ -378,6 +393,24 @@ export async function openWarned(db: Db, workspaceId: string, now = new Date()):
     });
     return true;
   });
+}
+
+/**
+ * Tells the workspace's other managers that `by` put its automations on hold: one notice, never pushed, on its month's spending row
+ * (made when missing, budget or not). `workspace.automationsHeld` records it.
+ */
+export async function openAutomationsHeld(tx: Tx, workspaceId: string, by: string, now: Date): Promise<void> {
+  const zone = await lockedZone(tx, workspaceId);
+  const budget = (await limitsOf(tx, workspaceId)).budget ?? { cents: 0, period: "month" as const };
+  const row = await periodState(tx, workspaceId, { scope: "workspace", budget }, { zone, now, lock: true });
+  await openNotice(tx, row.id!, { kind: "notice", notice: "automationsHeld", by });
+}
+
+/** Closes that notice, if nobody did, as `userId` releases the automations: it no longer holds. */
+export async function closeAutomationsHeld(tx: Tx, workspaceId: string, userId: string, now: Date): Promise<void> {
+  const by: AnsweredBy = { type: "user", userId };
+  for (const q of await pendingOf(tx, workspaceId, "automationsHeld"))
+    if (await close(tx, q.id, { kind: "notice", action: "released" }, by, now)) await recordAudit(tx, closedBy(workspaceId, q.id, "released", by));
 }
 
 /** The pending notices of a workspace, of `notice` when given, and matching `also`. */
@@ -605,8 +638,8 @@ export async function reopenFor(
   return id;
 }
 
-/** The Audit row of an item its budget let go: its reset, or a raise or a removal by whoever set it. */
-const closedBy = (workspaceId: string, id: string, decision: "reset" | "raised" | "removed", by: AnsweredBy): AuditEntry => ({
+/** The Audit row of an item its budget let go (its reset, or a raise or a removal by whoever set it), or its automations' release. */
+const closedBy = (workspaceId: string, id: string, decision: "reset" | "raised" | "removed" | "released", by: AnsweredBy): AuditEntry => ({
   workspaceId,
   ownerId: null,
   // Its closing follows from what the budget did (its own write is the setter's `budget.set`), whoever's read runs it.
