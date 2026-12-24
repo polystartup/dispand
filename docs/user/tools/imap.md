@@ -16,7 +16,7 @@ For Gmail, use [Gmail](gmail.md). Outlook.com, Hotmail and Live addresses don't 
 
 | Action | Does | Asks first |
 | --- | --- | --- |
-| Search messages (`search_messages`) | Finds messages in a folder (the inbox by default) by words and by date, newest first, 50 a page | No |
+| Search messages (`search_messages`) | Finds messages in a folder (the inbox by default) by words and by date, newest first, 50 a page (fewer when their headers pass 4 MiB; the page then says how to get the rest) | No |
 | Read a message (`get_message`) | Gives its headers, its text, and the list of its attachments | No |
 | Read an attachment (`get_attachment`) | Gives one attachment as a file, up to 10 MiB | No |
 | Create a draft (`create_draft`) | Saves a new message, or a reply in its thread, in your Drafts folder: you review and send it from your mail app | No |
@@ -28,7 +28,7 @@ The question before a message goes out shows the whole message: its recipients, 
 An install whose network blocks the outgoing mail ports turns sending off (`DISPAND_MAIL_SMTP=off`, see [Configuration](../self-hosting/configuration.md)): mail tools then don't offer **Send a message**, and you send drafts from your mail app.
 :::
 
-Each action is one connection to your mail server, closed right after it, for at most 30 seconds and 16 MiB. Dispand keeps no copy of your mail: what an agent reads stays in its Job, like any tool result. See [Tool permissions](../inbox/permissions.md).
+Each action is one connection to your mail server, closed right after it, for at most 30 seconds. It reads at most 16 MiB of one message, and 48 MiB from the server in all: past that it stops reading and the agent is told to narrow its search. Dispand keeps no copy of your mail: what an agent reads stays in its Job, like any tool result. See [Tool permissions](../inbox/permissions.md).
 
 ## Make an app password
 

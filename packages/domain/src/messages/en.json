@@ -160,6 +160,7 @@
       "messageNotFound": "This message isn't in the folder any more.",
       "attachmentNotFound": "This message has no such attachment.",
       "mailTooLarge": "This is larger than {{max}}, the most a mail call reads.",
+      "mailTooMuch": "The mail server sent more than {{max}} for one call: narrow the search with a query or a date, or ask for one message at a time.",
       "mailBadDate": "The date isn't a valid ISO 8601 time.",
       "mailNoRecipient": "The message has no recipient the server accepts."
     },

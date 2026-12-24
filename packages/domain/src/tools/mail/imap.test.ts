@@ -431,6 +431,35 @@ describe("refusals", () => {
     expect(sent).toBeLessThan(64 * 1024 * 1024);
   });
 
+  test("a server that keeps answering in small pieces is cut off once a call has read its limit", async () => {
+    // Trusted like GreenMail, each line it sends is small, and it never stops sending them.
+    let sent = 0;
+    let closed = false;
+    const server = createTlsServer({ key: mail.key, cert: mail.cert }, (socket) => {
+      socket.on("error", () => undefined);
+      socket.on("close", () => void (closed = true));
+      socket.write("* OK [CAPABILITY IMAP4rev1] ready\r\n");
+      socket.once("data", () => {
+        const lines = Buffer.from(`* OK ${"x".repeat(1000)}\r\n`.repeat(1000));
+        const more = () => {
+          while (!closed && sent < 256 * 1024 * 1024) {
+            sent += lines.length;
+            if (!socket.write(lines)) return void socket.once("drain", more);
+          }
+        };
+        more();
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    onTestFinished(() => void server.close());
+    const port = (server.address() as { port: number }).port;
+    await expect(connector({ ports: { 993: port } }).tools.listActions(target())).rejects.toMatchObject({
+      say: { key: "tools.fail.mailTooMuch", values: { max: "48 MiB" } },
+    });
+    await expect.poll(() => closed).toBe(true);
+    expect(sent).toBeLessThan(96 * 1024 * 1024);
+  });
+
   test("Dispand's own addresses are refused, when any address of the name is one; the name is resolved once and the socket goes to the checked IP", async () => {
     const own = connector({ blocked: ownAddresses() });
     await expect(connector({ blocked: ownAddresses(), lookup: async () => ["::1"] }).tools.listActions(target())).rejects.toMatchObject({

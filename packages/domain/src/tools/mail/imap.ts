@@ -1,5 +1,6 @@
 import { Server, type CallToolResult, type Tool } from "@modelcontextprotocol/server";
 import { ImapFlow } from "imapflow";
+import type { Readable, Writable } from "node:stream";
 import PostalMime from "postal-mime";
 import { ToolError } from "../errors.ts";
 import type { InProcessContext, InProcessServer, ToolTarget } from "../mcp.ts";
@@ -13,6 +14,10 @@ export { checkedAddress, MAIL_DEADLINE_MS, mailReason, type MailServerOptions };
 export const MAIL_BUDGET_BYTES = 16 * 1024 * 1024;
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 export const PAGE_SIZE = 50;
+/** All one call reads from the server, every answer together: past it the connection is closed and the call fails. */
+export const MAIL_CALL_BYTES = 3 * MAIL_BUDGET_BYTES;
+/** What a search reads of its messages before it stops and returns those it has, with a `next` for the rest. */
+export const SEARCH_READ_BYTES = 4 * 1024 * 1024;
 
 /** Runs `work` on one IMAP connection, signed in, then closes it. Any failure ends the call with a reason of Dispand's own. */
 async function withImap<T>(
@@ -24,6 +29,7 @@ async function withImap<T>(
 ): Promise<T> {
   const signal = AbortSignal.any([context.signal, AbortSignal.timeout(MAIL_DEADLINE_MS)]);
   let client: ImapFlow | undefined;
+  let tooMuch = false;
   const stop = () => client?.close();
   signal.addEventListener("abort", stop, { once: true });
   try {
@@ -50,11 +56,25 @@ async function withImap<T>(
     });
     // Its errors also arrive as events: the call's own catch reports them.
     client.on("error", () => undefined);
+    // Counted where the parser reads, after any decompression, whichever stream feeds it (plain, TLS after STARTTLS, inflate).
+    let read = 0;
+    const count = (chunk: Buffer) => {
+      read += chunk.length;
+      if (read <= MAIL_CALL_BYTES || tooMuch) return;
+      tooMuch = true;
+      client?.close();
+    };
+    (client as unknown as { streamer: Writable }).streamer
+      .on("pipe", (from: Readable) => from.on("data", count))
+      .on("unpipe", (from: Readable) => from.off("data", count));
     await client.connect();
     return await work(client, signal);
   } catch (error) {
-    const reason =
-      signal.aborted && !(error instanceof ToolError) ? new ToolError("tools.fail.timeout", { host: server.host }) : mailReason(error, server.host);
+    const reason = tooMuch
+      ? new ToolError("tools.fail.mailTooMuch", { max: "48 MiB" })
+      : signal.aborted && !(error instanceof ToolError)
+        ? new ToolError("tools.fail.timeout", { host: server.host })
+        : mailReason(error, server.host);
     context.fail(reason);
     throw reason;
   } finally {
@@ -236,26 +256,45 @@ async function search(client: ImapFlow, args: Record<string, unknown>) {
     .filter((uid) => uid < below)
     .sort((a, b) => b - a)
     .slice(0, PAGE_SIZE);
-  const messages: Record<string, unknown>[] = [];
+  // Each asked message once (null: before `since`), whatever else the server sends; reading stops at SEARCH_READ_BYTES.
+  const got = new Map<number, Record<string, unknown> | null>();
+  const wanted = new Set(uids);
+  const start = client.stats().received;
   if (uids.length > 0) {
     for await (const message of client.fetch(uids.join(","), { uid: true, envelope: true, internalDate: true, size: true, flags: true }, { uid: true })) {
+      if (!wanted.has(message.uid) || got.has(message.uid)) continue;
       const received = message.internalDate ? new Date(message.internalDate) : undefined;
-      if (since && received && received < since) continue;
       const envelope = (message.envelope ?? {}) as Envelope;
-      messages.push({
-        id: messageId(mailbox.uidValidity, message.uid),
-        from: people(envelope.from).join(", "),
-        to: people(envelope.to).join(", "),
-        subject: envelope.subject ?? "",
-        date: received?.toISOString() ?? null,
-        size: message.size ?? 0,
-        seen: message.flags?.has("\\Seen") ?? false,
-      });
+      got.set(
+        message.uid,
+        since && received && received < since
+          ? null
+          : {
+              id: messageId(mailbox.uidValidity, message.uid),
+              from: people(envelope.from).join(", "),
+              to: people(envelope.to).join(", "),
+              subject: envelope.subject ?? "",
+              date: received?.toISOString() ?? null,
+              size: message.size ?? 0,
+              seen: message.flags?.has("\\Seen") ?? false,
+            },
+      );
+      if (client.stats().received - start > SEARCH_READ_BYTES) break;
     }
   }
-  messages.sort((a, b) => Number(String(b.id).split(":")[1]) - Number(String(a.id).split(":")[1]));
-  const more = (found || []).some((uid) => uid < (uids.at(-1) ?? 0));
-  return json({ messages, ...(uids.length === PAGE_SIZE && more ? { next: String(uids.at(-1)) } : {}) });
+  // Newest first, up to the first message not read: everything from `next` up is in this page.
+  const missing = uids.findIndex((uid) => !got.has(uid));
+  const page = missing === -1 ? uids : uids.slice(0, missing);
+  if (page.length === 0 && uids.length > 0) throw new ToolError("tools.fail.mailTooMuch", { max: "4 MiB" });
+  const messages = page.flatMap((uid) => got.get(uid) ?? []);
+  const more = page.length < uids.length || (found || []).some((uid) => uid < (uids.at(-1) ?? 0));
+  const last = page.at(-1);
+  return json({
+    messages,
+    ...(more && last !== undefined
+      ? { next: String(last), note: `There are more: give \`next\` as \`cursor\` for the next page, or narrow the search with \`query\` or \`since\`.` }
+      : {}),
+  });
 }
 
 async function read(client: ImapFlow, args: Record<string, unknown>) {
