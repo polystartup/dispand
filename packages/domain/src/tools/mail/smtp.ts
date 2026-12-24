@@ -7,9 +7,17 @@ import { checkedAddress, MAIL_DEADLINE_MS, mailReason, type MailServerOptions } 
 /** A built message and who it goes to, as nodemailer's stream transport gives them. */
 export type Built = { raw: Buffer; envelope: { from: string; to: string[] } };
 
-/** A message built as nodemailer would send it, without sending it. */
+/** A message built as nodemailer would send it, without sending it. An address nodemailer would leave out refuses the whole message. */
 export async function compose(message: Parameters<ReturnType<typeof createTransport>["sendMail"]>[0]): Promise<Built> {
-  const built = await createTransport({ streamTransport: true, buffer: true }).sendMail(message); // NOSONAR: builds the message in memory, connects to nothing
+  const refuse = (addresses: unknown[]) => new ToolError("tools.fail.mailBadAddress", { addresses: addresses.map(String).join(", ").slice(0, 200) });
+  const built = await createTransport({ streamTransport: true, buffer: true }) // NOSONAR: builds the message in memory, connects to nothing
+    .sendMail(message)
+    // Every address refused: nodemailer throws, with the same list.
+    .catch((error: unknown) => {
+      const { rejected } = error as { rejected?: unknown[] };
+      throw rejected?.length ? refuse(rejected) : error;
+    });
+  if (built.rejected?.length) throw refuse(built.rejected);
   // Its sender is always set: every message here has a From.
   return { raw: built.message as Buffer, envelope: built.envelope as Built["envelope"] };
 }

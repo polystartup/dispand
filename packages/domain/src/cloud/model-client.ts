@@ -3,7 +3,8 @@ import { detectImage, type ImageType } from "../data/files.ts";
 import type { CloudHarnessConfig } from "../harnesses/cloud.ts";
 import { oneLine } from "../text.ts";
 
-export type ToolSpec = { name: string; description: string; inputSchema: Record<string, unknown> };
+/** `strict: false`: sent without strict mode, even when its schema fits it. */
+export type ToolSpec = { name: string; description: string; inputSchema: Record<string, unknown>; strict?: false };
 /** `cut`: its answer stopped before every call in it was finished, so it is answered as cut and never run (`runner.ts`). */
 export type ToolCall = { id: string; name: string; args: unknown; cut?: true };
 
@@ -69,22 +70,37 @@ export interface ModelClient {
 export type ClientHarness = CloudHarnessConfig & { apiKey?: string; free?: true };
 export type ClientDeps = { fetch?: typeof fetch };
 
+// The keywords every provider takes in strict mode. A list of those taken, not of those refused: providers
+// differ on the others (`minLength`, `maximum`, `maxItems`, `format`, `oneOf`…), and refuse ones they don't know.
+const STRICT_KEYWORDS = new Set([
+  "$schema",
+  "title",
+  "description",
+  "type",
+  "enum",
+  "const",
+  "properties",
+  "required",
+  "additionalProperties",
+  "items",
+  "anyOf",
+]);
+
 // Whether providers accept this schema with `strict: true`: every object lists all its properties
-// as required and allows no others, and no string has a format (OpenAI's strict-mode rules, which
-// Anthropic's also accept).
+// as required and allows no others, and no part of it has a keyword outside `STRICT_KEYWORDS`.
 // Other schemas are sent without `strict`, rather than having the whole request refused.
 export function strictCompatible(schema: unknown): boolean {
   if (Array.isArray(schema)) return schema.every(strictCompatible);
   if (typeof schema !== "object" || schema === null) return true;
   const node = schema as Record<string, unknown>;
-  // A string format a provider doesn't know (`uri`) gets the whole request refused in strict mode.
-  if (typeof node.format === "string") return false;
-  if (node.type === "object" || "properties" in node) {
-    const keys = Object.keys((node.properties as Record<string, unknown> | undefined) ?? {});
+  if (!Object.keys(node).every((k) => STRICT_KEYWORDS.has(k))) return false;
+  const properties = (node.properties as Record<string, unknown> | undefined) ?? {};
+  if ([node.type].flat().includes("object") || "properties" in node || "additionalProperties" in node) {
     const required = Array.isArray(node.required) ? node.required : [];
-    if (node.additionalProperties !== false || !keys.every((k) => required.includes(k))) return false;
+    if (node.additionalProperties !== false || !Object.keys(properties).every((k) => required.includes(k))) return false;
   }
-  return Object.values(node).every(strictCompatible);
+  // Only what holds schemas: a field may be named like a keyword.
+  return [...Object.values(properties), node.items, node.anyOf].every(strictCompatible);
 }
 
 // Tool arguments the model sent as text that isn't JSON: the loop answers them with an error.

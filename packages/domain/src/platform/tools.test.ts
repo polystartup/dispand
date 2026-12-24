@@ -28,7 +28,13 @@ test("a procedure nobody declared fails the walk", () => {
   expect([...toolPaths, ...NOT_TOOLS]).not.toContain("extra.thing");
 });
 
-test("tool names are unique, at most 64 characters, and their input is the procedure's own schema", () => {
+/** An input as an agent reads it, whether or not it takes a field it doesn't have. */
+const openJson = (input: z.ZodType) =>
+  JSON.parse(JSON.stringify(z.toJSONSchema(input, { io: "input" })), (key, value: unknown) =>
+    key === "additionalProperties" && value === false ? undefined : value,
+  ) as unknown;
+
+test("tool names are unique, at most 64 characters, and their input is the procedure's own schema, a write's refusing unknown fields", () => {
   expect(new Set(PLATFORM_TOOLS.map((t) => t.name)).size).toBe(PLATFORM_TOOLS.length);
   for (const tool of PLATFORM_TOOLS) {
     expect(tool.name).toBe(tool.path.replace(".", "_").replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`));
@@ -36,7 +42,9 @@ test("tool names are unique, at most 64 characters, and their input is the proce
     expect(tool.description.length).toBeGreaterThan(10);
     const own = (procedureOf(router, tool.path) as unknown as { "~orpc": { inputSchema?: unknown } })["~orpc"].inputSchema;
     // A procedure without input takes an empty object as a tool.
-    if (own) expect(tool.input).toBe(own);
+    // A write's, but that it refuses a field it doesn't have (`strictInput`).
+    if (own && (tool.write || tool.grant)) expect(openJson(tool.input), tool.name).toEqual(openJson(own as z.ZodType));
+    else if (own) expect(tool.input).toBe(own);
     else expect(tool.input.safeParse({}).success).toBe(true);
   }
 });

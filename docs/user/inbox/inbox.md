@@ -57,6 +57,7 @@ An agent that changes how the workspace is set up, such as Stem, proposes change
 
 - Approving grants nothing beyond the listed changes. If one change is refused when the agent makes it, the changes already made stay made. If the server stops while the agent makes a change, the agent goes on from there once it runs again; a change that may already have been made is marked “cut short, may be done” and isn't made again by itself. Ask the agent to check: if the change was made, the agent records it and goes on; if not, the agent makes it under the approval you gave.
 - If someone changes a workflow while a proposal to change it waits, approving doesn't undo their version: the agent's change is refused, and it proposes again from the workflow as it is.
+- A trigger or a workflow shows only the settings that do something for what starts it. For example, a button shows neither **Jobs at once** nor **Jobs an hour**, since each press starts a Job.
 - A change that can't be undone says "This can't be undone."
 - A proposal can carry an **On approval** block. With more than one change, it opens with a short overview, such as "3 new agents can work on data in Ventures and Work". It is the last thing above the buttons. Under the overview, sections list who follows third-party instructions, what costs change and what will be lost. **Access and other details** opens who gains access, who receives information and what else starts running. Read them before you approve.
 - A proposal holds at most 60 changes and 64 KiB.

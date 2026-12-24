@@ -165,12 +165,11 @@ test("Stem can't be deleted or renamed, by its person or by a proposal of its ow
   expect(await propose([{ tool: "agents_update", input: { ...fields, bundles: ["data"], dataTables: [], skillPackageIds: [] } }])).toContain("proposalId");
   expect(await propose([{ tool: "triggers_update", input: { id: triggerId, enabled: false } }])).toContain("proposalId");
   expect(await propose([{ tool: "triggers_delete", input: { id: triggerId } }])).toContain("proposalId");
-  // An agent it proposes is never a second Stem: the schema drops the key.
-  expect(await propose([{ tool: "agents_create", input: { name: "Fake", harnessId: fields.harnessId, systemPrompt: "", builtIn: "assistant" } }])).toContain(
-    "proposalId",
+  // An agent it proposes is never a second Stem: the key is refused.
+  const fake = { name: "Fake", harnessId: fields.harnessId, systemPrompt: "", builtIn: "assistant" };
+  expect(await propose([{ tool: "agents_create", input: fake }])).toBe(
+    JSON.stringify({ ok: false, error: 'Item 1 (agents_create): input: Unrecognized key: "builtIn"' }),
   );
-  const items = (await context.db.select().from(proposals).where(eq(proposals.runId, job.runId))).flatMap((p) => p.items);
-  expect(items.find((i) => i.tool === "agents_create")!.input).not.toHaveProperty("builtIn");
 });
 
 test("Stem's settings are its row's: changed as any agent's, and a start puts nothing back", async () => {

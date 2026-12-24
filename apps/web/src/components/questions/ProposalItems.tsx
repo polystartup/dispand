@@ -399,6 +399,28 @@ function Cells({ cells, items, names }: { cells: NonNullable<Items[number]["cell
 /** Who a schedule's Jobs and subscription are: the item's ownership asks, shown as their own line when the card can say it. */
 const OWNERSHIP = new Set(["takeOver", "workspaceKey"]);
 
+/** The settings of a trigger that do nothing on each kind of it, as the engine reads them (`engine/scheduler.ts`). */
+const UNUSED: Record<string, string[]> = {
+  manual: ["concurrency", "rateCap", "workspaceKey"],
+  schedule: ["rateCap"],
+  primitive: ["workspaceKey"],
+  poll: ["workspaceKey"],
+  webhook: ["workspaceKey"],
+};
+
+/** The settings an item gives that do nothing for what starts it; none when the card can't tell what does. */
+function unusedOf(item: Items[number], items: Items): string[] {
+  type Input = { id?: unknown; config?: { kind?: string }; def?: { trigger?: { type?: string } } } | null;
+  const input = item.input as Input;
+  // Whose a workflow is, and its key, are its schedule's.
+  if (item.tool === "workflows_save") return input?.def?.trigger?.type === "manual" ? [...OWNERSHIP] : [];
+  if (item.tool !== "triggers_create" && item.tool !== "triggers_update") return [];
+  // A change that leaves its config out: the trigger's as it is now, or as the item that creates it gives it.
+  const made = isItemRef(input?.id) ? (items[input.id.$item]?.input as Input) : null;
+  const config = input?.config ?? (item.before as Input | undefined)?.config ?? made?.config;
+  return UNUSED[config?.kind ?? ""] ?? [];
+}
+
 type Shown = { runsOn?: { owner: string | null; workspaceKey: boolean }; owner?: string | null; newSchedule?: true };
 type RunsOnWords = { label: "label" | "whose"; before: string | null; after: string; takesOver: boolean };
 
@@ -782,7 +804,8 @@ export function ProposalItems({ proposal: askedProposal, only, label: askedLabel
       <ol aria-label={label ?? t("proposal.label")} className="@container min-w-0 space-y-4 [overflow-wrap:anywhere]">
         {proposal.items.map((item, i) => {
           const names = namesAt(proposal.names, item);
-          const runsOn = item.tool.startsWith("triggers_") || item.tool === "workflows_save" ? runsOnOf(item, t) : null;
+          const unused = unusedOf(item, proposal.items);
+          const runsOn = item.tool.startsWith("triggers_") || (item.tool === "workflows_save" && !unused.length) ? runsOnOf(item, t) : null;
           return only && !only.includes(i) ? null : (
             <li key={i} className="rounded-2xl bg-row p-3 @md:p-4">
               <p className="font-heading text-base font-semibold tracking-tight">
@@ -818,7 +841,8 @@ export function ProposalItems({ proposal: askedProposal, only, label: askedLabel
                         !(item.tool === "fields_retype" && name === "dryRun") &&
                         // Shown as the checkpoint's before.
                         !(item.tool === "workspace_set_checkpoint" && name === "before") &&
-                        !(runsOn && OWNERSHIP.has(name)),
+                        !(runsOn && OWNERSHIP.has(name)) &&
+                        !unused.includes(name),
                     )
                     .map(([name, value]) => (
                       <div key={name} className="contents">

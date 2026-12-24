@@ -22,6 +22,7 @@ import { message } from "../messages/index.ts";
 import { MEMORY_TARGETS } from "../memory/model.ts";
 import { BUNDLES, MAX_AGENT_TABLES, type TableScope } from "../platform/bundles.ts";
 import { type AgentRow, agentsWithTables } from "../platform/rights.ts";
+import { widensWhenAbsent } from "../platform/strict-input.ts";
 import { EFFORTS, type Effort } from "../harnesses/model.ts";
 import { ModelName } from "../harnesses/procedures.ts";
 import { newId } from "../ids.ts";
@@ -84,18 +85,20 @@ export const AgentFields = z.object({
   /** Tools chosen for the agent itself, besides the ones its packages require. */
   toolIds: Ids,
   /** Exact actions that run without asking; omitted tools keep their permission or start with their defaults. */
-  toolPermissions: z
-    .array(
-      z.object({
-        toolId: z.string().max(64),
-        unasked: z
-          .array(McpAction.shape.name.min(1))
-          .max(2000)
-          .transform((names) => [...new Set(names)]),
-      }),
-    )
-    .max(50)
-    .optional(),
+  toolPermissions: widensWhenAbsent(
+    z
+      .array(
+        z.object({
+          toolId: z.string().max(64),
+          unasked: z
+            .array(McpAction.shape.name.min(1))
+            .max(2000)
+            .transform((names) => [...new Set(names)]),
+        }),
+      )
+      .max(50)
+      .optional(),
+  ),
   /** What its Jobs may do through Dispand's own tools; left out of an update, they stay as they are. */
   bundles: z
     .array(z.enum(BUNDLES))
@@ -109,7 +112,7 @@ export const AgentFields = z.object({
     .transform((t) => [...new Set(t)])
     .optional(),
   /** The tables its Jobs may work on: all, or these. */
-  dataTables: z.union([z.literal("all"), z.array(z.string().max(64)).max(MAX_AGENT_TABLES)]).optional(),
+  dataTables: widensWhenAbsent(z.union([z.literal("all"), z.array(z.string().max(64)).max(MAX_AGENT_TABLES)]).optional()),
   /** Which agents its Jobs may consult (`consultRights`): new agents start disabled; left out of an update, it stays as it is. */
   consultMode: z.enum(ROUTING_MODES).optional(),
   /** The agents it picked, read in whitelist mode and kept in the others; left out of an update, they stay as they are. */
@@ -513,7 +516,7 @@ const update = memberProcedure
     AgentFields.extend({
       id: z.string(),
       /** The values the caller read, of the fields it sends: a save from values another write moved since is refused, never written over them. */
-      read: z.partialRecord(z.enum(READ_FIELDS), z.unknown()).optional(),
+      read: widensWhenAbsent(z.partialRecord(z.enum(READ_FIELDS), z.unknown()).optional()),
     }),
   )
   .handler(async ({ input, context }) => {

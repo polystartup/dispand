@@ -563,7 +563,7 @@ const polled = (harnessId: string, name: string, at = 0) => [
       agentId: { $item: at },
       name: "New mail",
       instructions: "Answer it.",
-      config: { kind: "poll", toolId: { $item: at + 1 }, action: "search_threads", arguments: {}, itemsPath: "threads", idPath: "id", intervalMinutes: 5 },
+      config: { kind: "poll", toolId: { $item: at + 1 }, action: "search_threads", arguments: {}, itemsPath: "threads", idPath: "id", interval: 300 },
     },
   },
 ];

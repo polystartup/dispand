@@ -21,7 +21,6 @@ const SECRET = "nightingale";
 const entry = (path: string, text: string) => ({ path, name: `Name ${text}`, description: `About ${text}`, type: "fact", body: `Body ${text}` });
 const PRIVATE = entry(`${SECRET}.md`, SECRET);
 const proposal = (tool: string, input: object) => ({
-  summary: "Keep it",
   outcome: "Every agent knows it.",
   difference: "Today, none does. With this, all do.",
   items: [{ tool, input }],

@@ -48,7 +48,7 @@ export function createAnthropicClient(h: ClientHarness, deps: ClientDeps): Model
                   name: t.name,
                   description: t.description,
                   input_schema: t.inputSchema as Anthropic.Tool.InputSchema,
-                  ...(strictCompatible(t.inputSchema) ? { strict: true } : {}),
+                  ...(t.strict !== false && strictCompatible(t.inputSchema) ? { strict: true } : {}),
                   ...(i === tools.length - 1 ? { cache_control: EPHEMERAL } : {}),
                 })),
                 tool_choice: { type: "auto" as const },

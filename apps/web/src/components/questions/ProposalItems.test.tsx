@@ -613,6 +613,51 @@ test("a trigger's rate cap and concurrency read in words, and a field's choices 
   expect(trigger!.textContent).not.toContain("one-at-a-time");
 });
 
+test("a trigger or a workflow shows only the settings that do something for what starts it", () => {
+  const settings = { concurrency: "one-at-a-time", rateCap: 1, workspaceKey: true };
+  const item = (tool: string, input: object, more: object = {}) => ({ tool, used: false, refs: [], creates: null, createdId: null, input, ...more });
+  const create = (config: object) => item("triggers_create", { name: "T", ...settings, config }, { creates: "trigger" });
+  const button = { kind: "manual", placement: "button" };
+  const schedule = { kind: "schedule", cron: "0 9 * * 1", timezone: "UTC" };
+  const def = (type: string) => ({ trigger: { type, field: { id: "n1", type: type === "schedule" ? type : "button" } }, steps: [], edges: [] });
+  const setup: ProposalView = {
+    id: "prop_9",
+    status: "asked",
+    items: [
+      create(button),
+      create(schedule),
+      create({ kind: "primitive", tableId: "job", operations: ["failed"] }),
+      create({ kind: "poll", toolId: "tool_1", action: "search" }),
+      create({ kind: "webhook" }),
+      // An update that leaves its config out: read from the trigger as it is now, or as the item that creates it has it.
+      item("triggers_update", { id: "trg_1", ...settings }, { before: { config: button, enabled: true, concurrency: "parallel", rateCap: 60 } }),
+      item("triggers_update", { id: { $item: 0 }, ...settings }),
+      item("workflows_save", { name: "W", def: def("manual"), workspaceKey: true, takeOver: true }),
+      // Its schedule goes with this save, so what it ran on does too.
+      item("workflows_save", { id: "wf_1", name: "W", def: def("manual"), workspaceKey: true }, { shown: { runsOn: { owner: "Ada", workspaceKey: false } } }),
+      item("workflows_save", { name: "W", def: def("schedule"), workspaceKey: true }, { shown: { newSchedule: true } }),
+    ],
+    names: { tool_1: { kind: "tool", name: "Gmail" }, trg_1: { kind: "trigger", name: "Go" } },
+  };
+  render(<ProposalItems proposal={setup} />);
+  const shown = screen
+    .getAllByRole("listitem")
+    .map((li) => [/one at a time/i, /at most 1 an hour/i, /workspaceKey|takeOver|Runs on/].map((what) => what.test(li.textContent)));
+  const [ONE, CAP, KEY] = [true, true, true];
+  expect(shown).toEqual([
+    [false, false, false],
+    [ONE, false, KEY],
+    [ONE, CAP, false],
+    [ONE, CAP, false],
+    [ONE, CAP, false],
+    [false, false, false],
+    [false, false, false],
+    [false, false, false],
+    [false, false, false],
+    [false, false, KEY],
+  ]);
+});
+
 test("a schedule's Runs on reads plainly, before and after, and taking it over says it becomes yours", () => {
   const schedule = { kind: "schedule", cron: "0 9 * * 1-5", timezone: "UTC" };
   const update = (input: Record<string, unknown>, runsOn: { owner: string | null; workspaceKey: boolean }) => ({

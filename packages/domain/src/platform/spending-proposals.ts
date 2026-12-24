@@ -28,6 +28,7 @@ import { readableRun } from "../workspace/access.ts";
 import { manages } from "../workspace/authorize.ts";
 import { canonical, canonicalHash } from "./approvals.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
+import { strictInput } from "./strict-input.ts";
 import type { PlatformTool } from "./tools.ts";
 
 // What the workspace may spend is changed by the people who manage it: from Settings › Spending, or
@@ -265,7 +266,7 @@ export const SPENDING_PROPOSALS: PlatformTool[] = (Object.keys(KINDS) as Name[])
   name,
   bundle: "configure",
   description: `${KINDS[name].description} It runs only as an item of a proposal that a person who manages the workspace approved.`,
-  input: KINDS[name].input,
+  input: strictInput(KINDS[name].input),
   tables: none,
   grant: true,
   manager: true,

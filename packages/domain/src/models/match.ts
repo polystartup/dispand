@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { EFFORTS } from "../harnesses/model.ts";
 import { CATALOG, classOf, MODEL_CLASSES } from "./catalog.ts";
+import { widensWhenAbsent } from "../platform/strict-input.ts";
 
 // An agent's "Match tags" model rule, and which connections it matches for one requester. Pure: the caller reads
 // the facts (harnesses, the requester's enrollments, free slots, budget holds) at use and passes them in.
@@ -17,11 +18,11 @@ type Billing = (typeof BILLINGS)[number];
 export const ModelRule = z
   .object({
     v: z.literal(1),
-    class: z.array(z.enum(MODEL_CLASSES)).max(MODEL_CLASSES.length).default([]),
-    provider: z.array(z.enum(PROVIDERS)).max(PROVIDERS.length).default([]),
-    billing: z.array(z.enum(BILLINGS)).max(BILLINGS.length).default([]),
+    class: widensWhenAbsent(z.array(z.enum(MODEL_CLASSES)).max(MODEL_CLASSES.length).default([])),
+    provider: widensWhenAbsent(z.array(z.enum(PROVIDERS)).max(PROVIDERS.length).default([])),
+    billing: widensWhenAbsent(z.array(z.enum(BILLINGS)).max(BILLINGS.length).default([])),
     /** Harness ids: a rename keeps the tag. */
-    harness: z.array(z.string().min(1).max(100)).max(100).default([]),
+    harness: widensWhenAbsent(z.array(z.string().min(1).max(100)).max(100).default([])),
     effort: z.enum(EFFORTS).nullable().default(null),
   })
   .refine((r) => r.class.length + r.provider.length + r.billing.length + r.harness.length > 0, { message: "empty" });
