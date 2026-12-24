@@ -100,6 +100,7 @@ test("a reader is refused what members and managers do, and reads no run, agent,
     () => call(router.rows.delete, { ids: [row.id] }, { context: rae }),
     () => call(router.files.upload, { tableId: table.id, file: new File([PNG], "x.png") }, { context: rae }),
     () => call(router.connectedApps.list, undefined, { context: rae }),
+    () => call(router.accessTokens.list, undefined, { context: rae }),
     // A manager's procedure.
     () => call(router.workspace.rename, { name: "Mine" }, { context: rae }),
   ];
