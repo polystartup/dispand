@@ -1708,6 +1708,18 @@ test("calls a model names with ids and tools of any length, answered and waiting
     expect(Buffer.from(archive.bytes.get(`texts/${(callId as unknown as { textId: string }).textId}`)!).toString() === id).toBe(true);
 });
 
+test("a widget added below one that is as low on its page as a person may drag it", async () => {
+  const { context, engine, trigger, chat } = await working();
+  const { id: pageId } = await call(router.pages.create, { title: "Long" }, { context });
+  const widget = (triggerId: string) => call(router.widgets.create, { pageId, type: "trigger-form", triggerId } as never, { context });
+  const { id: i } = await widget(chat.id);
+  await call(router.widgets.saveLayout, { pageId, layouts: { lg: [{ i, x: 0, y: 10_000, w: 12, h: 11 }] } }, { context });
+  await widget((await trigger("Button", { kind: "manual", placement: "button" })).id);
+  await engine.stop();
+  const { history } = await exported(context);
+  expect(history.widgets.map((w) => w.layout.lg.y)).toEqual([10_000, 10_011]);
+});
+
 test("a finished Job with a question answered, a shared conversation, and what they spent under budgets, one of a trigger deleted since", async () => {
   const ask = { questions: [{ question: "Which?", header: "Pick", options: [{ label: "A" }, { label: "B" }], multiSelect: false }] };
   const { context, engine, agent, trigger, chat, once } = await working(
