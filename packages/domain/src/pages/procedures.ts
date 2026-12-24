@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import type { Db } from "../db/client.ts";
+import type { Db, Tx } from "../db/client.ts";
 import {
   agents,
   fields as fieldsTable,
@@ -15,6 +15,9 @@ import {
   workflowVersions,
 } from "../db/schema.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
+import { HIDDEN_TABLE } from "../data/fields.ts";
+import { refuseNaming } from "../data/managers-only.ts";
+import { hiddenTables, tableCaller } from "../data/table-access.ts";
 import { queryProblem } from "../data/query.ts";
 import { message, type MessageKey, type MessageValues } from "../messages/index.ts";
 import { newId } from "../ids.ts";
@@ -24,18 +27,25 @@ import { StorableText } from "../text.ts";
 import { GridConfig, TableConfig } from "./config.ts";
 import { BREAKPOINTS, fits, GridPos, placeBelow } from "./layout.ts";
 import { use } from "./use.ts";
+import { tableIdsOf } from "./powers.ts";
 import { missingTable, restore, versions } from "./versions.ts";
 
 const Title = z.string().trim().min(1).max(100);
 
-/** A widget as the client sees it: a workflow form, an agent trigger's form, or a Grid or Table widget with its table and fields. */
-function toWidget(w: typeof widgetsTable.$inferSelect) {
+/**
+ * A widget as the client sees it: a workflow form, an agent trigger's form, or a Grid or Table widget with its table and fields.
+ * One of a table in `hidden`, which its person may no longer open, keeps its place alone: its title may be the table's name.
+ */
+function toWidget(w: typeof widgetsTable.$inferSelect, hidden: Set<string> = new Set()) {
   const { id, pageId, title, layout } = w;
   const base = { id, pageId, title, layout };
   if (w.type === "workflow-form") return { ...base, type: "workflow-form" as const, workflowId: w.workflowId! };
   if (w.type === "trigger-form") return { ...base, type: "trigger-form" as const, triggerId: w.triggerId! };
-  if (w.type === "grid") return { ...base, type: "grid" as const, tableId: w.tableId!, config: w.config as GridConfig };
-  return { ...base, type: "table" as const, tableId: w.tableId!, config: w.config as TableConfig };
+  const closed = hidden.has(w.tableId!);
+  const shown = { ...base, ...(closed ? { title: "", managersOnly: true as const } : {}), tableId: closed ? HIDDEN_TABLE : w.tableId! };
+  const config = closed ? { fieldIds: [] } : w.config;
+  if (w.type === "grid") return { ...shown, type: "grid" as const, config: config as GridConfig };
+  return { ...shown, type: "table" as const, config: config as TableConfig };
 }
 
 /** The pages a person sees in a workspace: their own, and the workspace's, which every member opens, renames and deletes. With no person (a reader), the workspace's alone. */
@@ -99,7 +109,10 @@ const list = readerProcedure.handler(({ context }) =>
     .orderBy(asc(pagesTable.createdAt), asc(pagesTable.id)),
 );
 
-/** A page: its widgets, or the version of it that runs (`built`), with whether a table it names is gone (`tableGone`). */
+/**
+ * A page: its widgets, or the version of it that runs (`built`), with whether a table it names is gone (`tableGone`), and
+ * without its code when it names one the caller may not open (`managersOnly`).
+ */
 const get = readerProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const { id, ownerId, title } = await requirePage(context.db, own(context), context.access.workspaceId, input.id);
   if (ownerId === null) {
@@ -110,11 +123,18 @@ const get = readerProcedure.input(z.object({ id: z.string() })).handler(async ({
       .orderBy(desc(pageVersions.version))
       .limit(1);
     const { powers, ...version } = built!;
+    if ((await hiddenTables(context.db, tableCaller(context), tableIdsOf(powers))).size > 0)
+      return { id, ownerId, title, built: { version: version.version, code: "", tableGone: false, managersOnly: true as const }, widgets: [] };
     const tableGone = (await missingTable(context.db, context.access.workspaceId, powers)) !== undefined;
     return { id, ownerId, title, built: { ...version, tableGone }, widgets: [] };
   }
   const rows = await context.db.select().from(widgetsTable).where(eq(widgetsTable.pageId, id)).orderBy(asc(widgetsTable.createdAt), asc(widgetsTable.id));
-  return { id, ownerId, title, built: null, widgets: rows.map(toWidget) };
+  const hidden = await hiddenTables(
+    context.db,
+    tableCaller(context),
+    rows.flatMap((w) => w.tableId ?? []),
+  );
+  return { id, ownerId, title, built: null, widgets: rows.map((w) => toWidget(w, hidden)) };
 });
 
 /** A new page is pinned: it is made to be used. */
@@ -171,7 +191,7 @@ const createGrid = z.object({ pageId: z.string(), type: z.literal("grid"), table
 const createTable = z.object({ pageId: z.string(), type: z.literal("table"), tableId: z.string(), config: TableConfig, title: Title.optional() });
 
 /** The table's fields, when it is the owner's, in the page's workspace, and the config only uses them (a cover is a files field). */
-export async function checkConfig(db: Db, workspaceId: string, tableId: string, config: GridConfig | TableConfig) {
+export async function checkConfig(db: Db | Tx, workspaceId: string, tableId: string, config: GridConfig | TableConfig) {
   const [table] = await db
     .select({ name: tablesTable.name })
     .from(tablesTable)
@@ -236,25 +256,29 @@ const create = memberProcedure
       return toWidget(row);
     }
     if (input.type !== "workflow-form") {
-      const table = await checkConfig(context.db, page.workspaceId, input.tableId, input.config);
-      const existing = await context.db.select({ layout: widgetsTable.layout }).from(widgetsTable).where(eq(widgetsTable.pageId, input.pageId));
-      const [row] = await context.db
-        .insert(widgetsTable)
-        .values({
-          id: newId("widget"),
-          ownerId: context.actorId,
-          pageId: input.pageId,
-          type: input.type,
-          title: input.title ?? table.name,
-          tableId: input.tableId,
-          config: input.config,
-          layout: placeBelow(
-            existing.map((w) => w.layout),
-            "data",
-          ),
-        })
-        .returning();
-      return toWidget(row!);
+      const row = await context.db.transaction(async (tx) => {
+        await refuseNaming(tx, context, [input.tableId], "data.table.managersOnlyPage");
+        const table = await checkConfig(tx, page.workspaceId, input.tableId, input.config);
+        const existing = await tx.select({ layout: widgetsTable.layout }).from(widgetsTable).where(eq(widgetsTable.pageId, input.pageId));
+        const [inserted] = await tx
+          .insert(widgetsTable)
+          .values({
+            id: newId("widget"),
+            ownerId: context.actorId,
+            pageId: input.pageId,
+            type: input.type,
+            title: input.title ?? table.name,
+            tableId: input.tableId,
+            config: input.config,
+            layout: placeBelow(
+              existing.map((w) => w.layout),
+              "data",
+            ),
+          })
+          .returning();
+        return inserted!;
+      });
+      return toWidget(row);
     }
     const [wf] = await context.db
       .select({ name: workflows.name, def: workflowVersions.def })
@@ -298,20 +322,24 @@ const update = memberProcedure
   .handler(async ({ input, context }) => {
     const workspaceId = context.access.workspaceId;
     const widget = await requireWidget(context.db, context.actorId, workspaceId, input.id);
-    let config: GridConfig | TableConfig | undefined;
-    if (input.config) {
-      if (widget.type === "workflow-form" || widget.type === "trigger-form") throw new ORPCError("BAD_REQUEST", message("pages.formNoFields"));
-      // Only what the widget's type keeps: a Grid has a cover, a Table a sort.
-      const { fieldIds, coverFieldId, sort } = input.config;
-      config = widget.type === "grid" ? { fieldIds, coverFieldId } : { fieldIds, sort };
-      await checkConfig(context.db, workspaceId, widget.tableId!, config);
-    }
-    const [row] = await context.db
-      .update(widgetsTable)
-      .set({ ...(input.title && { title: input.title }), ...(config && { config }) })
-      .where(eq(widgetsTable.id, input.id))
-      .returning();
-    return toWidget(row!);
+    const row = await context.db.transaction(async (tx) => {
+      await refuseNaming(tx, context, widget.tableId ? [widget.tableId] : [], "data.table.managersOnlyPage");
+      let config: GridConfig | TableConfig | undefined;
+      if (input.config) {
+        if (widget.type === "workflow-form" || widget.type === "trigger-form") throw new ORPCError("BAD_REQUEST", message("pages.formNoFields"));
+        // Only what the widget's type keeps: a Grid has a cover, a Table a sort.
+        const { fieldIds, coverFieldId, sort } = input.config;
+        config = widget.type === "grid" ? { fieldIds, coverFieldId } : { fieldIds, sort };
+        await checkConfig(tx, workspaceId, widget.tableId!, config);
+      }
+      const [updated] = await tx
+        .update(widgetsTable)
+        .set({ ...(input.title && { title: input.title }), ...(config && { config }) })
+        .where(eq(widgetsTable.id, input.id))
+        .returning();
+      return updated!;
+    });
+    return toWidget(row);
   });
 
 const removeWidget = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {

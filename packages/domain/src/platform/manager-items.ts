@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
+import { inScope, tableMark } from "../data/table-access.ts";
 import { heldInHost } from "../engine/steering.ts";
 import { harnesses, stepRuns, tables, tools as toolsTable, type ManagerStep, type ProposalGroup, type ProposalItem } from "../db/schema.ts";
 import type { z } from "zod";
@@ -242,11 +243,13 @@ async function draftOf(
   const tableRows =
     Array.isArray(dataTables) && ids(dataTables).length
       ? await db
-          .select({ id: tables.id, name: tables.name })
+          .select({ ...tableMark, name: tables.name })
           .from(tables)
           .where(and(inArray(tables.id, ids(dataTables)), eq(tables.workspaceId, workspaceId)))
       : [];
-  const tableName = (t: unknown) => (isRef(t) ? String((items[t.$item]!.input as { name?: unknown }).name) : (tableRows.find((r) => r.id === t)?.name ?? null));
+  // Every member reads a draft: a table only managers open isn't named in it.
+  const tableName = (t: unknown) =>
+    isRef(t) ? String((items[t.$item]!.input as { name?: unknown }).name) : (tableRows.find((r) => r.id === t && inScope("all", r))?.name ?? null);
   if (!draftInput) return null;
   const draft = draftInput.safeParse({
     plugin: plugin ?? input.name,

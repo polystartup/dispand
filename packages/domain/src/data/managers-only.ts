@@ -1,0 +1,116 @@
+import { ORPCError } from "@orpc/server";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import type { Db, Tx } from "../db/client.ts";
+import { agents, agentTables, fields, pages, pageVersions, tables, triggers, workflows, workflowVersions } from "../db/schema.ts";
+import { type MessageKey, message } from "../messages/index.ts";
+import { tableIdsOf as tablesOfPowers } from "../pages/powers.ts";
+import type { TriggerConfig } from "../triggers/model.ts";
+import { tableIdsOf } from "../workflows/data-steps.ts";
+import { agentIdsOf, type DataStep, type Source, type WorkflowDef } from "../workflows/model.ts";
+import { HIDDEN_TABLE } from "./fields.ts";
+import { hiddenTables, type TableCaller, tableCaller } from "./table-access.ts";
+
+// What names a table only managers open: agents by their tables, triggers by what they watch, workflows by their steps, pages
+// by their powers, fields by their links. To name one, and to change or delete what does, is a manager's act, whoever made it.
+
+type Context = Parameters<typeof tableCaller>[0] & { approvedBy?: string };
+
+/** Whose act a save is: the person's, or, for a proposal item a Job makes, its approver's. A Job's own call is no manager's. */
+const saverOf = (context: Context): TableCaller =>
+  tableCaller(context.job && context.approvedBy ? { ...context, job: undefined, actorId: context.approvedBy } : context);
+
+/** Refuses with `key` a save that names a table the saver may not open, their role read in the transaction that writes (`db`). */
+export async function refuseNaming(db: Db | Tx, context: Context, tableIds: string[], key: MessageKey): Promise<void> {
+  if ((await hiddenTables(db, saverOf(context), tableIds)).size > 0) throw new ORPCError("FORBIDDEN", message(key));
+}
+
+/** The tables these agents of the workspace name one by one. */
+async function tablesOfAgents(db: Db | Tx, workspaceId: string, agentIds: string[]): Promise<string[]> {
+  if (agentIds.length === 0) return [];
+  const named = await db
+    .selectDistinct({ id: agentTables.tableId })
+    .from(agentTables)
+    .innerJoin(agents, eq(agents.id, agentTables.agentId))
+    .where(and(inArray(agentTables.agentId, agentIds), eq(agents.workspaceId, workspaceId)));
+  return named.map((t) => t.id);
+}
+
+/** Refuses a change of agents, triggers or workflows that reach a table the saver may not open: `tableIds`, and those `agentIds` name. */
+export async function refuseChange(db: Db | Tx, context: Context, { agentIds, tableIds = [] }: { agentIds: string[]; tableIds?: string[] }): Promise<void> {
+  const named = [...tableIds, ...(await tablesOfAgents(db, context.access.workspaceId, agentIds))];
+  await refuseNaming(db, context, named, "data.table.managersOnlyUse");
+}
+
+/** The table a trigger watches, if it is one. */
+export const watchedTable = (config: TriggerConfig): string[] => (config.kind === "primitive" ? [config.tableId] : []);
+
+/** Refuses a workflow's change from `now` (none for a new one) to `next` (none for a deletion) that reaches a table the saver may not open. */
+export async function refuseWorkflow(db: Db | Tx, context: Context, now: WorkflowDef | null, next: WorkflowDef | null): Promise<void> {
+  if (now) await refuseChange(db, context, { agentIds: agentIdsOf(now), tableIds: tableIdsOf(now) });
+  if (!next) return;
+  await refuseNaming(db, context, tableIdsOf(next), "data.table.managersOnlyWorkflow");
+  await refuseChange(db, context, { agentIds: agentIdsOf(next) });
+}
+
+/** A trigger's config as its reader sees it: a table they may not open is `HIDDEN_TABLE`, and its fields left out. */
+export function shownConfig(config: TriggerConfig, hidden: Set<string>): TriggerConfig {
+  if (config.kind !== "primitive" || !hidden.has(config.tableId)) return config;
+  const { fields: _fields, ...rest } = config;
+  return { ...rest, tableId: HIDDEN_TABLE };
+}
+
+/** A workflow as its reader sees it: a data step on a table they may not open names `HIDDEN_TABLE`, without the values it holds. */
+export function shownDef(def: WorkflowDef, hidden: Set<string>): WorkflowDef {
+  const emptied = (source: Source): Source => (source.type === "value" ? { ...source, value: "" } : source);
+  const shown = (step: DataStep): DataStep => {
+    if (step.action === "find-rows")
+      return { ...step, tableId: HIDDEN_TABLE, filters: step.filters.map((f) => ({ ...f, ...(f.value ? { value: emptied(f.value) } : {}) })) };
+    const inputs = step.inputs.map((i) => ({ ...i, source: emptied(i.source) }));
+    return step.action === "update-row" ? { ...step, tableId: HIDDEN_TABLE, inputs, rowId: emptied(step.rowId) } : { ...step, tableId: HIDDEN_TABLE, inputs };
+  };
+  return { ...def, steps: def.steps.map((s) => (s.type === "data" && hidden.has(s.tableId) ? shown(s) : s)) };
+}
+
+/** What names the table now, for the manager who marks it: ids and names. People's own pages aren't told: they are theirs alone. */
+export async function usesOf(db: Db | Tx, workspaceId: string, tableId: string) {
+  const naming = await db
+    .select({ id: agents.id, name: agents.name })
+    .from(agents)
+    .innerJoin(agentTables, and(eq(agentTables.agentId, agents.id), eq(agentTables.tableId, tableId)))
+    .where(eq(agents.workspaceId, workspaceId))
+    .orderBy(agents.name, agents.id);
+  const watching = await db
+    .select({ id: triggers.id, name: triggers.name, agentId: triggers.agentId })
+    .from(triggers)
+    .innerJoin(agents, eq(agents.id, triggers.agentId))
+    .where(and(eq(agents.workspaceId, workspaceId), sql`${triggers.config}->>'kind' = 'primitive'`, sql`${triggers.config}->>'tableId' = ${tableId}`))
+    .orderBy(triggers.name, triggers.id);
+  const current = await db
+    .select({ id: workflows.id, name: workflows.name, def: workflowVersions.def })
+    .from(workflows)
+    .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion)))
+    .where(and(eq(workflows.workspaceId, workspaceId), isNull(workflows.archivedAt)))
+    .orderBy(workflows.name, workflows.id);
+  const built = await db
+    .selectDistinctOn([pages.id], { id: pages.id, name: pages.title, powers: pageVersions.powers })
+    .from(pages)
+    .innerJoin(pageVersions, eq(pageVersions.pageId, pages.id))
+    .where(and(eq(pages.workspaceId, workspaceId), isNull(pages.ownerId)))
+    .orderBy(pages.id, desc(pageVersions.version));
+  const links = await db
+    .select({ id: fields.id, name: fields.name, tableId: tables.id, table: tables.name })
+    .from(fields)
+    .innerJoin(tables, eq(tables.id, fields.tableId))
+    .where(and(eq(fields.referencesTableId, tableId), eq(tables.workspaceId, workspaceId)))
+    .orderBy(tables.name, fields.position);
+  return {
+    agents: naming,
+    triggers: watching,
+    workflows: current.flatMap(({ id, name, def }) => {
+      const steps = def.steps.flatMap((s) => (s.type === "data" && s.tableId === tableId ? [{ id: s.id, name: s.name }] : []));
+      return steps.length ? [{ id, name, steps }] : [];
+    }),
+    pages: built.filter((p) => tablesOfPowers(p.powers).includes(tableId)).map(({ id, name }) => ({ id, name })),
+    fields: links,
+  };
+}

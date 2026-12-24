@@ -357,6 +357,7 @@
       "changedFields": "Vous avez modifié ses champs.",
       "fieldNames": "Le champ « {{field}} » de votre table « {{table}} » désigne ses lignes.",
       "fieldNamesFirst": "Le champ « {{field}} » de votre table « {{table}} » désigne ses lignes : supprimez d’abord ce champ pour supprimer cette table.",
+      "managersOnlyField": "Un champ d’une table que seuls les gestionnaires peuvent ouvrir désigne ses lignes : un gestionnaire supprime d’abord ce champ pour supprimer cette table.",
       "agentWorks": "L’agent « {{agent}} » travaille dessus.",
       "triggerWatches": "Le déclencheur « {{trigger}} » la surveille.",
       "pageUses": "Une page l’utilise.",
@@ -430,7 +431,12 @@
       "parentRowsMissing_one": "{{count}} ligne de cette table n’a pas de {{parent}} : renseignez-la d’abord.",
       "parentRowsMissing_other": "{{count}} lignes de cette table n’ont pas de {{parent}} : renseignez-les d’abord.",
       "listEveryField": "Listez chaque champ de la table une seule fois.",
-      "lastField": "Une table garde au moins un champ."
+      "lastField": "Une table garde au moins un champ.",
+      "managersOnlyUse": "Seul un gestionnaire peut modifier ceci : une table que seuls les gestionnaires peuvent ouvrir y est utilisée.",
+      "managersOnlyAgent": "Seul un gestionnaire peut donner cette table à un agent.",
+      "managersOnlyTrigger": "Seul un gestionnaire peut démarrer un agent sur les changements de cette table.",
+      "managersOnlyWorkflow": "Seul un gestionnaire peut utiliser cette table dans un workflow.",
+      "managersOnlyPage": "Seul un gestionnaire peut afficher cette table sur une page."
     },
     "field": {
       "notFound": "Ce champ n’existe pas.",

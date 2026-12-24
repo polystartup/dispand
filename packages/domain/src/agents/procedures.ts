@@ -5,6 +5,7 @@ import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ModelRule } from "../models/match.ts";
 import { previewRule as preview } from "../models/resolve.ts";
+import { refuseChange, refuseNaming } from "../data/managers-only.ts";
 import { namedTables } from "../data/table-access.ts";
 import type { Db } from "../db/client.ts";
 import {
@@ -375,6 +376,7 @@ const create = memberProcedure.input(AgentFields).handler(async ({ input, contex
     if (context.pluginRecord) await holdPlugin(tx, context.pluginRecord.pluginId);
     // Its tables first, as every agent's save takes them.
     const dataTables = await ownTables(tx, context.access.workspaceId, input.dataTables);
+    await refuseNaming(tx, context, namedTables(dataTables), "data.table.managersOnlyAgent");
     const [row] = await tx
       .insert(agentsTable)
       .values({
@@ -547,6 +549,8 @@ const update = memberProcedure
         .where(and(eq(agentsTable.id, id), ofWorkspace))
         .for("no key update");
       if (!locked) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+      await refuseChange(tx, context, { agentIds: [id] });
+      await refuseNaming(tx, context, namedTables(dataTables), "data.table.managersOnlyAgent");
       // Read whole once held: no save changes its row or its tables meanwhile.
       const [held] = await agentsWithTables(tx).where(eq(agentsTable.id, id));
       const before = (await settingsOf(tx, id))!;
@@ -627,6 +631,7 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
   const out = await context.db.transaction(async (tx) => {
     // First, as the deletion takes it: no agent is given this one to ask once those that have it are read.
     await lockConsults(tx, context.access.workspaceId);
+    await refuseChange(tx, context, { agentIds: [input.id] });
     const recordLoss = await beforeRemoval(tx, { agents: [input.id] });
     const out = await context.engine.deleteAgents(tx, calledBy(context), [input.id]);
     await recordLoss(calledBy(context));
@@ -715,6 +720,7 @@ const setToolPermission = memberProcedure
     // The caller's agent, as the other agent procedures find it; the write then checks its workspace.
     const agent = await find(context, input.agentId);
     await context.db.transaction(async (tx) => {
+      await refuseChange(tx, context, { agentIds: [agent.id] });
       const written = await setPermission(tx, agent.workspaceId, input);
       if (!written) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
       await recordAgentUpdated(tx, calledBy(context), agent.id, written.changed ? { permissions: "changed", toolId: input.toolId } : {});
@@ -805,6 +811,7 @@ const removeCliRule = memberProcedure
         .where(and(eq(agentsTable.id, input.id), ofWorkspace))
         .for("update");
       if (!agent) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+      await refuseChange(tx, context, { agentIds: [input.id] });
       const cliRules = agent.cliRules.filter((entry) => entry.cli !== input.cli || entry.rule !== input.rule);
       await tx
         .update(agentsTable)

@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { JOB_SERVER_NAME, storable } from "@dispand/runner-protocol";
 import { randomBytes } from "node:crypto";
-import { and, asc, eq, getTableColumns, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, gt, inArray, isNotNull, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
@@ -23,6 +23,7 @@ import {
   runs,
   setupSteps,
   skillPackages,
+  rows as rowsTable,
   tables,
   teams,
   tools as toolsTable,
@@ -52,7 +53,9 @@ import { FROZEN_REVISION, savedPermissions, strictTargets, toolPermissionTarget 
 import { attachmentsById } from "../data/files.ts";
 import type { Cell } from "../data/fields.ts";
 import { rowLabels } from "../data/rows.ts";
-import { reachOf, type TableCaller } from "../data/table-access.ts";
+import { HIDDEN_TABLE } from "../data/fields.ts";
+import { shownConfig, shownDef } from "../data/managers-only.ts";
+import { hiddenTables, reachOf, type TableCaller } from "../data/table-access.ts";
 import type { TableScope } from "./bundles.ts";
 import { type ById, NEW_TABLE, tableOf, toFieldIds } from "./field-names.ts";
 import { FieldWalk, madeId, type Shape } from "./proposal-fields.ts";
@@ -1413,7 +1416,7 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
   );
   // The tables it changes, as they are now, until it is decided: once made, they hold its changes already.
   const undecided = person && (row.status === "draft" || row.status === "asked");
-  const now = undecided ? await tablesOf(db, workspaceId, row.items) : null;
+  const now = undecided ? await tablesOf(db, { type: "user", userId: readerId, workspaceId }, row.items) : null;
   // What waits on a trigger on hold and goes with a change of it, counted at each reading: more may arrive meanwhile.
   const drops = undecided ? await Promise.all(row.items.map((item) => dropsOf(db, workspaceId, item))) : [];
   // A manager's step is asked in the member's name: the card says whose, to a reader who isn't them.
@@ -1435,7 +1438,8 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
     ...view,
     ...(now ? { tables: now.tables, names: { ...view.names, ...now.names } } : {}),
     items: view.items.map((item, i) => {
-      const code = codes.get(pageOf(item)[0] ?? "");
+      // The page of a table they may not open: its code may hold what it says.
+      const code = item.managersOnly ? undefined : codes.get(pageOf(item)[0] ?? "");
       return { ...item, ...(code === undefined ? {} : { code }), ...(drops[i] ? { drops: drops[i] } : {}) };
     }),
     // A deletion is a loss already (`CONSEQUENCES`); a turn-off or a change is one while it drops something.
@@ -1456,8 +1460,13 @@ const TABLE_WRITES: Record<string, { table: string } | { field: string }> = {
   fields_delete: { field: "id" },
 };
 
-/** The existing tables whose fields the items change, with their fields in order, and the names of those tables and of the ones their fields point at. */
-async function tablesOf(db: Db, workspaceId: string, items: ProposalItem[]) {
+/**
+ * The existing tables whose fields the items change, with their fields in order, and the names of those tables and of the ones
+ * their fields point at: none of a table the reader may not open.
+ */
+async function tablesOf(db: Db, caller: TableCaller, items: ProposalItem[]) {
+  const { workspaceId } = caller;
+  const hidden = await hiddenTables(db, caller);
   const named = (kind: "table" | "field") =>
     items.flatMap((item) => {
       const key = (TABLE_WRITES[item.tool] as Record<string, string> | undefined)?.[kind];
@@ -1481,7 +1490,7 @@ async function tablesOf(db: Db, workspaceId: string, items: ProposalItem[]) {
     .where(and(eq(tables.workspaceId, workspaceId), or(inArray(fields.tableId, named("table")), inArray(fields.tableId, owning))))
     .orderBy(asc(fields.position));
   const byTable: Record<string, Omit<(typeof rows)[number], "tableId">[]> = {};
-  for (const { tableId, ...field } of rows) (byTable[tableId] ??= []).push(field);
+  for (const { tableId, ...field } of rows) if (!hidden.has(tableId)) (byTable[tableId] ??= []).push(field);
   const called = await db
     .select({ id: tables.id, name: tables.name, plugin: plugins.name })
     .from(tables)
@@ -1496,7 +1505,7 @@ async function tablesOf(db: Db, workspaceId: string, items: ProposalItem[]) {
       ),
     );
   const names: Record<string, ProposalName> = Object.fromEntries(
-    called.map((t) => [t.id, { kind: "table", name: t.name, ...(t.plugin ? { detail: { text: t.plugin } } : {}) }]),
+    called.filter((t) => !hidden.has(t.id)).map((t) => [t.id, { kind: "table", name: t.name, ...(t.plugin ? { detail: { text: t.plugin } } : {}) }]),
   );
   return { tables: byTable, names };
 }
@@ -1756,7 +1765,7 @@ function configPointsAt(
 /**
  * A value of a proposed row as a person reads it. `field`: the name of its field now, or the name it will have when the
  * proposal creates it; null once deleted. `text`: what a choice, a reference or a file is called; null when it is gone, or
- * is a file its reader may not open.
+ * is a file its reader may not open. `hidden`: a row of a table they may not open.
  */
 export type ProposalCell = {
   field: string | null;
@@ -1764,6 +1773,7 @@ export type ProposalCell = {
   value: Cell;
   text?: string | null;
   /** A reference's table, where its row opens. */ tableId?: string;
+  hidden?: true;
 };
 
 /** A proposal may name a thousand rows, each called by a long text: enough of it to know the row, which links to itself whole. */
@@ -1876,6 +1886,7 @@ async function cellsOf(db: Db, caller: TableCaller, items: ProposalItem[], runId
       return { ...named, text: value.every((id) => files[id]) ? value.map((id) => files[id]!.name).join(", ") : null };
     if (typeof value !== "string") return named;
     if (field.type === "single-select") return { ...named, text: field.choices?.find((c) => c.id === value)?.label ?? null };
+    if (field.type === "reference" && rows[value]?.hidden) return { ...named, text: null, hidden: true };
     if (field.type === "reference") return { ...named, text: rows[value]?.label ?? null, ...(rows[value] ? { tableId: rows[value].tableId } : {}) };
     return named;
   };
@@ -1916,6 +1927,64 @@ function itemView(item: ProposalItem, before: Record<string, unknown> | undefine
   };
 }
 
+/** `managersOnly`: it writes to a table its reader may not open, and nothing of it is given but that. */
+type ItemView = ReturnType<typeof itemView> & { managersOnly?: true };
+
+/** The keys of an item's input that say which table it writes, itself or by a row or a field of it. */
+const WRITES = ["tableId", "id", "ids", "fieldIds"];
+
+/**
+ * How `itemsView` gives its items to a person who may not open the tables in `hidden`: one that writes to such a table, or made
+ * it, says so and nothing else (`managersOnly`); one that names it otherwise names `HIDDEN_TABLE`.
+ */
+async function closedItems(db: Db, hidden: Set<string>, items: ProposalItem[]): Promise<(view: ItemView, index: number) => ItemView> {
+  if (hidden.size === 0) return (view) => view;
+  const written = items.map((item) => {
+    const input = (item.input ?? {}) as Input;
+    // An agent's, a trigger's or a workflow's own id names no table.
+    const on = /^(rows|tables|fields|memory)_/.test(item.tool) ? WRITES.flatMap((k) => (Array.isArray(input[k]) ? (input[k] as unknown[]) : [input[k]])) : [];
+    return { ids: strings([...on, item.createdId, item.nameFieldId]), refs: on.filter(isRef) };
+  });
+  const ids = written.flatMap((w) => w.ids);
+  const inHidden = async (table: typeof rowsTable | typeof fields) =>
+    ids.length
+      ? await db
+          .select({ id: table.id })
+          .from(table)
+          .where(and(inArray(table.id, ids), inArray(table.tableId, [...hidden])))
+      : [];
+  const closed = new Set([...hidden, ...[...(await inHidden(rowsTable)), ...(await inHidden(fields))].map((r) => r.id)]);
+  const writes = (n: number): boolean =>
+    !!written[n] && (written[n].ids.some((id) => closed.has(id)) || written[n].refs.some((ref) => ref.$item < n && writes(ref.$item)));
+  return (view, n) => {
+    if (writes(n)) {
+      const { tool, used, pending, failed } = view;
+      return { tool, input: { tableId: HIDDEN_TABLE }, used, pending, failed, refs: [], creates: null, createdId: null, managersOnly: true };
+    }
+    const named = (value: unknown): unknown =>
+      typeof value === "string"
+        ? hidden.has(value)
+          ? HIDDEN_TABLE
+          : value
+        : Array.isArray(value)
+          ? value.map(named)
+          : value !== null && typeof value === "object" && !(value instanceof Date)
+            ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, named(v)]))
+            : value;
+    const configured = (from: unknown) => {
+      const of = from as { config?: unknown; def?: unknown } | null | undefined;
+      if (!of || typeof of !== "object") return from;
+      const { config, def } = of;
+      return {
+        ...of,
+        ...(config && typeof config === "object" ? { config: shownConfig(config as never, hidden) } : {}),
+        ...(def && typeof def === "object" && Array.isArray((def as WorkflowDef).steps) ? { def: shownDef(def as WorkflowDef, hidden) } : {}),
+      };
+    };
+    return named({ ...view, input: configured(view.input), ...(view.before ? { before: configured(view.before) } : {}) }) as ItemView;
+  };
+}
+
 /**
  * Items as a person deciding on them reads them, as in a proposal (`proposalView`): a plugin's setup shows its own so. Only
  * what the reader may open is named, whoever made it. `person`: who reads, and the run whose files they may open, if any; null for a Job,
@@ -1924,6 +1993,8 @@ function itemView(item: ProposalItem, before: Record<string, unknown> | undefine
 export async function itemsView(db: Db, workspaceId: string, items: ProposalItem[], person: { userId: string; runId?: string } | null) {
   const beforeOf = await beforesOf(db, workspaceId, items);
   const caller: TableCaller | null = person && { type: "user", userId: person.userId, workspaceId };
+  const hidden = caller ? await hiddenTables(db, caller) : new Set<string>();
+  const closed = await closedItems(db, hidden, items);
   const card = person && caller ? await cellsOf(db, caller, items, person.runId ?? null, beforeOf) : null;
   const wanted = new Map<ProposalName["kind"], Set<string>>();
   for (const [kind, ids] of items.flatMap((item) => pointsAt(item, beforeOf(item)))) wanted.set(kind, new Set([...(wanted.get(kind) ?? []), ...ids]));
@@ -1994,14 +2065,14 @@ export async function itemsView(db: Db, workspaceId: string, items: ProposalItem
         .select({ id: tables.id, name: tables.name, plugin: plugins.name })
         .from(tables)
         .leftJoin(plugins, eq(plugins.id, tables.pluginId))
-        .where(and(inArray(tables.id, w), eq(tables.workspaceId, workspaceId))),
+        .where(and(inArray(tables.id, w), eq(tables.workspaceId, workspaceId), notInArray(tables.id, [...hidden]))),
     // Two tables share a name only when they are of different plugins.
     (r) => ({ name: r.name, ...(r.plugin ? { detail: { text: r.plugin } } : {}) }),
   );
   if (person && caller)
     await found(
       "row",
-      async (w) => Object.entries(await cardRowLabels(db, caller, w, person.runId ?? null)).map(([id, r]) => ({ id, ...r })),
+      async (w) => Object.entries(await cardRowLabels(db, caller, w, person.runId ?? null)).flatMap(([id, r]) => (r.hidden ? [] : [{ id, ...r }])),
       (r) => ({ name: r.label, detail: say("data.field.ofTable", { table: r.table }), tableId: r.tableId }),
     );
   await found(
@@ -2011,7 +2082,7 @@ export async function itemsView(db: Db, workspaceId: string, items: ProposalItem
         .select({ id: fields.id, name: fields.name, table: tables.name })
         .from(fields)
         .innerJoin(tables, eq(tables.id, fields.tableId))
-        .where(and(inArray(fields.id, w), eq(tables.workspaceId, workspaceId))),
+        .where(and(inArray(fields.id, w), eq(tables.workspaceId, workspaceId), notInArray(tables.id, [...hidden]))),
     (r) => ({ name: r.name, detail: say("data.field.ofTable", { table: r.table }) }),
   );
   await found(
@@ -2063,7 +2134,7 @@ export async function itemsView(db: Db, workspaceId: string, items: ProposalItem
     (r) => ({ name: r.name }),
   );
   return {
-    items: items.map((item) => itemView(item, beforeOf(item), card?.cells(item), card?.fieldNames(item))),
+    items: items.map((item, n) => closed(itemView(item, beforeOf(item), card?.cells(item), card?.fieldNames(item)), n)),
     names,
     // What approving does, read from the items and, where they leave it, from what they change as it is now.
     consequences: consequencesOf(items, beforeOf, await thirdPartyItems(db, items, workspaceId)),
