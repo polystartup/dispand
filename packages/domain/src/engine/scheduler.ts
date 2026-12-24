@@ -793,7 +793,8 @@ export class Scheduler {
    * `baseline`; later ones record new items `deferred` and start what the trigger has room for,
    * each Job in the same transaction as its item's row. A page with a `token` keeps the walk on the
    * trigger; one without ends it (the next walk's `{{lastPoll}}` moves only then); one that failed
-   * starts it over from its first page; and a result the server cut short (`more`) keeps it too,
+   * starts it over from its first page (the first walk only when its token came from an earlier poll:
+   * else the next poll asks for that page again); and a result the server cut short (`more`) keeps it too,
    * asked again from its first page on the next tick, until `MAX_CUT_SHORT` such polls in a row
    * found nothing new (in the first walk, whatever they found). A trigger turned off or changed during the call records nothing. The poll's
    * row counts all its pages.
@@ -835,7 +836,8 @@ export class Scheduler {
       return finish("skipped", { message: stored("engine.poll.changed") });
     if ("error" in polled) {
       // Its token may never be taken again: the walk starts over from its first page, with its own query.
-      if (trigger.pollCursor)
+      // A first walk keeps one this poll got: starting over would make a baseline of what arrived since.
+      if (trigger.pollCursor && (trigger.lastCheckedAt !== null || walk.pages === 1))
         await tx
           .update(triggers)
           .set({ pollCursor: { ...trigger.pollCursor, token: null } })

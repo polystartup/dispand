@@ -718,6 +718,56 @@ test("a first walk is a baseline across its pages; a page that fails starts the 
   for (const p of await s.pollsOf(trigger.id)) expect(p.message ?? "").not.toContain("tok-");
 });
 
+/** A server listing the mails newest first, 10 a page, whose page at `failing.at` fails while that is set. */
+const newestFirst = (s: Awaited<ReturnType<typeof setup>>) => {
+  const failing: { at?: string } = {};
+  const tokens: unknown[] = [];
+  const polls: PollCaller = {
+    call: async (_tool, _action, args) => {
+      const token = args.skiptoken as string | undefined;
+      tokens.push(token);
+      if (token !== undefined && token === failing.at) return { ok: false, error: "timed out" };
+      const from = token === undefined ? 0 : Number(token.slice("tok-".length));
+      const value = s.mailbox.toReversed().slice(from, from + 10);
+      const next = from + 10 < s.mailbox.length ? { "@odata.nextLink": `https://graph.example.com/v1.0/me/messages?$skiptoken=tok-${from + 10}` } : {};
+      return { ok: true, data: { value, ...next }, hasMore: false };
+    },
+  };
+  return { failing, tokens, polls };
+};
+
+test("a first walk whose later page fails once goes on from that page, so what arrived since still starts its Job", async () => {
+  const s = await setup();
+  const trigger = await watchPaged(s);
+  s.mailbox.push(...mails("old", 25, "2026-11-12T08:30:00.000Z"));
+  const { failing, tokens, polls } = newestFirst(s);
+  const scheduler = s.scheduler(polls);
+  failing.at = "tok-10";
+  await scheduler.tick();
+  failing.at = undefined;
+  s.mailbox.push(...mails("new", 1, "2026-11-12T09:02:00.000Z"));
+  s.time.add(5 * MINUTE);
+  await scheduler.tick();
+  expect(tokens).toEqual([undefined, "tok-10", "tok-10", "tok-20"]);
+  s.time.add(5 * MINUTE);
+  expect(await scheduler.tick()).toHaveLength(1);
+  expect((await s.jobsOf(trigger.id)).map((j) => j.cause)).toMatchObject([{ itemId: "new01" }]);
+});
+
+test("a first walk whose token from an earlier poll is refused starts over from its first page", async () => {
+  const s = await setup();
+  await watchPaged(s);
+  s.mailbox.push(...mails("old", 15, "2026-11-12T08:30:00.000Z"));
+  const { failing, tokens, polls } = newestFirst(s);
+  const scheduler = s.scheduler(polls);
+  failing.at = "tok-10";
+  for (let i = 0; i < 3; i++) {
+    await scheduler.tick();
+    s.time.add(5 * MINUTE);
+  }
+  expect(tokens).toEqual([undefined, "tok-10", "tok-10", undefined, "tok-10"]);
+});
+
 test("a server returning next links forever is read 20 pages a poll; the walk goes on at the next interval, and the trigger's polls say so", async () => {
   const s = await setup();
   const scheduler = s.scheduler();
