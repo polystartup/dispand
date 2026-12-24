@@ -64,8 +64,6 @@ export async function dueSummaries(db: Db, now: Date) {
 
 export type DueSummary = Awaited<ReturnType<typeof dueSummaries>>[number];
 
-const rowOf = (due: DueSummary) => and(eq(morningSummaries.workspaceId, due.workspaceId), eq(morningSummaries.userId, due.userId));
-
 /** Takes the day for this sweep: false when another took it since `due` was read (the row's lock makes the second wait, then find it changed). */
 export async function claimSummary(db: Db, due: DueSummary): Promise<boolean> {
   const claimed = await db
@@ -81,16 +79,19 @@ export async function claimSummary(db: Db, due: DueSummary): Promise<boolean> {
   return claimed.length > 0;
 }
 
-/** The claimed summary's period, which its page reads. */
-export const recordPeriod = (db: Db, due: DueSummary, { from, at }: { from: Date; at: Date }) =>
-  db.update(morningSummaries).set({ summarizedFrom: from, summarizedAt: at }).where(rowOf(due));
+/** The row as this sweep claimed it. */
+const claimedRow = (due: DueSummary) =>
+  and(eq(morningSummaries.workspaceId, due.workspaceId), eq(morningSummaries.userId, due.userId), eq(morningSummaries.summarizedOn, due.today));
+
+/** The claimed summary's period, which its page reads; the next one starts at `at`. */
+export const recordPeriod = (db: Db, due: DueSummary, { from, at }: { from: Date | null; at: Date }) =>
+  db.update(morningSummaries).set({ summarizedFrom: from, summarizedAt: at }).where(claimedRow(due));
 
 /** Gives the day back, the row as it was read: the next sweep tries again. */
 export async function returnClaim(db: Db, due: DueSummary): Promise<void> {
   const { summarizedOn, summarizedFrom, summarizedAt } = due;
-  const claimed = and(rowOf(due), eq(morningSummaries.summarizedOn, due.today));
-  if (summarizedOn === null) await db.delete(morningSummaries).where(claimed);
-  else await db.update(morningSummaries).set({ summarizedOn, summarizedFrom, summarizedAt }).where(claimed);
+  if (summarizedOn === null) await db.delete(morningSummaries).where(claimedRow(due));
+  else await db.update(morningSummaries).set({ summarizedOn, summarizedFrom, summarizedAt }).where(claimedRow(due));
 }
 
 /** Where the person hears of it now: their devices with push on, and their verified address with e-mail on. Neither once they turned it off. */
@@ -140,7 +141,7 @@ export async function mailSummary(send: NoticeEmail, appUrl: string, workspaceId
   return outcome;
 }
 
-/** The period of the person's last summary that had something to say in the workspace, or null. */
+/** The period of the person's last summary that reached them in the workspace, or null. */
 export async function lastSummary(db: Db, { userId, workspaceId }: { userId: string; workspaceId: string }): Promise<{ since: Date; until: Date } | null> {
   const [row] = await db
     .select({ since: morningSummaries.summarizedFrom, until: morningSummaries.summarizedAt })

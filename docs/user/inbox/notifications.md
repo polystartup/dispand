@@ -94,7 +94,7 @@ The notice says "Your morning summary is ready." and nothing else, on what you c
 - **Waits for you**: how many things wait in the Inbox, and since when.
 - **Since yesterday 8:00**: how many Jobs of yours a schedule or a trigger started since the last summary, and how they ended, by agent and trigger, those with failures first. Select one to open that agent's Jobs. Conversations and Jobs you started yourself aren't counted.
 
-A part with nothing in it isn't shown. Opened on a later day, the page shows the Jobs of the last summary's period, and says "Newer things are in the Inbox.". A summary that couldn't be sent by 11:00 (by noon if you chose 11:00) is skipped that day, and the next one covers its period, up to 7 days.
+A part with nothing in it isn't shown. Opened on a later day, the page shows the Jobs of the last summary's period, and says "Newer things are in the Inbox.". A summary that couldn't be sent by 11:00 (by noon if you chose 11:00) is skipped that day, and so is one with no device or e-mail to go to. The next one covers its period, up to 7 days.
 
 ## If it doesn't work
 

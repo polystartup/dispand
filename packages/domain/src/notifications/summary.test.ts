@@ -290,6 +290,39 @@ test("a device the push service no longer knows is deleted, and isn't tried agai
   expect(await db.select().from(pushSubscriptions)).toEqual([]);
 });
 
+test.each(["its only device is gone", "there is no device"])("a summary that reached nobody, as %s, leaves its period to the next one", async (why) => {
+  const { db, subscribe, failing, job, sent, sweep, rows } = await setup();
+  if (why === "there is no device") await db.delete(pushSubscriptions);
+  else failing.set("https://push.example.com/phone", 410);
+  await job("run_1", paris("03:00"), { status: "failed", error: SECRET });
+  await sweep(paris("08:00"));
+  expect(sent).toEqual([]);
+  // The day stays taken, though a device comes back meanwhile, and the page has no summary to show.
+  failing.clear();
+  await subscribe("laptop");
+  await sweep(paris("08:01"));
+  expect(sent).toEqual([]);
+  expect((await rows())[0]).toMatchObject({ summarizedOn: "2026-03-10", summarizedFrom: null });
+  await sweep(paris("08:05", "2026-03-11"));
+  expect(sent).toHaveLength(1);
+  expect((await rows())[0]).toMatchObject({ summarizedFrom: paris("08:00", "2026-03-09"), summarizedAt: paris("08:05", "2026-03-11") });
+});
+
+test("a summary that reached nobody keeps the last period that did, for its page and for the next one", async () => {
+  const { failing, subscribe, job, sent, sweep, rows } = await setup();
+  await job("run_0", paris("03:00", "2026-03-09"));
+  await sweep(paris("08:00", "2026-03-09"));
+  const [before] = await rows();
+  await job("run_1", paris("03:00"));
+  failing.set("https://push.example.com/phone", 410);
+  await sweep(paris("08:00"));
+  expect(await rows()).toEqual([{ ...before, summarizedOn: "2026-03-10" }]);
+  await subscribe("laptop");
+  await sweep(paris("08:00", "2026-03-11"));
+  expect(sent).toHaveLength(2);
+  expect((await rows())[0]).toMatchObject({ summarizedFrom: paris("08:00", "2026-03-09") });
+});
+
 test("the hour is the clock's on the day the clocks change", async () => {
   const { job, sent, sweep, rows } = await setup();
   // Paris goes to summer time on 29 March 2026: 8:00 is 06:00 UTC that day, 07:00 the day before.

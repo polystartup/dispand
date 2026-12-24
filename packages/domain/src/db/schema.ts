@@ -2913,7 +2913,7 @@ export const morningSummaries = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     /** The day it was last claimed, in the person's zone: claimed before it is sent, and kept when there was nothing to say. */
     summarizedOn: date("summarized_on", { mode: "string" }).notNull(),
-    /** The period of the last one that had something to say: the next starts where it ended. */
+    /** The period of the last one that reached them: the next starts where it ended. No `from`: none has yet, and the next starts at `at`. */
     summarizedFrom: timestamp("summarized_from", { withTimezone: true }),
     summarizedAt: timestamp("summarized_at", { withTimezone: true }),
   },

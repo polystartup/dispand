@@ -425,7 +425,7 @@ export class PushSender {
     });
   }
 
-  /** One person's summary in one workspace: claimed first, so it goes once a day; the claim is given back when it reached them nowhere. */
+  /** One person's summary in one workspace: claimed first, so it goes once a day; the claim is given back when a send failed and none went, and one that reached them nowhere leaves its period to the next. */
   private async summarizeOne(read: DueSummary, clock: () => Date): Promise<void> {
     const { organizationId, workspaceId, userId } = read;
     if (!(await authorize(this.db, userId, organizationId, workspaceId))) return;
@@ -436,6 +436,7 @@ export class PushSender {
     const due = { ...read, today };
     if (!(await claimSummary(this.db, due))) return;
     let outcomes: string[] = ["failed"];
+    let recorded: Date | undefined;
     try {
       // Check at use, as the Inbox does: an escalation no longer theirs moves on first.
       const routed = await this.db
@@ -451,6 +452,7 @@ export class PushSender {
       }
       // Before it goes: the page it opens reads it.
       await recordPeriod(this.db, due, { from: away.since, at: now });
+      recorded = away.since;
       const { devices, mailTo } = await reachable(this.db, due);
       const { email } = this.options;
       const vapid = devices.length > 0 ? await vapidKeys(this.db, this.secrets) : undefined;
@@ -467,7 +469,11 @@ export class PushSender {
       logError("push.summary failed", err);
     } finally {
       // Reached on one of their devices or by e-mail is enough: trying again would tell them twice.
-      if (outcomes.includes("failed") && !outcomes.includes("sent")) await returnClaim(this.db, due);
+      if (!outcomes.includes("sent")) {
+        if (outcomes.includes("failed")) await returnClaim(this.db, due);
+        // The period before it again; with none, this one's start, where the next one begins.
+        else if (recorded) await recordPeriod(this.db, due, { from: due.summarizedFrom, at: due.summarizedAt ?? recorded });
+      }
     }
   }
 
