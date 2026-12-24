@@ -170,7 +170,7 @@ test("a subscription at its person's own limit is passed over for the key, and a
   const { context, codex, api, setRule, job } = await setup();
   await context.db
     .insert(subscriptionPlanCaps)
-    .values({ workspaceId: context.workspaceId, userId: "mia", harness: "codex", identity: `sha256:${"a".repeat(64)}`, caps: { "300": 80 } });
+    .values({ workspaceId: context.workspaceId, userId: "mia", harness: "codex", caps: { "300": 80 } });
   await context.db.insert(subscriptionLimits).values({
     enrollmentId: "enr_1",
     workspaceId: context.workspaceId,
