@@ -19,18 +19,22 @@ afterEach(() => {
 
 const GOOGLE = { id: "google" as const, name: "Google" };
 
+const ROW = { accountId: "a1", provider: "google", since: new Date("2026-03-04T12:00:00Z") };
+
 function show(
   providers: { id: "google" | "microsoft" | "oidc"; name: string }[],
-  linked: { accountId: string; provider: string; since: Date }[] = [],
+  linked: (typeof ROW)[] | Promise<never> = [],
   returned?: { provider: string; error?: string; email: string },
 ) {
   fake.auth.status.mockResolvedValue({ needsSetup: false, enrollsAccounts: true, providers });
-  auth.linkedProviders.mockResolvedValue(linked);
-  return render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+  auth.linkedProviders.mockImplementation(async () => linked);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
       <SignInMethods returned={returned} />
     </QueryClientProvider>,
   );
+  return client;
 }
 
 test("the password row has the change entry and never Unlink; no provider offered, no provider row", async () => {
@@ -97,8 +101,27 @@ test("an old session can't unlink: it says to sign in again and offers the way",
   expect(auth.signOut).toHaveBeenCalled();
 });
 
+const LINKED_NOW = "Google is linked. Next time, you can press Continue with Google on the sign-in page.";
+
+test("back from a link that ended, a polite line says so, until the provider is unlinked", async () => {
+  show([GOOGLE], [ROW], { provider: "google", email: "ada@example.com" });
+  expect((await screen.findByText(LINKED_NOW)).getAttribute("role")).toBe("status");
+  auth.unlinkProvider.mockResolvedValue(null);
+  auth.linkedProviders.mockResolvedValue([]);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Unlink Google" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Unlink Google" }));
+  expect(await screen.findByText("Google: not linked")).toBeTruthy();
+  expect(screen.queryByText(LINKED_NOW)).toBeNull();
+});
+
+test("an address that says a provider is linked when it isn't says nothing", async () => {
+  show([GOOGLE], [], { provider: "google", email: "ada@example.com" });
+  expect(await screen.findByRole("button", { name: "Link Google" })).toBeTruthy();
+  expect(screen.queryByText(LINKED_NOW)).toBeNull();
+});
+
 test.each([
-  [undefined, "Google is linked. Next time, you can press Continue with Google on the sign-in page."],
   ["unable_to_link_account", "Google didn't confirm ada@example.com as this account's address, so it wasn't linked."],
   ["email_does_not_match", "Google didn't confirm ada@example.com as this account's address, so it wasn't linked."],
   ["account_already_linked_to_different_user", "This Google account is already linked to another Dispand account."],
