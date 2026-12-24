@@ -789,7 +789,7 @@
     },
     "autoOff": {
       "title": "La mise à jour automatique de {{plugin}} est désactivée",
-      "text": "Le responsable qui l’avait activée ne gère plus cet espace de travail : le plugin ne suit plus ses nouvelles versions. Ouvrez le plugin pour la réactiver."
+      "text": "Le gestionnaire qui l’avait activée ne gère plus cet espace de travail : le plugin ne suit plus ses nouvelles versions. Ouvrez le plugin pour la réactiver."
     },
     "lateScan": {
       "title_one": "L’analyse de {{plugin}} a trouvé {{count}} avertissement",
