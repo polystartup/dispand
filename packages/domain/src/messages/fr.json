@@ -312,6 +312,7 @@
         "needsSetting": "Son URL demande un réglage : ajoutez-le depuis la page du plugin.",
         "updateToAdd": "Mettez le plugin à jour pour l’ajouter.",
         "noTable": "Aucune table « {{table}} » n’est configurée ni dans l’espace de travail : choisissez-la aussi, ou créez-la.",
+        "tableUnread": "Le fichier {{file}} du plugin, qui définit peut-être la table « {{table}} », n’a pas été lu : rien n’est créé sur une table à vous de ce nom. Mettez le plugin à jour une fois son fichier corrigé.",
         "noSkill": "Sa compétence « {{skill}} » n’a pas été installée avec le plugin : l’agent est créé sans elle.",
         "noTool": "« {{tool}} » n’est pas encore ajouté comme outil : l’agent est créé sans lui, et l’obtient à la prochaine mise à jour une fois l’outil ajouté.",
         "noCatalogTool": "L’outil du catalogue « {{tool}} » n’est pas encore ajouté : l’agent est créé sans lui, et l’obtient à la prochaine mise à jour une fois l’outil ajouté dans Plugins › Outils.",

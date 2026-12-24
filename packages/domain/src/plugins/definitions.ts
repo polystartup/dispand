@@ -7,7 +7,7 @@ import { FrontmatterTooLarge, MAX_FILE_BYTES, parseFrontmatter, SKILL_NAME, spli
 import { StorableText } from "../text.ts";
 import { catalogEntry } from "../tools/catalog.ts";
 import { INTERACTION, ROW_OPERATIONS, TriggerConfig, TriggerFields } from "../triggers/model.ts";
-import { kindAt, list, Notes, PluginError, readRegular } from "./fs.ts";
+import { FOLDER, kindAt, list, Notes, PluginError, readRegular } from "./fs.ts";
 import { allStorable } from "./marketplace.ts";
 
 /**
@@ -18,7 +18,6 @@ import { allStorable } from "./marketplace.ts";
  * Each file is read and checked alone: a bad one is listed as not imported and its siblings load.
  */
 
-export const FOLDER = "com.dispand";
 /** Definitions of each kind one plugin may hold. */
 const MAX_DEFINITIONS = 100;
 const MAX_NAMES = 100;
@@ -158,14 +157,24 @@ async function readFiles(root: string, kind: string, extension: string, notImpor
   return files;
 }
 
+/** The name a JSON definition that didn't read gives itself, when it can be read. */
+function nameIn(text: string): { defines?: string } {
+  try {
+    const name = Name.safeParse((JSON.parse(text) as { name?: unknown } | null)?.name);
+    return name.success ? { defines: name.data } : {};
+  } catch {
+    return {};
+  }
+}
+
 /** Parses each file with `parse`, skipping (and listing) one that fails or reuses a name. */
 function parseAll<T extends { name: string }>(files: { file: string; text: string }[], notImported: Notes, parseOne: (text: string) => T | Bad): Read<T>[] {
   const read: Read<T>[] = [];
   for (const { file, text } of files) {
     const value = storable(text) ? parseOne(text) : bad("notImported.unstorable");
-    if (value instanceof Bad) notImported.push({ component: "definition", name: file, reason: value.reason });
+    if (value instanceof Bad) notImported.push({ component: "definition", name: file, reason: value.reason, ...nameIn(text) });
     else if (read.some((r) => r.value.name.toLowerCase() === value.name.toLowerCase())) {
-      notImported.push({ component: "definition", name: file, reason: say("notImported.definitionDuplicate", { name: value.name }) });
+      notImported.push({ component: "definition", name: file, reason: say("notImported.definitionDuplicate", { name: value.name }), defines: value.name });
     } else read.push({ file, value });
   }
   return read;
@@ -207,12 +216,12 @@ function parseAgent(text: string): AgentDefinition | Bad {
  * Drops, until none is left, each item `problemOf` finds a problem with among those still kept:
  * a definition naming one that was skipped is skipped too, with its own reason.
  */
-function prune<T>(items: Read<T>[], notImported: Notes, problemOf: (item: T, kept: Read<T>[]) => Message | null): Read<T>[] {
+function prune<T extends { name: string }>(items: Read<T>[], notImported: Notes, problemOf: (item: T, kept: Read<T>[]) => Message | null): Read<T>[] {
   let kept = items;
   for (;;) {
     const next = kept.filter((item) => {
       const reason = problemOf(item.value, kept);
-      if (reason) notImported.push({ component: "definition", name: item.file, reason });
+      if (reason) notImported.push({ component: "definition", name: item.file, reason, defines: item.value.name });
       return !reason;
     });
     if (next.length === kept.length) return kept;

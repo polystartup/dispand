@@ -7,6 +7,7 @@ import { ELEMENT_FIELDS } from "./overrides.ts";
 import { skillFileUpstream } from "../db/schema.ts";
 import { audit, messages, plugins as pluginsTable, questions, runs as runsTable, skillFiles, skillPackages, skillPackageTools, tools } from "../db/schema.ts";
 import { newId } from "../ids.ts";
+import { PLATFORM_SKILL } from "../skills/package.ts";
 import { router } from "../rpc/router.ts";
 import { failingAudit, runnerWithClis, jobIdentity, jobStepOf, ownerContext } from "../runners/test-support.ts";
 import { BUILT_IN_MARKETPLACES } from "./marketplace.ts";
@@ -1513,6 +1514,56 @@ test("an install and an uninstall each leave one row naming the counts, in their
       ctx.ownerId,
       { pluginName: "github", skills: 1, tools: 1, agents: 1, tables: 0, triggers: 0, kept: 0 },
     ]);
+  } finally {
+    await fx.remove();
+  }
+});
+
+test("a plugin called like the platform skill leaves that name to it: Stem is still made", async () => {
+  const ctx = await context();
+  const plugin = superpowers();
+  const repo = fixtureRepo({
+    ".claude-plugin/marketplace.json": JSON.stringify({
+      name: "acme",
+      plugins: [{ name: PLATFORM_SKILL, source: { source: "url", url: plugin.url } }],
+    }),
+  });
+  try {
+    const market = await call(router.marketplaces.add, { url: repo.url }, { context: ctx });
+    const { pluginId } = await installReviewed(ctx, { marketplaceId: market.id, entryName: PLATFORM_SKILL, skills: ["tdd"] });
+    const { id: harnessId } = await call(
+      router.harnesses.create,
+      { type: "cloud", name: "API", kind: "anthropic", apiKey: "sk-ant-test", model: "claude-opus-5-5", systemPrompt: "" },
+      { context: ctx },
+    );
+    await call(router.agents.ensureAssistant, { harnessId }, { context: ctx });
+    const packages = await call(router.skills.list, undefined, { context: ctx });
+    expect(packages.map((p) => [p.name, p.plugin?.id ?? null, p.builtIn])).toEqual([
+      [PLATFORM_SKILL, null, true],
+      [`${PLATFORM_SKILL}-2`, pluginId, false],
+    ]);
+  } finally {
+    plugin.remove();
+    repo.remove();
+  }
+});
+
+test("an imported agent whose server a new version drops stays the plugin's: what it lost isn't its owner's change, and Reset works", async () => {
+  const { ctx, fx, pluginId, agent, editAgent } = await withElements();
+  try {
+    const toolIds = (await agent()).tools.map((t) => t.toolId);
+    fx.plugin.commit({ ".mcp.json": JSON.stringify({}), "agents/reviewer.md": "---\nname: reviewer\n---\n\nYou review carefully.\n" });
+    const shown = await call(router.plugins.updatePreview, { id: pluginId }, { context: ctx });
+    const choices = Object.fromEntries(shown.removals.map((r) => [r.key, "delete" as const]));
+    expect(Object.keys(choices)).toEqual(toolIds.map((id) => `tool:${id}`));
+    await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed, choices }, { context: ctx });
+    expect(await agent()).toMatchObject({ systemPrompt: "You review carefully.", tools: [], overridden: [] });
+    // A tool the owner gives it is theirs, and Reset takes it off again.
+    const { id: own } = await call(router.tools.create, { name: "Mine", url: fx.server.url, transport: "streamable-http", headers: {} }, { context: ctx });
+    await editAgent({ toolIds: [own] });
+    expect((await agent()).overridden).toEqual(["toolIds"]);
+    expect(await call(router.plugins.resetOverride, { kind: "agent", id: (await agent()).id, field: "toolIds" }, { context: ctx })).toEqual({ overridden: [] });
+    expect((await agent()).tools).toEqual([]);
   } finally {
     await fx.remove();
   }

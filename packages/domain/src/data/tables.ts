@@ -515,7 +515,8 @@ const retype = memberProcedure.input(z.object({ id: z.string(), type: z.enum(FIE
   // A reference names a table, which a retype can't say: a reference field is created as one.
   if (input.type === "reference") throw new ORPCError("BAD_REQUEST", message("data.field.retypeToReference"));
   const result = await context.db.transaction(async (tx) => {
-    const retyped = await retypeIn(tx, await lockField(tx, context.access.workspaceId, input.id), input.type, input.dryRun);
+    const field = await lockField(tx, context.access.workspaceId, input.id);
+    const retyped = await retypeIn(tx, field, input.type, input.dryRun, context.pluginChoices);
     await context.auditCall?.(tx);
     return retyped;
   });
@@ -523,8 +524,11 @@ const retype = memberProcedure.input(z.object({ id: z.string(), type: z.enum(FIE
   return { converted: result.converted, cleared: result.cleared, field: fieldView(result.field) };
 });
 
-/** `fields.retype`'s change of a field already read under its table's lock, in the caller's transaction. */
-export async function retypeIn(tx: Tx, field: FieldRow, type: (typeof FIELD_TYPES)[number], dryRun: boolean) {
+/**
+ * `fields.retype`'s change of a field already read under its table's lock, in the caller's transaction. `choices`: the ones
+ * a field made a single select starts with (a plugin's), which its cells take by label.
+ */
+export async function retypeIn(tx: Tx, field: FieldRow, type: (typeof FIELD_TYPES)[number], dryRun: boolean, choices: Choice[] = []) {
   await refuseIfParent(tx, field);
   const stored = await tx
     .select({ id: rowsTable.id, values: rowsTable.values })
@@ -533,7 +537,7 @@ export async function retypeIn(tx: Tx, field: FieldRow, type: (typeof FIELD_TYPE
     .orderBy(asc(rowsTable.createdAt), asc(rowsTable.id))
     .for("update");
   const from = schemaOf(field);
-  const to: FieldSchema = { ...from, type: type, choices: type === "single-select" && field.type === "single-select" ? field.choices : [] };
+  const to: FieldSchema = { ...from, type: type, choices: type !== "single-select" ? [] : field.type === "single-select" ? field.choices : choices };
   const cells = stored.map((r) => r.values[field.id] ?? null);
   const converted = convertCells(cells, from, to, () => newId("choice"), from.type === "attachment" ? await attachmentNames(tx, field.tableId) : {});
   const counts = { converted: cells.filter((c) => !isEmpty(c)).length - converted.cleared, cleared: converted.cleared };

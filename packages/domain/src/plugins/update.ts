@@ -7,6 +7,8 @@ import { say, type Text } from "../messages/index.ts";
 import { catalogEntry } from "../tools/catalog.ts";
 import { TriggerConfig } from "../triggers/model.ts";
 import { hasPlaceholder } from "./components.ts";
+import { namesOwnTable, unreadTable } from "./fs.ts";
+import { fieldNamed } from "./table-merge.ts";
 import { definedConsultMode } from "../agents/consults.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
 import { ELEMENT_FIELDS, type Overrides, sameValue, type Upstream } from "./overrides.ts";
@@ -194,8 +196,13 @@ export async function elementPlans(
     .select({ id: tables.id, name: tables.name })
     .from(tables)
     .where(and(eq(tables.workspaceId, workspaceId), isNull(tables.pluginId)));
+  const ownTable = (name: string) => local.find((t) => lower(t.name) === lower(name))?.id;
   const tableNamed = (name: string) =>
-    tableRows.find((t) => t.component !== null && lower(t.component) === lower(name))?.id ?? local.find((t) => lower(t.name) === lower(name))?.id;
+    tableRows.find((t) => t.component !== null && lower(t.component) === lower(name))?.id ?? (namesOwnTable(contents, name) ? ownTable(name) : undefined);
+  // An agent's tables stay as they are, as a trigger's config does, while one named may be the table of a file that wasn't read,
+  // or is the plugin's, not set up yet, and the agent works on the owner's own of that name until then.
+  const waits = (name: string, now: unknown) =>
+    !tableNamed(name) && (unreadTable(contents, name) !== undefined || list(now).some((id) => id === ownTable(name)));
   const catalog = await db
     .select({ id: tools.id, catalogId: tools.catalogId })
     .from(tools)
@@ -229,7 +236,9 @@ export async function elementPlans(
           systemPrompt: d.systemPrompt,
           bundles: d.bundles ?? [],
           selfLearning: d.selfLearning ?? [],
-          dataTables: Array.isArray(d.tables) ? found(d.tables.map(tableNamed)) : "all",
+          ...(Array.isArray(d.tables) && d.tables.some((n) => waits(n, current.dataTables))
+            ? {}
+            : { dataTables: Array.isArray(d.tables) ? found(d.tables.map(tableNamed)) : "all" }),
           skillPackageIds: pkg && d.skills.some((s) => installed.includes(s)) ? [pkg.id] : [],
           toolIds: found(d.tools.map(toolNamed)),
           consults: d.consults.flatMap((c) => {
@@ -264,8 +273,11 @@ export async function elementPlans(
     if (d.config.kind === "primitive") {
       const { table, fields: names, ...rest } = d.config;
       const tableId = tableNamed(table);
-      const rows = tableId && names ? await db.select({ id: fields.id, name: fields.name }).from(fields).where(eq(fields.tableId, tableId)) : [];
-      const ids = found((names ?? []).map((n) => rows.find((r) => lower(r.name) === lower(n))?.id));
+      const rows =
+        tableId && names
+          ? await db.select({ id: fields.id, name: fields.name, pluginField: fields.pluginField }).from(fields).where(eq(fields.tableId, tableId))
+          : [];
+      const ids = found((names ?? []).map((n) => fieldNamed(rows, n)?.id));
       config = tableId && ids.length === (names ?? []).length ? { ...rest, tableId, ...(names ? { fields: ids } : {}) } : undefined;
     } else if (d.config.kind === "poll") {
       const { server, catalog: entry, ...rest } = d.config;

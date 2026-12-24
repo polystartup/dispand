@@ -70,6 +70,7 @@ If setting up stops, what was made stays: fix what stopped it, then set up again
 
 - "Its URL needs a setting: add it from the plugin's page."
 - "`<name>` runs on your machine: add it in Settings → Tools." Settings → Tools means the account menu, then **Plugins**, then the **Tools** tab: add that catalog entry as a [runner tool](tools.md#run-a-tool-on-a-runner).
+- "The plugin's file `<file>`, which may define the table “`<table>`”, wasn't read, so nothing is made on a table of yours with that name. Update the plugin once its file is fixed." A trigger, agent or field that names that table waits.
 - "Its poll runs “`<action>`” unasked, which the install doesn't grant: let `<agent>` run it, then set the trigger up."
 
 A plugin's server that runs a command (a stdio server) becomes a runner tool: pick its runner in Set up. This needs the plugin's files, which Dispand keeps only for a plugin that follows the Agent Plugins standard and is small enough for a runner; otherwise setup waits with "Dispand keeps no files of this plugin to run it on a runner: add it from a runner's own MCP servers (Settings → Tools → Add runner tool), or update the plugin if it follows the Agent Plugins standard." The runner runs it only once that machine allows it. The tool's page shows **To allow it, run on the runner's machine** with a command like `dispand-runner allow-plugin <tool id> <name>@<digest>`. Run it there, answer `yes` when it shows the launch entry, and restart the runner. Any update that changes the plugin's files or command needs a new `allow-plugin`. See [Runner configuration](../runners/config.md).
@@ -89,12 +90,12 @@ Click **Update** on a row of the **Installed** tab. The screen "Update `<name>`"
 
 The screen has these parts, shown when they apply:
 
-- **You changed these, and so did the plugin**: conflicts. For each, you see **The plugin's, before**, **Yours** and **The plugin's, now**, and choose **Take the plugin's**, **Let Stem deal with it** or **Keep mine**.
+- **You changed these, and so did the plugin**: conflicts. For each, you see **The plugin's, before**, **Yours** and **The plugin's, now**, and choose **Take the plugin's**, **Let Stem deal with it** or **Keep mine**. A skill the new version drops, where you added or changed files, is one question: **Keep mine** keeps the whole skill as yours, and **Take the plugin's** removes it with your files. Stem can't decide that one.
 - **Changes that give more**: an agent may do more (its rights, tables, skills, tools, consults or escalations), a tool gets another URL or transport, or a trigger fires otherwise or runs more Jobs. A tool's new address "Clears its sign-in, and its saved headers when the origin or the transport changes: enter them again on the tool's page."
-- Wording changes ("`<n>` wording changes"): before and after text. A skill file change names who it reaches.
+- Wording changes ("`<n>` wording changes"): before and after text. A skill file change names who it reaches. One in a skill you removed is listed too, since **Reset** would bring in its new text; the skill stays removed.
 - Other changes that follow the plugin silently.
-- **Changes to the plugin's tables**: ticked boxes ("Add the field…", "Remove the field…", "Change the type of…"). Ticking one that removes values shows how many rows it affects ("Ticked, it removes the values of `<n>` rows."). A change you leave unticked stays on the plugin's row with an **Apply** button.
-- **New in this version**: the update creates none of these. **Set up** opens afterwards so you can pick them.
+- **Changes to the plugin's tables**: ticked boxes ("Add the field…", "Remove the field…", "Change the type of…"). Ticking one that removes values shows how many rows it affects ("Ticked, it removes the values of `<n>` rows."). A field that becomes a single select takes the plugin's choices: a value that matches one keeps it, and any other value stays as a choice of its own. A change you leave unticked stays on the plugin's row with an **Apply** button.
+- **New in this version**: the update creates none of these. **Set up** opens afterwards so you can pick them. What an agent or trigger you already have names among them joins it at the update after you set it up. A table of yours with the same name is never used in its place.
 - **No longer in this version**: what the plugin dropped. If it is in use, you choose **Keep as yours** or **Delete**, as for an uninstall.
 - **Runs natively**, when what the plugin runs natively changed: everything the new version runs, marked new, changed or removed against the version its agents run now. Selecting **Update** approves it: agents granted the plugin run the new version from their next session.
 - **Release notes for `<version>`**, read from the plugin's `CHANGELOG.md`, or "No release notes: from `<from>` to `<to>`."

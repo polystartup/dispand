@@ -616,3 +616,22 @@ test("a file kept in a conflict is its text, or its size and digest when it isn'
   expect(fileValue(Buffer.from("a\u0000b"))).toMatchObject({ bytes: 3, sha256: expect.any(String) });
   expect(fileValue(Buffer.from([0xff, 0xfe]))).toMatchObject({ bytes: 2 });
 });
+
+test("a field made a single select on the Approval's yes takes the plugin's choices, its cells keeping their values under them", async () => {
+  const s = await tableSetUp(decideTable(["retype:Conclusions"]), say("Its values change: that waits for you."));
+  const choices = [
+    { id: "settled", label: "Settled." },
+    { id: "open", label: "Open" },
+  ];
+  const definition = JSON.parse(lawFirm()[MATTERS]!) as { fields: { name: string }[] };
+  definition.fields = definition.fields.map((f) => (f.name === "Conclusions" ? { name: f.name, type: "single-select", choices } : f));
+  s.fx.plugin.commit({ [MATTERS]: JSON.stringify(definition) });
+  const { reviewed } = await s.preview();
+  const { stemJob } = await call(router.plugins.update, { id: s.pluginId, reviewed, stem: [`table:${s.matters.id}`] }, { context: s.ctx });
+  await s.ended(stemJob!);
+  const [item] = (await call(router.questions.list, { status: "pending" }, { context: s.ctx })).flatMap((q) => q.update?.items ?? []);
+  await call(router.plugins.resolveConflict, { id: item!.id, choice: "accept", reviewed: item!.reviewed }, { context: s.ctx });
+  expect(await s.field("Conclusions")).toMatchObject({ type: "single-select", choices });
+  const [row] = await s.ctx.db.select().from(schema.rows).where(eq(schema.rows.id, s.row.id));
+  expect(row!.values[s.conclusions.id]).toBe("settled");
+});

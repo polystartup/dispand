@@ -10,7 +10,7 @@ import { router } from "../rpc/router.ts";
 import { permissionsOf } from "../agents/test-support.ts";
 import { failingAudit, ownerContext } from "../runners/test-support.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
-import { installReviewed, lawFirm, lawFirmMarket, removePlugin } from "./test-support.ts";
+import { fixtureRepo, installReviewed, lawFirm, lawFirmMarket, removePlugin, skillMd, updatePlugin } from "./test-support.ts";
 
 const AGENTS = ["Intake and research", "Drafting", "Matter upkeep"];
 const DRAFTING = "com.dispand/agents/drafting.md";
@@ -844,5 +844,313 @@ test("an order the owner changed shows as a move Apply restores, unless a plugin
     expect(await shown()).toEqual([]);
   } finally {
     s.remove();
+  }
+});
+
+test("an update whose table file isn't read moves no trigger, agent or field to the owner's own table of that name", async () => {
+  const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
+  try {
+    const { id } = await call(router.tables.create, { name: "Invoices" }, { context: ctx });
+    await call(router.tables.setPrimitive, { id, primitive: true }, { context: ctx });
+    const matters = JSON.parse(files[MATTERS]!) as { fields: object[] };
+    publish({
+      "com.dispand/primitives/invoices.json": NEW_TABLE.replace('"number"', '"money"'),
+      [CHANGED]: edited(files[CHANGED]!, '"table": "Matters"', '"table": "Invoices"'),
+      [UPKEEP]: edited(files[UPKEEP]!, "tables: [Matters]", "tables: [Matters, Invoices]"),
+      [MATTERS]: JSON.stringify({ ...matters, fields: [...matters.fields, { name: "Invoice", type: "reference", references: "Invoices" }] }),
+    });
+    const shown = await preview();
+    expect(shown.changes).toEqual([]);
+    expect(shown.tables.flatMap((t) => t.changes)).toMatchObject([{ key: "add:Invoice", ticked: false, waiting: "Invoices" }]);
+    await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed }, { context: ctx });
+    expect((await agent("Matter upkeep")).dataTables).not.toContain(id);
+  } finally {
+    remove();
+  }
+});
+
+const STAGES = [
+  { id: "won", label: "Won" },
+  { id: "lost", label: "Lost" },
+];
+
+test("a text field a new version makes a single select takes the plugin's choices, and its cells keep their values under them", async () => {
+  const { ctx, pluginId, files, preview, publish, remove } = await setUp();
+  try {
+    const [clients] = await ctx.db.select().from(schema.tables).where(eq(schema.tables.pluginComponent, "Clients"));
+    const fieldNow = async (name: string) =>
+      (await ctx.db.select().from(schema.fields).where(eq(schema.fields.pluginField, name))).find((f) => f.pluginField === name)!;
+    const row = async (values: Record<string, unknown>) =>
+      (await call(router.rows.create, { tableId: clients!.id, values } as never, { context: ctx })) as { id: string; values: Record<string, unknown> };
+    const [email, conclusions] = [await fieldNow("Email"), await fieldNow("Conclusions")];
+    const won = await row({ [email.id]: "won" });
+    const other = await row({ [email.id]: "Paused" });
+    const select = (file: string, name: string) => {
+      const definition = JSON.parse(file) as { fields: { name: string }[] };
+      return JSON.stringify({
+        ...definition,
+        fields: definition.fields.map((f) => (f.name === name ? { name, type: "single-select", choices: STAGES } : f)),
+      });
+    };
+    publish({ [CLIENTS]: select(files[CLIENTS]!, "Email"), [MATTERS]: select(files[MATTERS]!, "Conclusions") });
+    const shown = await preview();
+    const tables = Object.fromEntries(shown.tables.map((t) => [t.tableId, t.changes.map((c) => c.key)]));
+    expect(Object.values(tables).sort()).toEqual([["retype:Conclusions"], ["retype:Email"]]);
+    expect((await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed, tables }, { context: ctx })).failed).toBeUndefined();
+    // An empty table gets them too: its agents have values to write.
+    expect((await fieldNow("Conclusions")).choices).toEqual(STAGES);
+    expect(conclusions.id).toBe((await fieldNow("Conclusions")).id);
+    // A value that is none of the plugin's stays, as a choice of its own.
+    const after = await fieldNow("Email");
+    expect(after.choices).toEqual([...STAGES, { id: expect.any(String), label: "Paused" }]);
+    const values = Object.fromEntries((await ctx.db.select().from(schema.rows)).map((r) => [r.id, r.values[email.id]]));
+    expect(values).toEqual({ [won.id]: "won", [other.id]: after.choices[2]!.id });
+    await row({ [email.id]: "lost" });
+  } finally {
+    remove();
+  }
+});
+
+test("a trigger naming a field its owner renamed follows the plugin, on the field made from that name", async () => {
+  const { ctx, pluginId, files, preview, publish, remove } = await setUp();
+  try {
+    const [conclusions] = await ctx.db.select().from(schema.fields).where(eq(schema.fields.pluginField, "Conclusions"));
+    await call(router.fields.update, { id: conclusions!.id, name: "Outcome" }, { context: ctx });
+    // A field of the owner's own that took the name since isn't the plugin's.
+    await call(router.fields.create, { tableId: conclusions!.tableId, name: "Conclusions", type: "text" }, { context: ctx });
+    publish({ [CHANGED]: edited(files[CHANGED]!, '"operations": ["updated"]', '"operations": ["updated"], "fields": ["Conclusions"]') });
+    const shown = await preview();
+    expect(shown.changes).toMatchObject([{ kind: "trigger", field: "config", after: { fields: [conclusions!.id] } }]);
+    await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed }, { context: ctx });
+    const [trigger] = await ctx.db.select().from(schema.triggers).where(eq(schema.triggers.pluginComponent, "Matter changed"));
+    expect(trigger!.config).toMatchObject({ fields: [conclusions!.id] });
+  } finally {
+    remove();
+  }
+});
+
+test("Set up makes a trigger naming a field its owner renamed, on the field made from that name", async () => {
+  const { ctx, pluginId, files, preview, publish, remove } = await setUp();
+  try {
+    const [conclusions] = await ctx.db.select().from(schema.fields).where(eq(schema.fields.pluginField, "Conclusions"));
+    await call(router.fields.update, { id: conclusions!.id, name: "Outcome" }, { context: ctx });
+    await call(router.fields.create, { tableId: conclusions!.tableId, name: "Conclusions", type: "text" }, { context: ctx });
+    publish({
+      "com.dispand/triggers/concluded.json": edited(
+        edited(files[CHANGED]!, '"name": "Matter changed"', '"name": "Matter concluded"'),
+        '"operations": ["updated"]',
+        '"operations": ["updated"], "fields": ["Conclusions"]',
+      ),
+    });
+    await call(router.plugins.update, { id: pluginId, reviewed: (await preview()).reviewed }, { context: ctx });
+    const shown = await call(router.plugins.setupPreview, { id: pluginId, pick: { triggers: ["Matter concluded"] } }, { context: ctx });
+    expect(shown.waiting).toEqual([]);
+    expect(shown.items).toMatchObject([{ tool: "triggers_create", input: { config: { fields: [conclusions!.id] } } }]);
+  } finally {
+    remove();
+  }
+});
+
+/** A plugin installed with its two skills: `a`, and `b`, which has a script too. */
+async function twoSkills() {
+  const ctx = { ...(await ownerContext()), gitFileUrls: true };
+  const plugin = fixtureRepo({
+    ".claude-plugin/plugin.json": JSON.stringify({ name: "pair" }),
+    "skills/a/SKILL.md": skillMd("a"),
+    "skills/b/SKILL.md": skillMd("b"),
+    "skills/b/run.py": "print(1)\n",
+  });
+  const repo = fixtureRepo({
+    ".claude-plugin/marketplace.json": JSON.stringify({ name: "m", plugins: [{ name: "pair", source: { source: "url", url: plugin.url } }] }),
+  });
+  onTestFinished(() => (plugin.remove(), repo.remove()));
+  const market = await call(router.marketplaces.add, { url: repo.url }, { context: ctx });
+  const { pluginId } = await installReviewed(ctx, { marketplaceId: market.id, entryName: "pair", skills: ["a", "b"] });
+  const [pkg] = await ctx.db.select().from(schema.skillPackages).where(eq(schema.skillPackages.pluginId, pluginId));
+  const packageId = pkg!.id;
+  const view = async () => {
+    const { files, removed } = await call(router.skills.get, { packageId }, { context: ctx });
+    return { files: files.map((f) => f.path), removed };
+  };
+  return {
+    ctx,
+    pluginId,
+    packageId,
+    plugin,
+    view,
+    preview: () => call(router.plugins.updatePreview, { id: pluginId }, { context: ctx }),
+    write: (path: string, text: string) => call(router.skills.setFile, { packageId, path, base64: Buffer.from(text).toString("base64") }, { context: ctx }),
+    remove: (path: string) => call(router.skills.removeFile, { packageId, path }, { context: ctx }),
+    reset: (path: string) => call(router.plugins.resetOverride, { kind: "skill", id: packageId, field: `file:${path}` }, { context: ctx }),
+  };
+}
+
+test("a skill its owner removed from the package stays removed through updates, with no conflict, and Reset still brings it back", async () => {
+  const s = await twoSkills();
+  await s.remove("b/run.py");
+  await s.remove("b/SKILL.md");
+  s.plugin.commit({ "skills/a/SKILL.md": skillMd("a", "Does a, better.") });
+  const first = await s.preview();
+  expect(first.conflicts).toEqual([]);
+  await call(router.plugins.update, { id: s.pluginId, reviewed: first.reviewed }, { context: s.ctx });
+  expect(await s.view()).toEqual({ files: ["a/SKILL.md"], removed: ["b/SKILL.md", "b/run.py"] });
+
+  // The plugin works on that skill: a file it changes or adds there comes back only with the skill.
+  s.plugin.commit({ "skills/b/run.py": "print(2)\n", "skills/b/more.md": "More.\n" });
+  const second = await s.preview();
+  // Reset would bring these texts back: the screen shows them, with nothing to decide and no agent they reach.
+  const removed = { kind: "skill", class: "wording", reaches: [], removed: true };
+  expect(second).toMatchObject({
+    conflicts: [],
+    changes: [
+      { ...removed, field: "file:b/more.md", before: null, after: "More.\n" },
+      { ...removed, field: "file:b/run.py", before: "print(1)\n", after: "print(2)\n" },
+    ],
+  });
+  await expect(call(router.plugins.update, { id: s.pluginId }, { context: s.ctx })).rejects.toMatchObject({ code: "CONFLICT" });
+  await call(router.plugins.update, { id: s.pluginId, reviewed: second.reviewed }, { context: s.ctx });
+  expect(await s.view()).toEqual({ files: ["a/SKILL.md"], removed: ["b/SKILL.md", "b/more.md", "b/run.py"] });
+  await s.reset("b/SKILL.md");
+  await s.reset("b/run.py");
+  expect((await s.view()).files).toEqual(["a/SKILL.md", "b/SKILL.md", "b/run.py"]);
+  await s.remove("b/run.py");
+  await s.remove("b/SKILL.md");
+
+  // The plugin drops it as well: both agree, nothing to ask.
+  s.plugin.commit({}, ["skills/b/SKILL.md", "skills/b/run.py", "skills/b/more.md"]);
+  expect(await s.preview()).toMatchObject({ conflicts: [], changes: [] });
+  await updatePlugin(s.ctx, s.pluginId);
+  expect(await s.view()).toEqual({ files: ["a/SKILL.md"], removed: [] });
+});
+
+test.each([
+  ["added", "b/notes.md"],
+  ["edited", "b/run.py"],
+])("a skill a new version drops where its owner %s a file is asked about once: kept whole, or gone with that file", async (_how, path) => {
+  const s = await twoSkills();
+  await s.write(path, "Mine.\n");
+  const before = (await s.view()).files;
+  s.plugin.commit({ "skills/a/SKILL.md": skillMd("a", "Does a, better.") }, ["skills/b/SKILL.md", "skills/b/run.py"]);
+  const shown = await s.preview();
+  const key = `skill:${s.packageId}:folder:b`;
+  expect(shown.conflicts).toMatchObject([{ key, kind: "skill", field: "folder:b", old: ["b/SKILL.md", "b/run.py"], mine: [path], next: null }]);
+  // The question is the skill's as a whole: none of its files is listed beside it.
+  expect(shown.changes.map((c) => c.field)).toEqual(["file:a/SKILL.md"]);
+  // Stem decides on a file's text, not on a whole skill.
+  await expect(call(router.plugins.update, { id: s.pluginId, reviewed: shown.reviewed, stem: [key] }, { context: s.ctx })).rejects.toMatchObject({
+    data: { key: "plugins.update.stemScope" },
+  });
+
+  // Keep mine, the default: the whole skill stays, the owner's own from now on, and isn't asked about again.
+  await call(router.plugins.update, { id: s.pluginId, reviewed: shown.reviewed }, { context: s.ctx });
+  expect(await s.view()).toEqual({ files: before, removed: [] });
+  s.plugin.commit({ "skills/a/SKILL.md": skillMd("a", "Does a, best.") });
+  expect((await s.preview()).conflicts).toEqual([]);
+  await updatePlugin(s.ctx, s.pluginId);
+  expect((await s.view()).files).toEqual(before);
+});
+
+test("a dropped skill's owner may take the plugin's side: it goes, with the files they put in it", async () => {
+  const s = await twoSkills();
+  await s.write("b/notes.md", "Mine.\n");
+  s.plugin.commit({}, ["skills/b/SKILL.md", "skills/b/run.py"]);
+  await updatePlugin(s.ctx, s.pluginId, [`skill:${s.packageId}:folder:b`]);
+  expect(await s.view()).toEqual({ files: ["a/SKILL.md"], removed: [] });
+});
+
+test("an agent that still names a table the new version drops gets its other tables, and keeps no trace of the one that went", async () => {
+  const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
+  try {
+    publish({ [DRAFTING]: edited(files[DRAFTING]!, "tables: [Matters, Research]", "tables: [Matters, Research, Clients]") }, [RESEARCH_TABLE]);
+    const shown = await preview();
+    const choices = Object.fromEntries(shown.removals.map((r) => [r.key, "delete" as const]));
+    const result = await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed, choices }, { context: ctx });
+    expect(result.failed).toBeUndefined();
+    const ids = Object.fromEntries((await ctx.db.select().from(schema.tables)).map((t) => [t.name, t.id]));
+    expect(Object.keys(ids).sort()).toEqual(["Clients", "Matters"]);
+    const both = [ids.Clients, ids.Matters].sort();
+    for (const name of ["Drafting", "Intake and research"]) {
+      const { dataTables, overridden, id } = await agent(name);
+      expect([[...dataTables].sort(), overridden]).toEqual([both, []]);
+      const [row] = await ctx.db.select().from(schema.agents).where(eq(schema.agents.id, id));
+      expect([...(row!.upstream!.dataTables as string[])].sort()).toEqual(both);
+    }
+  } finally {
+    remove();
+  }
+});
+
+test("a new table file that isn't read takes no table of the owner's away from an agent working on it", async () => {
+  const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
+  try {
+    const { id } = await call(router.tables.create, { name: "Contacts" }, { context: ctx });
+    const upkeep = edited(files[UPKEEP]!, "tables: [Matters]", "tables: [Matters, Contacts]");
+    publish({ [UPKEEP]: upkeep });
+    await updatePlugin(ctx, pluginId);
+    expect((await agent("Matter upkeep")).dataTables).toContain(id);
+
+    publish({ "com.dispand/primitives/invoices.json": "{ not JSON", [UPKEEP]: `${upkeep}\nBe brief.\n` });
+    const shown = await preview();
+    expect(shown.changes.map((c) => [c.name, c.field, c.class])).toEqual([["Matter upkeep", "systemPrompt", "wording"]]);
+    await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed }, { context: ctx });
+    expect(await agent("Matter upkeep")).toMatchObject({ dataTables: expect.arrayContaining([id]), systemPrompt: expect.stringContaining("Be brief.") });
+
+    // The file fixed: nothing to give back.
+    publish({ "com.dispand/primitives/invoices.json": NEW_TABLE });
+    expect((await preview()).changes).toEqual([]);
+  } finally {
+    remove();
+  }
+});
+
+test("a table a new version adds is never the owner's own of that name: what names it joins at the update after its setup", async () => {
+  const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
+  try {
+    const { id: own } = await call(router.tables.create, { name: "Invoices" }, { context: ctx });
+    await call(router.tables.setPrimitive, { id: own, primitive: true }, { context: ctx });
+    const matters = JSON.parse(files[MATTERS]!) as { fields: object[] };
+    publish({
+      "com.dispand/primitives/invoices.json": NEW_TABLE,
+      [CHANGED]: edited(files[CHANGED]!, '"table": "Matters"', '"table": "Invoices"'),
+      [UPKEEP]: edited(files[UPKEEP]!, "tables: [Matters]", "tables: [Matters, Invoices]"),
+      [MATTERS]: JSON.stringify({ ...matters, fields: [...matters.fields, { name: "Invoice", type: "reference", references: "Invoices" }] }),
+    });
+    const shown = await preview();
+    expect(shown.changes).toEqual([]);
+    expect(shown.tables.flatMap((t) => t.changes)).toMatchObject([{ key: "add:Invoice", ticked: false, waiting: "Invoices" }]);
+    expect(shown.later).toEqual(["Matter upkeep", "Matter changed"].map((element) => say("plugins.update.laterAdded", { element, name: "Invoices" })));
+    await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed }, { context: ctx });
+
+    const pick = { primitives: ["Invoices"] };
+    const { reviewed } = await call(router.plugins.setupPreview, { id: pluginId, pick }, { context: ctx });
+    await call(router.plugins.setUp, { id: pluginId, pick, reviewed }, { context: ctx });
+    const [made] = await ctx.db.select().from(schema.tables).where(eq(schema.tables.pluginComponent, "Invoices"));
+    expect((await preview()).changes.map((c) => [c.name, c.field, c.class])).toEqual([
+      ["Matter upkeep", "dataTables", "widening"],
+      ["Matter changed", "config", "widening"],
+    ]);
+    expect((await updatePlugin(ctx, pluginId)).failed).toBeUndefined();
+    const { dataTables } = await agent("Matter upkeep");
+    expect(dataTables).toContain(made!.id);
+    expect(dataTables).not.toContain(own);
+    const [trigger] = await ctx.db.select().from(schema.triggers).where(eq(schema.triggers.pluginComponent, "Matter changed"));
+    expect(trigger!.config).toMatchObject({ tableId: made!.id });
+  } finally {
+    remove();
+  }
+});
+
+test("an agent working on the owner's table keeps it when a new version adds a table of that name, until that one is set up", async () => {
+  const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
+  try {
+    const { id: own } = await call(router.tables.create, { name: "Invoices" }, { context: ctx });
+    publish({ [UPKEEP]: edited(files[UPKEEP]!, "tables: [Matters]", "tables: [Matters, Invoices]") });
+    await updatePlugin(ctx, pluginId);
+    publish({ "com.dispand/primitives/invoices.json": NEW_TABLE });
+    expect((await preview()).changes).toEqual([]);
+    await updatePlugin(ctx, pluginId);
+    expect((await agent("Matter upkeep")).dataTables).toContain(own);
+  } finally {
+    remove();
   }
 });

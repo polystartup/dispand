@@ -10,6 +10,7 @@ export type UpdateChange = At & {
   before: unknown;
   after: unknown;
   reaches?: string[];
+  removed?: boolean;
   gained?: { name: string; files: { path: string; text: string | null }[] }[];
 };
 export type UpdateConflict = At & { old: unknown; mine: unknown; next: unknown; reaches?: string[] };
@@ -36,8 +37,16 @@ export const needsReview = (plan: {
 
 type T = TFunction<"plugins">;
 
-/** A field as its form names it (`plugins:update.field.<field>`), a file by its path. */
-export const label = (t: T, field: string) => (field.startsWith("file:") ? field.slice("file:".length) : t(`update.field.${field}`, { defaultValue: field }));
+/** Whether a conflict is a whole skill the plugin drops: kept or not, with nothing for Stem to merge. */
+const isSkill = (field: string) => field.startsWith("folder:");
+
+/** A field as its form names it (`plugins:update.field.<field>`), a file by its path, a skill by its name. */
+export const label = (t: T, field: string) =>
+  field.startsWith("file:")
+    ? field.slice("file:".length)
+    : isSkill(field)
+      ? t("update.wholeSkill", { name: field.slice("folder:".length) })
+      : t(`update.field.${field}`, { defaultValue: field });
 
 /** A value as plain text: ids read by name, lists by their entries, a config as its JSON. Never markup. */
 function shown(t: T, value: unknown, names: Names): string {
@@ -118,11 +127,12 @@ export function UpdatePlan({
                 <span className="font-medium text-fg">{c.name}</span> <span className="text-faint">{t("update.dotField", { field: label(t, c.field) })}</span>
               </p>
               {c.reaches && <p className="text-muted">{c.reaches.length ? t("update.reaches", { agents: list(c.reaches) }) : t("update.noAgent")}</p>}
+              {isSkill(c.field) && <p>{t("update.skillDropped")}</p>}
               <Text title={t("update.before")} value={c.old} names={names} />
               <Text title={t("update.yours")} value={c.mine} names={names} />
               <Text title={t("update.now")} value={c.next} names={names} />
               <div className="flex flex-wrap gap-x-4 gap-y-2">
-                {[...CHOICES, ...(onStem ? STEM : [])].map((choice) => (
+                {[...CHOICES, ...(onStem && !isSkill(c.field) ? STEM : [])].map((choice) => (
                   <label key={choice} className="flex items-center gap-2">
                     <input
                       type="radio"
@@ -205,7 +215,11 @@ export function UpdatePlan({
                 <p>
                   <span className="font-medium text-fg">{c.name}</span> <span className="text-faint">{t("update.dotField", { field: label(t, c.field) })}</span>
                 </p>
-                {c.reaches && <p className="text-muted">{c.reaches.length ? t("update.reaches", { agents: list(c.reaches) }) : t("update.noAgent")}</p>}
+                {c.reaches && (
+                  <p className="text-muted">
+                    {c.removed ? t("update.skillRemoved") : c.reaches.length ? t("update.reaches", { agents: list(c.reaches) }) : t("update.noAgent")}
+                  </p>
+                )}
                 <Text title={t("update.wordingBefore")} value={c.before} names={names} />
                 <Text title={t("update.wordingAfter")} value={c.after} names={names} />
               </div>

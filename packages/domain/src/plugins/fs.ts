@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { lstat, readdir, readFile, realpath } from "node:fs/promises";
-import { basename, isAbsolute, join, normalize, relative, sep } from "node:path";
+import { basename, isAbsolute, join, normalize, posix, relative, sep } from "node:path";
 import { isSafeRelativePath, storable } from "@dispand/runner-protocol";
 import { type Message, say, SayError } from "../messages/index.ts";
 import {
@@ -21,7 +21,36 @@ export type NotImported = {
   component: "manifest" | "hook" | "command" | "bin" | "mcp-server" | "skill" | "definition" | "file";
   name: string;
   reason: Message;
+  /** For a definition's file: the name of what it defines, when that much of it could be read. */
+  defines?: string;
 };
+
+/** The folder of a plugin's definitions (`definitions.ts`), at its root. */
+export const FOLDER = "com.dispand";
+
+/** The folder of a plugin's table files. */
+const TABLES = `${FOLDER}/primitives`;
+
+export type TableNames = { definitions: { primitives: { name: string }[] }; notImported: NotImported[] };
+const definesTable = (plugin: TableNames, name: string) => plugin.definitions.primitives.some((p) => p.name.toLowerCase() === name.toLowerCase());
+
+/**
+ * The plugin's table file (or their whole folder) that wasn't read and defines the table `name`, or may (it gives no name): what
+ * names that table then waits for it, never taking the workspace's own table of that name.
+ */
+export const unreadTable = (plugin: TableNames, name: string): string | undefined =>
+  definesTable(plugin, name)
+    ? undefined
+    : plugin.notImported.find(
+        (n) =>
+          // A link is left out of the checkout, and noted as a file.
+          (n.component === "definition" || (n.component === "file" && n.reason.key === "notImported.symlink")) &&
+          (n.name === TABLES || (posix.dirname(n.name) === TABLES && n.name.endsWith(".json"))) &&
+          (n.defines === undefined || n.defines.toLowerCase() === name.toLowerCase()),
+      )?.name;
+
+/** Whether a table a version names is looked for among the workspace's own: never one it defines, set up or not, nor one an unread file may define. */
+export const namesOwnTable = (plugin: TableNames, name: string) => !definesTable(plugin, name) && !unreadTable(plugin, name);
 
 export type PluginSkill = { name: string; description: string; files: SkillFile[] };
 
