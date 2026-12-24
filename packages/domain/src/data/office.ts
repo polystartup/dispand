@@ -9,14 +9,19 @@ const counts = meter("files");
 
 /** How long, and with how much memory, the child may read one file, and how much it may answer. */
 const READ_MS = 10_000;
-const READ_HEAP_MB = 128;
+const READ_HEAP_MB = 256;
 /** All of the child's memory, not its heap alone: what a zip inflates to is held outside the heap, and its declared sizes can lie. */
-const READ_RSS_MB = 384;
+const READ_RSS_MB = 512;
 const READ_OUTPUT_BYTES = 8 * 1024 * 1024;
+/** How many children read at once in this process: more would starve each other of time and the server of memory. */
+const MAX_READS = 2;
 
 type OfficeKind = "word" | "excel";
-/** Why a file wasn't read: not Word or Excel, encrypted, `.doc` or `.xls`, past the child's limits, or broken. */
-export type OfficeReason = "not-office" | "protected" | "old-format" | "too-complex" | "unreadable";
+/**
+ * Why a file wasn't read: not Word or Excel, encrypted, `.doc` or `.xls`, past the child's limits, broken, or (no fault of the file)
+ * its child couldn't start.
+ */
+export type OfficeReason = "not-office" | "protected" | "old-format" | "too-complex" | "unreadable" | "not-started";
 export type OfficeRefusal = { kind?: OfficeKind; reason: OfficeReason };
 export type OfficeText = { kind: OfficeKind; text: string };
 /** One sheet's header (its first row with a value) and the rows after it, and the name of every sheet. */
@@ -139,18 +144,37 @@ function inChild(bytes: Uint8Array, want: object): Promise<OfficeText | OfficeSh
         const kind = end > 0 ? { kind: stdout.slice(0, end) as OfficeKind } : {};
         if (!err) return resolve({ ...kind, ...(JSON.parse(stdout.slice(end + 1)) as OfficeText | OfficeSheet | SheetRefusal) });
         // Killed at a limit (time, memory, output) or ended by V8 at its heap's.
-        resolve({ ...kind, reason: err.signal || err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ? "too-complex" : "unreadable" });
+        if (err.signal || err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return resolve({ ...kind, reason: "too-complex" });
+        // Ended before it said what the file is, or never there: the file has no part in it.
+        resolve({ ...kind, reason: end > 0 ? "unreadable" : "not-started" });
       },
     );
     child.stdin?.on("error", () => undefined).end(bytes);
   });
 }
 
+let reading = 0;
+const waiting: (() => void)[] = [];
+
+/** Runs `read` once fewer than `MAX_READS` others run, first come first served: its child's time counts from then. */
+async function inTurn<T>(read: () => Promise<T>): Promise<T> {
+  // One that ends hands its place to the next, so `reading` stays as it is.
+  if (reading >= MAX_READS) await new Promise<void>((resolve) => waiting.push(resolve));
+  else reading++;
+  try {
+    return await read();
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else reading--;
+  }
+}
+
 /**
  * What a Word or Excel file holds, for a model (`text`: a document's paragraphs and tables, a workbook's sheets one after the other) or
- * as one sheet (the first, or the one named), or why it can't be read. Read in a child process with no environment and no network, 128 MB
- * of heap (384 MB of memory in all), 10 seconds and 8 MB of answer: past any of them the child is killed, and the file is `too-complex`. Macros
- * are never opened, links never followed, and a formula is its saved value.
+ * as one sheet (the first, or the one named), or why it can't be read. Read in a child process with no environment and no network, 256 MB
+ * of heap (512 MB of memory in all), 10 seconds and 8 MB of answer: past any of them the child is killed, and the file is `too-complex`. At
+ * most `MAX_READS` run at once, the others wait. Macros are never opened, links never followed, and a formula is its saved value.
  */
 export function officeRead(bytes: Uint8Array, want: { text: true }): Promise<OfficeText | OfficeRefusal>;
 export function officeRead(bytes: Uint8Array, want: { sheet?: string }): Promise<OfficeSheet | OfficeRefusal>;
@@ -162,7 +186,7 @@ export function officeRead(bytes: Uint8Array, want: { text?: true; sheet?: strin
     asked,
     () => "OfficeReadError",
     async (span) => {
-      const read = await inChild(bytes, want);
+      const read = await inTurn(() => inChild(bytes, want));
       const outcome = { ...(read.kind ? { "dispand.office.kind": read.kind } : {}), "dispand.result": "reason" in read ? read.reason : "ok" };
       span.setAttributes(outcome);
       counts.counter("dispand.office.read").add(1, outcome);
