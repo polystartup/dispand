@@ -180,7 +180,8 @@
   within the tool's origin, and a failure reaches the owner as a short reason made by
   Dispand (host, status), never the server's answer. Whatever the server sends back (action
   names and descriptions, results) has the header values, and each word of them but a scheme
-  name, replaced by "••••" before it is stored or shown. **Out of scope:** a server that sends
+  name, replaced by "••••" before it is stored or shown. The values of `x-mcp-toolsets` and
+  `x-mcp-readonly` are settings, not secrets, and aren't replaced; this exempts no other header. **Out of scope:** a server that sends
   them back transformed (encoded, split, reversed): it already holds them, and only the owner
   sees what it returns. A catalog entry that runs on the owner's machine (a runner entry) never
   takes a key in Dispand: the snippet it shows has placeholders, and the key stays in the

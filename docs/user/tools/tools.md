@@ -64,7 +64,7 @@ Rules:
 | Text of one result | 200,000 characters, then cut with `[truncated]` |
 | Data per connection | 16 MiB |
 
-When a listing or call fails to connect, Dispand doesn't show the server's own error text. It writes a short reason instead, for example "`<host>` didn't answer in time.", "`<host>` refused the request (`<status>`): check the headers.", "`<host>` redirected the request elsewhere: enter the address it points to." or "Couldn't reach `<host>`." Redirects are followed only within the tool's own origin. If a server echoes a header value back, Dispand hides it as `••••`.
+When a listing or call fails to connect, Dispand doesn't show the server's own error text. It writes a short reason instead, for example "`<host>` didn't answer in time.", "`<host>` refused the request (`<status>`): check the headers.", "`<host>` redirected the request elsewhere: enter the address it points to." or "Couldn't reach `<host>`." Redirects are followed only within the tool's own origin. If a server echoes a header value back, Dispand hides it as `••••`, except the values of `X-MCP-Toolsets` and `X-MCP-Readonly`, which are settings.
 
 ## Connect a tool with OAuth
 

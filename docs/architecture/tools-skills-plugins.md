@@ -22,7 +22,8 @@
   SSE stream together), and each message (a body read whole whatever its declared type, or an
   event of a stream, told apart with the SDK's own `isJsonContentType`) refused past 100,000 JSON
   values or 200 actions (`inboundProblem`). The screen rewrites nothing; what the SDK returns has
-  the tool's header values, and each word of them but a scheme name such as `Bearer`, replaced by
+  the tool's header values (but those of `x-mcp-toolsets` and `x-mcp-readonly`, which are
+  settings), and each word of them but a scheme name such as `Bearer`, replaced by
   "••••" field by field (`redact`: the server got them and may send them back) before anything
   reads or cuts it. A listing
   reads its pages one by one and stops past 200 actions or 64 pages; requests the server sends

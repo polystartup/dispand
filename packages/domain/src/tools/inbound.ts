@@ -43,13 +43,17 @@ export function inboundProblem(message: unknown): Message | undefined {
 /** Authentication scheme names: the only words of a header value that may come back. */
 const SCHEMES = new Set(["bearer", "basic", "token", "digest", "apikey"]);
 
+/** Headers whose values are settings, not secrets (GitHub's MCP server's): "issues" or "true" hidden would break action names and JSON. */
+const SETTINGS_HEADERS = new Set(["x-mcp-toolsets", "x-mcp-readonly"]);
+
 /**
  * What of the headers must not come back: each value, and each word of it but a scheme name,
- * whatever their length (a short key is still a key); and each secret the URL holds.
+ * whatever their length (a short key is still a key), except of `SETTINGS_HEADERS`; and each secret the URL holds.
  */
 function secretsOf(headers: Record<string, string>, urlSecrets: string[]): string[] {
   const found = new Set<string>(urlSecrets.filter(Boolean));
-  for (const value of Object.values(headers)) {
+  for (const [name, value] of Object.entries(headers)) {
+    if (SETTINGS_HEADERS.has(name.toLowerCase())) continue;
     if (value) found.add(value);
     for (const word of value.split(/\s+/)) if (word && !SCHEMES.has(word.toLowerCase())) found.add(word);
   }
@@ -57,7 +61,7 @@ function secretsOf(headers: Record<string, string>, urlSecrets: string[]): strin
 }
 
 /**
- * `value` with every header value, and every secret the URL holds, replaced by "••••", in every
+ * `value` with every header value (but a settings header's), and every secret the URL holds, replaced by "••••", in every
  * string and key. The server got them, so anything it sends back (names, descriptions, results)
  * may hold them. URL secrets sit only in the path or query and hold only characters a URL keeps
  * as they are (`URL_SECRET`), so the server sees them spelled exactly so.
