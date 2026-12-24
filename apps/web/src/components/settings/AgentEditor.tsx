@@ -83,6 +83,7 @@ const READ_KEYS = {
   toolIds: 1,
   consults: 1,
   escalations: 1,
+  modelRule: 1,
 };
 
 /** The form's values: the agent's, or a new agent's on `defaultHarnessId`. */

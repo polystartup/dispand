@@ -107,7 +107,11 @@ test("Frontier matches every connection offering one, says the workspace budget 
     expect.stringMatching(/gpt-6.3-astra.*OpenAI API.*Workspace budget.*Available/),
   ]);
   await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(fake.agents.update.mock.calls[0]![0]).toMatchObject({ id: agent.id, modelRule: { v: 1, class: ["frontier"], effort: null } });
+  expect(fake.agents.update.mock.calls[0]![0]).toMatchObject({
+    id: agent.id,
+    modelRule: { v: 1, class: ["frontier"], effort: null },
+    read: { modelRule: null },
+  });
 });
 
 test("Frontier or Premium from Anthropic: OR inside a group, AND across groups", async () => {

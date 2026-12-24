@@ -84,7 +84,7 @@ export function ModelRuleEditor({
                       type="button"
                       aria-pressed={on}
                       onClick={() => toggle(group, value)}
-                      className="relative isolate inline-flex min-h-11 items-center gap-1 whitespace-nowrap px-3.5 text-sm font-medium before:absolute before:inset-x-0 before:inset-y-1 before:-z-10 before:rounded-[10px] before:bg-soft hover:before:bg-active aria-pressed:text-primary-foreground aria-pressed:before:bg-primary"
+                      className="relative isolate inline-flex min-h-11 items-center gap-1 px-3.5 text-left [overflow-wrap:anywhere] text-sm font-medium before:absolute before:inset-x-0 before:inset-y-1 before:-z-10 before:rounded-[10px] before:bg-soft hover:before:bg-active aria-pressed:text-primary-foreground aria-pressed:before:bg-primary"
                     >
                       {on && <Check size={14} strokeWidth={2.4} />}
                       {label}

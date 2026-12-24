@@ -503,6 +503,7 @@ const READ_FIELDS = [
   "toolIds",
   "consults",
   "escalations",
+  "modelRule",
 ] as const;
 
 const update = memberProcedure
@@ -539,7 +540,11 @@ const update = memberProcedure
       // A page opened before an approval would bring back what it changed (a right taken away included).
       if (read) {
         // Who it may ask is a right too, kept apart from its settings.
-        const now = { ...before, ...("escalations" in read ? { escalations: (await escalationsOf(tx, id)).map(({ userId }) => ({ userId })) } : {}) };
+        const now = {
+          ...before,
+          modelRule: held!.modelRule,
+          ...("escalations" in read ? { escalations: (await escalationsOf(tx, id)).map(({ userId }) => ({ userId })) } : {}),
+        };
         if (Object.entries(read).some(([field, value]) => !sameValue("agent", field, now[field as keyof typeof now] ?? null, value ?? null)))
           throw new ORPCError("CONFLICT", message("agent.changedSinceRead"));
       }

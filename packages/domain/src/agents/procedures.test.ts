@@ -110,6 +110,19 @@ test("a save names the values it was made from: one whose field moved since is r
   await expect(call(router.agents.update, back, { context })).rejects.toMatchObject({ code: "CONFLICT" });
 });
 
+test("two people who change the same agent's tags from one read: the second save is refused, not written over the first", async () => {
+  const { context, harness } = await setup();
+  const fields = { name: "Writer", harnessId: harness.id, systemPrompt: "" };
+  const agent = await call(router.agents.create, { ...fields, modelRule: { v: 1, class: ["economy"] } }, { context });
+  const read = { modelRule: agent.modelRule };
+  const first = await call(router.agents.update, { ...fields, id: agent.id, modelRule: { v: 1, class: ["frontier"] }, read }, { context });
+  const second = { ...fields, id: agent.id, modelRule: { v: 1, class: ["premium"] }, read };
+  await expect(call(router.agents.update, second, { context })).rejects.toMatchObject({ code: "CONFLICT" });
+  // Switching to Fixed from the rule as read is refused too.
+  await expect(call(router.agents.update, { ...fields, id: agent.id, modelRule: null, read }, { context })).rejects.toMatchObject({ code: "CONFLICT" });
+  expect((await call(router.agents.get, { id: agent.id }, { context })).modelRule).toEqual(first.modelRule);
+});
+
 test("cannot reference another workspace's harness", async () => {
   const { context, harness } = await setup();
   await context.db.insert(user).values({ id: "user_other", name: "Eve", email: "eve@example.com" });
