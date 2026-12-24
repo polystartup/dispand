@@ -72,7 +72,9 @@ import {
   Gone,
   type HistoryKind,
   Id,
+  type InstallKind,
   type Kind,
+  type LaterKind,
   MAX_INLINE,
   Named,
   oneOf,
@@ -82,6 +84,7 @@ import {
   Time,
   topKeys,
 } from "./format.ts";
+import { INSTALL, type InstallModel, type InstallRecord } from "./install.ts";
 import { maxOf } from "./max.ts";
 import { Apart, DATA, Def, JobDef, JsonText, MAX_LISTED, SETUP, type SetupRecord } from "./setup.ts";
 
@@ -213,8 +216,8 @@ const Firing = oneOf("type", [
   /** A plugin's newer version, for Stem to read its release notes. */
   z.strictObject({ type: z.literal("notes"), pluginId: Named("plugins"), readingId: Named("releaseNotes"), outputs: Values }),
   z.strictObject({ type: z.literal("stem"), pluginId: Named("plugins"), outputs: Values }),
-  /** A person's conversation from an AI app: its connection stays in the install. */
-  z.strictObject({ type: z.literal("connector"), grantId: Gone }),
+  /** A person's conversation from an AI app, by its connection. */
+  z.strictObject({ type: z.literal("connector"), grantId: Named("connections") }),
 ]);
 /** What its trigger asked it to leave behind as it started: a write in a table, its row's values, or both. */
 const JobCheck = only({
@@ -386,10 +389,10 @@ const StepRecord = only({
     /** The window of a plan's limit that holds it, and when that one ends: its person's own, or `runnerId`'s login's. */
     plan: only({ harness: heldPlan.harness, window: heldPlan.window, until: Time, runnerId: Named("runners").nullable() }).nullable(),
   }).nullable(),
-  /** On whose credential: the workspace's, or its person's own subscription, whose enrollment stays with its runner. */
+  /** On whose credential: the workspace's, or its person's own subscription. */
   placement: oneOf("kind", [
     z.strictObject({ kind: z.literal("workspace") }),
-    z.strictObject({ kind: z.literal("personal"), enrollmentId: Gone, personId: Named("people") }),
+    z.strictObject({ kind: z.literal("personal"), enrollmentId: Named("enrollments"), personId: Named("people") }),
   ]).nullable(),
   nativePlugins: z
     .array(only({ pluginId: Named("plugins"), name: Name }))
@@ -709,7 +712,7 @@ const CallRecord = only({
   /** On a person's own subscription: whose, while they are there. */
   personal: z.boolean(),
   personId: Person,
-  enrollmentId: Gone.nullable(),
+  enrollmentId: Named("enrollments").nullable(),
   provider: Name.nullable(),
 }).refine((c) => c.enrollmentId === null || c.personal, { path: ["enrollmentId"] });
 /** A deleted trigger's budget or limit per Job: it holds the Jobs that one started until its period ends. */
@@ -779,11 +782,11 @@ const QuestionRecord = only({
     left: z.enum(["notAllowed", "timeout"]).nullable(),
   }).nullable(),
   answerBy: Time.nullable(),
-  /** The grant of the worker that asked, which ends with the install. */
-  grantId: Gone.nullable(),
+  /** The grant of the worker that asked. */
+  grantId: Named("personalGrants").nullable(),
   consent: oneOf("state", [
-    z.strictObject({ state: z.literal("awaiting"), enrollmentId: Gone }),
-    z.strictObject({ state: z.literal("given"), enrollmentId: Gone, personId: Named("people"), at: Time }),
+    z.strictObject({ state: z.literal("awaiting"), enrollmentId: Named("enrollments") }),
+    z.strictObject({ state: z.literal("given"), enrollmentId: Named("enrollments"), personId: Named("people"), at: Time }),
   ]).nullable(),
 })
   .refine((q) => (q.kind === "notice" ? q.jobId === null : true) && (q.jobId !== null || q.spendingId !== null || q.pluginId !== null), { path: ["jobId"] })
@@ -1054,8 +1057,9 @@ const DETAIL_IDS = {
   rowId: Named("rows").optional(),
   eventId: Event.optional(),
   memoryId: Named("memories", "privateMemories").optional(),
-  grantId: Gone.optional(),
-  enrollmentId: Gone.optional(),
+  /** An AI app's connection, or what lets a step spend a person's subscription. */
+  grantId: Named("connections", "personalGrants").optional(),
+  enrollmentId: Named("enrollments").optional(),
   setupStepId: Named("setupSteps").optional(),
   rerunOfJobId: Job.optional(),
   noteId: Named("notes").optional(),
@@ -1075,11 +1079,11 @@ const Details = only(DETAILS).superRefine((details, ctx) => {
     if (typeof value === "string" && value.length > TEXT)
       ctx.addIssue({ code: "too_big", origin: "string", maximum: TEXT, inclusive: true, input: value, path: [key] });
 });
-/** Every kind a row may be about: `workspace` and `connector` are none the archive has. */
+/** Every kind a row may be about: `workspace` is none the archive has. */
 const RESOURCES = [
   ...(["jobs", "roots", "questions", "tools", "skills", "triggers", "polls", "tables", "rows", "fields", "agents", "harnesses"] as const),
   ...(["proposals", "plugins", "marketplaces", "memories", "privateMemories", "artifacts", "pages", "ownPages", "people"] as const),
-  ...(["workflows", "deletedWorkflows"] as const),
+  ...(["workflows", "deletedWorkflows", "connections"] as const),
 ];
 /** A row of the Audit. Its keys that name a Job are what the product reads to tell whose conversation it is of. */
 const AuditRecord = only({
@@ -1196,8 +1200,11 @@ export const HISTORY = {
   pins: PinRecord,
 } satisfies Record<HistoryKind, z.ZodType>;
 
+/** Those of every kind after the setup. */
+export const LATER = { ...HISTORY, ...INSTALL };
+
 const KEYS = Object.fromEntries(
-  Object.entries({ ...DATA, ...SETUP, ...HISTORY } satisfies Record<Kind, z.ZodType>).map(([kind, schema]) => [kind, new Set(topKeys(schema))]),
+  Object.entries({ ...DATA, ...SETUP, ...LATER } satisfies Record<Kind, z.ZodType>).map(([kind, schema]) => [kind, new Set(topKeys(schema))]),
 ) as Record<Kind, Set<string>>;
 /** The first key of a record, or of a part of one, that its kind doesn't have. */
 export function unknownKey(kind: Kind, part: Record<string, unknown>): string | undefined {
@@ -1206,7 +1213,13 @@ export function unknownKey(kind: Kind, part: Record<string, unknown>): string | 
 }
 
 export type HistoryRecord<K extends HistoryKind> = z.infer<(typeof HISTORY)[K]>;
-export type RecordOf<K extends SetupKind | HistoryKind> = K extends SetupKind ? SetupRecord<K> : K extends HistoryKind ? HistoryRecord<K> : never;
+export type RecordOf<K extends SetupKind | LaterKind> = K extends SetupKind
+  ? SetupRecord<K>
+  : K extends HistoryKind
+    ? HistoryRecord<K>
+    : K extends InstallKind
+      ? InstallRecord<K>
+      : never;
 /** A workspace's history, each kind in the order its things were made: messages, queued ones, transcripts and setup steps have no other. The writer reads each more than once. */
 export type HistoryModel = { [K in HistoryKind]: AsyncIterable<HistoryRecord<K>> };
 /**
@@ -1215,9 +1228,12 @@ export type HistoryModel = { [K in HistoryKind]: AsyncIterable<HistoryRecord<K>>
  */
 export type WorkspaceModel = {
   workspace: string;
+  /** The public address of the install it comes from. */
+  address: string;
   tables: AsyncIterable<ArchiveTable>;
   fields: AsyncIterable<ArchiveField>;
   rows: AsyncIterable<ArchiveRow>;
   files: AsyncIterable<ArchiveFile>;
   texts: AsyncIterable<{ id: string; size: number; bytes: AsyncIterable<Uint8Array> }>;
-} & { [K in SetupKind]: AsyncIterable<SetupRecord<K>> } & HistoryModel;
+} & { [K in SetupKind]: AsyncIterable<SetupRecord<K>> } & HistoryModel &
+  InstallModel;

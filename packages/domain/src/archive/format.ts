@@ -129,17 +129,45 @@ export const HISTORY_KINDS = [
   "widgets",
   "pins",
 ] as const;
-export const KINDS = [...DATA_KINDS, ...SETUP_KINDS, ...HISTORY_KINDS] as const;
+/** What an install ties to its people and its own address (`install.ts`): streams too, after the history, which names them. An archive may have none of them. */
+export const INSTALL_KINDS = [
+  "accounts",
+  "organizations",
+  "enrollments",
+  "personalGrants",
+  "clients",
+  "resources",
+  "clientResources",
+  "connections",
+  "refreshTokens",
+  "accessTokens",
+  "consents",
+  "assertions",
+  "pushKeys",
+  "pushSubscriptions",
+  "pushDeliveries",
+  "notificationSettings",
+  "emailSends",
+  "emailDeliveries",
+] as const;
+/** Every kind after the setup, all of them streams. */
+export const LATER_KINDS = [...HISTORY_KINDS, ...INSTALL_KINDS] as const;
+export const KINDS = [...DATA_KINDS, ...SETUP_KINDS, ...LATER_KINDS] as const;
 export type Kind = (typeof KINDS)[number];
 export type SetupKind = (typeof SETUP_KINDS)[number];
 export type HistoryKind = (typeof HISTORY_KINDS)[number];
+export type InstallKind = (typeof INSTALL_KINDS)[number];
+export type LaterKind = HistoryKind | InstallKind;
 const HISTORY = new Set<string>(HISTORY_KINDS);
 export const isHistory = (kind: Kind): kind is HistoryKind => HISTORY.has(kind);
 
 export const MANIFEST = "manifest.json";
 export const README = "README.txt";
+/** The kinds whose records hold a secret: no value of theirs is ever said, in a problem or a repair. */
+const HOLDS_SECRETS = new Set<Kind>(["secrets", "accounts", "clients", "refreshTokens", "accessTokens", "pushKeys", "pushSubscriptions"]);
+export const holdsSecrets = (kind: Kind) => HOLDS_SECRETS.has(kind);
 /** The secrets are apart from the rest, so that whoever opens the archive sees where they are. */
-export const recordsEntry = (kind: Kind) => (kind === "secrets" ? "secrets/secrets.jsonl" : `workspace/${kind}.jsonl`);
+export const recordsEntry = (kind: Kind) => `${holdsSecrets(kind) ? "secrets" : "workspace"}/${kind}.jsonl`;
 export const fileEntry = (id: string) => `files/${id}`;
 export const textEntry = (id: string) => `texts/${id}`;
 
@@ -201,6 +229,24 @@ export const PREFIX = {
   ownPages: "op",
   widgets: "wi",
   pins: "pi",
+  accounts: "ac",
+  organizations: "or",
+  enrollments: "en",
+  personalGrants: "ps",
+  clients: "cl",
+  resources: "rs",
+  clientResources: "cr",
+  connections: "cg",
+  refreshTokens: "rt",
+  accessTokens: "at",
+  consents: "cn",
+  assertions: "as",
+  pushKeys: "pk",
+  pushSubscriptions: "pb",
+  pushDeliveries: "pd",
+  notificationSettings: "ns",
+  emailSends: "es",
+  emailDeliveries: "ed",
 } satisfies Record<Kind, string>;
 /** What an id of each kind looks like: its prefix says which. */
 export const ID = Object.fromEntries(Object.entries(PREFIX).map(([kind, prefix]) => [kind, new RegExp(`^${prefix}[1-9]\\d{0,11}$`)])) as Record<Kind, RegExp>;
@@ -239,7 +285,7 @@ export const maxBytes = (name: string): number | undefined => (name === MANIFEST
 export const isData = (kind: Kind): kind is (typeof DATA_KINDS)[number] => (DATA_KINDS as readonly string[]).includes(kind);
 /** Refuses more records of a kind than a workspace has. */
 export function checkCount(kind: Kind, count: number): void {
-  if (kind === "settings" && count > 1) refuse("archive.tooManyRecords", { max: 1, entry: recordsEntry(kind) });
+  if (["settings", "organizations", "pushKeys"].includes(kind) && count > 1) refuse("archive.tooManyRecords", { max: 1, entry: recordsEntry(kind) });
 }
 
 /**
@@ -391,16 +437,19 @@ export const FileRecord = only({
 export const TextRecord = only({ id: Id("texts"), size: z.int().min(0), sha256: Sha256 });
 
 const Count = z.int().min(0);
+/** The install's public address, as it is set there (`BETTER_AUTH_URL`): that of its `/mcp`, which connected apps' tokens name, and of its sign-in. */
+export const Address = z.url({ protocol: /^https?$/ }).max(2000);
 export const Manifest = only({
   format: z.literal(FORMAT),
   writtenBy: StorableText(200).min(1),
   createdAt: z.iso.datetime(),
   workspace: DisplayName,
+  address: Address,
   counts: only({
     ...(Object.fromEntries(DATA_KINDS.map((kind) => [kind, Count])) as Record<(typeof DATA_KINDS)[number], typeof Count>),
     // Absent with its entry.
-    ...(Object.fromEntries([...SETUP_KINDS, ...HISTORY_KINDS].map((kind) => [kind, Count.optional()])) as Record<
-      SetupKind | HistoryKind,
+    ...(Object.fromEntries([...SETUP_KINDS, ...LATER_KINDS].map((kind) => [kind, Count.optional()])) as Record<
+      SetupKind | LaterKind,
       z.ZodOptional<typeof Count>
     >),
   }),
@@ -417,8 +466,15 @@ export type ArchiveRow = z.infer<typeof RowRecord>;
 /** What a row's checks read of it, or of a change of one. */
 export type RowCells = Pick<ArchiveRow, "id" | "tableId" | "cells">;
 export type ArchiveFile = Omit<z.infer<typeof FileRecord>, "entry" | "sha256"> & { bytes: AsyncIterable<Uint8Array> };
-/** The data the writer takes; the setup is `SetupModel` (`setup.ts`), the history `HistoryModel` (`history.ts`). Rows and files' bytes are streams, so a large workspace is never held whole. */
-export type ArchiveModel = { workspace: string; tables: ArchiveTable[]; fields: ArchiveField[]; rows: AsyncIterable<ArchiveRow>; files: ArchiveFile[] };
+/** The data the writer takes; the setup is `SetupModel` (`setup.ts`), the history `HistoryModel` (`history.ts`), what is bound to the install `InstallModel` (`install.ts`). `address`: the install's own. Rows and files' bytes are streams, so a large workspace is never held whole. */
+export type ArchiveModel = {
+  workspace: string;
+  address: string;
+  tables: ArchiveTable[];
+  fields: ArchiveField[];
+  rows: AsyncIterable<ArchiveRow>;
+  files: ArchiveFile[];
+};
 
 /** Stops on a problem. A name or key an archive gives goes through `oneLine` first, so it stays short. */
 export function refuse(key: MessageKey, values?: MessageValues): never {

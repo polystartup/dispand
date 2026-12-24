@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import { MAX_CONSULTS } from "../agents/consults.ts";
 import { MAX_ESCALATIONS } from "../agents/escalations.ts";
 import { MAX_REMEMBERED } from "../agents/remember.ts";
+import { MAX_FIELD } from "../connector/connect.ts";
 import { MAX_SESSION_NATIVE_PLUGINS } from "../engine/tooling.ts";
 import { MAX_MEMORY_BODY, MAX_MEMORY_DESCRIPTION, MAX_MEMORY_ENTRIES, MAX_MEMORY_NAME } from "../memory/model.ts";
 import { MAX_WIDGET_FIELDS } from "../pages/config.ts";
@@ -25,7 +26,7 @@ import { MAX_CONDITIONS, MAX_POLL_ARGUMENTS } from "../triggers/model.ts";
 import { MAX_WAITING_DELIVERIES, MAX_WEBHOOK_BODY_BYTES } from "../triggers/webhooks.ts";
 import { MAX_ITERATIONS } from "../workflows/loop.ts";
 import { memoryArchive } from "./entries.ts";
-import { HISTORY_KINDS, type HistoryKind, isHistory, SETUP_KINDS } from "./format.ts";
+import { LATER_KINDS, type LaterKind, SETUP_KINDS, type SetupKind } from "./format.ts";
 import { Ids } from "./held.ts";
 import { KEPT_KINDS, Known } from "./known.ts";
 import { engineWritten, PRODUCT, productProblem } from "./product.ts";
@@ -66,8 +67,9 @@ function known(sizeOf: (id: string) => number = () => 10) {
   for (const kind of KEPT_KINDS) for (const record of model[kind]) found.add(kind, record);
   return found;
 }
-const RECORD_KINDS = [...SETUP_KINDS, ...HISTORY_KINDS] as const;
+const RECORD_KINDS = [...SETUP_KINDS, ...LATER_KINDS] as const;
 type RecordKind = (typeof RECORD_KINDS)[number];
+const isSetup = (kind: RecordKind): kind is SetupKind => (SETUP_KINDS as readonly string[]).includes(kind);
 /** The fixture's records of each kind, its caller's own to change. */
 const records = () => ({ ...setup(), ...(JSON.parse(JSON.stringify(history())) as History) }) as unknown as Record<RecordKind, { id: string }[]>;
 const unchecked = (checks: object) => RECORD_KINDS.filter((kind) => Object.keys((checks as Record<string, object | undefined>)[kind] ?? {}).length === 0);
@@ -111,9 +113,14 @@ const REFUSED: Partial<Record<RecordKind, [id: string, at: string, value: unknow
   notes: ["no1", "text", " "],
   ownPages: ["op1", "title", " "],
   widgets: ["wi1", "layout.sm.w", 2],
+  organizations: ["or1", "auditRetentionDays", 3651],
+  enrollments: ["en1", "limits.windows.0.usedPercent", 101],
+  clients: ["cl1", "identifier", "http://app.example.com/client.json"],
+  pushKeys: ["pk1", "privateKey", `${"A".repeat(42)}I`],
+  pushSubscriptions: ["pb1", "endpoint", "http://push.example.com"],
 };
 /** The kinds nothing validates as they are made, whose records are held to their own schemas alone, and why. */
-const ENGINE: Partial<Record<HistoryKind, string>> = {
+const ENGINE: Partial<Record<LaterKind, string>> = {
   roots: "counted as each Job is made",
   messages: "streamed, or kept as sent: what a person writes is checked as they send it",
   reads: "kept at each read",
@@ -128,6 +135,19 @@ const ENGINE: Partial<Record<HistoryKind, string>> = {
   polls: "the scheduler's log",
   audit: "ids, names, counts and kinds, cut to their size as they are recorded",
   pins: "a person's choice of a page",
+  accounts: "Better Auth's: a password's hash, or what a provider gave",
+  personalGrants: "made and renewed at each use",
+  resources: "the provider's plugin's",
+  clientResources: "the provider's plugin's",
+  connections: "of a request the connect page checked, with a label Dispand derives",
+  refreshTokens: "the provider's plugin's",
+  accessTokens: "the provider's plugin's",
+  consents: "the provider's plugin's",
+  assertions: "the provider's plugin's",
+  pushDeliveries: "the sender's log",
+  notificationSettings: "switches alone",
+  emailSends: "the sender's log",
+  emailDeliveries: "the sender's log",
 };
 
 test("every kind of the setup and the history is checked against the product, or says that only the engine writes it", () => {
@@ -135,7 +155,7 @@ test("every kind of the setup and the history is checked against the product, or
   const { items: _items, ...without } = PRODUCT;
   expect(unchecked(without)).toEqual(["items"]);
   expect(Object.keys(PRODUCT).filter((kind) => !(RECORD_KINDS as readonly string[]).includes(kind))).toEqual([]);
-  expect(RECORD_KINDS.filter((kind) => PRODUCT[kind] === engineWritten)).toEqual(HISTORY_KINDS.filter((kind) => kind in ENGINE));
+  expect(RECORD_KINDS.filter((kind) => PRODUCT[kind] === engineWritten)).toEqual(LATER_KINDS.filter((kind) => kind in ENGINE));
   expect(RECORD_KINDS.filter((kind) => !(kind in REFUSED) && !(kind in ENGINE))).toEqual([]);
   // Each takes the fixture's records, and refuses what the product does: none is there in name alone.
   for (const kind of RECORD_KINDS) {
@@ -167,7 +187,7 @@ const one = (kind: RecordKind, id: string, path: string, make: (n: number) => un
   return { [kind]: changed };
 };
 /** `n` of a kind in one place, with one record of another, which doesn't count there. */
-const many = (kind: HistoryKind, other: object, make: (i: number) => object) => (n: number) => {
+const many = (kind: LaterKind, other: object, make: (i: number) => object) => (n: number) => {
   const [first] = records()[kind];
   return { [kind]: [...nth(n, (i) => ({ ...first, ...make(i) })), { ...first, ...other }] };
 };
@@ -251,6 +271,7 @@ const LIMITS: Record<string, Limit | Limit[]> = {
   "plugins/marketplace.ts MAX_SKILL_FOLDERS": { max: MAX_SKILL_FOLDERS, of: one("plugins", "pl1", "entry.skills", (n) => ids("./s", n)) },
   "plugins/marketplace.ts MAX_SKILL_FOLDER": { max: MAX_SKILL_FOLDER, of: one("plugins", "pl1", "entry.skills", (n) => [x(n)]) },
   "tools/mcp.ts MAX_SCHEMA_BYTES": { max: MAX_SCHEMA_BYTES, of: one("tools", "tl1", "actions.0.inputSchema", (n) => JSON.stringify({ a: x(n - 8) })) },
+  "connector/connect.ts MAX_FIELD": { max: MAX_FIELD, of: one("clients", "cl1", "identifier", (n) => `https://app.example.com/${x(n - 24)}`) },
   "workflows/loop.ts MAX_ITERATIONS": { max: MAX_ITERATIONS, of: one("workflows", "w1", "def.steps.2.maxIterations", (n) => n) },
 };
 /** Limits on a list of ids or files, which the fixture would need as many records for: held by the list's own maximum. */
@@ -324,10 +345,16 @@ const ELSEWHERE: Record<string, string> = {
       ],
       ["What a page or a call reads at once", "questions", "own-inbox.ts MAX_LISTED|procedures.ts MAX_DONE"],
       ["What a page reads at once", "jobs", "procedures.ts MAX_MESSAGES"],
-      ["A request of a connected app under way", "connector", "mcp.ts MAX_BODY_BYTES|connect.ts MAX_FIELD"],
+      ["A request of a connected app under way", "connector", "mcp.ts MAX_BODY_BYTES"],
       ["A request or a run under way", "triggers", "webhooks.ts MAX_IN_LINE"],
       ["A run under way", "workflows", "derive.ts MAX_OUTPUTS|loop.ts MAX_RESULTS"],
       ["What a page reads", "spending", "usage.ts MAX_RANGE_DAYS|waits.ts MAX_IDS"],
+      ["How late a push is tried again", "push", "sender.ts MAX_RETRY_MS"],
+      [
+        "A connection or a pairing under way",
+        "runners",
+        "hub.ts MAX_PAYLOAD_BYTES|hub.ts MAX_PENDING_MESSAGES|hub.ts MAX_PENDING_BYTES|pairing.ts MAX_PENDING_PER_ADDRESS",
+      ],
       ["What a session mounts of more", "engine", "tooling.ts MAX_SESSION_SKILLS|tooling.ts MAX_SESSION_RUNNER_TOOLS"],
     ].flatMap(([because, folder, names]) => names!.split("|").map((name) => [`${folder}/${name}`, because!])),
   ),
@@ -351,8 +378,10 @@ test("every limit of the folders the setup and the history are made in is one th
     "pages",
     "platform",
     "plugins",
+    "push",
     "questions",
     "retention",
+    "runners",
     "skills",
     "spending",
     "tools",
@@ -377,7 +406,7 @@ test("the reader and the writer take as many as the product does, and not one mo
     for (const { max, of } of [limits].flat()) {
       const most = of(max);
       const [kind] = Object.keys(most) as [RecordKind];
-      const past = isHistory(kind);
+      const past = !isSetup(kind);
       const read = (past ? await readHistory(await withHistory(most)) : await readBack(await written(most))) as unknown as Record<RecordKind, unknown[]>;
       expect(read[kind].length, name).toBe((most as Record<string, unknown[]>)[kind]!.length);
       // Past it, the writer says what the reader does.

@@ -94,6 +94,7 @@ const FILES = [
 ];
 const model = (): ArchiveModel => ({
   workspace: "Acme",
+  address: "https://dispand.example.com",
   tables: TABLES,
   fields: FIELDS,
   rows: again(ROWS),
@@ -546,7 +547,18 @@ test("100,000 rows and some files go through a file on disk with bounded memory"
   }));
   await pipeline(
     sealArchive({ recipient }, dir, (out) =>
-      writeArchive(out, { workspace: "Acme", tables: [TABLES[0]!], fields: [FIELDS[0]!], rows: { [Symbol.asyncIterator]: rows }, files }, "dispand 0.1.0"),
+      writeArchive(
+        out,
+        {
+          workspace: "Acme",
+          address: "https://dispand.example.com",
+          tables: [TABLES[0]!],
+          fields: [FIELDS[0]!],
+          rows: { [Symbol.asyncIterator]: rows },
+          files,
+        },
+        "dispand 0.1.0",
+      ),
     ),
     async function* (bytes: AsyncIterable<Uint8Array>) {
       let n = 0;

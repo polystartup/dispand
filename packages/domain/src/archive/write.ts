@@ -9,6 +9,7 @@ import { splitSecretUrl } from "../tools/store.ts";
 import { checkChange, checkHeld, checkReferences, fitChange, NUMBERED, recordChecker, SkillTexts, type TableOfRow } from "./checks.ts";
 import type { EntryWriter } from "./entries.ts";
 import {
+  Address,
   type ArchiveField,
   type ArchiveModel,
   type ArchiveRow,
@@ -21,11 +22,12 @@ import {
   checkParent,
   fileEntry,
   FORMAT,
-  HISTORY_KINDS,
-  type HistoryKind,
   ID,
+  isHistory,
   type Kind,
   KINDS,
+  LATER_KINDS,
+  type LaterKind,
   MANIFEST,
   Manifest,
   MAX_INLINE,
@@ -42,8 +44,9 @@ import {
   withHead,
 } from "./format.ts";
 import { Ids, TableSchema } from "./held.ts";
-import { Action, fitDetails, HISTORY, type HistoryModel, type HistoryRecord, type RecordOf } from "./history.ts";
+import { Action, fitDetails, type HistoryModel, type HistoryRecord, LATER, type RecordOf } from "./history.ts";
 import { checkIds, dropRepeats, type Has, unmarked, withoutMarks } from "./ids.ts";
+import type { InstallModel } from "./install.ts";
 import { isJson } from "./json.ts";
 import { KEPT_KINDS, Known } from "./known.ts";
 import { LONG } from "./long.ts";
@@ -54,10 +57,11 @@ import { DATA, HELD_KINDS, type HeldSetupKind, SETUP, type SetupModel, type Setu
 
 const README_TEXT = `This is an archive of a Dispand workspace. Load it into an empty workspace of another Dispand install.
 
-IT HOLDS THE WORKSPACE'S SECRETS, readable: model keys, tools' credentials and sign-ins, mailbox passwords. Whoever reads
-secrets/secrets.jsonl can use them. Keep the archive encrypted, and never pass on what was taken out of it.
+IT HOLDS THE WORKSPACE'S SECRETS, readable: model keys, tools' credentials and sign-ins, mailbox passwords, the hashes of people's
+passwords and of the tokens of runners and connected AI apps, and the key that sends notifications. Whoever reads
+the secrets folder can use them, and guess at the passwords. Keep the archive encrypted, and never pass on what was taken out of it.
 
-manifest.json               what the archive holds: its format, how many records of each kind, and their entries' sizes and SHA-256
+manifest.json               what the archive holds: its format, the address of the install it comes from, how many records of each kind, and their entries' sizes and SHA-256
 workspace/tables.jsonl      the tables, one JSON record per line; in any entry, a large one is several, all but its last with "more"
 workspace/fields.jsonl      the tables' fields
 workspace/rows.jsonl        the tables' rows, with whose each is, when it was made and last changed, and their cells by field id
@@ -65,9 +69,9 @@ workspace/files.jsonl       the files in cells, skills, plugins and conversation
 files/                      each file's bytes, under its id in the archive
 workspace/texts.jsonl       the texts too long for the record they are of, which names them: size and SHA-256
 texts/                      each such text, under its id in the archive
-workspace/people.jsonl      the workspace's people, and who made what the records say: name, e-mail address, role and profile
+workspace/people.jsonl      the workspace's people, and who made what the records say: name, e-mail address, roles, profile and settings
 workspace/invitations.jsonl the invitations not accepted yet, without their links
-workspace/runners.jsonl     the machines to pair again, by name
+workspace/runners.jsonl     the machines that run agents, by name
 workspace/harnesses.jsonl   the models and CLIs agents work with
 workspace/marketplaces.jsonl, plugins.jsonl, pluginTables.jsonl, skills.jsonl, tools.jsonl
 workspace/agents.jsonl      the agents, with their settings
@@ -90,13 +94,21 @@ workspace/audit.jsonl       the Audit
 workspace/spending.jsonl, calls.jsonl, endedBudgets.jsonl  what was spent, call by call and by period
 workspace/privateMemories.jsonl  each person's own memory with an agent; every memory's earlier versions are in revisions.jsonl
 workspace/ownPages.jsonl, widgets.jsonl, pins.jsonl  each person's own pages, and the pages in their sidebar
-secrets/secrets.jsonl       the secrets, each with the record it is of
+workspace/organizations.jsonl  the organization: how long it keeps things
+workspace/enrollments.jsonl, personalGrants.jsonl  people's own subscriptions on the machines
+workspace/connections.jsonl, consents.jsonl, resources.jsonl, clientResources.jsonl, assertions.jsonl  the connected AI apps
+workspace/pushDeliveries.jsonl  the questions, failed Jobs and notes each browser was told of
+workspace/notificationSettings.jsonl, emailSends.jsonl, emailDeliveries.jsonl  what each person hears about, and what they were mailed
+secrets/secrets.jsonl       the setup's secrets, each with the record it is of
+secrets/accounts.jsonl      how each person signs in: their password's hash, or a provider's account
+secrets/clients.jsonl, refreshTokens.jsonl, accessTokens.jsonl  the AI apps, and the hashes of the tokens they have
+secrets/pushKeys.jsonl, pushSubscriptions.jsonl  the key that sends notifications, and the browsers that get them
 
-The ids are the archive's own. It holds no one's account, password to Dispand or session, and no runner's or Job's token.
+The ids are the archive's own. It holds no one's password itself nor their sessions, and no token of a runner, a Job or an app, only their hashes.
 `;
 
 /** A workspace as the writer takes it. */
-export type Model = ArchiveModel & Partial<SetupModel> & Partial<HistoryModel>;
+export type Model = ArchiveModel & Partial<SetupModel> & Partial<HistoryModel> & Partial<InstallModel>;
 /** A model that was read whole and checked: what was changed in it, and what writes it. */
 export type Plan = { repairs: Repair[]; write(out: EntryWriter, writtenBy: string): Promise<void> };
 
@@ -121,6 +133,7 @@ export async function writeArchive(out: EntryWriter, given: Model, writtenBy: st
 export async function planArchive(given: Model, signal?: AbortSignal): Promise<Plan> {
   const model = { ...given, secrets: withPluginAddresses(given.tools ?? [], given.secrets ?? []) };
   for (const kind of ["rows", ...NUMBERED] as const) readAgain(model[kind]);
+  const address = parseRecord(Address, model.address, "address");
   const repairs: Repair[] = [];
   const counts: Partial<Record<Kind, number>> = {};
   /** The texts too long for their records, in the order of their ids. */
@@ -199,16 +212,16 @@ export async function planArchive(given: Model, signal?: AbortSignal): Promise<P
   const waiting = steadily("changes", SETUP.changes, model.changes);
 
   const past = Object.fromEntries(
-    HISTORY_KINDS.map((kind) => [
+    LATER_KINDS.map((kind) => [
       kind,
       steady(kind, model[kind] ?? [], (raw, first) => {
         signal?.throwIfAborted();
-        const [before, made] = madeOf(kind, HISTORY[kind], raw, fields);
+        const [before, made] = madeOf(kind, LATER[kind], raw, fields);
         if (first) repairs.push(...repairsOf(kind, before, made as { id: string }));
         return made as { id: string };
       }),
     ]),
-  ) as Record<HistoryKind, AsyncIterable<{ id: string }>>;
+  ) as Record<LaterKind, AsyncIterable<{ id: string }>>;
 
   const tableOfFile = new Map<string, string>();
   for await (const row of rows) {
@@ -238,7 +251,7 @@ export async function planArchive(given: Model, signal?: AbortSignal): Promise<P
     repairs.push(...repairsOf("changes", change, fitChange(change, fields, files, tableOfRow), tableNameOf(change)));
   }
   for await (const item of items) ids.items.add(item.id);
-  for (const kind of HISTORY_KINDS) for await (const { id } of past[kind]) ids[kind].add(id);
+  for (const kind of LATER_KINDS) for await (const { id } of past[kind]) ids[kind].add(id);
   for (const kind of NUMBERED) ids[kind].check(stop);
   for (const file of files.values()) checkIds("files", file, has);
 
@@ -258,9 +271,9 @@ export async function planArchive(given: Model, signal?: AbortSignal): Promise<P
     else for (const record of held[kind].values()) check(kind, record as never);
   }
   let texts = long.length;
-  /** How many long texts come before those of each kind of the history. */
-  const textsBefore = {} as Record<HistoryKind, number>;
-  for (const kind of HISTORY_KINDS) {
+  /** How many long texts come before those of each kind after the setup. */
+  const textsBefore = {} as Record<LaterKind, number>;
+  for (const kind of LATER_KINDS) {
     textsBefore[kind] = texts;
     for await (const made of past[kind]) {
       const { record, long, marked } = finished(kind, made, texts, has);
@@ -270,25 +283,30 @@ export async function planArchive(given: Model, signal?: AbortSignal): Promise<P
       count(kind, record);
     }
     if (kind === "jobs") checkConversations(stop);
+    checkCount(kind, counts[kind] ?? 0);
   }
   counts.texts = texts;
   checkHeld(counts, choices);
-  const skillTexts = new SkillTexts();
-  // By its name, for its owner to find it.
-  for (const skill of held.skills.values()) skillTexts.add({ ...skill, id: skill.name });
-  for (const file of model.files) if (skillTexts.has(file.id)) skillTexts.check(file.id, await bytesOfFile(file));
+  await checkSkills(held.skills.values(), model.files);
 
   const history = historyAgain(past, textsBefore, has);
   const records = { tables, fields, files, rows, ...held, items, changes };
   /** Its long texts come before its records: a kind is gone through for them only when it has some. */
-  const withTexts = HISTORY_KINDS.filter((kind, i) => (textsBefore[HISTORY_KINDS[i + 1]!] ?? texts) > textsBefore[kind]);
-  const checked = { workspace: model.workspace, files: model.files, records, history, withTexts, long, choices };
+  const withTexts = LATER_KINDS.filter((kind, i) => (textsBefore[LATER_KINDS[i + 1]!] ?? texts) > textsBefore[kind]);
+  const checked = { workspace: model.workspace, address, files: model.files, records, history, withTexts, long, choices };
   return { repairs, write: (out, writtenBy) => writeChecked(out, writtenBy, checked) };
 }
 
-/** Each kind of the history again, its long texts with the ids they were checked with: `textsBefore` is how many come before a kind's. */
-function historyAgain(past: Record<HistoryKind, AsyncIterable<{ id: string }>>, textsBefore: Record<HistoryKind, number>, has: Has) {
-  const of = (kind: HistoryKind) =>
+/** Checks what the `SKILL.md` of each skill says. A problem has the skill's name, for its owner to find it. */
+async function checkSkills(skills: Iterable<SetupRecord<"skills">>, files: ArchiveModel["files"]): Promise<void> {
+  const texts = new SkillTexts();
+  for (const skill of skills) texts.add({ ...skill, id: skill.name });
+  for (const file of files) if (texts.has(file.id)) texts.check(file.id, await bytesOfFile(file));
+}
+
+/** Each kind after the setup again, its long texts with the ids they were checked with: `textsBefore` is how many come before a kind's. */
+function historyAgain(past: Record<LaterKind, AsyncIterable<{ id: string }>>, textsBefore: Record<LaterKind, number>, has: Has) {
+  const of = (kind: LaterKind) =>
     async function* again() {
       let before = textsBefore[kind];
       for await (const made of past[kind]) {
@@ -297,12 +315,13 @@ function historyAgain(past: Record<HistoryKind, AsyncIterable<{ id: string }>>, 
         yield { record, long };
       }
     };
-  return Object.fromEntries(HISTORY_KINDS.map((kind) => [kind, of(kind)])) as unknown as Checked["history"];
+  return Object.fromEntries(LATER_KINDS.map((kind) => [kind, of(kind)])) as unknown as Checked["history"];
 }
 
 /** What `planArchive` checked: each kind's records as they are written, but for a file's hash, and the long texts by the order of their ids. */
 type Checked = {
   workspace: string;
+  address: string;
   files: ArchiveModel["files"];
   records: Held & {
     tables: Map<string, ArchiveTable>;
@@ -310,13 +329,17 @@ type Checked = {
     files: Map<string, z.infer<typeof DATA.files>>;
     rows: AsyncIterable<ArchiveRow>;
   } & { [K in StreamedKind]: AsyncIterable<SetupRecord<K>> };
-  history: Record<HistoryKind, () => AsyncIterable<{ record: { id: string }; long: string[] }>>;
-  withTexts: HistoryKind[];
+  history: Record<LaterKind, () => AsyncIterable<{ record: { id: string }; long: string[] }>>;
+  withTexts: LaterKind[];
   long: string[];
   choices: number;
 };
 
-async function writeChecked(out: EntryWriter, writtenBy: string, { workspace, files, records, history, withTexts, long, choices }: Checked): Promise<void> {
+async function writeChecked(
+  out: EntryWriter,
+  writtenBy: string,
+  { workspace, address, files, records, history, withTexts, long, choices }: Checked,
+): Promise<void> {
   const entries: Manifest["entries"] = [];
   const counts: Partial<Record<Kind, number>> = {};
   async function add(name: string, source: AsyncIterable<Uint8Array>) {
@@ -367,14 +390,14 @@ async function writeChecked(out: EntryWriter, writtenBy: string, { workspace, fi
   for (const kind of withTexts) for await (const { long } of history[kind]()) for (const text of long) await addText(text);
   await addRecords("texts", texts);
   for (const kind of SETUP_KINDS) await addRecords(kind, records[kind]);
-  for (const kind of HISTORY_KINDS)
+  for (const kind of LATER_KINDS)
     await addRecords(
       kind,
       (async function* () {
         for await (const { record } of history[kind]()) yield record;
       })(),
     );
-  const manifest = { format: FORMAT, writtenBy, createdAt: new Date().toISOString(), workspace, counts, choices, entries };
+  const manifest = { format: FORMAT, writtenBy, createdAt: new Date().toISOString(), workspace, address, counts, choices, entries };
   await out.add(MANIFEST, encode(`${JSON.stringify(parseRecord(Manifest, manifest, MANIFEST))}\n`));
 }
 
@@ -444,7 +467,7 @@ const defWith = <D extends SetupRecord<"workflows">["def"]>(def: D, fields: Fiel
  * What no install can run with, made to fit: a record without the `fields` an edit since took from its table, or what the
  * database can't store. Whatever else the product stores is written as it is. `record` is as its caller gave it, not parsed yet, but for its keys.
  */
-const REPAIRS: { [K in SetupKind | HistoryKind]?: (record: RecordOf<K>, fields: Fields) => RecordOf<K> } = {
+const REPAIRS: { [K in SetupKind | LaterKind]?: (record: RecordOf<K>, fields: Fields) => RecordOf<K> } = {
   // Of an address's secrets as they are decoded, which only mask what a server sends back, one may hold what no text can.
   secrets: (secret) =>
     secret.field === "url" ? { ...secret, value: { ...secret.value, secrets: [...new Set(secret.value.secrets)].filter(storable) } } : secret,
@@ -542,15 +565,16 @@ function madeOf(kind: Kind, schema: z.ZodType, raw: unknown, fields: Fields): [b
   dropRepeats(kind, record);
   // What a row of the Audit kept that has no place any more goes with its key, which is said as any other.
   if (kind === "audit") Object.assign(before, { details: (raw as HistoryRecord<"audit">).details });
-  return [before, (REPAIRS[kind as SetupKind | HistoryKind] as ((record: unknown, fields: Fields) => object) | undefined)?.(record, fields) ?? record];
+  return [before, (REPAIRS[kind as SetupKind | LaterKind] as ((record: unknown, fields: Fields) => object) | undefined)?.(record, fields) ?? record];
 }
 
-/** A record of the history as it is written: marks that name nothing left as text (`marked`), then its long texts taken apart, the first after `before` others. */
-function finished(kind: HistoryKind, made: { id: string }, before: number, has: Has) {
-  const marked = unmarked(made, has);
+/** A record of a kind after the setup as it is written: marks that name nothing left as text (`marked`), then its long texts taken apart, the first after `before` others. */
+function finished(kind: LaterKind, made: { id: string }, before: number, has: Has) {
+  // Only the history's texts name things by marks.
+  const marked = isHistory(kind) ? unmarked(made, has) : made;
   const long: string[] = [];
   const apart = takenApart(kind, marked, (text) => `tx${before + long.push(text)}`);
-  return { record: parseRecord(HISTORY[kind] as z.ZodType<{ id: string }>, apart, made.id), long, marked };
+  return { record: parseRecord(LATER[kind] as z.ZodType<{ id: string }>, apart, made.id), long, marked };
 }
 
 /** A record whose texts too long for it are given to `take`, whose ids it names in their places (`LONG`): what stays is within a record's ceiling. */

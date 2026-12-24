@@ -1,6 +1,6 @@
 import { type Message, say } from "../messages/index.ts";
 import { oneLine } from "../text.ts";
-import { isObject, type Kind } from "./format.ts";
+import { holdsSecrets, isObject, type Kind } from "./format.ts";
 
 /**
  * A value the writer changed, for the workspace's owner to see before they confirm an export: of which record, by its id in the
@@ -31,7 +31,7 @@ export function* repairsOf(kind: Kind, before: object, after: { id: string }, na
   const named = nameOf(before as Record<string, unknown>) ?? name;
   for (const { at, now } of differences(before, after, "")) {
     const removed = now === undefined || now === null;
-    const shown = kind === "secrets" || removed || typeof now === "object" ? null : oneLine(String(now));
+    const shown = holdsSecrets(kind) || removed || typeof now === "object" ? null : oneLine(String(now));
     const item = named === undefined ? id : oneLine(named);
     const values = { item, at: oneLine(at) };
     yield {

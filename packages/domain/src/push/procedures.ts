@@ -34,7 +34,7 @@ export function deviceLabel(userAgent: string): string {
 
 // What `PushSubscription.toJSON()` gives, with the language that browser shows. The server posts to
 // the endpoint: only an https URL is taken.
-const SubscribeInput = z.object({
+export const SubscribeInput = z.object({
   endpoint: z.url({ protocol: /^https$/ }).max(2048),
   keys: z.object({ p256dh: z.string().min(1).max(256), auth: z.string().min(1).max(256) }),
   language: z.enum(["en", "fr"]),

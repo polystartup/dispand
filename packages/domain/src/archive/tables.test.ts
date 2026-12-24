@@ -49,7 +49,7 @@ test("the document lists each table where the map puts it", () => {
     format: "- **Format",
     setup: "- **Setup",
     history: "- **History and private records",
-    runner: "- **Follow their runner or person",
+    install: "- **Bound to the install",
     stays: "- **Stay",
   };
   for (const [to, head] of Object.entries(HEADS)) {

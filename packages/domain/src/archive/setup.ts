@@ -19,7 +19,18 @@ import { Permission } from "../agents/tool-ask.ts";
 import { ShowInput } from "../artifacts/show.ts";
 import { MAX_FIELDS } from "../data/fields.ts";
 import { Filter } from "../data/query.ts";
-import { AUTHS, BUDGET_PERIODS, MARKETPLACE_KINDS, OAUTH_STATUSES, POLL_ITEM_STATUSES, TRANSPORTS, WEBHOOK_SIGNATURES, WORKSPACE_ROLES } from "../db/schema.ts";
+import {
+  AUTHS,
+  BUDGET_PERIODS,
+  MARKETPLACE_KINDS,
+  OAUTH_STATUSES,
+  organizationMembers,
+  POLL_ITEM_STATUSES,
+  pushSubscriptions,
+  TRANSPORTS,
+  WEBHOOK_SIGNATURES,
+  WORKSPACE_ROLES,
+} from "../db/schema.ts";
 import { MAX_SESSION_NATIVE_PLUGINS } from "../engine/tooling.ts";
 import { CloudFields, EFFORTS, Name as HarnessName } from "../harnesses/model.ts";
 import { MaxWorking, ModelName } from "../harnesses/procedures.ts";
@@ -128,7 +139,7 @@ const fromPlugin = <U extends z.ZodRawShape, const F extends readonly [string, .
   }).nullable();
 
 const Role = z.enum(WORKSPACE_ROLES);
-/** Whoever is in the workspace, or is named by another record. */
+/** Whoever is in the workspace, or is named by another record. How they sign in is in `accounts`. */
 const PersonRecord = only({
   id: Id("people"),
   /** As it is stored: one from before names had a limit is longer, or empty. */
@@ -138,13 +149,37 @@ const PersonRecord = only({
   role: Role.nullable(),
   /** Their profile, in their words: an agent that asks people on its own asks only those who have one. */
   description: Profile.refine((text) => text !== "").nullable(),
+  /** In the workspace's organization; null for someone not in it. */
+  organizationRole: z.enum(organizationMembers.role.enumValues).nullable(),
+  emailVerified: z.boolean(),
+  /** An address, or the picture itself: nothing limits it. */
+  image: Apart(StorableText(MAX_INLINE)).nullable(),
+  /** The language they chose; null follows their browser's. */
+  language: z.enum(pushSubscriptions.language.enumValues).nullable(),
+  /** Whether this workspace is the one they last worked in, opened at their next sign-in. */
+  lastHere: z.boolean(),
+  /** Deleted: they sign in no more, and are purged by the retention of the organization that did it, this one or another. */
+  archived: only({ at: Time, here: z.boolean() }).nullable(),
+  createdAt: Time,
+  updatedAt: Time,
 });
 
 /** An invitation nobody accepted yet. Its link never travels: whoever loads the archive sends another. */
 const InvitationRecord = only({ id: Id("invitations"), email: Email, role: Role, inviterId: Id("people"), expiresAt: Time });
 
-/** A machine to pair again: what ran on one runner stays together. Its token never travels. */
-const RunnerRecord = only({ id: Id("runners"), name: RunnerName });
+/**
+ * A machine. The hash of its token is among the secrets (`runnerTokenHash`): with it, the machine reconnects with the token it has.
+ * What its CLIs and servers are, it says again as it does.
+ */
+const RunnerRecord = only({
+  id: Id("runners"),
+  ownerId: Person,
+  name: RunnerName,
+  /** The last of its events the install handled: what it sends again after a move is handled once. */
+  lastSeq: z.int().min(0),
+  createdAt: Time,
+  revokedAt: Time.nullable(),
+});
 
 const harness = { id: Id("harnesses"), ownerId: Person, name: HarnessName, effort: z.enum(EFFORTS).nullable(), maxWorking: MaxWorking };
 const cli = { ...harness, runnerId: Id("runners"), model: ModelName.nullable() };
@@ -743,6 +778,8 @@ const SecretRecord = oneOf("field", [
   z.strictObject({ id: Id("secrets"), triggerId: Id("triggers"), field: z.literal("signingSecret"), value: SigningSecret }),
   /** The hash of the secret in a webhook's URL: the secret itself is kept nowhere. */
   z.strictObject({ id: Id("secrets"), triggerId: Id("triggers"), field: z.literal("webhookUrlHash"), value: z.string().regex(/^[0-9a-f]{64}$/) }),
+  /** The hash of a paired runner's token, which only the runner has. */
+  z.strictObject({ id: Id("secrets"), runnerId: Id("runners"), field: z.literal("runnerTokenHash"), value: z.string().regex(/^[0-9a-f]{64}$/) }),
 ]);
 
 /** The schemas of the data's records, and of the setup's. */

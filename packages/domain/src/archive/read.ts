@@ -13,14 +13,14 @@ import {
   checkParent,
   fileEntry,
   FORMAT,
-  HISTORY_KINDS,
-  type HistoryKind,
   idOfEntry,
   isHistory,
   isData,
   isEntryName,
   type Kind,
   KINDS,
+  LATER_KINDS,
+  type LaterKind,
   MANIFEST,
   Manifest,
   marksOf,
@@ -39,20 +39,21 @@ import {
 } from "./format.ts";
 import { checkChange, checkHeld, checkReferences, NUMBERED, recordChecker, SkillTexts, type TableOfRow } from "./checks.ts";
 import { Ids, TableSchema } from "./held.ts";
+import type { InstallModel } from "./install.ts";
 import { checkIds, type Has, idsInCode, MAX_MARK, SIGNED } from "./ids.ts";
 import { JsonReader } from "./json.ts";
 import { KEPT_KINDS, Known } from "./known.ts";
 import { LONG } from "./long.ts";
 import { Digests } from "./numbers.ts";
 import { each, joined, type Line, longTexts, mapped } from "./parts.ts";
-import { HISTORY, type HistoryModel, type RecordOf, type WorkspaceModel } from "./history.ts";
+import { type HistoryModel, LATER, type RecordOf, type WorkspaceModel } from "./history.ts";
 import { DATA, SETUP, type SetupRecord } from "./setup.ts";
 import { upgraded } from "./upgrades.ts";
 
 /** Enough to see what is wrong; an archive with more is not one to repair by hand. */
 const MAX_PROBLEMS = 100;
 
-const SCHEMAS = { ...SETUP, ...HISTORY };
+const SCHEMAS = { ...SETUP, ...LATER };
 type Entry = { name: string; size: number; sha256: string };
 type Stream<T> = AsyncIterable<T>;
 
@@ -150,8 +151,8 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     await readIds("fields", DATA.fields, (field) => (choices += field.choices.length));
     if (choices !== manifest.choices && problems.length === 0) refuse("archive.choices", { listed: manifest.choices, held: choices });
     const numbered = new Set<Kind>(NUMBERED);
-    // Items, changes and the history, the many, by their ids alone: they are parsed as they are checked.
-    for (const kind of [...SETUP_KINDS, ...HISTORY_KINDS]) {
+    // Items, changes, the history and what is the install's, the many, by their ids alone: they are parsed as they are checked.
+    for (const kind of [...SETUP_KINDS, ...LATER_KINDS]) {
       if (!numbered.has(kind)) await readIds(kind, SETUP[kind as SetupKind] as z.ZodType);
       else {
         await each(
@@ -196,8 +197,8 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
 
     const { check, checkConversations } = recordChecker(known, has, ids, (id) => jobsOfFiles[ids.files.place(id)]!, room);
     const checkText = textChecker(archive, every("texts", DATA.texts), ids.texts, attempt, has);
-    /** Checks a kind of the setup or the history against everything else. */
-    async function checked<K extends SetupKind | HistoryKind>(kind: K, more?: (record: RecordOf<K>) => void): Promise<void> {
+    /** Checks a kind after the data against everything else. */
+    async function checked<K extends SetupKind | LaterKind>(kind: K, more?: (record: RecordOf<K>) => void): Promise<void> {
       const schema = SCHEMAS[kind] as unknown as z.ZodType<RecordOf<K>>;
       await each(records(kind, attempt), ({ raw, record }) => {
         attempt(() => {
@@ -212,7 +213,7 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     for (const kind of SETUP_KINDS)
       await (kind === "changes" ? checked(kind, (change) => checkChange(change, schema, ids.files, tableOfFile, tableOfRow)) : checked(kind));
     if (problems.length > 0) return;
-    for (const kind of HISTORY_KINDS) {
+    for (const kind of LATER_KINDS) {
       await checked(kind);
       if (kind === "jobs") checkConversations(attempt);
     }
@@ -222,6 +223,7 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
 
     return {
       workspace: manifest.workspace,
+      address: manifest.address,
       tables,
       fields,
       rows,
@@ -234,7 +236,7 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
         ({ id, size, sha256 }) => ({ id, size, bytes: bytesOf(archive, { name: textEntry(id), size, sha256 }) }),
       ),
       ...(Object.fromEntries(SETUP_KINDS.map((kind) => [kind, again(kind)])) as unknown as { [K in SetupKind]: Stream<SetupRecord<K>> }),
-      ...(Object.fromEntries(HISTORY_KINDS.map((kind) => [kind, every(kind, HISTORY[kind] as z.ZodType)])) as unknown as HistoryModel),
+      ...(Object.fromEntries(LATER_KINDS.map((kind) => [kind, every(kind, LATER[kind] as z.ZodType)])) as unknown as HistoryModel & InstallModel),
     };
   }
 

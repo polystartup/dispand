@@ -49,7 +49,8 @@ type Pending = {
   at: number;
 };
 
-const https = (value: string | null) => {
+/** `value` when it is an address a client may have, or be sent back to: over https, with no fragment. */
+export const httpsAddress = (value: string | null) => {
   if (!value || value.length > MAX_FIELD) return undefined;
   try {
     const url = new URL(value);
@@ -77,7 +78,7 @@ export function parseAuthorize(url: URL, appUrl: string): Omit<Pending, "at"> | 
   const params = url.searchParams;
   const keys = [...params.keys()];
   if (new Set(keys).size !== keys.length) return undefined;
-  const clientId = https(params.get("client_id"));
+  const clientId = httpsAddress(params.get("client_id"));
   const redirectUri = backTo(params.get("redirect_uri"));
   const codeChallenge = params.get("code_challenge");
   const state = params.get("state") ?? undefined;

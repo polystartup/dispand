@@ -94,6 +94,7 @@ const FILES = [
 
 const model = (over: Partial<ArchiveModel> = {}): ArchiveModel => ({
   workspace: "Acme",
+  address: "https://dispand.example.com",
   tables: TABLES,
   fields: FIELDS,
   rows: each(ROWS),

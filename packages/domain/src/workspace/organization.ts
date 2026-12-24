@@ -260,7 +260,7 @@ const restoreMember = orgOwnerProcedure.input(UserId).handler(async ({ context, 
 });
 
 /** Days kept: 1 to 3650 (ten years). */
-const Days = z.number().int().min(1).max(3650);
+export const Days = z.number().int().min(1).max(3650);
 
 /**
  * The organization's data retention: days a deleted person is kept before the nightly purge, days

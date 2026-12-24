@@ -23,7 +23,7 @@ import {
   type ArchiveModel,
   ID,
   GONE,
-  HISTORY_KINDS,
+  LATER_KINDS,
   isHistory,
   type Kind,
   kindOf,
@@ -36,7 +36,7 @@ import {
   SETUP_KINDS,
   type SetupKind,
 } from "./format.ts";
-import { HISTORY } from "./history.ts";
+import { LATER } from "./history.ts";
 import { DISTINCT, IDS, inCode } from "./ids.ts";
 import { LONG } from "./long.ts";
 import { joined, partsOf } from "./parts.ts";
@@ -52,6 +52,7 @@ import {
   HASH,
   MARK,
   past,
+  person,
   put,
   readBack,
   readHistory,
@@ -111,17 +112,17 @@ test("each trigger keeps its times: what was on, where a poll was and what still
 
 test("an archive with none of the setup's entries reads as a workspace without one; a kind's count and entry go together", async () => {
   const before = await written();
-  for (const kind of [...SETUP_KINDS, ...HISTORY_KINDS]) before.bytes.delete(recordsEntry(kind));
+  for (const kind of [...SETUP_KINDS, ...LATER_KINDS]) before.bytes.delete(recordsEntry(kind));
   // Nobody is left to own anything.
   for (const kind of ["tables", "fields", "rows", "files"] as const)
     forge(before, recordsEntry(kind), (text) => text.replaceAll(/"ownerId":"p\d"/g, '"ownerId":null'));
   editManifest(before, (m) => {
     m.entries = m.entries.filter((e) => before.bytes.has(e.name));
-    for (const kind of [...SETUP_KINDS, ...HISTORY_KINDS]) delete m.counts[kind];
+    for (const kind of [...SETUP_KINDS, ...LATER_KINDS]) delete m.counts[kind];
   });
   expect(manifestOf(before).format).toBe(1);
   expect(await readBack(before)).toEqual(Object.fromEntries(SETUP_KINDS.map((kind) => [kind, []])));
-  expect(await readHistory(before)).toEqual(Object.fromEntries(HISTORY_KINDS.map((kind) => [kind, []])));
+  expect(await readHistory(before)).toEqual(Object.fromEntries(LATER_KINDS.map((kind) => [kind, []])));
   const uncounted = await written();
   editManifest(uncounted, (m) => delete m.counts.agents);
   expect(await problems(uncounted)).toEqual([{ key: "archive.count", values: { entry: "workspace/agents.jsonl", listed: 0 } }]);
@@ -136,7 +137,7 @@ const ids = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `
 const HOSTILE: Record<SetupKind, { id: string; named?: [at: string, id: string, inMap?: string]; over: [at: string, value: unknown, max: number] }> = {
   people: { id: "p1", over: ["email", "x".repeat(255), 254] },
   invitations: { id: "in1", named: ["inviterId", "p9"], over: ["email", "x".repeat(255), 254] },
-  runners: { id: "rn1", over: ["name", "x".repeat(101), 100] },
+  runners: { id: "rn1", named: ["ownerId", "p9"], over: ["name", "x".repeat(101), 100] },
   harnesses: { id: "h1", named: ["runnerId", "rn9"], over: ["maxWorking", 101, 100] },
   marketplaces: { id: "mk1", named: ["ownerId", "p9"], over: ["url", "x".repeat(2001), 2000] },
   plugins: { id: "pl1", named: ["marketplaceId", "mk9"], over: ["description", "x".repeat(1025), 1024] },
@@ -176,7 +177,12 @@ test(
           key: "archive.noRecord",
           values: { record: id, at: named[2] ?? named[0], id: named[1] },
         });
-      else expect(Object.keys(IDS[kind]), kind).toEqual([]);
+      // A long text has a test of its own, below.
+      else
+        expect(
+          Object.values(IDS[kind]).filter((to) => to !== "texts"),
+          kind,
+        ).toEqual([]);
       // Fields of a change that aren't there are left out, however many.
       expect(await forged(kind, id, (r) => put(r, over[0], over[1]), kind === "changes"), kind).toEqual([
         { key: "archive.limit", values: { record: id, at: over[0], max: over[2] } },
@@ -199,34 +205,32 @@ test("an unknown key is refused at any depth, and an id of another kind isn't on
   ]);
 });
 
-test("each id a record holds is checked: every place of the map, set to one that isn't there", { timeout: 120_000 }, async () => {
+test.each([...SETUP_KINDS, ...LATER_KINDS])("each id a record of %s holds is checked: every place of the map, set to one that isn't there", async (kind) => {
   const model = { ...setup(), ...history() };
-  for (const kind of [...SETUP_KINDS, ...HISTORY_KINDS]) {
-    for (const at of Object.keys(IDS[kind])) {
-      // A long text has a test of its own, below.
-      if (IDS[kind][at] === "texts") continue;
-      // The first record that holds an id there, and where in it.
-      const places = (value: unknown, [step, ...rest]: string[], path: string[] = []): string[] => {
-        if (step === undefined) return kindOf(value) ? [path.join(".")] : [];
-        const list = step.endsWith("[]");
-        const name = list ? step.slice(0, -2) : step;
-        const next = (value as Record<string, unknown> | null | undefined)?.[name];
-        if (list) return Array.isArray(next) ? next.flatMap((v, i) => places(v, rest, [...path, name, String(i)])) : [];
-        return places(next, rest, [...path, name]);
-      };
-      const found = (model[kind] as { id: string }[]).map((r) => [r.id, places(r, at.split("."))[0]] as const).find(([, path]) => path !== undefined);
-      if (!found) throw new Error(`the fixture holds no id at ${kind} ${at}`);
-      const held = found[1]!.split(".").reduce((value, key) => (value as Record<string, unknown>)[key], model[kind].find((r) => r.id === found[0]) as unknown);
-      const missing = (held as string).replace(/\d+$/, "99");
-      const to = kindOf(missing);
-      // An edit of a table leaves the ids of a field that is gone where they are.
-      const mends = to === "fields" && (!isHistory(kind) || ["jobs", "versions", "widgets"].includes(kind));
-      expect(await forged(kind, found[0], (r) => put(r, found[1]!, missing), mends), `${kind} ${at}`).toContainEqual(
-        to === "tables"
-          ? { key: "archive.noTable", values: { record: found[0], id: missing } }
-          : { key: "archive.noRecord", values: { record: found[0], at, id: missing } },
-      );
-    }
+  for (const at of Object.keys(IDS[kind])) {
+    // A long text has a test of its own, below.
+    if (IDS[kind][at] === "texts") continue;
+    // The first record that holds an id there, and where in it.
+    const places = (value: unknown, [step, ...rest]: string[], path: string[] = []): string[] => {
+      if (step === undefined) return kindOf(value) ? [path.join(".")] : [];
+      const list = step.endsWith("[]");
+      const name = list ? step.slice(0, -2) : step;
+      const next = (value as Record<string, unknown> | null | undefined)?.[name];
+      if (list) return Array.isArray(next) ? next.flatMap((v, i) => places(v, rest, [...path, name, String(i)])) : [];
+      return places(next, rest, [...path, name]);
+    };
+    const found = (model[kind] as { id: string }[]).map((r) => [r.id, places(r, at.split("."))[0]] as const).find(([, path]) => path !== undefined);
+    if (!found) throw new Error(`the fixture holds no id at ${kind} ${at}`);
+    const held = found[1]!.split(".").reduce((value, key) => (value as Record<string, unknown>)[key], model[kind].find((r) => r.id === found[0]) as unknown);
+    const missing = (held as string).replace(/\d+$/, "99");
+    const to = kindOf(missing);
+    // An edit of a table leaves the ids of a field that is gone where they are.
+    const mends = to === "fields" && (!isHistory(kind) || ["jobs", "versions", "widgets"].includes(kind));
+    expect(await forged(kind, found[0], (r) => put(r, found[1]!, missing), mends), `${kind} ${at}`).toContainEqual(
+      to === "tables"
+        ? { key: "archive.noTable", values: { record: found[0], id: missing } }
+        : { key: "archive.noRecord", values: { record: found[0], at, id: missing } },
+    );
   }
 });
 
@@ -423,7 +427,7 @@ test("properties a record doesn't have are never written, at any depth", async (
   expect(await readBack(archive)).toEqual(setup());
 });
 
-const RECORDS: Record<Kind, z.core.$ZodType> = { ...DATA_RECORDS, ...SETUP, ...HISTORY };
+const RECORDS: Record<Kind, z.core.$ZodType> = { ...DATA_RECORDS, ...SETUP, ...LATER };
 /** Every place of a schema with the schema there, each form of a union included, the paths as the map writes them. */
 function* placesOf(schema: z.core.$ZodType, path = ""): Generator<{ path: string; schema: z.core.$ZodType }> {
   if (schema instanceof z.core.$ZodPipe)
@@ -450,6 +454,8 @@ const OWN_IDS = new Set([
   "fields choices[].id",
   "pluginTables definition.fields[].choices[].id",
   "secrets value.entered.client_id",
+  // A provider's own names for itself and a person, and an app's document's.
+  ...["accounts providerId", "accounts accountId", "clients discoveryId", "clients softwareId", "resources signingKeyId"],
 ]);
 /** Places whose content no schema says: `checkCells` reads cells. JSON someone else defines is a text. */
 const OPAQUE = ["changes after", "changes before", "rows cells"];
@@ -513,6 +519,7 @@ test("what a workspace has one of is refused twice", async () => {
     setup();
   for (const [found, record, at] of [
     [await repeated("people", { ...people[0]!, id: "p3" }), "p3", "email"],
+    [await repeated("people", { ...people[0]!, id: "p3", email: "other@example.com" }), "p3", "owner"],
     [await repeated("invitations", { ...invitations[0]!, id: "in2" }), "in2", "email"],
     [await repeated("marketplaces", { ...marketplaces[0]!, id: "mk3" }), "mk3", "url"],
     [await repeated("plugins", { ...plugins[0]!, id: "pl4" }), "pl4", "entryName"],
@@ -1080,7 +1087,7 @@ test("a key no form of the record has is refused at the part that has it, whatev
 test("what the product stored before a limit, and runs with, is written as it is", async () => {
   const { people, tools, agents, plugins, marketplaces } = setup();
   const old = Array.from({ length: 250 }, (_, i) => `old_${i}`);
-  const named = (id: string, name: string, email: string) => ({ id, name, email, role: "member" as const, description: null });
+  const named = (id: string, name: string, email: string) => ({ id, name, email, role: "member" as const, description: null, ...person });
   const over = {
     people: [...people, named("p3", "x".repeat(250), "long@example.com"), named("p4", "", "empty@example.com"), named("p5", " \t", "blank@example.com")],
     // A name twice, as two that held the address's secret are once it is masked.

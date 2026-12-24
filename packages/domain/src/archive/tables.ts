@@ -4,23 +4,21 @@ import type { Kind } from "./format.ts";
 // every table the schema declares and fails for one that isn't here; the document lists them alike.
 
 export type Place =
-  /** In the archive: its data (`format`), its `setup`, or what happened and each person's own things (`history`). `as`: the kinds of the records, or the manifest. */
-  | { to: "format" | "setup" | "history"; as: Kind[] | "manifest"; which?: string }
-  /** Goes with its runner or its person: not in the archive yet. */
-  | { to: "runner" }
+  /**
+   * In the archive: its data (`format`), its `setup`, what happened and each person's own things (`history`), or what is bound to
+   * the install's people and address (`install`). `as`: the kinds of the records, or the manifest.
+   */
+  | { to: "format" | "setup" | "history" | "install"; as: Kind[] | "manifest"; which?: string }
   /** Never leaves the install. */
   | { to: "stays"; because: string };
 
-const RUNNER: Place[] = [{ to: "runner" }];
 const data = (...as: Kind[]): Place[] => [{ to: "format", as }];
 const setup = (...as: Kind[]): Place[] => [{ to: "setup", as }];
 const history = (...as: Kind[]): Place[] => [{ to: "history", as }];
+const install = (...as: Kind[]): Place[] => [{ to: "install", as }];
 const stays = (because: string): Place[] => [{ to: "stays", because }];
 
-const INSTALL = "It belongs to the install";
-const SIGNED = "Signed per install; passwords never leave it";
-const APPS = "Connected AI apps connect again: tokens are bound to the old address and stored as hashes";
-const PUSH = "Bound to the old install's notification key";
+const SIGNED = "Signed per install: everyone signs in again";
 const BRIEF = "It lasts minutes, and dies with its request or process";
 
 /** Where each table goes, by its name. One whose rows go to two places is in both, each with what it takes (`which`). */
@@ -91,8 +89,8 @@ export const TABLES: Record<string, Place[]> = {
     { to: "history", as: ["endedBudgets"], which: "A deleted trigger's (`endsAt`)" },
   ],
   model_prices: setup("prices"),
-  // Its name only.
-  runners: setup("runners"),
+  // The hash of its token among the secrets. What its CLIs and servers are, it says again as it connects.
+  runners: setup("runners", "secrets"),
 
   // On a person's own page only: the product refuses them on a workspace's.
   widgets: history("widgets"),
@@ -121,37 +119,35 @@ export const TABLES: Record<string, Place[]> = {
   audit: history("audit"),
   spending: history("spending"),
   spending_calls: history("calls"),
-
   notes: history("notes"),
 
-  notification_settings: RUNNER,
-  email_sends: RUNNER,
-  email_deliveries: RUNNER,
-  email_failure_deliveries: RUNNER,
-  subscription_enrollments: RUNNER,
-  subscription_limits: RUNNER,
-  subscription_plan_caps: RUNNER,
-  personal_grants: RUNNER,
+  account: install("accounts"),
+  organizations: install("organizations"),
+  organization_members: install("people"),
+  subscription_enrollments: install("enrollments"),
+  subscription_limits: install("enrollments"),
+  personal_grants: install("personalGrants"),
+  oauth_client: install("clients"),
+  oauth_resource: install("resources"),
+  oauth_client_resource: install("clientResources"),
+  oauth_refresh_token: install("refreshTokens"),
+  oauth_access_token: install("accessTokens"),
+  oauth_consent: install("consents"),
+  oauth_client_assertion: install("assertions"),
+  connector_grants: install("connections"),
+  push_keys: install("pushKeys"),
+  push_subscriptions: install("pushSubscriptions"),
+  push_deliveries: install("pushDeliveries"),
+  push_failure_deliveries: install("pushDeliveries"),
+  note_push_deliveries: install("pushDeliveries"),
+  notification_settings: install("notificationSettings"),
+  email_sends: install("emailSends"),
+  email_deliveries: install("emailDeliveries"),
+  email_failure_deliveries: install("emailDeliveries"),
 
   directory_skills: stays("A cache, read again by the next search: the community mark travels on each plugin and skill"),
-  organizations: stays(INSTALL),
-  organization_members: stays(INSTALL),
   session: stays(SIGNED),
-  account: stays(SIGNED),
   verification: stays(SIGNED),
-  oauth_client: stays(APPS),
-  oauth_resource: stays(APPS),
-  oauth_client_resource: stays(APPS),
-  oauth_refresh_token: stays(APPS),
-  oauth_access_token: stays(APPS),
-  oauth_consent: stays(APPS),
-  oauth_client_assertion: stays(APPS),
-  connector_grants: stays(APPS),
-  push_keys: stays(PUSH),
-  push_subscriptions: stays(PUSH),
-  push_deliveries: stays(PUSH),
-  push_failure_deliveries: stays(PUSH),
-  note_push_deliveries: stays(PUSH),
   runner_pair_requests: stays(BRIEF),
   subscription_challenges: stays(BRIEF),
   spending_reservations: stays(BRIEF),

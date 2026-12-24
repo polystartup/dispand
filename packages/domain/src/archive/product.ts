@@ -1,9 +1,11 @@
-import { Answer, QuestionPayload } from "@dispand/runner-protocol";
+import { createECDH } from "node:crypto";
+import { Answer, PlanLimits, QuestionPayload } from "@dispand/runner-protocol";
 import { z } from "zod";
 import { AgentFields } from "../agents/procedures.ts";
 import { MAX_REMEMBERED } from "../agents/remember.ts";
 import { Permission } from "../agents/tool-ask.ts";
 import { ShowInput } from "../artifacts/show.ts";
+import { httpsAddress } from "../connector/connect.ts";
 import { PendingAction } from "../db/jsonb.ts";
 import { ChatSelection, CloudFields, cloudRefusal, takesTemperature } from "../harnesses/model.ts";
 import { ClaudeFields, CodexFields } from "../harnesses/procedures.ts";
@@ -19,6 +21,7 @@ import { fieldsProblem } from "../plugins/definition-shape.ts";
 import { AgentFrontmatter, MAX_DEFINITIONS } from "../plugins/definitions.ts";
 import { MAX_JSON_BYTES, MAX_RUNNER_BYTES } from "../plugins/fs.ts";
 import { SourceUrl } from "../plugins/marketplace-procedures.ts";
+import { SubscribeInput } from "../push/procedures.ts";
 import { Name as RunnerName } from "../runners/procedures.ts";
 import { checkFiles, PackageError } from "../skills/package.ts";
 import { BudgetInput, JobLimitInput, PriceInput, TimeZoneInput } from "../spending/procedures.ts";
@@ -31,12 +34,14 @@ import { Headers, MAX_HEADERS, Name as ToolName, Url } from "../tools/store.ts";
 import { DoneWhen, JOB, takesItems, TriggerConfig, TriggerFields } from "../triggers/model.ts";
 import { SigningSecret } from "../triggers/procedures.ts";
 import { MAX_WAITING_DELIVERIES, MAX_WEBHOOK_BODY_BYTES } from "../triggers/webhooks.ts";
+import { DisplayName } from "../text.ts";
 import { ChatText, definitionProblem, SaveInput } from "../workflows/procedures.ts";
 import { cronProblem, knownTimezone } from "../workflows/schedule.ts";
 import { Email, Invited } from "../workspace/invitations.ts";
+import { Days } from "../workspace/organization.ts";
 import { Checkpoint } from "../workspace/procedures.ts";
 import { Description as Profile } from "../workspace/profile.ts";
-import type { HistoryKind, SetupKind } from "./format.ts";
+import type { LaterKind, SetupKind } from "./format.ts";
 import type { HistoryRecord, RecordOf } from "./history.ts";
 import type { Known } from "./known.ts";
 import type { SetupRecord } from "./setup.ts";
@@ -169,15 +174,27 @@ const writesProblem = (items: { input: string | { textId: string } }[], at: stri
     ? { at, max: MAX_PROPOSAL }
     : undefined;
 
-/** The check of a kind only the engine writes: nothing validates it as it is made, so its own schema is all it is held to. */
+/** Whether a private key is that of a public one, as `web-push` makes a pair. */
+function isPair({ publicKey, privateKey }: { publicKey: string; privateKey: string }): boolean {
+  const pair = createECDH("prime256v1");
+  try {
+    pair.setPrivateKey(privateKey, "base64url");
+  } catch {
+    // No number of the curve.
+    return false;
+  }
+  return pair.getPublicKey("base64url") === publicKey;
+}
+
+/** The check of a kind only the engine writes, or the sign-in's library: nothing validates it as it is made, so its own schema is all it is held to. */
 export const engineWritten = { none: (): Problem => undefined };
 
-type Check<K extends SetupKind | HistoryKind> = (record: RecordOf<K>, known: Known) => Problem;
+type Check<K extends SetupKind | LaterKind> = (record: RecordOf<K>, known: Known) => Problem;
 /**
  * The checks of each kind's records, each by its name, in order: the first problem is the one said. A kind without one doesn't
  * compile. Of each, `product.test.ts` makes the state it refuses through the product, or says why the product never stores it.
  */
-export const PRODUCT: { [K in SetupKind | HistoryKind]: Record<string, Check<K>> } = {
+export const PRODUCT: { [K in SetupKind | LaterKind]: Record<string, Check<K>> } = {
   // A name from before it had a limit, or none, is kept as it is.
   people: { fields: (person) => said(z.object({ email: Email, description: Profile.nullable() }), person) },
   invitations: { fields: (invitation) => said(Invited, invitation) },
@@ -455,10 +472,44 @@ export const PRODUCT: { [K in SetupKind | HistoryKind]: Record<string, Check<K>>
   },
   // A person's choice of a page alone, which is there.
   pins: engineWritten,
+  // Better Auth's: the hash of a password it checked, or what a provider gave.
+  accounts: engineWritten,
+  organizations: {
+    name: ({ name }) => said(DisplayName, name, "name"),
+    retention: (organization) => said(z.object({ personRetentionDays: Days, auditRetentionDays: Days, contentRetentionDays: Days }), organization),
+  },
+  enrollments: {
+    limits({ limits }) {
+      if (limits === null) return undefined;
+      const windows = limits.windows.map((w) => ({ ...w, resetsAt: w.resetsAt ?? undefined, model: w.model ?? undefined }));
+      return said(PlanLimits, { windows, reached: limits.reached }, "limits");
+    },
+  },
+  // Made and renewed at each use.
+  personalGrants: engineWritten,
+  // The rest is what its document says, which the provider's plugin checked as it read it.
+  clients: { identifier: ({ identifier }) => (httpsAddress(identifier) ? undefined : { at: "identifier" }) },
+  // The provider's plugin alone writes these.
+  resources: engineWritten,
+  clientResources: engineWritten,
+  refreshTokens: engineWritten,
+  accessTokens: engineWritten,
+  consents: engineWritten,
+  assertions: engineWritten,
+  // Of an app and a workspace its person may open, with a label Dispand derives.
+  connections: engineWritten,
+  pushKeys: { pair: (keys) => (isPair(keys) ? undefined : { at: "privateKey" }) },
+  pushSubscriptions: { fields: (subscription) => said(SubscribeInput, subscription) },
+  // The sender's log.
+  pushDeliveries: engineWritten,
+  // Switches alone.
+  notificationSettings: engineWritten,
+  emailSends: engineWritten,
+  emailDeliveries: engineWritten,
 };
 
 /** The first of its kind's checks a record fails. */
-export function productProblem<K extends SetupKind | HistoryKind>(kind: K, record: RecordOf<K>, known: Known): Problem {
+export function productProblem<K extends SetupKind | LaterKind>(kind: K, record: RecordOf<K>, known: Known): Problem {
   for (const check of Object.values<Check<K>>(PRODUCT[kind])) {
     const problem = check(record, known);
     if (problem) return problem;
@@ -467,7 +518,7 @@ export function productProblem<K extends SetupKind | HistoryKind>(kind: K, recor
 }
 
 /** What the product counts across records as it makes one: the most there may be for one `of`; null for a record that isn't counted. */
-export const COUNTS: { [K in SetupKind | HistoryKind]?: { at: string; max: number; of: (record: RecordOf<K>, known: Known) => unknown[] | null } } = {
+export const COUNTS: { [K in SetupKind | LaterKind]?: { at: string; max: number; of: (record: RecordOf<K>, known: Known) => unknown[] | null } } = {
   pages: { at: "pages", max: MAX_PAGES, of: () => [] },
   ownPages: { at: "ownPages", max: MAX_PAGES, of: (p) => [p.ownerId] },
   // A removed one isn't live.

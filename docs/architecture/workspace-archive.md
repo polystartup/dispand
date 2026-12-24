@@ -2,8 +2,9 @@
 
 One archive holds a workspace's data, for its owner to load into an empty workspace of another Dispand install. Only the
 format and its encrypted container exist so far (`packages/domain/src/archive/`): no export or import yet. It holds the
-workspace's data (tables, fields, rows and files), its setup, secrets included, and its history with each person's own
-things, so that the workspace works after an import as it did, and a person finds what they had. **It holds secrets in plain text, and is only ever written inside the encrypted container** (below).
+workspace's data (tables, fields, rows and files), its setup, secrets included, its history with each person's own
+things, and what its install ties to its people and its address, so that the workspace works after an import as it did, and a
+person finds what they had. **It holds secrets in plain text, and is only ever written inside the encrypted container** (below).
 
 It is a documented model, not a copy of the database: one record per thing a person recognises, named by ids local to the
 archive. An import builds every database value from a parsed record and makes new ids; it never copies a column or an id
@@ -20,9 +21,10 @@ The format writes to and reads from named entries (`EntryWriter`, `EntryReader` 
 | `workspace/tables.jsonl`, `fields.jsonl`, `rows.jsonl`, `files.jsonl` | One JSON record per line |
 | `files/<file id>` | A file's bytes: one in a cell, in a skill, in a plugin, or that a conversation or a tool brought |
 | `workspace/texts.jsonl`, `texts/<text id>` | The texts too long for the record they are of (below), and each one's bytes, in UTF-8 |
-| `workspace/<kind>.jsonl` | The setup, then the history, one entry per kind (below) |
+| `workspace/<kind>.jsonl` | The setup, the history, then what is bound to the install, one entry per kind (below) |
 | `secrets/secrets.jsonl` | The setup's secrets, each with the record it is of |
-| `manifest.json` | Written last: `format`, `writtenBy` (the build), `createdAt`, `workspace` (its name), `counts` of each kind, the number of `choices` of all fields, and `entries`: the `name`, `size` in bytes and `sha256` of the README and of each entry of records. A file's and a long text's are in their records, so that the manifest is as small whatever the workspace holds |
+| `secrets/<kind>.jsonl` | The kinds bound to the install whose records hold a secret (`holdsSecrets`): no value of theirs is ever in a problem or a repair |
+| `manifest.json` | Written last: `format`, `writtenBy` (the build), `createdAt`, `workspace` (its name), `address` (the public address of the install it comes from), `counts` of each kind, the number of `choices` of all fields, and `entries`: the `name`, `size` in bytes and `sha256` of the README and of each entry of records. A file's and a long text's are in their records, so that the manifest is as small whatever the workspace holds |
 
 ## Records
 
@@ -113,7 +115,9 @@ These kinds may pass it, each character counted at six bytes:
 | `secrets` | 101 MB | An answer of 16 MiB of a sign-in's server |
 | `skills` | 1.6 MB | The paths of 500 files, twice |
 | `events` | 246 MB | A row's cells before and after |
-| Any other of the history with a text or JSON | 246 MB, a record's ceiling | What it holds of a row, a step's outputs, a session's prompt: any over 1,000,000 characters is an entry of its own |
+| `people` | 7.2 MB | A picture |
+| `accounts` | 18 MB | The three tokens a provider gave |
+| Any other of the history, or bound to the install, with a text or JSON | 246 MB, a record's ceiling | What it holds of a row, a step's outputs, a session's prompt: any over 1,000,000 characters is an entry of its own |
 
 Any other fits a line. They are split rather than moved to files, as what a page's code names is checked with its record.
 
@@ -123,9 +127,9 @@ Any other fits a line. They are split rather than moved to files, as what a page
 
 | Kind | Ids | A record holds |
 | --- | --- | --- |
-| `people` | `p1` | Everyone in the workspace, and whoever else a record names: display name, e-mail address, role (`null` once they left) and profile, nothing else. Every other record names people by these ids (`ownerId`, `setById`…), so that a later install can give things back to whoever joins with that address |
+| `people` | `p1` | Everyone in the workspace, and whoever else a record names: display name, e-mail address, whether it was verified, role (`null` once they left) and role in the organization, profile, picture, language, whether they last worked here (`lastHere`), when they were deleted and whether by this organization (`archived`), and their times. How they sign in is in `accounts`. Every other record names people by these ids (`ownerId`, `setById`…), so that a later install can give things back to whoever joins with that address |
 | `invitations` | `in1` | One not accepted yet: address, role, who sent it and when it expires. Never its token, so its link is sent again |
-| `runners` | `rn1` | A machine's name, so that what ran on one runner stays together once it is paired again |
+| `runners` | `rn1` | A machine: its name, who paired it, the last of its events handled (`lastSeq`), when it was paired and revoked. With the hash of its token among the secrets, it reconnects with the token it has; what its CLIs and servers are, it says again as it does |
 | `harnesses` | `h1` | A CLI on a runner, or a provider's API, with its settings |
 | `marketplaces` | `mk1` | Where it is read from. Its list of plugins is read again |
 | `plugins` | `pl1` | See below |
@@ -172,8 +176,9 @@ Any other fits a line. They are split rather than moved to files, as what a page
   product takes an answer (`oauthClient` and `oauthTokens` of each issuer, `oauthDiscovery`).
 - **Secrets** are given already opened: the format opens and seals nothing. A record names whose it is, the `field`, and for
   a header its name and the `origin` it was sealed under, which must be the tool's. A model's address with a user name or a
-  password must be the one its harness shows, without them, so that prompts and keys go nowhere else. A webhook's URL
-  travels as its hash, all that is kept. No problem holds a secret's value.
+  password must be the one its harness shows, without them, so that prompts and keys go nowhere else. A webhook's URL and a
+  runner's token (`runnerTokenHash`; none for one revoked or not paired yet) travel as their hashes, all that is kept. No problem
+  holds a secret's value.
 - **A plugin's own address of its tool** (`upstream.url`) is a template where a parameter's name says it holds a secret, even
   if it holds none (`?design=compact`). The whole one is then a secret, `pluginUrl`: an import keeps that under the owner's, so
   that a reset gives it back and the plugin's next update finds no change it didn't make. When it has a setting's place in it
@@ -249,7 +254,7 @@ transcripts and setup steps, that is the only order there is.
   An artifact, and a Job that is only shown, are read with their reader's own rights. A checkpoint's root is of many Jobs, and one
   that is opened again leaves it for a new one: which root its question names is not held to its Job's.
 - **What is gone keeps an id of its own**, `x1`, where the product still names it: a deleted agent that spent, a row an event
-  changed, a runner's session, a personal subscription's enrollment, which stays in its install. It names no record, and says only that two
+  changed, a runner's session, a personal subscription's enrollment since ended. It names no record, and says only that two
   places name the same thing. A place where the database itself clears the name is `null`.
 - **A text names a thing by its mark**, as a page's code does: an import puts the new id there, so that a session goes on with ids that
   are. JSON that an agent, a tool or a model made is the text of it. A cell that an event keeps is a value, as in a row. What a provider signed (`raw`: a model's reasoning) and the
@@ -258,14 +263,56 @@ transcripts and setup steps, that is the only order there is.
   here; `marked`, for the address and account it has here; `current` of a poll's Job, whether its trigger still makes the call that read its item, which
   running it again asks; `agentChanged`, whether an agent changed since its person last wrote.
 - **A Job goes on from where it was**: its root's count, its queue, the question it waits on, the call that was running, which is never
-  run again. A CLI's session has no record, as it is on its runner. Its token, its trace and the connection its start went on don't travel.
+  run again. A CLI's session has no record, as it is on its runner. The Job's token, its trace and the connection its start went on don't travel.
 - **An action of the Audit this version doesn't know** stays, as `{"earlier": <its name>}`. A row is never refused for its action.
 - **What a deferred trigger waits for** is told once: by `changes` for a row's change, by `items` for a poll's or a webhook's, and by
   `eventFires` for a Job's.
 
+## What is bound to the install
+
+`install.ts` holds the schemas. They are what an install ties to its people and its own address: with them, on an install that holds
+only this workspace, people sign in as before, runners reconnect, and connected apps and notifications go on. Which of them an
+import writes depends on what the receiving install already holds, and isn't said here. Every kind is a stream, as the history's.
+
+| Kind | Ids | A record holds |
+| --- | --- | --- |
+| `accounts` ° | `ac1` | A way a person signs in: the hash of their password, or a provider's account with the tokens it gave. `accountId` is `null` where the product keeps the person's own id there |
+| `organizations` | `or1` | At most one: its name, its limit on files (`null` for none) and the three retention periods. Who is in it is with each person |
+| `enrollments` | `en1` | A person's own subscription on a runner's CLI, with its plan's limits as last reported |
+| `personalGrants` | `ps1` | What lets a step spend one, for minutes |
+| `clients` ° | `cl1` | An AI app, by its `identifier` (its `client_id`), as its own document describes it |
+| `resources`, `clientResources` | `rs1`, `cr1` | What tokens are for: the install's `/mcp`, by its whole address; and which app may ask for it |
+| `connections` | `cg1` | A person's connection of an app to the workspace, ended or not: `connector_grants` |
+| `refreshTokens` °, `accessTokens` ° | `rt1`, `at1` | A token by its hash, the connection it acts for (`connectionId`) and the addresses it is for (`resources`) |
+| `consents`, `assertions` | `cn1`, `as1` | What a person allowed an app; an app's signed proof already used, by its digest |
+| `pushKeys` ° | `pk1` | At most one: the key pair every browser subscribed with, the private one opened |
+| `pushSubscriptions` ° | `pb1` | A browser a person gets notifications in, its keys opened |
+| `pushDeliveries` | `pd1` | A question, a Job that failed or a note a browser was told of (`aboutId`), so that it isn't again |
+| `notificationSettings` | `ns1` | What a person hears about and how, and since when by e-mail. One who changed nothing has none |
+| `emailSends`, `emailDeliveries` | `es1`, `ed1` | When a person was last mailed about the workspace; a question or a Job that failed they were mailed, so that they aren't again |
+
+° In the `secrets/` folder.
+
+- **The address.** The manifest's `address` is the install's `BETTER_AUTH_URL`, as it is set there. The product makes of it the address
+  tokens name (`new URL("/mcp", address)`), so two installs have the same when that is equal: then the apps' tokens work as they
+  are. The addresses in `resources` and in tokens are kept whole, as an install whose address changed may have older ones.
+- **The history names them** by their ids: a step's and a call's `enrollmentId`, a question's `grantId`, a conversation's connection,
+  and the Audit's. One that is over and deleted is gone (`x1`), as any other.
+- **Only this workspace's.** An install may hold others: an export gives the connections of this one, with the tokens, consents and apps they
+  name, and the deliveries of its questions. A person's browsers and accounts are theirs whichever workspace they open.
+- **A browser's session stays.** `inSession` says that a token was issued in one: an access token dies with it, so an import leaves it
+  out and the app asks for another with its refresh token, which outlives it.
+- **Left out:** the answer kept for a refresh token presented twice in a minute (`rotation_replay_response`), sealed under the install's own
+  key and of no use after that minute; `reference_id` of an app, which the product never sets; and the bytes the organization's files take, counted again as they are loaded.
+
+```json
+{"id":"cg1","personId":"p1","clientId":"cl1","label":"Claude","createdAt":"2026-03-03T08:00:00.000Z","endedAt":null,"endReason":null}
+{"id":"en1","runnerId":"rn1","personId":"p1","harness":"codex","identity":"sha256:5f1c…","signInNeeded":false,"createdAt":"2026-03-02T08:00:00.000Z","limits":null}
+```
+
 ## Writing
 
-`writeArchive` streams rows, items, changes, the history and files' bytes. It makes each record key by key, so nothing else an object
+`writeArchive` streams rows, items, changes, the history, what is bound to the install and files' bytes. It makes each record key by key, so nothing else an object
 carries is written, and checks it with the reader's schemas. It splits a record only when it would pass
 the ceiling of a line.
 
@@ -362,6 +409,10 @@ proposals, setup steps, ended budgets, memories and their revisions, own pages a
 alone writes, so its records are held to their own schemas (`engineWritten` in `product.ts`): roots, messages, reads, transcripts,
 spending, calls, conflicts, fires, events and what each did, polls and the Audit. What retention emptied is taken empty.
 
+Of what is bound to the install: the organization's name and periods, a subscription's limits as a runner may report them, an app's address as
+the connect page takes it, a browser's subscription, and that the notification keys are a pair. The rest is made by the
+sign-in's library and its OAuth provider, and held to its schema: a token is a hash or nothing, never one in clear.
+
 What the product refuses at creation but may keep later isn't checked: a poll whose action its server dropped, an agent's effort
 on a model that has none any more, a consult its agent's rights no longer allow, a key that no longer opens. Nor is what stops a
 new page (an `onclick` attribute, which never runs). A plugin's files are held to what keeps them: a skill site's to a package for each
@@ -391,6 +442,13 @@ own, and no kind has a number of records: what the reader keeps of them all is o
 | A file | 11 MiB | 11 MiB for a plugin's native files together, 10 for an upload |
 | Values in a `SKILL.md`'s frontmatter | 50,000 of the marks that part them | None but the file's 2 MiB: a million of them take 1 GB as YAML |
 | A list the product sets no limit to | 100,000 items | None |
+| A provider's token of a person's account | 1,000,000 characters | None: the product asks no provider |
+| A person's picture | 1,000,000 characters in its record, an entry of its own past that | None |
+| A text of an app's document, an address or a scope a token names | 6,144 characters | 5 KiB for the whole document |
+| An app's address (`identifier`) | 512 characters | The same (`MAX_FIELD`) |
+| A browser's address; each of its keys | 2,048; 256 characters | The same |
+| A subscription's windows | 10 | The same (`MAX_PLAN_WINDOWS`) |
+| The install's address | 2,000 characters | None |
 | The manifest | 64 KiB | |
 
 Every size is in bytes; a limit in characters is one the product has on what a person types. A text past its limit is refused
@@ -418,7 +476,7 @@ from the archive. What it holds is a sum of the ceilings, whatever the archive:
 | **An import in all (`MOST_HELD_OPENING`)** | **546.3 MiB** |
 
 `heldBytes` (`checks.ts`) computes the first from the manifest's counts, before any record is read: a table takes 19 bytes, a
-field 17, a choice 15, a file 77, a tool 44, a step 57, a workflow or a version of one 38, a question 16, a Job, a session, a message or a proposal 12, a trigger 10, any other 8, and the most of 15 or 30 more for each record of one kind.
+field 17, a choice 15, a file 77, a tool 44, a step 57, a workflow or a version of one 38, a question 16, a Job, a session, a message or a proposal 12, a trigger 10, any other 8, those bound to the install included, and for each record of the one kind being checked, 15 more for each thing there is one of or that is counted, 60 at most.
 The writer computes it too, and refuses such a workspace before it writes anything. Two records are never held at once: every loop
 over them drops one before the next is read (`each`).
 
@@ -501,19 +559,18 @@ neither the setup's entries nor their counts reads as a workspace with none.
 `TABLES` (`tables.ts`) gives every table of the database its place, and a test fails for one it lacks:
 
 - **Format (tables, rows, files):** `tables`, `fields`, `rows`, `attachments`.
-- **Setup:** `user` (name, address, description; passwords never), `workspaces` (its name), `workspace_members` (roles), `workspace_invitations` (no token), `workspace_settings`, `harnesses`, `marketplaces`, `tools`, `plugins`, `plugin_files`, `plugin_native_files`, `skill_packages`, `skill_package_tools`, `skills`, `skill_files`, `skill_file_upstream`, what a plugin's keep of it in `tables` and `fields`, `agents`, `agent_skills`, `agent_tools`, `agent_tables`, `agent_consults`, `agent_escalations`, `agent_native_plugins`, `agent_tool_decisions`, `triggers`, `schedules`, `poll_items`, `events` (those not yet matched or still waiting for a Job), `workflows` not deleted and their current `workflow_versions`, the workspace's `pages` and `page_versions`, shared `memories`, `spending_limits` but those of deleted triggers, `model_prices`, `runners` (name only).
+- **Setup:** `user`, `workspaces` (its name), `workspace_members` (roles), `workspace_invitations` (no token), `workspace_settings`, `harnesses`, `marketplaces`, `tools`, `plugins`, `plugin_files`, `plugin_native_files`, `skill_packages`, `skill_package_tools`, `skills`, `skill_files`, `skill_file_upstream`, what a plugin's keep of it in `tables` and `fields`, `agents`, `agent_skills`, `agent_tools`, `agent_tables`, `agent_consults`, `agent_escalations`, `agent_native_plugins`, `agent_tool_decisions`, `triggers`, `schedules`, `poll_items`, `events` (those not yet matched or still waiting for a Job), `workflows` not deleted and their current `workflow_versions`, the workspace's `pages` and `page_versions`, shared `memories`, `spending_limits` but those of deleted triggers, `model_prices`, `runners` (what its CLIs report is left out: it says it again).
 - **History and private records:** `events` but the changes of rows above, deleted `workflows`, earlier `workflow_versions` and those of deleted workflows, `spending_limits` of deleted triggers, a person's own `pages`, `widgets` (on those pages only), `page_pins`, private `memories`, `memory_revisions`, `runs`, `step_runs`, `messages`, `message_parts`, `artifacts`, `artifact_consents`, `conversation_reads`, `chat_queue`, `cloud_sessions`, `questions`, `proposals`, `setup_steps`, `plugin_conflicts`, `plugin_readings`, `roots`, `trigger_fires`, `schedule_fires`, `event_fires`, `polls`, `audit`, `spending`, `spending_calls`, `notes`.
-- **Follow their runner or person (a later piece that moves runners):** `notification_settings`, `email_sends`, `email_deliveries`, `email_failure_deliveries`, `subscription_enrollments`, `subscription_limits`, `subscription_plan_caps`,
-  `personal_grants`.
-- **Stay in the install:** `directory_skills` (a cache, read again by the next search: the community mark travels on each plugin and skill); `organizations`, `organization_members` (they belong to the install); `session`, `account`, `verification` (signed per install, and passwords never leave it); `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_refresh_token`, `oauth_access_token`, `oauth_consent`, `oauth_client_assertion`, `connector_grants` (connected AI apps connect again: tokens are bound to the old address and stored as hashes); `push_keys`, `push_subscriptions`, `push_deliveries`, `push_failure_deliveries`, `note_push_deliveries` (bound to the old install's notification key); `runner_pair_requests`, `subscription_challenges`, `spending_reservations` (they last minutes, and die with their request or process).
+- **Bound to the install:** `account`, `organizations`, `organization_members` (a person's role, with each), `subscription_enrollments`, `subscription_limits` (with its enrollment), `personal_grants`, `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_refresh_token`, `oauth_access_token`, `oauth_consent`, `oauth_client_assertion`, `connector_grants`, `push_keys`, `push_subscriptions`, `push_deliveries`, `push_failure_deliveries`, `note_push_deliveries`, `notification_settings`, `email_sends`, `email_deliveries`, `email_failure_deliveries`.
+- **Stay in the install:** `directory_skills` (a cache, read again by the next search: the community mark travels on each plugin and skill); `session`, `verification` (signed per install: everyone signs in again); `runner_pair_requests`, `subscription_challenges`, `spending_reservations` (they last minutes, and die with their request or process).
 
 ## What it never holds
 
-It does hold the workspace's secrets, in `secrets/secrets.jsonl` only, which is why it is only ever written inside an
-encrypted container. It never holds:
+It does hold the workspace's secrets, and what its people and apps sign in with, in the `secrets/` folder only, which is why it is
+only ever written inside an encrypted container. It never holds:
 
-- people's accounts, passwords and sessions, or anything of a person but their name, e-mail address, role and profile;
-- the tokens of runners and Jobs, pairing codes and invitations' tokens, or a sign-in to a tool that is still under way;
+- a password itself, a token of a runner, a Job or a connected app, only the hashes the product keeps, or a browser's session;
+- pairing codes and invitations' tokens, or a sign-in to Dispand or to a tool that is still under way;
 - the ids of the database, of users and of workspaces, but those below. Cells, files and other texts hold what people put in them, and are
   exported as they are.
 
@@ -541,6 +598,3 @@ What the product doesn't keep, an archive can't hold:
 - **Where native files were read, once a Job's update moved their plugin.** They travel instead. One case can't be told: an
   update to the same commit at another folder. The files read there don't have the digest approved, so an import leaves the
   plugin without native files until a manager approves it again.
-
-Not in it yet: what is bound to a runner or an install (runners' tokens, personal subscriptions, connected AI apps, notification
-keys). The history names them as gone.

@@ -1,7 +1,13 @@
+import { createHash } from "node:crypto";
 import { call } from "@orpc/server";
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { fakeModel, type Script } from "../cloud/test-model.ts";
+import { createAuth } from "../auth.ts";
+import { beginConnect, pressConnect } from "../connector/connect.ts";
+import { storedToken } from "../connector/grants.ts";
+import { connectorAuthHandler } from "../connector/oauth.ts";
+import { REFRESH_PREFIX } from "../connector/provider.ts";
 import { type Cell, MAX_CHOICES, MAX_FIELDS } from "../data/fields.ts";
 import { detectImage, sweepAttachments } from "../data/files.ts";
 import type { Subject as AskedSubject } from "../agents/remember.ts";
@@ -18,6 +24,8 @@ import { pollSource } from "../engine/kept-input.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { withoutCredentials } from "../harnesses/model.ts";
 import { writeMemory } from "../memory/store.ts";
+import { subscriptionKeysAad, vapidAad, vapidKeys } from "../push/keys.ts";
+import { PushSender } from "../push/sender.ts";
 import { shapeProblem } from "../plugins/definition-shape.ts";
 import { buildPage } from "../pages/build.ts";
 import { pinnedFiles } from "../plugins/runner-servers.ts";
@@ -28,19 +36,35 @@ import { platformToolCaller } from "../platform/cloud.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { agentsWithTables } from "../platform/rights.ts";
 import { removeRunContent } from "../retention/runs.ts";
+import { ORGANIZATION_HEADER } from "../workspace/authorize.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, jobIdentity, ownerContext, pendingQuestion, personContext, runEnded, runnerWithClis, whenRun } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
+import { confirmEnrollment } from "../runners/subscriptions.ts";
 import { contentDigest } from "@dispand/runner-protocol/digest";
 import { ofToolKey } from "../tools/cloud.ts";
 import { headerAad, originOf, splitSecretUrl, toolMark, urlAad } from "../tools/store.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
 import { type DoneWhen, INTERACTION, JOB, type TriggerConfig } from "../triggers/model.ts";
 import { MEMORY, RAN_ON } from "../workspace/private-reads.ts";
+import { memoryRateLimits } from "../connector/limits.ts";
 import { memoryArchive } from "./entries.ts";
-import { type ArchiveModel, HISTORY_KINDS, type HistoryKind, ID, type Kind, KINDS, recordsEntry, SETUP_KINDS, type SetupKind } from "./format.ts";
+import {
+  type ArchiveModel,
+  HISTORY_KINDS,
+  type HistoryKind,
+  ID,
+  INSTALL_KINDS,
+  type InstallKind,
+  type Kind,
+  KINDS,
+  recordsEntry,
+  SETUP_KINDS,
+  type SetupKind,
+} from "./format.ts";
 import type { HistoryModel, HistoryRecord } from "./history.ts";
 import { inCode } from "./ids.ts";
+import type { InstallModel, InstallRecord } from "./install.ts";
 import { COUNTS, engineWritten, PRODUCT } from "./product.ts";
 import { readArchive } from "./read.ts";
 import type { SetupModel, SetupRecord } from "./setup.ts";
@@ -191,7 +215,7 @@ async function historyOf(
     if (f.type === "consult") return { type: f.type, questionId: named("questions", f.questionId), outputs };
     if (f.type === "notes") return { type: f.type, pluginId: named("plugins", f.pluginId), readingId: named("releaseNotes", f.readingId), outputs };
     if (f.type === "stem") return { type: f.type, pluginId: named("plugins", f.pluginId), outputs };
-    return { type: f.type, grantId: named([], f.grantId) };
+    return { type: f.type, grantId: named("connections", f.grantId) };
   };
   const snapshot = (s: db.AgentSnapshot, revision: number | undefined): HistoryRecord<"jobs">["agent"] => ({
     ...{ agentId: named("agents", s.id), name: s.name, harnessId: named("harnesses", s.harnessId), systemPrompt: s.systemPrompt },
@@ -320,7 +344,7 @@ async function historyOf(
     ...{ job: ["jobs"], root: ["roots"], question: ["questions"], consult: ["questions"], tool: ["tools"], skill: ["skills"], trigger: ["triggers"] },
     ...{ poll: ["polls", "triggers"], table: ["tables"], row: ["rows"], field: ["fields"], agent: ["agents"], harness: ["harnesses"], proposal: ["proposals"] },
     ...{ plugin: ["plugins"], marketplace: ["marketplaces"], memory: ["memories", "privateMemories"], artifact: ["artifacts"], page: ["pages", "ownPages"] },
-    ...{ user: ["people"], workflow: ["workflows", "deletedWorkflows"] },
+    ...{ user: ["people"], workflow: ["workflows", "deletedWorkflows"], connector: ["connections"] },
   };
   const DETAIL: Record<string, Kind[]> = {
     ...{
@@ -333,7 +357,13 @@ async function historyOf(
       rootId: ["roots"],
     },
     ...{ questionId: ["questions"], consultedJobId: ["jobs"], proposalId: ["proposals"], toolId: ["tools"], tableId: ["tables"], rowId: ["rows"] },
-    ...{ eventId: ["events", "changes"], memoryId: ["memories", "privateMemories"], grantId: [], enrollmentId: [], setupStepId: ["setupSteps"] },
+    ...{
+      eventId: ["events", "changes"],
+      memoryId: ["memories", "privateMemories"],
+      grantId: ["connections", "personalGrants"],
+      enrollmentId: ["enrollments"],
+      setupStepId: ["setupSteps"],
+    },
     ...{ rerunOfJobId: ["jobs"], noteId: ["notes"], attachmentId: ["files"] },
     ...{ elementId: ["agents", "tools", "triggers", "tables", "skills"], to: ["people"], from: ["people"] },
   };
@@ -446,7 +476,7 @@ async function historyOf(
         s.placement &&
         (s.placement.kind === "workspace"
           ? s.placement
-          : { kind: s.placement.kind, enrollmentId: named([], s.placement.enrollmentId), personId: named("people", s.placement.actorId) }),
+          : { kind: s.placement.kind, enrollmentId: named("enrollments", s.placement.enrollmentId), personId: named("people", s.placement.actorId) }),
       nativePlugins: s.nativePlugins?.map((p) => ({ pluginId: named("plugins", p.pluginId), name: p.name })) ?? null,
       narrowed: s.narrowed?.map((p) => ({ server: p.name, unasked: p.unasked, denied: p.denied ?? null })) ?? null,
       tokens: { input: s.inputTokens, output: s.outputTokens, cacheRead: s.cacheReadTokens, cacheWrite: s.cacheWriteTokens },
@@ -556,7 +586,7 @@ async function historyOf(
         harnessId: nameOrNull("harnesses", c.harnessId),
       },
       ...{ agentId: nameOrNull("agents", c.agentId), triggerId: nameOrNull("triggers", c.triggerId), personId: its("people", c.userId) },
-      enrollmentId: nameOrNull([], c.enrollmentId),
+      enrollmentId: nameOrNull("enrollments", c.enrollmentId),
     })),
     endedBudgets: rows.endedBudgets.map((b) => ({
       ...{ id: named("endedBudgets", b.id), kind: b.kind, triggerId: named([], b.triggerId!), name: b.name, period: b.period, cents: b.amountCents },
@@ -606,12 +636,17 @@ async function historyOf(
       },
       addresseeId: its("people", q.addresseeId),
       route: q.route && { hop: q.route.hop, reason: q.route.reason, triedIds: q.route.tried.map((id) => named("people", id)), left: q.route.left ?? null },
-      ...{ answerBy: when(q.answerBy), grantId: nameOrNull([], q.grantId) },
+      ...{ answerBy: when(q.answerBy), grantId: nameOrNull("personalGrants", q.grantId) },
       consent:
         q.consent &&
         (q.consent.state === "awaiting"
-          ? { state: q.consent.state, enrollmentId: named([], q.consent.enrollmentId) }
-          : { state: q.consent.state, enrollmentId: named([], q.consent.enrollmentId), personId: named("people", q.consent.userId), at: q.consent.at }),
+          ? { state: q.consent.state, enrollmentId: named("enrollments", q.consent.enrollmentId) }
+          : {
+              state: q.consent.state,
+              enrollmentId: named("enrollments", q.consent.enrollmentId),
+              personId: named("people", q.consent.userId),
+              at: q.consent.at,
+            }),
     })),
     proposals: rows.proposals.map((p) => ({
       ...{ id: named("proposals", p.id), ownerId: its("people", p.ownerId), jobId: job(p.runId), agentId: named("agents", p.agentId) },
@@ -818,6 +853,112 @@ async function historyOf(
   return Object.fromEntries(Object.entries(model).map(([kind, records]) => [kind, each(records as unknown[])])) as unknown as HistoryModel;
 }
 
+/** What the install holds for the workspace: its rows, numbered before anything names them. */
+async function numberInstall(at: Db, { number }: Numbered) {
+  return {
+    accounts: number("accounts", await at.select().from(db.account)),
+    organizations: number("organizations", await at.select().from(db.organizations)),
+    enrollments: number("enrollments", await at.select().from(db.subscriptionEnrollments)),
+    personalGrants: number("personalGrants", await at.select().from(db.personalGrants)),
+    clients: number("clients", await at.select().from(db.oauthClient)),
+    resources: number("resources", await at.select().from(db.oauthResource)),
+    clientResources: number("clientResources", await at.select().from(db.oauthClientResource)),
+    connections: number("connections", await at.select().from(db.connectorGrants)),
+    refreshTokens: number("refreshTokens", await at.select().from(db.oauthRefreshToken)),
+    accessTokens: number("accessTokens", await at.select().from(db.oauthAccessToken)),
+    consents: number("consents", await at.select().from(db.oauthConsent)),
+    assertions: number("assertions", await at.select().from(db.oauthClientAssertion)),
+    pushKeys: number("pushKeys", await at.select().from(db.pushKeys)),
+    pushSubscriptions: number("pushSubscriptions", await at.select().from(db.pushSubscriptions)),
+  };
+}
+
+async function installOf(
+  { db: at, secrets }: Context,
+  rows: Awaited<ReturnType<typeof numberInstall>>,
+  { named, nameOrNull, its }: Names,
+): Promise<InstallModel> {
+  const person = (id: string) => named("people", id);
+  const client = (clientId: string) => named("clients", rows.clients.find((c) => c.clientId === clientId)?.id ?? clientId);
+  const json = (value: unknown) => (value === null || value === undefined ? null : JSON.stringify(value));
+  const limits = await at.select().from(db.subscriptionLimits);
+  const issued = (t: (typeof rows.refreshTokens)[number] | (typeof rows.accessTokens)[number]) => ({
+    ...{ clientId: client(t.clientId), connectionId: nameOrNull("connections", t.referenceId), inSession: t.sessionId !== null, code: t.authorizationCodeId },
+    ...{ resources: t.resources, requestedUserInfoClaims: t.requestedUserInfoClaims, scopes: t.scopes, confirmation: json(t.confirmation) },
+    ...{ expiresAt: when(t.expiresAt), createdAt: when(t.createdAt), revoked: when(t.revoked) },
+  });
+  const model: { [K in InstallKind]: InstallRecord<K>[] } = {
+    accounts: rows.accounts.map((a) => ({
+      ...{ ...a, id: named("accounts", a.id), personId: person(a.userId), accountId: a.accountId === a.userId ? null : a.accountId },
+      ...{ accessTokenExpiresAt: when(a.accessTokenExpiresAt), refreshTokenExpiresAt: when(a.refreshTokenExpiresAt) },
+      ...{ createdAt: iso(a.createdAt), updatedAt: iso(a.updatedAt) },
+    })),
+    organizations: rows.organizations.map((o) => ({ ...o, id: named("organizations", o.id) })),
+    enrollments: rows.enrollments.map((e) => {
+      const held = limits.find((l) => l.enrollmentId === e.id);
+      const windows = held?.limits.windows.map((w) => ({ ...w, resetsAt: w.resetsAt ?? null, model: w.model ?? null })) ?? [];
+      return {
+        ...{ ...e, id: named("enrollments", e.id), runnerId: named("runners", e.runnerId), personId: person(e.userId), createdAt: iso(e.createdAt) },
+        limits: held ? { windows, reached: held.limits.reached, reportedAt: iso(held.reportedAt) } : null,
+      };
+    }),
+    personalGrants: rows.personalGrants.map((g) => ({
+      ...{ id: named("personalGrants", g.id), stepId: named("steps", g.stepRunId), runnerId: named("runners", g.runnerId) },
+      ...{ enrollmentId: named("enrollments", g.enrollmentId), personId: person(g.actorId), expiresAt: iso(g.expiresAt), createdAt: iso(g.createdAt) },
+    })),
+    clients: rows.clients.map(({ clientId, clientSecret, clientDiscoveryId, ...c }) => ({
+      ...{ ...c, id: named("clients", c.id), identifier: clientId, secret: clientSecret, discoveryId: clientDiscoveryId, personId: its("people", c.userId) },
+      ...{ createdAt: when(c.createdAt), updatedAt: when(c.updatedAt), metadata: json(c.metadata) },
+    })),
+    resources: rows.resources.map((r) => ({
+      ...{ ...r, id: named("resources", r.id), customClaims: json(r.customClaims), metadata: json(r.metadata) },
+      ...{ createdAt: when(r.createdAt), updatedAt: when(r.updatedAt) },
+    })),
+    clientResources: rows.clientResources.map((r) => ({
+      ...{ id: named("clientResources", r.id), clientId: client(r.clientId), metadata: json(r.metadata), createdAt: when(r.createdAt) },
+      resourceId: named("resources", rows.resources.find((of) => of.identifier === r.resourceId)!.id),
+    })),
+    connections: rows.connections.map((c) => ({
+      ...{ id: named("connections", c.id), personId: person(c.userId), clientId: client(c.clientId), label: c.label },
+      ...{ createdAt: iso(c.createdAt), endedAt: when(c.endedAt), endReason: c.endReason },
+    })),
+    refreshTokens: rows.refreshTokens.map((t) => ({
+      ...{ ...issued(t), id: named("refreshTokens", t.id), hash: t.token!, personId: person(t.userId) },
+      ...{ rotatedAt: when(t.rotatedAt), rotationReplayExpiresAt: when(t.rotationReplayExpiresAt), authTime: when(t.authTime) },
+    })),
+    accessTokens: rows.accessTokens.map((t) => ({
+      ...{ ...issued(t), id: named("accessTokens", t.id), hash: t.token, personId: its("people", t.userId) },
+      refreshTokenId: its("refreshTokens", t.refreshId),
+    })),
+    consents: rows.consents.map((c) => ({
+      ...{ ...c, id: named("consents", c.id), clientId: client(c.clientId), personId: its("people", c.userId) },
+      ...{ connectionId: nameOrNull("connections", c.referenceId), createdAt: when(c.createdAt), updatedAt: when(c.updatedAt) },
+    })),
+    assertions: rows.assertions.map((a) => ({ id: named("assertions", a.id), digest: a.id, expiresAt: iso(a.expiresAt) })),
+    pushKeys: rows.pushKeys.map((k) => ({
+      ...{ id: named("pushKeys", k.id), publicKey: k.publicKey, privateKey: secrets.open(k.privateKey, vapidAad), createdAt: iso(k.createdAt) },
+    })),
+    pushSubscriptions: rows.pushSubscriptions.map((s) => ({
+      ...{ ...s, id: named("pushSubscriptions", s.id), personId: person(s.ownerId), createdAt: iso(s.createdAt) },
+      keys: JSON.parse(secrets.open(s.keys, subscriptionKeysAad(s.endpoint))) as { p256dh: string; auth: string },
+    })),
+    pushDeliveries: [
+      ...(await at.select().from(db.pushDeliveries)).map((d) => ({ ...d, aboutId: named("questions", d.questionId) })),
+      ...(await at.select().from(db.pushFailureDeliveries)).map((d) => ({ ...d, aboutId: named("jobs", d.runId) })),
+      ...(await at.select().from(db.notePushDeliveries)).map((d) => ({ ...d, aboutId: named("notes", d.noteId) })),
+    ].map((d, i) => ({ id: `pd${i + 1}`, aboutId: d.aboutId, subscriptionId: named("pushSubscriptions", d.subscriptionId), sentAt: iso(d.sentAt) })),
+    notificationSettings: (await at.select().from(db.notificationSettings)).map((s, i) => ({
+      ...{ ...s, id: `ns${i + 1}`, personId: person(s.userId), emailOnAt: when(s.emailOnAt), updatedAt: iso(s.updatedAt) },
+    })),
+    emailSends: (await at.select().from(db.emailSends)).map((s, i) => ({ id: `es${i + 1}`, personId: person(s.userId), sentAt: iso(s.sentAt) })),
+    emailDeliveries: [
+      ...(await at.select().from(db.emailDeliveries)).map((d) => ({ ...d, aboutId: named("questions", d.questionId) })),
+      ...(await at.select().from(db.emailFailureDeliveries)).map((d) => ({ ...d, aboutId: named("jobs", d.runId) })),
+    ].map((d, i) => ({ id: `ed${i + 1}`, aboutId: d.aboutId, personId: person(d.userId), sentAt: iso(d.sentAt) })),
+  };
+  return Object.fromEntries(Object.entries(model).map(([kind, records]) => [kind, each(records as unknown[])])) as unknown as InstallModel;
+}
+
 /**
  * The workspace as an export gives it to the writer: every row where `TABLES` puts it, each id as the archive's. What a
  * record names that is gone is null, or left out of its list; cells are given as they are stored.
@@ -876,6 +1017,8 @@ async function modelOf(context: Context) {
     (await at.select().from(db.memories)).filter((m) => m.scope === "person"),
   );
   const past = await numberHistory(at, numbering);
+  const held = await numberInstall(at, numbering);
+  const inOrganization = await at.select().from(db.organizationMembers);
   const names = namesOf(numbering);
 
   const made: ArchiveModel["files"] = [];
@@ -947,9 +1090,16 @@ async function modelOf(context: Context) {
     people: people.map((p) => ({
       ...{ id: its("people", p.id), name: p.name, email: p.email, description: p.description },
       role: members.find((m) => m.userId === p.id)?.role ?? "manager",
+      organizationRole: inOrganization.find((m) => m.userId === p.id)?.role ?? null,
+      ...{ emailVerified: p.emailVerified, image: p.image, language: p.language as "en" | "fr" | null, lastHere: p.lastWorkspaceId === context.workspaceId },
+      archived: p.archivedAt && { at: p.archivedAt.toISOString(), here: p.archivedBy === context.organizationId },
+      ...{ createdAt: p.createdAt.toISOString(), updatedAt: p.updatedAt.toISOString() },
     })),
     invitations: [],
-    runners: runners.map((r) => ({ id: its("runners", r.id), name: r.name })),
+    runners: runners.map((r) => ({
+      ...{ id: its("runners", r.id), ownerId: to("people", r.ownerId), name: r.name, lastSeq: r.lastSeq },
+      ...{ createdAt: r.createdAt.toISOString(), revokedAt: iso(r.revokedAt) },
+    })),
     harnesses: harnesses.map(
       (h) =>
         ({
@@ -1091,6 +1241,9 @@ async function modelOf(context: Context) {
   };
   let secret = 0;
   const secretsOf: SetupModel["secrets"] = [
+    ...runners.flatMap((r) =>
+      r.tokenHash ? [{ id: `s${++secret}`, runnerId: its("runners", r.id), field: "runnerTokenHash" as const, value: r.tokenHash }] : [],
+    ),
     ...harnesses.flatMap((h) =>
       h.baseUrl && h.baseUrl !== withoutCredentials(h.baseUrl)
         ? [{ id: `s${++secret}`, harnessId: its("harnesses", h.id), field: "baseUrl" as const, value: h.baseUrl }]
@@ -1126,7 +1279,8 @@ async function modelOf(context: Context) {
   );
   const model: Model = {
     ...(await historyOf(context, past, numbering, names, definition)),
-    ...{ ...setup, secrets: secretsOf, workspace: "Acme" },
+    ...(await installOf(context, held, names)),
+    ...{ ...setup, secrets: secretsOf, workspace: "Acme", address: context.auth.options.baseURL },
     tables: tables.map((t) => ({ ...t, id: its("tables", t.id), ownerId: to("people", t.ownerId), parentFieldId: to("fields", t.parentFieldId) })),
     fields: fields.map((f) => ({
       ...{ ...f, id: its("fields", f.id), ownerId: to("people", f.ownerId) },
@@ -1179,12 +1333,13 @@ async function exported(context: Context) {
   if (!read.ok) throw new Error(JSON.stringify(read.problems));
   const files = await all(read.model.files);
   const bytes = async (fileId: string) => Buffer.concat(await all(files.find((f) => f.id === fileId)!.bytes));
-  const lists = async (kinds: readonly (SetupKind | HistoryKind)[]) =>
+  const lists = async (kinds: readonly (SetupKind | HistoryKind | InstallKind)[]) =>
     Object.fromEntries(await Promise.all(kinds.map(async (kind) => [kind, await all(read.model[kind] as AsyncIterable<unknown>)] as const)));
   const setup = (await lists(SETUP_KINDS)) as { [K in SetupKind]: SetupRecord<K>[] };
   const history = (await lists(HISTORY_KINDS)) as { [K in HistoryKind]: HistoryRecord<K>[] };
+  const install = (await lists(INSTALL_KINDS)) as { [K in InstallKind]: InstallRecord<K>[] };
   const [tables, rows] = [await all(read.model.tables), await all(read.model.rows)];
-  return { ...read.model, ...setup, files, bytes, tables, rows, history, archive, its, repairs };
+  return { ...read.model, ...setup, files, bytes, tables, rows, history, install, archive, its, repairs };
 }
 
 /** A workspace with an agent on a CLI, whose $0 a day budget holds what its triggers would start. */
@@ -1343,6 +1498,12 @@ async function market(context: Context, files: Record<string, string>, entry: ob
   return { plugin, repo, relist, ref: { marketplaceId, entryName: "crm" } };
 }
 /** Nothing answers there: a tool's actions are then not listed, and it is kept. */
+/** The owner's requests about their organization, which name it. */
+const inOrganization = (context: Context) => ({
+  ...context,
+  headers: new Headers({ cookie: context.headers.get("cookie")!, [ORGANIZATION_HEADER]: context.organizationId }),
+});
+const CALLBACK = "https://app.example.com/callback";
 const NOWHERE = "http://127.0.0.1:9/mcp";
 
 test("a plugin's addresses with a setting or a query, its entry's large manifest, and an address of many secrets", async () => {
@@ -1619,7 +1780,7 @@ test("a model's address saved with a password in it", async () => {
   const { harnesses, secrets, its } = await exported(context);
   const shown = (await call(router.harnesses.list, undefined, { context })).find((h) => h.id === id) as { baseUrl?: string };
   expect(harnesses.find((h) => h.id === its("harnesses", id))).toMatchObject({ baseUrl: shown.baseUrl });
-  expect(secrets).toMatchObject([{ field: "baseUrl", harnessId: its("harnesses", id), value: saved }]);
+  expect(secrets.filter((s) => s.field === "baseUrl")).toMatchObject([{ field: "baseUrl", harnessId: its("harnesses", id), value: saved }]);
 });
 
 /** A workspace whose agent runs on a model of the test's own, which answers as `script` says, with a tool that asks before it sends. */
@@ -2271,6 +2432,158 @@ test("a plugin's table of 200 fields whose update names another parent, of which
   expect(full.pluginTables.find((t) => t.tableId === full.its("tables", made.Deals!))!.definition).toEqual(most);
 });
 
+test("how people sign in, a runner's token, a subscription, a connected app and notifications, as the product made each", async () => {
+  const base = await ownerContext();
+  const auth = createAuth(base.db, {
+    ...{ baseURL: "https://dispand.example.com", secret: "test-secret-test-secret-test-secret", rateLimit: false },
+    fetchClientDocument: async (input) =>
+      Response.json({
+        ...{ client_id: input instanceof Request ? input.url : String(input), client_name: "An app", redirect_uris: [CALLBACK] },
+        ...{ token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] },
+      }),
+  });
+  const context = { ...base, auth };
+  await personContext(context, "bob", "member");
+  await call(router.organization.archiveMember, { userId: "bob" }, { context: inOrganization(context) });
+  await call(router.organization.setRetention, { personDays: 30, auditDays: 400, contentDays: 45 }, { context: inOrganization(context) });
+  await auth.api.updateUser({ body: { image: "https://example.com/ada.png", language: "fr", lastWorkspaceId: context.workspaceId }, headers: context.headers });
+
+  // Ada's own subscription on the runner's Codex, and a Job of hers that spends it.
+  const { runnerId, token } = await runnerWithClis(context);
+  const { challenge } = await call(router.runners.startEnrollment, { runnerId }, { context });
+  const place = { id: runnerId, organizationId: context.organizationId, workspaceId: context.workspaceId };
+  const enrolled = await confirmEnrollment(context.db, place, { harness: "codex", identity: `sha256:${"a".repeat(64)}`, challenge });
+  // As the hub keeps a runner's report of them.
+  await context.db.insert(db.subscriptionLimits).values({
+    ...{ enrollmentId: enrolled!, workspaceId: context.workspaceId, userId: context.ownerId, reportedAt: new Date() },
+    limits: { windows: [{ minutes: 300, usedPercent: 40 }], reached: false },
+  });
+  const harness = await call(router.harnesses.create, { name: "Codex", runnerId, kind: "codex", permissionMode: "default" }, { context });
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context });
+  const button = { agentId: agent.id, name: "Go", instructions: "Work.", config: { kind: "manual" as const, placement: "button" as const } };
+  const trigger = await call(router.triggers.create, button, { context });
+  const adapter = new FakeAdapter();
+  const engine = new Engine(context.db, adapter, undefined, undefined, undefined, context.secrets);
+  onTestFinished(() => engine.stop());
+
+  // A browser that gets her questions, told of the one the Job asks, and so is she by e-mail.
+  await context.db.update(db.user).set({ emailVerified: true }).where(eq(db.user.id, context.ownerId));
+  await context.db.insert(db.notificationSettings).values({ userId: context.ownerId, note: true, email: true, emailOnAt: new Date(0) });
+  const endpoint = "https://push.example.com/a-capability";
+  await call(router.push.subscribe, { endpoint, keys: { p256dh: "p256dh-key", auth: "auth-key" }, language: "fr" }, { context });
+  const by = { ownerId: context.ownerId, agentId: agent.id, triggerId: trigger.id };
+  const runId = await context.db.transaction((tx) => engine.createJob(tx, { ...by, cause: { kind: "user", depth: 0 }, firing: { type: "manual" } }));
+  await engine.continueRun(runId);
+  const asks = { kind: "choice" as const, questions: [{ question: "Which?", header: "Pick", multiSelect: false, options: [{ label: "A" }] }] };
+  await engine.onHarnessEvent(adapter.starts[0]!.start.sessionId, { type: "question", questionId: "rq", payload: asks }, { runnerId, seq: 1 });
+  const [sent, mailed]: [string[], string[]] = [[], []];
+  const send = (subscription: { endpoint: string }) => Promise.resolve(sent.push(subscription.endpoint));
+  const sender = new PushSender(context.db, engine, context.secrets, {
+    ...{ subject: "mailto:push@example.com", send },
+    email: { appUrl: "https://dispand.example.com", send: ({ to }) => Promise.resolve(void mailed.push(to)) },
+  });
+  onTestFinished(() => sender.stop());
+  await sender.flush();
+  expect([sent, mailed.length]).toEqual([[endpoint], 1]);
+
+  // An app she connects, whose first refresh token is rotated.
+  const app = { ...context, authDb: context.db, rateLimits: memoryRateLimits(), appUrl: "https://dispand.example.com" };
+  const verifier = "v".repeat(43);
+  const [client, resource] = ["https://app.example.com/client.json", `${app.appUrl}/mcp`];
+  const request = {
+    ...{ response_type: "code", client_id: client, redirect_uri: CALLBACK, scope: "offline_access", resource, code_challenge_method: "S256" },
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+  };
+  const begun = beginConnect(app, new URL(`${app.appUrl}/connect/authorize?${new URLSearchParams(request).toString()}`), null)!;
+  const cookie = `${context.headers.get("cookie")}; ${begun.setCookies[0]!.split(";")[0]}`;
+  const pressed = await pressConnect(app, begun.handle, new Headers({ cookie, origin: app.appUrl }), { workspaceId: context.workspaceId });
+  const code = new URL((pressed as { url: string }).url).searchParams.get("code")!;
+  const http = connectorAuthHandler((r) => auth.handler(r), app);
+  const tokens = async (body: Record<string, string>) => {
+    const headers = { "content-type": "application/x-www-form-urlencoded" };
+    const url = `${app.appUrl}/api/auth/oauth2/token`;
+    const answer = await http(new Request(url, { method: "POST", headers, body: new URLSearchParams({ client_id: client, ...body }) }));
+    expect(answer.status).toBe(200);
+    return (await answer.json()) as { access_token: string; refresh_token: string };
+  };
+  const first = await tokens({ grant_type: "authorization_code", code, redirect_uri: CALLBACK, code_verifier: verifier, resource });
+  const second = await tokens({ grant_type: "refresh_token", refresh_token: first.refresh_token });
+
+  await engine.stop();
+  const { address, people, runners, secrets, install, history, archive, its, repairs } = await exported(context);
+  expect(repairs).toEqual([]);
+  expect(address).toBe("https://dispand.example.com");
+  const [ada, bob] = [its("people", context.ownerId), its("people", "bob")];
+  expect(people.find((p) => p.id === ada)).toMatchObject({
+    ...{ organizationRole: "owner", image: "https://example.com/ada.png", language: "fr", lastHere: true, archived: null },
+  });
+  expect(people.find((p) => p.id === bob)).toMatchObject({ organizationRole: null, archived: { here: true } });
+  expect(install.organizations).toMatchObject([{ personRetentionDays: 30, auditRetentionDays: 400, contentRetentionDays: 45 }]);
+  // Her password still opens her account.
+  const account = install.accounts.find((a) => a.personId === ada)!;
+  expect(account).toMatchObject({ providerId: "credential", accountId: null });
+  expect(await (await base.auth.$context).password.verify({ hash: account.password!, password: "correct horse battery" })).toBe(true);
+  // The runner's token is the one whose hash it has.
+  const machine = its("runners", runnerId);
+  expect(runners).toMatchObject([{ id: machine, ownerId: ada, lastSeq: 0, revokedAt: null }]);
+  const runnerHash = createHash("sha256").update(token).digest("hex");
+  expect(secrets).toContainEqual({ id: expect.any(String), runnerId: machine, field: "runnerTokenHash", value: runnerHash });
+  // The subscription, everywhere the history names it, and what lets the Job's step spend it.
+  const [enrollment] = install.enrollments;
+  expect(install.enrollments).toMatchObject([{ runnerId: machine, personId: ada, harness: "codex", limits: { windows: [{ minutes: 300, resetsAt: null }] } }]);
+  const step = history.steps.find((s) => s.jobId === its("jobs", runId) && s.placement !== null)!;
+  expect(step.placement).toEqual({ kind: "personal", enrollmentId: enrollment!.id, personId: ada });
+  expect(install.personalGrants).toMatchObject([{ stepId: step.id, runnerId: machine, enrollmentId: enrollment!.id, personId: ada }]);
+  expect(history.audit.find((a) => a.action === "job.grantIssued")!.details).toMatchObject({
+    ...{ grantId: install.personalGrants[0]!.id, enrollmentId: enrollment!.id },
+  });
+  // The app's connection, with the tokens it holds: one rotated, by the grant they are of.
+  expect(install.clients).toMatchObject([{ identifier: client, name: "An app", redirectUris: [CALLBACK], secret: null }]);
+  const [connection] = install.connections;
+  expect(install.connections).toMatchObject([{ personId: ada, clientId: install.clients[0]!.id, label: "app.example.com", endedAt: null }]);
+  expect(history.audit.find((a) => a.action === "connector.granted")!.resourceId).toBe(connection!.id);
+  const refresh = (t: string) => install.refreshTokens.find((held) => held.hash === storedToken(t, REFRESH_PREFIX))!;
+  expect(refresh(first.refresh_token)).toMatchObject({
+    connectionId: connection!.id,
+    personId: ada,
+    revoked: expect.any(String),
+    rotatedAt: expect.any(String),
+  });
+  expect(refresh(second.refresh_token)).toMatchObject({ connectionId: connection!.id, clientId: install.clients[0]!.id, revoked: null });
+  const access = install.accessTokens.find((t) => t.hash === storedToken(second.access_token))!;
+  expect(access).toMatchObject({ connectionId: connection!.id, resources: [`${address}/mcp`], refreshTokenId: refresh(second.refresh_token).id });
+  // The key pair every browser subscribed with, opened, and the question this one was told of.
+  const { privateKey, publicKey } = await vapidKeys(context.db, context.secrets);
+  expect(install.pushKeys).toMatchObject([{ publicKey, privateKey }]);
+  expect(install.pushSubscriptions).toMatchObject([{ personId: ada, endpoint, keys: { p256dh: "p256dh-key", auth: "auth-key" }, language: "fr" }]);
+  expect(install.pushDeliveries).toMatchObject([{ aboutId: history.questions[0]!.id, subscriptionId: install.pushSubscriptions[0]!.id }]);
+  expect(install.notificationSettings).toMatchObject([{ personId: ada, jobFailed: true, note: true, email: true, emailOnAt: new Date(0).toISOString() }]);
+  expect(install.emailSends).toMatchObject([{ personId: ada }]);
+  expect(install.emailDeliveries).toMatchObject([{ aboutId: history.questions[0]!.id, personId: ada }]);
+  // Every one of those is in the secrets' folder alone, and no token itself is anywhere.
+  const held = [account.password!, runnerHash, access.hash!, refresh(second.refresh_token).hash, privateKey, endpoint];
+  const never = [token, first.access_token, second.access_token, second.refresh_token, context.ownerId, begun.handle];
+  for (const [name, bytes] of archive.bytes) {
+    const text = Buffer.from(bytes)
+      .toString()
+      .replaceAll(/"runKey":"[^"]*"/g, "");
+    for (const value of never) expect(text.includes(value), name).toBe(false);
+    if (!name.startsWith("secrets/")) for (const value of held) expect(text.includes(value), name).toBe(false);
+  }
+
+  // A runner revoked has no token to come back with; a subscription ended is no more.
+  const spare = await runnerWithClis(context, "Spare");
+  await call(router.runners.revoke, { runnerId: spare.runnerId }, { context: { ...context, engine } });
+  await call(router.runners.endSubscription, { enrollmentId: enrolled! }, { context });
+  const after = await exported(context);
+  expect(after.runners.find((r) => r.name === "Spare")!.revokedAt).toEqual(expect.any(String));
+  expect(after.secrets.flatMap((s) => (s.field === "runnerTokenHash" ? [s.runnerId] : []))).toEqual([after.its("runners", runnerId)]);
+  expect(after.install.enrollments).toEqual([]);
+  // What the history named by it is gone, one thing everywhere.
+  const gone = after.history.steps.find((s) => s.placement !== null)!.placement;
+  expect(gone).toMatchObject({ enrollmentId: expect.stringMatching(/^x\d+$/) });
+});
+
 const AS_MADE = "Every procedure that makes or changes one parses it with this same schema, and nothing else writes it";
 /**
  * Each check of `product.ts`, with what drives the product to the state it refuses, which the product then doesn't store, or
@@ -2391,6 +2704,14 @@ const REFUSED: Record<string, string | ((context: Context, agentId: string) => P
   "privateMemories.fields": "Every write goes through `memory/store.ts`, whose entries it parses whoever's they are",
   "revisions.fields": "It is the entry as a write left it",
   "ownPages.title": AS_MADE,
+  "organizations.name": AS_MADE,
+  "organizations.retention": (context) =>
+    call(router.organization.setRetention, { personDays: 0, auditDays: 1, contentDays: 1 }, { context: inOrganization(context) }),
+  "enrollments.limits": "A runner's message is parsed by the protocol before the hub keeps it",
+  "clients.identifier": "Only a person's Connect stores a client, whose address `parseAuthorize` took",
+  "pushKeys.pair": "`vapidKeys` alone writes one, as `web-push` made it",
+  "pushSubscriptions.fields": (context) =>
+    call(router.push.subscribe, { endpoint: "http://push.example.com/x", keys: { p256dh: "k", auth: "a" }, language: "en" }, { context }),
   "widgets.layout": async (context) => {
     const page = await call(router.pages.create, { title: "Mine" }, { context });
     const at = { x: 0, y: 0, w: 99, h: 4 };

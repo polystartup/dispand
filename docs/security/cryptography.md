@@ -38,6 +38,13 @@ updates this page.
   `packages/domain/src/archive/envelope.test.ts`: "what waits on disk, while writing and while reading, is encrypted",
   "a passphrase work factor over the cap is refused before any work" and "a tar made to harm, encrypted as it should be,
   is refused at the entry it lies about".
+- **What it holds is as good as the install's own secrets.** With the workspace's secrets in clear, it has the hashes of its
+  people's passwords, those of the tokens of runners and connected apps, and the key that signs notifications, opened, so that
+  people and machines sign in on another install as before. Never such a password or token itself: whoever opens one can guess
+  at passwords offline, but finds no token to present to Dispand. Tests, in `packages/domain/src/archive/`: "no problem, repair
+  or word the writer throws holds a value of a kind of secrets, and none is outside their folder" (`install.test.ts`) and "how
+  people sign in, a runner's token, a subscription, a connected app and notifications, as the product made each"
+  (`product.test.ts`).
 - **scrypt runs synchronously**, for 1.2 to 1.5 seconds per passphrase, so the route that calls this code must run it off
   the main thread.
 - **An identity or recipient string must be validated before it reaches the library**, because the library's error for a

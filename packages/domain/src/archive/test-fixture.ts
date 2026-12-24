@@ -1,9 +1,10 @@
 import { expect } from "vitest";
 import { type Message, SayError } from "../messages/index.ts";
 import { type MemoryArchive, memoryArchive } from "./entries.ts";
-import { type ArchiveModel, HISTORY_KINDS, type HistoryKind, isHistory, recordsEntry, SETUP_KINDS, type SetupKind } from "./format.ts";
-import type { HistoryRecord, WorkspaceModel } from "./history.ts";
+import { type ArchiveModel, type InstallKind, LATER_KINDS, type LaterKind, recordsEntry, SETUP_KINDS, type SetupKind } from "./format.ts";
+import type { HistoryRecord, RecordOf, WorkspaceModel } from "./history.ts";
 import { inCode } from "./ids.ts";
+import type { InstallRecord } from "./install.ts";
 import { readArchive } from "./read.ts";
 import type { Repair } from "./repairs.ts";
 import type { SetupModel, SetupRecord } from "./setup.ts";
@@ -20,6 +21,7 @@ export const HASH = "ab".repeat(32);
 
 export const DATA: Omit<ArchiveModel, "rows" | "files"> = {
   workspace: "Acme",
+  address: "https://dispand.example.com",
   tables: [
     { id: "t1", ownerId: "p1", name: "Companies", primitive: true, parentFieldId: null, parentRequired: false },
     { id: "t2", ownerId: null, name: "Notes", primitive: false, parentFieldId: null, parentRequired: false },
@@ -147,15 +149,37 @@ const step = (id: string) => ({ id, key: id, name: id });
 const from = { type: "output" as const, nodeId: "start", name: "text" };
 
 const sent = (id: string) => ({ id, toolId: "tl3" });
+export const person = {
+  ...{ organizationRole: null, emailVerified: true, image: null, language: "fr" as const, lastHere: false, archived: null },
+  ...{ createdAt: T(1), updatedAt: T(2) },
+};
 /** A setup with each kind, and each form of the kinds that have several. */
 const SETUP: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"items">[]; changes: SetupRecord<"changes">[] } = {
   people: [
-    { id: "p1", name: "Ada Example", email: "ada@example.com", role: "manager", description: "Billing and refunds." },
+    {
+      id: "p1",
+      name: "Ada Example",
+      email: "ada@example.com",
+      role: "manager",
+      description: "Billing and refunds.",
+      ...person,
+      organizationRole: "owner",
+      lastHere: true,
+    },
     // Someone who left, and is still named.
-    { id: "p2", name: "Bob Example", email: "bob@example.com", role: null, description: null },
+    {
+      id: "p2",
+      name: "Bob Example",
+      email: "bob@example.com",
+      role: null,
+      description: null,
+      ...person,
+      image: "data:image/png;base64,AA==",
+      archived: { at: T(5), here: true },
+    },
   ],
   invitations: [{ id: "in1", email: "eve@example.com", role: "member", inviterId: "p1", expiresAt: T(9) }],
-  runners: [{ id: "rn1", name: "Office machine" }],
+  runners: [{ id: "rn1", ownerId: "p1", name: "Office machine", lastSeq: 42, createdAt: T(1), revokedAt: null }],
   harnesses: [
     { ...cli, id: "h1", name: "Claude Code", kind: "claude-code", permissionMode: "acceptEdits" },
     { ...cli, id: "h2", name: "Codex", kind: "codex", permissionMode: "default" },
@@ -530,6 +554,7 @@ const SETUP: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"items
     { ...sent("s13"), field: "oauthDiscovery", value: JSON.stringify({ authorizationServerUrl: "https://auth.example.com" }) },
     { id: "s10", toolId: "tl7", field: "pluginUrl", value: `https://docs.example.com/mcp?design=${MARK}` },
     { id: "s7", triggerId: "tr6", field: "signingSecret", value: MARK },
+    { id: "s14", runnerId: "rn1", field: "runnerTokenHash", value: HASH },
     { id: "s8", triggerId: "tr6", field: "webhookUrlHash", value: HASH },
   ],
 };
@@ -542,7 +567,9 @@ const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 
 const PHOTO = { id: "a3", ownerId: "p2", jobId: "j1", name: "photo.png", mediaType: "image/png" as const, size: PNG.length, bytes: each([PNG]) };
 const photo = { fileId: "a3", name: "photo.png", image: true };
 
-export type History = { [K in HistoryKind]: HistoryRecord<K>[] };
+export type History = { [K in LaterKind]: RecordOf<K>[] };
+type Install = { [K in InstallKind]: InstallRecord<K>[] };
+const isLater = (kind: SetupKind | LaterKind): kind is LaterKind => (LATER_KINDS as readonly string[]).includes(kind);
 const subject = { kind: "tool" as const, agentId: "ag1", toolId: "tl1", action: "send", current: true, strict: false };
 const snapshot: NonNullable<HistoryRecord<"jobs">["agent"]> = {
   agentId: "ag1",
@@ -786,7 +813,7 @@ const made = { path: "tone.md", name: "Tone", description: "How they like it", t
  * A history with each kind, each form of the kinds that have several, and an id at each place that holds one. `p2` has a private
  * conversation (`j1`, which consulted `j3`), a private memory and a page of their own; `p1` shared one (`j2`).
  */
-const HISTORY: History = {
+const HISTORY: Omit<History, InstallKind> = {
   deletedWorkflows: [{ id: "dw1", ownerId: "p1", name: "Old weekly", version: 2, createdAt: T(1), deletedAt: T(5) }],
   versions: [
     { id: "v1", workflowId: "w1", version: 2, savedById: "p2", def: setup().workflows[0]!.def, createdAt: T(1) },
@@ -855,7 +882,7 @@ const HISTORY: History = {
     }),
     job("j9", { agentId: "ag2", cause: { kind: "stem", pluginId: "pl1", depth: 0 }, trigger: { type: "stem", pluginId: "pl1", outputs: [] } }),
     job("j10", { cause: { kind: "page", pageId: "pg1", depth: 0 }, trigger: { type: "manual", timezone: "Europe/Paris", own: true } }),
-    job("j11", { ownerId: "p2", def: chat("ag2"), conversationId: "j11", trigger: { type: "connector", grantId: "x4" } }),
+    job("j11", { ownerId: "p2", def: chat("ag2"), conversationId: "j11", trigger: { type: "connector", grantId: "cg1" } }),
     job("j12", { cause: { kind: "schedule", scheduledFor: T(2), depth: 0 }, trigger: { type: "schedule", scheduledFor: T(2) }, status: "failed" }),
     job("j14", {
       ...{ agentId: "ag2", cause: { kind: "notes", pluginId: "pl1", depth: 0 }, planOverrideUntil: T(9) },
@@ -918,7 +945,7 @@ const HISTORY: History = {
         by: { scope: "trigger", agentId: null, triggerId: "tr5", period: "month", name: null, never: true },
         plan: null,
       },
-      placement: { kind: "personal", enrollmentId: "x5", personId: "p1" },
+      placement: { kind: "personal", enrollmentId: "en1", personId: "p1" },
       nativePlugins: [{ pluginId: "pl1", name: "greeter" }],
       narrowed: [{ server: "files", unasked: ["read"], denied: null }],
     }),
@@ -1096,7 +1123,7 @@ const HISTORY: History = {
         triggerName: "Old hook",
       },
       ...{ inputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, outputTokens: 1, costMicros: 0, valueMicros: null },
-      ...{ priceNotSet: true, estimated: true, planLogin: true, personal: true, personId: "p2", enrollmentId: "x5", provider: null },
+      ...{ priceNotSet: true, estimated: true, planLogin: true, personal: true, personId: "p2", enrollmentId: "en1", provider: null },
     },
   ],
   endedBudgets: [{ id: "eb1", kind: "budget", triggerId: "x3", name: "Old hook", period: "month", cents: 500, setById: "p1", endsAt: month.end }],
@@ -1106,7 +1133,7 @@ const HISTORY: History = {
       payload: { kind: "permission", toolName: "Mail send", input: '{"to":"eve@example.com"}', canAlwaysAllow: false, remembers: null },
       remember: { scopes: ["run", "always"], subject, decisions: null, marked: true },
       about: { tool: "Mail", action: "send", description: "Sends", toolId: "tl1" },
-      ...{ proposalId: "pp1", addresseeId: "p2", grantId: "x4" },
+      ...{ proposalId: "pp1", addresseeId: "p2", grantId: "ps1" },
     }),
     question("qu2", {
       ...{
@@ -1131,13 +1158,13 @@ const HISTORY: History = {
       answeredBy: { type: "user", personId: "p1", replied: false },
       answeredAt: T(4),
       route: { hop: 1, reason: "picked", triedIds: ["p2", "x11"], left: "timeout" },
-      consent: { state: "given", enrollmentId: "x5", personId: "p1", at: T(4) },
+      consent: { state: "given", enrollmentId: "en1", personId: "p1", at: T(4) },
     }),
     question("qu4", { jobId: "j4", kind: "question", payload: { kind: "confirm-outputs", values: [{ name: "result", value: "x" }] }, status: "expired" }),
     question("qu5", {
       ...{ jobId: "j6", kind: "approval", status: "pending", rootId: "ro2" },
       payload: { kind: "permission", toolName: "checkpoint", input: '{"jobs":100}', canAlwaysAllow: true, remembers: null },
-      consent: { state: "awaiting", enrollmentId: "x5" },
+      consent: { state: "awaiting", enrollmentId: "en1" },
     }),
     question("qu6", { spendingId: "sp1", answer: { kind: "notice", action: "acknowledged" }, answeredBy: { type: "nobody" } }),
     question("qu7", { spendingId: "sp1", payload: { kind: "notice", notice: "warned", ...month, limitCents: 100, ...spent }, status: "pending" }),
@@ -1392,8 +1419,8 @@ const HISTORY: History = {
           tableId: "t1",
           rowId: "r1",
           eventId: "ev1",
-          grantId: "x4",
-          enrollmentId: "x5",
+          grantId: "cg1",
+          enrollmentId: "en1",
           setupStepId: "ss1",
           rerunOfJobId: "j12",
           noteId: "no1",
@@ -1407,7 +1434,7 @@ const HISTORY: History = {
     }),
     audited("au2", {
       ...{ actor: { type: "user", personId: "p2" }, action: "memory.written", resource: "memory", resourceId: "pm1" },
-      details: { memoryId: "pm1", scope: "person", userId: "p2", runnerId: "rn1", workspaceId: "x12" },
+      details: { memoryId: "pm1", scope: "person", userId: "p2", runnerId: "rn1", workspaceId: "x12", grantId: "ps1" },
     }),
     audited("au3", {
       ownerId: null,
@@ -1457,7 +1484,106 @@ const HISTORY: History = {
     { id: "pi2", pageId: "op1", personId: "p2", createdAt: T(4) },
   ],
 };
-export const history = (): History => structuredClone(HISTORY);
+const app = { disabled: false, skipConsent: null, enableEndSession: null, subjectType: null, scopes: ["offline_access"], clientCredentialsScopes: [] };
+const issued = {
+  ...{ clientId: "cl1", connectionId: "cg1", inSession: true, code: HASH, resources: ["https://dispand.example.com/mcp"], requestedUserInfoClaims: null },
+  ...{ expiresAt: T(9), createdAt: T(3), revoked: null, confirmation: null, scopes: ["offline_access"] },
+};
+/** A pair of the curve's, made for the tests alone. */
+export const PAIR = {
+  publicKey: "BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU",
+  privateKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE",
+};
+/** What a token's hash looks like, one for each letter. */
+export const hashOf = (letter: string) => letter.repeat(43);
+const INSTALL: Install = {
+  accounts: [
+    {
+      ...{ id: "ac1", personId: "p1", providerId: "credential", accountId: null, password: `${MARK}:hash`, scope: null, createdAt: T(1), updatedAt: T(1) },
+      ...{ accessToken: null, refreshToken: null, idToken: null, accessTokenExpiresAt: null, refreshTokenExpiresAt: null },
+    },
+    {
+      ...{ id: "ac2", personId: "p1", providerId: "somewhere", accountId: "1234", password: null, scope: "email", createdAt: T(2), updatedAt: T(3) },
+      ...{ accessToken: `${MARK}-a`, refreshToken: `${MARK}-r`, idToken: `${MARK}-i`, accessTokenExpiresAt: T(4), refreshTokenExpiresAt: T(9) },
+    },
+  ],
+  organizations: [{ id: "or1", name: "Acme", filesQuotaBytes: null, personRetentionDays: 30, auditRetentionDays: 365, contentRetentionDays: 60 }],
+  enrollments: [
+    {
+      ...{ id: "en1", runnerId: "rn1", personId: "p1", harness: "claude-code", identity: `sha256:${"cd".repeat(32)}`, signInNeeded: true, createdAt: T(2) },
+      limits: { windows: [{ minutes: 300, usedPercent: 12.5, resetsAt: 1_800_000_000_000, model: null }], reached: false, reportedAt: T(3) },
+    },
+    {
+      ...{ id: "en2", runnerId: "rn1", personId: "p2", harness: "codex", identity: `sha256:${"ef".repeat(32)}`, signInNeeded: false, createdAt: T(2) },
+      limits: null,
+    },
+  ],
+  personalGrants: [
+    { id: "ps1", stepId: "sr2", runnerId: "rn1", enrollmentId: "en1", personId: "p1", expiresAt: T(4), createdAt: T(3) },
+    // Its enrollment was replaced since.
+    { id: "ps2", stepId: "sr1", runnerId: "rn1", enrollmentId: "x20", personId: "x21", expiresAt: T(4), createdAt: T(3) },
+  ],
+  clients: [
+    {
+      ...{ ...app, id: "cl1", identifier: "https://app.example.com/client.json", secret: `${MARK}-client`, discoveryId: "cimd", personId: "p1" },
+      ...{ createdAt: T(1), updatedAt: null, name: "An app", uri: null, icon: null, contacts: ["help@example.com"], tos: null, policy: null },
+      ...{ softwareId: "app", softwareVersion: "1", softwareStatement: null, redirectUris: ["https://app.example.com/callback"] },
+      ...{ postLogoutRedirectUris: null, backchannelLogoutUri: null, backchannelLogoutSessionRequired: null, tokenEndpointAuthMethod: "none" },
+      ...{ applicationType: "web", jwks: '{"keys":[]}', jwksUri: null, grantTypes: ["authorization_code"], responseTypes: ["code"], requirePKCE: true },
+      ...{ dpopBoundAccessTokens: false, metadata: '{"more":1}' },
+    },
+  ],
+  resources: [
+    {
+      ...{ id: "rs1", identifier: "https://dispand.example.com/mcp", name: "MCP", accessTokenTtl: 3600, refreshTokenTtl: null, signingAlgorithm: null },
+      ...{ signingKeyId: null, allowedScopes: ["offline_access"], customClaims: null, dpopBoundAccessTokensRequired: false, disabled: false },
+      ...{ createdAt: T(1), updatedAt: T(1), policyVersion: 1, metadata: null },
+    },
+  ],
+  clientResources: [{ id: "cr1", clientId: "cl1", resourceId: "rs1", metadata: null, createdAt: T(1) }],
+  connections: [
+    { id: "cg1", personId: "p1", clientId: "cl1", label: "app.example.com", createdAt: T(3), endedAt: null, endReason: null },
+    { id: "cg2", personId: "p2", clientId: "x22", label: "Claude", createdAt: T(2), endedAt: T(3), endReason: "access-lost" },
+  ],
+  refreshTokens: [
+    { ...issued, id: "rt1", hash: hashOf("a"), personId: "p1", revoked: T(4), rotatedAt: T(4), rotationReplayExpiresAt: T(5), authTime: T(3) },
+    { ...issued, id: "rt2", hash: hashOf("b"), personId: "p1", rotatedAt: null, rotationReplayExpiresAt: null, authTime: T(3) },
+  ],
+  accessTokens: [
+    { ...issued, id: "at1", hash: hashOf("c"), personId: "p1", refreshTokenId: "rt2", confirmation: '{"jkt":"x"}' },
+    { ...issued, id: "at2", hash: null, personId: null, connectionId: null, inSession: false, refreshTokenId: null },
+  ],
+  consents: [
+    {
+      ...{ id: "cn1", clientId: "cl1", personId: "p1", connectionId: "cg1", resources: null, requestedUserInfoClaims: null },
+      ...{ scopes: ["offline_access"], createdAt: T(3), updatedAt: T(3) },
+    },
+  ],
+  assertions: [{ id: "as1", digest: "ZGlnZXN0", expiresAt: T(4) }],
+  pushKeys: [{ id: "pk1", ...PAIR, createdAt: T(1) }],
+  pushSubscriptions: [
+    {
+      ...{ id: "pb1", personId: "p1", endpoint: `https://push.example.com/${MARK}`, keys: { p256dh: `${MARK}-p`, auth: `${MARK}-s` } },
+      ...{ label: "Firefox on Linux", language: "en", createdAt: T(1) },
+    },
+  ],
+  pushDeliveries: [
+    { id: "pd1", aboutId: "qu1", subscriptionId: "pb1", sentAt: T(3) },
+    { id: "pd2", aboutId: "j12", subscriptionId: "pb1", sentAt: T(5) },
+    { id: "pd3", aboutId: "no1", subscriptionId: "pb1", sentAt: T(5) },
+  ],
+  notificationSettings: [
+    { id: "ns1", personId: "p1", waiting: true, jobFailed: false, note: true, push: true, email: true, emailOnAt: T(2), updatedAt: T(2) },
+    { id: "ns2", personId: "p2", waiting: true, jobFailed: true, note: false, push: false, email: false, emailOnAt: null, updatedAt: T(3) },
+  ],
+  emailSends: [{ id: "es1", personId: "p1", sentAt: T(5) }],
+  emailDeliveries: [
+    { id: "ed1", aboutId: "qu1", personId: "p1", sentAt: T(4) },
+    { id: "ed2", aboutId: "j12", personId: "p1", sentAt: T(5) },
+  ],
+};
+/** The history, and what is bound to the install, which each names of the other. */
+export const history = (): History => structuredClone({ ...HISTORY, ...INSTALL });
 
 /** The least history the setup names: what an item started, and who changed a row. */
 export const past = () => ({ roots: [history().roots[0]!], jobs: [history().jobs[0]!], steps: [history().steps.at(-1)!] });
@@ -1471,7 +1597,7 @@ export async function written(
   what = past(),
 ): Promise<MemoryArchive> {
   const held: Record<string, unknown> = { ...setup(), ...what, ...over };
-  const streams = Object.fromEntries((["items", "changes", ...HISTORY_KINDS] as const).map((kind) => [kind, each((held[kind] ?? []) as unknown[])]));
+  const streams = Object.fromEntries((["items", "changes", ...LATER_KINDS] as const).map((kind) => [kind, each((held[kind] ?? []) as unknown[])]));
   const model = { ...DATA, fields: [...DATA.fields, ...fields], rows: each(ROWS), files: FILES, ...held, ...streams } as unknown as Model;
   const { repairs } = await writeArchive(archive, model, "dispand 0.1.0");
   repaired.push(...repairs);
@@ -1494,7 +1620,7 @@ export async function readBack(archive: MemoryArchive): Promise<Setup> {
 export async function readHistory(archive: MemoryArchive): Promise<History> {
   const model = await readModel(archive);
   const found: Record<string, unknown[]> = {};
-  for (const kind of HISTORY_KINDS) found[kind] = await all<unknown>(model[kind]);
+  for (const kind of LATER_KINDS) found[kind] = await all<unknown>(model[kind]);
   return found as unknown as History;
 }
 
@@ -1503,8 +1629,8 @@ export type Forged = Parameters<Parameters<typeof forgeRecord>[3]>[0];
  * The problems once one record is changed as `edit` does. The writer, given that record, stops on one of them, for one of
  * the setup before it writes anything; or `mends` it, where the product can store such a one, and what it writes is read.
  */
-export async function forged(kind: SetupKind | HistoryKind, id: string, edit: (record: Forged) => void, mends = false) {
-  const past = isHistory(kind);
+export async function forged(kind: SetupKind | LaterKind, id: string, edit: (record: Forged) => void, mends = false) {
+  const past = isLater(kind);
   const archive = await (past ? withHistory() : written());
   forgeRecord(archive, kind, id, edit);
   const found = await problems(archive);
@@ -1534,8 +1660,8 @@ export function put(record: object, path: string, value: unknown) {
 
 /** The problems of an archive whose kinds are these records, as someone building one by hand would write them. */
 export async function handmade(over: Partial<Setup & History>): Promise<Message[]> {
-  const kinds = Object.entries(over) as [SetupKind | HistoryKind, object[]][];
-  const archive = await (kinds.some(([kind]) => isHistory(kind)) ? withHistory() : written());
+  const kinds = Object.entries(over) as [SetupKind | LaterKind, object[]][];
+  const archive = await (kinds.some(([kind]) => isLater(kind)) ? withHistory() : written());
   for (const [kind, records] of kinds) forge(archive, recordsEntry(kind), () => records.map((record) => `${JSON.stringify(record)}\n`).join(""));
   return problems(archive);
 }
