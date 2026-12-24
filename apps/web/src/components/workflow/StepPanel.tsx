@@ -4,6 +4,7 @@ import { nodesOf, removeStep, renameNode, type WorkflowDef } from "@dispand/doma
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, Trash2, X } from "lucide-react";
 import { RadioGroup } from "radix-ui";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -56,6 +57,8 @@ export function StepPanel({
   const { t } = useTranslation("workflows");
   const text = useText();
   const timezone = useScheduleTimezone();
+  // Each type's settings as last left, given back when it is picked again: the arrow keys pick every type they pass.
+  const [left, setLeft] = useState<Partial<Record<(typeof TRIGGER_KINDS)[number], WorkflowDef["trigger"]>>>({});
   const node = nodesOf(def).find((n) => n.id === nodeId);
   if (!node) return null;
   const trigger = def.trigger.field;
@@ -67,6 +70,9 @@ export function StepPanel({
   function setTriggerType(type: "button" | "chat" | "schedule") {
     if (type === trigger.type) return;
     const { id, key, label } = trigger;
+    setLeft({ ...left, [trigger.type]: def.trigger });
+    const back = left[type];
+    if (back) return onChange({ ...def, trigger: { ...back, field: { ...back.field, id, key, label } } as WorkflowDef["trigger"] });
     if (type === "schedule") {
       if (!timezone) return;
       onChange({ ...def, trigger: { type: "schedule", field: { id, key, label, type, cron: "0 9 * * 1-5", timezone } } });

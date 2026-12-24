@@ -135,3 +135,18 @@ test("the arrow keys move through how often it repeats and pick one", async () =
   expect(weekly.getAttribute("aria-checked")).toBe("true");
   expect(lastCron(onChange)).toBe("0 9 * * 1");
 });
+
+test("a custom cron comes back with Custom, a saved one and one typed since", async () => {
+  const { onChange, user } = setup({ field: { ...start, cron: "*/7 8-18 * * 1-5" } });
+  const awayAndBack = async () => {
+    await user.click(screen.getByRole("radio", { name: "Every month" }));
+    expect(lastCron(onChange)).toBe("0 9 1 * *");
+    await user.click(screen.getByRole("radio", { name: "Custom" }));
+    return [screen.getByLabelText<HTMLInputElement>("Cron").value, lastCron(onChange)];
+  };
+  expect(await awayAndBack()).toEqual(["*/7 8-18 * * 1-5", "*/7 8-18 * * 1-5"]);
+  await user.clear(screen.getByLabelText("Cron"));
+  // One a preset could make too.
+  await user.type(screen.getByLabelText("Cron"), "0 9 * * 2");
+  expect(await awayAndBack()).toEqual(["0 9 * * 2", "0 9 * * 2"]);
+});

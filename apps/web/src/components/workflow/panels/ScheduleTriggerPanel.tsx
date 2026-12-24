@@ -96,8 +96,9 @@ export function ScheduleTriggerPanel({
   const ids = { cron: useId(), tz: useId(), zones: useId() };
   const preset = fromCron(field.cron);
   const [kind, setKind] = useState<Kind>(preset?.kind ?? "custom");
-  // What is typed, kept while it can't be saved.
-  const [cron, setCron] = useState(field.cron);
+  // The last custom cron, kept while it can't be saved and while a preset is picked; none yet: the preset's.
+  const [custom, setCustom] = useState(preset ? null : field.cron);
+  const cron = custom ?? field.cron;
   const [timezone, setTimezone] = useState(field.timezone);
   // The next runs count from the last change, read when it is made: reading the clock while rendering isn't pure.
   const [changedAt, setChangedAt] = useState(() => new Date());
@@ -113,8 +114,8 @@ export function ScheduleTriggerPanel({
   }
   function pick(next: Kind) {
     setKind(next);
-    if (next === "custom") setCron(field.cron);
-    else save({ cron: toCron(presetOf(next, preset)) });
+    if (next !== "custom") save({ cron: toCron(presetOf(next, preset)) });
+    else if (custom !== null) save({ cron: custom.trim() });
   }
   function setPreset(p: SchedulePreset) {
     save({ cron: toCron(p) });
@@ -208,7 +209,7 @@ export function ScheduleTriggerPanel({
             maxLength={100}
             className="font-mono text-[13px]"
             onChange={(e) => {
-              setCron(e.target.value);
+              setCustom(e.target.value);
               save({ cron: e.target.value.trim() });
             }}
           />

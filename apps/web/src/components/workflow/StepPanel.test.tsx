@@ -62,3 +62,36 @@ test("StepPanel › the arrow keys move through the trigger's types and pick one
   await waitFor(() => expect(document.activeElement).toBe(chat));
   expect(chat.getAttribute("aria-checked")).toBe("true");
 });
+
+test.each([
+  [
+    "a chat's agent and prompt",
+    "Chat",
+    { type: "manual", field: { type: "chat", id: "start", key: "start", label: "Start", agentId: "agent_1", prompt: "Answer briefly." } },
+  ],
+  [
+    "a schedule's cron and time zone",
+    "Schedule",
+    { type: "schedule", field: { type: "schedule", id: "start", key: "start", label: "Start", cron: "*/7 8-18 * * 1-5", timezone: "Asia/Tokyo" } },
+  ],
+] as [string, string, WorkflowDef["trigger"]][])("StepPanel › %s come back with the trigger's type, under its current name", async (_, type, trigger) => {
+  fake.spending.workspace.mockResolvedValue({ timeZone: "UTC", timeZoneSet: true } as never);
+  const onChange = vi.fn();
+  function Harness() {
+    const [def, setDef] = useState<WorkflowDef>({ ...button, trigger });
+    onChange(def);
+    return <StepPanel def={def} nodeId="start" agents={[]} expected={{}} issues={[]} tables={[]} tableList={[]} onChange={setDef} onClose={() => {}} />;
+  }
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Harness />
+    </QueryClientProvider>,
+  );
+  const back = screen.getByRole<HTMLButtonElement>("radio", { name: type });
+  await waitFor(() => expect(back.disabled).toBe(false));
+  await userEvent.click(screen.getByRole("radio", { name: "Button" }));
+  expect(onChange).toHaveBeenLastCalledWith(button);
+  await userEvent.type(screen.getByLabelText("Name"), "ed");
+  await userEvent.click(back);
+  expect(onChange).toHaveBeenLastCalledWith({ ...button, trigger: { ...trigger, field: { ...trigger.field, key: "started", label: "Started" } } });
+});
