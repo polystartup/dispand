@@ -1,13 +1,12 @@
 import { sql } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
+import { expect, test } from "vitest";
 import { STARTING_INSTRUCTIONS } from "../agents/builtin.ts";
-import { closeDb, openDb } from "./client.ts";
+import { emptyDb } from "../runners/test-support.ts";
 import { agents, runs, spendingCalls } from "./schema.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
 test("on upgrade a Stem's row gets the name the app showed and the instructions its Jobs ran with; an agent a person named Assistant stays theirs", async () => {
-  const db = await openDb("pglite://memory");
-  onTestFinished(() => closeDb(db));
+  const db = await emptyDb();
   await migrateTo(db, "0174_community_plugins");
   await db.execute(sql`insert into organizations (id) values ('org')`);
   await db.execute(sql`insert into workspaces (id, organization_id) values ('space', 'org')`);

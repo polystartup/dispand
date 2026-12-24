@@ -1,14 +1,14 @@
 import { sql } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
-import { closeDb, openDb } from "./client.ts";
+import { expect, test } from "vitest";
+import { openDb } from "./client.ts";
+import { emptyDb } from "../runners/test-support.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
 const rows = async (db: Awaited<ReturnType<typeof openDb>>, query: ReturnType<typeof sql>) =>
   (await db.execute(query)) as unknown as { rows: Record<string, unknown>[] };
 
 test("escalation modes: every agent keeps asking its creator, as a whitelist holding them, and a plugin's values gain the fields", async () => {
-  const db = await openDb("pglite://memory");
-  onTestFinished(() => closeDb(db));
+  const db = await emptyDb();
   await migrateTo(db, "0109_workspace_limit");
   await db.execute(sql`insert into "user" (id, name, email) values ('u1', 'Owner', 'owner@example.com')`);
   await db.execute(sql`insert into organizations (id) values ('o1')`);

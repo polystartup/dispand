@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
-import { closeDb, migrateDb, openDb } from "./client.ts";
+import { expect, test } from "vitest";
+import { migrateDb, openDb } from "./client.ts";
+import { emptyDb } from "../runners/test-support.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 import { readableRun } from "../workspace/access.ts";
 import { runs } from "./schema.ts";
@@ -112,8 +113,7 @@ const pointers = async (db: Db) =>
   Object.fromEntries((await read(db, sql`select id, conversation_id from runs order by id`)).map((r) => [r.id, r.conversation_id]));
 
 test("0177 places every past run in its conversation, erases a deleted person's, gives questions back and refuses a chat without one", async () => {
-  const db = await openDb("pglite://memory");
-  onTestFinished(() => closeDb(db));
+  const db = await emptyDb();
   await migrateTo(db, "0176_review_ordinary_trigger");
   const { lapses } = await seed(db);
   await migrateTo(db, "0177_private_conversations");
@@ -166,8 +166,7 @@ test("0177 places every past run in its conversation, erases a deleted person's,
 });
 
 test("after the whole upgrade, a colleague, and a Job of his, read the past runs of the workspace and none of a past conversation, Stem's Jobs included", async () => {
-  const db = await openDb("pglite://memory");
-  onTestFinished(() => closeDb(db));
+  const db = await emptyDb();
   await migrateTo(db, "0176_review_ordinary_trigger");
   await seed(db);
   // A past review of Ana's Stem; Bo is a member of the workspace.
@@ -196,8 +195,7 @@ test("after the whole upgrade, a colleague, and a Job of his, read the past runs
 });
 
 test("after 0177, deleting a person deletes their conversations that aren't shared and what those consulted; their shared ones and workspace Jobs stay", async () => {
-  const db = await openDb("pglite://memory");
-  onTestFinished(() => closeDb(db));
+  const db = await emptyDb();
   await migrateTo(db, "0176_review_ordinary_trigger");
   await seed(db);
   await migrateTo(db, "0177_private_conversations");

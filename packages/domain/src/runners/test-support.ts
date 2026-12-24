@@ -29,7 +29,7 @@ import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts
 // On globalThis, not in this module: a test that resets modules (`vi.resetModules()`) loads it again
 // in the worker, and a second `workerDb()` would remake the database under the first one's pool.
 // `__dispandTestUsers`: what still works on that database (a context's hub and engine), each stopped once.
-const worker = globalThis as { __dispandTestDb?: Promise<Db>; __dispandTestUsers?: Set<() => Promise<void>> };
+const worker = globalThis as { __dispandTestDb?: Promise<Db>; __dispandTestUsers?: Set<() => Promise<void>>; __dispandEmptyDbs?: Promise<void> };
 const users = (worker.__dispandTestUsers ??= new Set());
 
 /**
@@ -74,22 +74,59 @@ export async function testDb(): Promise<Db> {
 async function workerDb(): Promise<Db> {
   // The database session runs outside UTC, so a time written or read in the wrong zone fails a test.
   const zone = "America/Phoenix";
-  const url = process.env.DISPAND_TEST_DATABASE_URL;
-  if (!url) {
+  if (!process.env.DISPAND_TEST_DATABASE_URL) {
     const db = await createDb("pglite://memory");
     await db.execute(sql.raw(`set timezone to '${zone}'`));
     return db;
   }
-  const name = `dispand_test_${process.env.VITEST_POOL_ID ?? "0"}`;
-  const server = await openDb(url);
-  await server.execute(sql.raw(`drop database if exists ${name} with (force)`));
-  await server.execute(sql.raw(`create database ${name}`));
-  // Every connection of the pool, not only one session.
-  await server.execute(sql.raw(`alter database ${name} set timezone to '${zone}'`));
-  await closeDb(server);
-  const own = new URL(url);
+  return createDb(await serverDb(`dispand_test_${process.env.VITEST_POOL_ID ?? "0"}`, zone));
+}
+
+/** The database `name` of the server of `DISPAND_TEST_DATABASE_URL`, dropped and made afresh, its sessions in `zone` if given. */
+async function serverDb(name: string, zone?: string): Promise<string> {
+  await onServer(
+    `drop database if exists ${name} with (force)`,
+    `create database ${name}`,
+    ...(zone ? [`alter database ${name} set timezone to '${zone}'`] : []),
+  );
+  const own = new URL(process.env.DISPAND_TEST_DATABASE_URL!);
   own.pathname = `/${name}`;
-  return createDb(own.toString());
+  return own.toString();
+}
+
+async function onServer(...statements: string[]) {
+  const server = await openDb(process.env.DISPAND_TEST_DATABASE_URL!);
+  try {
+    for (const statement of statements) await server.execute(sql.raw(statement));
+  } finally {
+    await closeDb(server);
+  }
+}
+
+/**
+ * A database of its own, not migrated, closed when the test ends: what an upgrade test migrates step by step. A PGlite,
+ * or with `DISPAND_TEST_DATABASE_URL` a database of that server, as `workerDb`. A server's are dropped by the worker's
+ * first call in the next run, not after each test: a drop waits for a checkpoint of the whole server, seconds under load.
+ */
+export async function emptyDb(): Promise<Db> {
+  const prefix = `dispand_test_${process.env.VITEST_POOL_ID ?? "0"}_`;
+  if (process.env.DISPAND_TEST_DATABASE_URL) await (worker.__dispandEmptyDbs ??= dropAll(prefix));
+  const db = await openDb(process.env.DISPAND_TEST_DATABASE_URL ? await serverDb(prefix + randomBytes(4).toString("hex")) : "pglite://memory");
+  onTestFinished(() => closeDb(db));
+  return db;
+}
+
+/** Drops the databases whose names start with `prefix`. */
+async function dropAll(prefix: string) {
+  const server = await openDb(process.env.DISPAND_TEST_DATABASE_URL!);
+  try {
+    const { rows } = (await server.execute(sql`select datname from pg_database where starts_with(datname, ${prefix})`)) as unknown as {
+      rows: { datname: string }[];
+    };
+    for (const { datname } of rows) await server.execute(sql.raw(`drop database ${datname} with (force)`));
+  } finally {
+    await closeDb(server);
+  }
 }
 
 /**

@@ -1,12 +1,12 @@
 import { sql } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
-import { closeDb, migrateDb, openDb } from "./client.ts";
+import { expect, test } from "vitest";
+import { migrateDb } from "./client.ts";
+import { emptyDb } from "../runners/test-support.ts";
 import { stepRuns } from "./schema.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
 test("existing idle chats retain their activity time on upgrade", async () => {
-  const db = await openDb("pglite://memory");
-  onTestFinished(() => closeDb(db));
+  const db = await emptyDb();
   await migrateTo(db, "0107_nullable_run_person");
   await db.execute(sql`insert into organizations (id) values ('org')`);
   await db.execute(sql`insert into workspaces (id, organization_id) values ('space', 'org')`);

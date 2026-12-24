@@ -1,12 +1,12 @@
 import { sql } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
-import { closeDb, migrateDb, openDb } from "./client.ts";
+import { expect, test } from "vitest";
+import { migrateDb } from "./client.ts";
+import { emptyDb } from "../runners/test-support.ts";
 import { organizations } from "./schema.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
 test("each organization keeps the longest Audit retention of its workspaces on upgrade; one without workspaces starts at 730 days", async () => {
-  const db = await openDb("pglite://memory");
-  onTestFinished(() => closeDb(db));
+  const db = await emptyDb();
   await migrateTo(db, "0121_person_retention");
   await db.execute(sql`alter table workspaces disable trigger workspaces_limit`);
   await db.execute(sql`insert into organizations (id) values ('org_set'), ('org_unset'), ('org_empty')`);
