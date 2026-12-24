@@ -481,6 +481,7 @@
     "toolNotFound": "Cet outil n’existe pas.",
     "noSchedule": "Ce workflow n’a pas de planification.",
     "runGoing": "Une exécution de ce workflow est encore en cours.",
+    "changed": "Ce workflow a changé entre-temps.",
     "ownerSkill": "Seul le propriétaire invoque une compétence dans une conversation.",
     "schedule": {
       "fields": "Utilisez 5 champs : minute heure jour mois jour de la semaine.",

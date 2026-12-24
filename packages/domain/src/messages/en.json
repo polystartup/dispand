@@ -481,6 +481,7 @@
     "toolNotFound": "This tool doesn't exist.",
     "noSchedule": "This workflow has no schedule.",
     "runGoing": "A run of this workflow is still going.",
+    "changed": "This workflow changed meanwhile.",
     "ownerSkill": "Only the owner invokes a skill in a chat.",
     "schedule": {
       "fields": "Use 5 fields: minute hour day month weekday.",
