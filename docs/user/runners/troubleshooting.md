@@ -105,7 +105,7 @@ On a bare install, `Sign in to Codex on <runner>: run codex login there, then re
 
 ## A run folder was removed by cleanup
 
-The log says `Cleanup: removed 4 run folders unused for 90 days (2.3 GB).` The runner removes the folders nobody used for [`keepRunsDays`](config.md#keeprunsdays) days, and they cannot be restored. Continuing such a conversation says `can't resume: this runner didn't run that CLI session in that folder`. In a chat, your next message starts a fresh session, which is told the conversation so far.
+The log says `Cleanup: removed 4 run folders unused for 90 days (2.3 GB).` Someone turned cleanup on by setting [`keepRunsDays`](config.md#keeprunsdays) in the runner's `config.json`: it is off by default. The runner then removes the folders nobody used for that many days, and they cannot be restored. Continuing such a conversation says `can't resume: this runner didn't run that CLI session in that folder`. In a chat, your next message starts a fresh session, which is told the conversation so far.
 
 A Job that waits longer than that for an answer to a Question or for an Approval loses its folder too, because the runner cannot see that a Job waits. Its next step then fails with the same message. If your Jobs wait that long, set a higher `keepRunsDays`, or `0` to keep every folder, then restart the runner.
 

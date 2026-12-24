@@ -1,10 +1,8 @@
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
 import { arch, hostname, platform, release } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import pkg from "../package.json" with { type: "json" };
-import { DEFAULT_KEEP_RUNS_DAYS } from "./cleanup.ts";
 import { configDir, loadConfig, preparePairing, type RunnerConfig, serverUrl } from "./config.ts";
 import { writeDurable } from "./durable.ts";
 
@@ -40,9 +38,7 @@ export async function pairCommand(
   try {
     server = serverUrl(values.server);
     // Every local check first: an approval is collected once, so nothing else may fail after it.
-    // Cleanup is on for a new runner only: on a machine that has a config, its owner turns it on.
-    const cleanup = existsSync(join(dir, "config.json")) ? {} : { keepRunsDays: DEFAULT_KEEP_RUNS_DAYS };
-    pairing = preparePairing(dir, { server, roots: values.root.map((root) => resolve(root)), ...cleanup, ...keptConfig(dir) });
+    pairing = preparePairing(dir, { server, roots: values.root.map((root) => resolve(root)), ...keptConfig(dir) });
   } catch (err) {
     stop((err as Error).message);
   }

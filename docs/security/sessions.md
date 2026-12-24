@@ -117,8 +117,8 @@
   Its sharing dialog names every runner it ran on, one removed since too, and the next one when that is another (`workflows/conversation-runners.ts`). Nobody shares before
   they were told. A workflow's chat that had already moved before this was kept misses the runners it left then.
 - **The runner's cleanup removes only run folders nobody used for `keepRunsDays` days** (`apps/runner/src/cleanup.ts`), a key of the
-  machine's `config.json`, which the server can't change. Absent or 0, nothing is removed. Only a pairing that creates the file
-  writes it (`pair.test.ts`, `main.test.ts`).
+  machine's `config.json`, which the server can't change. Absent or 0, nothing is removed. Pairing never
+  writes it, and pairing again keeps it (`pair.test.ts`, `main.test.ts`).
   A daily sweep may remove `<roots[0]>/runs/<runKey>`, that key's transcripts (`<roots[0]>/cli/<runKey>`) and its records in
   the runner's state (`sessions.json`, `usage/`, `last-use.json`), nothing else: not the transcripts a bare install's CLIs keep in their homes.
   What keeps it there: a name must be a run key (one segment), a file in `runs/` stays, and `runs` and `cli` must be

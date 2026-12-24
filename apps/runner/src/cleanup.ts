@@ -9,8 +9,8 @@ import { writeDurable } from "./durable.ts";
 import { unlock } from "./skills.ts";
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
-/** What a fresh pairing writes as `keepRunsDays`, and the age an off cleanup counts from. */
-export const DEFAULT_KEEP_RUNS_DAYS = 90;
+/** The age an off cleanup counts from. */
+const DEFAULT_KEEP_RUNS_DAYS = 90;
 
 /** A run key as the protocol has it: one path segment, never `.` or `..`. */
 const RUN_KEY = /^[A-Za-z0-9_-]+$/;

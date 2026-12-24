@@ -67,7 +67,7 @@ Open the account menu, then **Harnesses**, then the **Runners** tab: the runner 
 
 ## Run again after a failure
 
-If an install stops partway, run it again. If this server's token is already saved, the installer prints `Already paired with <server>: keeping the saved token.` and skips pairing. To pair again, after you deleted the runner in Dispand, delete `~/.config/dispand-runner/config.json` first and approve the new link. The new file turns on the [cleanup of unused run folders](config.md#keeprunsdays) after 90 days.
+If an install stops partway, run it again. If this server's token is already saved, the installer prints `Already paired with <server>: keeping the saved token.` and skips pairing. To pair again, after you deleted the runner in Dispand, delete `~/.config/dispand-runner/config.json` first and approve the new link.
 
 ## CLIs
 

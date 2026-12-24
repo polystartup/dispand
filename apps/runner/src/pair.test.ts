@@ -123,8 +123,8 @@ test("pair: the command pairs into the config dir, keeping what the owner set by
     every: 1,
   });
   const config = JSON.parse(readFileSync(join(dir, "config.json"), "utf8"));
-  // A fresh pairing turns the cleanup of run folders on.
-  expect(config).toEqual({ server: url, token: "tok", runnerId: "runner_1", roots: [root], allowBypass: false, keepRunsDays: 90 });
+  // No `keepRunsDays`: the cleanup of run folders is off until the owner sets it.
+  expect(config).toEqual({ server: url, token: "tok", runnerId: "runner_1", roots: [root], allowBypass: false });
   expect((bodies["/runner/pair"] as { machine: { version: string } }[])[0]!.machine.version).toMatch(/^\d+\.\d+\.\d+/);
   expect(lines.at(-1)).toContain("Paired as runner runner_1");
 });
