@@ -30,6 +30,20 @@ const NotLoaded = ({ children }: { children: string }) => (
   </p>
 );
 
+/** With the questions, newest first: what waits by when it came, what is done by when it was. */
+const newest = (a: { at: Date }, b: { at: Date }) => new Date(b.at).getTime() - new Date(a.at).getTime();
+
+function focusOn(target: HTMLElement) {
+  if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
+  target.focus();
+}
+
+/** What an item takes the focus on: its heading, else the whole item. */
+function itemHeading(id: string) {
+  const li = document.getElementById(`item-${id}`);
+  return li?.querySelector<HTMLElement>("h3") ?? li?.querySelector<HTMLElement>("article");
+}
+
 /**
  * What needs you: every Question and Approval that waits, answerable in place, your conversations' setups with a step
  * for you, and your runs that failed by themselves until you acknowledge them; then what is done. Or an agent's inbox, read-only.
@@ -51,10 +65,12 @@ function Inbox() {
   const told = actor ? [] : (toldList.data ?? []);
   const setupList = useWaitingSetups(!actor);
   const setups = actor ? [] : (setupList.data ?? []);
-  // With the questions, newest first: what waits by when it came, what is done by when it was.
-  const newest = (a: { at: Date }, b: { at: Date }) => new Date(b.at).getTime() - new Date(a.at).getTime();
   const waitingNow = [
-    ...open.map((q) => ({ id: q.id, at: q.createdAt, show: () => <InboxItem item={q} {...noticesOf(q.id)} /> })),
+    ...open.map((q) => ({
+      id: q.id,
+      at: q.createdAt,
+      show: () => <InboxItem item={q} {...noticesOf(q.id)} onActed={(text, stays) => acted(q.id, stays)(text)} />,
+    })),
     ...told.filter((n) => n.status === "pending").map((n) => ({ id: n.id, at: n.createdAt, show: () => <NoticeItem notice={n} onDone={acted(n.id)} /> })),
     ...setups.map((s) => ({
       id: s.runId,
@@ -84,28 +100,27 @@ function Inbox() {
     shown.scrollIntoView({ block: "center" });
     scrolled.current = item ?? null;
   }, [item, items.data, toldList.data]);
-  // After an action on a notice or a setup: what it did, said as a polite status (shown when another person had
+  // After an action on an item: what it did, said as a polite status (shown when another person had
   // answered it `first`, as nothing the reader did says it), and focus on the next waiting
-  // item's heading, or on Done's once none is left (there once the lists are read again).
-  const [said, setSaid] = useState({ text: "", first: false });
+  // item's heading (its own while it `stays`), or on Done's once none is left (there once the lists are read again;
+  // a failure isn't listed there, so the last one may leave only the page's title).
+  const [said, setSaid] = useState({ text: "", first: false, count: 0 });
   const focusTo = useRef<string | null>(null);
   const doneHeading = useRef<HTMLHeadingElement>(null);
   const acted =
-    (id: string) =>
+    (id: string, stays = false) =>
     (text: string, first = false) => {
-      const ids = waitingNow.map((e) => e.id);
+      const ids = [...waitingNow.map((e) => e.id), ...failed.map((f) => `failure-${f.id}`)];
       const at = ids.indexOf(id);
-      focusTo.current = ids[at + 1] ?? ids[at - 1] ?? "done";
-      setSaid({ text, first });
+      focusTo.current = stays ? id : (ids[at + 1] ?? ids[at - 1] ?? (id.startsWith("failure-") && doneNow.length === 0 ? "title" : "done"));
+      setSaid((was) => ({ text, first, count: was.count + 1 }));
     };
   useEffect(() => {
     const to = focusTo.current;
     if (!to) return;
-    const li = to === "done" ? null : document.getElementById(`item-${to}`);
-    const target = to === "done" ? doneHeading.current : (li?.querySelector<HTMLElement>("h3") ?? li?.querySelector<HTMLElement>("article"));
+    const target = to === "done" ? doneHeading.current : to === "title" ? document.querySelector("h1") : itemHeading(to);
     if (!target) return;
-    if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
-    target.focus();
+    focusOn(target);
     focusTo.current = null;
   });
   return (
@@ -153,7 +168,8 @@ function Inbox() {
         </section>
       )}
       <p role="status" className={said.first ? "mt-4 text-[14px] text-muted" : "sr-only"}>
-        {said.text}
+        {/* A new element each time: the same words twice are said twice. */}
+        <span key={said.count}>{said.text}</span>
       </p>
       {!actor && failures.error && !failures.data && (
         <p role="alert" className="mt-6 text-[14px] text-danger">
@@ -165,8 +181,8 @@ function Inbox() {
           <h2 className="mb-3 text-[13px] font-medium uppercase tracking-wide text-muted">{t("failure.section")}</h2>
           <ul className="flex flex-col gap-4">
             {failed.map((f) => (
-              <li key={f.id}>
-                <FailureItem failure={f} />
+              <li key={f.id} id={`item-failure-${f.id}`}>
+                <FailureItem failure={f} onDone={acted(`failure-${f.id}`)} />
               </li>
             ))}
           </ul>
