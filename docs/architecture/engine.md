@@ -580,7 +580,8 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   first call fails: a page token may expire meanwhile). A held schedule isn't due (`dueTrigger`), so it takes no
   claim; its missed time stays, and it fires once, for the latest, on the tick after its release. Neither act is an edit:
   `updated_at`, `changed_by` and the owner stay, so a Job that fails in passing still hands its item back. A drop, under the
-  trigger's lock, closes what waits as `stopped`.
+  trigger's lock, closes what waits as `stopped`. Turned off, a held trigger's items are refused at the next tick: a person's call
+  gives how many they were shown (`expected`), refused when more wait, and an agent's needs an approved item on a person's hold.
   `spending/waits.ts` counts what a reached budget holds (held Jobs, chats, consults and workflow
   runs, by their steps' marks; waiting items and changes, by their `held_by`), naming none. A
   person's stop or drop of what a budget holds acts only on what it still holds when it commits:

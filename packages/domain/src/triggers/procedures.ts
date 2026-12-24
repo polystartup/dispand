@@ -128,6 +128,23 @@ export function rebaselines(previous: { config: TriggerConfig; enabled: boolean 
   return calls(previous.config) !== calls(config) || (!previous.enabled && enabled);
 }
 
+/**
+ * Whether a change loses what a trigger on hold keeps: it is turned off, a poll reads something else (`rebaselines`), or
+ * a table-change trigger or a schedule has another config, whose waiting changes or missed time may no longer be its own.
+ */
+function dropsWaiting(previous: { config: TriggerConfig; enabled: boolean }, config: TriggerConfig, enabled: boolean): boolean {
+  if (previous.enabled && !enabled) return true;
+  return config.kind === "poll" ? rebaselines(previous, config, enabled) : canonicalJson(previous.config) !== canonicalJson(config);
+}
+
+/**
+ * Refuses an agent acting unasked (no item of a proposal a person approved) what would end a person's hold or lose what it
+ * keeps. Read under the trigger's lock, as a person may have held it since `ownHold` read it (`platform/tools.ts`).
+ */
+function refuseOnPersonsHold(context: Pick<InitialContext, "job" | "approvedBy">, row: Pick<Row, "heldAt" | "heldByAgent">) {
+  if (context.job && !context.approvedBy && row.heldAt && !row.heldByAgent) throw new ORPCError("FORBIDDEN", message("triggers.heldByPerson"));
+}
+
 type Caller = Pick<InitialContext, "db" | "job"> & Pick<Admitted, "actorId">;
 
 /** Of the runs `fires` started, those the caller can open: a Job a trigger started may be someone's own. */
@@ -401,6 +418,9 @@ const create = memberProcedure
     return view(context, row);
   });
 
+/** How many a person was shown waiting before they answered: when more wait now, their answer is refused and changes nothing. */
+const Expected = z.number().int().min(0);
+
 const update = memberProcedure
   .input(
     z.object({
@@ -411,6 +431,7 @@ const update = memberProcedure
       concurrency: Concurrency.optional(),
       rateCap: RateCap.optional(),
       config: TriggerConfig.optional(),
+      expected: Expected.optional().describe("Leave it out: how many waiting items a person was told this change drops."),
       ...Ownership,
     }),
   )
@@ -434,6 +455,8 @@ const update = memberProcedure
         await checkConfig(tx, await requireAgent(tx, context.access.workspaceId, previous.agentId), config);
       checkInstructions(config, input.instructions ?? previous.instructions);
       const enabled = input.enabled ?? previous.enabled;
+      if (dropsWaiting(previous, config, enabled)) refuseOnPersonsHold(context, previous);
+      if (input.expected !== undefined) await refuseMoreWaiting(tx, previous, input.expected);
       // Items a poll found waiting under the trigger's old source are never told under the new one.
       if (rebaselines(previous, config, enabled)) {
         const waiting = and(eq(pollItems.triggerId, previous.id), eq(pollItems.status, "deferred"));
@@ -473,7 +496,7 @@ const update = memberProcedure
       // How many settings the call gave, never their values.
       await recordTrigger(tx, context, "trigger.updated", updated!, {
         instructions: config.kind === "manual" && updated!.instructions !== previous.instructions,
-        fields: Object.keys(input).filter((k) => k !== "id" && input[k as keyof typeof input] !== undefined).length,
+        fields: Object.keys(input).filter((k) => k !== "id" && k !== "expected" && input[k as keyof typeof input] !== undefined).length,
         owned: ownershipChanges(previous, owned),
       });
       return updated!;
@@ -487,8 +510,12 @@ function waitingOn(row: Pick<Row, "id" | "kind">) {
   return { table, where: and(eq(table.triggerId, row.id), eq(table.status, "deferred")) };
 }
 
-/** How many a person was shown waiting before they answered: when more wait now, their answer is refused and changes nothing. */
-const Expected = z.number().int().min(0);
+/** Refuses an answer about fewer than wait now, the trigger locked. */
+async function refuseMoreWaiting(tx: Tx, row: Pick<Row, "id" | "kind">, expected: number) {
+  const { table, where } = waitingOn(row);
+  const [waiting] = await tx.select({ n: count() }).from(table).where(where);
+  if (waiting!.n > expected) throw new ORPCError("CONFLICT", message("triggers.moreWaiting"));
+}
 
 /** What waited on a trigger on hold says once a person dropped it: it starts no Job. */
 const DROPPED_ON_HOLD = stored("triggers.droppedOnHold");
@@ -508,8 +535,7 @@ async function lockForHold(tx: Tx, workspaceId: string, id: string): Promise<Row
  * Puts a trigger on hold, or releases it: it goes on listening, and what arrives waits (`Scheduler.room`) until the tick after its
  * release. Neither is an edit: its owner, who changed it last and `updatedAt` stay, as a Job that fails in passing hands its item
  * back only to a trigger not edited since (`retryPollItem`). One already so is left as it is, but for a person's hold over its
- * agent's own, which becomes theirs. An agent acting unasked (no item of a proposal a person approved) releases only a hold it
- * set itself: checked here, under the lock, as a person may have held it since `ownHold` read it (`platform/tools.ts`).
+ * agent's own, which becomes theirs. An agent acting unasked releases only a hold it set itself (`refuseOnPersonsHold`).
  */
 async function setHold(context: InitialContext & Admitted, id: string, hold: boolean, expected?: number) {
   const row = await context.db.transaction(async (tx) => {
@@ -518,12 +544,8 @@ async function setHold(context: InitialContext & Admitted, id: string, hold: boo
     if (hold && !current.enabled) throw new ORPCError("BAD_REQUEST", message("triggers.offNotHeld"));
     const unasked = !!context.job && !context.approvedBy;
     if (!!current.heldAt === hold && !(hold && current.heldByAgent && !unasked)) return current;
-    if (!hold && unasked && !current.heldByAgent) throw new ORPCError("FORBIDDEN", message("triggers.heldByPerson"));
-    if (expected !== undefined) {
-      const { table, where } = waitingOn(current);
-      const [waiting] = await tx.select({ n: count() }).from(table).where(where);
-      if (waiting!.n > expected) throw new ORPCError("CONFLICT", message("triggers.moreWaiting"));
-    }
+    if (!hold) refuseOnPersonsHold(context, current);
+    if (expected !== undefined) await refuseMoreWaiting(tx, current, expected);
     const now = (context.now ?? (() => new Date()))();
     const [updated] = await tx
       .update(triggersTable)
@@ -569,6 +591,8 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
   await refuseOwnDelete(context.db, row.pluginId);
   // Its budget goes on holding its Jobs until its period ends, and its limit per Job stays theirs (`deleteTriggers`).
   await context.db.transaction(async (tx) => {
+    const [locked] = await tx.select().from(triggersTable).where(eq(triggersTable.id, row.id)).for("update");
+    if (locked) refuseOnPersonsHold(context, locked);
     // What this call deleted: a concurrent delete or rename isn't recorded as this one's.
     const [gone] = await deleteTriggers(tx, context.access.workspaceId, [input.id]);
     if (gone) await recordTrigger(tx, context, "trigger.deleted", { ...row, name: gone.name });

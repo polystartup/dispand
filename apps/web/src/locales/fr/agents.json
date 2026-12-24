@@ -267,7 +267,11 @@
       "dropText_other": "Aucun Job ne démarre pour eux, et ils ne peuvent pas être récupérés.",
       "dropConfirm_one": "Abandonner ({{count}})",
       "dropConfirm_other": "Abandonner ({{count}})",
-      "keepThem": "Les garder"
+      "keepThem": "Les garder",
+      "turnOffTitle_one": "Désactiver et abandonner {{count}} en attente ?",
+      "turnOffTitle_other": "Désactiver et abandonner {{count}} en attente ?",
+      "turnOffConfirm_one": "Désactiver et abandonner ({{count}})",
+      "turnOffConfirm_other": "Désactiver et abandonner ({{count}})"
     }
   },
   "recipient": {
@@ -290,6 +294,8 @@
     "countFailed": "Dispand n’a pas pu vérifier quelles pages l’utilisent. Ses formulaires sur les pages, de tout le monde, sont supprimés avec lui.",
     "turnOffText": "Pour l’arrêter un moment, désactivez-le plutôt : il ne lance plus rien jusqu’à ce qu’on le réactive, et ses formulaires restent.",
     "turnOff": "Désactiver plutôt",
+    "waiting_one": "{{count}} en attente est abandonné si vous le supprimez ou le désactivez : aucun Job ne démarre pour lui, et il ne peut pas être récupéré.",
+    "waiting_other": "{{count}} en attente sont abandonnés si vous le supprimez ou le désactivez : aucun Job ne démarre pour eux, et ils ne peuvent pas être récupérés.",
     "cancel": "Annuler",
     "confirm": "Supprimer le déclencheur"
   },

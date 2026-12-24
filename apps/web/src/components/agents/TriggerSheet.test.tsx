@@ -808,3 +808,77 @@ test("TriggerSheet › Keep it theirs undoes picking your subscription, and Make
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.triggers.update.mock.calls[0]![0]).not.toHaveProperty("takeOver");
 });
+
+const heldHook = triggerRow({ id: "trigger_1", name: "Calls", kind: "webhook", config: { kind: "webhook" }, heldAt: new Date(), heldBy: "Ada", waiting: 3 });
+
+test.each([
+  {
+    language: "en",
+    save: "Save",
+    off: "Enabled",
+    title: "Turn off and drop 3 waiting?",
+    text: "They start no Job and can't be brought back.",
+    keep: "Keep on hold",
+    confirm: (n: number) => `Turn off and drop ${n}`,
+    remove: "Delete trigger",
+    waiting: "3 waiting on its hold are dropped if you delete it or turn it off: they start no Job and can't be brought back.",
+    instead: "Turn off instead",
+  },
+  {
+    language: "fr",
+    save: "Enregistrer",
+    off: "Activé",
+    title: "Désactiver et abandonner 3 en attente ?",
+    text: "Aucun Job ne démarre pour eux, et ils ne peuvent pas être récupérés.",
+    keep: "Garder suspendu",
+    confirm: (n: number) => `Désactiver et abandonner (${n})`,
+    remove: "Supprimer le déclencheur",
+    waiting: "3 en attente sont abandonnés si vous le supprimez ou le désactivez : aucun Job ne démarre pour eux, et ils ne peuvent pas être récupérés.",
+    instead: "Désactiver plutôt",
+  },
+])("TriggerSheet › turning off a trigger on hold says how many waiting go, and sends the number shown ($language)", async (c) => {
+  const { I18nextProvider } = await import("react-i18next");
+  const { createI18n } = await import("../../lib/i18n.ts");
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const onClose = vi.fn();
+  const sheet = (waiting: number) => (
+    <I18nextProvider i18n={createI18n(c.language as "en" | "fr")}>
+      <QueryClientProvider client={client}>
+        <TriggerSheet agentId="agent_1" trigger={{ ...heldHook, waiting } as never} onClose={onClose} />
+      </QueryClientProvider>
+    </I18nextProvider>
+  );
+  fake.triggers.forms.mockResolvedValue({ forms: 0, others: 0 });
+  const { rerender } = render(sheet(3));
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("switch", { name: c.off }));
+  const save = screen.getByRole("button", { name: c.save });
+  await user.click(save);
+  let dialog = await screen.findByRole("dialog", { name: c.title });
+  expect(dialog.textContent).toContain(c.text);
+  await user.click(within(dialog).getByRole("button", { name: c.keep }));
+  await waitFor(() => expect(document.activeElement).toBe(save));
+  expect(fake.triggers.update).not.toHaveBeenCalled();
+  // More arrived meanwhile: refused, and the list read again brings the new number.
+  await user.click(save);
+  dialog = await screen.findByRole("dialog", { name: c.title });
+  fake.triggers.update.mockRejectedValueOnce(new Error("More arrived"));
+  await user.click(within(dialog).getByRole("button", { name: c.confirm(3) }));
+  expect((await within(dialog).findByRole("alert")).textContent).toBe("More arrived");
+  rerender(sheet(5));
+  fake.triggers.update.mockResolvedValue(heldHook);
+  await user.click(within(dialog).getByRole("button", { name: c.confirm(5) }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(fake.triggers.update.mock.calls.map(([input]) => input)).toEqual([
+    expect.objectContaining({ id: "trigger_1", enabled: false, expected: 3 }),
+    expect.objectContaining({ id: "trigger_1", enabled: false, expected: 5 }),
+  ]);
+  // The delete confirmation's "Turn off instead" says it too.
+  cleanup();
+  render(sheet(3));
+  await user.click(screen.getByRole("button", { name: c.remove }));
+  dialog = await screen.findByRole("dialog", { name: /Calls/ });
+  expect(within(dialog).getByText(c.waiting)).toBeTruthy();
+  await user.click(within(dialog).getByRole("button", { name: c.instead }));
+  expect(fake.triggers.update.mock.lastCall![0]).toEqual({ id: "trigger_1", enabled: false, expected: 3 });
+});

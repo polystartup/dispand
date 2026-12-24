@@ -6,6 +6,7 @@ import { audit, eventFires, pollItems, polls, runs, spending, spendingLimits, to
 import { stored } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { callPlatformTool } from "../platform/call.ts";
 import { waitingCounts } from "../spending/waits.ts";
 import type { PollCaller } from "../tools/poll.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
@@ -28,7 +29,7 @@ async function setup() {
   const context = { ...engineContext, engine, now: time.now };
   const { runnerId } = await runnerWithClis(context);
   const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context });
-  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "", bundles: ["data"] }, { context });
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "", bundles: ["data", "configure"] }, { context });
   const clients = await call(router.tables.create, { name: "Clients" }, { context });
   const name = (await call(router.tables.get, { id: clients.id }, { context })).fields[0]!;
   await call(router.tables.setPrimitive, { id: clients.id, primitive: true }, { context });
@@ -97,9 +98,18 @@ async function setup() {
         time.now(),
       ).then((r) => r.result);
   };
+  /** A Job of the agent, still going, and what its tools answer. */
+  const job = async () => {
+    const button = { agentId: agent.id, name: "Go", instructions: "Work.", config: { kind: "manual" as const, placement: "button" as const } };
+    const trigger = await call(router.triggers.create, button, { context });
+    const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context });
+    const identity = { runId, ownerId, workspaceId, agentId: agent.id };
+    return { identity, tool: (name: string, input: unknown) => callPlatformTool(context, identity, name, input) };
+  };
   return {
     context,
     db,
+    job,
     time,
     scheduler,
     mailbox,
@@ -313,6 +323,76 @@ test("trigger hold › a chat, a button and a trigger that is off can't be held;
   s.time.add(DAY);
   await s.write("Bob");
   expect(await s.scheduler.tick()).toEqual([]);
+});
+
+test("trigger hold › an agent's turn-off, deletion or dropping change of a trigger a person holds is a proposal: all that waits stays, and starts once the person releases", async () => {
+  const s = await setup();
+  const [hook, poll, change, hourly] = [await s.watch("webhook"), await s.watch("poll"), await s.watch("primitive"), await s.watch("schedule")];
+  const send = await s.sender(hook.id);
+  await s.scheduler.tick();
+  for (const t of [hook, poll, change, hourly]) await s.hold(t.id);
+  for (const body of ["a", "b", "c"]) expect(await send(body)).toBe("stored");
+  s.mailbox.push({ id: "m1" });
+  await s.write("Ada");
+  s.time.add(61 * MINUTE);
+  await s.scheduler.tick();
+  const { identity, tool } = await s.job();
+  const changes = [
+    { tool: "triggers_update", input: { id: hook.id, enabled: false } },
+    { tool: "triggers_delete", input: { id: hook.id } },
+    { tool: "triggers_update", input: { id: poll.id, config: { ...poll.config, itemsPath: "items" } } },
+    { tool: "triggers_update", input: { id: change.id, config: { ...change.config, operations: ["deleted"] } } },
+    { tool: "triggers_update", input: { id: hourly.id, config: { ...hourly.config, cron: "0 9 * * *" } } },
+  ];
+  const asJob = { context: { ...s.context, job: identity } as never };
+  for (const c of changes) {
+    expect(await tool(c.tool, c.input)).toMatchObject({ ok: false, error: expect.stringMatching(/needs the owner's approval/) });
+    expect(await tool("propose", { outcome: "Quiet it", difference: "It starts nothing.", items: [c] })).toMatchObject({
+      ok: true,
+      output: { proposalId: expect.any(String) },
+    });
+    // Called past that check, as when the person's hold lands just after it: refused under the trigger's lock.
+    const act = c.tool === "triggers_delete" ? call(router.triggers.delete, c.input, asJob) : call(router.triggers.update, c.input as never, asJob);
+    await expect(act).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "triggers.heldByPerson" } });
+  }
+  // What drops nothing isn't refused there.
+  await call(router.triggers.update, { id: poll.id, config: { ...poll.config, interval: 120 } as never }, asJob);
+  expect(await s.scheduler.tick()).toEqual([]);
+  for (const [t, waiting] of [
+    [hook, 3],
+    [poll, 1],
+    [change, 1],
+  ] as const)
+    expect(await s.get(t.id)).toMatchObject({ enabled: true, heldAt: expect.any(Date), waiting });
+  for (const t of [hook, poll, change, hourly]) await s.release(t.id);
+  await s.scheduler.tick();
+  await s.scheduler.tick();
+  for (const [t, jobs] of [
+    [hook, 3],
+    [poll, 1],
+    [change, 1],
+    [hourly, 1],
+  ] as const)
+    expect(await s.jobsOf(t.id)).toHaveLength(jobs);
+  // On its own hold, the agent still turns its trigger off at once.
+  await tool("triggers_hold", { id: hook.id });
+  expect(await tool("triggers_update", { id: hook.id, enabled: false })).toMatchObject({ ok: true, output: { enabled: false } });
+});
+
+test("trigger hold › a person's turn-off about fewer than wait now changes nothing; about as many, what waits goes", async () => {
+  const s = await setup();
+  const hook = await s.watch("webhook");
+  const send = await s.sender(hook.id);
+  await s.hold(hook.id);
+  for (const body of ["a", "b", "c"]) await send(body);
+  const turnOff = (expected: number) => call(router.triggers.update, { id: hook.id, enabled: false, expected }, { context: s.context });
+  await expect(turnOff(2)).rejects.toMatchObject({ code: "CONFLICT", data: { key: "triggers.moreWaiting" } });
+  await s.scheduler.tick();
+  expect(await s.get(hook.id)).toMatchObject({ enabled: true, heldAt: expect.any(Date), waiting: 3 });
+  expect(await turnOff(3)).toMatchObject({ enabled: false });
+  await s.scheduler.tick();
+  expect(await s.get(hook.id)).toMatchObject({ waiting: 0 });
+  expect(await s.jobsOf(hook.id)).toEqual([]);
 });
 
 /** More held triggers than a tick visits (`EVENT_BATCH`), each made before the live ones. */

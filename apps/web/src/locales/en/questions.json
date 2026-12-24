@@ -356,7 +356,8 @@
         "config": "When it fires",
         "concurrency": "Jobs at once",
         "rateCap": "Jobs an hour",
-        "enabled": "On"
+        "enabled": "On",
+        "expected": "Shown waiting"
       },
       "triggers_hold": {
         "id": "Trigger"

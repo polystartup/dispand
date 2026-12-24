@@ -2,6 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { DeleteTrigger } from "./DeleteTrigger.tsx";
 import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
@@ -11,7 +12,7 @@ import { SpendingLimits } from "../settings/AgentSpending.tsx";
 import { StemMarks } from "../settings/StemMarks.tsx";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { orpc } from "../../lib/api.ts";
+import { type api, orpc } from "../../lib/api.ts";
 import { useScheduleTimezone } from "../../lib/timezone.ts";
 import { FormField } from "../settings/parts.tsx";
 import { ScheduleTriggerPanel } from "../workflow/panels/ScheduleTriggerPanel.tsx";
@@ -59,6 +60,67 @@ function DropsWaiting({ trigger, poll }: { trigger: Trigger; poll: PollForm }) {
   );
 }
 
+/** Asks before a save turns off a trigger on hold: how many wait and go with it. A refusal (more arrived) stays here, beside the new number. */
+function TurnOffHeld({ count, error, busy, onKeep, onConfirm }: { count: number; error?: string; busy: boolean; onKeep: () => void; onConfirm: () => void }) {
+  const { t } = useTranslation("agents");
+  // The button that saved: it gets the focus back.
+  const [opener] = useState(() => document.activeElement as HTMLElement | null);
+  return (
+    <Dialog open onOpenChange={(open) => !open && !busy && onKeep()}>
+      <DialogContent
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          opener?.focus();
+        }}
+      >
+        <DialogTitle>{t("triggers.hold.turnOffTitle", { count })}</DialogTitle>
+        <DialogDescription>{t("triggers.hold.dropText", { count })}</DialogDescription>
+        {error && (
+          <p role="alert" className="text-[13px] text-danger">
+            {error}
+          </p>
+        )}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="ghost" disabled={busy} onClick={onKeep}>
+            {t("triggers.hold.keep")}
+          </Button>
+          <Button variant="destructive" disabled={busy} onClick={onConfirm}>
+            {t("triggers.hold.turnOffConfirm", { count })}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+type Change = Parameters<typeof api.triggers.update>[0];
+
+/** Saves an edited trigger. A save that turns off one on hold sends how many it said wait, and asks first when some do (`dialog`). */
+function useSave(trigger: Trigger | undefined, onSuccess: () => void) {
+  const update = useMutation(orpc.triggers.update.mutationOptions({ onSuccess }));
+  const [asking, setAsking] = useState<Change | null>(null);
+  const waiting = trigger?.waiting ?? 0;
+  const save = (change: Change) => {
+    const drops = !!trigger?.heldAt && trigger.enabled && change.enabled === false;
+    if (drops && waiting > 0) setAsking(change);
+    else update.mutate(drops ? { ...change, expected: waiting } : change);
+  };
+  const keep = () => {
+    setAsking(null);
+    update.reset();
+  };
+  const dialog = asking && (
+    <TurnOffHeld
+      count={waiting}
+      error={update.error?.message}
+      busy={update.isPending}
+      onKeep={keep}
+      onConfirm={() => update.mutate({ ...asking, expected: waiting })}
+    />
+  );
+  return { save, dialog, isPending: update.isPending, error: update.error };
+}
+
 /** Creates or edits one of an agent's triggers. A trigger keeps its kind: manual (chat or button), schedule or table change. Mount it only while open. */
 export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
   const { t } = useTranslation("agents");
@@ -67,7 +129,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
   const [created, setCreated] = useState<Trigger | undefined>(undefined);
   const trigger = given ?? created;
   const create = useMutation(orpc.triggers.create.mutationOptions({ onSuccess: (made) => (made.config.kind === "webhook" ? setCreated(made) : done()) }));
-  const update = useMutation(orpc.triggers.update.mutationOptions({ onSuccess: done }));
+  const update = useSave(trigger, done);
   const [deleting, setDeleting] = useState(false);
   const deleteButton = useRef<HTMLButtonElement>(null);
   // Back to the plugin's value: the sheet closes, and opens again on the trigger as it is then.
@@ -181,7 +243,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
                 : { kind: "manual" as const, placement: starts },
     };
     const ask = starts === "schedule" ? ownershipAsk(current, runsOn, takeOver, enrolled) : takeOver ? { takeOver: true as const } : {};
-    if (trigger) update.mutate({ id: trigger.id, ...fields, enabled, ...ask });
+    if (trigger) update.save({ id: trigger.id, ...fields, enabled, ...ask });
     else create.mutate({ agentId, ...fields, ...("workspaceKey" in ask ? { workspaceKey: ask.workspaceKey } : {}) });
   }
 
@@ -322,6 +384,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
             )}
           </div>
         </form>
+        {update.dialog}
         {deleting && trigger && <DeleteTrigger trigger={trigger} opener={deleteButton} onCancel={() => setDeleting(false)} onDone={done} />}
       </SheetContent>
     </Sheet>

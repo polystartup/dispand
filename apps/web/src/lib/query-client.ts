@@ -132,6 +132,8 @@ const staleOnFailure: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "triggers.hold": ["triggers.list"],
   "triggers.release": ["triggers.list"],
   "triggers.dropWaiting": ["triggers.list"],
+  // Turned off on hold: more wait on it than the dialog said.
+  "triggers.update": ["triggers.list"],
   // An entry an agent rewrote since it was opened: opened again, it shows the words Accept would take.
   "memories.accept": ["memories.list"],
   "workspace.revokeInvitation": ["workspace.invitations"],

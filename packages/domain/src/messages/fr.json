@@ -472,7 +472,7 @@
     "cantHold": "Un chat ou un bouton ne démarre que si quelqu’un le demande : il n’y a rien à suspendre.",
     "offNotHeld": "Ce déclencheur est désactivé : activez-le d’abord, puis suspendez-le.",
     "notHeld": "Ce déclencheur n’est plus suspendu : rien n’a été abandonné.",
-    "heldByPerson": "Une personne a suspendu ce déclencheur : proposez sa reprise, qu’une personne approuvera.",
+    "heldByPerson": "Une personne a suspendu ce déclencheur : proposez ce changement, qu’une personne approuvera.",
     "moreWaiting": "D’autres sont arrivés entre-temps, donc rien n’a changé : vérifiez combien attendent maintenant, puis choisissez à nouveau.",
     "droppedOnHold": "il a été abandonné pendant que son déclencheur était suspendu",
     "notWebhook": "Seul un déclencheur Webhook a une URL."

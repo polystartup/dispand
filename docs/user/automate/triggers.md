@@ -77,9 +77,9 @@ To go on, open the same menu and select **Release**. Dispand says how many wait 
 
 If more arrive while you choose, **Release** and **Drop** change nothing: Dispand shows the new number and you choose again.
 
-Editing a trigger on hold leaves it on hold. What waits is dropped if you change what a **Poll** reads (its tool, action, arguments, **Items at** or **Item id at**): the sheet says so before you save. It is refused if you turn the trigger off.
+Editing a trigger on hold leaves it on hold. What waits is dropped if you change what a **Poll** reads (its tool, action, arguments, **Items at** or **Item id at**): the sheet says so before you save. It is dropped too if you turn the trigger off or delete it. When you turn it off, Dispand first asks "Turn off and drop {count} waiting?": choose **Turn off and drop** to go on, or **Keep on hold** to change nothing. If more arrive while you choose, nothing changes and Dispand shows the new number.
 
-An agent with the right [**Change tables and fields**](../agents/agents.md) can hold its own triggers, and release those it held itself, without asking. To release a trigger a person put on hold, or to hold or release another agent's trigger, it needs your approval. An agent can never drop what waits.
+An agent with the right [**Change tables and fields**](../agents/agents.md) can hold its own triggers, and release those it held itself, without asking. To release a trigger a person put on hold, turn it off, delete it or change it in a way that loses what waits, or to hold or release another agent's trigger, it needs your approval. An agent can never drop what waits.
 
 ## Chat
 
@@ -205,6 +205,6 @@ If Dispand's address can't be reached from the internet (a computer at home, a p
 | This trigger is disabled. | Turn **Enabled** on. |
 | This trigger is off: turn it on first, then put it on hold. | Turn **Enabled** on (for a schedule, turn **Off** off), then select **Hold**. |
 | This trigger is no longer on hold: nothing was dropped. | Someone released it: what waited is starting. |
-| More arrived since you looked, so nothing was changed: check how many wait now, then choose again. | Read the new number, then select **Release** or **Drop** again. |
+| More arrived since you looked, so nothing was changed: check how many wait now, then choose again. | Read the new number, then select **Release**, **Drop** or **Turn off and drop** again. |
 
 Related: [Jobs](jobs.md), [Checkpoints and limits](checkpoints.md), [Budgets and spending](budgets.md), [Workflows](workflows.md).

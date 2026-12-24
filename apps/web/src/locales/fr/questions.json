@@ -356,7 +356,8 @@
         "config": "Quand il se déclenche",
         "concurrency": "Jobs en même temps",
         "rateCap": "Jobs par heure",
-        "enabled": "Activé"
+        "enabled": "Activé",
+        "expected": "En attente à l’affichage"
       },
       "triggers_hold": {
         "id": "Déclencheur"

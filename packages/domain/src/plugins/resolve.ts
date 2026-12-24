@@ -186,7 +186,8 @@ async function reopen(context: Context, actor: AuditActor, c: Conflict): Promise
 
 /**
  * Applies Stem's decision on one conflict it holds: a reset takes the plugin's value; a merge
- * within the two values applies; any other merge waits for the owner's Approval (`merged`). A
+ * within the two values applies; any other merge waits for the owner's Approval (`merged`), and so does
+ * a value that would drop what waits on a trigger a person holds (its update refuses a Job that). A
  * conflict that changed since it was handed off applies nothing and is the owner's again.
  */
 export async function decide(
@@ -236,16 +237,22 @@ export async function decide(
     return reopened ? "reopened" : "gone";
   }
   const value = decision.kind === "reset" ? state.plugin : decision.value;
-  if (!within(c.kind, c.field, value, c.mine, c.next)) {
+  const ask = async () => {
     const asked = await settle(
       (tx) => tx.update(pluginConflicts).set({ status: "approval", merged: value }).where(held).returning({ id: pluginConflicts.id }),
       "approval",
     );
     return asked ? "approval" : "gone";
-  }
+  };
+  if (!within(c.kind, c.field, value, c.mine, c.next)) return ask();
   // The check above read the field; the write holds only if it still has the owner's value, so a save landing in between wins.
   // The field's write leaves its own row, in its own transaction (`agent.updated`, `trigger.updated`, `tool.updated`).
-  if (!(await apply(context, c, value, c.mine))) return reopen(context, actor, c);
+  try {
+    if (!(await apply(context, c, value, c.mine))) return await reopen(context, actor, c);
+  } catch (err) {
+    if (err instanceof ORPCError && (err.data as { key?: string } | undefined)?.key === "triggers.heldByPerson") return ask();
+    throw err;
+  }
   await context.db.transaction(async (tx) => {
     await tx.delete(pluginConflicts).where(eq(pluginConflicts.id, c.id));
     await audit(tx, context, actor, c, decision.kind, c.runId);

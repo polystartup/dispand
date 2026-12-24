@@ -179,12 +179,13 @@ async function triggerTables(db: Db, workspaceId: string, input: unknown): Promi
 }
 /**
  * Turning off a trigger of the Job's own agent, and nothing else, needs no proposal: it only
- * takes away what that agent does. Turning one on, any other field, another agent's: a grant.
+ * takes away what that agent does. Turning one on, any other field, another agent's: a grant. So is
+ * turning off one a person holds, which would lose what their hold keeps (`ownHold`).
  */
 async function ownTriggerOff(db: Db, job: JobIdentity, input: unknown): Promise<boolean> {
   const { enabled, ...rest } = input as { id: string; enabled?: boolean };
   if (enabled !== false || Object.entries(rest).some(([key, v]) => key !== "id" && v !== undefined)) return false;
-  return ownTrigger(db, job, input);
+  return ownHold(db, job, input);
 }
 /** A trigger of the Job's own agent: holding it needs no proposal. */
 async function ownTrigger(db: Db, job: JobIdentity, input: unknown): Promise<boolean> {
@@ -192,7 +193,7 @@ async function ownTrigger(db: Db, job: JobIdentity, input: unknown): Promise<boo
   const [row] = await db.select({ agentId: triggers.agentId }).from(triggers).where(eq(triggers.id, id));
   return row?.agentId === job.agentId;
 }
-/** One it put on hold itself, or that isn't on hold: releasing it needs no proposal. A hold a person set or approved does (checked again under its lock, `setHold`). */
+/** One it put on hold itself, or that isn't on hold: releasing it or turning it off needs no proposal. On a hold a person set or approved, either does (checked again under its lock, `refuseOnPersonsHold`). */
 async function ownHold(db: Db, job: JobIdentity, input: unknown): Promise<boolean> {
   const { id } = input as { id: string };
   const [row] = await db
@@ -731,7 +732,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   tool(
     "triggers.update",
     "configure",
-    `Changes a trigger: its name, instructions, schedule, or whether it is on. ${NEEDS_PROPOSAL} Except: a call with only its id and enabled: false, on a trigger of your own agent, runs at once.`,
+    `Changes a trigger: its name, instructions, schedule, or whether it is on. ${NEEDS_PROPOSAL} Except: a call with only its id and enabled: false, on a trigger of your own agent that no person put on hold, runs at once.`,
     { tables: triggerTables, grant: true, direct: ownTriggerOff, shown: (app, job, input) => runsOnShown(app, job, input, "trigger") },
   ),
   tool(
@@ -962,7 +963,7 @@ export const PLUGIN_DECIDE: PlatformTool = {
   bundle: null,
   available: () => false,
   description:
-    "Decides one field the owner handed you, by its conflict id: reset to take the plugin's new value, or merge with the value to keep. A value that is neither the owner's nor the plugin's, or that changes an agent's rights (its bundles, tables, tools, skills, self-learning or consults), waits for the owner's approval. For a table (field `changes`), merge with the list of change keys to apply, among those listed as applicable (reset applies them all); a change that removes values waits for the owner's approval, and the others are declined. For a skill's file (field `file:<path>`), merge with the file's whole text, or, for one given as `parts`, with {\"parts\": [...]}, each part's merged text in order; reset takes the plugin's file.",
+    "Decides one field the owner handed you, by its conflict id: reset to take the plugin's new value, or merge with the value to keep. A value that is neither the owner's nor the plugin's, or that changes an agent's rights (its bundles, tables, tools, skills, self-learning or consults) or drops what waits on a trigger a person put on hold, waits for the owner's approval. For a table (field `changes`), merge with the list of change keys to apply, among those listed as applicable (reset applies them all); a change that removes values waits for the owner's approval, and the others are declined. For a skill's file (field `file:<path>`), merge with the file's whole text, or, for one given as `parts`, with {\"parts\": [...]}, each part's merged text in order; reset takes the plugin's file.",
   input: DecideInput,
   tables: none,
   run: async (app, job, input) => {

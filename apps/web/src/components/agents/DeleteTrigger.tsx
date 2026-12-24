@@ -31,6 +31,7 @@ export function DeleteTrigger({
   const turnOff = useMutation(orpc.triggers.update.mutationOptions({ onSuccess: onDone }));
   const busy = remove.isPending || turnOff.isPending;
   const error = remove.error?.message ?? turnOff.error?.message;
+  const waiting = trigger.heldAt && trigger.enabled ? (trigger.waiting ?? 0) : undefined;
   return (
     // Kept open while a request is under way, so what it answers is shown here.
     <Dialog open={open} onOpenChange={(next) => !next && !busy && setOpen(false)}>
@@ -55,6 +56,7 @@ export function DeleteTrigger({
             </p>
           )
         )}
+        {!!waiting && <p className="text-[14px] text-danger">{t("deleteTrigger.waiting", { count: waiting })}</p>}
         {trigger.enabled && <p className="text-[14px] text-muted">{t("deleteTrigger.turnOffText")}</p>}
         {error && (
           <p role="alert" className="text-[13px] text-danger">
@@ -66,7 +68,7 @@ export function DeleteTrigger({
             {t("deleteTrigger.cancel")}
           </Button>
           {trigger.enabled && (
-            <Button variant="outline" disabled={busy} onClick={() => turnOff.mutate({ id: trigger.id, enabled: false })}>
+            <Button variant="outline" disabled={busy} onClick={() => turnOff.mutate({ id: trigger.id, enabled: false, expected: waiting })}>
               {t("deleteTrigger.turnOff")}
             </Button>
           )}

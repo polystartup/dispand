@@ -267,7 +267,11 @@
       "dropText_other": "They start no Job and can't be brought back.",
       "dropConfirm_one": "Drop {{count}}",
       "dropConfirm_other": "Drop {{count}}",
-      "keepThem": "Keep them"
+      "keepThem": "Keep them",
+      "turnOffTitle_one": "Turn off and drop {{count}} waiting?",
+      "turnOffTitle_other": "Turn off and drop {{count}} waiting?",
+      "turnOffConfirm_one": "Turn off and drop {{count}}",
+      "turnOffConfirm_other": "Turn off and drop {{count}}"
     }
   },
   "recipient": {
@@ -290,6 +294,8 @@
     "countFailed": "Dispand couldn't check which pages use it. Its forms on pages, anyone's, are deleted with it.",
     "turnOffText": "To stop it for now, turn it off instead: it starts nothing until it is turned back on, and its forms stay.",
     "turnOff": "Turn off instead",
+    "waiting_one": "{{count}} waiting on its hold is dropped if you delete it or turn it off: it starts no Job and can't be brought back.",
+    "waiting_other": "{{count}} waiting on its hold are dropped if you delete it or turn it off: they start no Job and can't be brought back.",
     "cancel": "Cancel",
     "confirm": "Delete trigger"
   },

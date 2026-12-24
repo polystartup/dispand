@@ -472,6 +472,38 @@ test("an element's update with an expected field value refuses when the field ch
   }
 });
 
+test("a decision that would drop what waits on a trigger a person holds waits for the owner's Approval; one that drops nothing applies", async () => {
+  const s = await setUp();
+  try {
+    const mine = { kind: "schedule" as const, cron: "0 9 * * *", timezone: "UTC" };
+    const next = { ...mine, cron: "0 10 * * *" };
+    const trigger = await call(router.triggers.create, { agentId: s.agent.id, name: "Daily", instructions: "Mine", config: mine }, { context: s.ctx });
+    const upstream = { name: "Daily", instructions: "Next", config: next };
+    await s.ctx.db.update(schema.triggers).set({ pluginId: s.agent.pluginId, upstream }).where(eq(schema.triggers.id, trigger.id));
+    await call(router.triggers.hold, { id: trigger.id }, { context: s.ctx });
+    const { runId } = await stemJob(s);
+    const asJob = { ...s.ctx, job: { runId, ownerId: s.ctx.ownerId, workspaceId: s.ctx.workspaceId, agentId: s.agent.id } };
+    const conflict = async (field: string, values: { mine: unknown; next: unknown }) => {
+      const id = `conflict_${field}`;
+      const on = { ownerId: s.ctx.ownerId, pluginId: s.agent.pluginId!, kind: "trigger" as const, elementId: trigger.id };
+      await s.ctx.db.insert(schema.pluginConflicts).values({ id, ...on, field, old: null, ...values, status: "stem", runId });
+      return id;
+    };
+    const now = async () => (await s.ctx.db.select().from(schema.triggers).where(eq(schema.triggers.id, trigger.id)))[0]!;
+    const config = await conflict("config", { mine, next });
+    expect(await decide(asJob, { type: "job", runId }, config, { kind: "reset" }, runId)).toBe("approval");
+    expect(await now()).toMatchObject({ config: mine, heldAt: expect.any(Date) });
+    expect(await decide(asJob, { type: "job", runId }, await conflict("instructions", { mine: "Mine", next: "Next" }), { kind: "reset" }, runId)).toBe(
+      "applied",
+    );
+    expect(await now()).toMatchObject({ instructions: "Next" });
+    expect(await answerConflict(s.ctx, s.actor, config, true)).toBe("applied");
+    expect(await now()).toMatchObject({ config: next });
+  } finally {
+    s.remove();
+  }
+});
+
 test("an update whose person is gone asks its Approval of whom the Job's questions go to", async () => {
   const s = await setUp();
   try {

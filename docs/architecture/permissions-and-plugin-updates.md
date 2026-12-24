@@ -10,7 +10,8 @@ values it was handed off against. `plugins/resolve.ts` decides: `decide` applies
 only while the field is still `mine` and the element's `upstream` for it still `next` (else the
 conflict is `open`, the owner's again); a reset takes the plugin's value; a decision applies at
 once when its value is `mine` or `next`, except a change to an agent's rights (bundles, tables,
-tools, skills, self-learning, consults), which combine and so always wait; anything else waits in
+tools, skills, self-learning, consults), which combine and so always wait, and a trigger's config that would drop what waits
+on a person's hold (`triggers.update` refuses it to a Job, `triggers.heldByPerson`); anything else waits in
 `merged` for the owner's Approval. We decided on one Approval in the Inbox per update: when the
 Stem Job ends (`closeStemJob`, from the engine's end of run), its conflicts waiting in `merged`
 become one `questions` row (an Approval of no step, its payload's `toolName` `plugin_update`,
