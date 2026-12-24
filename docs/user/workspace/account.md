@@ -19,6 +19,8 @@ Open `/login` on your Dispand address, enter your **Email** and **Password**, an
 | Could not reach the server. Try again. | Check your connection or whether the server is up. |
 | Something went wrong. Try again. | Retry. |
 
+The sign-in page links to **Forgot password?**.
+
 Self-hosted Dispand has no public sign-up. The first person creates the owner account on the setup screen of a new install (see [Install with Docker Compose](../self-hosting/install.md)). Everyone else joins through an [invitation](people.md#invite-someone).
 
 If sign-in is refused for every account and the page loads fine, see [Troubleshooting](../self-hosting/troubleshooting.md).
@@ -87,5 +89,9 @@ Whoever runs the server sets a new password for any account, the owner's include
 :::hosted
 The sign-in page of app.dispand.com has no "forgot password" link. See [The hosted service](../reference/hosted-service.md#support) for how to reach support.
 :::
+
+## What an account can't do
+
+There is no screen to change your name or e-mail address, to set up two-factor authentication, to list your sessions, or to delete your own account.
 
 An organization owner can delete you from [People](people.md#delete-and-restore-people), which ends your access.
