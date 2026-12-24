@@ -77,3 +77,18 @@ test("a table shows the label of a linked row, not its id", async () => {
   expect(await screen.findByText("Acme")).toBeTruthy();
   expect(screen.queryByText("row_9")).toBeNull();
 });
+
+test("a table says it is loading until its rows are read", async () => {
+  fake.tables.get.mockResolvedValue(table);
+  fake.rows.list.mockReturnValue(new Promise(() => {}));
+  fake.rows.stream.mockResolvedValue((async function* () {})());
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TableWidget
+        widget={{ id: "w1", pageId: "p", type: "table", title: "Projects", tableId: "tbl_1", config: { fieldIds: ["f_name"] }, layout: {} } as never}
+        editing={false}
+      />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText(/Loading/)).toBeTruthy();
+});

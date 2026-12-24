@@ -56,3 +56,17 @@ test("a table whose sort field became a files field saves without it", async () 
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(onSubmit).toHaveBeenCalledWith({ tableId: "tbl_1", config: { fieldIds: ["f_name"] } });
 });
+
+test("a grid whose cover field is still a files field keeps it", async () => {
+  const onSubmit = submitWith("grid", { fieldIds: ["f_name"], coverFieldId: "f_files" });
+  await screen.findAllByText("Name");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(onSubmit).toHaveBeenCalledWith({ tableId: "tbl_1", config: { fieldIds: ["f_name"], coverFieldId: "f_files" } });
+});
+
+test("a table whose sort field is still sortable keeps it", async () => {
+  const onSubmit = submitWith("table", { fieldIds: ["f_name"], sort: { fieldId: "f_name", dir: "desc" } });
+  await screen.findAllByText("Name");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(onSubmit).toHaveBeenCalledWith({ tableId: "tbl_1", config: { fieldIds: ["f_name"], sort: { fieldId: "f_name", dir: "desc" } } });
+});

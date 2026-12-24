@@ -115,3 +115,18 @@ test("a grid titled by a link field shows the linked row's label", async () => {
   );
   expect(await screen.findByText("Acme")).toBeTruthy();
 });
+
+test("a grid titled by a link to a row it has no label for shows the id", async () => {
+  fake.tables.get.mockResolvedValue({
+    ...table,
+    fields: [{ id: "f_client", tableId: "tbl_1", name: "Client", type: "reference" as const, choices: [], position: 0, referencesTableId: "tbl_2" }],
+  });
+  fake.rows.list.mockResolvedValue({ rows: [rowView({ tableId: "tbl_1", values: { f_client: "row_9" } })], total: 1, attachments: {}, references: {} });
+  fake.rows.stream.mockResolvedValue((async function* () {})());
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <GridWidget widget={widget(["f_client"])} editing={false} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("row_9")).toBeTruthy();
+});
