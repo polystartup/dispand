@@ -591,6 +591,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         // Tried until the database takes it: nothing else would end the session, and its Job would stay running.
         while (!execution.controller.signal.aborted) {
           try {
+            // Another process may have taken the session over during the outage: its end is that one's to write.
+            if (this.gate && !(await this.drives("recover", id))) return;
             await this.active(id, execution, () => this.emit(id, { status: "done" }, { type: "error", message: stored("cloud.fail.internal") }));
             return;
           } catch (e) {

@@ -68,7 +68,7 @@ async function drivenChat(model: ReturnType<typeof fakeModel>) {
   const [step] = await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
   const sessionId = step!.sessionId!;
   const session = async () => (await context.db.select().from(cloudSessions).where(eq(cloudSessions.id, sessionId)))[0]!;
-  return { context, driver, events, sessionId, session, harness: step!.harness as CloudHarness };
+  return { context, driver, engine, stepId: step!.id, events, sessionId, session, harness: step!.harness as CloudHarness };
 }
 
 test("a refused entry writes nothing and starts no loop", async () => {
@@ -121,6 +121,53 @@ test("recovery run while a session is driven here leaves it live and unreplayed"
   release();
   await vi.waitFor(async () => expect((await session()).status).toBe("idle"));
   expect(model.inputs).toHaveLength(1);
+});
+
+test("a process whose database comes back after another took its session over leaves the session to it", async () => {
+  let refused = 0;
+  let lost = false;
+  let release!: () => void;
+  const model = fakeModel(
+    (input) => {
+      lost = true;
+      input.onText("Half an answer");
+      return {};
+    },
+    () => new Promise((resolve) => (release = () => resolve({ text: "Done" }))),
+  );
+  const { context, engine, stepId, sessionId, session } = await drivenChat(model);
+  // The first process's own connection, which refuses its writes while lost.
+  const update = context.db.update.bind(context.db);
+  const connection: typeof context.db = Object.assign(Object.create(context.db), {
+    update: (table: Parameters<typeof update>[0]) => {
+      if (!lost) return update(table);
+      refused++;
+      throw new Error("Connection terminated unexpectedly");
+    },
+  });
+  let taken = false;
+  const gate = new ElsewhereGate();
+  gate.drives = () => !taken;
+  const first = new CloudRunner(connection, context.secrets, { client: model.client, tools: noTools, gate });
+  const second = new CloudRunner(context.db, context.secrets, { client: model.client, tools: noTools });
+  for (const runner of [first, second]) {
+    onTestFinished(() => runner.close());
+    runner.onEvent((id, event, seq) => engine.onCloudEvent(id, event, seq));
+  }
+  await first.send(sessionId, "Work");
+  // The text's write, then the one that ends the session.
+  await vi.waitFor(() => expect(refused).toBeGreaterThanOrEqual(2));
+  taken = true;
+  await second.recover();
+  await vi.waitFor(() => expect(model.inputs).toHaveLength(2));
+  lost = false;
+  // The first process's loop ends by itself, on its next try.
+  await (first as unknown as { driving: Map<string, Promise<void>> }).driving.get(sessionId);
+  expect((await session()).status).toBe("running");
+  release();
+  await vi.waitFor(async () => expect((await session()).status).toBe("idle"));
+  const [step] = await context.db.select().from(stepRuns).where(eq(stepRuns.id, stepId));
+  expect(step).toMatchObject({ status: "running", error: null });
 });
 
 // Every public entry of `CloudRunner` asks the gate before anything else, or is listed as not a
