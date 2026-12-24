@@ -1,10 +1,12 @@
 import { oauthProviderAuthServerMetadata } from "@better-auth/oauth-provider";
+import type { BetterAuthRateLimitStorage } from "better-auth";
 import { and, eq, isNull } from "drizzle-orm";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { connectorGrants, oauthClient, oauthRefreshToken } from "../db/schema.ts";
 import { errorKind } from "../log.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { endGrant, storedToken, type GrantStores } from "./grants.ts";
+import { signInRefused } from "./limits.ts";
 import { REFRESH_PREFIX } from "./provider.ts";
 
 // The provider plugin's HTTP surface, gated: of its paths, only those listed in `SERVED` answer
@@ -74,7 +76,7 @@ const refused = () => new Response(null, { status: 404 });
  * glued to the grants. The token and revocation endpoints take form-encoded bodies only (RFC 6749
  * section 3.2, RFC 7009 section 2.1).
  */
-export function connectorAuthHandler(handler: (request: Request) => Promise<Response>, stores: GrantStores) {
+export function connectorAuthHandler(handler: (request: Request) => Promise<Response>, stores: GrantStores & { rateLimits: BetterAuthRateLimitStorage }) {
   return async (request: Request): Promise<Response> => {
     const path = new URL(request.url).pathname.slice(BASE.length);
     if (!PLUGIN_PREFIXES.some((prefix) => path.startsWith(prefix))) return handler(request);
@@ -97,6 +99,9 @@ export function connectorAuthHandler(handler: (request: Request) => Promise<Resp
       if (new Set(keys).size !== keys.length || /\s/.test(form.get("token") ?? "") || /\s/.test(form.get("refresh_token") ?? "")) {
         return answer(Response.json({ error: "invalid_request" }, { status: 400 }));
       }
+      // Counted per address before any lookup: Better Auth's own limit runs only once the plugin has the request.
+      const wait = await signInRefused(stores.rateLimits, request.headers.get("x-real-ip"), "oauth");
+      if (wait !== null) return answer(Response.json({ error: "rate_limited" }, { status: 429, headers: { "retry-after": String(wait) } }));
       // Every token is a stored client's, and only a person's consent stores one: a client unknown here
       // is refused before the plugin looks it up, which would fetch its document on any caller's behalf.
       const clientId = form.get("client_id");

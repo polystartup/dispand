@@ -18,7 +18,8 @@ per `X-Real-IP`. A pairing request is collected only with its machine's secret, 
 approved it; an invitation token is single-use or replaced on reissue; both expire. [browser.md](browser.md), [runner.md](runner.md), [workspaces.md](workspaces.md).
 
 `/mcp` without a valid connector token runs no tool and reads no workspace: it answers the 401 and the metadata, and costs
-Dispand one count in a bucket. A bearer not shaped as a connector token is never looked up. Those answers count per
+Dispand one count in a bucket. A bearer not shaped as a connector token is never looked up. The token and revocation
+endpoints count each well-formed request the same way, in buckets of their own, before they look its client up. Those answers count per
 minute against the caller's address (an IPv6 /64), with no budget shared across unrelated addresses, or against the published
 outbound range of a vendor whose hosts call `/mcp` (Anthropic's, kept in `connector/limits.ts`); past it, a 429.
 Every customer of that vendor calls from its range, so any of them can use that range's budget up, and the vendor's
