@@ -9,7 +9,13 @@ vi.mock("@tanstack/react-router", async (original) => ({
   useNavigate: () => vi.fn(),
   useRouter: () => ({ invalidate: vi.fn() }),
 }));
-vi.mock("../../lib/auth-call.ts", () => ({ signOut: vi.fn(async () => null), saveLanguage: vi.fn(), saveLastWorkspace: vi.fn(async () => null) }));
+vi.mock("../../lib/auth-call.ts", async (original) => ({
+  ...(await original<typeof import("../../lib/auth-call.ts")>()),
+  signOut: vi.fn(async () => null),
+  saveLanguage: vi.fn(),
+  saveLastWorkspace: vi.fn(async () => null),
+  twoFactorState: vi.fn(async () => ({ on: false, email: "ada@example.com" })),
+}));
 vi.mock("../../lib/push.ts", () => ({ unsubscribeDevice: vi.fn(async () => undefined) }));
 const { UserMenu } = await import("./UserMenu.tsx");
 

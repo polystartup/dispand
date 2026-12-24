@@ -5,6 +5,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
+vi.mock("../../lib/auth-call.ts", async (original) => ({
+  ...(await original<typeof import("../../lib/auth-call.ts")>()),
+  hasTwoFactor: async () => false,
+}));
 const { fake } = await import("../../test/fake-api.ts");
 const { ProfileForm } = await import("./ProfileForm.tsx");
 
@@ -28,6 +32,8 @@ test("Your profile › shows the counter, saves, says so, and blocks above 1,000
   const box = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Profile description" });
   await vi.waitFor(() => expect(box.value).toBe("Billing"));
   expect(screen.getByText("7 / 1,000")).toBeTruthy();
+  // After the password, two-factor sign-in.
+  expect(await screen.findByRole("button", { name: "Turn on" })).toBeTruthy();
 
   const user = userEvent.setup();
   await user.clear(box);

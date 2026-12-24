@@ -73,9 +73,11 @@ export const signIn = async (email: string, password: string) => {
   return { needsCode };
 };
 
+const withoutSpaces = (typed: string) => typed.replace(/\s/g, "");
+
 /** Finishes a sign-in with six digits from an authenticator app (spaces ignored), or anything else as a backup code. */
 export const signInWithCode = async (typed: string) => {
-  const digits = typed.replace(/\s/g, "");
+  const digits = withoutSpaces(typed);
   await (/^\d{6}$/.test(digits)
     ? authCall(() => authClient.twoFactor.verifyTotp({ code: digits }))
     : authCall(() => authClient.twoFactor.verifyBackupCode({ code: typed.trim() })));
@@ -107,3 +109,25 @@ export const saveLastWorkspace = (lastWorkspaceId: string) => authCall(() => aut
  */
 export const changePassword = (currentPassword: string, newPassword: string) =>
   authCall(() => authClient.changePassword({ currentPassword, newPassword, revokeOtherSessions: true }));
+
+/** Whether the signed-in person has two-factor sign-in on. */
+export const hasTwoFactor = async () => (await authCall(() => authClient.getSession()))?.user.twoFactorEnabled ?? false;
+
+/** Makes the secret and the backup codes, for the person's password; two-factor stays off until `confirmTwoFactor`. */
+export const startTwoFactor = async (password: string) => {
+  const made = await authCall(() => authClient.twoFactor.enable({ password }));
+  if (made?.method !== "totp") throw new AuthCallError(500);
+  return { totpURI: made.totpURI, backupCodes: made.backupCodes };
+};
+
+/** Turns two-factor on with a code that proves the app has the secret (spaces ignored). */
+export const confirmTwoFactor = (code: string) => authCall(() => authClient.twoFactor.verifyTotp({ code: withoutSpaces(code) }));
+
+export const stopTwoFactor = (password: string) => authCall(() => authClient.twoFactor.disable({ password }));
+
+/** Ten new backup codes: the ones before no longer work. */
+export const renewBackupCodes = async (password: string) => {
+  const made = await authCall(() => authClient.twoFactor.generateBackupCodes({ password }));
+  if (!made) throw new AuthCallError(500);
+  return made.backupCodes;
+};

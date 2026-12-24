@@ -44,7 +44,7 @@ There is no public sign-up. On a fresh install, the first visit opens a setup sc
 Anyone can sign up at `app.dispand.com/signup`: you enter your e-mail address, open the link Dispand e-mails you (it works for 24 hours), choose a name and a password, and then pick a plan on the Billing page. Sign-in and sign-up are protected by a robot check. See [Sign up](sign-up.md).
 :::
 
-In both editions, sign-in uses an e-mail address and a password. There is no single sign-on and no passkey. Changing a password isn't possible from the app; on a self-hosted install, whoever runs the server can set a new one with the setup code.
+In both editions, sign-in uses an e-mail address and a password. You change your password and turn on [two-factor sign-in](../workspace/account.md#two-factor-sign-in) from **Your profile**. There is no single sign-on and no passkey. On a self-hosted install, whoever runs the server sets a forgotten password again with the setup code.
 
 ## E-mail
 

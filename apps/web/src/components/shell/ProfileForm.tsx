@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Textarea } from "@/components/ui/textarea";
 import { orpc } from "../../lib/api.ts";
 import { PasswordForm } from "./PasswordForm.tsx";
+import { TwoFactorForm } from "./TwoFactorForm.tsx";
 
 const MAX = 1000;
 
@@ -27,6 +28,7 @@ export function ProfileDialog({ open, onOpenChange, returnFocus }: { open: boole
         <DialogDescription>{t("profile.hint")}</DialogDescription>
         <ProfileForm />
         <PasswordForm />
+        <TwoFactorForm />
       </DialogContent>
     </Dialog>
   );
