@@ -442,8 +442,9 @@
   on are the subscriber's alone. It is refused when proposed unless its Approval goes to the Job's own person (`addresseeOf`) and
   they have a live enrollment on that CLI in the workspace, which tells the agent whether they have one and nothing else. At
   apply, the approver must be that same person, their enrollments read in the transaction that writes, as
-  `spending.setPlanLimit` writes; a manager's approval, anyone else's and none at all set nothing. The tool reads and returns no
-  figure of the windows. The limit's own Audit row is that person's alone, while the Job's `platform.call` row names only the
+  `spending.setPlanLimit` writes; a manager's approval, anyone else's and none at all set nothing. A window none
+  of their accounts on that CLI reported is refused then and at apply, with the names of those they did (a limit on one would
+  never hold), except to remove its limit. The tool returns no figure of the windows. The limit's own Audit row is that person's alone, while the Job's `platform.call` row names only the
   tool. The proposal holds the window and the share it asks for, and is read as any proposal is: in a private conversation by its
   person alone, in another Job by whoever may read that Job.
 - **What can't be undone, what removes a question and what starts Jobs are grants too.**

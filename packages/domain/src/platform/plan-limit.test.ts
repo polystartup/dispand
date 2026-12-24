@@ -48,6 +48,20 @@ async function setup() {
   await enroll("enr_a2", "lea", "sha256:a");
   await enroll("enr_b", "lea", "sha256:b");
   await enroll("enr_mia", "mia", "sha256:m");
+  // Lea's two accounts report different windows, and Mia's one that Lea's don't have.
+  const reports = {
+    enr_a1: { userId: "lea", models: [undefined, "Opus"] },
+    enr_b: { userId: "lea", models: ["Sonnet"] },
+    enr_mia: { userId: "mia", models: ["Haiku"] },
+  };
+  for (const [enrollmentId, { userId, models }] of Object.entries(reports))
+    await db.insert(subscriptionLimits).values({
+      ...{ enrollmentId, workspaceId, userId, reportedAt: new Date() },
+      limits: {
+        windows: models.map((model) => ({ minutes: model ? 10080 : 300, ...(model ? { model } : {}), usedPercent: USED, resetsAt: RESETS })),
+        reached: false,
+      },
+    });
   const tool = (as: JobIdentity, name: string, input: unknown) => callPlatformTool(owner, as, name, input);
   const propose = (as: JobIdentity, input: unknown) =>
     tool(as, "propose", { outcome: "Keep some use for you", difference: "It stops at your share.", items: [{ tool: TOOL, input }] });
@@ -73,6 +87,8 @@ async function setup() {
   return { owner, db, mia, lea, chats, builder, tool, propose, apply, caps, sets };
 }
 
+const USED = 73.25;
+const RESETS = Date.now() + 86_400_000;
 const LIMIT = { harness: "claude-code", window: "10080:Opus", percent: 80 };
 
 test("plan limit › proposed and approved by the subscriber, it sets their one limit for that CLI, with its Audit row", async () => {
@@ -159,23 +175,42 @@ test("plan limit › its input is a window's key and a share from 1 to 99", asyn
     });
 });
 
+test("plan limit › a window none of the person's accounts reported is refused with the names of those they did; removing one goes through", async () => {
+  const s = await setup();
+  for (const window of ["10080:opus", "10080:Claude Opus", "7", "10080:Haiku"]) {
+    const refused = await s.propose(s.chats.lea, { ...LIMIT, window });
+    expect(refused, window).toMatchObject({ ok: false, error: expect.stringContaining('"10080:Opus", "10080:Sonnet", "300"') });
+    for (const secret of [String(USED), String(RESETS), "Haiku"]) expect(JSON.stringify(refused), window).not.toContain(secret);
+  }
+  for (const window of ["300", "10080:Sonnet"]) expect((await s.apply(s.chats.lea, { ...LIMIT, window })).item, window).toMatchObject({ outcome: "made" });
+  // A key kept from before this was checked.
+  await s.db.update(subscriptionPlanCaps).set({ caps: { "300": 80, "10080:opus": 80 } });
+  expect((await s.apply(s.chats.lea, { ...LIMIT, window: "10080:opus", percent: null })).item).toMatchObject({ outcome: "made" });
+  expect((await s.caps()).map((c) => c[2])).toEqual([{ "300": 80 }]);
+});
+
+test("plan limit › the windows are read again as it is applied: one no longer reported sets nothing", async () => {
+  const s = await setup();
+  const { item } = await s.apply(s.chats.lea, LIMIT, "lea", async () => {
+    await s.db.delete(subscriptionLimits).where(eq(subscriptionLimits.enrollmentId, "enr_a1"));
+  });
+  expect(item).toMatchObject({ outcome: "refused", error: expect.stringContaining('"10080:Sonnet"') });
+  // None at all: it says so.
+  await s.db.delete(subscriptionLimits);
+  expect(await s.propose(s.chats.lea, LIMIT)).toMatchObject({ ok: false, error: expect.stringMatching(/reported no usage window yet/) });
+  expect(await s.caps()).toEqual([]);
+  expect(await s.sets()).toEqual([]);
+});
+
 test("plan limit › nothing the agent gets holds a figure of the person's windows", async () => {
   const s = await setup();
-  const resetsAt = Date.now() + 86_400_000;
-  await s.db.insert(subscriptionLimits).values({
-    enrollmentId: "enr_a1",
-    workspaceId: s.owner.workspaceId,
-    userId: "lea",
-    limits: { windows: [{ minutes: 10080, model: "Opus", usedPercent: 73.25, resetsAt }], reached: false },
-    reportedAt: new Date(),
-  });
   const proposed = await s.propose(s.chats.lea, LIMIT);
   const id = (proposed as { output: { proposalId: string } }).output.proposalId;
   await approveAs(s.db, id, "lea");
   const made = await s.tool(s.chats.lea, TOOL, LIMIT);
   expect(made).toEqual({ ok: true, output: LIMIT });
   for (const text of [proposed, made, await proposalView(s.db, s.chats.lea, id)].map((v) => JSON.stringify(v))) {
-    expect(text).not.toContain("73.25");
-    expect(text).not.toContain(String(resetsAt));
+    expect(text).not.toContain(String(USED));
+    expect(text).not.toContain(String(RESETS));
   }
 });
