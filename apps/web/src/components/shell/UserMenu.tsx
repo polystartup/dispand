@@ -91,11 +91,14 @@ export function UserMenu({
   workspace,
   onNavigate,
   onSearch,
+  onProfile,
 }: {
   user: { name: string; email: string; language: Language | null };
   workspace?: ShellWorkspace;
   onNavigate?: () => void;
   onSearch?: (opener: HTMLElement) => void;
+  /** Opens Your profile where this menu's own container can't take it away; without it, the menu shows it itself. */
+  onProfile?: (opener: HTMLElement) => void;
 }) {
   const { t } = useTranslation("shell");
   const navigate = useNavigate();
@@ -151,7 +154,7 @@ export function UserMenu({
             <div className="truncate text-[13px] font-medium">{user.name}</div>
             <div className="truncate text-xs text-muted-foreground">{user.email}</div>
           </DropdownMenuLabel>
-          <DropdownMenuItem onSelect={() => setProfile(true)}>
+          <DropdownMenuItem onSelect={() => (onProfile ? onProfile(accountTrigger.current!) : setProfile(true))}>
             <UserRound aria-hidden /> {t("account.profile")}
           </DropdownMenuItem>
           {workspace && onNavigate && (

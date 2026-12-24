@@ -9,6 +9,7 @@ import { WhatWaitsHost } from "../components/spending/WhatWaits.tsx";
 import { ChatSessionsProvider } from "../lib/chat-sessions.tsx";
 import { NoWorkspace } from "../components/shell/NoWorkspace.tsx";
 import { isWorkspaceSearchShortcut, WorkspaceSearch } from "../components/shell/WorkspaceSearch.tsx";
+import { ProfileDialog } from "../components/shell/ProfileDialog.tsx";
 import { Sidebar } from "../components/shell/Sidebar.tsx";
 import { AuthCard } from "../components/auth/AuthCard.tsx";
 import { Button } from "@/components/ui/button";
@@ -86,6 +87,12 @@ function Shell() {
   const leaveDrawerForResult = useRef(false);
   const [search, setSearch] = useState<{ opener?: HTMLElement } | null>(null);
   const openSearch = (opener: HTMLElement) => setSearch({ opener });
+  const [profile, setProfile] = useState(false);
+  const profileOpener = useRef<HTMLElement>(null);
+  const openProfile = (opener: HTMLElement) => {
+    profileOpener.current = opener;
+    setProfile(true);
+  };
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !isWorkspaceSearchShortcut(event)) return;
@@ -122,6 +129,8 @@ function Shell() {
           setOpen(false);
         }}
       />
+      {/* Outside the drawer, which closes itself when a phone is rotated: the profile may be showing backup codes. */}
+      <ProfileDialog open={profile} onOpenChange={setProfile} returnFocus={() => profileOpener.current?.focus()} />
       <Sheet open={open} onOpenChange={setOpen}>
         <div className="min-h-dvh md:pl-[calc(16rem+env(safe-area-inset-left))]">
           <header
@@ -149,7 +158,7 @@ function Shell() {
             aria-label={t("sidebar")}
             className="fixed inset-y-0 left-0 z-40 hidden w-[calc(16rem+env(safe-area-inset-left))] pl-[env(safe-area-inset-left)] md:block"
           >
-            <Sidebar user={user} onNavigate={() => {}} onSearch={openSearch} />
+            <Sidebar user={user} onNavigate={() => {}} onSearch={openSearch} onProfile={openProfile} />
           </aside>
 
           <SheetContent
@@ -167,7 +176,7 @@ function Shell() {
           >
             <SheetTitle className="sr-only">{t("menu")}</SheetTitle>
             <SheetDescription className="sr-only">{t("navigation")}</SheetDescription>
-            <Sidebar user={user} onNavigate={() => setOpen(false)} onSearch={openSearch} />
+            <Sidebar user={user} onNavigate={() => setOpen(false)} onSearch={openSearch} onProfile={openProfile} />
           </SheetContent>
 
           <main

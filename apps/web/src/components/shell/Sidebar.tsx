@@ -21,10 +21,12 @@ export function Sidebar({
   user,
   onNavigate,
   onSearch,
+  onProfile,
 }: {
   user: { name: string; email: string; language: Language | null };
   onNavigate: () => void;
   onSearch: (opener: HTMLElement) => void;
+  onProfile?: (opener: HTMLElement) => void;
 }) {
   const { t } = useTranslation(["shell", "assistant", "search"]);
   const { current } = useWorkspaces();
@@ -89,7 +91,7 @@ export function Sidebar({
         <SidebarConversations onNavigate={onNavigate} />
       </nav>
       <div className="pt-2">
-        <UserMenu onSearch={onSearch} user={user} workspace={current} onNavigate={onNavigate} />
+        <UserMenu onSearch={onSearch} onProfile={onProfile} user={user} workspace={current} onNavigate={onNavigate} />
       </div>
     </div>
   );

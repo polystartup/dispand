@@ -189,7 +189,7 @@ test("two-factor sign-in: turned on in Your profile, a code then a backup code s
   await section.getByRole("button", { name: "Turn on" }).click();
   const codes = section.getByRole("list", { name: "Backup codes" }).getByRole("listitem");
   await expect(codes).toHaveCount(10);
-  const backup = await codes.first().innerText();
+  let backup = await codes.first().innerText();
   // The file is made on the click, from no address that holds the codes; leaving without them asks first.
   const downloading = page.waitForEvent("download");
   await section.getByRole("button", { name: "Download as text" }).click();
@@ -206,6 +206,26 @@ test("two-factor sign-in: turned on in Your profile, a code then a backup code s
   await section.getByRole("button", { name: "I saved them" }).click();
   await expect(section).toContainText("On. You sign in with your password and a code from your app.");
   await page.keyboard.press("Escape");
+
+  // On a phone, the profile opens from the navigation drawer: rotating it closes the drawer, not the profile and its codes.
+  await page.setViewportSize({ width: 430, height: 932 });
+  await page.getByRole("button", { name: "Open menu" }).click();
+  section = await profile();
+  await section.getByRole("button", { name: "New backup codes" }).click();
+  const renew = page.getByRole("dialog", { name: "Get new backup codes?" });
+  await renew.getByLabel("Current password").fill(password);
+  await renew.getByRole("button", { name: "Get new codes" }).click();
+  await expect(codes).toHaveCount(10);
+  backup = await codes.first().innerText();
+  await page.setViewportSize({ width: 932, height: 430 });
+  await expect(page.locator("[data-navigation-drawer]")).toHaveCount(0);
+  await expect(codes.first()).toHaveText(backup);
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog", { name: "Leave without saving your backup codes?" }).getByRole("button", { name: "Go back to the codes" }).click();
+  await section.getByRole("button", { name: "I saved them" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.setViewportSize(size);
 
   // A wrong code is refused in place; the app's code signs in.
   await signOut();
