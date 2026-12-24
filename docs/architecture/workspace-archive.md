@@ -278,7 +278,7 @@ import writes depends on what the receiving install already holds, and isn't sai
 | --- | --- | --- |
 | `accounts` ° | `ac1` | A way a person signs in: the hash of their password, or a provider's account with the tokens it gave. `accountId` is `null` where the product keeps the person's own id there |
 | `organizations` | `or1` | At most one: its name, its limit on files (`null` for none) and the three retention periods. Who is in it is with each person |
-| `enrollments` | `en1` | A person's own subscription on a runner's CLI, with its plan's limits as last reported |
+| `enrollments` | `en1` | A person's own subscription on a runner's CLI, with its plan's limits as last reported. `enrolledAs` is its id in the install it comes from: the runner keeps the sign-in by it and refuses any other, so an import can reuse it |
 | `personalGrants` | `ps1` | What lets a step spend one, for minutes |
 | `clients` ° | `cl1` | An AI app, by its `identifier` (its `client_id`), as its own document describes it. Its keys (`jwks`) are the text the product stores, not checked as JSON |
 | `resources`, `clientResources` | `rs1`, `cr1` | What tokens are for: the install's `/mcp`, by its whole address; and which app may ask for it |
@@ -307,7 +307,7 @@ import writes depends on what the receiving install already holds, and isn't sai
 
 ```json
 {"id":"cg1","personId":"p1","clientId":"cl1","label":"Claude","createdAt":"2026-03-03T08:00:00.000Z","endedAt":null,"endReason":null}
-{"id":"en1","runnerId":"rn1","personId":"p1","harness":"codex","identity":"sha256:5f1c…","signInNeeded":false,"createdAt":"2026-03-02T08:00:00.000Z","limits":null}
+{"id":"en1","enrolledAs":"enr_…","runnerId":"rn1","personId":"p1","harness":"codex","identity":"sha256:5f1c…","signInNeeded":false,"createdAt":"2026-03-02T08:00:00.000Z","limits":null}
 ```
 
 ## Writing
@@ -574,8 +574,8 @@ only ever written inside an encrypted container. It never holds:
 - the ids of the database, of users and of workspaces, but those below. Cells, files and other texts hold what people put in them, and are
   exported as they are.
 
-These ids do travel as they are. An import looks no record up by one, and nothing is found by one outside its own Job, but a CLI's
-session: its runner goes on with the one it kept in the folder `runKey` names, so no two steps have the same.
+These ids do travel as they are. An import looks no record up by one, and nothing is found by one outside its own Job, but what a
+runner keeps: a CLI's session, in the folder `runKey` names, so no two steps have the same, and a subscription's sign-in (`enrolledAs`).
 
 - what a provider signed (`raw`), and the name of a session's folder on its runner (`runKey`), above;
 - the id of a node: a Job's first one has its trigger's (`def` of `jobs`, its edges included, and `nodeId` of `steps`), and a
@@ -584,6 +584,7 @@ session: its runner goes on with the one it kept in the folder `runKey` names, s
 - a call's that shows a row: `toolCall.callId` and `shown.callId` of `messages`;
 - a session's name for its question: `sessionQuestion` of `questions` and of what a session waits on (`pending`);
 - those of a session's last event (`lastEvent`), its turn's and its question's;
+- a subscription's enrollment (`enrolledAs`), by which its runner keeps the sign-in;
 - one of a thing that is gone, in what a step, a tool or an agent said of it: a step's `outputs`, a text or its JSON, and what a proposal's
   item made (`created`, `nameField`). While the thing is there, each is its mark;
 - one that the reason a step or its Job failed names (`error`), there or not: the row that isn't in a step's table;

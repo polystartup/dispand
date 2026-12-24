@@ -55,6 +55,8 @@ const OrganizationRecord = only({
 /** A person's own subscription on a runner's CLI, with its plan's limits as last reported. */
 const EnrollmentRecord = only({
   id: Id("enrollments"),
+  /** Its id in the install it comes from, by which its runner keeps the sign-in: it refuses any other. */
+  enrolledAs: Name.min(1),
   runnerId: Id("runners"),
   personId: Id("people"),
   harness: SubscriptionStatus.shape.harness,

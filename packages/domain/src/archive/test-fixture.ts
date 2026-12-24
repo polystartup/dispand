@@ -1510,11 +1510,29 @@ const INSTALL: Install = {
   organizations: [{ id: "or1", name: "Acme", filesQuotaBytes: null, personRetentionDays: 30, auditRetentionDays: 365, contentRetentionDays: 60 }],
   enrollments: [
     {
-      ...{ id: "en1", runnerId: "rn1", personId: "p1", harness: "claude-code", identity: `sha256:${"cd".repeat(32)}`, signInNeeded: true, createdAt: T(2) },
+      ...{
+        id: "en1",
+        enrolledAs: "enr_1",
+        runnerId: "rn1",
+        personId: "p1",
+        harness: "claude-code",
+        identity: `sha256:${"cd".repeat(32)}`,
+        signInNeeded: true,
+        createdAt: T(2),
+      },
       limits: { windows: [{ minutes: 300, usedPercent: 12.5, resetsAt: 1_800_000_000_000, model: null }], reached: false, reportedAt: T(3) },
     },
     {
-      ...{ id: "en2", runnerId: "rn1", personId: "p2", harness: "codex", identity: `sha256:${"ef".repeat(32)}`, signInNeeded: false, createdAt: T(2) },
+      ...{
+        id: "en2",
+        enrolledAs: "enr_2",
+        runnerId: "rn1",
+        personId: "p2",
+        harness: "codex",
+        identity: `sha256:${"ef".repeat(32)}`,
+        signInNeeded: false,
+        createdAt: T(2),
+      },
       limits: null,
     },
   ],

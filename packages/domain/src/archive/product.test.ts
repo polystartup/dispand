@@ -898,7 +898,14 @@ async function installOf(
       const held = limits.find((l) => l.enrollmentId === e.id);
       const windows = held?.limits.windows.map((w) => ({ ...w, resetsAt: w.resetsAt ?? null, model: w.model ?? null })) ?? [];
       return {
-        ...{ ...e, id: named("enrollments", e.id), runnerId: named("runners", e.runnerId), personId: person(e.userId), createdAt: iso(e.createdAt) },
+        ...{
+          ...e,
+          id: named("enrollments", e.id),
+          enrolledAs: e.id,
+          runnerId: named("runners", e.runnerId),
+          personId: person(e.userId),
+          createdAt: iso(e.createdAt),
+        },
         limits: held ? { windows, reached: held.limits.reached, reportedAt: iso(held.reportedAt) } : null,
       };
     }),
@@ -2531,6 +2538,8 @@ test("how people sign in, a runner's token, a subscription, a connected app and 
   // The subscription, everywhere the history names it, and what lets the Job's step spend it.
   const [enrollment] = install.enrollments;
   expect(install.enrollments).toMatchObject([{ runnerId: machine, personId: ada, harness: "codex", limits: { windows: [{ minutes: 300, resetsAt: null }] } }]);
+  // Her runner keeps it by its id there, and takes no other.
+  expect(enrollment!.enrolledAs).toBe(enrolled);
   const step = history.steps.find((s) => s.jobId === its("jobs", runId) && s.placement !== null)!;
   expect(step.placement).toEqual({ kind: "personal", enrollmentId: enrollment!.id, personId: ada });
   expect(install.personalGrants).toMatchObject([{ stepId: step.id, runnerId: machine, enrollmentId: enrollment!.id, personId: ada }]);

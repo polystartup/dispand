@@ -96,7 +96,7 @@ test("what no install stores is refused: a token that isn't a hash, a key that i
 test("what the database has one of is refused twice, a token's hash and an install's key among them", async () => {
   const held = history();
   const cases: [InstallKind, { id: string }, string][] = [
-    ["enrollments", { ...held.enrollments[0]!, id: "en9" }, "harness"],
+    ["enrollments", { ...held.enrollments[0]!, id: "en9", enrolledAs: "enr_9" } as { id: string }, "harness"],
     ["clients", { ...held.clients[0]!, id: "cl9" }, "identifier"],
     ["resources", { ...held.resources[0]!, id: "rs9" }, "identifier"],
     ["refreshTokens", { ...held.refreshTokens[0]!, id: "rt9" }, "hash"],
@@ -124,6 +124,9 @@ test("what the database has one of is refused twice, a token's hash and an insta
   const secrets = [...setup().secrets, { id: "s99", runnerId: "rn2", field: "runnerTokenHash" as const, value: HASH }];
   const runners = [...setup().runners, { ...setup().runners[0]!, id: "rn2" }];
   expect(await refusal({ runners, secrets })).toEqual({ key: "archive.oneOnly", values: { record: "s99", at: "runnerTokenHash" } });
+  // Two subscriptions a runner keeps under one id.
+  const enrollments = [...held.enrollments, { ...held.enrollments[0]!, id: "en9", runnerId: "rn2" }];
+  expect(await refusal({ runners, enrollments }, true)).toEqual({ key: "archive.oneOnly", values: { record: "en9", at: "enrolledAs" } });
 });
 
 /** Every text of a value, by its path. */
