@@ -315,6 +315,46 @@ test.describe("a phone 390px wide and 664px high", () => {
     expect(await shown()).toBe(true);
   });
 
+  // The "+" can be far above the settings: the focus going back to it must not take the page along.
+  for (const { how, width, height } of [
+    { how: "a tap", width: 375, height: 553 },
+    { how: "Enter", width: 700, height: 500 },
+  ])
+    test(`the workflow editor: a new workflow's first step, added with ${how}, keeps its settings on the screen`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await openApp(page);
+      const workflow = await rpc<{ id: string }>(page, "workflows/create", { name: `First step ${width}` });
+      await page.goto(`/settings/workflows/${workflow.id}`);
+      await hydrated(page);
+      const add = page.getByRole("button", { name: /^Add a step after/ });
+      await expect(add).toHaveCount(1);
+      const plus = (await add.elementHandle())!;
+      const pick = page.getByRole("menuitem").first();
+      if (how === "Enter") {
+        await add.press("Enter");
+        await expect(pick).toBeFocused();
+        await page.keyboard.press("Enter");
+      } else {
+        await add.tap();
+        await pick.tap();
+      }
+      await expect(page.locator(".react-flow__node")).toHaveCount(2);
+      // Once the menu has closed, the focus is back on its "+" and the page has not moved.
+      await expect.poll(() => plus.evaluate((el) => el === document.activeElement)).toBe(true);
+      await page.waitForTimeout(700);
+      const {
+        top,
+        bar,
+        height: tall,
+      } = await page.getByRole("complementary", { name: "Step settings" }).evaluate((el) => ({
+        top: el.getBoundingClientRect().top,
+        bar: document.querySelector("header")!.getBoundingClientRect().bottom,
+        height: innerHeight,
+      }));
+      expect(top).toBeGreaterThanOrEqual(bar);
+      expect(top).toBeLessThan(tall / 2);
+    });
+
   test("the Workflows, Agents and Data lists: a name has the row's width", async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 664 });
     await openApp(page);
