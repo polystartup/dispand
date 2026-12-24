@@ -133,6 +133,7 @@ export function unchangedSince(row: Row, reviewed: string | undefined) {
  * as its template, with `urlSet`.
  */
 function toView(row: Row, tools: ProvidesClient, plugin: PluginRef | null, pluginServer: PluginServerView | null, own: OwnView & { connectedByMe: boolean }) {
+  const mine = own.mine && { oauthStatus: own.mine.status };
   return {
     id: row.id,
     name: row.name,
@@ -145,15 +146,15 @@ function toView(row: Row, tools: ProvidesClient, plugin: PluginRef | null, plugi
     headerNames: Object.keys(row.headersSealed).sort(),
     overridden: row.overridden,
     auth: row.auth,
-    // OAuth: connected, needs authorization, or re-authorize (`oauthStatusOf`: the tool's, not a person's own, `mine`); and the client id the owner entered (its secret stays sealed).
-    oauthStatus: row.auth === "oauth" ? oauthStatusOf(row, tools) : null,
+    // OAuth: connected, needs authorization, or re-authorize (`oauthStatusOf`: on a tool of private accounts, the caller's own); and the client id the owner entered (its secret stays sealed).
+    oauthStatus: row.auth === "oauth" ? oauthStatusOf(row, tools, mine) : null,
     enteredClientId: row.oauthClientId,
     signInMode: row.signInMode,
     ...own,
     // Whether the install provides a client for its sign-in: never which one.
     providedClient: row.auth === "oauth" && (tools.providesClient?.(row) ?? false),
-    // Whether it waits for its owner to sign in, and where in the app they do it.
-    signIn: signInOf(row, tools),
+    // Whether it waits for its owner to sign in, or the caller on a tool of private accounts, and where in the app they do it.
+    signIn: signInOf(row, tools, mine),
     signInPath: `/settings/tools?tool=${encodeURIComponent(row.id)}`,
     actions: row.actions,
     disabled: row.disabled,
@@ -393,6 +394,19 @@ export async function signInBy(db: Db | Tx, toolId: string, userId: string) {
     .from(toolSignIns)
     .where(and(eq(toolSignIns.toolId, toolId), eq(toolSignIns.userId, userId)));
   return mine;
+}
+
+/** Whose own sign-in on which of `rows`, those of private accounts, among `userIds`: found by the tool and the person, for `signInOf`; null for none. */
+export async function signInsOf(db: Db | Tx, rows: Row[], userIds: string[]) {
+  const ids = rows.filter((r) => r.signInMode === "private").map((r) => r.id);
+  const found =
+    ids.length && userIds.length
+      ? await db
+          .select({ toolId: toolSignIns.toolId, userId: toolSignIns.userId, oauthStatus: toolSignIns.oauthStatus })
+          .from(toolSignIns)
+          .where(and(inArray(toolSignIns.toolId, ids), inArray(toolSignIns.userId, userIds)))
+      : [];
+  return (toolId: string, userId: string | null | undefined) => found.find((s) => s.toolId === toolId && s.userId === userId) ?? null;
 }
 
 /** `userId`'s own sign-in, connected: one they lack, or must make again, is theirs alone to make. */

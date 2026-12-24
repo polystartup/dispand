@@ -139,9 +139,10 @@
   replaces the list, and ends the Runs of what it drops) and answers `storedFromMine: true`; a page can say so beforehand, from `signInMode` and
   `people`, which only a manager is given. The write's transaction reads again that the sign-in is still the one that listed and that its person
   manages the workspace: ended or changed meanwhile, nothing is stored.
-  The tool's own setup is done once its client is in place (`oauthStatusOf`, for `signIn`, `oauthStatus` and the setup card):
-  entered or the install's for Google and Microsoft, which register none; any other server is taken to register one. Entering it from a
-  setup card wakes that conversation (`tools.authorize`); a person's missing sign-in is theirs (`mine`), never the tool's step.
+  Where the sign-in on a tool of private accounts stands has two levels (`oauthStatusOf` and `signInOf`, `tools/catalog.ts`). For the workspace (Stem's review), it is set up once
+  its client is in place, whoever is connected: entered or the install's for Google and Microsoft, which register none; any other server is
+  taken to register one. For a person (`mine`: the `signIn` and `oauthStatus` of the tool's view, the setup card's and `setup_readiness`'s step for the
+  conversation's person), it is then their own sign-in: the step clears, and wakes the agent, as they connect, never as a manager enters the client.
   A person picks the mode (`tools.create`, `installFromCatalog`): what an agent may propose names none.
   **Which sign-in a call uses** is one choice, `signInFor(db, tool, work)` (`tools/sign-in-for.ts`), read at each call: every
   `InstalledTools.call` says whose work it is (`Work`: a run and the agent calling, or a poll's trigger), and `connectionTarget`

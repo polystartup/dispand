@@ -11,6 +11,7 @@ import { createMcpConnector } from "../tools/mcp.ts";
 import { handleToolOAuthCallback } from "../tools/oauth.ts";
 import { startFakeAuthServer } from "../tools/test-auth-server.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
+import { signInOwn } from "../tools/test-support-own.ts";
 import { callPlatformTool, type JobIdentity } from "./call.ts";
 import { wakeSetupsOnRunner } from "./readiness.ts";
 import { inInbox } from "./setup-test-support.ts";
@@ -142,6 +143,26 @@ test("readiness lists the tools a setup needs signed in or set, and the engine a
   });
 });
 
+test("a tool of private accounts is a step until the conversation's person connects their own account, whoever else has", async () => {
+  const w = await world();
+  const mail = await call(
+    router.tools.create,
+    { name: "Mail", url: "https://mail.example.com/mcp", transport: "streamable-http", headers: {}, auth: "oauth", signInMode: "private" },
+    { context: w.context },
+  );
+  await w.apply([{ tool: "agents_create", input: { name: "Planner", harnessId: w.harness.id, systemPrompt: "Plan.", toolIds: [mail.id] } }]);
+  const read = () => call(router.tools.setupReadiness, { runId: w.job.runId }, { context: w.context });
+  const needed = { steps: [{ kind: "tool-sign-in", toolId: mail.id, name: "Mail" }], done: [], ready: false };
+  const pat = await personContext(w.context, "pat", "member");
+  await signInOwn(w.context, mail.id, "pat");
+  expect(await read()).toMatchObject(needed);
+  expect((await call(router.tools.get, { id: mail.id }, { context: w.context })).signIn).toBe("needed");
+  expect((await call(router.tools.get, { id: mail.id }, { context: pat })).signIn).toBe("connected");
+  await signInOwn(w.context, mail.id, w.context.ownerId);
+  expect(await read()).toMatchObject({ steps: [], done: [{ kind: "tool", id: mail.id, name: "Mail" }], ready: true });
+  expect((await call(router.tools.get, { id: mail.id }, { context: w.context })).signIn).toBe("connected");
+});
+
 test("a trigger the setup makes for an agent it didn't make counts that agent's tools", async () => {
   const w = await world();
   const gmail = await call(router.tools.addFromCatalog, { catalogId: "gmail" }, { context: w.context });
@@ -251,62 +272,65 @@ test("a colleague who reads the conversation reads its whole setup, what Stem st
   expect(await w.tool("setup_readiness", {})).toMatchObject({ ok: true, output: { steps: [signIn], asked: [], waiting: 0, ready: false } });
 });
 
-test("a sign-in started from the setup card comes back to the conversation, and the card then shows the tool connected", async () => {
-  const as = await startFakeAuthServer({ metadataDocuments: true });
-  closers.push(as.close);
-  const mcp = await startFakeMcp(
-    [{ name: "echo", description: "Says it back", inputSchema: { type: "object" }, call: () => ({ content: [{ type: "text", text: "hi" }] }) }],
-    "streamable-http",
-    { oauth: { authorizationServer: as.url, accepts: (t: string) => as.accepts(t) } },
-  );
-  closers.push(mcp.close);
-  const w = await world();
-  const mail = await call(
-    router.tools.create,
-    { name: "Mail", url: mcp.url, transport: "streamable-http", headers: {}, auth: "oauth" },
-    { context: w.context },
-  );
-  await w.apply([{ tool: "agents_create", input: { name: "Clerk", harnessId: w.harness.id, systemPrompt: "Read mail.", toolIds: [mail.id] } }]);
-  const card = await call(router.tools.setupReadiness, { runId: w.job.runId }, { context: w.context });
-  expect(card.steps).toEqual([{ kind: "tool-sign-in", toolId: mail.id, name: "Mail" }]);
+test.each(["shared", "private"] as const)(
+  "a sign-in started from the setup card comes back to the conversation, and the card then shows the %s tool connected",
+  async (signInMode) => {
+    const as = await startFakeAuthServer({ metadataDocuments: true });
+    closers.push(as.close);
+    const mcp = await startFakeMcp(
+      [{ name: "echo", description: "Says it back", inputSchema: { type: "object" }, call: () => ({ content: [{ type: "text", text: "hi" }] }) }],
+      "streamable-http",
+      { oauth: { authorizationServer: as.url, accepts: (t: string) => as.accepts(t) } },
+    );
+    closers.push(mcp.close);
+    const w = await world();
+    const mail = await call(
+      router.tools.create,
+      { name: "Mail", url: mcp.url, transport: "streamable-http", headers: {}, auth: "oauth", signInMode },
+      { context: w.context },
+    );
+    await w.apply([{ tool: "agents_create", input: { name: "Clerk", harnessId: w.harness.id, systemPrompt: "Read mail.", toolIds: [mail.id] } }]);
+    const card = await call(router.tools.setupReadiness, { runId: w.job.runId }, { context: w.context });
+    expect(card.steps).toEqual([{ kind: "tool-sign-in", toolId: mail.id, name: "Mail" }]);
 
-  // The card's Sign in: the browser leaves for the server and comes back to the callback.
-  const wakeChat = vi.fn(async () => true);
-  const app = { db: w.context.db, auth: w.context.auth, secrets: w.context.secrets, tools: w.context.tools, engine: { wakeChat } };
-  const signIn = async (runId: string) => {
-    const { url } = await call(router.tools.authorize, { id: mail.id, runId }, { context: w.context });
-    const back = new URL((await fetch(url, { redirect: "manual" })).headers.get("location")!);
-    const done = await handleToolOAuthCallback(new Request(`${APP}/oauth/callback?${back.searchParams.toString()}`, { headers: w.context.headers }), app);
-    expect(done.status).toBe(303);
-    return done.headers.get("location");
-  };
-  // Every conversation opens by its run alone, in its workspace: the chat page finds its agent.
-  const chatPage = (runId: string) => `/assistant?run=${runId}&w=${w.context.workspaceId}`;
-  expect(await signIn(w.job.runId)).toBe(chatPage(w.job.runId));
-  expect(await call(router.tools.setupReadiness, { runId: w.job.runId }, { context: w.context })).toMatchObject({ steps: [], ready: true });
-  // The step it cleared wakes that conversation's agent (`Engine.wakeChat`), as Dispand's event, once.
-  expect(wakeChat.mock.calls).toEqual([[w.job.runId, { kind: "event", event: "signed-in", toolId: mail.id, name: "Mail" }, w.context.ownerId]]);
+    // The card's Sign in: the browser leaves for the server and comes back to the callback.
+    const wakeChat = vi.fn(async () => true);
+    const app = { db: w.context.db, auth: w.context.auth, secrets: w.context.secrets, tools: w.context.tools, engine: { wakeChat } };
+    const signIn = async (runId: string) => {
+      const { url } = await call(router.tools.authorize, { id: mail.id, runId }, { context: w.context });
+      const back = new URL((await fetch(url, { redirect: "manual" })).headers.get("location")!);
+      const done = await handleToolOAuthCallback(new Request(`${APP}/oauth/callback?${back.searchParams.toString()}`, { headers: w.context.headers }), app);
+      expect(done.status).toBe(303);
+      return done.headers.get("location");
+    };
+    // Every conversation opens by its run alone, in its workspace: the chat page finds its agent.
+    const chatPage = (runId: string) => `/assistant?run=${runId}&w=${w.context.workspaceId}`;
+    expect(await signIn(w.job.runId)).toBe(chatPage(w.job.runId));
+    expect(await call(router.tools.setupReadiness, { runId: w.job.runId }, { context: w.context })).toMatchObject({ steps: [], ready: true });
+    // The step it cleared wakes that conversation's agent (`Engine.wakeChat`), as Dispand's event, once.
+    expect(wakeChat.mock.calls).toEqual([[w.job.runId, { kind: "event", event: "signed-in", toolId: mail.id, name: "Mail" }, w.context.ownerId]]);
 
-  const { triggerId } = await stemOf(w.context, w.harness.id);
-  const { runId: stem } = await call(router.jobs.start, { triggerId }, { context: w.context });
-  expect(await signIn(stem)).toBe(chatPage(stem));
+    const { triggerId } = await stemOf(w.context, w.harness.id);
+    const { runId: stem } = await call(router.jobs.start, { triggerId }, { context: w.context });
+    expect(await signIn(stem)).toBe(chatPage(stem));
 
-  // A Job in no conversation (a button's, a schedule's): its Job's page.
-  const button = await call(
-    router.triggers.create,
-    { agentId: w.builder.id, name: "Sort", instructions: "Sort.", config: { kind: "manual", placement: "button" } },
-    { context: w.context },
-  );
-  const { runId: pressed } = await call(router.jobs.start, { triggerId: button.id }, { context: w.context });
-  expect(await signIn(pressed)).toBe(`/settings/workflows/runs/${pressed}?w=${w.context.workspaceId}`);
-  // A conversation whose chat was turned off since still opens, to read.
-  await call(router.triggers.update, { id: w.go.id, enabled: false }, { context: w.context });
-  expect(await signIn(w.job.runId)).toBe(chatPage(w.job.runId));
-  // Signed in already: no step was cleared, so nothing wakes.
-  expect(wakeChat).toHaveBeenCalledTimes(1);
-});
+    // A Job in no conversation (a button's, a schedule's): its Job's page.
+    const button = await call(
+      router.triggers.create,
+      { agentId: w.builder.id, name: "Sort", instructions: "Sort.", config: { kind: "manual", placement: "button" } },
+      { context: w.context },
+    );
+    const { runId: pressed } = await call(router.jobs.start, { triggerId: button.id }, { context: w.context });
+    expect(await signIn(pressed)).toBe(`/settings/workflows/runs/${pressed}?w=${w.context.workspaceId}`);
+    // A conversation whose chat was turned off since still opens, to read.
+    await call(router.triggers.update, { id: w.go.id, enabled: false }, { context: w.context });
+    expect(await signIn(w.job.runId)).toBe(chatPage(w.job.runId));
+    // Signed in already: no step was cleared, so nothing wakes.
+    expect(wakeChat).toHaveBeenCalledTimes(1);
+  },
+);
 
-test("a tool of private accounts is a step until its client is in place, whoever is connected, and entering it wakes the conversation once", async () => {
+test("a tool of private accounts is set up for the workspace once its client is in place, and for the conversation's person once they connect: a client entered wakes nobody", async () => {
   const w = await world();
   const context = w.context;
   const privately = async (catalogId: string, name: string) => {
@@ -323,28 +347,31 @@ test("a tool of private accounts is a step until its client is in place, whoever
   const read = (ctx = context) => call(router.tools.setupReadiness, { runId: w.job.runId }, { context: ctx });
   const reviewed = async (ctx = context) =>
     (await call(router.workspace.review, undefined, { context: ctx })).flatMap((s) => (s.kind === "tool-needs-sign-in" ? [s.toolId] : []));
-  expect((await read()).steps).toEqual([{ kind: "tool-sign-in", toolId: mail.id, name: "Mail" }]);
+  const steps = [mail, open].map((t) => ({ kind: "tool-sign-in", toolId: t.id, name: t.name }));
+  expect((await read()).steps).toEqual(steps);
+  await signInOwn(context, open.id, context.ownerId);
+  expect((await read()).steps).toEqual([steps[0]]);
   expect(await reviewed()).toEqual([mail.id]);
+  expect(await call(router.tools.get, { id: open.id }, { context: await personContext(context, "pat", "member") })).toMatchObject({ signIn: "needed" });
   expect(mail).toMatchObject({ signIn: "needed", oauthStatus: "authorize" });
 
   // The install's own client is one in place.
   const provided = { ...context, tools: createMcpConnector({ appUrl: APP, microsoftClient: { client_id: "install-id", client_secret: "install-s3cret" } }) };
-  expect((await read(provided)).steps).toEqual([]);
   expect(await reviewed(provided)).toEqual([]);
-  expect(await call(router.tools.get, { id: mail.id }, { context: provided })).toMatchObject({ signIn: "connected", oauthStatus: "connected", mine: null });
+  expect((await read(provided)).steps).toEqual([steps[0]]);
+  expect(await call(router.tools.get, { id: mail.id }, { context: provided })).toMatchObject({ signIn: "needed", oauthStatus: "authorize", mine: null });
 
   const wakeChat = vi.spyOn(context.engine, "wakeChat").mockResolvedValue(true);
   const client = { clientId: "given-id", clientSecret: "given-s3cret" };
   const { url } = await call(router.tools.authorize, { id: mail.id, client, runId: w.job.runId }, { context });
-  expect(wakeChat.mock.calls).toEqual([[w.job.runId, { kind: "event", event: "settings-saved", toolId: mail.id, name: "Mail" }, context.ownerId]]);
-  expect(await read()).toMatchObject({ steps: [], ready: true });
+  expect(await reviewed()).toEqual([]);
+  expect((await read()).steps).toEqual([steps[0]]);
   expect(await call(router.tools.get, { id: mail.id }, { context })).toMatchObject({
-    signIn: "connected",
-    oauthStatus: "connected",
+    signIn: "needed",
+    oauthStatus: "authorize",
     mine: { status: "authorize" },
   });
 
-  // The person's own sign-in clears no step, made or refused.
   const back = new URLSearchParams({ state: new URL(url).searchParams.get("state")!, error: "access_denied" });
   const reason = stored("tools.fail.microsoftRefused");
   const app = { db: context.db, auth: context.auth, secrets: context.secrets, tools: context.tools, engine: context.engine };
@@ -353,8 +380,8 @@ test("a tool of private accounts is a step until its client is in place, whoever
   expect([done.status, done.headers.get("location")]).toEqual([303, `/settings/tools?tool=${mail.id}`]);
   expect(await call(router.tools.get, { id: mail.id }, { context })).toMatchObject({ mine: { error: reason } });
   expect(await w.tool("tools_get", { id: mail.id })).toMatchObject({ ok: true, output: { mine: { status: "authorize", error: null } } });
-  expect(await read()).toMatchObject({ steps: [], ready: true });
-  expect(wakeChat).toHaveBeenCalledTimes(1);
+  expect((await read()).steps).toEqual([steps[0]]);
+  expect(wakeChat).not.toHaveBeenCalled();
 });
 
 test("settings saved from the setup card wake its conversation once, only when they clear the step; another person's conversation is refused", async () => {

@@ -397,25 +397,30 @@ export const declaredActions = (entry: HttpEntry): ToolAction[] =>
 /** Whether the install provides a client for a tool's sign-in. */
 export type ProvidesClient = Pick<ToolConnector, "providesClient">;
 
+/** A person's own sign-in on a tool of private accounts; null: none made. */
+export type Mine = { oauthStatus: string } | null;
+
 /**
- * Where an OAuth tool's own setup stands. A tool of private accounts' is done once its client is in place, whoever is
- * connected: a person's sign-in is theirs. Google and Microsoft register no client themselves, so theirs is entered, or the
+ * Where an OAuth tool's sign-in stands. For the workspace, one of private accounts is set up once its client is in place,
+ * whoever is connected; with `mine`, as that person finds it, it is then where their own sign-in stands. Google and Microsoft register no client themselves, so theirs is entered, or the
  * install's; any other server may register one, so none is waited for.
  */
 export function oauthStatusOf(
   row: { oauthStatus: string | null; signInMode?: string; url?: string | null; catalogId: string | null; oauthClientId?: string | null },
   tools: ProvidesClient,
+  mine?: Mine,
 ): "authorize" | "connected" | "reauthorize" {
   // `reauthorize`: its address holds a secret, so nobody can sign in until a manager gives it another.
   if (row.signInMode !== "private" || row.oauthStatus === "reauthorize") return (row.oauthStatus as "connected" | "reauthorize" | null) ?? "authorize";
   const tool = { catalogId: row.catalogId, url: row.url ?? null };
-  return row.oauthClientId || !providedKind(tool) || tools.providesClient?.(tool) ? "connected" : "authorize";
+  if (!row.oauthClientId && providedKind(tool) && !tools.providesClient?.(tool)) return "authorize";
+  return mine === undefined ? "connected" : ((mine?.oauthStatus as "authorize" | "connected" | "reauthorize" | undefined) ?? "authorize");
 }
 
 /**
  * Whether a tool waits for its owner to sign in: an HTTP catalog entry with settings whose
  * headers aren't filled, or an OAuth tool not connected (or to re-authorize; `oauthStatusOf`). `none` for a tool
- * that needs no sign-in of Dispand's (an open server, a runner's own).
+ * that needs no sign-in of Dispand's (an open server, a runner's own). `mine`: as `oauthStatusOf`.
  */
 export function signInOf(
   row: Parameters<typeof oauthStatusOf>[0] & {
@@ -426,9 +431,10 @@ export function signInOf(
     actionsError?: string | null;
   },
   tools: ProvidesClient = {},
+  mine?: Mine,
 ): "needed" | "connected" | "none" {
   if (row.kind !== "http") return "none";
-  if (row.auth === "oauth") return oauthStatusOf(row, tools) === "connected" ? "connected" : "needed";
+  if (row.auth === "oauth") return oauthStatusOf(row, tools, mine) === "connected" ? "connected" : "needed";
   const entry = catalogEntry(row.catalogId);
   if (entry?.kind === "http" && entry.settings.length > 0) return Object.keys(row.headersSealed).length > 0 ? "connected" : "needed";
   if (row.auth === "headers") return "connected";

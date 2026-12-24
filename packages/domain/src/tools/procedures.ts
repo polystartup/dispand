@@ -569,11 +569,6 @@ const authorize = memberProcedure
         return ended!;
       });
       reviewed = reviewToken(now);
-      // On a tool of private accounts, the client was the tool's whole step: done here, never by the callback, which connects one person.
-      if (input.runId && now.signInMode === "private" && blocksSetup(row, context.tools) && !blocksSetup(now, context.tools))
-        await context.engine
-          .wakeChat(input.runId, { kind: "event", event: "settings-saved", toolId: row.id, name: row.name }, context.actorId)
-          .catch((error: unknown) => logError("setup wake failed", error, { ref: input.runId }));
     }
     return startSignIn(context, now, input.runId).catch((error: unknown) => {
       // The client stays saved though its sign-in failed: the page that sent it goes on from its own write, read in that write.

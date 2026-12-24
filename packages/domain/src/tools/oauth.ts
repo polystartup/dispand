@@ -136,7 +136,7 @@ async function finishFlow(
   };
   const store = mine ? personStore(app.db, app.secrets, row, mine, connectMine) : oauthStore(app.db, app.secrets, row, connectShared);
   const fail = async (reason: string) => {
-    // One person's failed sign-in is no error of the tool, which everyone sees: its page tells them, as no setup card shows it.
+    // One person's failed sign-in is no error of the tool, which everyone sees: its page tells them why, which no setup card does.
     if (mine) {
       await store.change((state) => void (state.failed = reason));
       return { toolId: row.id, ok: false };
@@ -173,7 +173,7 @@ async function finishFlow(
     return connected;
   });
   // A step of the conversation's setup just done: its agent carries on. A wake that fails never fails the sign-in.
-  if (pending.runId && to && blocksSetup(row, app.tools) && !blocksSetup(fresh, app.tools))
+  if (pending.runId && to && blocksSetup(row, app.tools, mine) && !blocksSetup(fresh, app.tools, mine && { oauthStatus: "connected" }))
     await app.engine
       .wakeChat(pending.runId, { kind: "event", event: "signed-in", toolId: row.id, name: row.name }, ownerId)
       .catch((error: unknown) => logError("setup wake failed", error, { ref: pending.runId }));
