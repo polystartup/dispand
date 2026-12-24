@@ -1962,7 +1962,13 @@ export function signInOf(row: {
   if (row.kind !== "http") return "none";
   if (row.auth === "oauth") return row.oauthStatus === "connected" ? "connected" : "needed";
   const entry = catalogEntry(row.catalogId);
-  if (entry?.kind === "http" && entry.settings.length > 0) return Object.keys(row.headersSealed).length > 0 ? "connected" : "needed";
+  if (entry?.kind === "http" && entry.settings.length > 0) {
+    // Every header a setting fills is there: a fixed one (GitHub's toolsets) carries no credential.
+    const sealed = new Set(Object.keys(row.headersSealed).map((name) => name.toLowerCase()));
+    const filled = entry.headers.filter((h) => /\{[^}]+\}/.test(h.template));
+    const set = filled.length > 0 ? filled.every((h) => sealed.has(h.name.toLowerCase())) : sealed.size > 0;
+    return set ? "connected" : "needed";
+  }
   if (row.auth === "headers") return "connected";
   // A plugin's server starts without credentials: one that refuses to list without them needs its headers.
   return row.pluginId && refusedListing(row.actionsError ?? null) ? "needed" : "none";

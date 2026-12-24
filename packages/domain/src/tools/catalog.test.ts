@@ -57,6 +57,16 @@ test('installing github seals "Bearer x" in Authorization', async () => {
   expect(toolTarget(row!, context.secrets).headers).toEqual({ authorization: "Bearer ghp_x123", "x-mcp-toolsets": "default,labels" });
 });
 
+test("a GitHub tool whose token was removed needs its sign-in again, though its fixed toolsets header stays", async () => {
+  const { context } = await setup();
+  const result = await call(router.tools.installFromCatalog, { catalogId: "github", settings: { token: "ghp_x123" } }, { context });
+  if (!("tool" in result)) throw new Error("expected a tool");
+  expect(result.tool.signIn).toBe("connected");
+  const updated = await call(router.tools.update, { id: result.tool.id, headers: { authorization: "" } }, { context });
+  expect(updated.headerNames).toEqual(["x-mcp-toolsets"]);
+  expect(updated.signIn).toBe("needed");
+});
+
 test("a missing setting is BAD_REQUEST naming it", async () => {
   const { context, targets } = await setup();
   await expect(call(router.tools.installFromCatalog, { catalogId: "github", settings: { token: " " } }, { context })).rejects.toMatchObject({
