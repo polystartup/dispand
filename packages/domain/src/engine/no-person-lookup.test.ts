@@ -58,6 +58,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "caller",
   ],
+  // Which agent an item a restart cut made: one its Job's person owns, never another's of the same name.
+  [
+    "platform/proposals.ts",
+    "couldHaveMade",
+    "const at = and( eq(agents.id, id), eq(agents.workspaceId, job.workspaceId), eq(agents.ownerId, job.ownerId), eq(agents.name, name), gt(agents.createdAt, proposedAt), );",
+    1,
+    "identity",
+  ],
   // A run's own person, told apart from a manager who reads it.
   [
     "workflows/procedures.ts",
