@@ -14,5 +14,6 @@ test("a link's return is read from the address, whichever way it ended", () => {
 
 test("what was read is taken from the address and the rest stays", () => {
   expect(withoutLinkReturn("/", "?link=oidc&error=access_denied&w=abc")).toBe("/?w=abc");
+  expect(withoutLinkReturn("/", "?link=oidc&error=access_denied&error_description=The+person+refused&w=abc")).toBe("/?w=abc");
   expect(withoutLinkReturn("/", "?linked=google")).toBe("/");
 });
