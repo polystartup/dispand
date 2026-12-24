@@ -479,6 +479,86 @@ test("an edit that loses to the dispatch keeps its words in the composer", async
   expect(screen.getByLabelText<HTMLTextAreaElement>("Message").value).toBe("Too late");
 });
 
+/** A chat with one message queued, opened in its editor; `leave` ends its wait: the server sends it. */
+async function editQueuedMessage() {
+  const snap = busySnapshot([{}]);
+  let leave!: () => void;
+  const left = new Promise<void>((resolve) => (leave = resolve));
+  fake.runs.stream.mockImplementation(async (_input, { signal } = {}) =>
+    (async function* () {
+      yield { type: "snapshot" as const, ...snap };
+      await left;
+      yield { type: "queued" as const, queued: { ...snap.queue[0]!, state: "dispatched" as const } };
+      await new Promise((resolve) => signal!.addEventListener("abort", resolve));
+    })(),
+  );
+  const user = mount("run_1");
+  await user.click(await screen.findByRole("button", { name: "Edit queued message" }));
+  const editor = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Edit queued message" });
+  const gone = () => waitFor(() => expect(screen.queryByRole("list", { name: "Queued messages" })).toBeNull());
+  return { user, editor, leave, gone, box: screen.getByLabelText<HTMLTextAreaElement>("Message") };
+}
+const sentFirst = "The message was sent before your edit. Your edit is back in the message box.";
+
+test("a message sent while its editor is open gives the unsaved edit back, after what the message box holds, and the focus", async () => {
+  const { user, editor, leave, gone, box } = await editQueuedMessage();
+  await user.type(box, "Then stop");
+  await user.clear(editor);
+  await user.type(editor, "Only list the old rows");
+  leave();
+  await gone();
+  expect((await screen.findByRole("alert")).textContent).toBe(sentFirst);
+  expect(box.value).toBe("Then stop\n\nOnly list the old rows");
+  expect(document.activeElement).toBe(box);
+  expect(fake.runs.editQueued).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["unchanged", async () => {}],
+  ["cancelled", async (user: ReturnType<typeof userEvent.setup>) => user.keyboard("Changed{Escape}")],
+  [
+    "removed",
+    async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.keyboard("Changed");
+      await user.click(screen.getByRole("button", { name: "Remove queued message" }));
+    },
+  ],
+])("a message that leaves the queue with its edit %s gives nothing back", async (_how, close) => {
+  fake.runs.removeQueued.mockResolvedValue(undefined);
+  const { user, leave, gone, box } = await editQueuedMessage();
+  await close(user);
+  leave();
+  await gone();
+  expect(box.value).toBe("");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test.each([
+  ["refused, as it was sent", { code: "CONFLICT" }],
+  ["lost on the way", {}],
+])("an edit being saved as its message goes comes back once when the save is %s", async (_how, error) => {
+  let refuse!: () => void;
+  fake.runs.editQueued.mockImplementation(() => new Promise((_resolve, reject) => (refuse = () => reject(Object.assign(new Error("No"), error)))));
+  const { user, editor, leave, gone, box } = await editQueuedMessage();
+  await user.type(editor, " changed{Enter}");
+  leave();
+  await gone();
+  expect(box.value).toBe("");
+  refuse();
+  await waitFor(() => expect(box.value).toBe("Queued 0 changed"));
+  expect(screen.getByRole("alert").textContent).toBe(sentFirst);
+});
+
+test("an edit refused before its message leaves the queue comes back once", async () => {
+  fake.runs.editQueued.mockRejectedValue(Object.assign(new Error("Conflict"), { code: "CONFLICT" }));
+  const { user, editor, leave, gone, box } = await editQueuedMessage();
+  await user.type(editor, " changed{Enter}");
+  await screen.findByRole("alert");
+  leave();
+  await gone();
+  expect(box.value).toBe("Queued 0 changed");
+});
+
 /** `busySnapshot` whose chat runs on a harness that steers as `steering` says. */
 function steerableSnapshot(steering: { interruptsTools: boolean } | undefined, queue: Partial<RunSnapshot["queue"][number]>[]): RunSnapshot {
   const snap = busySnapshot(queue);

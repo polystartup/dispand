@@ -191,6 +191,33 @@ function giveBackMessage(composer: ThreadComposer, message: AppendMessage) {
   }
 }
 
+/** Changing a queued message's words. */
+function useEditQueued(runId: string | null, composer: ThreadComposer, setError: (error: string | null) => void) {
+  const { t } = useTranslation("chat");
+  /** Sent before the edit landed: the edit isn't lost, it waits in the composer. */
+  function sentFirst(text: string) {
+    giveBack(composer, text);
+    setError(t("queuedSentBeforeEdit"));
+  }
+  /** False when the words are still the editor's to keep. */
+  async function editQueued(queuedId: string, text: string): Promise<boolean> {
+    if (!runId) return false;
+    setError(null);
+    try {
+      await api.runs.editQueued({ runId, queuedId, text });
+      return true;
+    } catch (err) {
+      if (conflict(err)) {
+        sentFirst(text);
+        return true;
+      }
+      setError(t("queuedEditFailed"));
+      return false;
+    }
+  }
+  return { editQueued, sentFirst };
+}
+
 /** What the conversation waits for before its next message, and whom when that isn't the reader. */
 function useWaiting(run: RunSnapshot | null, chatStep: Step | undefined) {
   const pending = run?.questions.filter((q) => q.stepRunId === chatStep?.id && q.status === "pending") ?? [];
@@ -367,22 +394,6 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
       }
     : undefined;
 
-  async function editQueued(queuedId: string, text: string): Promise<boolean> {
-    if (!runId) return false;
-    setError(null);
-    try {
-      await api.runs.editQueued({ runId, queuedId, text });
-      return true;
-    } catch (err) {
-      // Sent before the edit landed: the edit isn't lost, it waits in the composer.
-      if (conflict(err)) {
-        giveBack(runtime.thread.composer, text);
-        setError(t("queuedSentBeforeEdit"));
-      } else setError(t("queuedEditFailed"));
-      return false;
-    }
-  }
-
   const runtime = useRunThread({
     run,
     chatStepId: chatStep?.id,
@@ -394,6 +405,7 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
     suggestions: assistantAgentId ? starters(t) : [],
   });
   const { composer } = runtime.thread;
+  const { editQueued, sentFirst } = useEditQueued(runId, composer, setError);
   useStopReadingBehind(active, runtime);
   useEffect(() => {
     if (!active || runId || !pickerAgentId) return;
@@ -443,7 +455,14 @@ export function ChatSessionHost({ session }: { session: ChatSession }) {
             waitsFor={waitsFor}
             busy={sending || stopping || deciding}
             error={typeof error === "string" ? error : error && !open ? t("over") : null}
-            queued={<QueuedMessages queued={new Map((run?.queue ?? []).map((q) => [q.id, q]))} onEdit={editQueued} steering={canSteer ? steering : null} />}
+            queued={
+              <QueuedMessages
+                queued={run && new Map(run.queue.map((q) => [q.id, q]))}
+                onEdit={editQueued}
+                onSentFirst={sentFirst}
+                steering={canSteer ? steering : null}
+              />
+            }
             showNewConversation={!!picker}
             onNewConversation={
               onNewConversation
