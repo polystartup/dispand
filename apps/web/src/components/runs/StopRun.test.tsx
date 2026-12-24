@@ -8,6 +8,7 @@ import { createQueryClient } from "../../lib/query-client.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
+const { keyboardConfirm } = await import("../../test/keyboard-confirm.ts");
 const { StopRun } = await import("./StopRun.tsx");
 const { orpc } = await import("../../lib/api.ts");
 
@@ -73,4 +74,16 @@ test("StopRun is in French", async () => {
   await user.click(screen.getByRole("button", { name: "Arrêter" }));
   expect(screen.getByRole("button", { name: "Arrêter cette exécution" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "La laisser continuer" })).toBeTruthy();
+});
+
+test("from the keyboard, Stop's question gets the focus on Keep it going; Stop gets it back, after a stop that fails too, not as the page opens", async () => {
+  fake.runs.stop.mockRejectedValue(new Error("Offline"));
+  const user = mount("running");
+  expect(document.activeElement).toBe(document.body);
+  await keyboardConfirm("Stop", "Keep it going");
+  await user.keyboard("{Enter}");
+  await user.tab({ shift: true });
+  await user.keyboard("{Enter}");
+  await screen.findByRole("alert");
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Stop" }));
 });

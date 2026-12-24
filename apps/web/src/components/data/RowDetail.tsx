@@ -24,7 +24,6 @@ export function RowDetail({ tableId, rowId, fields, onClose }: { tableId: string
   const time = (date: Date) => format.dateTime(date, { dateStyle: "medium", timeStyle: "short" });
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   // The first read of the row runs in the table's queue of row writes, after every write made
   // before the panel opened (a grid edit still saving): the editors never start from an older
   // copy. Later reads (after this panel's own writes) are plain queries.
@@ -145,31 +144,54 @@ export function RowDetail({ tableId, rowId, fields, onClose }: { tableId: string
                 </section>
               );
             })}
-            <div className="pt-4">
-              {confirmDelete ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[14px]">{t("row.confirm")}</span>
-                  <Button variant="destructive" size="sm" disabled={remove.isPending} onClick={() => remove.mutate()}>
-                    {t("row.delete")}
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>
-                    {t("row.cancel")}
-                  </Button>
-                </div>
-              ) : (
-                <Button variant="ghost" size="sm" className="text-danger" onClick={() => setConfirmDelete(true)}>
-                  <Trash2 /> {t("row.delete")}
-                </Button>
-              )}
-              {remove.error && (
-                <p role="alert" className="mt-2 text-[13px] text-danger">
-                  {remove.error.message}
-                </p>
-              )}
-            </div>
+            <DeleteRow pending={remove.isPending} error={remove.error} onDelete={() => remove.mutate()} />
           </div>
         )}
       </SheetContent>
     </Sheet>
+  );
+}
+
+/** Deletes the row, asked once. */
+function DeleteRow({ pending, error, onDelete }: { pending: boolean; error: Error | null; onDelete: () => void }) {
+  const { t } = useTranslation("data");
+  // Null until it is first asked, so its button takes the focus back but never as the panel opens.
+  const [confirmDelete, setConfirmDelete] = useState<boolean | null>(null);
+  return (
+    <div className="pt-4">
+      {confirmDelete ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[14px]">{t("row.confirm")}</span>
+          <Button variant="destructive" size="sm" disabled={pending} onClick={onDelete}>
+            {t("row.delete")}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setConfirmDelete(false)}
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- the question replaces the button that had the focus
+            autoFocus
+          >
+            {t("row.cancel")}
+          </Button>
+        </div>
+      ) : (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="text-danger"
+          onClick={() => setConfirmDelete(true)}
+          // eslint-disable-next-line jsx-a11y/no-autofocus -- the question closed: the focus comes back to its button
+          autoFocus={confirmDelete === false}
+        >
+          <Trash2 /> {t("row.delete")}
+        </Button>
+      )}
+      {error && (
+        <p role="alert" className="mt-2 text-[13px] text-danger">
+          {error.message}
+        </p>
+      )}
+    </div>
   );
 }

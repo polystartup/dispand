@@ -73,7 +73,7 @@ A message you send while the agent is working is queued ("Sends when the agent f
 - on Claude Code, **Interrupt and send** stops the running tool and sends the message into the turn;
 - on Codex and cloud harnesses, **Send now** sends it into the turn without stopping anything.
 
-If the message was sent before your edit, the thread says so and your edit goes back to the message box.
+If the message is sent before you save your edit, even while you are still typing it, the thread says so and your edit goes back to the message box.
 
 ## What you see in the thread
 

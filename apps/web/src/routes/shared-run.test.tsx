@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ORPCError } from "@orpc/client";
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -14,9 +14,11 @@ vi.mock("@tanstack/react-router", async (original) => ({
   createFileRoute: () => (options: unknown) => ({ options, useParams: () => ({ runId: "job" }) }),
   useNavigate: () => vi.fn(),
 }));
+const { failedRead } = await import("../test/failed-read.ts");
+const { orpc } = await import("../lib/api.ts");
 const { WorkspaceScope } = await import("../lib/workspace.tsx");
 const { Route } = await import("./_app.settings.workflows.runs.$runId.tsx");
-const { agentRow, workflowView } = await import("../test/fixtures.ts");
+const { agentRow, toolRow, workflowView } = await import("../test/fixtures.ts");
 type Outputs = import("../test/fake-api.ts").Outputs;
 type Run = Outputs["runs"]["get"]["run"];
 type Step = Outputs["runs"]["get"]["steps"][number];
@@ -24,7 +26,7 @@ type Step = Outputs["runs"]["get"]["steps"][number];
 afterEach(cleanup);
 
 /** `runs.stream` gives a running Job, then stays open; once `finish` settles, the Job succeeds. */
-function streamJob(finish?: Promise<void>, given: Partial<Run> = {}, steps: Step[] = []) {
+function streamJob(finish?: Promise<void>, given: Partial<Run> = {}, steps: Step[] = [], messages: Outputs["runs"]["get"]["messages"] = []) {
   fake.runs.stream.mockImplementation(async (_input, options) =>
     (async function* () {
       const signal = options!.signal!;
@@ -43,7 +45,7 @@ function streamJob(finish?: Promise<void>, given: Partial<Run> = {}, steps: Step
         trigger: { type: "manual" as const },
         ...given,
       };
-      yield { type: "snapshot", steps, messages: [], queue: [], questions: [], run };
+      yield { type: "snapshot", steps, messages, queue: [], questions: [], run };
       if (finish) {
         await finish;
         const over: typeof run = { ...run, status: "succeeded", finishedAt: new Date(1) };
@@ -103,10 +105,41 @@ test("someone else's Job opens read-only, says whose it is, and a denied refetch
   // Its spend is read in the reader's workspace: a run of another one shows none, and no alert.
   expect(fake.spending.job).toHaveBeenCalled();
   expect(screen.queryByRole("alert")).toBeNull();
-  fake.runs.access.mockRejectedValue(new Error("Job unavailable"));
+  fake.runs.access.mockRejectedValue(new ORPCError("NOT_FOUND", { message: "Not found" }));
   await act(() => client.invalidateQueries());
   expect(await screen.findByRole("alert")).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "Engineering build" })).toBeNull();
+});
+
+test("one failed check keeps the run as it was: its page, a Stop being confirmed and its stream; a first one that fails says so", async () => {
+  fake.runs.access.mockResolvedValue({ ...hers, canManage: true, canStop: true });
+  fake.runs.conversations.mockResolvedValue([]);
+  fake.runs.stream.mockClear();
+  streamJob();
+  fake.spending.job.mockRejectedValue(new Error("Not found"));
+  fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "New mail" } }, steps: [], edges: [] });
+  const Page = Route.options.component as () => React.JSX.Element;
+  const open = () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <Page />
+      </QueryClientProvider>,
+    );
+    return client;
+  };
+  const client = open();
+  fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+  const access = orpc.runs.access.queryKey({ input: { runId: "job" } });
+  fake.runs.access.mockRejectedValue(new ORPCError("BAD_GATEWAY", { status: 502 }));
+  await failedRead(client, access);
+  expect(screen.getByRole("heading", { name: "New mail" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Stop this run" })).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(fake.runs.stream).toHaveBeenCalledTimes(1);
+  cleanup();
+  open();
+  expect((await screen.findByRole("alert")).textContent).toBe("Could not load this run.");
 });
 
 test.each([
@@ -345,6 +378,83 @@ test("a shared conversation's page says whose it is", async () => {
   const access = { workspaceId: "w_1", canManage: false, canStop: false, startedBy: "Nadia Berger", acknowledged: null, canAcknowledge: false, conversation };
   await openChat(false, access);
   expect(await screen.findByText("Shared by Nadia Berger")).toBeTruthy();
+});
+
+/** The setup card a proposal adds to run "job". */
+const setupCard = {
+  id: "c1",
+  runId: "job",
+  stepRunId: "s",
+  role: "tool" as const,
+  text: "setup",
+  result: { kind: "setup", runId: "job" },
+  createdAt: new Date(0),
+} as never;
+
+test.each([
+  ["a colleague's", false],
+  ["the reader's own", true],
+])("the setup card on the page of %s conversation offers its steps to its person alone (%s)", async (_whose, mine) => {
+  const conversation = { id: "job", workspaceId: "w", shared: true, version: 1, mine, person: "Nadia Berger" };
+  fake.runs.access.mockResolvedValue({ ...hers, workspaceId: "w", canManage: mine, conversation });
+  fake.runs.conversations.mockResolvedValue([]);
+  fake.spending.job.mockRejectedValue(new Error("Not found"));
+  fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "chat", type: "button", label: "Chat" } }, steps: [], edges: [] });
+  streamJob(undefined, {}, [{ ...heldStep, paused: undefined, pausedBy: undefined }], [setupCard]);
+  fake.tools.setupReadiness.mockResolvedValue({
+    made: true,
+    title: "Software factory",
+    steps: [],
+    done: [],
+    asked: [
+      { id: "a1", title: "Add the DNS record", note: null, instructions: [], otherwise: null, required: true, state: "open", changedAt: null, manager: null },
+    ],
+    waiting: 1,
+    ready: false,
+  });
+  const Page = Route.options.component as () => React.JSX.Element;
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Add the DNS record")).toBeTruthy();
+  expect(screen.queryAllByRole("checkbox")).toHaveLength(mine ? 1 : 0);
+  expect(screen.queryAllByText("1 Question waits for your answer in this conversation.")).toHaveLength(mine ? 1 : 0);
+});
+
+test.each([
+  ["a colleague's", false, "Ana", { id: "tool_gmail" }],
+  ["a former member's", false, null, { id: "tool_gmail" }],
+  ["the reader's own", true, null, { id: "tool_gmail", runId: "job" }],
+])("a tool on the setup card of %s Job outside a conversation is signed in to from its page", async (_whose, canManage, startedBy, asked) => {
+  fake.runs.access.mockResolvedValue({ ...hers, workspaceId: "w", canManage, startedBy });
+  fake.runs.conversations.mockResolvedValue([]);
+  fake.spending.job.mockRejectedValue(new Error("Not found"));
+  fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "New mail" } }, steps: [], edges: [] });
+  streamJob(undefined, {}, [{ ...heldStep, paused: undefined, pausedBy: undefined }], [setupCard]);
+  fake.tools.setupReadiness.mockResolvedValue({
+    made: true,
+    title: "Software factory",
+    steps: [{ kind: "tool-sign-in", toolId: "tool_gmail", name: "Gmail" }],
+    done: [],
+    asked: [],
+    waiting: 0,
+    ready: false,
+  });
+  fake.tools.get.mockResolvedValue(toolRow({ id: "tool_gmail", name: "Gmail", auth: "oauth", oauthStatus: "authorize", signIn: "needed" }));
+  fake.tools.catalog.mockResolvedValue([]);
+  fake.tools.authorize.mockClear().mockResolvedValue({ url: "#signed-in" });
+  const Page = Route.options.component as () => React.JSX.Element;
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <WorkspaceScope workspaces={[{ workspaceId: "w", organizationId: "o", name: "Engineering", role: "member" }]} w="w">
+        <Page />
+      </WorkspaceScope>
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Sign in to Gmail" }));
+  await waitFor(() => expect(fake.tools.authorize).toHaveBeenCalledWith(asked, expect.anything()));
 });
 
 test("a conversation the viewer may only read opens in the chat too", async () => {

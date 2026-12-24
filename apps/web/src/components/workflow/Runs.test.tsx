@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ORPCError } from "@orpc/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
@@ -7,6 +8,7 @@ vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts"))
 const { fake } = await import("../../test/fake-api.ts");
 const { agentRow, runRow } = await import("../../test/fixtures.ts");
 vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: unknown }) => children }));
+const { failedRead } = await import("../../test/failed-read.ts");
 const { RunList } = await import("./Runs.tsx");
 const { orpc } = await import("../../lib/api.ts");
 
@@ -153,6 +155,22 @@ test("a refresh that fails says the runs could not load, as before", async () =>
   expect(await screen.findByRole("alert")).toBeTruthy();
 });
 
+test("a later read that fails keeps the runs already shown", async () => {
+  fake.runs.list.mockResolvedValue([job("run_1", "agent_1", null)]);
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", name: "Clerk" })]);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <RunList />
+    </QueryClientProvider>,
+  );
+  await screen.findByText("Clerk");
+  fake.runs.list.mockRejectedValue(new Error("offline"));
+  await failedRead(client, orpc.runs.list.key());
+  expect(screen.getByText("Clerk")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 test("a conversation is named by its first message, and a page may say its own words when nothing ran", async () => {
   fake.runs.list.mockResolvedValueOnce([{ ...job("run_1", "agent_1", null), title: "Draft the reply to the client" }]).mockResolvedValueOnce([]);
   fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", name: "Clerk" })]);
@@ -210,4 +228,21 @@ test("following a run still going reads the first page and its page again, not t
   fake.runs.list.mockClear();
   await act(() => client.invalidateQueries({ queryKey: orpc.runs.list.key() }));
   expect(read()).toEqual(["first", "cursor_2", "cursor_3"]);
+});
+
+test.each(["a refresh", "Load more"])("%s that is refused takes the runs off the page", async (how) => {
+  fake.runs.list.mockResolvedValue([{ ...job("run_1", "agent_1", null), next: "cursor_1" }]);
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", name: "Clerk" })]);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <RunList />
+    </QueryClientProvider>,
+  );
+  await screen.findByText("Clerk");
+  fake.runs.list.mockRejectedValue(new ORPCError("NOT_FOUND", { message: "Not found" }));
+  if (how === "Load more") fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+  else await failedRead(client, orpc.runs.list.key());
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(screen.queryByText("Clerk")).toBeNull();
 });

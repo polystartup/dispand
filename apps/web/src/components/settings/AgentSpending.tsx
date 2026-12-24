@@ -5,6 +5,7 @@ import { SaveButton } from "@/components/ui/save";
 import { api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { refusal } from "../../lib/refusal.ts";
+import { refused } from "../../lib/run-watch.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { Choice } from "../spending/Choice.tsx";
 import { amountText, MAX_CENTS, MoneyInput, parseCents } from "../spending/MoneyInput.tsx";
@@ -44,7 +45,7 @@ export function SpendingLimits({ subject, name }: { subject: SpendingSubject; na
   const { current } = useWorkspaces();
   const manages = current !== undefined && current.role !== "member";
   const [outcome, setOutcome] = useState<Outcome>(null);
-  if (read.error)
+  if (refused(read.error) || (read.error && !read.data))
     return (
       <p role="alert" className="text-[13px] text-danger">
         {t("spending.failed")}

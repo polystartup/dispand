@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { type api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
+import { refused } from "../../lib/run-watch.ts";
 import { Empty, List } from "../settings/parts.tsx";
 import { useAmount } from "../spending/ThisMonth.tsx";
 import { RunPaused, Status, useTriggerText } from "../workflow/Runs.tsx";
@@ -23,7 +24,7 @@ export function JobList({ agentId }: { agentId: string }) {
   const triggers = useQuery(orpc.triggers.list.queryOptions({ input: { agentId } }));
   const names = new Map(triggers.data?.map((t) => [t.id, t.name]));
 
-  if (jobs.error)
+  if (refused(jobs.error) || (jobs.error && !jobs.data))
     return (
       <p role="alert" className="text-[14px] text-danger">
         {t("agents:jobs.failed")}

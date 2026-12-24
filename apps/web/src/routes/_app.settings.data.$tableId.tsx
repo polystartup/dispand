@@ -15,6 +15,7 @@ import { MemoryPanel } from "../components/memory/MemoryPanel.tsx";
 import { StateTabs } from "../components/settings/Tabs.tsx";
 import { type DataSearch, parseDataSearch, toDataSearch } from "../lib/data-search.ts";
 import { orpc } from "../lib/api.ts";
+import { refused } from "../lib/run-watch.ts";
 
 const TABS = ["rows", "memory"] as const;
 
@@ -70,7 +71,7 @@ function TablePage() {
   const setQuery = (next: RowQuery) => void navigate({ to: ".", search: (prev) => toDataSearch(next, prev), replace: true });
   const openRow = useCallback((id: string | undefined) => void navigate({ to: ".", search: (prev) => ({ ...prev, row: id }) }), [navigate]);
 
-  if (table.error)
+  if (refused(table.error) || (table.error && !table.data))
     return (
       <p role="alert" className="text-[14px] text-danger">
         {t("table.failed")}

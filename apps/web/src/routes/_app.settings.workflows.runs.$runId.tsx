@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { WhoReads } from "../components/assistant/Sharing.tsx";
 import { JobAudit } from "../components/audit/AuditList.tsx";
+import { ConversationPerson } from "../components/chat/reader.ts";
 import { RunConsults } from "../components/runs/RunConsults.tsx";
 import { JobSpend } from "../components/runs/JobSpend.tsx";
 import { RunFailure } from "../components/runs/RunFailure.tsx";
@@ -16,7 +17,7 @@ import { orpc } from "../lib/api.ts";
 import { conversationTarget } from "../lib/conversation-link.ts";
 import { qualifiedName } from "@dispand/domain/plugins/names";
 import { useFormat } from "../lib/format.ts";
-import { POLL_MS, useRun } from "../lib/run-watch.ts";
+import { POLL_MS, refused, useRun } from "../lib/run-watch.ts";
 import { useStored } from "@/lib/message";
 import { useWorkspaces } from "../lib/workspace.tsx";
 
@@ -63,8 +64,10 @@ function RunPage() {
     // Recheck permission even when the run is quiet or complete.
     refetchInterval: POLL_MS,
   });
-  const canManage = check.isSuccess && check.data.canManage;
-  const live = useRun(check.isSuccess ? runId : null);
+  // A check that fails on the way keeps what the last one said: only a refusal takes the run off the page.
+  const access = refused(check.error) ? undefined : check.data;
+  const canManage = !!access?.canManage;
+  const live = useRun(access ? runId : null);
   const state = live?.run.id === runId ? live : null;
   const run = state?.run;
   const workflow = useQuery({
@@ -107,20 +110,20 @@ function RunPage() {
   // It follows the run while it is open (continuation changes with the trigger and the steps), and only this run's own row counts.
   const found = useQuery({
     ...orpc.runs.conversations.queryOptions({ input: { runId } }),
-    enabled: check.isSuccess,
+    enabled: !!access,
     refetchInterval: (q) => (run?.finishedAt || q.state.error ? false : POLL_MS),
   }).data?.[0];
   const conversation = found?.id === runId ? found : undefined;
   const { current } = useWorkspaces();
   const manages = current !== undefined && current.role !== "member";
 
-  if (check.error)
+  if (check.error && !access)
     return (
       <p role="alert" className="text-[14px] text-danger">
         {t("page.failed")}
       </p>
     );
-  if (!check.data || !state || !run) return null;
+  if (!access || !state || !run) return null;
 
   const agentNames = new Map(agents.data?.map((a) => [a.id, qualifiedName(a.plugin?.name ?? null, a.name)]));
   const peopleNames = new Map(people.data?.map((p) => [p.id, p.name]));
@@ -136,7 +139,7 @@ function RunPage() {
     <>
       <Back
         run={run}
-        w={check.data.workspaceId}
+        w={access.workspaceId}
         // One this tab's workspace can't read, such as another workspace's, may be archived too: every run lists it either way.
         archived={!!workflow.data?.archived || workflow.isError}
         agentName={run.agentId ? agentNames.get(run.agentId) : undefined}
@@ -152,20 +155,20 @@ function RunPage() {
             {run.finishedAt ? t("page.took", { duration: format.duration(run.createdAt, run.finishedAt) }) : t("stillGoing")}
           </span>
         </p>
-        {check.data?.conversation && <WhoReads runId={runId} agent={agentNames.get(run.agentId ?? "") ?? run.deletedAgentName ?? t("page.agent")} />}
+        {access.conversation && <WhoReads runId={runId} agent={agentNames.get(run.agentId ?? "") ?? run.deletedAgentName ?? t("page.agent")} />}
         {conversation && (
           <Link {...conversationTarget(conversation)} className="mt-3 inline-flex min-h-11 items-center text-[14px] font-medium text-accent hover:underline">
             {t(conversation.canContinue ? "page.continue" : "page.open")}
           </Link>
         )}
-        {check.isSuccess && !canManage && !check.data.conversation && (
+        {!canManage && !access.conversation && (
           <p role="status" className="mt-3 text-[14px] text-muted">
-            {t("page.theirs", { name: check.data.startedBy ?? t("formerMember") })}
+            {t("page.theirs", { name: access.startedBy ?? t("formerMember") })}
           </p>
         )}
         {spending.data && <JobSpend spending={spending.data} manages={manages} holdsOnSteps={run.source !== "agent"} />}
         {/* A manager stops a colleague's Job from a tab on its own workspace, as `runs.stop` checks: their own, from any. */}
-        {check.data.canStop && (canManage || current?.workspaceId === check.data.workspaceId) && (
+        {access.canStop && (canManage || current?.workspaceId === access.workspaceId) && (
           <div className="mt-3">
             <StopRun runId={run.id} status={run.status} />
           </div>
@@ -175,7 +178,7 @@ function RunPage() {
             {stored(run.error)}
           </p>
         )}
-        {check.data && <RunFailure runId={run.id} access={check.data} />}
+        <RunFailure runId={run.id} access={access} />
         {run.contentRemovedAt && (
           <p role="status" className="mt-3 rounded-xl bg-surface px-4 py-3 text-[14px] text-muted shadow-card">
             {t("page.contentRemoved", { when: format.date(run.contentRemovedAt) })}
@@ -183,19 +186,24 @@ function RunPage() {
         )}
       </header>
       {run.source === "agent" && <RunConsults runId={run.id} live={!run.finishedAt} />}
-      <RunSteps
-        state={state}
-        def={def}
-        agentNames={agentNames}
-        peopleNames={peopleNames}
-        spend={new Map(spending.data?.steps.map((s) => [s.stepRunId, s]))}
-        models={spending.data?.models}
-        systemPrompts={new Map(instructions.data?.map((i) => [i.stepRunId, i.text]))}
-        held={new Map(spending.data?.held.map((s) => [s.stepRunId, s.holds]))}
-        unpriced={new Map(spending.data?.held.map((s) => [s.stepRunId, s.unpriced]))}
-        zone={spending.data?.timeZone}
-        manages={manages}
-      />
+      {/* To a colleague its cards and lines speak of its person, as the chat's do: a Job in no conversation is its starter's. */}
+      <ConversationPerson.Provider
+        value={access.conversation ? (access.conversation.mine ? undefined : access.conversation.person) : canManage ? undefined : access.startedBy}
+      >
+        <RunSteps
+          state={state}
+          def={def}
+          agentNames={agentNames}
+          peopleNames={peopleNames}
+          spend={new Map(spending.data?.steps.map((s) => [s.stepRunId, s]))}
+          models={spending.data?.models}
+          systemPrompts={new Map(instructions.data?.map((i) => [i.stepRunId, i.text]))}
+          held={new Map(spending.data?.held.map((s) => [s.stepRunId, s.holds]))}
+          unpriced={new Map(spending.data?.held.map((s) => [s.stepRunId, s.unpriced]))}
+          zone={spending.data?.timeZone}
+          manages={manages}
+        />
+      </ConversationPerson.Provider>
       {/* `canManage` is the run's starter, whatever their role: the Audit is the workspace's managers' (`audit.list`). */}
       {manages && canManage && run.source === "agent" && <JobAudit jobId={run.id} live={!run.finishedAt} />}
     </>
