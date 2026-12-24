@@ -121,7 +121,7 @@ A bare install has no `dispand-runner` command on the path. By default the servi
 | `sign-in claude-code` | Stores a token from `claude setup-token`. Reads it from stdin or `DISPAND_CLAUDE_TOKEN`. `claude` works as an alias. |
 | `enroll codex` or `claude-code` | Confirms an enrollment challenge. Reads it from stdin or `DISPAND_ENROLLMENT_CHALLENGE`. See [Use your Claude or ChatGPT subscription](subscriptions.md). |
 | `allow-plugin <tool id> <name>@<digest>` | Allows a plugin's server on this machine. |
-| `native-plugins` | Bare install: sets `pluginTargets` to `"managed"`. |
+| `native-plugins` | Bare install: sets `pluginTargets` to `"managed"`, which installs nothing new. |
 
 Every command takes `--config <dir>` to name the configuration folder. Secrets are never accepted on the command line, only from stdin or the environment variable.
 

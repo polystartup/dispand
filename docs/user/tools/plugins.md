@@ -56,7 +56,7 @@ Install is refused when:
 - the plugin changed since you looked ("`<plugin>` changed since you reviewed it: look at it again before installing.");
 - it is already installed, or a skill with that name exists ("`<plugin>` is already installed.", "A skill is already called “`<name>`”.").
 
-An agent, such as Stem, can propose an install too. Its proposal picks skills and definitions only; MCP servers, agent files and native installation are yours to add. You approve it in the [Inbox](../inbox/inbox.md).
+An agent, such as Stem, can propose an install too. Its proposal picks skills and definitions only; MCP servers, agent files and granting the whole plugin to agents are yours to add. You approve it in the [Inbox](../inbox/inbox.md).
 
 ## Set up a plugin's definitions
 
@@ -133,7 +133,7 @@ Pick **Let Stem deal with it** on a conflict and Stem decides after the update, 
 
 Nothing is removed until you confirm, and Job history is always kept. A tool, agent or table that a workflow uses can only be kept, and so can a table that a trigger watches while it is on, yours or another plugin's: change what the trigger watches or turn it off to delete the table. Related items must be decided together ("`<name>` names the rows of `<other>`: keep both, or delete both."). If nothing is in use, the sheet reads "Nothing of it is in use: its `<n>` elements go with it." If something changed meanwhile you see "`<plugin>` changed since you looked: look at what would be removed again."
 
-If you installed natively, the sheet also has a **Native installations** section that removes the native copy first. A plugin that was generated in this workspace lists what approved proposals created; removing it keeps them.
+Removing a plugin also removes its grants from agents' **Native plugins**. Dispand installs nothing in a runner's CLI account any more and removes nothing there: a copy that an older version installed on a bare-install machine stays, hooks included, until you remove it on that machine, in the CLI's own plugins as the user who runs the runner. A plugin that was generated in this workspace lists what approved proposals created; removing it keeps them.
 
 An agent is deleted only through a Stem proposal or by removing a plugin that brought it. Removing a plugin and choosing **Delete** for its agent stops the agent's active Jobs and keeps their history.
 
