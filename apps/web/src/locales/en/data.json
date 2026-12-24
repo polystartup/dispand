@@ -41,6 +41,8 @@
       "confirmTitle": "Make “{{name}}” managers only?",
       "confirmText": "Members and Read-only people won't see this table, its rows or its files anywhere. Agents reach it only when a manager gave it to them, and only while they work for a manager. Jobs that read it become managers' records. What members already saw in past Jobs stays as it was.",
       "usesLead": "These keep using it, and only managers can change them from now on:",
+      "usesLoading": "Loading what uses this table…",
+      "usesFailed": "Couldn't load what uses this table. Try again.",
       "uses": {
         "agent": "{{name}}",
         "trigger": "Trigger: {{name}}",

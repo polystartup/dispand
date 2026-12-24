@@ -41,6 +41,8 @@
       "confirmTitle": "Réserver « {{name}} » aux gestionnaires ?",
       "confirmText": "Les membres et les personnes en lecture seule ne verront plus cette table, ses lignes ni ses fichiers, nulle part. Les agents n’y accèdent que si un gestionnaire la leur a donnée, et seulement quand ils travaillent pour un gestionnaire. Les Jobs qui la lisent deviennent des dossiers de gestionnaires. Ce que les membres ont déjà vu dans les Jobs passés reste tel quel.",
       "usesLead": "Ceux-ci continuent de l’utiliser, et seuls les gestionnaires pourront désormais les modifier :",
+      "usesLoading": "Chargement de ce qui utilise cette table…",
+      "usesFailed": "Impossible de charger ce qui utilise cette table. Réessayez.",
       "uses": {
         "agent": "{{name}}",
         "trigger": "Déclencheur : {{name}}",

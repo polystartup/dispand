@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
-import { orpc } from "../../lib/api.ts";
+import { type api, orpc } from "../../lib/api.ts";
 
 /** The badge that says, in words, a table is one only managers open. */
 export function ManagersOnlyBadge() {
@@ -14,11 +14,8 @@ export function ManagersOnlyBadge() {
 }
 
 /** What names the table, one link per item, each named by the item. */
-function Uses({ id, onFollow }: { id: string; onFollow: () => void }) {
+function Uses({ uses: u, onFollow }: { uses: Awaited<ReturnType<typeof api.tables.uses>>; onFollow: () => void }) {
   const { t } = useTranslation("data");
-  const uses = useQuery(orpc.tables.uses.queryOptions({ input: { id } }));
-  const u = uses.data;
-  if (!u) return null;
   const link = "text-accent underline-offset-2 hover:underline";
   const items = [
     ...u.agents.map((a) => ({
@@ -75,6 +72,7 @@ export function ManagersOnlySwitch({ table }: { table: { id: string; name: strin
   const [status, setStatus] = useState<{ kind: "status" | "alert"; text: string } | null>(null);
   const keep = useRef<HTMLButtonElement>(null);
   const control = useRef<HTMLInputElement>(null);
+  const uses = useQuery({ ...orpc.tables.uses.queryOptions({ input: { id: table.id } }), enabled: confirming });
   const set = useMutation(
     orpc.tables.setManagersOnly.mutationOptions({
       onSuccess: async (saved) => {
@@ -90,6 +88,7 @@ export function ManagersOnlySwitch({ table }: { table: { id: string; name: strin
     }),
   );
   const change = (next: boolean) => {
+    if (set.isPending) return;
     setStatus(null);
     if (next) setConfirming(true);
     else set.mutate({ id: table.id, managersOnly: false });
@@ -100,7 +99,8 @@ export function ManagersOnlySwitch({ table }: { table: { id: string; name: strin
         <Switch
           ref={control}
           checked={table.managersOnly}
-          disabled={set.isPending}
+          // Not `disabled`, which would drop the focus while it saves.
+          aria-disabled={set.isPending}
           aria-describedby={`managers-only-help-${table.id}`}
           onChange={(e) => change(e.target.checked)}
           className="size-4 accent-[var(--color-accent)]"
@@ -132,12 +132,22 @@ export function ManagersOnlySwitch({ table }: { table: { id: string; name: strin
         >
           <DialogTitle>{t("table.managersOnly.confirmTitle", { name: table.name })}</DialogTitle>
           <DialogDescription>{t("table.managersOnly.confirmText")}</DialogDescription>
-          <Uses id={table.id} onFollow={() => setConfirming(false)} />
+          {uses.isPending && (
+            <p role="status" className="text-[14px] text-muted">
+              {t("table.managersOnly.usesLoading")}
+            </p>
+          )}
+          {uses.isError && (
+            <p role="alert" className="text-[14px] text-danger">
+              {t("table.managersOnly.usesFailed")}
+            </p>
+          )}
+          {uses.isSuccess && <Uses uses={uses.data} onFollow={() => setConfirming(false)} />}
           <div className="flex justify-end gap-2">
             <Button ref={keep} variant="ghost" onClick={() => setConfirming(false)}>
               {t("table.managersOnly.keep")}
             </Button>
-            <Button disabled={set.isPending} onClick={() => set.mutate({ id: table.id, managersOnly: true })}>
+            <Button disabled={set.isPending || !uses.isSuccess} onClick={() => set.mutate({ id: table.id, managersOnly: true })}>
               {t("table.managersOnly.make")}
             </Button>
           </div>

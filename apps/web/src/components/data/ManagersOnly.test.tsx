@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import "../../test/jsdom-shims.ts";
@@ -93,4 +93,61 @@ test("a refused save puts the switch back and says so, for each direction", asyn
   await again.click(await screen.findByRole("switch"));
   expect((await screen.findByRole("alert")).textContent).toBe("Couldn't make Salaries open to members again. Try again.");
   expect(screen.getByRole<HTMLInputElement>("switch").checked).toBe(true);
+});
+
+/** A save that answers when told to. */
+function heldSave() {
+  let answer!: () => void;
+  fake.tables.setManagersOnly.mockImplementation(
+    ({ managersOnly }) => new Promise((resolve) => (answer = () => resolve(view(managersOnly) as never))) as never,
+  );
+  return () => act(async () => answer());
+}
+
+test("focus stays on the switch through a save, on and off, and a change made meanwhile is ignored", async () => {
+  fake.tables.uses.mockResolvedValue(none as never);
+  for (const from of [false, true]) {
+    fake.tables.setManagersOnly.mockClear();
+    const answer = heldSave();
+    const user = mount(from);
+    const control = await screen.findByRole("switch");
+    await user.click(control);
+    if (!from) {
+      const make = await screen.findByRole<HTMLButtonElement>("button", { name: "Make managers only" });
+      await waitFor(() => expect(make.disabled).toBe(false));
+      await user.click(make);
+    } else {
+      await waitFor(() => expect(control.getAttribute("aria-disabled")).toBe("true"));
+      expect(document.activeElement).toBe(control);
+      await user.click(control);
+    }
+    await answer();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("switch")));
+    expect(fake.tables.setManagersOnly).toHaveBeenCalledTimes(1);
+    cleanup();
+  }
+});
+
+test("what uses the table is said to be loading, then listed; the table can't be closed before", async () => {
+  let answer!: () => void;
+  fake.tables.uses.mockImplementation(() => new Promise((resolve) => (answer = () => resolve(none as never))) as never);
+  const user = mount(false);
+  await user.click(await screen.findByRole("switch"));
+  const dialog = await screen.findByRole("dialog");
+  const make = within(dialog).getByRole<HTMLButtonElement>("button", { name: "Make managers only" });
+  expect(within(dialog).getByText("Loading what uses this table…")).toBeTruthy();
+  expect(make.disabled).toBe(true);
+  await act(async () => answer());
+  await waitFor(() => expect(within(dialog).queryByText("Loading what uses this table…")).toBeNull());
+  expect(make.disabled).toBe(false);
+});
+
+test("a failed read of what uses the table says so, and the table can't be closed", async () => {
+  fake.tables.uses.mockRejectedValue(new Error("offline"));
+  const user = mount(false);
+  await user.click(await screen.findByRole("switch"));
+  const dialog = await screen.findByRole("dialog");
+  expect((await within(dialog).findByRole("alert")).textContent).toBe("Couldn't load what uses this table. Try again.");
+  expect(within(dialog).getByRole<HTMLButtonElement>("button", { name: "Make managers only" }).disabled).toBe(true);
 });
