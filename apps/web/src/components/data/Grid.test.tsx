@@ -239,3 +239,28 @@ test("with reduced motion a confirmed edit gets no tint: the value is the confir
     window.matchMedia = media;
   }
 });
+
+test("a click elsewhere keeps the editor open on a value that doesn't fit, until it is fixed or cancelled", async () => {
+  const amount: FieldSchema = { id: "f_amount", name: "Amount", type: "number", choices: [] };
+  const done: FieldSchema = { id: "f_done", name: "Done", type: "checkbox", choices: [] };
+  const user = setup([amount, done], undefined, undefined, undefined, [{ ...saved, values: { f_amount: 5 } }]);
+  fake.rows.update.mockResolvedValue({ ...saved, values: { f_amount: 1234 } });
+  const [cell, other] = await screen.findAllByRole("gridcell");
+  await user.dblClick(cell!);
+  const editor = () => screen.getByRole("textbox", { name: "Amount" }) as HTMLInputElement;
+  await user.clear(editor());
+  await user.keyboard("1,234");
+  await user.dblClick(other!);
+  await user.click(screen.getByRole("button", { name: "New row" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(editor().value).toBe("1,234");
+  expect(screen.getByRole("alert").textContent).toContain("can be read two ways");
+  // Back in the editor, to fix it; nothing was saved, the cell clicked included.
+  expect(document.activeElement).toBe(editor());
+  expect(fake.rows.update).not.toHaveBeenCalled();
+  await user.clear(editor());
+  await user.keyboard("1234");
+  await user.click(other!);
+  expect(fake.rows.update.mock.calls[0]![0]).toEqual({ id: "row_1", values: { f_amount: 1234 } });
+  expect(screen.queryByRole("textbox", { name: "Amount" })).toBeNull();
+});

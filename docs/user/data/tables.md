@@ -51,7 +51,7 @@ A single select gets its choices when you create it, or from its values when you
 The grid shows 100 rows at a time. Click **Load more** for the next ones.
 
 - Click a cell to select it. Click it again, double-click it or press Enter to edit it. Typing on a selected text, number or URL cell starts editing with that character. A click on a checkbox cell checks or unchecks it. Editing a **Files** cell opens its row. Backspace or Delete clears the selected cell, except a **Files** cell.
-- While editing, Enter saves, Tab saves and moves to the next cell, Escape cancels. In a **Long text** cell, Enter starts a new line: press Cmd or Ctrl and Enter to save. A value that does not fit its field (a bad date, a number that is not a number) shows a message naming the field and is not saved.
+- While editing, Enter saves, Tab saves and moves to the next cell, Escape cancels. In a **Long text** cell, Enter starts a new line: press Cmd or Ctrl and Enter to save. A value that does not fit its field (a bad date, a number that is not a number) shows a message naming the field and is not saved: the cell stays open, wherever you click in the grid, until you correct the value or press Escape.
 - **New row** opens a dialog. Fill at least one field and click **Create row**. The row exists only once you click it. You add files from the row afterwards, because files need an existing row.
 - The expand button next to a row's checkbox opens the row in full, with its creation and update times and **Delete row**. Each field is saved when you leave it.
 - Tick the box of each row to delete (the box in the header ticks every loaded row), then click **Delete N rows** and confirm. This cannot be undone.
@@ -64,7 +64,7 @@ Changes made by other people or agents reach the grid as they happen, except whi
 
 Use **Filter** and **Sort** above the grid.
 
-- A filter is a field, a condition and a value. Add up to 20 filters; a row must match all of them.
+- A filter is a field, a condition and a value. Add up to 20 filters; a row must match all of them. A filter whose value does not fit its field shows why under it and does not apply.
 - Add up to 3 sorts, each **Ascending** or **Descending**. Without sort, rows show in the order they were added.
 - Conditions depend on the field type: text, long text and URL fields offer **contains**, **doesn't contain**, **is**, **is not**, **is empty**, **is not empty**. Numbers offer `=`, `≠`, `<`, `≤`, `>`, `≥` and the empty checks. Dates offer **is**, **is before**, **is after** and the empty checks. Checkboxes offer **is checked** and **is not checked**. Single selects and links offer **is**, **is not** and the empty checks. Files fields offer only **is empty** and **is not empty**, and cannot be sorted.
 - Empty values sort last.

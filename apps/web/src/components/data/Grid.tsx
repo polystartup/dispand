@@ -109,6 +109,13 @@ function ConfirmedTint({ tint, cell }: Readonly<{ tint: ReturnType<typeof useCon
   return <span key={tint.shown.edit} aria-hidden data-confirmed="" className="pointer-events-none absolute inset-0.5" onAnimationEnd={tint.ended} />;
 }
 
+/** Whether an open editor holds a value that doesn't fit: the focus goes back to it, so nothing else closes it and loses the text. */
+function heldByEditor(grid: HTMLElement | null) {
+  const editor = grid?.querySelector<HTMLElement>("[role=gridcell] [aria-invalid=true]");
+  editor?.focus();
+  return !!editor;
+}
+
 export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, onQueryChange, onOpenRow, requiredParent }: Props) {
   const { t } = useTranslation(["data", "common"]);
   const typeLabel = useFieldTypeLabel();
@@ -204,6 +211,7 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
     },
   });
   const startAdding = () => {
+    if (heldByEditor(gridRef.current)) return;
     create.reset();
     setActive(null);
     setEditing(null);
@@ -408,13 +416,14 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
                       onClick={(e) => {
                         // A click inside the open editor (caret, text, a choice) stays there.
                         if (e.target instanceof Element && e.target.closest("input, textarea, [role=listbox], button")) return;
+                        if (heldByEditor(gridRef.current)) return;
                         if (isActive && !editing) startEdit({ row: r, col: c });
                         else if (field.type === "checkbox") commit({ row: r, col: c }, value !== true);
                         setActive({ row: r, col: c });
                         if (!isActive) setEditing(null);
                         focusGrid();
                       }}
-                      onDoubleClick={() => startEdit({ row: r, col: c })}
+                      onDoubleClick={() => !heldByEditor(gridRef.current) && startEdit({ row: r, col: c })}
                       className={cn(
                         "relative h-12 max-w-60 bg-inherit px-2",
                         c === 0 && "@xl:sticky @xl:left-[6.5rem] @xl:z-[5]",

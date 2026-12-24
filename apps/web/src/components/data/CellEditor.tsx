@@ -1,6 +1,6 @@
 import { type Cell, cellText, type FieldSchema, parseCellText } from "@dispand/domain/data/fields";
 import { Check } from "lucide-react";
-import { type KeyboardEvent, useRef, useState } from "react";
+import { type KeyboardEvent, useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useText } from "../../lib/message.ts";
 import { useQuery } from "@tanstack/react-query";
@@ -94,24 +94,28 @@ function TextEditor({ field, value, onCommit, onCancel, inline, initialText }: P
     }
   };
 
-  const common = {
-    "aria-label": field.name,
-    "aria-invalid": problem !== null,
-    // Focused with the caret after the text, so typing to start editing goes on from the first key.
-    ref: (el: HTMLInputElement | HTMLTextAreaElement | null) => {
+  // Focused with the caret after the text, so typing to start editing goes on from the first key.
+  // Once, as it opens: left on a value that doesn't fit, the editor stays without taking the focus back.
+  const focusOnOpen = useCallback(
+    (el: HTMLInputElement | HTMLTextAreaElement | null) => {
       if (!el || !inline || el === document.activeElement) return;
       el.focus();
       if (field.type !== "date") el.setSelectionRange(el.value.length, el.value.length);
     },
+    [inline, field.type],
+  );
+
+  const common = {
+    "aria-label": field.name,
+    "aria-invalid": problem !== null,
+    ref: focusOnOpen,
     value: text,
     onKeyDown,
-    // Leaving the field keeps what fits. In the grid what doesn't fit is dropped; in the row
-    // detail it stays, with its reason, until it is fixed.
+    // Leaving the field saves what fits; what doesn't stays, with its reason, until it is fixed.
     onBlur: () => {
       if (done.current) return;
       const parsed = parseCellText(field, text);
       if (parsed.ok) commit();
-      else if (inline) cancel();
       else setProblem(reasonText(parsed.reason));
     },
     onChange: (e: { target: { value: string } }) => {
