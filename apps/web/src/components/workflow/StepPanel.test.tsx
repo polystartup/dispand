@@ -3,6 +3,7 @@ import type { WorkflowDef } from "@dispand/domain/workflows/model";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import "../../test/jsdom-shims.ts";
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -41,4 +42,23 @@ test("StepPanel › a workflow's new schedule starts in the workspace's budget t
     });
     cleanup();
   }
+});
+
+test("StepPanel › the arrow keys move through the trigger's types and pick one", async () => {
+  fake.spending.workspace.mockResolvedValue({ timeZone: "UTC", timeZoneSet: true } as never);
+  function Harness() {
+    const [def, setDef] = useState(button);
+    return <StepPanel def={def} nodeId="start" agents={[]} expected={{}} issues={[]} tables={[]} tableList={[]} onChange={setDef} onClose={() => {}} />;
+  }
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Harness />
+    </QueryClientProvider>,
+  );
+  screen.getByRole("radio", { name: "Button" }).focus();
+  await userEvent.keyboard("{ArrowRight>}");
+  const chat = screen.getByRole("radio", { name: "Chat" });
+  // Held until the focus has moved, as a key press is.
+  await waitFor(() => expect(document.activeElement).toBe(chat));
+  expect(chat.getAttribute("aria-checked")).toBe("true");
 });

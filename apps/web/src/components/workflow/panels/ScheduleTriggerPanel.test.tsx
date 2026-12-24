@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { ScheduleField } from "@dispand/domain/workflows/model";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
@@ -123,4 +123,15 @@ test("recent fires say what happened", () => {
     "Tue, Nov 3, 09:00Refused: Choose an agent",
   ]);
   expect(recent.getByRole("link", { name: "Started" }).getAttribute("href")).toBe("/settings/workflows/runs/run_1");
+});
+
+test("the arrow keys move through how often it repeats and pick one", async () => {
+  const { onChange, user } = setup();
+  screen.getByRole("radio", { name: "Weekdays" }).focus();
+  await user.keyboard("{ArrowRight>}");
+  const weekly = screen.getByRole("radio", { name: "Every week" });
+  // Held until the focus has moved, as a key press is.
+  await waitFor(() => expect(document.activeElement).toBe(weekly));
+  expect(weekly.getAttribute("aria-checked")).toBe("true");
+  expect(lastCron(onChange)).toBe("0 9 * * 1");
 });

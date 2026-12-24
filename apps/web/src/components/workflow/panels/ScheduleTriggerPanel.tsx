@@ -1,13 +1,13 @@
 import { say } from "@dispand/domain/messages/index.ts";
 import type { ScheduleField } from "@dispand/domain/workflows/model";
 import { cronProblem, fromCron, knownTimezone, nextFires, toCron, type SchedulePreset } from "@dispand/domain/workflows/schedule";
+import { RadioGroup } from "radix-ui";
 import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 import { useStored, useText } from "@/lib/message";
 import { useFormat } from "../../../lib/format.ts";
 import { localTimezone } from "../../../lib/timezone.ts";
-import { cn } from "@/lib/utils";
 import { FormField } from "../../settings/parts.tsx";
 import { selectClass } from "../../data/NewFieldPopover.tsx";
 import { Switch } from "@/components/ui/switch";
@@ -127,23 +127,22 @@ export function ScheduleTriggerPanel({
     <>
       <div>
         <p className="mb-1.5 text-[13px] font-medium text-muted">{t("schedule.repeat")}</p>
-        <div role="radiogroup" aria-label={t("schedule.repeat")} className="grid grid-cols-2 gap-1 rounded-xl bg-active p-1 sm:grid-cols-3">
+        <RadioGroup.Root
+          value={kind}
+          onValueChange={(k) => pick(k as Kind)}
+          aria-label={t("schedule.repeat")}
+          className="grid grid-cols-2 gap-1 rounded-xl bg-active p-1 sm:grid-cols-3"
+        >
           {KINDS.map((k) => (
-            <button
+            <RadioGroup.Item
               key={k}
-              type="button"
-              role="radio"
-              aria-checked={kind === k}
-              onClick={() => pick(k)}
-              className={cn(
-                "min-h-11 rounded-lg py-1.5 text-[13px] font-medium transition",
-                kind === k ? "bg-surface shadow-card" : "text-muted hover:text-fg",
-              )}
+              value={k}
+              className="min-h-11 rounded-lg py-1.5 text-[13px] font-medium transition text-muted hover:text-fg data-[state=checked]:bg-surface data-[state=checked]:text-fg data-[state=checked]:shadow-card"
             >
               {t(`schedule.kind.${k}`)}
-            </button>
+            </RadioGroup.Item>
           ))}
-        </div>
+        </RadioGroup.Root>
       </div>
 
       {shown?.kind === "hourly" && (
