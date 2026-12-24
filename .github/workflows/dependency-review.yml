@@ -20,10 +20,12 @@ jobs:
           # fails the review until it is added here, after a look at what shipping it asks of us.
           allow-licenses: >-
             0BSD, Apache-2.0, BlueOak-1.0.0, BSD-2-Clause, BSD-2-Clause-Views, BSD-3-Clause, CC-BY-4.0,
-            CC0-1.0, ISC, JSON, MIT, MIT-0, MPL-2.0, OFL-1.1, Python-2.0, Unlicense
+            CC0-1.0, ISC, JSON, MIT, MIT-0, MPL-2.0, OFL-1.1, PSF-2.0, Python-2.0, Unlicense, Zlib
           # Anthropic's packages, whose licence isn't an SPDX one ("SEE LICENSE IN README.md"): Claude
           # Code, which no image holds (the runner installs it at its first start), and the Agent SDK,
           # which the runner bundles.
+          # duck (0.1.12, through the Word reader mammoth) declares only "BSD": its LICENSE file is the
+          # BSD-2-Clause text. Look at it again when its version changes.
           # SonarQube's LGPL actions run on GitHub-hosted CI only. Review their licences again when
           # updating the pinned revisions (the exceptions name no version: the action ignores it).
           allow-dependencies-licenses: >-
@@ -45,5 +47,6 @@ jobs:
             pkg:npm/%40anthropic-ai/claude-agent-sdk-linux-x64-musl,
             pkg:npm/%40anthropic-ai/claude-agent-sdk-win32-arm64,
             pkg:npm/%40anthropic-ai/claude-agent-sdk-win32-x64,
+            pkg:npm/duck,
             pkg:githubactions/SonarSource/sonarqube-auth-action,
             pkg:githubactions/SonarSource/sonarqube-scan-action
