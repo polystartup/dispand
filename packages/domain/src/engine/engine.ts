@@ -133,7 +133,7 @@ import { recordReached, type ResumedWhy } from "../spending/audit.ts";
 import type { Gate, HeldCall } from "../spending/reservations.ts";
 import type { Applying } from "../spending/scopes.ts";
 import { CATALOG } from "../models/catalog.ts";
-import { recordedName } from "../triggers/access.ts";
+import { recordedName, stands } from "../triggers/access.ts";
 
 const traces = tracer("engine");
 const counts = meter("engine");
@@ -649,8 +649,8 @@ export class Engine {
     // A connector conversation is Stem's chat, from its chat trigger.
     if (firing.type === "consult" ? triggerId || !given : firing.type === "stem" ? !!triggerId : !trigger || (!trigger.enabled && firing.type !== "connector"))
       throw new EngineError("NOT_FOUND", message("triggers.notFound"));
-    // A private trigger's Jobs are its owner's: made private since its caller looked, it starts none for anyone else.
-    if (trigger && trigger.access !== "workspace" && (!ownerId || ownerId !== trigger.ownerId))
+    // A private trigger's Jobs are its owner's: made private since its caller looked, it starts none for anyone else, nor once they left.
+    if (trigger && trigger.access !== "workspace" && (!ownerId || ownerId !== trigger.ownerId || !(await stands(tx, trigger))))
       throw new EngineError("NOT_FOUND", message("triggers.notFound"));
     const root =
       given ??

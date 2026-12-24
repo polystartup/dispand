@@ -10,6 +10,7 @@ import { SecretError, type SecretBox } from "../secrets.ts";
 import { type SignatureHeaders, signingSecretAad, stripeEventId, verifySignature } from "./signatures.ts";
 import { emitLog, inSpan, meter, tracer } from "../telemetry/index.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
+import { stands } from "./access.ts";
 
 // Webhook triggers: another service calls `/hooks/<secret>`, and the trigger's agent gets a Job told
 // what was sent. A delivery is stored as one of the trigger's items (`poll_items`), and the scheduler
@@ -126,7 +127,7 @@ export type Delivery = {
 
 /**
  * Stores a delivery for the trigger its URL names, once. The trigger is found under SYSTEM by the secret's hash, then
- * written in its workspace's scope. An unknown secret, or a trigger that is off or not a webhook any more, is
+ * written in its workspace's scope. An unknown secret, or a trigger that is off, not a webhook any more or stopped (`stands`), is
  * `not-found`, and nothing is stored. Only the sender's id says "the same event": a repeat of it stores nothing
  * (`duplicate`). Without one, each delivery is a new event under a random key, since a sender that always sends the
  * same body (a deploy hook, a ping) must start a Job each time. A trigger with a signature check (`signatures.ts`) refuses an
@@ -166,7 +167,8 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
       db.transaction(async (tx): Promise<DeliveryResult> => {
         // Read again under its lock: turned off, replaced or changed since the lookup, it receives nothing.
         const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, found.id)).for("key share");
-        if (!trigger || !trigger.enabled || trigger.kind !== "webhook" || trigger.webhookSecretHash !== hash) return "not-found";
+        if (!trigger || !trigger.enabled || trigger.kind !== "webhook" || trigger.webhookSecretHash !== hash || !(await stands(tx, trigger)))
+          return "not-found";
         const record = (status: Exclude<DeliveryResult, "not-found" | "refused">) =>
           recordAudit(tx, {
             workspaceId: found.workspaceId,

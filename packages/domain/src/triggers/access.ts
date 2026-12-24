@@ -1,7 +1,8 @@
 import { and, eq, inArray, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, triggers } from "../db/schema.ts";
+import { agents, type TriggerAccess, triggers } from "../db/schema.ts";
 import { privatePerson } from "../workspace/access.ts";
+import { hasRole } from "../workspace/authorize.ts";
 
 // Who a trigger is open to: the one check every procedure, list and tool that tells of a trigger goes through.
 
@@ -31,6 +32,26 @@ export function openTrigger({ db, ownerId, job, approvedBy }: TriggerReader): SQ
     eq(triggers.access, "workspace"),
     and(eq(triggers.access, "private"), theirs, job && approvedBy !== undefined ? eq(triggers.ownerId, approvedBy) : undefined),
   )!;
+}
+
+/**
+ * Whether a trigger stands, as a condition on its row, whoever asks: a private one, while its owner may open its workspace. Once they
+ * left it fires nothing, and stays until they are back or a manager deletes it.
+ */
+export const standing = (db: Db | Tx): SQL =>
+  or(
+    eq(triggers.access, "workspace"),
+    hasRole(db, triggers.ownerId, sql`(select ${agents.workspaceId} from ${agents} where ${agents.id} = ${triggers.agentId})`),
+  )!;
+
+/** `standing`, of one trigger. */
+export async function stands(db: Db | Tx, trigger: { id: string; access: TriggerAccess }): Promise<boolean> {
+  if (trigger.access === "workspace") return true;
+  const [row] = await db
+    .select({ id: triggers.id })
+    .from(triggers)
+    .where(and(eq(triggers.id, trigger.id), standing(db)));
+  return !!row;
 }
 
 /** What a private trigger is called to everyone else, and in every record that outlives a reader's check: its name may say what it is about. */

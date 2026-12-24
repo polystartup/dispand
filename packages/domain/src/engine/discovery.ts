@@ -23,6 +23,7 @@ import {
 import { inScope, SYSTEM, type Scope } from "../db/scope.ts";
 import { hasRole } from "../workspace/authorize.ts";
 import { ACTIVE_STEP, OPEN_STEP } from "./step-status.ts";
+import { standing } from "../triggers/access.ts";
 
 // Background work that spans workspaces runs per workspace through `eachScope`: these listings say
 // which workspaces have work due, read under SYSTEM (ids, workspace ids, status and scheduling
@@ -32,7 +33,8 @@ import { ACTIVE_STEP, OPEN_STEP } from "./step-status.ts";
 export const ACTIVE_RUN: RunStatus[] = ["running", "waiting"];
 
 export const dueSchedule = (now: Date) => and(eq(schedules.enabled, true), lte(schedules.nextFireAt, now));
-export const dueTrigger = (kind: "schedule" | "poll", now: Date) => and(eq(triggers.kind, kind), eq(triggers.enabled, true), lte(triggers.nextFireAt, now));
+export const dueTrigger = (db: Db | Tx, kind: "schedule" | "poll", now: Date) =>
+  and(eq(triggers.kind, kind), eq(triggers.enabled, true), lte(triggers.nextFireAt, now), standing(db));
 /** An event's root is paused (or absent: a person's write before its first Job). */
 export const notPaused = or(isNull(roots.state), ne(roots.state, "paused"));
 export const dueEvent = and(isNull(events.processedAt), notPaused);
@@ -197,7 +199,7 @@ export function scheduledScopes(db: Db, now: Date): Promise<Scope[]> {
         .innerJoin(workflows, eq(workflows.id, schedules.workflowId))
         .innerJoin(workspaces, eq(workspaces.id, workflows.workspaceId))
         .where(dueSchedule(now)),
-    () => ofTriggers(db).where(dueTrigger("schedule", now)),
+    () => ofTriggers(db).where(dueTrigger(db, "schedule", now)),
   );
 }
 
@@ -218,7 +220,7 @@ export function eventScopes(db: Db): Promise<Scope[]> {
 /** Workspaces with a poll due or a deferred poll item (`Scheduler.poll`, `Scheduler.claim`). */
 export function pollScopes(db: Db, now: Date): Promise<Scope[]> {
   return listed(
-    () => ofTriggers(db).where(dueTrigger("poll", now)),
+    () => ofTriggers(db).where(dueTrigger(db, "poll", now)),
     () => ofTriggers(db).innerJoin(pollItems, eq(pollItems.triggerId, triggers.id)).where(deferredPollItem),
   );
 }

@@ -35,7 +35,7 @@ import { signInOf } from "../tools/catalog.ts";
 import { signInFor } from "../tools/sign-in-for.ts";
 import { signInBy } from "../tools/store.ts";
 import { ownTrigger } from "../runners/grants.ts";
-import { recordedName } from "../triggers/access.ts";
+import { recordedName, standing, stands } from "../triggers/access.ts";
 import { canonicalJson, JOB, takesItems, type TriggerConfig } from "../triggers/model.ts";
 import { latestFireBetween, nextFireAfter } from "../workflows/schedule.ts";
 import {
@@ -516,7 +516,7 @@ export class Scheduler {
     const due = await this.db
       .select({ id: triggers.id })
       .from(triggers)
-      .where(and(dueTrigger("schedule", now), triggerWithin(allowed)))
+      .where(and(dueTrigger(this.db, "schedule", now), triggerWithin(allowed)))
       .orderBy(asc(triggers.nextFireAt))
       .limit(BATCH)
       .for("update", { skipLocked: true });
@@ -579,7 +579,7 @@ export class Scheduler {
     const [t] = await tx
       .select()
       .from(triggers)
-      .where(and(eq(triggers.id, id), dueTrigger("schedule", now), triggerWithin(allowed)))
+      .where(and(eq(triggers.id, id), dueTrigger(tx, "schedule", now), triggerWithin(allowed)))
       .for("update", { skipLocked: true });
     if (!t || t.config.kind !== "schedule" || !t.lastCheckedAt) return [];
     // Held at a budget: it fires once the hold ends, for its latest time (`dueTimes`), and takes no claim meanwhile.
@@ -649,7 +649,7 @@ export class Scheduler {
     const due = await tx
       .select()
       .from(triggers)
-      .where(and(dueTrigger("poll", now), triggerWithin(allowed)))
+      .where(and(dueTrigger(tx, "poll", now), triggerWithin(allowed)))
       .orderBy(asc(triggers.nextFireAt))
       .limit(BATCH)
       .for("update", { skipLocked: true });
@@ -963,7 +963,7 @@ export class Scheduler {
   private async fireItems(tx: Tx, trigger: TriggerRow, items: ItemRow[], now: Date, room: number): Promise<string[]> {
     const ids = items.map((i) => i.id);
     if (ids.length === 0) return [];
-    if (!trigger.enabled || !takesItems(trigger.config.kind)) {
+    if (!trigger.enabled || !takesItems(trigger.config.kind) || !(await stands(tx, trigger))) {
       await tx
         .update(pollItems)
         .set({ status: "refused", message: stored("engine.poll.triggerOff") })
@@ -1137,7 +1137,7 @@ export class Scheduler {
         .select({ trigger: triggers })
         .from(triggers)
         .innerJoin(agents, eq(agents.id, triggers.agentId))
-        .where(and(eq(agents.workspaceId, event.workspaceId), eq(triggers.kind, "primitive"), eq(triggers.enabled, true)));
+        .where(and(eq(agents.workspaceId, event.workspaceId), eq(triggers.kind, "primitive"), eq(triggers.enabled, true), standing(tx)));
       watching.set(
         event.workspaceId,
         rows.map((r) => r.trigger),
@@ -1271,7 +1271,7 @@ export class Scheduler {
     if (root.state === "stopped") return record("stopped", { message: ROOT_STOPPED });
     const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, triggerId));
     read.trigger = trigger;
-    if (!trigger?.enabled || !watches(trigger, event)) return record("refused", { message: stored("engine.fire.notWatching") });
+    if (!trigger?.enabled || !watches(trigger, event) || !(await stands(tx, trigger))) return record("refused", { message: stored("engine.fire.notWatching") });
     const writerId = event.actor.type === "user" ? null : event.actor.runId;
     const writer = writerId
       ? (await tx.select({ id: runs.id, agentId: runs.agentId, source: runs.source, cause: runs.cause }).from(runs).where(eq(runs.id, writerId)))[0]
