@@ -37,8 +37,17 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  check-arch:
+  # Whether this run takes the image checks: not on a lower pull request of a stack (stack.yml).
+  stack:
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    uses: ./.github/workflows/stack.yml
+    permissions:
+      contents: read
+      pull-requests: read
+
+  check-arch:
+    needs: [stack]
+    if: needs.stack.outputs.heavy == 'true'
     strategy:
       matrix:
         include:
@@ -70,14 +79,16 @@ jobs:
       - name: The worker's document tools read and write a PDF, a spreadsheet and a Word file
         run: apps/runner/test/worker-tools-check.sh "${{ steps.worker.outputs.imageid }}"
 
-  # The check the rulesets require: both architectures' passed.
+  # Both architectures' result under one name: skipped passes only on a lower pull request of a stack.
   check:
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
-    needs: check-arch
+    needs: [stack, check-arch]
     runs-on: ubuntu-latest
     steps:
-      - run: test "$RESULT" = success
+      - run: '[ "$STACK" = success ] && { [ "$RESULT" = success ] || { [ "$HEAVY" = false ] && [ "$RESULT" = skipped ]; }; }'
         env:
+          STACK: ${{ needs.stack.result }}
+          HEAVY: ${{ needs.stack.outputs.heavy }}
           RESULT: ${{ needs.check-arch.result }}
 
   publish:

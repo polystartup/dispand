@@ -22,7 +22,9 @@ pnpm run lint && pnpm run typecheck && pnpm --filter <each changed package> run 
 ```
 
 CI runs the whole suite, build and end-to-end tests included (`.github/workflows/ci.yml`), on
-every push and again in the merge queue. Pull requests must also pass the scrub
+every push and again in the merge queue. A lower pull request of a stack runs only the quick
+checks: the one on top and the merge queue run the rest (`.github/workflows/stack.yml`; the
+`full-ci` label runs everything). Pull requests must also pass the scrub
 check (`.github/scrub.sh`, run by `.github/workflows/scrub.yml`; a legitimate match is listed
 in `.github/scrub-allow.txt`) and dependency review (`.github/workflows/dependency-review.yml`),
 and their description follows the sections of `.github/pull_request_template.md`.
