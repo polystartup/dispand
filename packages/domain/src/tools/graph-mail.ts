@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import type { InProcessServer } from "./mcp.ts";
+import { type InProcessServer, nullIsAbsent } from "./mcp.ts";
 import { GRAPH_URL } from "./oauth-provider.ts";
 import { type Address, everyone, graphServer, Refusal, result, run, segment, who } from "./graph.ts";
 
@@ -45,12 +45,14 @@ export function graphMailServer(): InProcessServer {
       "search_messages",
       {
         description: `Search the mailbox, newest first, ${PAGE_SIZE} a page: a query searches every folder unless one is given; without a query, lists a folder (the inbox by default). \`since\` keeps messages received at or after that time. Pass \`next\` back as \`pageToken\` for the next page.`,
-        inputSchema: z.object({
-          query: z.string().max(500).optional().describe("Words to search for (subject, body, people)"),
-          folder: z.string().max(200).optional().describe("A folder: inbox (default), sentitems, drafts, archive, or a folder id"),
-          since: z.iso.datetime({ offset: true }).optional().describe("ISO time: only messages received at or after it"),
-          pageToken: z.string().max(4000).optional().describe("The `next` of the previous page"),
-        }),
+        inputSchema: nullIsAbsent(
+          z.object({
+            query: z.string().max(500).optional().describe("Words to search for (subject, body, people)"),
+            folder: z.string().max(200).optional().describe("A folder: inbox (default), sentitems, drafts, archive, or a folder id"),
+            since: z.iso.datetime({ offset: true }).optional().describe("ISO time: only messages received at or after it"),
+            pageToken: z.string().max(4000).optional().describe("The `next` of the previous page"),
+          }),
+        ),
         annotations: { readOnlyHint: true },
       },
       run(async ({ query, folder, since, pageToken }) => {
@@ -178,7 +180,7 @@ function writeActions(server: McpServer, post: (path: string, body: unknown) => 
     "create_draft",
     {
       description: "Saves a draft in the mailbox's Drafts folder, new or as a reply, for the person to review and send from their mail app.",
-      inputSchema: Draft,
+      inputSchema: nullIsAbsent(Draft),
     },
     run(async (m: Draft) => {
       if (m.replyToMessageId && m.subject) throw new Refusal("A draft reply keeps the original's subject: leave `subject` out.");
@@ -190,7 +192,7 @@ function writeActions(server: McpServer, post: (path: string, body: unknown) => 
   );
   server.registerTool(
     "send_message",
-    { description: "Sends a message now, new or as a reply, to exactly the addresses given, and keeps a copy in Sent Items.", inputSchema: Send },
+    { description: "Sends a message now, new or as a reply, to exactly the addresses given, and keeps a copy in Sent Items.", inputSchema: nullIsAbsent(Send) },
     run(async (m: z.infer<typeof Send>) => {
       // One request, the whole message in it: no draft another app could change before it goes.
       if (m.replyToMessageId) await post(`/messages/${segment(m.replyToMessageId)}/reply`, { message: messageOf(m) });

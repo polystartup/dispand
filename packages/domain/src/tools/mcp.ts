@@ -150,6 +150,20 @@ export type InProcessServer = {
 
 export type InProcessContext = { signal: AbortSignal; fail(error: ToolError): void; fetch: typeof fetch; authProvider?: OAuthClientProvider };
 
+/** An action's arguments, an optional field given as `null` taken as left out: agents write one for a field they don't use. */
+export const nullIsAbsent = <S extends z.ZodObject>(fields: S) =>
+  z.preprocess(
+    (args) =>
+      typeof args === "object" && args !== null
+        ? Object.fromEntries(
+            Object.entries(args).filter(
+              ([key, value]) => value !== null || !Object.hasOwn(fields.shape, key) || !z.safeParse(fields.shape[key]!, undefined).success,
+            ),
+          )
+        : args,
+    fields,
+  );
+
 /** Each schema, as JSON. */
 export const MAX_SCHEMA_BYTES = 64 * 1024;
 export const LIST_TIMEOUT_MS = 30_000;

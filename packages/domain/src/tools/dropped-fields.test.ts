@@ -5,7 +5,7 @@ import { callAction, connect, OPERATOR, row, type Setup, setup } from "./test-su
 // The mailbox reached by IMAP has the same walk in `mail/imap.test.ts`.
 
 type Args = Record<string, unknown>;
-type Schema = { type?: string; properties?: Record<string, Schema>; additionalProperties?: unknown };
+type Schema = { type?: string; properties?: Record<string, Schema>; required?: string[]; additionalProperties?: unknown };
 
 const REPLY = { replyToMessageId: "m1", to: ["ada@example.com"], cc: ["bob@example.com"], body: "Hello" };
 const NEW = { to: ["ada@example.com"], cc: ["bob@example.com"], subject: "Hi", body: "Hello" };
@@ -113,6 +113,43 @@ test("a read ignores a field it doesn't have: nothing was approved, and a saved 
     }
   }
 });
+
+test.each(Object.keys(WRITES))(
+  "%s: `null` in an optional field is the field left out, but in a change to an event, where it could mean clear it",
+  async (catalogId) => {
+    const s = await setup(OPERATOR, catalogId);
+    await connect(s);
+    const { actions } = await row(s);
+    for (const { name, inputSchema } of actions) {
+      const schema = inputSchema as Schema;
+      for (const args of WRITES[catalogId]![name] ?? [READS[catalogId]![name]!]) {
+        for (const path of objects(args)) {
+          const { properties, required = [] } = schemaAt(schema, path);
+          for (const field of Object.keys(properties!).filter((f) => !required.includes(f))) {
+            const nulled = await outcome(
+              s,
+              name,
+              changed(args, path, (o) => ({ ...o, [field]: null })),
+            );
+            if (name === "update_event" && path.length === 0) expect(nulled, field).toEqual({ refused: expect.stringContaining(field), posted: [] });
+            else {
+              const without = await outcome(
+                s,
+                name,
+                changed(args, path, (o) => Object.fromEntries(Object.entries(o).filter(([key]) => key !== field))),
+              );
+              expect(nulled, `${name}: ${[...path, field].join(".")}`).toEqual(without);
+            }
+          }
+        }
+      }
+    }
+    // Nothing hides a field the action doesn't have, or a required one.
+    const [write, args] = Object.entries(WRITES[catalogId]!)[0]!;
+    for (const field of ["notAField", catalogId === "microsoft-mail" ? "body" : "subject"])
+      expect(await outcome(s, write, { ...args[0], [field]: null })).toEqual({ refused: expect.stringContaining(field), posted: [] });
+  },
+);
 
 test("a field that means nothing beside the others is refused by name before Microsoft is asked", async () => {
   const cases: [string, string, Args, string][] = [

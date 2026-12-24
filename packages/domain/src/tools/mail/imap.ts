@@ -4,7 +4,7 @@ import type { Readable, Writable } from "node:stream";
 import PostalMime from "postal-mime";
 import { z } from "zod";
 import { ToolError } from "../errors.ts";
-import type { InProcessContext, InProcessServer, ToolTarget } from "../mcp.ts";
+import { type InProcessContext, type InProcessServer, nullIsAbsent, type ToolTarget } from "../mcp.ts";
 import { IMAP_ENTRY, parseMailUrl, type Server as MailServerAddress } from "./address.ts";
 import { checkedAddress, MAIL_DEADLINE_MS, mailReason, type MailServerOptions } from "./net.ts";
 import { type Built, compose, sendSmtp } from "./smtp.ts";
@@ -236,15 +236,16 @@ const TOOLS: Tool[] = [
   },
 ];
 
-const SCHEMAS = new Map(TOOLS.map((tool) => [tool.name, z.fromJSONSchema(tool.inputSchema as z.core.JSONSchema.JSONSchema)]));
+const SCHEMAS = new Map(TOOLS.map((tool) => [tool.name, nullIsAbsent(z.fromJSONSchema(tool.inputSchema as z.core.JSONSchema.JSONSchema) as z.ZodObject)]));
 
-/** Why an action can't take these arguments, naming each a write can't use: what a person approved is never dropped. */
-function refusal(name: string, args: Record<string, unknown>): string | undefined {
-  const checked = SCHEMAS.get(name)!.safeParse(args);
-  if (!checked.success) return z.prettifyError(checked.error);
-  if ((name === "create_draft" || name === "send_message") && args.folder && args.replyToMessageId === undefined)
-    return "`folder` is the folder of the message replied to: give it with `replyToMessageId`, or leave it out.";
-  return undefined;
+/** The arguments as the action takes them, or why it can't, naming each a write can't use: what a person approved is never dropped. */
+function checked(name: string, given: Record<string, unknown>): { args: Record<string, unknown> } | { refused: string } {
+  // An agent may give a page's `next`, a number as text, as a number.
+  const { data, error } = SCHEMAS.get(name)!.safeParse(typeof given.cursor === "number" ? { ...given, cursor: String(given.cursor) } : given);
+  if (error) return { refused: z.prettifyError(error) };
+  if ((name === "create_draft" || name === "send_message") && data.folder && data.replyToMessageId === undefined)
+    return { refused: "`folder` is the folder of the message replied to: give it with `replyToMessageId`, or leave it out." };
+  return { args: data };
 }
 
 const text = (value: unknown, fallback = "") => (typeof value === "string" ? value : fallback);
@@ -450,11 +451,10 @@ export function imapServer(options: MailServerOptions): InProcessServer {
         const { name } = request.params;
         const action = Object.hasOwn(ACTIONS, name) && listed.some((tool) => tool.name === name) ? ACTIONS[name] : undefined;
         if (!action) return { content: [{ type: "text", text: `No action ${name}.` }], isError: true };
-        const args = request.params.arguments ?? {};
-        const refused = refusal(name, args);
-        if (refused) return { content: [{ type: "text", text: refused }], isError: true };
+        const call = checked(name, request.params.arguments ?? {});
+        if ("refused" in call) return { content: [{ type: "text", text: call.refused }], isError: true };
         return withImap(address.imap, target, context, options, (client, signal) =>
-          action(client, args, {
+          action(client, call.args, {
             from: target.headers.address ?? target.headers.user ?? "",
             signal,
             send: (built: Built, deadline: AbortSignal) => sendSmtp(address.smtp, target, options, deadline, built),

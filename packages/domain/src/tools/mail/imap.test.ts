@@ -474,6 +474,36 @@ describe("fields a person approved", () => {
     expect(await said(tools, "get_attachment", { folder: "Polled", id, attachment: 0, format: "full" })).toBeNull();
   });
 
+  test("`null` in an optional field is the field left out, and a cursor may be a number", async () => {
+    await deliver("Nulls", [
+      { raw: message("First", "One"), at: new Date(Date.now() - 3600_000) },
+      { raw: message("Second", "Two"), at: new Date() },
+    ]);
+    const { tools } = connector();
+    const subjects = async (args: Record<string, unknown>) => {
+      const found = await tools.callAction(target(), "search_messages", { folder: "Nulls", ...args }, signal());
+      return (found.structured?.messages as { id: string; subject: string }[] | undefined)?.map((m) => [m.subject, m.id]) ?? found.text;
+    };
+    const all = await subjects({});
+    expect(all).toEqual([
+      ["Second", expect.any(String)],
+      ["First", expect.any(String)],
+    ]);
+    expect(await subjects({ query: null, since: null, cursor: null })).toEqual(all);
+    expect(await subjects({ cursor: 99 })).toEqual(all);
+    expect(await subjects({ cursor: Number(all[0]![1]!.split(":")[1]) })).toEqual([all[1]]);
+
+    const nulls = { cc: null, replyToMessageId: null, folder: null, body: "x" };
+    expect(await said(tools, "create_draft", { ...nulls, to: null, subject: "Null draft" })).toBeNull();
+    expect((await rawOf("Drafts", "Null draft"))?.source).not.toMatch(/^(To|Cc):/m);
+    expect(await said(tools, "send_message", { ...nulls, to: mail.user, subject: "Null sent" })).toBeNull();
+    expect((await rawOf("Sent", "Null sent"))?.source).not.toMatch(/^Cc:/m);
+    await expect.poll(async () => (await rawOf("INBOX", "Null sent")) !== undefined).toBe(true);
+    await removeFrom("INBOX", "Null sent");
+    // A required field, or one the action doesn't have, is still refused by name.
+    for (const field of ["to", "bcc"]) expect(await said(tools, "send_message", { to: mail.user, subject: "x", body: "x", [field]: null })).toContain(field);
+  });
+
   test("an address that isn't one is refused by name: nothing is saved or sent to the others", async () => {
     const { tools } = connector();
     for (const name of ["create_draft", "send_message"])

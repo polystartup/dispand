@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { type Address, graphServer, type Graph, Refusal, result, run, segment, who } from "./graph.ts";
-import type { InProcessServer } from "./mcp.ts";
+import { type InProcessServer, nullIsAbsent } from "./mcp.ts";
 import { GRAPH_URL } from "./oauth-provider.ts";
 
 /**
@@ -205,7 +205,7 @@ export function graphCalendarServer(): InProcessServer {
       "list_calendars",
       {
         description: `The person's calendars, ${PAGE_SIZE} a page: their ids, names, whether each is the default and whether it can be changed.`,
-        inputSchema: z.object({ pageToken: PageToken }),
+        inputSchema: nullIsAbsent(z.object({ pageToken: PageToken })),
         annotations: { readOnlyHint: true },
       },
       run(async ({ pageToken }) => {
@@ -230,7 +230,7 @@ export function graphCalendarServer(): InProcessServer {
       "list_events",
       {
         description: `The events between two times, earliest first, ${PAGE_SIZE} a page; each occurrence of a recurring event is listed, with its series' id. Pass \`next\` back as \`pageToken\` for the next page.`,
-        inputSchema: z.object({ ...Range, calendarId: CalendarId, timeZone: ShownIn, pageToken: PageToken }),
+        inputSchema: nullIsAbsent(z.object({ ...Range, calendarId: CalendarId, timeZone: ShownIn, pageToken: PageToken })),
         annotations: { readOnlyHint: true },
       },
       run(async ({ timeZone, pageToken, ...range }) => {
@@ -246,7 +246,7 @@ export function graphCalendarServer(): InProcessServer {
       "get_event",
       {
         description: "One event: its times, place, organizer, attendees and their answers, its text, its recurrence and its online meeting link.",
-        inputSchema: z.object({ id: z.string().min(1).max(500), timeZone: ShownIn }),
+        inputSchema: nullIsAbsent(z.object({ id: z.string().min(1).max(500), timeZone: ShownIn })),
         annotations: { readOnlyHint: true },
       },
       run(async ({ id, timeZone }) => {
@@ -268,12 +268,14 @@ export function graphCalendarServer(): InProcessServer {
       "find_free_time",
       {
         description: `The free stretches between two times in the person's calendar, at least \`minutes\` long, over at most ${FREE_DAYS} days. Events shown as free or working elsewhere don't take the time.`,
-        inputSchema: z.object({
-          ...Range,
-          minutes: z.number().int().min(5).max(1440).default(30).describe("The shortest stretch worth listing"),
-          calendarId: CalendarId,
-          timeZone: ShownIn,
-        }),
+        inputSchema: nullIsAbsent(
+          z.object({
+            ...Range,
+            minutes: z.number().int().min(5).max(1440).default(30).describe("The shortest stretch worth listing"),
+            calendarId: CalendarId,
+            timeZone: ShownIn,
+          }),
+        ),
         annotations: { readOnlyHint: true },
       },
       run(async ({ minutes, timeZone, ...range }) => {
@@ -324,7 +326,7 @@ const Fields = {
   location: z.string().max(1000).optional(),
   body: z.string().max(100_000).optional().describe("The event's text"),
   attendees: z.array(z.email()).max(500).optional().describe("Addresses invited; Microsoft sends each an invitation"),
-  repeat: Repeat.optional(),
+  repeat: nullIsAbsent(Repeat).optional(),
 };
 const Create = z.strictObject({ ...Fields, calendarId: CalendarId });
 const Update = z.strictObject({
@@ -399,7 +401,7 @@ function writeActions(server: McpServer, { graph, json }: Graph) {
     "create_event",
     {
       description: "Adds an event to the person's calendar, timed or all-day, once or recurring; attendees given are sent an invitation.",
-      inputSchema: Create,
+      inputSchema: nullIsAbsent(Create),
     },
     run(async ({ calendarId, ...e }: z.infer<typeof Create>) => {
       const made = await json<{ id: string }>(`${GRAPH_URL}${calendar(calendarId)}/events`, {
@@ -415,6 +417,7 @@ function writeActions(server: McpServer, { graph, json }: Graph) {
     {
       description:
         "Changes the fields given of an event, an occurrence alone or a whole series; for a meeting the person organizes, Microsoft sends the attendees the update.",
+      // `null` is refused, not left out: it could mean to clear the field.
       inputSchema: Update,
     },
     run(async ({ id, ...e }: Update) => {
@@ -445,12 +448,14 @@ function writeActions(server: McpServer, { graph, json }: Graph) {
     "respond_to_event",
     {
       description: "Answers an invitation: accept, tentative or decline, with an optional comment, sent to the organizer unless `sendResponse` is false.",
-      inputSchema: z.strictObject({
-        id: z.string().min(1).max(500).describe("The invitation's event; a series' id answers every occurrence"),
-        response: z.enum(["accept", "tentative", "decline"]),
-        comment: z.string().max(10_000).optional(),
-        sendResponse: z.boolean().default(true),
-      }),
+      inputSchema: nullIsAbsent(
+        z.strictObject({
+          id: z.string().min(1).max(500).describe("The invitation's event; a series' id answers every occurrence"),
+          response: z.enum(["accept", "tentative", "decline"]),
+          comment: z.string().max(10_000).optional(),
+          sendResponse: z.boolean().default(true),
+        }),
+      ),
     },
     run(async ({ id, response, comment, sendResponse }) => {
       if (comment && !sendResponse) throw new Refusal("A `comment` goes with the answer: leave it out when `sendResponse` is false.");
