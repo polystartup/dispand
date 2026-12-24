@@ -180,6 +180,8 @@ What is repaired (`REPAIRS` and `fitChange`):
   else it is `null`; so is one naming a row that is gone, and a file that is gone leaves its list. A field that is gone is left
   out of a change, a trigger's `fieldIds` (the plugin's too) and a plugin's lists, and is `null` in a workflow's step. A poll's
   items hold only text.
+- **A blank name.** A plugin's agent, a plugin or a marketplace whose files name it with spaces alone was stored so: they are
+  written `Agent`, `Plugin pl1` and `Marketplace mk1`. Any other name is trimmed and refused empty where it is made.
 - **What a server sent, past what a record may have.** A tool's `actions` of more than 16 MiB, or of more values than a
   record may have, are left out with `refreshedAt`: they are listed again.
 - **What was stored before a limit.** A person's name is cut to 200 characters, or taken from their address when it is empty; a

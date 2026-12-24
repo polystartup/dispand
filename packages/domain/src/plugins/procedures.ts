@@ -30,7 +30,7 @@ import { setupReadiness } from "../platform/readiness.ts";
 import { MAX_DESCRIPTION } from "../skills/package.ts";
 import { resetFile, store, storeUpstream } from "../skills/procedures.ts";
 import { HeaderValue, insertTool, refreshActions, Reviewed } from "../tools/store.ts";
-import { hasPlaceholder, httpTool, skillPackageName, toolName } from "./components.ts";
+import { agentName, hasPlaceholder, httpTool, skillPackageName, toolName } from "./components.ts";
 import { type UpdatableKind } from "./update.ts";
 import { ELEMENT_FIELDS } from "./overrides.ts";
 import { itemsView } from "../platform/proposals.ts";
@@ -279,14 +279,14 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
             id,
             ownerId: context.actorId,
             workspaceId,
-            name: agent.name,
+            name: agentName(agent.name),
             harnessId: harnessId!,
             systemPrompt: agent.systemPrompt,
             pluginId,
             pluginComponent: agent.name,
             // The plugin's values of every field it gives an agent: a later change of one is the owner's override.
             upstream: {
-              name: agent.name,
+              name: agentName(agent.name),
               description: "",
               systemPrompt: agent.systemPrompt,
               bundles: [],

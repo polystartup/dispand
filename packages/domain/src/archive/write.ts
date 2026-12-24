@@ -43,6 +43,7 @@ import { checkIds, dropRepeats, type Has, idsInCode, withoutMarks } from "./ids.
 import { databaseLower } from "../data/fields.ts";
 import { detectImage } from "../data/files.ts";
 import { unusedName } from "../data/tables.ts";
+import { agentName } from "../plugins/components.ts";
 import { MAX_RESPONSE_BYTES } from "../tools/inbound.ts";
 import { keptNames, splitSecretUrl, Url } from "../tools/store.ts";
 import { MAX_PERSON_NAME } from "../text.ts";
@@ -215,7 +216,7 @@ const tooMuch = (actions: SetupRecord<"tools">["actions"]) => listedBytes(action
 /**
  * What the product can store, the writer writes or repairs, and never refuses: a record with what the product stored past a
  * limit it has now, or never checked, made to fit, and without the `fields` an edit since took from its table. A person's name
- * is cut, or taken from their address; a tool's lists lose names it no longer
+ * is cut, or taken from their address; a plugin's thing whose name is blank gets one; a tool's lists lose names it no longer
  * offers. `record` is as its caller gave it, not parsed yet, but for its keys.
  */
 const REPAIRS: { [K in SetupKind]?: (record: SetupRecord<K>, fields: Fields) => SetupRecord<K> } = {
@@ -245,8 +246,12 @@ const REPAIRS: { [K in SetupKind]?: (record: SetupRecord<K>, fields: Fields) => 
   // Of an address's secrets as they are decoded, which only mask what a server sends back, one may hold what no text can.
   secrets: (secret) =>
     secret.field === "url" ? { ...secret, value: { ...secret.value, secrets: [...new Set(secret.value.secrets)].filter(storable) } } : secret,
+  marketplaces: (marketplace) => ({ ...marketplace, name: marketplace.name.trim() ? marketplace.name : `Marketplace ${marketplace.id}` }),
   plugins: (plugin, fields) => ({
     ...plugin,
+    // Its marketplace's next reading has no entry of a blank name either.
+    name: plugin.name.trim() ? plugin.name : `Plugin ${plugin.id}`,
+    ...(plugin.source === "generated" ? {} : { entryName: plugin.entryName.trim() ? plugin.entryName : `Plugin ${plugin.id}` }),
     // The numbers of a manifest may be longer as the database gives them than in the file it was read from.
     ...(plugin.source === "git" && plugin.entry?.manifest !== undefined && !EntryManifest.safeParse(plugin.entry.manifest).success
       ? { entry: plugin.entry.skills ? { skills: plugin.entry.skills } : null }
@@ -254,6 +259,15 @@ const REPAIRS: { [K in SetupKind]?: (record: SetupRecord<K>, fields: Fields) => 
     created: { ...plugin.created, fields: present(plugin.created.fields, fields) },
     tables: plugin.tables.map((table) => ({ ...table, fields: present(table.fields, fields) })),
   }),
+  agents: (agent) => {
+    const name = (given: string) => (given.trim() ? given : agentName(given));
+    const upstream = agent.plugin?.upstream;
+    return {
+      ...agent,
+      name: name(agent.name),
+      plugin: upstream?.name === undefined ? agent.plugin : { ...agent.plugin!, upstream: { ...upstream, name: name(upstream.name) } },
+    };
+  },
   triggers: (trigger, fields) => {
     const upstream = trigger.plugin?.upstream;
     return {

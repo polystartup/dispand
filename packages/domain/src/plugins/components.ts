@@ -101,6 +101,8 @@ export function httpTool(server: Extract<PluginMcpServer, { type: "http" }>, val
 
 /** The server's name as its tool's: a plugin's tools share no name with the owner's own. */
 export const toolName = (server: string): string => cut(server.trim() || "server", 100);
+/** The name of an agent made from a plugin's file, which may be named with spaces alone. Its component keeps the file's own. */
+export const agentName = (file: string): string => file.trim() || "Agent";
 
 /** Retained workspace skills keep their names and agent links when a plugin is reinstalled; the platform skill's name stays free for it. */
 export async function skillPackageName(tx: Tx, workspaceId: string, base: string): Promise<string> {
