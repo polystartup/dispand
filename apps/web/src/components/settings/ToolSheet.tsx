@@ -131,8 +131,13 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
     if (field === "url") setUrl(saved.url ?? "");
     else setTransport(saved.transport ?? "streamable-http");
     setOpened((was) => was && { ...was, url: saved.url, transport: saved.transport, reviewed: saved.reviewed });
-    // Another address drops the headers saved for the one before.
-    setHeaders((rows) => rows.filter((row) => !row.stored || saved.headerNames.includes(row.name)));
+    // Another address drops the headers saved for the one before; a new value typed for one stays, as a new header.
+    setHeaders((rows) =>
+      rows.flatMap((row) => {
+        if (!row.stored || saved.headerNames.includes(row.name)) return [row];
+        return row.value.trim() && !row.removed ? [{ ...row, stored: false }] : [];
+      }),
+    );
   }
   const authorize = useMutation(orpc.tools.authorize.mutationOptions());
   const actionEnabled = useMutation(

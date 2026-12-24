@@ -203,6 +203,32 @@ test("a field reset to the plugin's value changes alone: the sheet stays with wh
   expect(fake.tools.update.mock.calls[0]![0]).toEqual({ id: "tool_mail", name: "Mail 2", headers: { "x-key": "k" }, reviewed: "after-reset" });
 });
 
+test("a new value typed for a saved header stays when a reset to the plugin's address drops the saved ones", async () => {
+  const mine = {
+    ...toolRow({ url: "https://mine.example.com/mcp", headerNames: ["x-old", "x-unchanged"], overridden: ["url"] }),
+    plugin: { id: "plugin_1", name: "law-firm" },
+  };
+  const now = { ...mine, url: "https://theirs.example.com/mcp", headerNames: [], overridden: [], reviewed: "after-reset" };
+  fake.tools.pollable.mockResolvedValue([]);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ToolSheet tool={mine as never} onClose={() => {}} onSaved={() => {}} />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText("Value of x-old"), "new-secret");
+  fake.plugins.resetOverride.mockImplementation(async () => {
+    client.setQueryData(orpc.tools.list.queryKey(), [now] as never);
+    return { overridden: [] };
+  });
+  await user.click(screen.getByRole("button", { name: "Reset URL to the plugin's" }));
+  await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>("URL").value).toBe(now.url));
+  fake.tools.update.mockResolvedValue(now as never);
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.tools.update.mock.calls[0]![0]).toEqual({ id: "tool_mail", headers: { "x-old": "new-secret" }, reviewed: "after-reset" });
+});
+
 test("the owner's own tool keeps its Delete and says nothing of a plugin", () => {
   sheet({ ...tool, overridden: [] });
   expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
