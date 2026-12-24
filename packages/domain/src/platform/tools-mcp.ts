@@ -65,9 +65,7 @@ function toolsHandler(app: PlatformApp) {
           // The name the session's CLI asked the owner about: this server's tool, which stands for this tool and action only.
           // One with no sign-in to use isn't the approval's to allow: the call says why.
           const approved =
-            item.ask &&
-            !("refused" in tool.signIn) &&
-            (await takeApproval(app.db, job, askedName(item.name), args, { mark, person: tool.signIn.mine?.userId }));
+            item.ask && !("refused" in tool.signIn) && (await takeApproval(app.db, job, askedName(item.name), args, { mark, signIn: tool.signIn }));
           if (item.ask && !approved && !("refused" in tool.signIn)) {
             await recordToolCall(app.db, job, tool, item.action, "not-approved");
             return text(NEEDS_APPROVAL, true);

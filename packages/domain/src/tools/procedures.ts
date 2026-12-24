@@ -4,7 +4,17 @@ import { z } from "zod";
 import { askAgain } from "../agents/tool-ask.ts";
 import { toolHolder } from "../agents/usage.ts";
 import { McpServerName } from "@dispand/runner-protocol";
-import { agents, runs, SETUP_STEP_STATES, SIGN_IN_MODES, type SignInMode, tools as toolsTable, toolSignInAgents, toolSignIns } from "../db/schema.ts";
+import {
+  agents,
+  questions,
+  runs,
+  SETUP_STEP_STATES,
+  SIGN_IN_MODES,
+  type SignInMode,
+  tools as toolsTable,
+  toolSignInAgents,
+  toolSignIns,
+} from "../db/schema.ts";
 import type { AuditDetails } from "../audit/model.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { recordSignedIn } from "../audit/tool-call.ts";
@@ -804,6 +814,24 @@ const removeAllowedAgent = memberProcedure
           .select({ id: toolSignIns.id })
           .from(toolSignIns)
           .where(and(eq(toolSignIns.toolId, row.id), eq(toolSignIns.userId, context.actorId)));
+        // What was asked or approved before allows nothing after. First: an approval taken meanwhile (`takeApproval`) has kept its row by then.
+        await tx
+          .update(questions)
+          .set({ consumedAt: new Date() })
+          .where(
+            and(
+              isNull(questions.consumedAt),
+              eq(questions.kind, "approval"),
+              inArray(
+                questions.runId,
+                tx
+                  .select({ id: runs.id })
+                  .from(runs)
+                  .where(and(eq(runs.ownerId, context.actorId), eq(runs.agentId, input.agentId))),
+              ),
+              inArray(sql`${questions.remember} -> 'subject' ->> 'signIn'`, mine),
+            ),
+          );
         const gone = await tx
           .delete(toolSignInAgents)
           .where(and(inArray(toolSignInAgents.signInId, mine), eq(toolSignInAgents.agentId, input.agentId)))

@@ -22,7 +22,7 @@ export type ToolCalled = ({ ok: true; result: ToolResult } | { ok: false; error:
   signIn?: "shared" | "own" | NoSignIn["kind"];
 };
 import { enabledActions } from "./catalog.ts";
-import { keepApproved, type NoSignIn, signInFor, type Work } from "./sign-in-for.ts";
+import { type NoSignIn, signInFor, type Work } from "./sign-in-for.ts";
 import { connectionTarget, sameTool, toolMark } from "./store.ts";
 
 type Row = typeof toolsTable.$inferSelect;
@@ -137,9 +137,9 @@ export class InstalledTools {
       signIn = chosen.mine ? "own" : "shared";
       // Nor to another sign-in than the one it was listed or approved with.
       if (mark !== undefined && mark !== toolMark(this.secrets, chosen)) return { ok: false, error: stored("tools.changed"), signIn };
-      // Its person may have removed the agent since it was listed: they are asked first, whatever the caller read.
-      if (chosen.asks && !approved) return { ok: false, error: stored("tools.fail.ownAsks", { name: tool.name }), signIn };
-      if (approved) await keepApproved(this.db, chosen);
+      // Its person hasn't allowed the agent, or removed it since the call was listed or approved (an approval that allows it is kept
+      // before it comes here): they are asked first, whatever the caller read.
+      if (chosen.asks) return { ok: false, error: stored("tools.fail.ownAsks", { name: tool.name }), signIn };
       const target = connectionTarget(this.db, this.secrets, chosen);
       // The tool's list may name an action this person's own account doesn't have: asked once the call failed, and said in place of the server's words.
       const lacks = async () =>

@@ -573,3 +573,89 @@ test("no one lists or removes allowed agents on another workspace's tool", async
     await expect(as).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await allowed(s)).toHaveLength(1);
 });
+
+const removeAgent = (s: Setup) => call(router.tools.removeAllowedAgent, { id: s.toolId, agentId: s.agent.id }, { context: s.pat });
+const allow = (s: Setup, q: { id: string }) =>
+  call(router.questions.answer, { questionId: q.id, answer: { kind: "permission", decision: "allow" } }, { context: s.pat });
+/** Each site's call, one its person approved. */
+const APPROVED: Record<string, (s: Setup) => Promise<string>> = {
+  endpoint: (s) => s.sites.endpoint(),
+  cloud: (s) => s.sites.cloud(s.runId, true),
+};
+const REFUSED = /needs the owner's approval|this agent asks them before its next call/;
+/** The call is refused at `site`, and nothing of it is kept or sent; approved anew, with the first-use note, it goes. */
+async function asksAnew(s: Setup, site: string) {
+  expect(await APPROVED[site]!(s)).toMatch(REFUSED);
+  expect(await allowed(s)).toEqual([]);
+  expect(s.accounts()).toEqual([]);
+  expect(await listed(s)).toEqual({ asks: true, always: false });
+  expect(noteOf(await approve(s))).toBe(NOTE);
+  expect(await APPROVED[site]!(s)).toContain("echoed");
+  expect(await allowed(s)).toHaveLength(1);
+}
+
+test.each(Object.keys(APPROVED))("an agent removed after its call was approved is refused and asks again, at the %s", async (site) => {
+  const s = await setup({ unasked: false });
+  await s.signIn("pat");
+  expect(noteOf(await approve(s))).toBeUndefined();
+  await removeAgent(s);
+  await asksAnew(s, site);
+});
+
+test.each(Object.keys(APPROVED))("a call approved without the first-use note never stands for it, at the %s", async (site) => {
+  const s = await setup({ unasked: false });
+  await s.signIn("pat");
+  await approve(s);
+  // The agent is allowed no more, the approval left as it was.
+  await s.context.db.delete(toolSignInAgents);
+  await asksAnew(s, site);
+});
+
+test.each(Object.keys(APPROVED))("a question still open as its person removes the agent allows nothing once answered, at the %s", async (site) => {
+  const s = await setup({ known: false });
+  await s.signIn("pat");
+  const open = await ask(s);
+  expect(noteOf(open)).toBe(NOTE);
+  await removeAgent(s);
+  await allow(s, open);
+  await asksAnew(s, site);
+});
+
+test.each(Object.keys(APPROVED))("of two first-use answers, the one not used yet ends as its person removes the agent, at the %s", async (site) => {
+  const s = await setup({ known: false });
+  await s.signIn("pat");
+  const [one, other] = [await ask(s), await ask(s)];
+  await allow(s, one);
+  await allow(s, other);
+  expect(await APPROVED[site]!(s)).toContain("echoed");
+  expect(s.accounts()).toEqual(["pat"]);
+  await removeAgent(s);
+  await asksAnew(s, site);
+});
+
+test("removing an agent leaves the questions of other agents, tools and people as they are", async () => {
+  const s = await setup({ known: false });
+  await s.signIn("pat");
+  const q = await ask(s);
+  await s.signIn("sam");
+  const remove = (id: string, agentId: string, context: typeof s.pat) => call(router.tools.removeAllowedAgent, { id, agentId }, { context });
+  await remove(s.toolId, s.agent.id, s.sam);
+  await remove(s.toolId, "agent_other", s.pat);
+  await allow(s, q);
+  expect(await s.sites.endpoint()).toContain("echoed");
+});
+
+test("an answer remembered for the run can't stand in for the first-use one", async () => {
+  const s = await setup({ unasked: false });
+  await s.signIn("pat");
+  const q = await ask(s);
+  expect(q.remember?.scopes).toEqual(["run"]);
+  await removeAgent(s);
+  await expect(
+    call(router.questions.answer, { questionId: q.id, answer: { kind: "permission", decision: "allow", remember: "run" } }, { context: s.pat }),
+  ).rejects.toMatchObject({ data: { key: "questions.answer.cannotRemember" } });
+  const [run] = await s.context.db.select().from(runs).where(eq(runs.id, s.runId));
+  expect(run!.remembered.allow).toEqual([]);
+  await allow(s, q);
+  await asksAnew(s, "endpoint");
+});

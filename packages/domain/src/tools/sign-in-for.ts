@@ -64,7 +64,12 @@ export async function signInFor(db: Db | Tx, tool: ToolRow, work: Work): Promise
   return { tool, mine, agentId: work.agentId, asks: found.allowed === null };
 }
 
-/** The person approved this call of theirs: they allow its agent to use their sign-in, until they remove it or the sign-in ends. */
-export async function keepApproved(db: Db | Tx, chosen: SignIn): Promise<void> {
-  if (chosen.asks) await db.insert(toolSignInAgents).values({ signInId: chosen.mine.id, agentId: chosen.agentId }).onConflictDoNothing();
+/**
+ * The person answered a first-use question of theirs (`takeApproval`, `approvedBy`): they allow its agent to use their sign-in, until
+ * they remove it or the sign-in ends. Nothing for one that ended meanwhile.
+ */
+export async function keepApproved(tx: Tx, chosen: SignIn): Promise<void> {
+  if (!chosen.asks) return;
+  const [held] = await tx.select({ id: toolSignIns.id }).from(toolSignIns).where(eq(toolSignIns.id, chosen.mine.id)).for("key share");
+  if (held) await tx.insert(toolSignInAgents).values({ signInId: held.id, agentId: chosen.agentId }).onConflictDoNothing();
 }

@@ -130,6 +130,8 @@ async function write(db: Db | Tx, input: Input): Promise<boolean> {
     // A question that holds no mark of the tool (asked before marks were kept) can't tell, so its answer isn't remembered.
     const chosen = await signInFor(tx, tool, { runId: run.id, agentId: subject.agentId });
     if ("refused" in chosen || !q.remember.mark || !input.secrets || toolMark(input.secrets, chosen) !== q.remember.mark) return false;
+    // Nor what its person answers before the agent's first use of their account, which is asked and kept apart (`keepApproved`).
+    if (chosen.asks) return false;
     // Where a replaced key is still in use, the account may be another and look the same.
     const { mine } = chosen;
     if (signInMark(input.secrets, tool.id, mine ? mine.oauthSealed : tool.oauthSealed, mine?.userId) === UNOPENED) return false;

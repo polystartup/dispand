@@ -1,5 +1,5 @@
 import { TOOL_TEXTS } from "@dispand/runner-protocol";
-import { stored, storedSentence } from "../messages/index.ts";
+import { say, sentence, stored, storedSentence } from "../messages/index.ts";
 import { inArray } from "drizzle-orm";
 import { recordToolCall } from "../audit/tool-call.ts";
 import type { ToolCaller } from "../cloud/runner.ts";
@@ -65,15 +65,19 @@ export function installedToolCaller(db: Db, secrets: SecretBox, installed: Insta
       const refused = await workspaceRefusal(db, tool.workspaceId, "job_call");
       if (refused) return { text: refused.message, isError: true };
       if (typeof args !== "object" || args === null || Array.isArray(args)) return { text: "The arguments must be an object.", isError: true };
-      const mine = "refused" in tool.signIn ? null : tool.signIn.mine;
-      // An answer someone else gave allows nothing with this person's account.
-      if (approved && mine && !(await approvedBy(db, sessionId, mark ?? "", actionName, mine.userId))) {
+      const { signIn } = tool;
+      const asListed = mark === toolMark(secrets, signIn);
+      // An answer someone else gave allows nothing with this person's account, nor one from before they removed the agent.
+      if (approved && asListed && !("refused" in signIn) && signIn.mine && !(await approvedBy(db, sessionId, mark, actionName, signIn))) {
         if (jobId) await recordToolCall(db, { ownerId: jobOwnerId ?? null, runId: jobId, agentId }, tool, actionName, "not-approved");
-        return { text: "This call uses a person's own account: only they may approve it.", isError: true };
+        return {
+          text: signIn.asks ? sentence(say("tools.fail.ownAsks", { name: tool.name })) : "This call uses a person's own account: only they may approve it.",
+          isError: true,
+        };
       }
       const called: ToolCalled =
         // With no sign-in to use now, the call says why.
-        mark === toolMark(secrets, tool.signIn) || "refused" in tool.signIn
+        asListed || "refused" in signIn
           ? await installed.call(tool, work, actionName, args as Record<string, unknown>, { signal, approved, mark })
           : { ok: false as const, error: stored("tools.changed") };
       // A Job's call leaves its Audit row; a workflow run's session writes none.

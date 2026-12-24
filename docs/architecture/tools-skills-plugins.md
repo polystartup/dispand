@@ -158,12 +158,14 @@
   status, or null) and, to a manager only, `people`: each member's name and whether they are
   connected, never to a Job. `connectedByMe` says whether the reader connected the shared account, so is the one to disconnect it.
   **An agent asks before its first call with a person's private account**, whatever its settings or remembered answers say: `tool_sign_in_agents` keeps
-  the agents they allowed, one row per sign-in and agent (`keepApproved`, as an approved call goes). While an agent has none, `signInFor` says `asks`: that tool alone then
+  the agents they allowed, one row per sign-in and agent (`keepApproved`, in the transaction that uses the approval up, before the call goes). While an agent has none, `signInFor` says `asks`: that tool alone then
   asks as a steered Job's tools do (nothing unasked, no "always"), in what a session lists and at the call, and the question's `about.note` says why. The row stands,
   whatever changes of the agent, until its person removes it or their sign-in ends; one made again has none. Each action's Ask or Run applies on top.
   A CLI session under way when they allow it still prompts for the actions set to run, as for any permission loosened meanwhile: the next session doesn't.
   `tools.allowedAgents` lists the caller's own on a tool and `tools.removeAllowedAgent` removes one, for that person alone, never a Job: the tool's view names none, and
   the Audit row of a removal, which managers read, says no agent (`operation` `agent-removed`).
+  While it asks, only an unused answer to a question that carried that note allows a call (`takeApproval`, `approvedBy`): never an ordinary approval, nor one remembered for the
+  run. A removal uses up every question of that sign-in and agent, answered or not, in its transaction, so nothing asked or approved before it allows anything after.
   The tool's list may name an action the person's private account lacks: when a call with it fails, that account's list is read, and
   one that doesn't have it says so in place of the server's words (`tools.fail.ownLacksAction`).
   The catalog (`tools/catalog.ts`) is a code constant: `github`
