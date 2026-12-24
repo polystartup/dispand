@@ -1223,10 +1223,10 @@ test("a model call that waits before its retry holds none of the budget meanwhil
   const { engine, workflow } = await setup(buttonStep, { client: (h) => createModelClient(h, { fetch: provider.fetch }) });
   let reservedAtCall: unknown[] = [];
   const fetchOnce = provider.fetch;
-  provider.fetch = (async (...args: Parameters<typeof fetch>) => {
+  provider.fetch = async (...args: Parameters<typeof fetch>) => {
     reservedAtCall = await engine.db.select().from(spendingReservations);
     return fetchOnce(...args);
-  }) as typeof globalThis.fetch;
+  };
   const runId = await engine.startRun(workflow.id);
   await vi.waitFor(() => expect(provider.calls).toEqual([429]));
   expect(reservedAtCall).toHaveLength(1);
