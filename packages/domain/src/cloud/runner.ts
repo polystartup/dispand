@@ -700,15 +700,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       try {
         return await this.modelCall(row, workspaceId, execution);
       } finally {
-        // Settled with its record, or the call never went (refused, cut, failed before it was sent): nothing is held for it any more,
-        // and the calls waiting for room ask again. A call that only waited frees nothing, and wakes none.
-        const reservation = execution.reservation;
-        execution.reservation = null;
-        if (reservation?.length) {
-          await releaseReservation(this.db, reservation).catch((err: unknown) => logError("spending.release failed", err, { ref: row.id }));
-          this.settled.abort();
-          this.settled = new AbortController();
-        }
+        await this.release(row.id, execution);
       }
     })();
     this.calls.set(call, row.id);
@@ -717,6 +709,29 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     } finally {
       this.calls.delete(call);
     }
+  }
+
+  /**
+   * Gives back what the call reserved. Settled with its record, or the call never went (refused, cut, failed before it was sent):
+   * nothing is held for it any more, and the calls waiting for room ask again. A call that only waited frees nothing, and wakes none.
+   */
+  private async release(id: string, execution: Execution) {
+    const reservation = execution.reservation;
+    execution.reservation = null;
+    if (!reservation?.length) return;
+    await releaseReservation(this.db, reservation).catch((err: unknown) => logError("spending.release failed", err, { ref: id }));
+    this.settled.abort();
+    this.settled = new AbortController();
+  }
+
+  private async waitToRetry(id: string, execution: Execution, kind: ClientHarness["kind"], wait: number) {
+    execution.retries++;
+    counts
+      .counter("dispand.model.retries", { description: "Model calls of a cloud session set to be made again after a transient error" })
+      .add(1, { "dispand.harness.kind": kind });
+    // Other agents' calls take the room meanwhile: the call made again reserves its own.
+    await this.release(id, execution);
+    await sleep(wait, undefined, { signal: execution.controller.signal });
   }
 
   private async modelCall(row: Row, workspaceId: string | null, execution: Execution): Promise<"held" | undefined> {
@@ -842,11 +857,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       // as at any model call), unless its answer had begun to stream: that text is shown already.
       const wait = execution.text ? undefined : retryDelay(err, execution.retries);
       if (wait !== undefined) {
-        execution.retries++;
-        counts
-          .counter("dispand.model.retries", { description: "Model calls of a cloud session set to be made again after a transient error" })
-          .add(1, { "dispand.harness.kind": harness.kind });
-        await sleep(wait, undefined, { signal: execution.controller.signal });
+        await this.waitToRetry(id, execution, harness.kind, wait);
         return;
       }
       // Too long for the model: made again at once, once, with half of what was sent (the limit

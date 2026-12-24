@@ -1157,6 +1157,23 @@ test("a model call the provider turns away for a while is made again once it say
   expect((await stepOf(engine, runId, "n_note")).outputs).toEqual({ result: "Done." });
 });
 
+test("a model call that waits before its retry holds none of the budget meanwhile", async () => {
+  const provider = busyProvider({ status: 429, wait: String(MAX_RETRY_WAIT_MS) });
+  const { engine, workflow } = await setup(buttonStep, { client: (h) => createModelClient(h, { fetch: provider.fetch }) });
+  let reservedAtCall: unknown[] = [];
+  const fetchOnce = provider.fetch;
+  provider.fetch = (async (...args: Parameters<typeof fetch>) => {
+    reservedAtCall = await engine.db.select().from(spendingReservations);
+    return fetchOnce(...args);
+  }) as typeof globalThis.fetch;
+  const runId = await engine.startRun(workflow.id);
+  await vi.waitFor(() => expect(provider.calls).toEqual([429]));
+  expect(reservedAtCall).toHaveLength(1);
+  await vi.waitFor(async () => expect(await engine.db.select().from(spendingReservations)).toEqual([]));
+  expect(await stepOf(engine, runId, "n_note")).toMatchObject({ status: "running" });
+  expect(await engine.db.select().from(spendingCalls)).toEqual([]);
+});
+
 // One `setup` a test: a second one empties the database while the first engine may still write.
 test("a model call still turned away after its retries fails the step", async () => {
   const busy = busyProvider(...Array.from({ length: MODEL_RETRIES + 1 }, () => ({ status: 429, wait: "1" })));
