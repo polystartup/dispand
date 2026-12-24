@@ -14,8 +14,11 @@ export type Returned = NonNullable<Awaited<ReturnType<typeof api.workspace.invit
 
 /** The callback's codes for an address the provider didn't confirm: not marked verified, or another one. */
 const MISMATCH = ["unable_to_link_account", "email_does_not_match"];
-/** Those for a person who has an account already: they sign in first. */
-const HAS_ACCOUNT = ["account_exists", "account_already_linked_to_different_user"];
+/** Those that lead to the sign-in form, and what it says then: the address, or the provider's identity, has an account already. A Map: the code is read from the address. */
+const HAS_ACCOUNT = new Map<string | undefined, "accountExists" | "providerTaken">([
+  ["account_exists", "accountExists"],
+  ["account_already_linked_to_different_user", "providerTaken"],
+]);
 
 /** The workspaces' names, in the page's language. */
 const names = (list: { workspaceName: string }[], language: string) => new Intl.ListFormat(language).format(list.map((w) => w.workspaceName));
@@ -88,6 +91,13 @@ function Accepted({ notJoined, signInAs, onSignedIn }: { notJoined: { workspaceN
   );
 }
 
+/** Why what a provider came back with isn't enough, above a form. */
+const Refusal = ({ message }: { message: string }) => (
+  <p role="alert" className="mb-4 text-[13px] text-danger">
+    {message}
+  </p>
+);
+
 /** What the invitation gives, and the button that accepts it; for a new account (`newAccount`), its form and the providers it may start from. */
 function Review({
   preview,
@@ -107,11 +117,7 @@ function Review({
   return (
     <>
       <Details preview={preview} />
-      {newAccount?.refusal && (
-        <p role="alert" className="mb-4 text-[13px] text-danger">
-          {newAccount.refusal}
-        </p>
-      )}
+      {newAccount?.refusal && <Refusal message={newAccount.refusal} />}
       <form
         className="space-y-4"
         method="post"
@@ -173,16 +179,16 @@ export function Recipient({
 }) {
   const { t } = useTranslation("auth");
   // The provider's return, until the person goes back to sign-in.
-  const [step, setStep] = useState(returned && !HAS_ACCOUNT.includes(returned.error ?? "") ? returned : undefined);
+  const [step, setStep] = useState(HAS_ACCOUNT.has(returned?.error) ? undefined : returned);
   const [register, setRegister] = useState(!!step);
   const [address, setAddress] = useState(step?.email ?? "");
   // Why the provider's return isn't enough, until the next try.
   const [refusal, setRefusal] = useState(() => {
-    if (!step || step.confirmed) return null;
-    const provider = providers.find((p) => p.id === step.provider)?.name ?? step.provider;
-    return MISMATCH.includes(step.error ?? "")
-      ? t("invitation.providerMismatch", { provider, email: step.email })
-      : t("invitation.providerFailed", { name: provider });
+    if (!returned || returned.confirmed) return null;
+    const { error, email } = returned;
+    const provider = providers.find((p) => p.id === returned.provider)?.name ?? returned.provider;
+    const words = HAS_ACCOUNT.get(error) ?? (MISMATCH.includes(error ?? "") ? "providerMismatch" : "providerFailed");
+    return t(`invitation.${words}`, { provider, name: provider, email });
   });
   // Once accepted: the reviewed workspaces not joined (withdrawn or deleted since the review), to name.
   const [accepted, setAccepted] = useState<{ workspaceName: string }[]>();
@@ -248,6 +254,7 @@ export function Recipient({
     if (!email && !register)
       return (
         <>
+          {refusal && <Refusal message={refusal} />}
           <SignInForm invitation={token} onSuccess={refresh} />
           {enrollsAccounts && (
             <button className={secondary} type="button" onClick={() => changeMode(true)}>

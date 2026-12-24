@@ -88,6 +88,8 @@ Messages the person may meet:
 | Invitation unavailable. | It expired, was revoked or already used, was made for another address, or its inviter no longer manages the workspace. Create a new one. |
 | Acme ID didn't confirm you@example.com, the address this invitation is for. Use your password below, or another Acme ID account. | The provider gave another address, or didn't mark it verified. No account was created. |
 | Continuing with Acme ID didn't finish. Try again, or use your password below. | The provider refused, or the sign-in there wasn't completed. |
+| you@example.com already has a Dispand account. Sign in to accept the invitation. | An account with the invited address exists. Sign in with its password. |
+| This Acme ID account already signs in to another Dispand account. Choose Create an account to use a password, or another Acme ID account. | One provider account signs in to one Dispand account only. No account was created. |
 | This step with the provider ended. Open your invitation link again. | More than 30 minutes passed, or the page was opened in another browser. |
 | You're signed in, but you aren't assigned to any workspace. | They have an account but no workspace role yet. The screen shows the owner's name and e-mail to ask. |
 
