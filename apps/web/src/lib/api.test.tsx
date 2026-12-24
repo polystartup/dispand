@@ -12,7 +12,7 @@ import { handleRpc } from "../server/rpc.ts";
 import type { Language } from "./i18n.ts";
 import { setWorkspace, translated, translateErrors, workspaceHeaders } from "./api.ts";
 import { createQueryClient } from "./query-client.ts";
-import { forgetReadOnly, readOnlyRefused, roleKey } from "./role-change.ts";
+import { forgetReadOnly, onTableRefused, readOnlyRefused, roleKey } from "./role-change.ts";
 import { forgetRefusals, organizationRefusalOf, refusalFor } from "./organization-refusal.ts";
 
 // Procedures that fail as the page's own can: through the server's handler and the page's link.
@@ -274,4 +274,17 @@ test("a change refused as read-only is noted as lost by the page's mutations; a 
   const change = queries.getMutationCache().build(queries, { mutationFn: () => api.fails.readOnly() });
   await change.execute(undefined).catch(() => {});
   expect(noted()).toBe("change");
+});
+
+test("a table read answered as not there is told, with whose it was; a run's isn't", async () => {
+  const heard: string[] = [];
+  onTestFinished(onTableRefused((key) => heard.push(key)));
+  setWorkspace({ organizationId: "o", workspaceId: "ws_a", viewerId: "user_a" });
+  onTestFinished(() => setWorkspace(null));
+  const api = await client("en", await ownerContext());
+  await refusal(api.runs.get({ runId: "run_none" }));
+  expect(heard).toEqual([]);
+  await refusal(api.tables.get({ id: "tbl_none" }));
+  await refusal(api.rows.list({ tableId: "tbl_none" }));
+  expect(heard).toEqual([roleKey("user_a", "ws_a"), roleKey("user_a", "ws_a")]);
 });
