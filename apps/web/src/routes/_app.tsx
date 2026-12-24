@@ -18,6 +18,7 @@ import { forgetHandover } from "../lib/handover-notice.ts";
 import { useSessionChange } from "../lib/sign-out-signal.ts";
 import { forgetRefusals, safeLink, useOrganizationRefusal, type OrganizationRefusal } from "../lib/organization-refusal.ts";
 import { useWorkspaces } from "../lib/workspace.tsx";
+import { useHydratedMark } from "../lib/hydrated-mark.ts";
 
 export const Route = createFileRoute("/_app")({
   beforeLoad: ({ context, location }) => {
@@ -35,6 +36,7 @@ export const Route = createFileRoute("/_app")({
  * unmounts with it, so its streams, polls and queries into that organization stop.
  */
 function AppShell() {
+  useHydratedMark();
   const { workspaces, current } = useWorkspaces();
   const organizationId = current?.organizationId;
   const refusal = useOrganizationRefusal(organizationId);

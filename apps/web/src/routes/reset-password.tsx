@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AuthCard, Field, FormError, SubmitButton } from "../components/auth/AuthCard.tsx";
 import { api } from "../lib/api.ts";
+import { useHydratedMark } from "../lib/hydrated-mark.ts";
 
 /** A new password for any account, set with the server's setup code: for whoever runs the server. Only where the server makes its own accounts. */
 export const Route = createFileRoute("/reset-password")({
@@ -18,6 +19,7 @@ export const Route = createFileRoute("/reset-password")({
 const link = "min-h-11 inline-flex items-center text-sm font-medium text-accent hover:underline";
 
 function ResetPassword() {
+  useHydratedMark();
   const { t } = useTranslation("auth");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

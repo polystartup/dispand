@@ -91,3 +91,16 @@ test("pages: new page from the settings, pinned, rename, a widget on it, unpin, 
   await page.getByRole("link", { name: "See your pages" }).click();
   await expect(page).toHaveURL(/\/settings\/pages$/);
 });
+
+test("search: Ctrl+K opens it from the moment the page says it is hydrated", async ({ page }) => {
+  // The key goes out the instant `data-hydrated` appears (`e2e/hydrated.ts`): every handler of the page must be attached by then.
+  await page.addInitScript(() => {
+    new MutationObserver((_, observer) => {
+      if (!document.documentElement.hasAttribute("data-hydrated")) return;
+      observer.disconnect();
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }));
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-hydrated"] });
+  });
+  await page.goto("/help");
+  await expect(page.getByRole("dialog", { name: "Search workspace" }).getByRole("combobox")).toBeFocused();
+});
