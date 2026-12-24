@@ -388,6 +388,8 @@ export function ToolActions({
   const { t } = useTranslation("tools");
   const stored = useStored();
   const { list } = useFormat();
+  // Where each person signs in, why their own sign-in or listing failed is theirs alone.
+  const failed = tool.actionsError ?? tool.mine?.error;
   return (
     <section aria-labelledby="tool-actions" className="space-y-3">
       <div className="flex items-center justify-between gap-2">
@@ -398,9 +400,9 @@ export function ToolActions({
           <RefreshCw /> {t("sheet.refresh")}
         </Button>
       </div>
-      {tool.actionsError && (
+      {failed && (
         <p role="status" className="text-[13px] text-danger">
-          {stored(tool.actionsError)}
+          {stored(failed)}
         </p>
       )}
       {tool.actionsLeftOut.length > 0 && (

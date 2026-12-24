@@ -109,7 +109,9 @@
   binding to the tool's target and to the sign-in it read, and a refresh turn per tool and person.
   `tools.authorize` then starts the caller's own sign-in, the callback finds its flow in either table, and
   `tools.disconnectMine` and `tools.setForTriggers` change the caller's own row alone. A failed sign-in
-  is said to nobody else: nothing of it goes in the tool's `actionsError`. `tools.setSignInMode` (a manager's) ends the sign-ins of the mode left, in its transaction, and gives none to
+  is said to nobody else: nothing of it goes in the tool's `actionsError`. The callback keeps its reason in the person's sealed state (`failed`)
+  and brings them to the tool's page, where `mine.error` gives it to them alone (null to a Job, whose conversation others may read), until
+  they start another sign-in or a listing of theirs works; a listing of theirs that fails leaves its reason there too. `tools.setSignInMode` (a manager's) ends the sign-ins of the mode left, in its transaction, and gives none to
   anyone: to `each`, the tool starts over (`noSignIn`), its entered client kept; to `shared`, every person's row goes. Another address, transport or client ends every person's
   sign-in with the tool's, and so does leaving OAuth, which makes the tool `shared` again. A person's rows in a workspace go
   as they lose it (`endPersonSignIns`), and all of them with the person.

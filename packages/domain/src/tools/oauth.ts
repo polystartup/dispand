@@ -68,7 +68,7 @@ async function takeFlow(db: Db, secrets: SecretBox, userId: string, state: strin
  * The callback of a sign-in: compares `state` with the flow it started, hands the parameters to
  * the SDK (`finishAuth`: the issuer check and the code exchange with the flow's verifier), then
  * lists the tool's actions on a fresh connection. A failure is stored as the tool's `actionsError`,
- * a short reason made here.
+ * a short reason made here; a person's own, in their sealed sign-in, for them alone.
  */
 export async function finishToolAuthorization(
   app: Omit<OAuthApp, "auth">,
@@ -125,8 +125,11 @@ async function finishFlow(
   };
   const store = mine ? personStore(app.db, app.secrets, row, mine, connectMine) : oauthStore(app.db, app.secrets, row, connectShared);
   const fail = async (reason: string) => {
-    // One person's failed sign-in is no error of the tool, which everyone sees.
-    if (mine) return { ...back, ok: false };
+    // One person's failed sign-in is no error of the tool, which everyone sees: its page tells them, as no setup card shows it.
+    if (mine) {
+      await store.change((state) => void (state.failed = reason));
+      return { toolId: row.id, ok: false };
+    }
     // A tool whose server refused its listing keeps what it has: the failed sign-in fixed nothing, so its setup step stays.
     if (!refusedListing(row.actionsError))
       await app.db.transaction(async (tx) => {

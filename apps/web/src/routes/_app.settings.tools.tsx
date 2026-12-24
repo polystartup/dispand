@@ -103,8 +103,8 @@ function Tools() {
                   {tool.oauthStatus === "authorize" && <span className="block truncate text-[13px] text-muted">{t("list.notConnected")}</span>}
                   {tool.signIn === "needed" && tool.auth !== "oauth" && <span className="block truncate text-[13px] text-danger">{t("list.needsSignIn")}</span>}
                   {tool.oauthStatus === "reauthorize" && <span className="block truncate text-[13px] text-danger">{t("list.reauthorize")}</span>}
-                  {tool.actionsError && tool.oauthStatus !== "reauthorize" && (
-                    <span className="block truncate text-[13px] text-danger">{stored(tool.actionsError)}</span>
+                  {(tool.actionsError ?? tool.mine?.error) && tool.oauthStatus !== "reauthorize" && (
+                    <span className="block truncate text-[13px] text-danger">{stored(tool.actionsError ?? tool.mine?.error)}</span>
                   )}
                 </span>
               </button>

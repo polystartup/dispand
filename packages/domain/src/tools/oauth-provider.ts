@@ -34,6 +34,8 @@ export type OAuthState = {
   /** `userId`: who started the flow; only they may finish it. `runId`: their conversation it started from (a setup card), which the callback returns to. */
   /** `provided`: the id of the install's provided client the flow was started with, which alone may finish it. */
   pending?: { state: string; verifier?: string; discovery?: OAuthDiscoveryState; expiresAt: number; userId?: string; runId?: string; provided?: string };
+  /** A person's own sign-in only: why their last sign-in or listing failed (`stored`), theirs to read, until one works. */
+  failed?: string;
 };
 
 /** Reads and changes a tool's sealed state; `change` runs on the row locked, so two connections never lose a write. */

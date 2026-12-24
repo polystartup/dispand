@@ -143,15 +143,29 @@ test.each(["shared", "each"] as const)("the callback of a %s tool finishes a flo
   expect((await toolRow(owner, id)).oauthStatus).toBe(mode === "each" ? "authorize" : "connected");
 });
 
-test("a person's refused sign-in leaves nothing on the tool the others see", async () => {
+test("a person's failed sign-in says why to them on the tool's page, until they start another, and nothing to anyone else", async () => {
   const { mcp } = await server();
-  const { owner, pat } = await people();
+  const { owner, pat, sam } = await people();
   const { id } = await make(owner, mcp.url);
   const params = await start(pat, id);
   const refused = new URLSearchParams({ state: params.get("state")!, error: "access_denied" });
   expect(await finishToolAuthorization(pat, "pat", refused)).toEqual({ toolId: id, ok: false });
-  expect((await toolRow(owner, id)).actionsError).toBeNull();
-  expect(await get(pat, id)).toMatchObject({ mine: { status: "authorize", forTriggers: false } });
+  const reason = stored("tools.fail.signInRefused");
+  expect(await get(pat, id)).toMatchObject({ actionsError: null, mine: { status: "authorize", forTriggers: false, error: reason } });
+  expect((await call(router.tools.list, undefined, { context: pat }))[0]).toMatchObject({ mine: { error: reason } });
+  // Nobody else's to read: another person, a manager, the tool's row, the Audit.
+  await start(sam, id);
+  for (const other of [owner, sam]) expect(JSON.stringify(await get(other, id))).not.toContain("signInRefused");
+  expect(JSON.stringify([await toolRow(owner, id), await signIns(owner, id), await audits(owner, id)])).not.toContain("signInRefused");
+
+  // Another try starts clean; the server turning its code down is said the same way.
+  const again = await start(pat, id);
+  expect(await get(pat, id)).toMatchObject({ mine: { error: null } });
+  again.set("code", "not-the-code");
+  expect(await finishToolAuthorization(pat, "pat", again)).toEqual({ toolId: id, ok: false });
+  expect(await get(pat, id)).toMatchObject({ mine: { error: stored("tools.fail.signInFailed", { host: new URL(mcp.url).host }) } });
+  await connect(pat, id);
+  expect(await get(pat, id)).toMatchObject({ mine: { status: "connected", error: null } });
 });
 
 test("switching the mode ends the sign-ins of the one left, both ways, and gives none to anyone", async () => {
@@ -375,6 +389,7 @@ test("why a person's listing failed is said to them alone: not on the tool, in t
     data: { key: "tools.fail.listFailed" },
   });
   expect(await toolRow(owner, id)).toMatchObject({ actionsError: null, actions: [], refreshedAt: null });
+  expect(await get(pat, id)).toMatchObject({ mine: { status: "connected", error: stored("tools.fail.listFailed") } });
   for (const other of [owner, sam]) expect(JSON.stringify(await get(other, id))).not.toContain(SAID);
   expect(JSON.stringify(await audits(owner, id))).not.toContain(SAID);
   const failed = t.logs().filter((l) => l.body === "tools.refresh failed");
@@ -383,6 +398,8 @@ test("why a person's listing failed is said to them alone: not on the tool, in t
     [id, "Error"],
   ]);
   expect(JSON.stringify([t.logs().map((l) => [l.body, l.attributes]), t.spans().map((s) => [s.attributes, s.events])])).not.toContain(SAID);
+  // The next that works leaves nothing of it.
+  expect(await call(router.tools.refresh, { id }, { context: pat })).toMatchObject({ mine: { error: null }, actions: [{ name: "echo" }] });
 });
 
 test("a shared tool keeps why its listing failed for everyone, until it is switched to each person's account", async () => {

@@ -101,7 +101,7 @@ const RunnerTool = z.object({
 });
 
 /** Saves a runner tool, once its runner reports the server; its actions are then listed by the runner. */
-async function createRunnerTool(context: Pick<InitialContext, "db" | "hub" | "job" | "tools"> & Admitted, input: z.infer<typeof RunnerTool>) {
+async function createRunnerTool(context: Pick<InitialContext, "db" | "hub" | "job" | "secrets" | "tools"> & Admitted, input: z.infer<typeof RunnerTool>) {
   if (input.signInMode === "each") bad("tools.notOauth");
   await requireRunnerTool(context.db, context.access.workspaceId, input.runnerId, input.runnerTool);
   const entry = catalogEntry(input.catalogId);
@@ -578,6 +578,7 @@ const authorize = memberProcedure
       const pending = { ...started.pending, userId: context.actorId, ...(input.runId ? { runId: input.runId } : {}) };
       const saved = await store.change((state) => {
         state.pending = pending;
+        delete state.failed;
       });
       if (!saved) throw changed();
       return { url: started.url.href };

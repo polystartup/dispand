@@ -19,14 +19,14 @@ import type { Engine } from "../engine/engine.ts";
 import { emitLog } from "../telemetry/index.ts";
 import { message, plainText, stored, type MessageKey, type MessageValues } from "../messages/index.ts";
 import { type RunnerHub, RunnerRequestFailed } from "../runners/hub.ts";
-import { secretAad, type SecretBox } from "../secrets.ts";
+import { secretAad, type SecretBox, SecretError } from "../secrets.ts";
 import { canonicalHash } from "../platform/approvals.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
 import { catalogEntry, oauthStatusOf, type ProvidesClient, signInOf } from "./catalog.ts";
 import { ToolError, type ToolAction, type ToolAuth, type ToolConnector, type ToolTarget, type ToolTransport } from "./mcp.ts";
-import { ReauthorizeError } from "./oauth-provider.ts";
-import { endSignIns, oauthStore, personStore, signInMark, UNOPENED } from "./oauth-store.ts";
+import { type OAuthStore, ReauthorizeError } from "./oauth-provider.ts";
+import { endSignIns, oauthStore, openState, personStore, signInMark, UNOPENED } from "./oauth-store.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 
@@ -82,10 +82,11 @@ export function bad(key: MessageKey, values?: MessageValues): never {
 }
 
 /**
- * What a tool where each person signs in shows besides: the caller's own sign-in (null: none started) and, to a manager
+ * What a tool where each person signs in shows besides: the caller's own sign-in (null: none started), with why it or their
+ * last listing failed, and, to a manager
  * only, who is connected, by name: never an account, nor whether someone lets their triggers use it.
  */
-type OwnView = { mine?: { status: OAuthStatus; forTriggers: boolean } | null; people?: { name: string; connected: boolean }[] };
+type OwnView = { mine?: { status: OAuthStatus; forTriggers: boolean; error: string | null } | null; people?: { name: string; connected: boolean }[] };
 type OAuthStatus = (typeof toolSignIns.$inferSelect)["oauthStatus"];
 
 type PluginRef = { id: string; name: string };
@@ -167,13 +168,34 @@ function toView(row: Row, tools: ProvidesClient, plugin: PluginRef | null, plugi
 }
 export type ToolView = ReturnType<typeof toView>;
 
+type OwnReader = { secrets: SecretBox; job?: InitialContext["job"] } & Admitted;
+
+/** Why the person's own sign-in or listing last failed: for them only, so never in a Job's read, whose conversation others may read. */
+function ownError({ secrets, actorId, job }: OwnReader, toolId: string, sealed: string): string | null {
+  if (job) return null;
+  try {
+    return openState(secrets, toolId, sealed, actorId).failed ?? null;
+  } catch (error) {
+    if (error instanceof SecretError) return null;
+    throw error;
+  }
+}
+
 /** `OwnView` of each of `rows` where each person signs in, by the tool's id, for the caller. */
-async function ownViews(db: Db, { actorId, access }: Admitted, rows: Row[]): Promise<Map<string, OwnView>> {
+async function ownViews(db: Db, caller: OwnReader, rows: Row[]): Promise<Map<string, OwnView>> {
+  const { actorId, access } = caller;
   const ids = rows.filter((r) => r.signInMode === "each").map((r) => r.id);
   if (ids.length === 0) return new Map();
   const manages = access.role === "owner" || access.role === "manager";
   const found = await db
-    .select({ toolId: toolSignIns.toolId, userId: toolSignIns.userId, status: toolSignIns.oauthStatus, forTriggers: toolSignIns.forTriggers })
+    .select({
+      toolId: toolSignIns.toolId,
+      userId: toolSignIns.userId,
+      status: toolSignIns.oauthStatus,
+      forTriggers: toolSignIns.forTriggers,
+      // The caller's alone is opened, below.
+      sealed: toolSignIns.oauthSealed,
+    })
     .from(toolSignIns)
     .where(and(inArray(toolSignIns.toolId, ids), manages ? undefined : eq(toolSignIns.userId, actorId)));
   const members = manages ? await workspacePeopleRows(db, access) : [];
@@ -182,14 +204,20 @@ async function ownViews(db: Db, { actorId, access }: Admitted, rows: Row[]): Pro
       const of = (userId: string) => found.find((s) => s.toolId === id && s.userId === userId);
       const mine = of(actorId);
       const people = members.map(({ userId, name }) => ({ name, connected: of(userId)?.status === "connected" }));
-      return [id, { mine: mine ? { status: mine.status, forTriggers: mine.forTriggers } : null, ...(manages ? { people } : {}) }];
+      return [
+        id,
+        {
+          mine: mine ? { status: mine.status, forTriggers: mine.forTriggers, error: ownError(caller, id, mine.sealed) } : null,
+          ...(manages ? { people } : {}),
+        },
+      ];
     }),
   );
 }
 
 /** The views of `rows` for the caller, with the plugin each came from. */
 /** `tools` says whether the install provides a client for a tool's sign-in. */
-export async function views({ db, tools, ...caller }: { db: Db; tools: ProvidesClient } & Admitted, rows: Row[]): Promise<ToolView[]> {
+export async function views({ db, tools, ...caller }: { db: Db; tools: ProvidesClient } & OwnReader, rows: Row[]): Promise<ToolView[]> {
   const own = await ownViews(db, caller, rows);
   const ids = [...new Set(rows.flatMap((r) => (r.pluginId ? [r.pluginId] : [])))];
   const found = ids.length
@@ -405,20 +433,28 @@ function addedTo(now: Row, listed: Partial<Row>): Partial<Row> {
  * Lists the tool's actions again and stores them, or the reason it failed (the last actions
  * stay). The reason is a `ToolError`'s short text: at most a bounded, redacted line of the server's answer.
  * Where each person signs in, it is `userId`'s listing, with their own sign-in: why it failed is thrown to them (a
- * `ToolError`), never stored for everyone.
+ * `ToolError`) and kept in their sealed sign-in until a listing works, never stored for everyone.
  */
 export async function refreshActions(db: Db, secrets: SecretBox, connector: ToolConnector, row: Row, userId?: string): Promise<Row> {
   const asked = new Date();
   let values: Partial<Row>;
+  let own: OAuthStore | undefined;
   try {
-    const listed = await connector.listActions(row.signInMode === "each" ? await ownTarget(db, secrets, row, userId) : connectionTarget(db, secrets, row));
+    const target = row.signInMode === "each" ? await ownTarget(db, secrets, row, userId) : connectionTarget(db, secrets, row);
+    if (row.signInMode === "each") own = target.oauth;
+    const listed = await connector.listActions(target);
     const actionsLeftOut = listed.flatMap((a) => (a.leftOut ? [a.name] : []));
     values = { actions: listed.filter((a) => !a.leftOut), actionsLeftOut, actionsError: null, refreshedAt: asked };
   } catch (error) {
     if (!(error instanceof ToolError)) logError("tools.refresh failed", error, { ref: row.id });
-    if (row.signInMode === "each") throw error instanceof ToolError ? error : new ToolError("tools.fail.listFailed");
+    if (row.signInMode === "each") {
+      const why = error instanceof ToolError ? error : new ToolError("tools.fail.listFailed");
+      await own?.change((state) => void (state.failed = why.stored));
+      throw why;
+    }
     values = { actionsError: error instanceof ToolError ? error.stored : stored("tools.fail.listFailed") };
   }
+  if (own && (await own.read()).failed) await own.change((state) => void delete state.failed);
   // Switched to one account for everyone meanwhile, a person's listing isn't the tool's.
   return storeListing(db, row, asked, values, (now) => now.signInMode === row.signInMode && sameTool(secrets, now, row));
 }

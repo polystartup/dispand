@@ -346,8 +346,13 @@ test("a tool where each person signs in is a step until its client is in place, 
 
   // The person's own sign-in clears no step, made or refused.
   const back = new URLSearchParams({ state: new URL(url).searchParams.get("state")!, error: "access_denied" });
+  const reason = stored("tools.fail.microsoftRefused");
   const app = { db: context.db, auth: context.auth, secrets: context.secrets, tools: context.tools, engine: context.engine };
-  expect((await handleToolOAuthCallback(new Request(`${APP}/oauth/callback?${back.toString()}`, { headers: context.headers }), app)).status).toBe(303);
+  const done = await handleToolOAuthCallback(new Request(`${APP}/oauth/callback?${back.toString()}`, { headers: context.headers }), app);
+  // Why it failed is on the tool's page, not on the card: they come back there. Their agents, whose conversation others may read, aren't told.
+  expect([done.status, done.headers.get("location")]).toEqual([303, `/settings/tools?tool=${mail.id}`]);
+  expect(await call(router.tools.get, { id: mail.id }, { context })).toMatchObject({ mine: { error: reason } });
+  expect(await w.tool("tools_get", { id: mail.id })).toMatchObject({ ok: true, output: { mine: { status: "authorize", error: null } } });
   expect(await read()).toMatchObject({ steps: [], ready: true });
   expect(wakeChat).toHaveBeenCalledTimes(1);
 });
