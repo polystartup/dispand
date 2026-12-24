@@ -183,6 +183,26 @@ test("retype converts every cell and publishes the changed rows", async () => {
   expect((await valuesOf(context, table.id)).map((v) => v[status.id])).toEqual([select.field.choices[0]!.id, select.field.choices[0]!.id, undefined]);
 });
 
+test("retype reads a large table in batches: every row converted once, one choice per label across batches", async () => {
+  const context = await ownerContext();
+  const table = await call(router.tables.create, { name: "Projects" }, { context });
+  const name = table.fields[0]!;
+  // One insert: every row has the same created_at, so batches follow ids alone.
+  const labels = ["Idea", "Live", "idea"];
+  const ids = await addRows(context, table.id, Array.from({ length: 600 }, (_, i) => (i % 7 === 0 ? {} : { [name.id]: labels[i % 3]! })));
+  const filled = ids.filter((_, i) => i % 7 !== 0).length;
+  const dry = await call(router.fields.retype, { id: name.id, type: "single-select", dryRun: true }, { context });
+  expect(dry).toEqual({ converted: filled, cleared: 0, field: name });
+  const done = await call(router.fields.retype, { id: name.id, type: "single-select", dryRun: false }, { context });
+  expect(done.converted).toBe(filled);
+  expect(done.field.choices.map((c) => c.label.toLowerCase()).sort()).toEqual(["idea", "live"]);
+  const byLabel = Object.fromEntries(done.field.choices.map((c) => [c.label.toLowerCase(), c.id]));
+  const values = await context.db.select().from(rows).where(eq(rows.tableId, table.id));
+  const want = new Map(ids.map((id, i) => [id, i % 7 === 0 ? undefined : byLabel[labels[i % 3]!.toLowerCase()]]));
+  expect(values).toHaveLength(600);
+  for (const r of values) expect(r.values[name.id], r.id).toBe(want.get(r.id));
+});
+
 test("removing a choice clears its cells", async () => {
   const context = await ownerContext();
   const table = await call(router.tables.create, { name: "Projects" }, { context });
