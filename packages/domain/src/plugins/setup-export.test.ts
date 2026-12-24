@@ -666,6 +666,16 @@ test.each(LISTINGS)("a stored choice that would end up freer is a line, whatever
   expect(result.draft.notes!.toSorted()).toEqual([...lines, addressNote("Case law")]);
 });
 
+test("a table only managers open goes as an ordinary one, and stays behind as managers only, to set again", async () => {
+  const o = await office();
+  const salaries = await o.table("Salaries");
+  await o.table("Clients");
+  await call(router.tables.setManagersOnly, { id: salaries.id, managersOnly: true }, o.at);
+  const result = await exported(o.context);
+  expect(result.draft.tables.map((t) => t.name).toSorted()).toEqual(["Clients", "Salaries"]);
+  expect(leftBehind(result).managersOnly).toEqual(["Salaries"]);
+});
+
 test("an agent's Off on an action turned off for the whole workspace is a line of its own", async () => {
   const o = await office();
   const mail = await call(router.tools.addFromCatalog, { catalogId: "microsoft-mail" }, o.at);
@@ -924,12 +934,15 @@ const FATES = {
     ...{ lastFires: HISTORY, lastPolls: HISTORY, lastDeliveries: HISTORY, webhookFiltered: HISTORY, lastEvents: HISTORY, updatedAt: HISTORY },
     ...{ heldAt: "draft", heldBy: HISTORY, waiting: DERIVED, oldestWaiting: DERIVED },
   } satisfies Record<keyof Of<typeof getTriggers>[number], Fate>,
-  table: { id: ID, name: "draft", primitive: "draft", fields: "nameField", parent: "remake" } satisfies Record<keyof Of<typeof getTable>, Fate>,
+  table: { id: ID, name: "draft", primitive: "draft", fields: "nameField", parent: "remake", managersOnly: "managersOnly" } satisfies Record<
+    keyof Of<typeof getTable>,
+    Fate
+  >,
   field: {
     ...{ id: ID, tableId: ID, name: "draft", type: "draft", choices: "draft", position: "draft", referencesTableId: "draft" },
   } satisfies Record<keyof Of<typeof getTable>["fields"][number], Fate>,
   listedTable: {
-    ...{ id: ID, name: "draft", primitive: "draft", plugin: "plugins", rowCount: "rows", updatedAt: HISTORY },
+    ...{ id: ID, name: "draft", primitive: "draft", plugin: "plugins", rowCount: "rows", updatedAt: HISTORY, managersOnly: "managersOnly" },
   } satisfies Record<keyof Of<typeof getTables>[number], Fate>,
   tool: {
     ...{ id: ID, name: "renamedTools", kind: "tools", catalogId: "draft", url: "addresses", urlSet: DERIVED, transport: "draft" },

@@ -1,6 +1,8 @@
+import { ORPCError } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, agentTools, cloudSessions, questions, runs, stepRuns, tools, type AnsweredBy } from "../db/schema.ts";
+import { refuseChange } from "../data/managers-only.ts";
 import { type QuestionRow, runBound } from "../engine/views.ts";
 import { ASK, mcpActionName, parseRule, type QuestionPayload, REQUEST_APPROVAL } from "@dispand/runner-protocol";
 import { TURN_LIMIT } from "../cloud/builtins.ts";
@@ -84,6 +86,17 @@ const byItsPerson = (run: typeof runs.$inferSelect) => ({
   actor: { type: "user" as const, userId: run.ownerId! },
 });
 
+/** Whether changing the agent is refused this person (`refuseChange`), their role read in `tx`: it names a table they may not open. */
+export async function mayNotChange(tx: Tx, workspaceId: string, userId: string, agentId: string): Promise<boolean> {
+  try {
+    await refuseChange(tx, { actorId: userId, access: { workspaceId } }, { agentIds: [agentId] });
+    return false;
+  } catch (err) {
+    if (err instanceof ORPCError && err.code === "FORBIDDEN") return true;
+    throw err;
+  }
+}
+
 async function write(db: Db | Tx, input: Input): Promise<boolean> {
   if (input.by.type !== "user") return false;
   const ownerId = input.by.userId;
@@ -141,6 +154,7 @@ async function write(db: Db | Tx, input: Input): Promise<boolean> {
     };
     if (input.scope === "always") {
       if (run.source !== "agent" || !run.agentId) return false;
+      if (await mayNotChange(tx, run.workspaceId, ownerId, run.agentId)) return false;
       // Under strict permissions, only for what was asked about: not an older configuration's Job, nor a tool listed anew meanwhile.
       const reviewed = await reviewedTarget(tx, run.workspaceId, run.agentId, tool);
       if (reviewed !== undefined && (!subject.strictTarget || reviewed !== subject.strictTarget)) return false;
@@ -302,6 +316,7 @@ async function writeNative(tx: Tx, q: QuestionRow, run: typeof runs.$inferSelect
     .for("update");
   if (!agent) return false;
   if (input.scope === "always") {
+    if (input.by.type !== "user" || (await mayNotChange(tx, run.workspaceId, input.by.userId, agent.id))) return false;
     const rules = agent.cliRules.filter((r) => r.cli !== subject.cli || r.rule !== subject.rule);
     rules.push({ cli: subject.cli, rule: subject.rule, decision: input.decision });
     if (rules.filter((r) => r.cli === subject.cli && r.decision === input.decision).length > 200) return false;

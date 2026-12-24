@@ -59,7 +59,7 @@ export type Rights = { bundles: string[]; tables: TableScope; selfLearning: Memo
 export function narrow(a: TableScope, b: TableScope, marked: string[]): TableScope {
   const listed = [a, b].find((scope) => Array.isArray(scope));
   if (!listed) return "all";
-  return (listed as string[]).filter((id) => [a, b].every((scope) => inScope(scope, { id, managersOnly: marked.includes(id) })));
+  return listed.filter((id) => [a, b].every((scope) => inScope(scope, { id, managersOnly: marked.includes(id) })));
 }
 
 /**

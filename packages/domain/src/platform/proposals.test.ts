@@ -2979,7 +2979,8 @@ test("an agent update that moves it to another harness shows that its model and 
     tool: "agents_update",
     input: { ...s.base, id: pinned.id, harnessId, systemPrompt: "New", skillPackageIds: [], toolIds: [] },
   });
-  const [moved, kept] = (await itemsView(context.db, context.workspaceId, [update(other.id), update(s.harness.id)] as never)).items;
+  const [moved, kept] = (await itemsView(context.db, context.workspaceId, [update(other.id), update(s.harness.id)] as never, { userId: context.ownerId }))
+    .items;
   expect(moved).toMatchObject({ input: { model: null, effort: null }, before: { model: "haiku", effort: "low" } });
   // On the same harness, what it leaves out stays, and the card says nothing of it.
   expect(kept!.input).not.toHaveProperty("model");

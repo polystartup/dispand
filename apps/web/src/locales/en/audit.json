@@ -102,7 +102,8 @@
       "recorded": "Row change recorded"
     },
     "table": {
-      "imported": "Rows imported"
+      "imported": "Rows imported",
+      "updated": "Table changed"
     },
     "memory": {
       "written": "Memory written"
@@ -130,9 +131,6 @@
       "held": "Trigger put on hold",
       "released": "Trigger released from its hold",
       "dropped": "What waited on a trigger dropped"
-    },
-    "table": {
-      "updated": "Table changed"
     },
     "page": {
       "renamed": "Page renamed",
@@ -435,7 +433,6 @@
     "poll": "Polls",
     "webhook": "Webhook deliveries",
     "event": "Row changes",
-    "table": "Table imports",
     "memory": "Memory writes",
     "agent": "Agents",
     "harness": "Harnesses",

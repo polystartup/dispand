@@ -4,7 +4,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { agents, agentTables, fields, pages, pageVersions, tables, triggers, workflows, workflowVersions } from "../db/schema.ts";
 import { type MessageKey, message } from "../messages/index.ts";
 import { tableIdsOf as tablesOfPowers } from "../pages/powers.ts";
-import type { TriggerConfig } from "../triggers/model.ts";
+import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
 import { agentIdsOf, type DataStep, type Source, type WorkflowDef } from "../workflows/model.ts";
 import { HIDDEN_TABLE } from "./fields.ts";
@@ -43,6 +43,20 @@ export async function refuseChange(db: Db | Tx, context: Context, { agentIds, ta
 
 /** The table a trigger watches, if it is one. */
 export const watchedTable = (config: TriggerConfig): string[] => (config.kind === "primitive" ? [config.tableId] : []);
+
+/** The tables a trigger names: the one it watches, and the one its Jobs must write in to be done. */
+export const triggerTables = (config: TriggerConfig, doneWhen: DoneWhen | null | undefined): string[] => [
+  ...watchedTable(config),
+  ...(doneWhen?.wroteIn ? [doneWhen.wroteIn] : []),
+];
+
+/** A trigger's check as its reader sees it: a table they may not open is `HIDDEN_TABLE`, and conditions on the watched one's fields left out. */
+export function shownDoneWhen(doneWhen: DoneWhen | null, config: TriggerConfig, hidden: Set<string>): DoneWhen | null {
+  if (!doneWhen) return null;
+  const { wroteIn, rowMeets } = doneWhen;
+  const closed = config.kind === "primitive" && hidden.has(config.tableId);
+  return { ...(wroteIn ? { wroteIn: hidden.has(wroteIn) ? HIDDEN_TABLE : wroteIn } : {}), ...(rowMeets && !closed ? { rowMeets } : {}) };
+}
 
 /** Refuses a workflow's change from `now` (none for a new one) to `next` (none for a deletion) that reaches a table the saver may not open. */
 export async function refuseWorkflow(db: Db | Tx, context: Context, now: WorkflowDef | null, next: WorkflowDef | null): Promise<void> {

@@ -46,7 +46,7 @@
   "All tables", an agent's or a page's, never includes it (`inScope`, the one place a scope is compared with "all").
   **Naming it is a manager's act** (a link field, an agent's tables, a trigger, a workflow's step, a widget, a page's version), and so is changing or deleting an agent
   that names it, a trigger that watches it or whose agent names it, and a workflow with a step on it or that runs such an agent (`data/managers-only.ts`): the saver's role is read in the
-  transaction that writes, and a proposal's item an agent makes counts as its approver's. Marking a table keeps all that names it, and answers
+  transaction that writes, and a proposal's item an agent makes counts as its approver's. An answer remembered for good on such an agent changes it: anyone else's holds for that run alone (`agents/remember.ts`). Marking a table keeps all that names it, and answers
   the manager what does; people's own pages aren't told, as they are theirs alone. Deleting a row that a row of it links to is a manager's too, since it would clear that link.
   No Job opens such a table yet, even one given it by name. Known limits: a table's name is unique in the workspace, so whoever makes a table of that name is told it is taken;
   a plugin's own files say what fields it defines, to every member; the ids of an agent's tables are listed to every member, without names;

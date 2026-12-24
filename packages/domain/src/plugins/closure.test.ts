@@ -281,7 +281,7 @@ test("a built page that reads a plugin's table or presses its agent's button is 
     expect((await named("Matters")).reasons).toEqual([say("plugins.reason.pageUses")]);
     expect((await named("Clients")).reasons).toEqual([]);
     // Called a page, as the web app calls it: said of the agent, of the table, and of the trigger when an update drops it alone.
-    const [dropped] = await inUse(ctx.db, ctx.workspaceId, pluginId, new Set([`trigger:${trigger!.id}`]));
+    const [dropped] = await inUse(ctx.db, ctx.workspaceId, pluginId, { leaving: new Set([`trigger:${trigger!.id}`]) });
     const reasons = [...(await named("Matter upkeep")).reasons, ...(await named("Matters")).reasons, ...dropped!.reasons];
     const said = (language: "en" | "fr") => reasons.map((r) => rendered(language, r.key, r.values));
     expect(said("en")).toEqual(["A page starts its trigger “Matter changed”.", "A page uses it.", "A page starts it."]);

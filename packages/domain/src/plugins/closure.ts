@@ -363,13 +363,10 @@ export async function inUse(
     if (changed) reasons.push(say("plugins.reason.changedFields"));
     // As for any table: one whose rows a field of a table that stays names can't go before that field.
     for (const r of referring.filter((r) => r.to === t.id && !ids.table.has(r.from))) {
-      if (hidden.has(r.from)) {
-        keepOnly = say("plugins.reason.managersOnlyField");
-        reasons.push(keepOnly);
-        continue;
-      }
-      reasons.push(say("plugins.reason.fieldNames", { field: r.field, table: r.table }));
-      keepOnly = say("plugins.reason.fieldNamesFirst", { field: r.field, table: r.table });
+      // A field of a table its reader may not open: named by nothing of it.
+      const closed = hidden.has(r.from);
+      keepOnly = closed ? say("plugins.reason.managersOnlyField") : say("plugins.reason.fieldNamesFirst", { field: r.field, table: r.table });
+      reasons.push(closed ? keepOnly : say("plugins.reason.fieldNames", { field: r.field, table: r.table }));
     }
     const tablesOf = (a: (typeof others)[number]) => (after.get(a.id)?.dataTables ?? a.dataTables) as unknown;
     for (const a of others.filter((a) => listed(tablesOf(a), t.id))) reasons.push(say("plugins.reason.agentWorks", { agent: a.name }));

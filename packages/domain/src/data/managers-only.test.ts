@@ -218,8 +218,8 @@ test('managers only › a table scope of "all" is every table but those, and a l
     { id: "a", managersOnly: false },
     { id: "b", managersOnly: true },
   ];
-  expect([inScope("all", open!), inScope("all", closed!)]).toEqual([true, false]);
-  expect([inScope(["b"], open!), inScope(["b"], closed!)]).toEqual([false, true]);
+  expect([inScope("all", open), inScope("all", closed)]).toEqual([true, false]);
+  expect([inScope(["b"], open), inScope(["b"], closed)]).toEqual([false, true]);
   expect(narrow("all", "all", ["b"])).toBe("all");
   // A Job made on every table gains none its agent was given by name since.
   expect(narrow("all", ["a", "b"], ["b"])).toEqual(["a"]);

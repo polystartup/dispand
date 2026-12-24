@@ -4,9 +4,9 @@ import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { JOB_STEP } from "../engine/job-def.ts";
 import { expect, onTestFinished, test } from "vitest";
-import { audit, questions, runs, stepRuns, tools } from "../db/schema.ts";
+import { agents, agentTables, audit, questions, runs, stepRuns, tools, workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, ownerContext } from "../runners/test-support.ts";
+import { runnerWithClis, ownerContext, personContext } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { toolPermissionTarget } from "./tool-ask.ts";
 import { offerForQuestion, remember, toolAnswerPermission, rememberedDecision, type Subject } from "./remember.ts";
@@ -151,6 +151,46 @@ test("finished runs and answered questions cannot acquire remembered permissions
   await s.context.db.update(runs).set({ status: "succeeded" }).where(eq(runs.id, s.runId));
   expect(await remember(s.context.db, input)).toBe(false);
 });
+
+/** The agent names a table only managers open, and its run and that run's question are those of `member`, whose role `setRole` changes. */
+async function onManagersTable({ context, agent, runId }: Awaited<ReturnType<typeof setup>>) {
+  const { db } = context;
+  const member = await personContext(context, "mem", "member");
+  const table = await call(router.tables.create, { name: "Salaries" }, { context });
+  await db.update(agents).set({ allTables: false }).where(eq(agents.id, agent.id));
+  await db.insert(agentTables).values({ agentId: agent.id, tableId: table.id });
+  await call(router.tables.setManagersOnly, { id: table.id, managersOnly: true }, { context });
+  await db.update(runs).set({ ownerId: "mem" }).where(eq(runs.id, runId));
+  await db.update(questions).set({ ownerId: "mem", addresseeId: "mem" }).where(eq(questions.runId, runId));
+  const setRole = (role: "manager" | "member") => db.update(workspaceMembers).set({ role }).where(eq(workspaceMembers.userId, "mem"));
+  return { member, setRole };
+}
+
+test.each(["allow", "deny"] as const)(
+  "always (%s), answered by a member on an agent that names a table only managers open, holds for this run alone; by a manager, for good",
+  async (decision) => {
+    const s = await setup();
+    const { member, setRole } = await onManagersTable(s);
+    const always = { questionId: "q_tool", answer: { kind: "permission" as const, decision, remember: "always" as const } };
+    const by = { type: "user" as const, userId: "mem" };
+    expect(await remember(s.context.db, { questionId: "q_tool", secrets: s.context.secrets, decision, scope: "always", by })).toBe(false);
+    await call(router.questions.answer, always, { context: member });
+    expect(await s.saved()).toEqual({ unasked: [], denied: [] });
+    expect(await s.state()).toEqual({ allow: [], deny: [], [decision]: [s.subject] });
+    const [q] = await s.context.db.select().from(questions).where(eq(questions.id, "q_tool"));
+    expect(q).toMatchObject({ status: "answered", answer: { decision, remember: "run" } });
+
+    await setRole("manager");
+    await s.context.db
+      .update(runs)
+      .set({ remembered: { allow: [], deny: [] } })
+      .where(eq(runs.id, s.runId));
+    await s.context.db.update(questions).set({ status: "pending", answer: null, consumedAt: null }).where(eq(questions.id, "q_tool"));
+    await call(router.questions.answer, always, { context: member });
+    const action = s.subject.kind === "tool" ? s.subject.action : "";
+    expect(await s.saved()).toEqual(decision === "allow" ? { unasked: [action], denied: [] } : { unasked: [], denied: [action] });
+  },
+);
 
 test("memory telemetry records only bounded decisions and outcomes", async () => {
   const s = await setup();

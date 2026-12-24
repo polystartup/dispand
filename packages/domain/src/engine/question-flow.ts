@@ -1,6 +1,6 @@
 import { type Answer, storable, TEXT } from "@dispand/runner-protocol";
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
-import { remember } from "../agents/remember.ts";
+import { mayNotChange, remember } from "../agents/remember.ts";
 import type { AuditActor } from "../audit/model.ts";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -440,7 +440,7 @@ export class QuestionFlow {
     if (!row) return undefined;
     const pending = runBound(row);
     // Its run's content retention removed (a checkpoint's Approval outlives its run): its decision, no words.
-    const [run] = await tx.select({ removed: runs.contentRemovedAt }).from(runs).where(eq(runs.id, pending.runId));
+    const [run] = await tx.select({ removed: runs.contentRemovedAt, workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, pending.runId));
     if (run?.removed) answer = answerWithoutWords(answer);
     if (
       answer.kind === "permission" &&
@@ -449,12 +449,16 @@ export class QuestionFlow {
     )
       throw new EngineError("INVALID", message("questions.answer.chooseScope"));
     if (answer.kind === "permission" && answer.remember) {
-      if (
-        answer.decision === "allow-always" ||
-        !by ||
-        !(await remember(tx, { questionId, decision: answer.decision, scope: answer.remember, by, secrets: this.secrets }))
-      )
-        throw new EngineError("INVALID", message("questions.answer.cannotRemember"));
+      const { decision, remember: scope } = answer;
+      const kept = async (scope: "run" | "always") =>
+        decision !== "allow-always" && !!by && (await remember(tx, { questionId, decision, scope, by, secrets: this.secrets }));
+      if (!(await kept(scope))) {
+        // An agent only a manager may change saves nothing from anyone else's answer: it holds for this run alone.
+        const subject = pending.remember?.subject;
+        const managers = scope === "always" && run && subject && by?.type === "user" && (await mayNotChange(tx, run.workspaceId, by.userId, subject.agentId));
+        if (!managers || !(await kept("run"))) throw new EngineError("INVALID", message("questions.answer.cannotRemember"));
+        answer = { ...answer, remember: "run" };
+      }
     }
     const [answered] = await tx
       .update(questions)
