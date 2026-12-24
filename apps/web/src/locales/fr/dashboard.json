@@ -68,7 +68,8 @@
     "deleteBuiltText": "La page et ses versions sont supprimées. Les lignes de vos tables restent.",
     "deleteFailed": "Impossible de supprimer la page. Réessayez.",
     "deletePage": "Supprimer la page",
-    "layoutFailed": "Impossible d’enregistrer la disposition : les widgets sont revenus là où ils étaient enregistrés. Déplacez-les de nouveau pour réessayer."
+    "layoutFailed": "Impossible d’enregistrer la disposition : les widgets sont revenus là où ils étaient enregistrés. Déplacez-les de nouveau pour réessayer.",
+    "managersOnly": "Cette page utilise une table que seuls les gestionnaires peuvent ouvrir."
   },
   "versions": {
     "title": "Versions de {{title}}",

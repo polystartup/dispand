@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
+import { ManagersOnlyBadge } from "../components/data/ManagersOnly.tsx";
 import { Empty, List } from "../components/settings/parts.tsx";
 import { DataTabs } from "../components/settings/ResourceTabs.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
@@ -94,7 +95,10 @@ function Tables() {
                 params={{ tableId: table.id }}
                 className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-4 transition hover:bg-hover"
               >
-                <span className="truncate text-[15px] font-medium">{qualifiedName(table.plugin?.name ?? null, table.name)}</span>
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="truncate text-[15px] font-medium">{qualifiedName(table.plugin?.name ?? null, table.name)}</span>
+                  {table.managersOnly && <ManagersOnlyBadge />}
+                </span>
                 <span className="shrink-0 text-[13px] text-muted">{t("tables.rows", { count: table.rowCount })}</span>
               </Link>
             </li>

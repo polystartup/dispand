@@ -11,7 +11,7 @@ export function CellView({
 }: {
   field: FieldSchema;
   value: Cell;
-  references?: Record<string, { label: string }>;
+  references?: Record<string, { label: string; hidden?: true }>;
   full?: boolean;
 }) {
   const { t } = useTranslation("data");
@@ -43,7 +43,10 @@ export function CellView({
     }
     case "reference": {
       // The row's first field; its id when that isn't known (a row deleted meanwhile).
-      const label = references[String(value)]?.label;
+      const ref = references[String(value)];
+      // A row of a table only managers open: no label, and no link.
+      if (ref?.hidden) return <span className="rounded-md bg-hover px-1.5 py-0.5 text-[13px] text-muted">{t("cell.hiddenRow")}</span>;
+      const label = ref?.label;
       return <span className="rounded-md bg-hover px-1.5 py-0.5 text-[13px]">{label || String(value)}</span>;
     }
     case "long-text":

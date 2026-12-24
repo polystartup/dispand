@@ -25,7 +25,7 @@ function ReadOnlyValue({
   field: FieldSchema;
   value: Cell;
   files: Record<string, AttachmentView>;
-  references: Record<string, { label: string }>;
+  references: Record<string, { label: string; hidden?: true }>;
 }) {
   if (field.type === "attachment") return <AttachmentCell ids={Array.isArray(value) ? value : []} files={files} />;
   return (

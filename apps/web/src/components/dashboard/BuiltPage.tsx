@@ -11,7 +11,7 @@ import { useWorkspaces } from "../../lib/workspace.tsx";
 import { ArtifactFrame } from "../ArtifactFrame.tsx";
 import { PageVersions } from "./PageVersions.tsx";
 
-type Built = { version: number; code: string; tableGone: boolean };
+type Built = { version: number; code: string; tableGone: boolean; managersOnly?: true };
 
 /**
  * A page an agent built, filling the screen under the app's top bar, which holds its menu on a phone: it runs as soon as it is opened, because a person approved this version of it.
@@ -122,7 +122,13 @@ export function BuiltPage({
           }}
         />
       )}
-      <ArtifactFrame key={version} code={built.code} onFailed={() => setFailed(true)} onCall={ask} expanded approved />
+      {built.managersOnly ? (
+        <p role="status" className="px-5 py-4 text-[14px] text-muted">
+          {t("page.managersOnly")}
+        </p>
+      ) : (
+        <ArtifactFrame key={version} code={built.code} onFailed={() => setFailed(true)} onCall={ask} expanded approved />
+      )}
     </div>
   );
 }
