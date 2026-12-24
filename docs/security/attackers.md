@@ -94,7 +94,7 @@ they were removed gets nothing more, and an organization's refusal tells them no
   consults and asks, which tool actions run without asking and its saved command rules; every skill package, trigger and
   workflow, to change and start;
 - every run that is in no conversation, whoever started it, past ones included: an agent's Job (a button's, a schedule's, an event's, a poll's) and a workflow run: its agents' instructions as they were then (while the agent exists), prompts, outputs, transcripts and questions. Reading it gives them no control: its page stops it, changes it or
-  goes on with it for its starter alone, and a question goes to its addressee. Another person's conversations, a workflow's chat included, with any agent, and what those consulted are out of
+  goes on with it for its starter alone, but that a person who manages the workspace may stop a Job outside a conversation, and the workflow run of someone who can no longer open the workspace; a question goes to its addressee. Another person's conversations, a workflow's chat included, with any agent, and what those consulted are out of
   reach;
 - every tool's credentials in use, never to read: a workflow's Tool step calls an action with no
   Approval, and a member may set an agent's action to run unasked. A member also turns a tool's
