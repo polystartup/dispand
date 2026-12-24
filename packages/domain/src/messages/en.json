@@ -743,6 +743,13 @@
     "rerunHeld": "A budget holds this trigger's new Jobs: this Job can't run again now.",
     "rerunNoRoom": "This trigger can't start another Job now: it reached its Jobs per hour, or it runs one at a time and a Job is running. Try again later."
   },
+  "cases": {
+    "notFound": "This case doesn't exist.",
+    "kinds": "Only a Job started by a poll's item, a webhook's delivery or a change of a table can be kept as a case.",
+    "running": "This Job is still going: keep it once it has ended.",
+    "removed": "This Job's input is no longer kept.",
+    "full": "An agent keeps at most {{max}} cases: delete one first."
+  },
   "skills": {
     "toolsUnavailable": "This skill requires tools unavailable on this harness.",
     "tooMany": "A conversation can load at most {{max}} skill packages.",

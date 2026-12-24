@@ -51,6 +51,7 @@ export const READERS: Record<string, (s: Ids) => unknown[]> = {
   "jobs.consults": eachRun,
   "jobs.did": eachRun,
   "jobs.list": (s) => [{}, ...eachAgent(s), ...s.triggers.map((triggerId) => ({ triggerId }))],
+  "cases.list": eachAgent,
   "artifacts.get": (s) => s.artifacts.map((id) => ({ id })),
   "artifacts.consent": (s) => s.artifacts.map((id) => ({ id })),
   "search.resources": (s) => [...eachWord(s), { query: "Clerk" }],

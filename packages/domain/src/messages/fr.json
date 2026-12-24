@@ -743,6 +743,13 @@
     "rerunHeld": "Un budget retient les nouveaux Jobs de ce déclencheur : ce Job ne peut pas être relancé maintenant.",
     "rerunNoRoom": "Ce déclencheur ne peut pas lancer un autre Job maintenant : il a atteint ses Jobs par heure, ou il lance un Job à la fois et un Job est en cours. Réessayez plus tard."
   },
+  "cases": {
+    "notFound": "Ce cas n’existe pas.",
+    "kinds": "Seul un Job lancé par un élément d’une interrogation, une livraison d’un webhook ou un changement de table peut être gardé comme cas.",
+    "running": "Ce Job est encore en cours : gardez-le une fois terminé.",
+    "removed": "L’entrée de ce Job n’est plus conservée.",
+    "full": "Un agent garde au plus {{max}} cas : supprimez-en un d’abord."
+  },
   "skills": {
     "toolsUnavailable": "Cette compétence exige des outils indisponibles sur ce harnais.",
     "tooMany": "Une conversation peut charger au plus {{max}} paquets de compétences.",

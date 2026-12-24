@@ -16,6 +16,7 @@ import { files } from "../data/files.ts";
 import { rows } from "../data/rows.ts";
 import { fields, tables } from "../data/tables.ts";
 import { onboarding } from "../onboarding.ts";
+import { cases } from "../jobs/cases.ts";
 import { jobs } from "../jobs/procedures.ts";
 import { memoriesRouter as memories } from "../memory/procedures.ts";
 import { harnesses } from "../harnesses/procedures.ts";
@@ -205,6 +206,7 @@ export const router = {
   agents: { ...agents, draft },
   triggers,
   jobs,
+  cases,
   skills,
   marketplaces,
   plugins,
