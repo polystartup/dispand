@@ -350,7 +350,8 @@
   drafts (a draft is a definition of the setup's plugin: it holds no right, so `agents.draft` is a
   member's write, as `agents.create` is), and drops what names a draft or a dropped item; any other
   item naming a left-out one (an `agents_update` giving the agent the proposed tool) goes to the step
-  with it. A draft replaces one of the same name in the same setup's plugin, whoever's proposal made
+  with it. A Job with no chat has no step to leave them on: a proposal holding such an item is refused when it is
+  made, the agent told the names of those who can approve it. A draft replaces one of the same name in the same setup's plugin, whoever's proposal made
   that one: drafts run nothing, and making an agent of one is a proposal of its own. The left-out
   items go to a manager's step on the conversation's setup card (`platform/manager-steps.ts`), which
   no tick completes. Its person sends it to a manager they pick (`tools.sendSetupStep`, or the agent's

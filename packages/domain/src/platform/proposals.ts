@@ -428,13 +428,13 @@ async function guardedItem(db: Db, workspaceId: string, tool: string, input: unk
 }
 
 /**
- * Why a change of what the workspace may spend could never be made as this Job would ask it: its
+ * Why what only a manager may approve (`PlatformTool.manager`) could never be made as this Job would ask it: its
  * Approval goes to someone (`addresseeOf`, as the Approval reads it) who doesn't manage the
  * workspace, and it is a single call stored for them (`proposeCall`). Names who does, for the agent to say; the write
  * checks the approver again.
  */
 async function unapprovable(db: Db, job: JobIdentity): Promise<string> {
-  return `Only a person who manages the workspace can approve a change of what it may spend, and an approval you ask for goes to someone who doesn't. Tell them who can: ${(await managerNames(db, job.runId)).join(", ")}. One of them makes the change in Spending, or asks an agent for it in a chat of their own.`;
+  return `Only a person who manages the workspace can approve this, and an approval you ask for goes to someone who doesn't. Tell them who can: ${(await managerNames(db, job.runId)).join(", ")}. One of them makes the change themselves, or asks an agent for it in a chat of their own.`;
 }
 
 /** The people who manage the workspace a run is in, now: whom to ask for what only they may approve. */
@@ -523,7 +523,7 @@ export async function createProposal(
       return {
         error: `${at}: changes of what the workspace may spend (budgets, limits per Job, prices, the time zone, the checkpoint) come first in a proposal, before any other write: move it up`,
       };
-    if (tool.spending && !managing && !split) return { error: `${at}: ${await unapprovable(db, job)}` };
+    if (tool.manager && !managing && !split) return { error: `${at}: ${await unapprovable(db, job)}` };
     // Each reference names an earlier item that creates something.
     const placeholders = new Map<string, ItemRef>();
     const place = (ref: ItemRef) => {

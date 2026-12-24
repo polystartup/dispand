@@ -396,3 +396,25 @@ test("manager steps › a chat quiet for long isn't completed between a manager'
   await applyManagerStep(w.mia, approval!.id);
   expect(await w.db.select({ state: setupSteps.state }).from(setupSteps)).toEqual([{ state: "done" }]);
 });
+
+test("manager steps › outside a chat, a member's Job is refused every item only a manager may approve, naming who can", async () => {
+  const w = await world();
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: w.job.agentId, name: "Press", instructions: "Help.", config: { kind: "manual", placement: "button" } },
+    { context: w.owner },
+  );
+  const start = async (context: typeof w.lea) => ({
+    ...w.job,
+    ownerId: context.ownerId,
+    runId: (await call(router.jobs.start, { triggerId: trigger.id }, { context })).runId,
+  });
+  const ask = { outcome: "Mail", difference: "Mail is answered.", items: [{ tool: "tables_create", input: { name: "Leads" } }, GMAIL] };
+  expect(await callPlatformTool(w.lea, await start(w.lea), "propose", ask)).toEqual({
+    ok: false,
+    error: expect.stringMatching(/^Item 2 \(tools_add_from_catalog\): Only a person who manages the workspace can approve this.*: Ada, mia\./),
+  });
+  expect(await w.db.select().from(proposals)).toEqual([]);
+  // A manager's own Job proposes it as before.
+  expect(await callPlatformTool(w.mia, await start(w.mia), "propose", ask)).toMatchObject({ ok: true });
+});
