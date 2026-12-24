@@ -226,6 +226,7 @@
     "says": "The agent says:",
     "notForYou": "This asks for a proposal to be approved. Only the person it was sent to can read and answer it.",
     "forManagers": "Only someone who manages this workspace can approve this change. Ask one of them to make it, or decline it.",
+    "managersOnly": "This item writes to a table only managers can open.",
     "unattached": "This request names a proposal that isn't attached to it. Approving approves these words only: no listed change.",
     "label": "What is proposed",
     "none": "none",

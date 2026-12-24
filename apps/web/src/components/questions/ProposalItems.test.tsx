@@ -1344,3 +1344,21 @@ test("proposals › an item refused because its trigger changed since says so", 
   expect(screen.getByText("refused")).toBeTruthy();
   expect(screen.getByText("This trigger changed since this change was proposed: read it again, then propose the change again.")).toBeTruthy();
 });
+
+test("an item that writes to a table only managers open says that alone", () => {
+  render(
+    <ProposalItems
+      proposal={{
+        id: "prop_closed",
+        status: "asked",
+        names: {},
+        items: [{ tool: "rows_create", input: { tableId: "managers-only" }, refs: [], used: false, managersOnly: true }],
+      }}
+    />,
+  );
+  const item = screen.getByRole("listitem");
+  expect(within(item).getByText("This item writes to a table only managers can open.")).toBeTruthy();
+  expect(item.textContent).not.toContain("managers-only");
+  expect(within(item).queryByRole("term")).toBeNull();
+  expect(within(item).queryByRole("alert")).toBeNull();
+});
