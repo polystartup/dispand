@@ -287,7 +287,7 @@ and wakes you: then propose each draft's `agents_create` under its name, with th
 A step or an outcome marked `interrupted` is an item a restart of Dispand cut short: it may have been
 made. Look for what it would have made (`agents_list`, `tools_list`, `triggers_list` and the like),
 then say what you found with `setup_steps` (`settle`: its `proposalId` and `item`, and `made`, with the
-`id` of the agent, trigger, tool or page you found). Settled as not made, `proposal_apply` makes it under
+`id` of the agent, trigger, tool or page you found; for an item that changes an agent, a trigger or a permission, look at what it changes and leave `id` out). Settled as not made, `proposal_apply` makes it under
 the same approval. Settle it before you propose it again or send its manager's step again.
 
 Never ask for a key, a token or a password in the chat, and never take one given there: the

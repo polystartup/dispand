@@ -368,6 +368,8 @@ export async function readinessOf({ db, hub }: ReadinessApp, workspaceId: string
         unmade
           .toSorted((a, b) => a.since.localeCompare(b.since))
           .filter((u) => {
+            // A restart's marker stays until the agent settles it: another item of its kind doesn't say whether it was made.
+            if (u.interrupted) return false;
             const by = replacing.findIndex((m) => m.tool === u.tool && m.about === u.about && m.proposal !== u.proposal && m.usedAt > u.since);
             if (by >= 0) replacing.splice(by, 1);
             return by >= 0;

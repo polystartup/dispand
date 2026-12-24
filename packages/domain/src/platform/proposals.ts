@@ -1038,6 +1038,7 @@ async function couldHaveMade(tx: Tx, job: JobIdentity, item: { kind: string; inp
     eq(audit.workspaceId, job.workspaceId),
     eq(audit.action, kind === "tool" ? "tool.created" : "trigger.created"),
     eq(audit.resourceId, id),
+    gt(audit.at, proposedAt),
   );
   if (!(await tx.select({ id: audit.id }).from(audit).where(created).limit(1)).length) return false;
   const table = kind === "tool" ? toolsTable : triggers;

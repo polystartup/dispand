@@ -1961,7 +1961,7 @@ test("a chat message its session took before a restart, its delivery not recorde
   ]);
 });
 
-test("a chat message a former session took, owed to the chat's session now, is still sent to it after a restart", async () => {
+test("a chat message a former session took, owed to the chat's session now, is not marked delivered by the restart", async () => {
   const model = fakeModel(say("Hello there."), say("Hello again."));
   const { context, runner, sessionId, session } = await cloudChat(model);
   await runner.send(sessionId, "Hi", [], { table: "messages", id: "msg_hi" });

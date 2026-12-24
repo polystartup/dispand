@@ -491,12 +491,12 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
    */
   async recover(going: (runId: string) => Promise<boolean> = async () => true): Promise<string[]> {
     const rows = await this.db
-      .select({ s: cloudSessions, runId: stepRuns.runId, current: stepRuns.sessionId })
+      .select({ s: cloudSessions, runId: stepRuns.runId })
       .from(cloudSessions)
       .innerJoin(stepRuns, eq(stepRuns.id, cloudSessions.stepRunId))
       .where(liveCloudStep);
     const live: string[] = [];
-    for (const { s, runId, current } of rows) {
+    for (const { s, runId } of rows) {
       if (this.driving.has(s.id) || this.locks.has(s.id) || this.calling(s.id)) {
         live.push(s.id);
         continue;
@@ -513,8 +513,9 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         // Read again under the lock: a loop that ran meanwhile may have settled the cut call.
         const [now] = await this.db.select().from(cloudSessions).where(eq(cloudSessions.id, s.id));
         if (!now) return false;
-        // Not what a former session of the step took: its chat's session now may be owed it (`retell`).
-        if (current === s.id) await this.receive(takenBy(now));
+        // Not what a former session of the step took: its chat's session now may be owed it (`retell`). Read under the lock: a reopened chat may have replaced the session while this waited.
+        const [step] = await this.db.select({ sessionId: stepRuns.sessionId }).from(stepRuns).where(eq(stepRuns.id, now.stepRunId));
+        if (step?.sessionId === s.id) await this.receive(takenBy(now));
         if (now.lastEvent) await this.deliver(s.id, now.lastEvent, now.seq);
         if (now.status === "done") return false;
         // A call cut by the restart is recorded as such either way: it never runs again by itself.

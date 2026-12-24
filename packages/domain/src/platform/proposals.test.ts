@@ -2148,6 +2148,26 @@ test("an item a restart cut is never settled as an agent another person made, or
   expect(both.map((r) => r.ok).sort()).toEqual([false, true]);
 });
 
+test("an item a restart cut stays a step when another proposal makes one of its kind, until it is settled", async () => {
+  const s = await setup();
+  const { db } = s.context;
+  const propose = async (code: string) => {
+    const shown = await s.tool("artifact_show", { title: "Stock", format: "html", code });
+    const { artifactId } = (shown as unknown as { output: { artifactId: string } }).output;
+    return approve(s, [{ tool: "pages_build", input: { artifactId, title: "Stock" } }]);
+  };
+  const apply = async (id: string) => ((await s.tool("proposal_apply", { proposalId: id })) as Applied).output.items[0]!;
+  const first = await propose("<p>One</p>");
+  await apply(first);
+  await cut(s, first, 0);
+  await closeInterruptedItems(db);
+  const stays = { output: { ready: false, steps: [{ kind: "item-refused", interrupted: true, proposalId: first, item: 0 }] } };
+  expect(await s.tool("setup_readiness")).toMatchObject(stays);
+  // Another page made after it doesn't say whether the cut one was made.
+  await apply(await propose("<p>Two</p>"));
+  expect(await s.tool("setup_readiness")).toMatchObject(stays);
+});
+
 test("a page and a change to it, each cut once made, are settled as made, and never as a page or a change the item didn't make", async () => {
   const s = await setup();
   const { db } = s.context;
