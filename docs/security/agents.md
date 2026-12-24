@@ -406,8 +406,8 @@
   nothing and needs no role. At the write, a spending change reads its approver's role again; another manager-only
   procedure passes for a Job whose person manages the workspace, or whose approver does (`manager`, `approvedBy`).
 - **An agent changes what the workspace may spend only as a person who manages it approved.** Its monthly budget, its limit per Job, each
-  agent's (Stem's included) and trigger's budget and limit per Job, the budget time zone and its models' prices are written by a person who manages the
-  workspace, from their own session: every procedure of `spending/procedures.ts` refuses a Job
+  agent's (Stem's included) and trigger's budget and limit per Job, the budget time zone, its models' prices and the limit on a runner's own plan login are written by a person who manages the
+  workspace, from their own session: every procedure of `spending/procedures.ts`, and `runners.setPlanLimit`, refuses a Job
   (`notJob`), even one whose person manages it. Only the $5 a day Stem starts with is nobody's: the platform writes it
   as it makes Stem (`ensureAssistant`), and never again, so a budget a person changed or removed stays so. The one way for an agent is its spending tools
   (`platform/spending-proposals.ts`), which any agent with `configure` has: each is a grant, so it

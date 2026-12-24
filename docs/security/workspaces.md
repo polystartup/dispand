@@ -184,6 +184,8 @@
   subscriber, a member can tell that person's amount from the unnamed part.
   A runner's plan limits (`runners.list`, every member) are its subscription's own totals, as the workspace's spending
   totals are: they name no person, agent or conversation, count any use of that login, in Dispand or not, and are as old as the runner's last report.
+  The share at which work nobody waits for stops using that login (`runners.plan_caps`) is the workspace's setting, read by every member there: only a
+  manager writes it (`runners.setPlanLimit`, never a Job), or an agent's item such a person approved, and its `budget.set` rows (`scope` `runner`) are the workspace's.
   A call on a person's own subscription records that person and enrollment when it is made (`spending_calls.user_id`,
   `enrollment_id`), with its value at list prices: never inferred later from today's logins, so a removed or replaced
   enrollment keeps its calls and older calls stay unknown. A purged person's calls keep their amounts and lose their person.

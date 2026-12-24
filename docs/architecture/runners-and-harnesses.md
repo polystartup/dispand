@@ -159,7 +159,8 @@
   (`spending/holds.ts`) asks it wherever a start, a resume or a delivery asks whether a run may work (`rootGoing`): while the step
   has its grant, which ends with its turn, that turn is under way and nothing holds it. A lost session's resume
   (`resumeHere`) and every start as it goes (`launchHere`, right before `issueGrant`) ask whatever grant is left.
-  `checkGrant`, `enforceCli`, `callHeld` and `reserveCall` never ask. The step then waits as one held at a budget does
+  `checkGrant`, `enforceCli`, `callHeld` and `reserveCall` never ask. A manager's limit on the runner's own login is asked at the same
+  points (`runnerHold`). The step then waits as one held at a budget does
   (`BudgetHolds`), marked `planLimit` with the window that holds longest. A fresh
   worker records the owed input its start carries (`step_runs.worker_started_for`; the oldest
   owed, which follows the start, when it carries nothing); once its turn has ended (idle, its
