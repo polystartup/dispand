@@ -1,0 +1,27 @@
+---
+title: A paused workspace
+description: What a workspace shows while it is paused, what you can still do, and what happens to its Jobs and to work that comes in meanwhile.
+sidebar:
+  order: 7
+---
+
+The organization's owner can have a workspace paused for a few minutes, for example while it is being moved to another server. Nothing is lost meanwhile.
+
+While it is paused, every page of it says at its top: "Acme is paused for a few minutes. You can read everything, but not change anything.", with your workspace's name. Other workspaces of the organization work as usual.
+
+## What you can still do
+
+- Read everything: tables, pages, Jobs, chats, the Inbox.
+- Answer a Question or an Approval that a running Job waits for, so that it can finish. An Approval that no running Job waits for, such as a manager's step of a setup, is refused until the pause ends.
+- Stop a running Job, if you may stop it at other times.
+- Change your own profile and this device's notifications.
+
+Anything else you try to change, a new chat message included, answers with the sentence above and changes nothing. [Connected apps](connected-apps.md) can read in a conversation they already have, and change nothing.
+
+## What happens to the work
+
+- **Running Jobs finish.** They keep their tools, and the files those return are kept. What a Job starts (another Job, a workflow run, a question to another agent) waits.
+- **A workflow run** finishes the step under way and waits before the next one.
+- **New work waits.** Schedules, polls, table changes and webhook deliveries start nothing during the pause.
+
+Once the pause ends, waiting work starts again within about a minute, in its usual order and within each trigger's hourly cap. A schedule that came due several times starts once. See [Triggers](../automate/triggers.md) for how many webhook deliveries can wait.
