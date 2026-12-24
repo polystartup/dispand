@@ -428,7 +428,7 @@ own, and no kind has a number of records: what the reader keeps of them all is o
 
 | Ceiling (`format.ts`) | Value | The product's own |
 | --- | --- | --- |
-| What the reader holds of all records (`heldBytes`) | 128 MiB: 16 million rows, or 1.8 million files, or as many of each as fit | None |
+| What the reader holds of all records (`heldBytes`) | 128 MiB: 16 million rows, or 1.7 million files, or as many of each as fit | None |
 | A record's characters, with what each of its parts repeats, a text in pieces counted twice | 41,048,576 | 40,000,000: a change of a row of 200 cells of 100,000, before and after |
 | A record's values: its lists, objects, commas and keys | 210,000 | 204,000: a plugin's table of 200 fields, beside the 200 of its update, with 100 choices each |
 | A line: one record, or a part of one | 1 MiB | None: a longer record is several |
@@ -490,11 +490,11 @@ Measured, each in a process of its own, at the most held once garbage was collec
 | Two changes and two events of 398 cells of 100,000 Chinese characters each, a message of 1,000,000 and a model's turn of 30,000,000, and little else | 78 MiB | 0 | 78 MiB |
 | A sign-in's document of 38,000,000 Chinese characters, refused at the piece that passes its limit, beside two such changes | 76 MiB | 0 | 76 MiB |
 | The setup alone, 1.1 GiB: 1,890,473 records and 3,960,100 choices, names of 80 Chinese characters, and two such changes | 77 MiB | 87 MiB | 164 MiB |
-| **The room full, of the setup and the history**, 2 GiB: 3,650,705 records and 2,965,100 choices, such names, and the large records of the first | 78 MiB | 81 MiB | **159 MiB** |
-| The same, in a container of 1 GB with the heap Node gives itself there, beside 220 MB of other objects | 79 MiB | 106 MiB | **185 MiB** |
+| **The room full, of the setup and the history**, 3.5 GiB: 3,965,383 records, 800,005 of them steps, and 2,965,100 choices, such names, and the large records of the first | 74 MiB | 105 MiB | **180 MiB** |
+| The same, in a container of 1 GB with the heap Node gives itself there, beside 220 MB of other objects | 75 MiB | 105 MiB | **181 MiB** |
 
-The last took 5.4 minutes, and the process 733 MB at its peak. They were measured when a step took 15 bytes less, which only moves how
-many records fill the same room.
+Read without these collections, the last took 6 minutes, and the process 871 MB at its peak, 736 in another run. Both of
+the room full were measured when a step took 15 bytes less, which only moves how many records fill it.
 
 An import read with a passphrase in a container of 1 GB, beside 220 MB the app has in Node's heap, garbage included: 84,000
 fields of 100 choices, which nearly fill the room, and two of the largest changes. The heap went up to 368 MB, the arrays
