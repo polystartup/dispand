@@ -9,7 +9,7 @@ The **Microsoft calendar** tool reaches a calendar through Microsoft Graph, call
 
 It is a tool of its own, apart from [Microsoft mail](microsoft-mail.md): connecting it asks for the calendar only, and connecting mail never asks for the calendar.
 
-Anyone in the workspace whose agents are given the tool can read the calendar it is connected to.
+Who the tool acts as depends on who signs in (see [Who signs in](tools.md#who-signs-in)). With **Each person, with their own account** (the default), each person connects their own calendar and an agent reads it only for that person's own work. With **One account for the whole workspace**, anyone in the workspace whose agents are given the tool can read the calendar it is connected to.
 
 ## What agents can do
 

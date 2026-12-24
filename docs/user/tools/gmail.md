@@ -56,7 +56,7 @@ Then, in Dispand:
 2. Open the tool, click **Enter a client id**, enter the **Client id** and **Client secret**, then click **Connect**. If the tool says it uses the Google client this install provides, you may click **Connect** without entering one. Entering the client is for a manager; any member can click **Connect** afterwards.
 3. Google asks you to pick the account and to allow reading, drafting and sending mail. Accept. Back in Dispand the tool says "Connected." and lists its actions.
 
-Dispand asks Google for offline access, so it receives a refresh token and renews the sign-in itself. The client secret and tokens are stored encrypted and never reach the browser, a runner or an agent. The tool acts as the account that signed in, for the whole workspace.
+Dispand asks Google for offline access, so it receives a refresh token and renews the sign-in itself. The client secret and tokens are stored encrypted and never reach the browser, a runner or an agent. Who the tool acts as depends on who signs in: with **Each person, with their own account** (the default for Gmail), each person connects their own Google account and an agent uses it only for that person's own work; with **One account for the whole workspace**, the tool acts as the account that signed in, for every agent. See [Who signs in](tools.md#who-signs-in).
 
 ## A client the install provides
 

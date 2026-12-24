@@ -7,7 +7,7 @@ sidebar:
 
 The **Microsoft mail** tool reaches a mailbox through Microsoft Graph, called by the Dispand server itself: there is no server to install and no runner. It works with personal Microsoft accounts (Outlook.com, Hotmail, Live) and with work or school accounts (Microsoft 365). It doesn't reach Exchange servers run on premises.
 
-Anyone in the workspace whose agents are given the tool can read the mailbox it is connected to.
+Who the tool acts as depends on who signs in (see [Who signs in](tools.md#who-signs-in)). With **Each person, with their own account** (the default), each person connects their own mailbox and an agent reads it only for that person's own work. With **One account for the whole workspace**, anyone in the workspace whose agents are given the tool can read the mailbox it is connected to.
 
 ## What agents can do
 

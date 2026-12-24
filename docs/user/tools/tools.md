@@ -91,6 +91,40 @@ Only the person who started the sign-in can finish it, once, within 10 minutes. 
 
 Dispand renews the sign-in on its own. When the server refuses a renewal, the tool becomes **Re-authorize** and its calls fail with "The sign-in to this tool stopped working: re-authorize it on its page in Settings → Tools." In that message, Settings → Tools means the account menu, then **Plugins**, then the **Tools** tab. A call never starts a sign-in by itself. An action that needs more access than the sign-in has fails alone, with "`<host>` refused the request (403): the sign-in lacks a permission it needs. Re-authorize the tool and allow it.", and the tool stays connected. Tokens and the client secret stay encrypted on the server: the page shows only the client id.
 
+## Who signs in
+
+A tool that signs in with OAuth is connected one of two ways. A manager chooses when adding the tool, under **Who signs in**, before **Connect**:
+
+- **Each person, with their own account**: "Agents use your account only for your own work. Colleagues connect their own." This is the default for Gmail, Microsoft 365 mail and Microsoft calendar.
+- **One account for the whole workspace**: "Every agent of the workspace uses the account you connect." This is the default for every other tool, and what a tool is until a manager changes it.
+
+Mail connected with a password (IMAP) stays one account for the whole workspace for now.
+
+### Connect your own account
+
+On a tool where each person signs in, its page has a **Your account** section, for every member. It says **Not connected**, **Connecting…**, **Connected** or **Sign-in stopped working**. Click **Connect my account** to sign in, **Sign in again** when it stopped working, and **Disconnect my account** to end it. Nobody connects, renews or disconnects another person's account. In **Connect your mail**, a mail tool set up for each person shows "{tool} is set up for each person. Connect your own account." with **Connect my account**.
+
+**Refresh** on the tool needs your own account: without it, the page says "Connect your account to refresh its actions."
+
+A person's own account serves only their own work: their conversations, the Jobs they started by hand, their own workflow runs, Stem from a connected AI app, and the consults those start. A shared conversation uses no one's account. An agent changed since you last used your account with it asks you before using it.
+
+### Use it for the triggers I own
+
+Under **Your account**, once connected, **Use it for the triggers I own** lets the triggers you own (schedules, polls, webhooks and table changes) use your account. It is off until you tick it, because the Jobs of those triggers are read by everyone in the workspace, and colleagues can edit those triggers and their agents. Disconnecting does not change the tick, and signing in again keeps it. A trigger whose owner has not ticked it, or has not connected, can't use their account: its calls fail. See [Triggers](../automate/triggers.md#accounts-of-a-tool-where-each-person-signs-in).
+
+### Who connected
+
+Managers also see **Who connected**: the names of the people who connected and of those who haven't, and nothing more: never an account, nor whether someone ticked the box. A long list shows one row, with **Show all**. Other members don't see it.
+
+### Change who signs in
+
+A manager clicks **Change who signs in** on the tool's page and confirms:
+
+- **Switch to each person's own account?** The workspace's current sign-in ends. Each person then connects their own account, and agents' calls fail for anyone who hasn't.
+- **Switch to one account for the whole workspace?** Everyone's own sign-ins end. One person then connects the account every agent uses.
+
+**Keep it as it is** (the default) and Escape close the dialog without a change. No account becomes another's: a shared account never turns into a person's, nor a person's into the workspace's. If the tool's address or its client changes, every sign-in of the tool ends, and each person connects again.
+
 ### A client id and secret
 
 Dispand first tries to register itself with the server automatically, with a client metadata document or by registration. If the server supports neither, **Connect** fails with "The authorization server of `<host>` supports neither client metadata documents nor registration: enter the client id it gave you." Then:

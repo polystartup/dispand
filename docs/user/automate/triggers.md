@@ -100,6 +100,12 @@ The agent must be able to read the table. If it can't, saving fails with "The ag
 
 Questions and Approvals can't start Jobs.
 
+## Accounts of a tool where each person signs in
+
+When the trigger's agent holds a tool where [each person signs in](../tools/tools.md#who-signs-in), or the trigger is a poll on one, the trigger's sheet says whose account its calls use. The trigger's owner reads one line for their own state: "Uses your own {tool} account.", "This trigger can't use your {tool} account: you haven't allowed it for the triggers you own." with the **Use it for the triggers I own** tick right there, or "This trigger can't use your {tool} account: it isn't connected." with **Connect my account**. Anyone else reads "{tool} calls of this trigger use {person}'s own account, once they allow it.", with no tick and no word on whether that person connected. A trigger whose owner left says "{tool} calls of this trigger use its owner's own account; it has no owner now."; saving it makes you its owner.
+
+The Jobs of a trigger are read by everyone in the workspace, and colleagues can edit the trigger and its agent: that is why the owner ticks first.
+
 ## Poll
 
 A tool is asked for its list every few minutes. Each new item starts a Job, and the Job is told the item.
