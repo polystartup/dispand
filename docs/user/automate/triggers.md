@@ -18,7 +18,7 @@ There are six kinds. There is no inbound e-mail address: mail reaches an agent t
 | **Poll** | A tool lists something new. | The trigger's owner: the person who created it, until someone takes it over. |
 | **Webhook** | Another service calls the trigger's URL. | The trigger's owner: the person who created it, until someone takes it over. |
 
-The Job's person receives its Approvals first and is the one who can stop it from its page. For a schedule, a table change, a poll or a webhook, the trigger stays its owner's when someone else edits it: its later Jobs are still theirs, and a schedule's still use their subscription. Someone else makes it theirs only by taking it over. Who reads a Job and where its Questions go are in [Jobs](jobs.md) and [When agents ask agents or people](../agents/asking.md).
+The Job's person receives its Approvals first and is the one who can stop it from its page, or a manager. For a schedule, a table change, a poll or a webhook, the trigger stays its owner's when someone else edits it: its later Jobs are still theirs, and a schedule's still use their subscription. Someone else makes it theirs only by taking it over. Who reads a Job and where its Questions go are in [Jobs](jobs.md) and [When agents ask agents or people](../agents/asking.md).
 
 A trigger keeps its kind for life: to change it, create another trigger. A **Chat** trigger and a **Button** trigger can be switched into each other.
 
@@ -48,7 +48,7 @@ Any member can chat with any agent: if the agent has no enabled **Chat** trigger
 
 - **Enabled**: when off, the trigger starts nothing. The switch appears once the trigger exists. For a schedule it is the **Paused** switch inside the schedule settings.
 
-  Turning it off discards what waits: poll items and webhook deliveries that wait (for the hour's cap or a running Job) are refused and never start a Job. Turning it back on makes a poll's next run a new baseline, so those items don't return. Let the waiting items start first: **Latest polls** and **Latest deliveries** show what waits.
+  Turning it off discards what waits: poll items and webhook deliveries that wait (for the hour's cap or a running Job) are refused and never start a Job. Turning it back on makes a poll's next run a new baseline, so those items don't return. Let the waiting items start first: **Latest deliveries** shows the deliveries that wait, but **Latest polls** covers only the last 5 polls, so an older poll item can still be waiting unseen.
 - **One at a time**, for a **Schedule**, a **Table change**, a **Poll** or a **Webhook**: a Job from this trigger never starts while another Job from it is still going. What happens to the fire differs by kind:
   - **Schedule**: the time is skipped.
   - **Table change**, **Poll** and **Webhook**: the change, item or delivery waits until the Job ends.

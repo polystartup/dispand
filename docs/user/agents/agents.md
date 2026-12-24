@@ -124,7 +124,7 @@ When a plugin update changes a field you edited yourself, the page lists it unde
 
 There is no delete button. An agent goes away in two ways:
 
-- Ask [Stem](stem.md) to delete it. Stem makes a proposal, and once a person approves it, the agent and its triggers are removed. Its Jobs still going stop, its past Jobs stay, and the skills and tools it used stay. Its memory, and everyone's private memory with it, are erased for good: move what you want to keep first (see [Move an entry](memory.md#move-an-entry)). This can't be undone.
+- Ask [Stem](stem.md) to delete it. Stem makes a proposal, and once a person approves it, the agent and its triggers are removed. Its Jobs still going stop, its past Jobs stay, and the skills and tools it used stay. Its memory, and everyone's private memory with it, are erased for good: copy the agent's entries into another memory by hand first, and each person moves their own private entries (see [Move an entry](memory.md#move-an-entry)). This can't be undone.
 - If a plugin brought the agent, remove the plugin. Such an agent can't be deleted on its own.
 
 The deletion is refused for Stem and for an agent a workflow uses ("A workflow uses this agent."). A harness can't be deleted while an agent uses it: move or delete the agent first.

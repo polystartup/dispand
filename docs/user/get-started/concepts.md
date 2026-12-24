@@ -52,7 +52,7 @@ app.dispand.com still uses your own runners for Claude Code and Codex: its serve
 
 ## Triggers and Jobs
 
-A **trigger** is what makes an agent work. There are five choices:
+A **trigger** is what makes an agent work. There are six choices:
 
 | Trigger | Starts a Job when |
 | --- | --- |

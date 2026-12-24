@@ -90,7 +90,7 @@ A budget can also hold a call before it is reached: "{name}'s daily budget has t
 
 An item reaches the Inbox of every manager of the workspace, with these choices:
 
-- **Wait until midnight** or **Wait until {date}**: do nothing, the work resumes at the next period under the same budget. This helps only when the work fits the budget: a single call larger than the whole budget never fits, and only raising the budget lets it go on.
+- **Wait until midnight** or **Wait until {date}**: do nothing, the work resumes at the next period under the same budget. This helps only when the work fits the budget: a single call larger than the whole budget never fits, and only a large enough top-up or a raise lets it go on.
 - **Let it spend {amount} more today** or **more this month**: top up the budget for the current period only.
 - **Don't tell me again this month**, for an agent's or a trigger's budget.
 

@@ -66,7 +66,7 @@ An entry in your private memory can move to a shared one. Open it, choose **Move
 
 ## What deletes memory
 
-Deleting an agent erases its memory, and the private memory of everyone who chatted with it, for good. Deleting a table erases that table's memory the same way. Move an entry you want to keep to another memory first. See [Delete an agent](agents.md#delete-an-agent).
+Deleting an agent erases its memory, and the private memory of everyone who chatted with it, for good. Deleting a table erases that table's memory the same way. Only your own private entries can be moved, each person moves theirs; copy the entries of an agent or a table into another memory by hand first, because nobody can move them. See [Delete an agent](agents.md#delete-an-agent).
 
 ## Limits
 
