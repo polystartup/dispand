@@ -41,6 +41,8 @@ export type FakeAuthServer = {
   /** Every request's path, in order. */
   paths: string[];
   tokenRequests: TokenRequest[];
+  /** Each dynamic registration's body. */
+  registrations: Record<string, unknown>[];
   /** What the authorization endpoint was asked. */
   authorizations: URLSearchParams[];
   /** Whether the MCP server should take `token`. */
@@ -66,6 +68,7 @@ const json = (res: ServerResponse, status: number, body: unknown) => res.writeHe
 export async function startFakeAuthServer(options: Options = {}): Promise<FakeAuthServer> {
   const paths: string[] = [];
   const tokenRequests: TokenRequest[] = [];
+  const registrations: Record<string, unknown>[] = [];
   const authorizations: URLSearchParams[] = [];
   const codes = new Map<string, { clientId: string; challenge: string; redirectUri: string; resource: string | null }>();
   const access = new Set<string>();
@@ -132,6 +135,7 @@ export async function startFakeAuthServer(options: Options = {}): Promise<FakeAu
       }
       if (url.pathname === "/register" && req.method === "POST" && options.registration) {
         const body = JSON.parse(await read(req)) as Record<string, unknown>;
+        registrations.push(body);
         const id = `reg-${randomBytes(4).toString("hex")}`;
         registered.add(id);
         return json(res, 201, { ...body, client_id: id });
@@ -191,6 +195,7 @@ export async function startFakeAuthServer(options: Options = {}): Promise<FakeAu
     url: base,
     paths,
     tokenRequests,
+    registrations,
     authorizations,
     accepts: (token) => access.has(token),
     expireAccessTokens: () => access.clear(),
