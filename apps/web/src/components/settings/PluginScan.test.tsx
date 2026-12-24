@@ -427,7 +427,7 @@ test("an update after Scan again hands back the preview it applied, not the one 
 });
 
 test("Scan again that reads other content closes the unscanned warning opened on the old one", async () => {
-  fake.plugins.scanOf.mockResolvedValue({ scan: { status: "pending" } });
+  fake.plugins.scanOf.mockResolvedValue({ scan: { status: "pending" }, by: BY });
   fake.plugins.updatePreview.mockResolvedValue({ ...updatePreview({ status: "pending" }), digest: "e".repeat(64) } as UpdatePreview);
   render(
     <QueryClientProvider client={createQueryClient()}>
