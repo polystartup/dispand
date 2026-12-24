@@ -43,7 +43,8 @@ afterEach(async () => {
     // A session's skill folders are read-only (0555) until the session removes them, which may
     // still be under way when its test ends: unlock them first, wherever the test keeps its state.
     await unlock(dir).catch(() => undefined);
-    await rm(dir, { recursive: true, force: true });
+    // Its end may still be writing `last-use.json` there too (ENOTEMPTY).
+    await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });
 
