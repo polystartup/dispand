@@ -133,6 +133,7 @@ export function unchangedSince(row: Row, reviewed: string | undefined) {
  * as its template, with `urlSet`.
  */
 function toView(row: Row, tools: ProvidesClient, plugin: PluginRef | null, pluginServer: PluginServerView | null = null, own: OwnView = {}) {
+  const mine = own.mine && { oauthStatus: own.mine.status };
   return {
     id: row.id,
     name: row.name,
@@ -145,15 +146,15 @@ function toView(row: Row, tools: ProvidesClient, plugin: PluginRef | null, plugi
     headerNames: Object.keys(row.headersSealed).sort(),
     overridden: row.overridden,
     auth: row.auth,
-    // OAuth: connected, needs authorization, or re-authorize (`oauthStatusOf`: the tool's, not a person's own, `mine`); and the client id the owner entered (its secret stays sealed).
-    oauthStatus: row.auth === "oauth" ? oauthStatusOf(row, tools) : null,
+    // OAuth: connected, needs authorization, or re-authorize (`oauthStatusOf`: where each person signs in, the caller's own); and the client id the owner entered (its secret stays sealed).
+    oauthStatus: row.auth === "oauth" ? oauthStatusOf(row, tools, mine) : null,
     enteredClientId: row.oauthClientId,
     signInMode: row.signInMode,
     ...own,
     // Whether the install provides a client for its sign-in: never which one.
     providedClient: row.auth === "oauth" && (tools.providesClient?.(row) ?? false),
-    // Whether it waits for its owner to sign in, and where in the app they do it.
-    signIn: signInOf(row, tools, own.mine && { oauthStatus: own.mine.status }),
+    // Whether it waits for its owner to sign in, or the caller where each person does, and where in the app they do it.
+    signIn: signInOf(row, tools, mine),
     signInPath: `/settings/tools?tool=${encodeURIComponent(row.id)}`,
     actions: row.actions,
     disabled: row.disabled,

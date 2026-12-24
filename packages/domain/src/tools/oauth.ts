@@ -131,7 +131,7 @@ async function finishFlow(
   };
   const store = mine ? personStore(app.db, app.secrets, row, mine, connectMine) : oauthStore(app.db, app.secrets, row, connectShared);
   const fail = async (reason: string) => {
-    // One person's failed sign-in is no error of the tool, which everyone sees: its page tells them, as no setup card shows it.
+    // One person's failed sign-in is no error of the tool, which everyone sees: its page tells them why, which no setup card does.
     if (mine) {
       await store.change((state) => void (state.failed = reason));
       return { toolId: row.id, ok: false };

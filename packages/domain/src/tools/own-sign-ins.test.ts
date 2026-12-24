@@ -91,7 +91,7 @@ test("each person connects, renews and disconnects their own account only, and t
   const { owner, pat, sam } = await people();
   const { id } = await make(owner, mcp.url);
   // Its server registers a client itself: the tool is set up, and what waits is Pat's own sign-in.
-  expect(await get(pat, id)).toMatchObject({ signInMode: "each", signIn: "needed", oauthStatus: "connected", mine: null });
+  expect(await get(pat, id)).toMatchObject({ signInMode: "each", signIn: "needed", oauthStatus: "authorize", mine: null });
   await connect(pat, id);
   await connect(sam, id);
   expect(await who(owner, id)).toEqual([

@@ -330,7 +330,7 @@ test.each(["shared", "each"] as const)(
   },
 );
 
-test("a tool where each person signs in waits for its client, then for each person's own sign-in, and a client entered from the card wakes the conversation", async () => {
+test("a tool where each person signs in is set up for the workspace once its client is in place, and for the conversation's person once they connect: a client entered wakes nobody", async () => {
   const w = await world();
   const context = w.context;
   const each = async (catalogId: string, name: string) => {
@@ -352,20 +352,23 @@ test("a tool where each person signs in waits for its client, then for each pers
   await signInOwn(context, open.id, context.ownerId);
   expect((await read()).steps).toEqual([steps[0]]);
   expect(await reviewed()).toEqual([mail.id]);
+  expect(await call(router.tools.get, { id: open.id }, { context: await personContext(context, "pat", "member") })).toMatchObject({ signIn: "needed" });
   expect(mail).toMatchObject({ signIn: "needed", oauthStatus: "authorize" });
 
   // The install's own client is one in place.
   const provided = { ...context, tools: createMcpConnector({ appUrl: APP, microsoftClient: { client_id: "install-id", client_secret: "install-s3cret" } }) };
-  expect(await call(router.tools.get, { id: mail.id }, { context: provided })).toMatchObject({ signIn: "needed", oauthStatus: "connected", mine: null });
+  expect(await reviewed(provided)).toEqual([]);
+  expect((await read(provided)).steps).toEqual([steps[0]]);
+  expect(await call(router.tools.get, { id: mail.id }, { context: provided })).toMatchObject({ signIn: "needed", oauthStatus: "authorize", mine: null });
 
   const wakeChat = vi.spyOn(context.engine, "wakeChat").mockResolvedValue(true);
   const client = { clientId: "given-id", clientSecret: "given-s3cret" };
   const { url } = await call(router.tools.authorize, { id: mail.id, client, runId: w.job.runId }, { context });
-  expect(wakeChat.mock.calls).toEqual([[w.job.runId, { kind: "event", event: "settings-saved", toolId: mail.id, name: "Mail" }, context.ownerId]]);
+  expect(await reviewed()).toEqual([]);
   expect((await read()).steps).toEqual([steps[0]]);
   expect(await call(router.tools.get, { id: mail.id }, { context })).toMatchObject({
     signIn: "needed",
-    oauthStatus: "connected",
+    oauthStatus: "authorize",
     mine: { status: "authorize" },
   });
 
@@ -378,7 +381,7 @@ test("a tool where each person signs in waits for its client, then for each pers
   expect(await call(router.tools.get, { id: mail.id }, { context })).toMatchObject({ mine: { error: reason } });
   expect(await w.tool("tools_get", { id: mail.id })).toMatchObject({ ok: true, output: { mine: { status: "authorize", error: null } } });
   expect((await read()).steps).toEqual([steps[0]]);
-  expect(wakeChat).toHaveBeenCalledTimes(1);
+  expect(wakeChat).not.toHaveBeenCalled();
 });
 
 test("settings saved from the setup card wake its conversation once, only when they clear the step; another person's conversation is refused", async () => {

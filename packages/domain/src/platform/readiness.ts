@@ -25,7 +25,7 @@ import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
 import type { SetupRef } from "../messages/record-result.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
-import { type ProvidesClient, signInOf } from "../tools/catalog.ts";
+import { type Mine, type ProvidesClient, signInOf } from "../tools/catalog.ts";
 import { refusedListing } from "../tools/mcp.ts";
 import { signInsOf } from "../tools/store.ts";
 import type { JobIdentity, PlatformApp } from "./call.ts";
@@ -150,11 +150,8 @@ function named(items: ProposalItem[], input: unknown, key: string): string | nul
 }
 
 /** Whether tool `t` is a setup's step: not signed in or set, or set but refused (401, 403) when its actions were listed (a wrong key). A timeout isn't one. `mine`: as its person finds it (`signInOf`). */
-export const blocksSetup = (
-  t: Parameters<typeof signInOf>[0] & { actionsError: string | null },
-  provides: ProvidesClient = {},
-  mine?: Parameters<typeof signInOf>[2],
-): boolean => signInOf(t, provides, mine) === "needed" || refusedListing(t.actionsError);
+export const blocksSetup = (t: Parameters<typeof signInOf>[0] & { actionsError: string | null }, provides: ProvidesClient = {}, mine?: Mine): boolean =>
+  signInOf(t, provides, mine) === "needed" || refusedListing(t.actionsError);
 
 const toolStep = (t: typeof tools.$inferSelect, signIn: ReturnType<typeof signInOf>): SetupStep => ({
   kind: t.auth === "oauth" ? "tool-sign-in" : "tool-settings",

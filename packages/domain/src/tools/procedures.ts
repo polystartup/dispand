@@ -563,11 +563,6 @@ const authorize = memberProcedure
         return ended!;
       });
       reviewed = reviewToken(now);
-      // Where each person signs in, the client was the tool's whole step: done here, never by the callback, which connects one person.
-      if (input.runId && now.signInMode === "each" && blocksSetup(row, context.tools) && !blocksSetup(now, context.tools))
-        await context.engine
-          .wakeChat(input.runId, { kind: "event", event: "settings-saved", toolId: row.id, name: row.name }, context.actorId)
-          .catch((error: unknown) => logError("setup wake failed", error, { ref: input.runId }));
     }
     const mine = now.signInMode === "each" ? await ownSignIn(context, now) : undefined;
     const store = mine ? personStore(context.db, context.secrets, now, mine) : oauthStore(context.db, context.secrets, now);
