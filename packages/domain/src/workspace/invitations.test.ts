@@ -468,7 +468,7 @@ function mailing(db: Awaited<ReturnType<typeof ownerContext>>["db"], answer: () 
 const invitedDetails = async (db: Awaited<ReturnType<typeof ownerContext>>["db"]) =>
   (await db.select({ details: audit.details }).from(audit).where(eq(audit.action, "workspace.invited")).orderBy(audit.id)).map((r) => r.details);
 
-test("an install that sends mail is given the invitation once made, at each issue, and its Audit row says it was e-mailed", async () => {
+test("an install that sends mail is given the invitation once made, at each issue, and its Audit row says nothing of the e-mail", async () => {
   const { api, context, pat, scope } = await fixture();
   const { db, ownerId } = context;
   await db.update(user).set({ language: "fr" }).where(eq(user.id, ownerId));
@@ -489,7 +489,7 @@ test("an install that sends mail is given the invitation once made, at each issu
   ]);
   const second = await issue();
   expect(mails.map((m) => m.link)).toEqual([first, second].map((i) => `https://dispand.test/invitation#${i.token}`));
-  expect(await invitedDetails(db)).toEqual([{ emailed: true }, { emailed: true }]);
+  expect(await invitedDetails(db)).toEqual([{}, {}]);
   await expect(call(api.acceptInvitation, { token: second.token }, { context: pat })).resolves.toMatchObject(scope);
 });
 
@@ -548,6 +548,6 @@ test("an invitation to several workspaces sends one e-mail naming each with its 
       committed: 2,
     },
   ]);
-  expect(await invitedDetails(context.db)).toEqual([{ emailed: true }, { emailed: true }]);
+  expect(await invitedDetails(context.db)).toEqual([{}, {}]);
   expect(await call(router.organization.invite, { email: "PAT@example.test", workspaces: picked }, { context: owner })).toMatchObject({ emailed: "off" });
 });

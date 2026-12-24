@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, gt, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { recordAudit, recordEmailed } from "../audit/record.ts";
+import { recordAudit } from "../audit/record.ts";
 import { withIdentity } from "../auth.ts";
 import type { Db, Tx } from "../db/client.ts";
 import {
@@ -43,8 +43,8 @@ function auditChange(
   return recordAudit(tx, { workspaceId, ownerId: userId, actor: { type: "user", userId }, action, resource: { type: "workspace", id: workspaceId } });
 }
 
-/** An invitation just made, with its raw token and the ids of its Audit rows. */
-type Made = { email: string; token: string; expiresAt: Date; workspaces: { workspaceId: string; role: "manager" | "member" }[]; audited: string[] };
+/** An invitation just made, with its raw token. */
+type Made = { email: string; token: string; expiresAt: Date; workspaces: { workspaceId: string; role: "manager" | "member" }[] };
 
 /**
  * Sends the invitation by e-mail where the install does (`inviteEmail`), and says how it went. Call it after the
@@ -55,12 +55,16 @@ async function emailInvitation(context: InitialContext & { ownerId: string }, ma
   let emailed: "sent" | "limited" | "failed" = "failed";
   try {
     const [inviter] = await context.db.select({ id: user.id, name: user.name, language: user.language }).from(user).where(eq(user.id, context.ownerId));
-    const ids = made.workspaces.map((w) => w.workspaceId);
     const named = await context.db
       .select({ id: workspaces.id, name: workspaces.name, organizationName: organizations.name })
       .from(workspaces)
       .innerJoin(organizations, eq(organizations.id, workspaces.organizationId))
-      .where(inArray(workspaces.id, ids));
+      .where(
+        inArray(
+          workspaces.id,
+          made.workspaces.map((w) => w.workspaceId),
+        ),
+      );
     emailed = await context.inviteEmail({
       email: made.email,
       organizationName: named[0]!.organizationName,
@@ -74,7 +78,6 @@ async function emailInvitation(context: InitialContext & { ownerId: string }, ma
     logError("invitation e-mail failed", err);
   }
   annotate({ "dispand.invitation.emailed": emailed });
-  if (emailed === "sent") await recordEmailed(context.db, made.audited);
   return emailed;
 }
 
@@ -83,7 +86,7 @@ export const invite = signedInProcedure
   .input(Scope.extend({ email: Email, role }))
   .handler(({ context, input }) =>
     asManager(context.db, context.ownerId, input, async () => {
-      const { audited, ...made } = await context.db.transaction(async (tx) => {
+      const made = await context.db.transaction(async (tx) => {
         await requireManager(tx, context.ownerId, input);
         const id = newId("inv");
         const token = randomBytes(32).toString("base64url");
@@ -101,10 +104,10 @@ export const invite = signedInProcedure
           .values({ ...fields, email: input.email, workspaceId: input.workspaceId })
           .onConflictDoUpdate({ target: [workspaceInvitations.workspaceId, workspaceInvitations.email], set: fields })
           .returning({ expiresAt: workspaceInvitations.expiresAt });
-        const audited = [await auditChange(tx, context.ownerId, input.workspaceId, "workspace.invited")];
-        return { id, token, expiresAt: row!.expiresAt, audited };
+        await auditChange(tx, context.ownerId, input.workspaceId, "workspace.invited");
+        return { id, token, expiresAt: row!.expiresAt };
       });
-      return { ...made, emailed: await emailInvitation(context, { ...made, email: input.email, workspaces: [input], audited }) };
+      return { ...made, emailed: await emailInvitation(context, { ...made, email: input.email, workspaces: [input] }) };
     }),
   );
 
@@ -122,7 +125,7 @@ const Picked = z
  */
 export const inviteToWorkspaces = orgOwnerProcedure.input(z.object({ email: Email, workspaces: Picked })).handler(async ({ context, input }) => {
   const { organizationId } = context.access;
-  const { audited, ...made } = await context.db.transaction(async (tx) => {
+  const made = await context.db.transaction(async (tx) => {
     if (!(await authorizeOrganization(tx, context.ownerId, organizationId))) throw missing();
     const ids = input.workspaces.map((w) => w.workspaceId);
     const found = await tx
@@ -160,11 +163,10 @@ export const inviteToWorkspaces = orgOwnerProcedure.input(z.object({ email: Emai
         },
       })
       .returning({ id: workspaceInvitations.id, workspaceId: workspaceInvitations.workspaceId, expiresAt: workspaceInvitations.expiresAt });
-    const audited: string[] = [];
-    for (const row of rows) audited.push(await auditChange(tx, context.ownerId, row.workspaceId, "workspace.invited"));
-    return { token, expiresAt: rows[0]!.expiresAt, invitations: rows.map(({ id, workspaceId }) => ({ id, workspaceId })), audited };
+    for (const row of rows) await auditChange(tx, context.ownerId, row.workspaceId, "workspace.invited");
+    return { token, expiresAt: rows[0]!.expiresAt, invitations: rows.map(({ id, workspaceId }) => ({ id, workspaceId })) };
   });
-  return { ...made, emailed: await emailInvitation(context, { ...made, email: input.email, workspaces: input.workspaces, audited }) };
+  return { ...made, emailed: await emailInvitation(context, { ...made, email: input.email, workspaces: input.workspaces }) };
 });
 
 export const invitations = signedInProcedure

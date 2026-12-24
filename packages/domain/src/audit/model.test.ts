@@ -51,7 +51,6 @@ test("audit details still refuse any other text value, and amounts that aren't w
     { spent: -1 },
     { limit: "5000" },
     { note: "hello" },
-    { emailed: "sam@example.com" },
   ])
     expect(AuditDetails.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
 });

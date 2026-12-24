@@ -310,7 +310,6 @@
     "operation": "Operation",
     "scope": "Scope",
     "status": "Status",
-    "emailed": "Sent by e-mail",
     "role": "Role",
     "elementKind": "Element kind",
     "harnessKind": "Harness kind",
