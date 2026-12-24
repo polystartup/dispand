@@ -297,7 +297,9 @@ const create = memberProcedure
     return toWidget(row);
   });
 
-const UpdateConfig = z.union([GridConfig.extend({ sort: TableConfig.shape.sort }), NumberConfig]);
+/** An update names its filters, even none: the default a new widget starts with would erase those it has. */
+const filters = NumberConfig.shape.filters.unwrap();
+const UpdateConfig = z.union([GridConfig.extend({ sort: TableConfig.shape.sort }), NumberConfig.extend({ filters })]);
 
 /** Renames a widget, or sets what a widget over a table shows (`config`, checked against its table). */
 const update = memberProcedure

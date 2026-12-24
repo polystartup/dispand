@@ -267,6 +267,8 @@ test("a number widget keeps its filters and its measure, checked as a total's ar
   expect(await update(sum.id, max)).toEqual({ ...sum, config: max });
   await refused(update(sum.id, filtered), "data.query.fieldGone");
   await refused(update(sum.id, { filters: [], measure: { op: "min", fieldId: name.id } }), "data.summary.notNumber");
+  // Without its filters, the settings would erase them.
+  await expect(update(sum.id, { measure: { op: "count" } })).rejects.toMatchObject({ code: "BAD_REQUEST" });
   // Another type's settings are refused, both ways.
   await refused(update(sum.id, { fieldIds: [price.id] }), "pages.otherSettings");
   const grid = await call(router.widgets.create, { pageId: page.id, type: "grid", tableId: table.id, config: { fieldIds: [price.id] } }, { context });
