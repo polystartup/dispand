@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ChevronLeft, Ellipsis, Trash2, Zap } from "lucide-react";
@@ -20,10 +19,9 @@ import { type DataSearch, parseDataSearch, toDataSearch } from "../lib/data-sear
 import { orpc } from "../lib/api.ts";
 import { usePageTitle } from "../lib/page-title.ts";
 import { refused } from "../lib/run-watch.ts";
+import { isNotFound } from "../lib/refusal.ts";
 import { isReader, managesWorkspace } from "../lib/roles.ts";
 import { useWorkspaces } from "../lib/workspace.tsx";
-
-const isNotFound = (error: unknown) => error instanceof ORPCError && error.code === "NOT_FOUND";
 
 const TABS = ["rows", "triggers", "memory"] as const;
 
@@ -167,8 +165,8 @@ function TablePage() {
   const setQuery = (next: RowQuery) => void navigate({ to: ".", search: (prev) => toDataSearch(next, prev), replace: true });
   const openRow = useCallback((id: string | undefined) => void navigate({ to: ".", search: (prev) => ({ ...prev, row: id }) }), [navigate]);
 
-  // A table that went managers only under a member is, to them, one that isn't there.
-  if (table.error && !table.data && isNotFound(table.error)) return <TableGone />;
+  // A table that went managers only under a member is, to them, one that isn't there: what was read of it goes too.
+  if (isNotFound(table.error)) return <TableGone />;
   if (refused(table.error) || (table.error && !table.data))
     return (
       <p role="alert" className="text-[14px] text-danger">

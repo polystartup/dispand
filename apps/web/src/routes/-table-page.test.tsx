@@ -2,7 +2,7 @@
 import "../test/jsdom-shims.ts";
 import { ORPCError } from "@orpc/client";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
@@ -73,4 +73,25 @@ test("a table that went managers only under a member reads as one that isn't the
   );
   expect((await screen.findByRole("alert")).textContent).toContain("This table doesn't exist or you can't open it.");
   expect(screen.getByRole("link", { name: "Go to Data" }).getAttribute("href")).toBe("/settings/data");
+});
+
+test("a table open on a member's screen goes once it is refused: its name and grid with it", async () => {
+  fake.tables.get.mockResolvedValue(tableView({ id: "t", name: "Salaries" }));
+  search = {};
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
+  const Page = Route.options.component as () => React.JSX.Element;
+  render(
+    <QueryClientProvider client={client}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Rows grid")).toBeTruthy();
+  fake.tables.get.mockRejectedValue(new ORPCError("NOT_FOUND", { message: "x" }));
+  await act(async () => {
+    await client.refetchQueries();
+  });
+  expect(screen.getByRole("alert").textContent).toContain("This table doesn't exist or you can't open it.");
+  expect(screen.queryByText("Rows grid")).toBeNull();
+  expect(screen.queryByText("Salaries")).toBeNull();
+  expect(screen.queryByDisplayValue("Salaries")).toBeNull();
 });

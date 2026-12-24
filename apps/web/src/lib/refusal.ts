@@ -16,3 +16,6 @@ export const answeredByAnother = (onDone?: OnDone) => (error: unknown) => {
   const by = answeredFirst(error);
   if (by) onDone?.(by, true);
 };
+
+/** Whether the server says there is no such thing, or not for this person: what was read of it before must go from the screen. */
+export const isNotFound = (e: unknown): boolean => (e as { code?: unknown } | null)?.code === "NOT_FOUND";

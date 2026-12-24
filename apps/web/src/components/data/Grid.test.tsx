@@ -667,3 +667,42 @@ test("Download CSV reads every row the view shows, page by page, and saves them 
   expect(lines).toHaveLength(503);
   expect(lines[501]).toBe("R500");
 });
+
+const payer: FieldSchema = { id: "f_payer", name: "Payer", type: "reference", choices: [], referencesTableId: "tbl_2" };
+const hiddenLink = { id: "row_1", tableId: "tbl_1", values: { f_payer: "row_secret" }, createdAt: new Date(), updatedAt: new Date() };
+
+test("a link to a row of a table only managers open can't be edited or cleared, by mouse or keyboard", async () => {
+  const user = setup([payer], undefined, undefined, undefined, [hiddenLink]);
+  fake.rows.list.mockResolvedValue({
+    ...page([hiddenLink]),
+    references: { row_secret: { label: "", tableId: "tbl_2", managersOnly: true, hidden: true } },
+  });
+  const cell = (await screen.findByText("Hidden row")).closest("td")!;
+  expect(cell.getAttribute("aria-readonly")).toBe("true");
+  await user.click(cell);
+  await user.click(cell);
+  await user.dblClick(cell);
+  expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+  await user.keyboard("{Enter}");
+  expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+  await user.keyboard("{Backspace}{Delete}");
+  expect(fake.rows.update).not.toHaveBeenCalled();
+  expect(screen.getByText("Hidden row")).toBeTruthy();
+});
+
+test("a table refused while a cell is selected is read again at once", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const user = setup([text("f_name", "Name")], undefined, undefined, client, [saved]);
+  let refuse!: (error: Error) => void;
+  fake.rows.stream.mockResolvedValue(
+    (async function* () {
+      await new Promise((_, reject) => (refuse = reject));
+      yield* [];
+    })() as never,
+  );
+  await user.click(await screen.findByText("Dispand"));
+  await waitFor(() => expect(refuse).toBeTruthy());
+  const invalidate = vi.spyOn(client, "invalidateQueries");
+  refuse(Object.assign(new Error("gone"), { code: "NOT_FOUND" }));
+  await waitFor(() => expect(invalidate.mock.calls.map(([filters]) => (filters!.queryKey as string[][])[0]!.join("."))).toContain("tables.get"));
+});
