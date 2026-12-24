@@ -15,6 +15,7 @@ const auth = vi.hoisted(() => ({
 vi.mock("../lib/auth-call.ts", () => ({
   signIn: vi.fn(async () => {
     auth.current = { ...auth.current, user: { email: "ada@example.com" } };
+    return { needsCode: false };
   }),
   authErrorMessage: () => "",
   saveLastWorkspace: async () => null,

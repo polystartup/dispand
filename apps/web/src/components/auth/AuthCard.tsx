@@ -48,9 +48,13 @@ export function SubmitButton({ busy, children }: { busy: boolean; children: Reac
   );
 }
 
-export function FormError({ message }: { message: string | null }) {
+// A stable callback ref: the error takes the focus once, as it appears.
+const focusOnce = (element: HTMLElement | null) => element?.focus();
+
+/** `id`, for the field it is about (`aria-describedby`); `focus` moves the focus to it. */
+export function FormError({ message, id, focus }: { message: string | null; id?: string; focus?: boolean }) {
   return message ? (
-    <p role="alert" className="text-[13px] text-danger">
+    <p role="alert" id={id} ref={focus ? focusOnce : undefined} tabIndex={focus ? -1 : undefined} className="text-[13px] text-danger">
       {message}
     </p>
   ) : null;
