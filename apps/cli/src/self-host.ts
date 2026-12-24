@@ -68,8 +68,8 @@ export function atLeast(version: string, min: string) {
   return true;
 }
 
-/** Quotes and comments are left out of the values, as Compose does. */
-export const readEnv = (text: string) => parseEnv(text) as Record<string, string>;
+/** Quotes and comments are left out of the values, as Compose does. After `A= `, parseEnv takes the next line as the value. */
+export const readEnv = (text: string) => parseEnv(text.replace(/[ \t]+$/gm, "")) as Record<string, string>;
 
 /** Secrets as `install.md` makes them: the database password in hex (it goes in a URL), the key 32 bytes in base64. */
 function newEnv(project: string, port: number) {

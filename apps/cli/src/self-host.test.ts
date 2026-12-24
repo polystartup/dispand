@@ -87,6 +87,17 @@ test.each([`"3080"`, `'3080'`, "3080 # mine"])("a rerun reads DISPAND_PORT=%s as
   expect(opened).toEqual(["http://127.0.0.1:3080/setup"]);
 });
 
+test.each([" ", "\t", " \r"])("a rerun reads the line after an emptied setting that ends in %j", async (blank) => {
+  const dir = newDir();
+  await selfHost(fake().io, options(dir));
+  const path = join(dir, ".env");
+  writeFileSync(path, readFileSync(path, "utf8").replace("DISPAND_PORT=", `DISPAND_SKILLS_DIRECTORY=${blank}\nDISPAND_PORT=`));
+
+  const { io, opened } = fake();
+  await selfHost(io, options(dir));
+  expect(opened).toEqual(["http://127.0.0.1:3080/setup"]);
+});
+
 test("a stopped install is started after asking; a run cut short before its compose files gets them", async () => {
   const dir = newDir();
   await selfHost(fake().io, options(dir));
