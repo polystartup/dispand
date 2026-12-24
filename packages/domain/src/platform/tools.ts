@@ -1358,6 +1358,8 @@ export const NOT_TOOLS: string[] = [
   "questions.setups",
   // The Inbox's Stuck group: a person's, never a Job's.
   "questions.stuck",
+  // What they come back to: a person's own Inbox view.
+  "questions.away",
   "tools.installFromCatalog",
   "tools.fillSettings",
   // What polls may read: the owner's choice, never an agent's.

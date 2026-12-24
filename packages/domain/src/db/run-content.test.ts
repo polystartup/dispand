@@ -71,6 +71,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/push/items.ts", "the conditions and sentence a notice uses, never a question's text"],
   ["packages/domain/src/notifications/email.ts", PERSON],
   ["packages/domain/src/questions/answer.ts", PERSON],
+  ["packages/domain/src/questions/away.ts", "names, ids, times and counts of what is the asking person's, never a run's words"],
   ["packages/domain/src/questions/consent.ts", PERSON],
   ["packages/domain/src/questions/own-inbox.ts", RULE],
   ["packages/domain/src/questions/procedures.ts", RULE],

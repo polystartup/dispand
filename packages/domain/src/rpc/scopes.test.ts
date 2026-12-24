@@ -146,6 +146,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "profile.get",
     "profile.update",
     "questions.acknowledge",
+    "questions.away",
     "questions.letGoOn",
     "questions.mute",
     "questions.setups",

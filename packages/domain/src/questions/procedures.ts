@@ -40,11 +40,13 @@ import { message } from "../messages/index.ts";
 import { inStreamScope, untilRefused, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
 import { type Access, authorize, hasRole } from "../workspace/authorize.ts";
+import { awaySummary } from "./away.ts";
 import { failingPolls, heldRunners, lostSignIns } from "./stuck.ts";
 import { answerItem, inbox, ofWorkspace } from "./answer.ts";
 import { awaitingConsentOf, waitingFor, waitingTotal } from "./waiting.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
 import { JOB } from "../triggers/model.ts";
+import { knownTimezone } from "../workflows/schedule.ts";
 
 type ListingContext = {
   db: Db;
@@ -427,6 +429,15 @@ const stuck = memberProcedure.use(notJob).handler(async ({ context }) => ({
   polls: await failingPolls(context.db, context.actorId, context.access),
 }));
 
+/** What the person comes back to (`awaySummary`): theirs alone, after the Inbox's own check at use. */
+const away = memberProcedure
+  .use(notJob)
+  .input(z.object({ since: z.date(), timeZone: z.string().max(64).refine(knownTimezone, "workflows.schedule.unknownTimezone") }))
+  .handler(async ({ input, context }) => {
+    await checkListed(context);
+    return awaySummary(context.db, { userId: context.actorId, workspaceId: context.access.workspaceId }, { ...input, now: context.now?.() });
+  });
+
 const countPending = memberProcedure.handler(({ context }) => pendingCount(context));
 
 /** The pending count as it is, then again after every change while the client listens. */
@@ -649,4 +660,4 @@ const stopJobLimit = memberProcedure
     return { jobs: stopped.length };
   });
 
-export const questions = { list, notices, setups, stuck, count: countPending, stream, answer, consent, acknowledge, mute, letGoOn, stopJobLimit };
+export const questions = { list, notices, setups, stuck, away, count: countPending, stream, answer, consent, acknowledge, mute, letGoOn, stopJobLimit };
