@@ -72,6 +72,7 @@ function rowName(row: Row, field: FieldSchema | undefined, files: Page["attachme
   const value = (field && row.values[field.id]) ?? null;
   if (!field || value === null) return "";
   if (Array.isArray(value)) return value.map((id) => files[id]?.name ?? id).join(", ");
+  if (field.type === "long-text") return String(value).split("\n")[0];
   return field.type === "reference" ? references[String(value)]?.label : cellText(field, value);
 }
 

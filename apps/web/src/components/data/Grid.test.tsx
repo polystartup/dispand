@@ -428,6 +428,14 @@ describe("from the keyboard and to a screen reader", () => {
     expect(document.activeElement).toBe(control);
   });
 
+  test("a row whose first field is a long text is named by its first line, as the grid shows it", async () => {
+    const notes: FieldSchema = { id: "f_notes", name: "Notes", type: "long-text", choices: [] };
+    setup([notes], undefined, undefined, undefined, [{ ...saved, values: { f_notes: "Call Ada\nShe asked for a quote.\nThen write to her." } }]);
+    expect((await screen.findByRole("rowheader")).textContent).toBe("Call Ada");
+    expect(screen.getByRole("button", { name: /^Open row/ }).getAttribute("aria-label")).toBe("Open row: Call Ada");
+    expect(screen.getByRole("checkbox", { name: /^Select row/ }).getAttribute("aria-label")).toBe("Select row: Call Ada");
+  });
+
   test("a row whose first field is a reference is named by the row it points to", async () => {
     const client: FieldSchema = { id: "f_client", name: "Client", type: "reference", choices: [], referencesTableId: "tbl_clients" };
     fake.rows.stream.mockResolvedValue((async function* () {})());
