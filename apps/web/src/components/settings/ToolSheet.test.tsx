@@ -376,3 +376,30 @@ test.each(["FORBIDDEN", "BAD_REQUEST"])("a %s refusal of a save shows the server
   await user.click(screen.getByRole("button", { name: "Add server" }));
   expect((await screen.findByRole("alert")).textContent).toBe("Only a manager of this workspace can do this.");
 });
+
+test.each([
+  ["name", "Reset Name to the plugin's", { name: "Their mail" }, "Name", "Their mail"],
+  ["transport", "Reset Transport to the plugin's", { transport: "sse" }, "Transport", "SSE"],
+])("a reset %s comes from the tool as it is now, and the rest of what is typed stays", async (field, button, change, label, shown) => {
+  const mine = { ...toolRow({ url: "https://mine.example.com/mcp", overridden: [field] }), plugin: { id: "plugin_1", name: "law-firm" } };
+  const now = { ...mine, ...change, overridden: [] };
+  fake.tools.pollable.mockResolvedValue([]);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ToolSheet tool={mine as never} onClose={() => {}} onSaved={() => {}} />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.clear(screen.getByLabelText("URL"));
+  await user.type(screen.getByLabelText("URL"), "https://typed.example.com/mcp");
+  fake.plugins.resetOverride.mockImplementation(async () => {
+    client.setQueryData(orpc.tools.list.queryKey(), [now] as never);
+    return { overridden: [] };
+  });
+  await user.click(screen.getByRole("button", { name: button }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: button })).toBeNull());
+  const control = screen.getAllByLabelText(label).at(0)!;
+  expect((control as HTMLInputElement).value || control.textContent).toContain(shown);
+  expect(screen.getByLabelText<HTMLInputElement>("URL").value).toBe("https://typed.example.com/mcp");
+});
