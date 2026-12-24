@@ -95,13 +95,20 @@ test("a refused request goes back to the client at once; a broken one says to st
   expect(await screen.findByText("This connection request can't be used. Go back to Claude and press Connect again.")).toBeTruthy();
 });
 
-test("a press refused for its workspace says so; one already used reads the request again; no workspace leaves Connect off", async () => {
+test("a press refused for its workspace says so, a paused one with its sentence; one already used reads the request again; no workspace leaves Connect off", async () => {
   mount(ready(), { refused: "workspace" });
   const connect = await screen.findByRole<HTMLButtonElement>("button", { name: "Connect" });
   await waitFor(() => expect(connect.disabled).toBe(false));
   fireEvent.click(connect);
   expect(await screen.findByRole("alert")).toBeTruthy();
   expect(screen.getByText("That didn't work. Try again.")).toBeTruthy();
+  cleanup();
+
+  mount(ready(), { refused: "held" });
+  const paused = await screen.findByRole<HTMLButtonElement>("button", { name: "Connect" });
+  await waitFor(() => expect(paused.disabled).toBe(false));
+  fireEvent.click(paused);
+  expect((await screen.findByRole("alert")).textContent).toContain("is paused for a few minutes. You can read everything, but not change anything.");
   cleanup();
 
   const used = mount(ready(), { refused: "used" });

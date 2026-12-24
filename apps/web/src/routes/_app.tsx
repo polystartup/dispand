@@ -7,6 +7,7 @@ import { DispandWordmark } from "../components/shell/DispandWordmark.tsx";
 import { usePendingQuestionsStream } from "../components/shell/NotificationsBell.tsx";
 import { WhatWaitsHost } from "../components/spending/WhatWaits.tsx";
 import { ChatSessionsProvider } from "../lib/chat-sessions.tsx";
+import { HeldNotice } from "../components/shell/HeldNotice.tsx";
 import { NoWorkspace } from "../components/shell/NoWorkspace.tsx";
 import { isWorkspaceSearchShortcut, WorkspaceSearch } from "../components/shell/WorkspaceSearch.tsx";
 import { Sidebar } from "../components/shell/Sidebar.tsx";
@@ -169,6 +170,8 @@ function Shell() {
             <SheetDescription className="sr-only">{t("navigation")}</SheetDescription>
             <Sidebar user={user} onNavigate={() => setOpen(false)} onSearch={openSearch} />
           </SheetContent>
+
+          <HeldNotice />
 
           <main
             tabIndex={-1}
