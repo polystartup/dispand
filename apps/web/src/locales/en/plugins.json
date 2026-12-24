@@ -75,7 +75,8 @@
     "notImportedNote": "Dispand never brings in what would run code you haven't approved, nor files a skill can't hold.",
     "installing": "Installing…",
     "submit": "Install",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "titleAt": "Install {{name}} · {{sha}}"
   },
   "discover": {
     "title": "Discover",
@@ -192,7 +193,8 @@
       "title": "Malware found in the installed version",
       "text": "A scan of the version you installed found malware: {{kinds}}. It is still installed, and agents given it still use it. Remove it now, unless you know why this is wrong.",
       "textNative": "A scan of the version you installed found malware: {{kinds}}. Its native version no longer loads in new sessions; sessions already running keep it until they end. Its skills stay with the agents given them. Remove it now, unless you know why this is wrong.",
-      "told": "Managers have been told."
+      "told": "Managers have been told.",
+      "update": "Update to <0>{{sha}}</0>"
     },
     "withheld": {
       "works": "Its skills, agents and tools still work; sessions already running keep its native code until they end.",
@@ -355,7 +357,8 @@
     "updating": "Updating…",
     "submit": "Update",
     "cancel": "Cancel",
-    "stemTable": "{{assistant}} picks which of these changes apply after the update. One that removes values waits for your approval; what it leaves out is declined, as an unticked box."
+    "stemTable": "{{assistant}} picks which of these changes apply after the update. One that removes values waits for your approval; what it leaves out is declined, as an unticked box.",
+    "titleAt": "Update {{name}} to {{sha}}"
   },
   "skillSheet": {
     "notText": "{{path}} isn't text: it can be removed, not edited here",
@@ -499,7 +502,14 @@
       "waitUpdateOnly": "Update turns on when the scan finishes.",
       "waitNative": "Approve turns on when the scan finishes.",
       "unscanned": "Install without a scan…",
-      "unscannedUpdate": "Update without a scan…"
+      "unscannedUpdate": "Update without a scan…",
+      "scanned": "Install the scanned version",
+      "scannedUpdate": "Update to the scanned version",
+      "scannedDetail": "{{sha}} · scanned {{date}} · {{summary}}",
+      "scannedNote": "An earlier version, with a finished scan. Update will offer the newest once it is scanned.",
+      "wait": "Or wait: Install turns on when the scan finishes.",
+      "waitUpdate": "Or wait: Update turns on when the scan finishes.",
+      "relisted": "This version reads differently under the marketplace's listing today, so its scan doesn't apply."
     },
     "finishedMeanwhile": "Its scan finished while you were choosing. Read what it found, then go on.",
     "unconfirmedMalware": "A first review found what looks like malware here; it couldn't be confirmed. Look closely before going on.",
