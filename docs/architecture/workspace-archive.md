@@ -280,7 +280,7 @@ import writes depends on what the receiving install already holds, and isn't sai
 | `organizations` | `or1` | At most one: its name, its limit on files (`null` for none) and the three retention periods. Who is in it is with each person |
 | `enrollments` | `en1` | A person's own subscription on a runner's CLI, with its plan's limits as last reported |
 | `personalGrants` | `ps1` | What lets a step spend one, for minutes |
-| `clients` ° | `cl1` | An AI app, by its `identifier` (its `client_id`), as its own document describes it |
+| `clients` ° | `cl1` | An AI app, by its `identifier` (its `client_id`), as its own document describes it. Its keys (`jwks`) are the text the product stores, not checked as JSON |
 | `resources`, `clientResources` | `rs1`, `cr1` | What tokens are for: the install's `/mcp`, by its whole address; and which app may ask for it |
 | `connections` | `cg1` | A person's connection of an app to the workspace, ended or not: `connector_grants` |
 | `refreshTokens` °, `accessTokens` ° | `rt1`, `at1` | A token by its hash, the connection it acts for (`connectionId`) and the addresses it is for (`resources`) |

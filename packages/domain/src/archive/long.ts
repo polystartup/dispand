@@ -71,7 +71,7 @@ export const LONG: Partial<Record<Kind, Record<string, Long>>> = {
   eventFires: { message: TOLD },
   polls: { message: TOLD },
   accounts: { accessToken: GIVEN, refreshToken: GIVEN, idToken: GIVEN },
-  clients: { jwks: MADE, metadata: MADE },
+  clients: { jwks: FREE, metadata: MADE },
   resources: { customClaims: MADE, metadata: MADE },
   clientResources: { metadata: MADE },
   refreshTokens: { confirmation: MADE },

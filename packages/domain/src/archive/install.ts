@@ -118,7 +118,8 @@ const ClientRecord = only({
   backchannelLogoutSessionRequired: Whether,
   tokenEndpointAuthMethod: Said.nullable(),
   applicationType: Said.nullable(),
-  jwks: Json.nullable(),
+  /** JSON, but as its document has it: it may hold what the database's own can't (`\u0000`). */
+  jwks: Apart(StorableText(MAX_INLINE)).nullable(),
   jwksUri: Said.nullable(),
   grantTypes: Listed.nullable(),
   responseTypes: Listed.nullable(),

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import { call } from "@orpc/server";
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
@@ -38,7 +38,7 @@ import { agentsWithTables } from "../platform/rights.ts";
 import { removeRunContent } from "../retention/runs.ts";
 import { ORGANIZATION_HEADER } from "../workspace/authorize.ts";
 import { router } from "../rpc/router.ts";
-import { approveAs, jobIdentity, ownerContext, pendingQuestion, personContext, runEnded, runnerWithClis, whenRun } from "../runners/test-support.ts";
+import { approveAs, harnessIn, jobIdentity, ownerContext, pendingQuestion, personContext, runEnded, runnerWithClis, whenRun } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import { confirmEnrollment } from "../runners/subscriptions.ts";
 import { contentDigest } from "@dispand/runner-protocol/digest";
@@ -2582,6 +2582,38 @@ test("how people sign in, a runner's token, a subscription, a connected app and 
   // What the history named by it is gone, one thing everywhere.
   const gone = after.history.steps.find((s) => s.placement !== null)!.placement;
   expect(gone).toMatchObject({ enrollmentId: expect.stringMatching(/^x\d+$/) });
+});
+
+test("an app a member connects whose keys hold what JSON writes and no JSON of the database can", async () => {
+  const base = await ownerContext();
+  const { publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const client = "https://app.example.com/client.json";
+  const keys = (note: string) => ({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: note }] });
+  const auth = createAuth(base.db, {
+    ...{ baseURL: "https://dispand.example.com", secret: "test-secret-test-secret-test-secret", rateLimit: false },
+    fetchClientDocument: async () =>
+      Response.json({
+        ...{ client_id: client, client_name: "An app", redirect_uris: [CALLBACK], jwks: keys("\u0000 \ud800") },
+        ...{ token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] },
+      }),
+  });
+  const context = { ...base, auth };
+  await harnessIn(context.db, context.workspaceId, context.ownerId);
+  const bob = await personContext(context, "bob", "member");
+  const app = { ...context, authDb: context.db, appUrl: "https://dispand.example.com" };
+  const request = {
+    ...{ response_type: "code", client_id: client, redirect_uri: CALLBACK, scope: "offline_access", resource: `${app.appUrl}/mcp` },
+    ...{ code_challenge_method: "S256", code_challenge: createHash("sha256").update("v".repeat(43)).digest("base64url") },
+  };
+  const begun = beginConnect(app, new URL(`${app.appUrl}/connect/authorize?${new URLSearchParams(request).toString()}`), null)!;
+  const cookie = `${bob.headers.get("cookie")}; ${begun.setCookies[0]!.split(";")[0]}`;
+  const pressed = await pressConnect(app, begun.handle, new Headers({ cookie, origin: app.appUrl }), { workspaceId: context.workspaceId });
+  expect(pressed).toMatchObject({ url: expect.stringContaining("code=") });
+  const stored = JSON.stringify(keys("\u0000 \ud800"));
+  expect((await context.db.select().from(db.oauthClient))[0]!.jwks).toBe(stored);
+  const { install, repairs } = await exported(context);
+  expect(install.clients.map((c) => c.jwks)).toEqual([stored]);
+  expect(repairs).toEqual([]);
 });
 
 const AS_MADE = "Every procedure that makes or changes one parses it with this same schema, and nothing else writes it";
