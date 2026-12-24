@@ -15,6 +15,7 @@ import {
   type Transport,
   UnauthorizedError,
   auth as startAuthorization,
+  extractWWWAuthenticateParams,
   type OAuthClientProvider,
 } from "@modelcontextprotocol/client";
 import type { Server } from "@modelcontextprotocol/server";
@@ -49,7 +50,7 @@ export const refusedListing = (actionsError: string | null) => {
   if (actionsError === null) return false;
   const text = storedText(actionsError);
   return "key" in text
-    ? text.key === "tools.fail.refusedHeaders" && [401, 403].includes(Number(text.values?.status))
+    ? text.key === "tools.fail.needsScope" || (text.key === "tools.fail.refusedHeaders" && [401, 403].includes(Number(text.values?.status)))
     : /refused the request \((?:401|403)\)/.test(actionsError);
 };
 
@@ -200,12 +201,16 @@ function saidIn(body: unknown, clean: <T>(value: T) => T): string | undefined {
   return plain ? storable(plain.length > MAX_SAID ? `${plain.slice(0, MAX_SAID)}…` : plain) : undefined;
 }
 
+/** A `403 insufficient_scope`: an OAuth tool has no headers to check, its sign-in needs the missing permission. */
+const scopeRefused = (host: string, oauth: boolean) => new ToolError(oauth ? "tools.fail.needsScope" : "tools.fail.refusedHeaders", { host, status: 403 });
+
 /**
  * The short reason of a failure: never the error's own message, which may quote the server's answer.
- * With `clean` (a listing's or a call's redaction, which knows every secret the connection sent), a
- * status the server refused with also carries what its body says, redacted and bounded (`saidIn`).
+ * `oauth`: the connection has a sign-in. With `clean` (a listing's or a call's redaction, which knows
+ * every secret the connection sent), a status the server refused with also carries what its body says,
+ * redacted and bounded (`saidIn`).
  */
-function reason(error: unknown, host: string, timedOut: boolean, clean?: <T>(value: T) => T): ToolError {
+function reason(error: unknown, host: string, timedOut: boolean, oauth = false, clean?: <T>(value: T) => T): ToolError {
   const chain = causes(error);
   const own = chain.find((e) => e instanceof ToolError);
   if (own) return own;
@@ -214,7 +219,7 @@ function reason(error: unknown, host: string, timedOut: boolean, clean?: <T>(val
   if (timedOut) return new ToolError("tools.fail.timeout", { host });
   // A 2026-07-28 server refusing a call that needs what Dispand doesn't offer (a link for a person to open).
   if (chain.some((e) => e instanceof MissingRequiredClientCapabilityError)) return new ToolError("tools.fail.needsCapability", { host });
-  if (chain.some((e) => e instanceof InsufficientScopeError)) return new ToolError("tools.fail.refusedHeaders", { host, status: 403 });
+  if (chain.some((e) => e instanceof InsufficientScopeError)) return scopeRefused(host, oauth);
   const http = chain.find((e) => e instanceof SdkHttpError);
   if (http) {
     const { status } = http;
@@ -283,7 +288,14 @@ function transportFor(
       ...(authProvider ? { authProvider } : {}),
       ...(auth?.onInsufficientScope ? { onInsufficientScope: auth.onInsufficientScope } : {}),
     };
-    inner = target.transport === "sse" ? new SSEClientTransport(url, options) : new StreamableHTTPClientTransport(url, options);
+    // The SDK's SSE transport tells a refusal for more scope as any other failure: it ends the connection here, with its reason.
+    const sseFetch: typeof globalThis.fetch = async (input, init) => {
+      const response = await fetch(input, init);
+      if (response.status === 403 && extractWWWAuthenticateParams(response).error === "insufficient_scope")
+        connection.fail(scopeRefused(url.host, auth !== undefined));
+      return response;
+    };
+    inner = target.transport === "sse" ? new SSEClientTransport(url, { ...options, fetch: sseFetch }) : new StreamableHTTPClientTransport(url, options);
   }
   return new Proxy(inner, {
     set(t, property, value: unknown) {
@@ -426,7 +438,7 @@ async function withClient<T>(
     const refused = screen.refused();
     if (refused) throw new ToolError(refused.key, { host, ...refused.values });
     if (signal?.aborted) throw new ToolError("tools.fail.cancelled");
-    throw reason(error, host, deadline.aborted, clean);
+    throw reason(error, host, deadline.aborted, auth !== undefined, clean);
   } finally {
     ended.abort();
     both.removeEventListener("abort", onAbort);

@@ -89,7 +89,7 @@ To connect:
 
 Only the person who started the sign-in can finish it, once, within 10 minutes. After that, the page says "This sign-in isn't valid any more: connect the tool again from its page." If it is refused or cancelled, you see "The sign-in was refused or cancelled: connect the tool again." Click **Connect** again.
 
-Dispand renews the sign-in on its own. When the server refuses a renewal, the tool becomes **Re-authorize** and its calls fail with "The sign-in to this tool stopped working: re-authorize it on its page in Settings → Tools." In that message, Settings → Tools means the account menu, then **Plugins**, then the **Tools** tab. A call never starts a sign-in by itself. An action that needs more access than the sign-in has fails alone, with "`<host>` refused the request (403): check the headers.", and the tool stays connected. Tokens and the client secret stay encrypted on the server: the page shows only the client id.
+Dispand renews the sign-in on its own. When the server refuses a renewal, the tool becomes **Re-authorize** and its calls fail with "The sign-in to this tool stopped working: re-authorize it on its page in Settings → Tools." In that message, Settings → Tools means the account menu, then **Plugins**, then the **Tools** tab. A call never starts a sign-in by itself. An action that needs more access than the sign-in has fails alone, with "`<host>` refused the request (403): the sign-in lacks a permission it needs. Re-authorize the tool and allow it.", and the tool stays connected. Tokens and the client secret stay encrypted on the server: the page shows only the client id.
 
 ### A client id and secret
 
@@ -209,6 +209,7 @@ Remove the tool from those first. A tool that came with a [plugin](plugins.md) h
 | "The sign-in to this tool stopped working: re-authorize it on its page in Settings → Tools." | Open the tool from the account menu, then **Plugins**, then the **Tools** tab, and click **Re-authorize**. |
 | "`<host>` refused the request (`<status>`): check the headers." | Check the header name and value. |
 | "`<host>` answered `<status>` and said: “`<message>`”" | The message comes from the server, not Dispand: check what it says in the vendor's own settings or documentation (for example, whether its MCP access is turned on), then refresh the actions. Never give it a password or a key it asks for in that message. |
+| "`<host>` refused the request (403): the sign-in lacks a permission it needs. Re-authorize the tool and allow it." | Open the tool from the account menu, then **Plugins**, then the **Tools** tab, click **Re-authorize**, and accept the permission. If the server doesn't offer it, ask the person who runs that service. |
 | "The server offers more than 200 actions." | Use a server that offers fewer; Dispand lists at most 200. |
 | "`<host>` asked for a confirmation during this call. Dispand gives one only for a call a person approved…" | Turn **Ask before use** on for this action on the agent's page, then run it again and allow it on its Approval. See [When the server asks for a confirmation](#when-the-server-asks-for-a-confirmation). |
 | "`<host>` asked for more than a yes during this call…" or "`<host>` needs something for this call that Dispand doesn't offer…" | The server wants a person to fill in a form or open a link: do the action at that service directly. |
