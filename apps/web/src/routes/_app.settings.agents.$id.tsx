@@ -35,7 +35,8 @@ export const Route = createFileRoute("/_app/settings/agents/$id")({
 function EditAgent() {
   const { t } = useTranslation("agents");
   const { id } = Route.useParams();
-  const { tab, memory, ...filter } = Route.useSearch();
+  // Named one by one: the rest is the root's (`w`).
+  const { tab, memory, status, triggerId, from, to } = Route.useSearch();
   const navigate = Route.useNavigate();
   const agent = useQuery(orpc.agents.get.queryOptions({ input: { id } }));
   // Bumped when a field goes back to its plugin's value: the form starts again from the agent as it is now.
@@ -78,7 +79,7 @@ function EditAgent() {
             <TabsPrimitive.Content value="jobs">
               <JobList
                 agentId={agent.data.id}
-                filter={filter}
+                filter={{ status, triggerId, from, to }}
                 onClear={() => void navigate({ search: (prev) => ({ ...prev, status: undefined, triggerId: undefined, from: undefined, to: undefined }) })}
               />
             </TabsPrimitive.Content>
