@@ -3,9 +3,10 @@ import { expect, test } from "vitest";
 import { heldBytes } from "./checks.ts";
 import { memoryArchive } from "./entries.ts";
 import { holdsSecrets, INSTALL_KINDS, type InstallKind, KINDS, recordsEntry } from "./format.ts";
+import { readArchive } from "./read.ts";
 import { repairsOf } from "./repairs.ts";
 import { DATA, forged, type Forged, HASH, hashOf, history, MARK, put, readBack, readHistory, readModel, refusal, setup, withHistory } from "./test-fixture.ts";
-import { decode, editManifest, forge, forgeRecord, manifestOf, problems } from "./test-support.ts";
+import { all, decode, editManifest, forge, forgeRecord, manifestOf, problems } from "./test-support.ts";
 
 test("what an install ties to its people and its address reads back as written, every kind of it", async () => {
   const archive = await withHistory();
@@ -32,6 +33,21 @@ test("the manifest names the address of the install, which the product serves ov
     await expect(withHistory({ address } as object, out)).rejects.toMatchObject({ say: { values: { record: "address" } } });
     expect(out.bytes.size).toBe(0);
   }
+});
+
+test("an archive without the notifications' key pair is read, and says of each browser that its person turns them on again", async () => {
+  const pushSubscriptions = [1, 2].map((n) => ({ ...history().pushSubscriptions[0]!, id: `pb${n}`, endpoint: `https://push.example.com/${n}` }));
+  const said = async (over: object) => {
+    const read = await readArchive(await withHistory(over));
+    if (!read.ok) throw new Error(JSON.stringify(read.problems));
+    expect(await all(read.model.pushSubscriptions)).toEqual(pushSubscriptions);
+    return all(read.repairs);
+  };
+  expect(await said({ pushSubscriptions })).toEqual([]);
+  const again = await said({ pushSubscriptions, pushKeys: [] });
+  expect(again.map(({ kind, id, say }) => [kind, id, say.key])).toEqual(["pb1", "pb2"].map((id) => ["pushSubscriptions", id, "archive.repair.notifications"]));
+  // Whose browser it is and where it is reached are secrets still.
+  expect(JSON.stringify(again)).not.toMatch(/push\.example\.com|Chrome|Firefox/);
 });
 
 /** For each kind: a record, a place whose id then names nothing, and a value over a limit. */

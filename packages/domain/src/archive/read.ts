@@ -46,6 +46,7 @@ import { KEPT_KINDS, Known } from "./known.ts";
 import { LONG } from "./long.ts";
 import { Digests } from "./numbers.ts";
 import { each, joined, type Line, longTexts, mapped } from "./parts.ts";
+import { type Repair, turnOnAgain } from "./repairs.ts";
 import { type HistoryModel, LATER, type RecordOf, type WorkspaceModel } from "./history.ts";
 import { DATA, SETUP, type SetupRecord } from "./setup.ts";
 import { upgraded } from "./upgrades.ts";
@@ -56,6 +57,9 @@ const MAX_PROBLEMS = 100;
 const SCHEMAS = { ...SETUP, ...LATER };
 type Entry = { name: string; size: number; sha256: string };
 type Stream<T> = AsyncIterable<T>;
+
+/** A valid archive: its model, and what it doesn't have that a person must do again, a stream as every kind is. */
+type Read = { ok: true; model: WorkspaceModel; repairs: AsyncIterable<Repair> };
 
 /** What a problem calls a table or a field until its name is looked for, once the reading is over: no text of an archive starts so. */
 const UNNAMED = "\0";
@@ -81,7 +85,7 @@ function tablesOf(ids: Record<Kind, Ids>): { tableOfFile: TableOfFile; tableOfRo
  * `SayError` if it changed meanwhile. So no archive makes it hold more than `MOST_HELD`: of all records, their ids and what
  * others are checked by, and one record at a time.
  */
-export async function readArchive(archive: EntryReader): Promise<{ ok: true; model: WorkspaceModel } | { ok: false; problems: Message[] }> {
+export async function readArchive(archive: EntryReader): Promise<Read | { ok: false; problems: Message[] }> {
   const problems: Message[] = [];
   const keep = (err: unknown) => {
     if (!(err instanceof SayError)) throw err;
@@ -99,7 +103,7 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
   let named = async (found: Message[]) => found;
 
   /** The model; undefined once problems were found. A problem nothing can go on from is thrown. */
-  async function read(): Promise<WorkspaceModel | undefined> {
+  async function read(): Promise<Read | undefined> {
     const { manifest, format, held } = await openManifest(archive, attempt);
     if (problems.length > 0) return;
     const entries = new Map(manifest.entries.map((e) => [e.name, e]));
@@ -221,7 +225,7 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     await checkSkillTexts(again("skills"), ids.files, archive, attempt);
     if (problems.length > 0) return;
 
-    return {
+    const model: WorkspaceModel = {
       workspace: manifest.workspace,
       address: manifest.address,
       tables,
@@ -238,11 +242,12 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
       ...(Object.fromEntries(SETUP_KINDS.map((kind) => [kind, again(kind)])) as unknown as { [K in SetupKind]: Stream<SetupRecord<K>> }),
       ...(Object.fromEntries(LATER_KINDS.map((kind) => [kind, every(kind, LATER[kind] as z.ZodType)])) as unknown as HistoryModel & InstallModel),
     };
+    return { ok: true, model, repairs: manifest.counts.pushKeys ? noRepairs : mapped(() => model.pushSubscriptions, turnOnAgain) };
   }
 
   try {
-    const model = await read();
-    if (model) return { ok: true, model };
+    const found = await read();
+    if (found) return found;
   } catch (err) {
     if (!(err instanceof SayError)) throw err;
     problems.push(err.say);
@@ -262,6 +267,9 @@ async function withNames(found: Message[], kinds: Stream<{ id: string; name: str
   );
 }
 
+const noRepairs: Stream<Repair> = {
+  async *[Symbol.asyncIterator]() {},
+};
 const bytesOf = (archive: EntryReader, entry: Entry): Stream<Uint8Array> => ({ [Symbol.asyncIterator]: () => contents(archive, entry) });
 
 /** What the container holds besides the entries of records: its files and long texts, by their numbers. */

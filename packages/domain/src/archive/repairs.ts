@@ -25,6 +25,15 @@ function* differences(before: unknown, after: unknown, at: string): Generator<{ 
 const nameOf = (record: Record<string, unknown>) =>
   [record.name, record.title, record.component, record.key].find((name): name is string => typeof name === "string" && name.trim() !== "");
 
+/**
+ * What a browser's subscription needs in an archive without the key pair it was made with, as one of an install shared by several
+ * organizations is: it gets nothing until its person turns notifications on again.
+ */
+export const turnOnAgain = ({ id }: { id: string }): Repair => ({
+  ...{ kind: "pushSubscriptions", id, name: null, at: "keys", change: "removed", now: null },
+  say: say("archive.repair.notifications", { item: id }),
+});
+
 /** Every value of a record that isn't as it was given: whatever changes it, none goes unsaid. `name`: what to call one with no name of its own. */
 export function* repairsOf(kind: Kind, before: object, after: { id: string }, name?: string): Generator<Repair> {
   const { id } = after;
