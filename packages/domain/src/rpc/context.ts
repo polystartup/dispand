@@ -356,23 +356,22 @@ async function personBehind(db: Db, runId: string): Promise<string | null> {
  * need a proposal still do (`platform/call.ts`, a tool's `grant`).
  */
 export const manager = member.concat(async ({ context, next }) => {
+  if (!(await manages(context))) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
+  return next();
+});
+
+/** Whether `manager` admits a caller `member` did: for a member's read that gives a manager more. */
+export async function manages(context: Pick<InitialContext, "db" | "job" | "approvedBy"> & Admitted): Promise<boolean> {
   const managing = (role: Access["role"]) => role === "owner" || role === "manager";
   const { organizationId, workspaceId } = context.access;
-  const manages = async (userId: string) => managing(await inScope({ userId }, () => authorize(context.db, userId, organizationId, workspaceId)));
+  const personManages = async (userId: string) => managing(await inScope({ userId }, () => authorize(context.db, userId, organizationId, workspaceId)));
   // A Job has the rights of the person it acts for (`personBehind`), read now, or of whoever
   // approved the proposal item it makes. A run with no person behind it has none.
   const persons = [context.job ? await personBehind(context.db, context.job.runId) : null, context.approvedBy].filter((id): id is string => !!id);
-  let allowed = false;
-  if (!context.jobPlace) allowed = managing(context.access.role);
-  else
-    for (const userId of persons)
-      if (await manages(userId)) {
-        allowed = true;
-        break;
-      }
-  if (!allowed) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
-  return next();
-});
+  if (!context.jobPlace) return managing(context.access.role);
+  for (const userId of persons) if (await personManages(userId)) return true;
+  return false;
+}
 
 /**
  * The owner of the organization the request names, read live under the person alone; what follows

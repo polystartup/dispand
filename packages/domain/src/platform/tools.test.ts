@@ -53,6 +53,7 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
     "agents_draft",
     "agents_get",
     "agents_list",
+    "agents_record",
     "agents_set_tool_permission",
     "agents_tool_ask",
     "agents_update",
@@ -98,7 +99,7 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
     "workspace_review",
     "workspace_set_checkpoint",
   ]);
-  expect(PLATFORM_TOOLS).toHaveLength(56);
+  expect(PLATFORM_TOOLS).toHaveLength(57);
   expect(
     PLATFORM_TOOLS.every((t) =>
       [

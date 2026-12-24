@@ -1,0 +1,136 @@
+import { and, desc, eq, gt, lte, sql } from "drizzle-orm";
+import type { Db } from "../db/client.ts";
+import { agents, audit, runs, triggers } from "../db/schema.ts";
+import { readableRows } from "../audit/list.ts";
+import { countedJobs, jobCounts } from "../jobs/counts.ts";
+import { errorKind } from "../log.ts";
+import { type Reader } from "../spending/rows.ts";
+import { inSpan, meter, tracer } from "../telemetry/index.ts";
+
+// An agent's record: its Jobs counted week by week, with where its settings changed among them.
+
+const traces = tracer("agents");
+const counts = meter("agents");
+
+/** Millionths of a dollar in a cent. */
+const MICROS_PER_CENT = 10_000;
+
+/** What a mark says changed: `other` when nothing the reader may read says what. */
+export type MarkKind = "instructions" | "model" | "skills" | "tools" | "other";
+
+type Of = { agentId: string; triggerId?: string; weeks: number; timeZone: string };
+/** The runs the reader may read, and, when they may read the Audit, whether it is a Job, which reads no row of a run it can't. */
+type RecordReader = Pick<Reader, "readable"> & { audit: false | "person" | "job" };
+
+/** The last `n` weeks in `timeZone`, the one `now` is in first: each from its Monday 00:00 there to the next. */
+async function weeksOf(db: Db, timeZone: string, n: number, now: Date): Promise<{ start: Date; end: Date }[]> {
+  const result = await db.execute(sql`
+    select monday at time zone ${timeZone} as "start", (monday + interval '1 week') at time zone ${timeZone} as "end"
+    from (select date_trunc('week', ${now.toISOString()}::timestamptz at time zone ${timeZone}) - ago * interval '1 week' as monday
+      from generate_series(0, ${n - 1}::int) as ago) as weeks
+    order by monday desc`);
+  const { rows } = result as unknown as { rows: { start: Date | string; end: Date | string }[] };
+  return rows.map((w) => ({ start: new Date(w.start), end: new Date(w.end) }));
+}
+
+/**
+ * Where the agent differs between two Jobs in a row of `counted`, newest first, at the later one: its model, else what the
+ * Audit's rows of its saves between the two say. A Job made before its snapshot kept the agent's revision tells no change.
+ */
+async function marksOf(db: Db, workspaceId: string, agentId: string, counted: ReturnType<typeof countedJobs>, reader: RecordReader) {
+  const revision = sql<number | null>`(${runs.snapshot}->>'revision')::int`;
+  const model = sql<string | null>`${runs.snapshot}->>'model'`;
+  const before = sql`over (order by ${runs.createdAt}, ${runs.id})`;
+  const each = db
+    .select({
+      id: runs.id,
+      at: runs.createdAt,
+      revision: revision.as("revision"),
+      model: model.as("model"),
+      beforeAt: sql<Date | null>`lag(${runs.createdAt}) ${before}`.as("before_at"),
+      beforeRevision: sql<number | null>`lag(${revision}) ${before}`.as("before_revision"),
+      beforeModel: sql<string | null>`lag(${model}) ${before}`.as("before_model"),
+    })
+    .from(runs)
+    .where(counted)
+    .as("each_job");
+  const has = (detail: "instructions" | "access" | "permissions" | "modelMode") => sql`${audit.details}->>${sql.raw(`'${detail}'`)} is not null`;
+  // Its kinds alone leave the database. `access` tells neither skills from tools nor either from tables and rights.
+  const said = sql<MarkKind[] | null>`(select jsonb_agg(distinct kind) from ${audit}, lateral (values
+      (case when ${has("instructions")} then 'instructions' end), (case when ${has("permissions")} then 'tools' end),
+      (case when ${has("modelMode")} then 'model' end), (case when ${has("access")} then 'other' end)) as said(kind)
+    where kind is not null and ${and(
+      eq(audit.workspaceId, workspaceId),
+      eq(audit.action, "agent.updated"),
+      eq(audit.resourceId, agentId),
+      gt(audit.at, each.beforeAt),
+      lte(audit.at, each.at),
+      reader.audit === "job" && reader.readable ? readableRows(reader.readable) : undefined,
+    )})`;
+  const differs = sql<boolean>`${each.model} is distinct from ${each.beforeModel}`;
+  const rows = await db
+    .select({
+      at: each.at,
+      from: each.beforeModel,
+      to: each.model,
+      differs,
+      said: reader.audit ? said : sql<null>`null`,
+    })
+    .from(each)
+    .where(sql`${each.beforeAt} is not null and (${differs} or ${each.revision} <> ${each.beforeRevision})`)
+    .orderBy(desc(each.at), desc(each.id));
+  return rows.map((r): { at: Date; kinds: MarkKind[]; model?: { from: string | null; to: string | null } } =>
+    r.differs ? { at: r.at, kinds: ["model"], model: { from: r.from, to: r.to } } : { at: r.at, kinds: r.said ?? ["other"] },
+  );
+}
+
+/**
+ * The Jobs of an agent, or of one of its triggers, over the last `weeks` weeks, newest first, each counted in the week it started
+ * (`jobCounts`), and where its settings changed among them (`marksOf`; a null model: the harness's default). Null when the
+ * workspace has no such agent, or the agent no such trigger.
+ */
+export function agentRecord(db: Db, workspaceId: string, of: Of, reader: RecordReader, now: Date) {
+  const { agentId, triggerId, timeZone } = of;
+  const read = async () => {
+    const [agent] = await db
+      .select({ id: agents.id })
+      .from(agents)
+      .leftJoin(triggers, and(eq(triggers.agentId, agents.id), eq(triggers.id, triggerId ?? "")))
+      .where(and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId), triggerId ? eq(triggers.id, triggerId) : undefined));
+    if (!agent) return null;
+    const weeks = await weeksOf(db, timeZone, of.weeks, now);
+    const range = { agentId, triggerId, from: weeks.at(-1)!.start, to: weeks[0]!.end, readable: reader.readable };
+    const byStart = new Map((await jobCounts(db, { workspaceId }, { ...range, timeZone, bucket: "week" })).map((c) => [c.start?.getTime(), c]));
+    return {
+      weeks: weeks.map(({ start, end }) => {
+        const c = byStart.get(start.getTime());
+        return {
+          start,
+          end,
+          jobs: c?.jobs ?? 0,
+          finished: c?.finished ?? 0,
+          failed: c?.failed ?? 0,
+          stopped: c?.stopped ?? 0,
+          approvalsAsked: c?.approvalsAsked ?? 0,
+          approvalsRefused: c?.approvalsRefused ?? 0,
+          questionsLapsed: c?.questionsLapsed ?? 0,
+          medianMs: c?.medianMs ?? null,
+          // Not rounded: it adds up to what the lists show.
+          costCents: (c?.costMicros ?? 0) / MICROS_PER_CENT,
+        };
+      }),
+      marks: await marksOf(db, workspaceId, agentId, countedJobs(workspaceId, range), reader),
+    };
+  };
+  return inSpan(traces, "agent.record", { "dispand.agent.id": agentId }, errorKind, async (span) => {
+    let result = "failed";
+    try {
+      const found = await read();
+      result = found ? "ok" : "not-found";
+      return found;
+    } finally {
+      span.setAttribute("dispand.result", result);
+      counts.counter("dispand.agent.records", { description: "Reads of an agent's record, by how they ended" }).add(1, { "dispand.result": result });
+    }
+  });
+}
