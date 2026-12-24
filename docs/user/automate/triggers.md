@@ -66,6 +66,7 @@ The trigger's line then says since when it is on hold and how many items, change
 
 - A **Schedule** keeps no count: it runs once when released, for the latest time it missed.
 - A **Webhook** keeps up to 100 deliveries. Past that, new ones get `429` until you release the trigger, and some senders don't try again.
+- A **Poll** keeps up to 1,000 items (a few more when the last page it read holds more), then stops reading: its line says "Stopped reading at 1,000 waiting: release to go on." Once released, it reads on from where it stopped. A tool that returns only recent items may no longer list what came meanwhile, so the poll may miss it.
 - If a budget also holds the trigger, the line says "On hold · also waiting for its budget". Once released, what waits still waits for the budget. See [Budgets and spending](budgets.md).
 
 To go on, open the same menu and select **Release**. Dispand says how many wait and since when, then you choose:

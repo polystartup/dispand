@@ -574,7 +574,9 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   still makes its Job, held at its start, and so does a consult, whose asker waits.
   A trigger on hold (`triggers.held_at`, beside `enabled`; `triggers.hold`, `release`, `dropWaiting`) keeps what arrives the same
   way: `Scheduler.room` gives none before it asks the budgets, and the hold clears the holder its items named, so no budget counts or drops
-  them. A tick doesn't visit it (`notHeld`), so however many are held, none takes a live trigger's place among the 100 it visits. Polls go on reading, and deliveries are stored up to their limit. A held schedule isn't due (`dueTrigger`), so it takes no
+  them. A tick doesn't visit it (`notHeld`), so however many are held, none takes a live trigger's place among the 100 it visits. Deliveries are stored up to their limit. A held poll goes
+  on reading until `MAX_HELD_POLL_ITEMS` wait: past it, its walk stops after the page it recorded, its cursor kept, and it isn't due
+  (`dueTrigger`), so it takes no claim until its release or a drop. A held schedule isn't due (`dueTrigger`), so it takes no
   claim; its missed time stays, and it fires once, for the latest, on the tick after its release. Neither act is an edit:
   `updated_at`, `changed_by` and the owner stay, so a Job that fails in passing still hands its item back. A drop, under the
   trigger's lock, closes what waits as `stopped`.

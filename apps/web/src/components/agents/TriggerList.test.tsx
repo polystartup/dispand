@@ -216,6 +216,16 @@ test("TriggerList › a schedule on hold says it runs once when released, and a 
   ).toEqual(["Keep on hold", "Release"]);
 });
 
+test("TriggerList › a poll on hold with as many as it keeps says it stopped reading", async () => {
+  fake.triggers.list.mockResolvedValue([
+    { ...held, waiting: 1_012 },
+    { ...held, id: "t9", name: "Fewer", waiting: 999 },
+  ]);
+  mount();
+  expect((await lineOf("New mail")).textContent).toContain("Stopped reading at 1,000 waiting: release to go on.");
+  expect((await lineOf("Fewer")).textContent).not.toContain("Stopped reading");
+});
+
 test("TriggerList › Release asks with what waits, on its heading, and gives the focus back to the trigger's line", async () => {
   fake.triggers.list.mockResolvedValue([held]);
   const user = mount();
@@ -284,7 +294,7 @@ test.each([
 test("TriggerList › a trigger on hold is in French", async () => {
   const { I18nextProvider } = await import("react-i18next");
   const { createI18n } = await import("../../lib/i18n.ts");
-  fake.triggers.list.mockResolvedValue([held, { ...mail, id: "t5", name: "Coupé", enabled: false }]);
+  fake.triggers.list.mockResolvedValue([held, { ...mail, id: "t5", name: "Coupé", enabled: false }, { ...held, id: "t6", name: "Plein", waiting: 1_000 }]);
   render(
     <I18nextProvider i18n={createI18n("fr")}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -294,6 +304,7 @@ test("TriggerList › a trigger on hold is in French", async () => {
   );
   expect((await lineOf("New mail")).textContent).toMatch(/Interrogation · Suspendue depuis \d\d:\d\d · 12 en attente$/);
   expect((await lineOf("Coupé")).textContent).toContain("Interrogation · Désactivée");
+  expect((await lineOf("Plein")).textContent).toMatch(/Lecture arrêtée à 1\s000 en attente : reprenez pour continuer\./);
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Options de New mail" }));
   await user.click(await screen.findByRole("menuitem", { name: "Reprendre" }));

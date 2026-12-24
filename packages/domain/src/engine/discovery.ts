@@ -21,6 +21,7 @@ import {
   workspaces,
 } from "../db/schema.ts";
 import { inScope, SYSTEM, type Scope } from "../db/scope.ts";
+import { MAX_HELD_POLL_ITEMS } from "../triggers/webhooks.ts";
 import { hasRole } from "../workspace/authorize.ts";
 import { ACTIVE_STEP, OPEN_STEP } from "./step-status.ts";
 
@@ -32,9 +33,19 @@ import { ACTIVE_STEP, OPEN_STEP } from "./step-status.ts";
 export const ACTIVE_RUN: RunStatus[] = ["running", "waiting"];
 
 export const dueSchedule = (now: Date) => and(eq(schedules.enabled, true), lte(schedules.nextFireAt, now));
-/** A schedule on hold isn't due, so it takes no claim; its missed time stays, and it is due at once when released. A poll on hold goes on reading. */
+/** A schedule on hold isn't due, so it takes no claim; its missed time stays, and it is due at once when released. A poll on hold goes on reading until `MAX_HELD_POLL_ITEMS` wait, then the same. */
 export const dueTrigger = (kind: "schedule" | "poll", now: Date) =>
-  and(eq(triggers.kind, kind), eq(triggers.enabled, true), lte(triggers.nextFireAt, now), kind === "schedule" ? isNull(triggers.heldAt) : undefined);
+  and(
+    eq(triggers.kind, kind),
+    eq(triggers.enabled, true),
+    lte(triggers.nextFireAt, now),
+    or(
+      isNull(triggers.heldAt),
+      kind === "poll"
+        ? sql`(select count(*) from ${pollItems} where ${pollItems.triggerId} = ${triggers.id} and ${deferredPollItem}) < ${MAX_HELD_POLL_ITEMS}`
+        : undefined,
+    ),
+  );
 /**
  * A trigger the tick visits for what waits on it: one on hold isn't, so however many are held, none takes the place of one that
  * can start. Off, it is visited all the same, held or not: what waits on it is refused.

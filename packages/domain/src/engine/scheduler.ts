@@ -33,6 +33,7 @@ import { fillLastPoll, itemsOf, MAX_ITEM_BYTES, nextToken, noPolls, type PollCal
 import { pollProblemText } from "../tools/pollable.ts";
 import { signInOf } from "../tools/catalog.ts";
 import { canonicalJson, JOB, takesItems, type TriggerConfig } from "../triggers/model.ts";
+import { MAX_HELD_POLL_ITEMS } from "../triggers/webhooks.ts";
 import { latestFireBetween, nextFireAfter } from "../workflows/schedule.ts";
 import {
   type Allowed,
@@ -234,7 +235,7 @@ type Claimed = {
   token: string | null;
 };
 /** One page of a poll recorded: what it found, and where the walk is. */
-type Page = { status: Exclude<PollStatus, "calling">; found: number; fresh: number; runIds: string[]; token: string | null };
+type Page = { status: Exclude<PollStatus, "calling">; found: number; fresh: number; runIds: string[]; token: string | null; full: boolean };
 
 /** An agent's name now, for a Job event's outputs; empty when it is gone. */
 async function agentNameOf(tx: Tx, agentId: unknown): Promise<string> {
@@ -729,6 +730,8 @@ export class Scheduler {
             result = page.status;
             runIds.push(...page.runIds);
             token = page.token;
+            // On hold with as many as it keeps: its walk goes on from there once released (`dueTrigger`).
+            if (page.full) break;
           } while (token !== null && pages < MAX_WALK_PAGES && result !== "failed" && result !== "skipped");
           span.setAttributes({ "dispand.poll.found": totals.found, "dispand.poll.fresh": totals.fresh, "dispand.poll.pages": pages });
           counts.counter("dispand.poll.items").add(totals.fresh, { "dispand.tool.kind": kind });
@@ -793,12 +796,13 @@ export class Scheduler {
       set: { found?: number; fresh?: number; message?: string | null } = {},
       runIds: string[] = [],
       next: string | null = null,
+      full = false,
     ) => {
       await tx
         .update(polls)
         .set({ status, ...set })
         .where(eq(polls.id, c.pollId));
-      return { status, found: set.found ?? 0, fresh: set.fresh ?? 0, runIds, token: next };
+      return { status, found: set.found ?? 0, fresh: set.fresh ?? 0, runIds, token: next, full };
     };
     // Its agent first (`lockAgents`), as an agent's edit or deletion takes it before its triggers.
     await lockAgents(tx, eq(agents.id, c.trigger.agentId), "share");
@@ -860,7 +864,13 @@ export class Scheduler {
     if (baseline) return finish("baseline", set, [], token);
     const deferred = fresh.filter((i) => i.status === "deferred");
     const runIds = deferred.length ? await this.fireItems(tx, trigger, deferred, now, await this.room(tx, trigger, now)) : [];
-    return finish("polled", set, runIds, token);
+    const [waiting] = trigger.heldAt
+      ? await tx
+          .select({ n: count() })
+          .from(pollItems)
+          .where(and(eq(pollItems.triggerId, trigger.id), deferredPollItem))
+      : [];
+    return finish("polled", set, runIds, token, (waiting?.n ?? 0) >= MAX_HELD_POLL_ITEMS);
   }
 
   /**

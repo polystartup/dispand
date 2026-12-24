@@ -2,14 +2,14 @@ import { givePermissions } from "../agents/test-support.ts";
 import { call } from "@orpc/server";
 import { asc, eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { audit, eventFires, pollItems, runs, spending, spendingLimits, tools, triggers } from "../db/schema.ts";
+import { audit, eventFires, pollItems, polls, runs, spending, spendingLimits, tools, triggers } from "../db/schema.ts";
 import { stored } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { waitingCounts } from "../spending/waits.ts";
 import type { PollCaller } from "../tools/poll.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
-import { MAX_WAITING_DELIVERIES, receiveDelivery } from "../triggers/webhooks.ts";
+import { MAX_HELD_POLL_ITEMS, MAX_WAITING_DELIVERIES, receiveDelivery } from "../triggers/webhooks.ts";
 import { Engine } from "./engine.ts";
 import { Scheduler } from "./scheduler.ts";
 import { FakeAdapter } from "./test-support.ts";
@@ -43,10 +43,30 @@ async function setup() {
   } as never);
   await givePermissions(db, agent.id, "tool_mail", { unasked: ["list"] });
   const mailbox: { id: string }[] = [];
-  const polls: PollCaller = { call: () => Promise.resolve({ ok: true, data: [...mailbox] }) } as never;
-  const scheduler = new Scheduler(db, engine, { now: time.now, polls });
+  /** What each poll asked: `top` items a page, `from` the token the page before gave; without `top`, the whole mailbox. */
+  const calls: { top?: number; from?: string }[] = [];
+  const caller: PollCaller = {
+    call: (_tool: unknown, _action: string, args: { top?: number; from?: string }) => {
+      calls.push(args);
+      if (!args.top) return Promise.resolve({ ok: true, data: [...mailbox] });
+      const from = Number(args.from ?? 0);
+      const next = from + args.top;
+      return Promise.resolve({ ok: true, data: { items: mailbox.slice(from, next), ...(next < mailbox.length ? { next: String(next) } : {}) } });
+    },
+  } as never;
+  const scheduler = new Scheduler(db, engine, { now: time.now, polls: caller });
   const CONFIGS = {
     poll: { kind: "poll", toolId: "tool_mail", action: "list", arguments: {}, itemsPath: "", idPath: "id", interval: 60 },
+    walk: {
+      kind: "poll",
+      toolId: "tool_mail",
+      action: "list",
+      arguments: { top: 400 },
+      itemsPath: "items",
+      idPath: "id",
+      interval: 60,
+      continuation: { path: "next", argument: "from" },
+    },
     primitive: { kind: "primitive", tableId: clients.id, operations: ["created"] },
     webhook: { kind: "webhook" },
     schedule: { kind: "schedule", cron: "0 * * * *", timezone: "UTC" },
@@ -77,6 +97,7 @@ async function setup() {
     time,
     scheduler,
     mailbox,
+    calls,
     watch,
     sender,
     write: (value: string) => call(router.rows.create, { tableId: clients.id, values: { [name.id]: value } }, { context }),
@@ -350,4 +371,54 @@ test("trigger hold › an answer about fewer than wait now drops and releases no
   expect(await s.drop(change.id, 2)).toEqual({ items: 2 });
   expect(await release(hook.id, 3)).toMatchObject({ heldAt: null, waiting: 2 });
   expect(await s.scheduler.tick()).toHaveLength(2);
+});
+
+test("trigger hold › a held poll with 1,000 items waiting takes no claim and keeps its cursor; released, it reads on from there", async () => {
+  const s = await setup();
+  const walk = await s.watch("walk", 1);
+  await s.scheduler.tick();
+  await s.hold(walk.id);
+  s.mailbox.push(...Array.from({ length: 2_100 }, (_, i) => ({ id: `m${i}` })));
+  s.calls.length = 0;
+  s.time.add(2 * MINUTE);
+  await s.scheduler.tick();
+  // The page that reaches the bound is kept whole, and the walk stops after it.
+  expect(s.calls.map((c) => c.from)).toEqual([undefined, "400", "800"]);
+  expect(await s.get(walk.id)).toMatchObject({ waiting: 1_200 });
+  const { pollCursor, lastCheckedAt } = await s.rowOf(walk.id);
+  expect(pollCursor).toMatchObject({ token: "1200" });
+  const read = await s.db.$count(polls);
+  s.time.add(DAY);
+  const { nextFireAt } = await s.rowOf(walk.id);
+  for (let i = 0; i < 2; i++) expect(await s.scheduler.tick()).toEqual([]);
+  expect(s.calls).toHaveLength(3);
+  expect(await s.db.$count(polls)).toBe(read);
+  expect(await s.rowOf(walk.id)).toMatchObject({ pollCursor, lastCheckedAt, nextFireAt });
+  await s.release(walk.id);
+  await s.scheduler.tick();
+  expect(s.calls.slice(3).map((c) => c.from)).toEqual(["1200", "1600", "2000"]);
+  expect(await s.rowOf(walk.id)).toMatchObject({ pollCursor: null });
+  expect(await s.db.$count(pollItems, eq(pollItems.triggerId, walk.id))).toBe(2_100);
+});
+
+test("trigger hold › a held poll stops at exactly as many as it keeps, and reads again once some are dropped", async () => {
+  const s = await setup();
+  const poll = await s.watch("poll");
+  await s.scheduler.tick();
+  await s.hold(poll.id);
+  const more = (n: number) => s.mailbox.push(...Array.from({ length: n }, (_, i) => ({ id: `m${s.mailbox.length + i}` })));
+  const pass = async () => {
+    s.time.add(2 * MINUTE);
+    await s.scheduler.tick();
+    return s.calls.length;
+  };
+  more(MAX_HELD_POLL_ITEMS - 1);
+  expect(await pass()).toBe(2);
+  more(1);
+  expect(await pass()).toBe(3);
+  more(1);
+  expect(await pass()).toBe(3);
+  expect(await s.drop(poll.id, MAX_HELD_POLL_ITEMS)).toEqual({ items: MAX_HELD_POLL_ITEMS });
+  expect(await pass()).toBe(4);
+  expect(await s.get(poll.id)).toMatchObject({ heldAt: expect.any(Date), waiting: 1 });
 });

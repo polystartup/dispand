@@ -37,7 +37,7 @@ Status: Prototype
     it never comes and the gap ends that day. An hourly or every-few-minutes schedule fires every
     real hour: twice in a repeated hour, never in a skipped one.
   - An agent's trigger is on, **off** or **on hold**. Off, what arrives meanwhile is lost. On hold, a schedule, poll, webhook or
-    table-change trigger goes on listening and keeps what arrives (a webhook, up to 100 deliveries), and starts nothing until
+    table-change trigger goes on listening and keeps what arrives (a webhook, up to 100 deliveries; a poll stops reading at 1,000 items), and starts nothing until
     someone releases it: what waited then starts within its hourly cap and its budgets, and a schedule fires once, for its
     latest missed time. Any member holds and releases, which never changes whose the trigger is, or drops what waits, after a
     second question. An agent with `configure` holds its own agent's triggers, and releases

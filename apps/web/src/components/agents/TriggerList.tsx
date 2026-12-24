@@ -20,6 +20,8 @@ export type Trigger = Awaited<ReturnType<typeof api.triggers.list>>[number];
 const DAY_MS = 86_400_000;
 /** Deliveries a webhook trigger keeps waiting, at most (`MAX_WAITING_DELIVERIES`, `triggers/webhooks.ts`). */
 const MAX_WAITING = 100;
+/** Items a poll on hold keeps waiting before it stops reading (`MAX_HELD_POLL_ITEMS`, there too). */
+const MAX_HELD_POLL_ITEMS = 1_000;
 
 /** The agent's triggers: what makes it work. Each opens its sheet; a manual one can go on a page. */
 export function TriggerList({ agentId }: { agentId: string }) {
@@ -98,6 +100,9 @@ export function TriggerList({ agentId }: { agentId: string }) {
                     )}
                     {tr.heldAt && tr.enabled && tr.kind === "webhook" && (tr.waiting ?? 0) >= MAX_WAITING && (
                       <span className="block text-[13px] text-danger">{t("triggers.hold.webhookFull", { count: tr.waiting })}</span>
+                    )}
+                    {tr.heldAt && tr.enabled && tr.kind === "poll" && (tr.waiting ?? 0) >= MAX_HELD_POLL_ITEMS && (
+                      <span className="block text-[13px] text-danger">{t("triggers.hold.pollFull", { max: format.number(MAX_HELD_POLL_ITEMS) })}</span>
                     )}
                     {last && (
                       <span className={`block text-[13px] ${last.status === "refused" ? "text-danger" : "text-faint"}`}>

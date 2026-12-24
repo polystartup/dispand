@@ -249,6 +249,7 @@
       "scheduleOnce": "Runs once when released, for the latest time it missed.",
       "webhookFull_one": "{{count}} delivery waits: new ones are refused until you release them. Some senders don't try again.",
       "webhookFull_other": "{{count}} deliveries wait: new ones are refused until you release them. Some senders don't try again.",
+      "pollFull": "Stopped reading at {{max}} waiting: release to go on.",
       "title_one": "Release {{count}} waiting?",
       "title_other": "Release {{count}} waiting?",
       "titleNone": "Release {{name}}?",

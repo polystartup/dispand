@@ -249,6 +249,7 @@
       "scheduleOnce": "S’exécute une fois à la reprise, pour la dernière heure manquée.",
       "webhookFull_one": "{{count}} livraison attend : les nouvelles sont refusées jusqu’à la reprise. Certains expéditeurs ne réessaient pas.",
       "webhookFull_other": "{{count}} livraisons attendent : les nouvelles sont refusées jusqu’à la reprise. Certains expéditeurs ne réessaient pas.",
+      "pollFull": "Lecture arrêtée à {{max}} en attente : reprenez pour continuer.",
       "title_one": "Reprendre avec {{count}} en attente ?",
       "title_other": "Reprendre avec {{count}} en attente ?",
       "titleNone": "Reprendre {{name}} ?",
