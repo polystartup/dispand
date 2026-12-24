@@ -23,7 +23,8 @@ vi.mock("@xyflow/react", async (actual) => ({
   ...(await actual<typeof import("@xyflow/react")>()),
   ReactFlow: (props: Flow & { onInit: (instance: typeof view) => void }) => {
     flow = props;
-    useEffect(() => props.onInit(view), [props.onInit]);
+    const { onInit } = props;
+    useEffect(() => onInit(view), [onInit]);
     return drawing;
   },
 }));
