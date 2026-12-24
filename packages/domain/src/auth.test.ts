@@ -357,3 +357,24 @@ test("a wrong setup code resets nothing and counts with setup's wrong codes; wit
   });
   expect(await context.auth.api.getSession({ headers: await signInCookie(context, owner.password) })).toBeTruthy();
 });
+
+test("a person's name has 1 to 200 characters wherever it is written, and the owner's address the length of any other", async () => {
+  const context = await emptyContext();
+  const setup = (over: object) => call(router.auth.setup, { ...owner, ...over }, { context });
+  for (const over of [{ name: "x".repeat(201) }, { name: " " }, { name: "a\0" }, { email: `ada@${"example.".repeat(35)}com` }])
+    await expect(setup(over)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  await setup({ name: ` ${"x".repeat(200)} ` });
+  const signed = await context.auth.api.signInEmail({ body: { email: owner.email, password: owner.password }, returnHeaders: true });
+  const headers = new Headers({
+    cookie: signed.headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0])
+      .join("; "),
+  });
+  const rename = (name: string) => context.auth.api.updateUser({ headers, body: { name } });
+  const names = async () => (await context.db.select({ name: user.name }).from(user)).map((u) => u.name);
+  for (const name of ["", "  ", "x".repeat(201)]) await expect(rename(name)).rejects.toMatchObject({ statusCode: 400 });
+  expect(await names()).toEqual(["x".repeat(200)]);
+  await rename(" Ada Example ");
+  expect(await names()).toEqual(["Ada Example"]);
+});

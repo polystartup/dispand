@@ -163,3 +163,15 @@ test("a poll reads a tool of the agent's workspace whoever added it, never anoth
   });
   expect(await pollProblem(context.db, agent!.id, "tool_elsewhere", "search")).toMatchObject({ key: "tools.poll.gone" });
 });
+
+test("the names kept off or pollable stay within what a tool may list, the ones its server no longer offers going first", async () => {
+  const context = await setup();
+  const old = Array.from({ length: 200 }, (_, i) => `old_${i}`);
+  await context.db.update(tools).set({ disabled: old, pollable: old }).where(eq(tools.id, "tool_mail"));
+  await call(router.tools.setActionEnabled, { toolId: "tool_mail", action: "send", enabled: false }, { context });
+  await call(router.tools.setPollable, { id: "tool_mail", action: "search", allowed: true }, { context });
+  const [row] = await context.db.select().from(tools).where(eq(tools.id, "tool_mail"));
+  // The oldest goes; the others stay off, should their actions come back.
+  expect(row!.disabled).toEqual([...old.slice(1), "send"]);
+  expect(row!.pollable).toEqual([...old.slice(1), "search"]);
+});

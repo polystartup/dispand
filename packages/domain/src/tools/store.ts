@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { IMAP_ENTRY, parseMailUrl } from "./mail/address.ts";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
+import { MAX_ACTIONS } from "./inbound.ts";
 import { recordAgentUpdated } from "../agents/audit.ts";
 import { askAgain, endUnlistedRuns } from "../agents/tool-ask.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
@@ -520,6 +521,17 @@ const listedAt = (asked: Date, listed: ToolAction[]): Partial<Row> => ({
   actionsError: null,
   refreshedAt: asked,
 });
+
+/**
+ * The names to keep of a tool's list of actions (`disabled`, `pollable`), each once and at most as many as a server may list.
+ * One the server renamed or dropped stays, so that it is as it was if it comes back; past the limit, the oldest of those go.
+ */
+export function keptNames(names: string[], tool: { actions: { name: string }[]; actionsLeftOut: string[] }): string[] {
+  const all = [...new Set(names)];
+  const offered = new Set([...tool.actions.map((a) => a.name), ...tool.actionsLeftOut]);
+  let excess = all.length - MAX_ACTIONS;
+  return all.filter((name) => offered.has(name) || excess-- <= 0);
+}
 
 /**
  * Lists the tool's actions again and stores them, or the reason it failed (the last actions

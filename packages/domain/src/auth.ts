@@ -12,7 +12,7 @@ import type { Db, Tx } from "./db/client.ts";
 import * as schema from "./db/schema.ts";
 import { confirmInvited, invitationProvider, noteInvitedName } from "./invitation-provider.ts";
 import { logError } from "./log.ts";
-import { StorableText } from "./text.ts";
+import { PersonName, StorableText } from "./text.ts";
 
 /** The header a sign-out names the workspace the person leaves from in (`signOut` in the web app sends it). */
 const LAST_WORKSPACE_HEADER = "x-last-workspace";
@@ -187,7 +187,16 @@ export function createAuth(db: Db, opts: AuthOptions) {
       },
       user: {
         // A provider sign-in would mark the person's address verified here: no option stops it, and it is all that sign-in writes on them.
-        update: { before: async (_, ctx) => (ctx?.path === "/callback/:id" || ctx?.path === "/sign-in/social" ? false : undefined) },
+        // `/update-user` takes any name: a person's is held to what an invitation asks.
+        update: {
+          before: async (changed, ctx) => {
+            if (ctx?.path === "/callback/:id" || ctx?.path === "/sign-in/social") return false;
+            if (changed.name === undefined) return;
+            const name = PersonName.safeParse(changed.name);
+            if (!name.success) throw new APIError("BAD_REQUEST", { message: "A name has 1 to 200 characters" });
+            return { data: { ...changed, name: name.data } };
+          },
+        },
       },
       // A deleted (archived) person signs in no more: no session is made for them.
       session: {
