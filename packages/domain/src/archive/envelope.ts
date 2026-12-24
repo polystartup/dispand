@@ -9,7 +9,7 @@ import { extract, type Header, pack } from "tar-stream";
 import { type MessageKey, SayError } from "../messages/index.ts";
 import { oneLine } from "../text.ts";
 import type { EntryReader, EntryWriter } from "./entries.ts";
-import { ENTRY_BYTES, ID_BYTES, idOfEntry, isEntryName, MANIFEST, MAX_HELD_BYTES, maxBytes, refuse } from "./format.ts";
+import { ENTRY_BYTES, ID_BYTES, idOfEntry, isEntryName, MANIFEST, MAX_HELD_BYTES, maxBytes, MOST_HELD, refuse } from "./format.ts";
 import { Ids } from "./held.ts";
 
 // The archive as one encrypted stream of bytes: a tar of its entries inside an age file
@@ -20,6 +20,8 @@ import { Ids } from "./held.ts";
  * accepts. It takes 256 MiB of memory; the library itself would accept 20, four times the memory and the time.
  */
 export const SCRYPT_LOG_N = 18;
+/** The most an import holds: what the reader does, and scrypt's memory, a kilobyte for each step of its cost, outside the heap. */
+export const MOST_HELD_OPENING = MOST_HELD + 1024 * 2 ** SCRYPT_LOG_N;
 /** An age header for one recipient is about 200 bytes. The library reads one of any length into memory, so it is bounded here. */
 const MAX_HEADER_BYTES = 1024 * 1024;
 /**

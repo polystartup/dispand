@@ -316,6 +316,8 @@ from the archive. What it holds is a sum of the ceilings, whatever the archive:
 | An address of a plugin's, parsed to tell its secrets: 32 bytes for each of its 1,048,576 characters. One longer is never parsed: it is ASCII, and what the whole one shows | 32 MiB |
 | A line, a `SKILL.md`, a file's piece, and what a check makes and drops | 16 MiB |
 | **In all (`MOST_HELD`)** | **290.3 MiB** |
+| What a passphrase takes to open the container (`envelope.ts`), outside the heap, before the first record is read | 256 MiB |
+| **An import in all (`MOST_HELD_OPENING`)** | **546.3 MiB** |
 
 `heldBytes` (`checks.ts`) computes the first from the manifest's counts, before any record is read: a table takes 19 bytes, a
 field 17, a choice 15, a file 73, a tool 44, a trigger 10, any other 8, and the most of 15 or 30 more for each record of one kind.
@@ -323,6 +325,7 @@ The writer computes it too, and refuses such a workspace before it writes anythi
 over them drops one before the next is read (`each`).
 
 In a container of 1 GB, Node's heap is 536 MB, of which the app uses 220. Were all of the sum in it, it would leave the app 231 MB; almost half of it is outside.
+With the app at rest the process has 320 MB of the container's 1,074, and an import in all takes 573 at most.
 
 Measured, each in a process of its own, at the most held once garbage was collected:
 
@@ -331,6 +334,10 @@ Measured, each in a process of its own, at the most held once garbage was collec
 | Two changes of 398 cells of 100,000 Chinese characters each, and little else | 78 MiB | 0 | 78 MiB |
 | A sign-in's document of 38,000,000 Chinese characters, refused at the piece that passes its limit, beside those two | 76 MiB | 0 | 76 MiB |
 | **The room nearly full**, 1.1 GiB: 1,890,473 records and 3,960,100 choices, names of 80 Chinese characters, and those two | 77 MiB | 87 MiB | **164 MiB** |
+
+An import read with a passphrase in a container of 1 GB, beside 220 MB the app has in Node's heap, garbage included: 84,000
+fields of 100 choices, which nearly fill the room, and two of the largest changes. The heap went up to 368 MB, the arrays
+outside it to 292 as the passphrase was checked, and the whole process to 794 MB of the container's 1,074.
 
 ## The encrypted container
 

@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { CELL_LIMITS, MAX_FIELDS } from "../data/fields.ts";
 import { heldBytes } from "./checks.ts";
+import { MOST_HELD_OPENING } from "./envelope.ts";
 import { MAX_HELD_BYTES, MAX_RECORD_CHARACTERS, MOST_HELD, recordsEntry } from "./format.ts";
 import { readArchive } from "./read.ts";
 import type { SetupRecord } from "./setup.ts";
@@ -11,6 +12,9 @@ const MIB = 2 ** 20;
 
 test("what the reader holds is the sum of its ceilings, which leaves the app the 220 MB it uses of the heap of a container of 1 GB", () => {
   expect(536e6 - MOST_HELD).toBeGreaterThan(220e6);
+  // With what a passphrase takes, outside the heap: beside the 320 MB the process has with the app at rest.
+  expect(MOST_HELD_OPENING - MOST_HELD).toBe(256 * MIB);
+  expect(2 ** 30 - MOST_HELD_OPENING).toBeGreaterThan(320e6);
   // Of all records together, by how many of each kind the manifest says there are.
   expect(heldBytes({ rows: 1_000_000 }, 0)).toBe(8_000_000);
   expect(heldBytes({ rows: 1_000_000, items: 10 }, 10)).toBe(8_000_000 + 10 * 8 + 10 * 15 + 10 * 30);
