@@ -342,7 +342,8 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **A person's private account on a tool is used only for their own, private work: never another person's, and never in place of it another account.**
   [`own-sign-in-calls.test.ts`](packages/domain/src/tools/own-sign-in-calls.test.ts): "%s uses its person's sign-in or none, at every site" (their conversations and what those consult; shared ones, a button's or a trigger's Job, a workflow, a page's code and someone else's work use none),
   "a conversation shared while its call is under way gets nothing of what the private account's server %s",
-  "a poll of a tool of private accounts is skipped with why, whoever is connected";
+  "a poll of a tool of private accounts is skipped with why, whoever is connected",
+  "a consult from a conversation held in an AI app, which has no step, is in that conversation";
   [`own-work.test.ts`](packages/domain/src/runners/own-work.test.ts): "a consult is its person's own work when every Job up its chain is theirs, from their unshared conversation".
 - **No call of a tool skips that choice**: each says whose work it is.
   [`call-sites.test.ts`](packages/domain/src/tools/call-sites.test.ts): "every call of an installed tool, and every choice of its sign-in, is listed with whose work it passes".
@@ -353,6 +354,15 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a call someone else approved is refused, on the Job endpoint and in a cloud session", "an account connected again asks again, whatever its person allowed the last one",
   "an approval given with one sign-in covers neither the next one of that person nor another person's",
   "a person lists the agents they allowed on their private account and removes one, which then asks again; nobody else can".
+- **Removing an agent from a private account ends what was asked or approved before: only an answer to a new first-use question lets it back.**
+  [`own-sign-in-calls.test.ts`](packages/domain/src/tools/own-sign-in-calls.test.ts): "an agent removed after its call was approved is refused and asks again, at the %s",
+  "a call approved without the first-use note never stands for it, at the %s",
+  "a question still open as its person removes the agent allows nothing once answered, at the %s",
+  "of two first-use answers, the one not used yet ends as its person removes the agent, at the %s",
+  "an answer remembered for the run can't stand in for the first-use one";
+  [`own-account-asks.test.ts`](apps/runner/src/own-account-asks.test.ts): "a live chat of an agent its person removed starts a new session at their next message, which asks".
+- **A Job is told how a person's private account stands only in that person's own work.**
+  [`own-sign-in-calls.test.ts`](packages/domain/src/tools/own-sign-in-calls.test.ts): "a Job reads how a person's account on a tool stands only in that person's own work; elsewhere, how the tool stands for the workspace".
 - **A call whose sign-in ends or changes meanwhile fails; it never goes on without a token.**
   [`own-sign-in-calls.test.ts`](packages/domain/src/tools/own-sign-in-calls.test.ts): "a call with a %s account %s meanwhile fails, and nothing is sent without a token".
 - **Someone who may no longer open the workspace has no private account there from the next call on.**

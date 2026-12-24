@@ -130,19 +130,25 @@
 - **A person's private account serves only their own, private work.** A tool's shared account serves the workspace. On a tool of private
   accounts, every call goes through one choice (`signInFor`, `tools/sign-in-for.ts`), read at the call from whose work it is (`ownWork`,
   `runners/grants.ts`), and never from what the caller says of a person. A private account serves:
-  - its person's own conversation while they haven't shared it, a Stem conversation in an AI app they connected included;
+  - its person's own conversation while they haven't shared it;
   - a consult started from one, when every Job up its chain is that person's.
+
+  The same rule covers a Stem conversation in an AI app they connected, but no private account is reachable there yet: the app's endpoint (`/mcp`) offers no
+  installed tool and no consult.
 
   Everything else gets none: a shared conversation and what it consulted, a workflow at any step, a page's button or code, a Job of a button or any
   other trigger, a poll, and someone else's work. With none to use, or none connected, nothing is sent and the call says why: it falls back neither to another person's
-  account nor to a shared one. A conversation shared while a call is under way gets neither the result nor the server's words. What the conversation already held is
+  account nor to a shared one. Whether a person has an account there, and whether it works, is told to a Job only in that person's own work: any other Job reads how the tool
+  stands for the workspace. A conversation shared while a call is under way gets neither the result nor the server's words. What the conversation already held is
   shared with it, as anything it says. Someone archived, removed from the workspace or out of the organization has none from the next call on.
 
   The sealed sign-in opens only for its tool and person: both are in what it is sealed with. An approval, and an answer remembered for a run, hold only
   for the sign-in they were given with, and only its person may approve a call with it. "Always" isn't offered, as it would be the agent's for everyone.
 - **An agent asks a person once before it uses their private account, and each action's Ask or Run applies on top.** The first call asks in their own
   conversation, whatever the agent's settings or remembered answers say. The answer is kept per sign-in and agent (`tool_sign_in_agents`), until the
-  person removes the agent or the sign-in ends; one connected again starts with none. They alone list the agents they allowed (`tools.allowedAgents`) and remove one
+  person removes the agent or the sign-in ends; one connected again starts with none. Only an answer to a question that said it was the first use counts: never an ordinary
+  approval, nor one remembered for the run. A removal uses up, in its transaction, all that was asked or approved for that account and agent, answered or not. A CLI session that
+  began while the agent was allowed can't ask: its calls are refused from the removal, or another account, on, and its person's next message there starts one that asks. They alone list the agents they allowed (`tools.allowedAgents`) and remove one
   (`tools.removeAllowedAgent`), never a manager nor a Job: no view names them, and the Audit row of a removal doesn't say which. The Audit does name the agent of each tool
   call, as for any tool, so a manager can tell from it that an agent called a tool of private accounts.
 
