@@ -18,10 +18,11 @@ const record = (r: DownloadRow): Record<(typeof COLUMNS)[number], string | null>
   trace_id: r.traceId,
 });
 
-/** A cell a spreadsheet would run as a formula gets a leading `'`; one with a comma, quote or line break is quoted. */
+/** A formula a spreadsheet would run, at the cell's start or after a `;` or line break, gets a leading `'`; one with a comma, quote or line break is quoted. */
 function cell(value: string | null): string {
   const text = value ?? "";
-  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  // A `'` before each formula start: the cell's, and any after a `;` (a spreadsheet's other separator) or a line break.
+  const safe = text.replace(/(?<=^|[;\r\n])(?=[=+\-@\t\r])/g, "'");
   return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }
 

@@ -25,6 +25,14 @@ test.each(["=", "+", "-", "@", "\t", "\r"])("a name starting with %j is made saf
   expect(line).toContain(start === "\r" ? `"'\rSUM(A1)"` : `,'${start}SUM(A1),`);
 });
 
+test.each([
+  ["Bo;=1+41;x", "Bo;'=1+41;x"],
+  ["a\n=1", '"a\n\'=1"'],
+  ["a\r+1", '"a\r\'+1"'],
+])("a name with a formula after a ; or a line break is made safe: %j", (name, cellText) => {
+  expect(csvOf([row({ actorName: name })])).toContain(`,${cellText},`);
+});
+
 test("a cell with a comma, a quote or a line break is quoted", () => {
   const csv = csvOf([row({ actorName: 'Ada, "the" first\nline' })]);
   expect(csv).toContain(',"Ada, ""the"" first\nline",');
