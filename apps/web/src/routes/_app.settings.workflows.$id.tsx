@@ -5,6 +5,7 @@ import { hashKey, useMutation, useQueries, useQuery, useQueryClient, type UseQue
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ChevronLeft, Ellipsis, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -193,11 +194,20 @@ function Editor({ workflow, gone }: { workflow: Workflow; gone: boolean }) {
     return counts;
   }, [issues]);
   const agentNames = useMemo(() => new Map(agents.data?.map((a) => [a.id, qualifiedName(a.plugin?.name ?? null, a.name)])), [agents.data]);
-  const onAdd = useCallback((at: AddAt, type: StepType) => {
-    const nodeId = `node_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-    setDef((d) => addStep(d, at, nodeId, type));
-    setSelected(nodeId);
+  const panel = useRef<HTMLElement>(null);
+  /** Opens a step's settings. On a phone they are under the canvas, often off the screen: they come into view, for the step already selected too. */
+  const select = useCallback((nodeId: string) => {
+    flushSync(() => setSelected(nodeId));
+    if (window.matchMedia("(max-width: 767px)").matches) panel.current?.scrollIntoView({ block: "nearest" });
   }, []);
+  const onAdd = useCallback(
+    (at: AddAt, type: StepType) => {
+      const nodeId = `node_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+      setDef((d) => addStep(d, at, nodeId, type));
+      select(nodeId);
+    },
+    [select],
+  );
 
   const status = t(`editor.status.${state}`);
   const failed = state === "error" || state === "conflict";
@@ -264,13 +274,17 @@ function Editor({ workflow, gone }: { workflow: Workflow; gone: boolean }) {
             tableNames={tableNames}
             selectedId={selected}
             issueCounts={issueCounts}
-            onSelect={setSelected}
+            onSelect={select}
             onAdd={onAdd}
             onChange={setDef}
           />
         </div>
         {selected && (
-          <aside aria-label={t("editor.stepSettings")} className="bg-surface p-5 md:w-[340px] md:shrink-0 md:overflow-y-auto">
+          <aside
+            ref={panel}
+            aria-label={t("editor.stepSettings")}
+            className="bg-surface p-5 max-md:scroll-mt-[calc(3rem+var(--top-gap))] md:w-[340px] md:shrink-0 md:overflow-y-auto"
+          >
             <StepPanel
               key={selected}
               def={def}

@@ -272,4 +272,46 @@ test.describe("a phone 390px wide and 664px high", () => {
     await page.setViewportSize({ width: 820, height: 1180 });
     await expect(chat.getByText(/^Enter to send/)).toBeHidden();
   });
+
+  test("the workflow editor: a step tapped or added shows its settings", async ({ page }) => {
+    await openApp(page);
+    const agent = await writer(page);
+    const workflow = await rpc<{ id: string }>(page, "workflows/create", { name: "Touch settings" });
+    await rpc(page, "workflows/update", {
+      id: workflow.id,
+      name: "Touch settings",
+      def: {
+        trigger: { type: "manual", field: { id: "n_go", key: "go", type: "button", label: "Go" } },
+        steps: [{ id: "n_ask", key: "ask", type: "agent", name: "Ask", agentId: agent.id, prompt: "Ask." }],
+        edges: [{ from: "n_go", to: "n_ask" }],
+      },
+    });
+    await page.goto(`/settings/workflows/${workflow.id}`);
+    await hydrated(page);
+    const settings = page.getByRole("complementary", { name: "Step settings" });
+    /** Whether the panel's top is on the screen, under the app's bar. */
+    const shown = () =>
+      settings.evaluate((el) => {
+        const { top } = el.getBoundingClientRect();
+        return top < innerHeight - 200 && top >= document.querySelector("header")!.getBoundingClientRect().bottom;
+      });
+    const top = () => page.evaluate(() => scrollTo(0, 0));
+
+    await expect(page.locator(".react-flow__node").nth(1)).toBeVisible();
+    // The page opens at its top, whatever step is selected.
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+    // The trigger is selected from the start: tapping it shows its settings all the same.
+    for (const card of [0, 1]) {
+      await page.locator(".react-flow__node").nth(card).tap();
+      await expect.poll(shown).toBe(true);
+      await top();
+    }
+    await page.getByRole("button", { name: "Add a step after Ask" }).tap();
+    await page.getByRole("menuitem").first().tap();
+    await expect(page.locator(".react-flow__node")).toHaveCount(3);
+    await expect.poll(shown).toBe(true);
+    // Still there once the step has moved in and the menu has closed.
+    await page.waitForTimeout(700);
+    expect(await shown()).toBe(true);
+  });
 });
