@@ -15,27 +15,32 @@ type Item = { tool: string; action?: string; input: unknown };
 export const going = (r: Result) => r.run?.status === "running" || r.run?.status === "queued" || r.run?.status === "budget";
 
 /** One change a case run stopped at, in a sentence: a row created by its table and fields, a platform tool by its title, an outside tool's action by name. */
-function useChange() {
+function Change({ item }: { item: Item }) {
   const { t, i18n } = useTranslation(["agents", "questions"]);
-  const tables = useQuery(orpc.tables.list.queryOptions());
-  return (item: Item) => {
-    if (item.tool === "rows_create") {
-      const input = (item.input ?? {}) as { tableId?: unknown; values?: unknown };
-      const table = tables.data?.find((x) => x.id === input.tableId)?.name ?? t("agents:cases.results.table");
-      const fields = input.values && typeof input.values === "object" ? Object.keys(input.values).join(", ") : "";
-      return fields ? t("agents:cases.results.change.rows_create", { table, fields }) : t("agents:cases.results.change.rows_create_bare", { table });
-    }
-    if (item.action) return t("agents:cases.results.change.call", { action: item.action, tool: item.tool });
-    const title = `questions:proposal.titles.${item.tool}`;
-    return i18n.exists(title) ? t(title as never) : t("agents:cases.results.change.tool", { tool: item.tool });
-  };
+  const { tableId, values } = (item.tool === "rows_create" ? (item.input ?? {}) : {}) as { tableId?: unknown; values?: Record<string, unknown> };
+  const known = typeof tableId === "string";
+  const table = useQuery({ ...orpc.tables.get.queryOptions({ input: { id: known ? tableId : "" } }), enabled: known });
+  if (item.tool === "rows_create") {
+    const name = table.data?.name ?? t("agents:cases.results.table");
+    // Kept by field id; by name in a table the same proposal would create. No field is named until its table is read.
+    const nameOf = (key: string) => (known ? (table.data?.fields.find((f) => f.id === key)?.name ?? t("questions:proposal.deleted.field")) : key);
+    const fields =
+      known && !table.data
+        ? ""
+        : Object.keys(values ?? {})
+            .map(nameOf)
+            .join(", ");
+    return fields ? t("agents:cases.results.change.rows_create", { table: name, fields }) : t("agents:cases.results.change.rows_create_bare", { table: name });
+  }
+  if (item.action) return t("agents:cases.results.change.call", { action: item.action, tool: item.tool });
+  const title = `questions:proposal.titles.${item.tool}`;
+  return i18n.exists(title) ? t(title as never) : t("agents:cases.results.change.tool", { tool: item.tool });
 }
 
 /** What a run did or would have done, under "It would have:". Nothing here is approved or applied. */
 function Would({ run }: { run: Ran }) {
   const { t } = useTranslation("agents");
   const stored = useStored();
-  const change = useChange();
   const would = run.wouldHave;
   return (
     <>
@@ -46,7 +51,7 @@ function Would({ run }: { run: Ran }) {
           <ul className="list-disc pl-5">
             {would.items.map((item, i) => (
               <li key={i} className="break-words">
-                {change(item)}
+                <Change item={item} />
               </li>
             ))}
           </ul>

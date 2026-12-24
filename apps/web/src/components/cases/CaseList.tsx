@@ -104,69 +104,71 @@ export function CaseList({ agent }: { agent: { id: string; modelRule: unknown; h
   // As the server decides (`cases.run`): a rule places the agent per session; fixed, a runner's harness refuses.
   const harness = harnesses.data?.find((h) => h.id === agent.harnessId);
   const onRunner = !agent.modelRule && !!harness && harness.type !== "cloud";
-  if (list.length === 0)
-    return (
-      <Empty title={t("cases.emptyTitle")} text={t("cases.emptyText")}>
-        {null}
-      </Empty>
-    );
   return (
     <>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <h2 ref={setHeading} tabIndex={-1} className="text-[16px] font-medium outline-none">
           {t("cases.heading")}
         </h2>
-        <RunCases agentId={agent.id} count={list.length} onRunner={onRunner} onSkipped={setSkipped} />
+        {list.length > 0 && <RunCases agentId={agent.id} count={list.length} onRunner={onRunner} onSkipped={setSkipped} />}
       </div>
-      {list.length >= MAX && <p className="mb-3 text-[13px] text-muted">{t("cases.full")}</p>}
-      {skipped.length > 0 && (
-        <div role="status" className="mb-3 rounded-xl bg-surface px-4 py-3 text-[14px] shadow-card">
-          <p>{t("cases.run.skipped")}</p>
-          <ul className="mt-1 list-disc pl-5">
-            {skipped.map((id) => (
-              <li key={id} className="break-words">
-                {list.find((c) => c.id === id)?.title ?? id}: {t("cases.run.skippedWhy")}
+      {list.length === 0 ? (
+        <Empty title={t("cases.emptyTitle")} text={t("cases.emptyText")}>
+          {null}
+        </Empty>
+      ) : (
+        <>
+          {list.length >= MAX && <p className="mb-3 text-[13px] text-muted">{t("cases.full")}</p>}
+          {skipped.length > 0 && (
+            <div role="status" className="mb-3 rounded-xl bg-surface px-4 py-3 text-[14px] shadow-card">
+              <p>{t("cases.run.skipped")}</p>
+              <ul className="mt-1 list-disc pl-5">
+                {skipped.map((id) => (
+                  <li key={id} className="break-words">
+                    {list.find((c) => c.id === id)?.title ?? id}: {t("cases.run.skippedWhy")}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <List>
+            {list.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-5 py-4">
+                <div className="min-w-0 flex-1">
+                  <p className="break-words text-[15px] font-medium">{c.title}</p>
+                  {c.note && <p className="mt-0.5 whitespace-pre-wrap break-words text-[14px]">{t("cases.note", { note: c.note })}</p>}
+                  <p className="mt-0.5 text-[13px] text-muted">
+                    {c.job ? (
+                      <Link to="/settings/workflows/runs/$runId" params={{ runId: c.job.id }} className="text-accent hover:underline">
+                        {t("cases.from", { when: format.date(c.job.createdAt) })}
+                      </Link>
+                    ) : (
+                      t("cases.fromGone")
+                    )}
+                  </p>
+                  <p className="text-[13px] text-muted">{t("cases.until", { date: format.date(c.contentUntil) })}</p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={remove.isPending}
+                  aria-label={t("cases.deleteLabel", { name: c.title })}
+                  onClick={() => remove.mutate({ id: c.id })}
+                >
+                  {t("cases.delete")}
+                </Button>
               </li>
             ))}
-          </ul>
-        </div>
+          </List>
+          {remove.error && (
+            <p role="alert" className="mt-2 text-[13px] text-danger">
+              {t("cases.deleteFailed")}
+            </p>
+          )}
+          <CaseResults agentId={agent.id} />
+        </>
       )}
-      <List>
-        {list.map((c) => (
-          <li key={c.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-5 py-4">
-            <div className="min-w-0 flex-1">
-              <p className="break-words text-[15px] font-medium">{c.title}</p>
-              {c.note && <p className="mt-0.5 whitespace-pre-wrap break-words text-[14px]">{t("cases.note", { note: c.note })}</p>}
-              <p className="mt-0.5 text-[13px] text-muted">
-                {c.job ? (
-                  <Link to="/settings/workflows/runs/$runId" params={{ runId: c.job.id }} className="text-accent hover:underline">
-                    {t("cases.from", { when: format.date(c.job.createdAt) })}
-                  </Link>
-                ) : (
-                  t("cases.fromGone")
-                )}
-              </p>
-              <p className="text-[13px] text-muted">{t("cases.until", { date: format.date(c.contentUntil) })}</p>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={remove.isPending}
-              aria-label={t("cases.deleteLabel", { name: c.title })}
-              onClick={() => remove.mutate({ id: c.id })}
-            >
-              {t("cases.delete")}
-            </Button>
-          </li>
-        ))}
-      </List>
-      {remove.error && (
-        <p role="alert" className="mt-2 text-[13px] text-danger">
-          {t("cases.deleteFailed")}
-        </p>
-      )}
-      <CaseResults agentId={agent.id} />
     </>
   );
 }

@@ -11,7 +11,7 @@ vi.mock("@tanstack/react-router", async (original) => ({
   Link: ({ children, params }: { children: ReactNode; params?: { runId?: string } }) => <a href={`/runs/${params?.runId}`}>{children}</a>,
 }));
 const { fake } = await import("../../test/fake-api.ts");
-const { cliHarness, cloudHarness, tableRow } = await import("../../test/fixtures.ts");
+const { cliHarness, cloudHarness, tableView } = await import("../../test/fixtures.ts");
 type Outputs = import("../../test/fake-api.ts").Outputs;
 const { CaseList } = await import("./CaseList.tsx");
 
@@ -51,9 +51,11 @@ const now = (status: NonNullable<Result["run"]>["status"], given: Partial<NonNul
 
 const agent = (given: Partial<Parameters<typeof CaseList>[0]["agent"]> = {}) => ({ id: "agent_1", modelRule: null, harnessId: "harness_1", ...given });
 
+const field = (id: string, name: string) => ({ id, tableId: "tbl_leads", name, type: "text" as const, choices: [], position: 0, referencesTableId: null });
+
 function mount(props = agent()) {
   fake.harnesses.list.mockResolvedValue([cloudHarness(), cliHarness()]);
-  fake.tables.list.mockResolvedValue([tableRow({ id: "tbl_leads", name: "Leads" })]);
+  fake.tables.get.mockResolvedValue(tableView({ id: "tbl_leads", name: "Leads", fields: [field("fld_name", "Name"), field("fld_email", "Email")] }));
   // Nothing run yet, unless the test says what the cases gave.
   if (!fake.cases.results.getMockImplementation()) fake.cases.results.mockResolvedValue([]);
   render(
@@ -86,6 +88,17 @@ test("each case shows its name, its note, its Job as a link and until when it is
   await user.click(within(first).getByRole("button", { name: "Delete the case Invoice 42" }));
   expect(fake.cases.delete.mock.calls[0]![0]).toEqual({ id: "c1" });
   await waitFor(() => expect(screen.queryByText("Invoice 42")).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Cases" })));
+});
+
+test("deleting the last case shows the empty state, with the focus on the tab's heading above it", async () => {
+  fake.cases.list.mockResolvedValueOnce([kept("c1", "Invoice 42")]);
+  fake.cases.delete.mockResolvedValue({ deleted: true });
+  const user = mount();
+  const button = await screen.findByRole("button", { name: "Delete the case Invoice 42" });
+  fake.cases.list.mockResolvedValue([]);
+  await user.click(button);
+  expect(await screen.findByText("No case yet")).toBeTruthy();
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Cases" })));
 });
 
@@ -168,7 +181,7 @@ test("a finished result sets the Job of then beside now: replies, link, duration
       "c1",
       "Invoice 42",
       now("stopped", {
-        wouldHave: { kind: "change", items: [{ tool: "rows_create", input: { tableId: "tbl_leads", values: { Name: "Acme", Email: "a@x.co" } } }] },
+        wouldHave: { kind: "change", items: [{ tool: "rows_create", input: { tableId: "tbl_leads", values: { fld_name: "Acme", fld_email: "a@x.co" } } }] },
       }),
     ),
   ]);
@@ -186,11 +199,25 @@ test("a finished result sets the Job of then beside now: replies, link, duration
   expect(then!.textContent).toContain("Took 4 s · Estimated cost: $0.02");
   expect(current!.textContent).toContain("I would file it.");
   expect(current!.textContent).toContain("It would have:");
-  // Once the tables are read, the table is named.
+  // Once the table is read, it and its fields are named.
   await waitFor(() => expect(current!.textContent).toContain("Create a row in Leads: Name, Email"));
   expect(current!.textContent).toContain("Took 9 s · Estimated cost: $0.03");
   // Nothing is approved or applied from here.
   expect(within(section).queryByRole("button")).toBeNull();
+});
+
+test("a row's field deleted since is said, never its id; in a table the same proposal creates, fields go by the names it gives", async () => {
+  fake.cases.list.mockResolvedValue([kept("c1", "D"), kept("c2", "P")]);
+  const create = (input: unknown) => now("stopped", { wouldHave: { kind: "change", items: [{ tool: "rows_create", input }] } });
+  fake.cases.results.mockResolvedValue([
+    result("c1", "D", create({ tableId: "tbl_leads", values: { fld_name: "Acme", fld_gone: "x" } })),
+    result("c2", "P", create({ tableId: { $item: 0 }, values: { Total: 3 } })),
+  ]);
+  mount();
+  const deleted = await screen.findByRole("region", { name: "D" });
+  await waitFor(() => expect(deleted.textContent).toContain("Create a row in Leads: Name, Deleted field"));
+  expect(screen.getByRole("region", { name: "P" }).textContent).toContain("Create a row in a table: Total");
+  expect(fake.tables.get.mock.calls.map(([input]) => input)).toEqual([{ id: "tbl_leads" }]);
 });
 
 test("a result says what it would have asked, that it finished without changing anything, or how it failed; an outside tool's action is named", async () => {
