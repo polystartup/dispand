@@ -718,6 +718,22 @@ test("the writer refuses more tables than the reader takes", async () => {
   await expect(written({ tables })).rejects.toMatchObject({ say: { key: "archive.tooManyTables", values: { max: MAX_TABLES } } });
 });
 
+test("the writer refuses files whose entries leave no room for its own, before it writes anything", { timeout: 120_000 }, async () => {
+  // The README and an entry of records per kind count too.
+  const most = MAX_ENTRIES - 5;
+  const files = (n: number) => Array.from({ length: n }, (_, i) => ({ ...FILES[1]!, id: `a${i + 1}`, bytes: each<Uint8Array>([]) }));
+  for (const n of [most + 1, MAX_ENTRIES]) {
+    const archive = memoryArchive();
+    await expect(writeArchive(archive, model({ rows: each([]), files: files(n) }), "dispand 0.1.0")).rejects.toMatchObject({
+      say: { key: "archive.tooManyEntries", values: { max: MAX_ENTRIES } },
+    });
+    expect(archive.bytes.size).toBe(0);
+  }
+  const full = await written({ rows: each([]), files: files(most) });
+  expect(manifestOf(full).entries).toHaveLength(MAX_ENTRIES);
+  expect((await readArchive(full)).ok).toBe(true);
+});
+
 /** The problems of an archive, found in little time and memory: a list checked item by item took a minute and 8 GB. */
 async function soon(archive: MemoryArchive): Promise<Message[]> {
   const peak = () => process.resourceUsage().maxRSS / 1024;
