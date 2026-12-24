@@ -351,7 +351,14 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
       <div className="flex min-h-9 flex-wrap items-center gap-3">
         <ViewBar fields={fields} query={query} onChange={onQueryChange} shown={total} total={filtered ? (all.data?.total ?? total) : total} />
         {selectedIds.length > 0 && (
-          <Button variant="outline" size="sm" onClick={() => (remove.reset(), setConfirmDelete(true))}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              remove.reset();
+              setConfirmDelete(true);
+            }}
+          >
             <Trash2 /> {t("grid.deleteRows", { count: selectedIds.length })}
           </Button>
         )}

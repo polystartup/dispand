@@ -82,12 +82,13 @@ function TextEditor({ field, value, onCommit, onCancel, inline, initialText }: P
     done.current = true;
     setEdited(false);
     const mine = ++turn.current;
+    const typed = text;
     const saved = await onCommit(parsed.value, move);
     if (saved !== false || turn.current !== mine) return;
     done.current = false;
     setEdited(true);
     // Newer text may have been read while the save ran.
-    setText(text);
+    setText(typed);
   };
   const cancel = () => {
     done.current = true;

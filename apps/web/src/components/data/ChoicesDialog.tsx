@@ -47,7 +47,10 @@ export function ChoicesDialog({ field, onClose, onDone }: { field: FieldSchema; 
   const queryClient = useQueryClient();
   const save = useMutation(
     orpc.fields.update.mutationOptions({
-      onSuccess: () => (onClose(), onDone()),
+      onSuccess: () => {
+        onClose();
+        onDone();
+      },
       // A colleague changed the choices: opened again, the dialog starts from those there are now. Any other
       // failure reads nothing: the page shows this query, and a failed read would replace it, this dialog included.
       onError: (err) => {
