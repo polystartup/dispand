@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { afterEach, expect, onTestFinished, test } from "vitest";
 import { givePermissions } from "../agents/test-support.ts";
-import { audit, organizationMembers, polls, tools, toolSignIns, workspaceMembers } from "../db/schema.ts";
+import { agentToolDecisions, audit, organizationMembers, polls, tools, toolSignIns, workspaceMembers } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
@@ -370,6 +370,57 @@ test("a shared tool keeps why its listing failed for everyone, until it is switc
   await connect(pat, id);
   expect(await call(router.tools.refresh, { id }, { context: failing(pat, saying()) })).toMatchObject({ actionsError: saying().stored });
   expect(await call(router.tools.setSignInMode, { id, mode: "each" }, { context: owner })).toMatchObject({ actionsError: null });
+});
+
+/** `ctx` with a connector that lists `names`, those in `leftOut` too large to be called; `during` runs before it answers. */
+const listing = (ctx: Ctx, names: string[], { leftOut = [], during }: { leftOut?: string[]; during?: () => Promise<unknown> } = {}): Ctx => ({
+  ...ctx,
+  tools: {
+    ...ctx.tools,
+    listActions: async () => {
+      await during?.();
+      const schema = { inputSchema: { type: "object" }, description: `As ${ctx.ownerId} sees it` };
+      return [...names.map((name) => ({ name, ...schema })), ...leftOut.map((name) => ({ name, ...schema, leftOut: true as const }))];
+    },
+  },
+});
+
+test.each(["shared", "each"] as const)("a smaller account's listing (%s sign-in): only a shared tool loses actions and agents' Runs", async (mode) => {
+  const { mcp } = await server();
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url, mode);
+  await connect(listing(pat, ["read", "send"], { leftOut: ["huge"] }), id);
+  const cloud = { type: "cloud" as const, name: "API", kind: "anthropic" as const, apiKey: "sk-ant-test", model: "claude-opus-5-5", systemPrompt: "" };
+  const harness = await call(router.harnesses.create, cloud, { context: owner });
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "", toolIds: [id] }, { context: owner });
+  await givePermissions(owner.db, agent.id, id, { unasked: ["read", "send"] });
+  const before = await toolRow(owner, id);
+
+  await connect(listing(sam, ["read", "archive"]), id);
+  const row = await toolRow(owner, id);
+  const runs = await owner.db
+    .select({ action: agentToolDecisions.action })
+    .from(agentToolDecisions)
+    .where(and(eq(agentToolDecisions.agentId, agent.id), eq(agentToolDecisions.decision, "run")));
+  const each = mode === "each";
+  expect(row.actions.map((a) => [a.name, a.description])).toEqual([
+    ["read", "As sam sees it"],
+    ...(each ? [["send", "As pat sees it"]] : []),
+    ["archive", "As sam sees it"],
+  ]);
+  expect(row.actionsLeftOut).toEqual(each ? ["huge"] : []);
+  expect(runs.map((r) => r.action).sort()).toEqual(each ? ["read", "send"] : ["read"]);
+  expect(row.permissionRevision - before.permissionRevision).toBe(each ? 0 : 1);
+});
+
+test("a person's listing under way as the tool becomes shared leaves its actions as they were", async () => {
+  const { mcp } = await server();
+  const { owner, pat } = await people();
+  const { id } = await make(owner, mcp.url);
+  await connect(listing(pat, ["read", "send"]), id);
+  const during = () => call(router.tools.setSignInMode, { id, mode: "shared" }, { context: owner });
+  await call(router.tools.refresh, { id }, { context: listing(pat, ["mine"], { during }) });
+  expect((await toolRow(owner, id)).actions.map((a) => a.name)).toEqual(["read", "send"]);
 });
 
 test("a person lets their triggers use their own sign-in, and only once they have one", async () => {

@@ -115,7 +115,8 @@
   as they lose it (`endPersonSignIns`), and all of them with the person.
   The action list stays the tool's: a listing takes the sign-in of whoever asks (`tools.refresh`, or the
   sign-in just made), and why it failed, a sign-in to make first included, is refused to them (`tools.refresh`),
-  never stored in the tool's `actionsError`, which a switch to `each` clears; after the callback, the log has its kind alone.
+  never stored in the tool's `actionsError`, which a switch to `each` clears; after the callback, the log has its kind alone. Each listing is another account's, so it only adds to the tool's actions (one it lists again takes its
+  new description and schema) and ends no agent's Run (`storeListing`).
   No call uses a person's sign-in yet: `connectionTarget` refuses every tool in this mode, and its polls are
   recorded `skipped` with that reason. `tools.get` and `list` give `signInMode`, `mine` (the caller's own
   status and `forTriggers`, or null) and, to a manager only, `people`: each member's name and whether they are

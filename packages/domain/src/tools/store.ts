@@ -372,12 +372,14 @@ export const sameTool = (secrets: SecretBox, a: Row, b: Row) =>
  * Stores what a listing of `row` gave, or why it failed, while the tool still stands for what was asked (a runner's, at the
  * permission revision it was asked at too): an answer from a server it has left since, or to a question older than the last one
  * answered, never overwrites what was listed since, nor ends a Run given since. Dropped, the next refresh asks again. The Runs of
- * the actions the server no longer lists end with it, each agent's in its Audit: no one's doing but the server's.
+ * the actions the server no longer lists end with it, each agent's in its Audit: no one's doing but the server's. Where each
+ * person signs in, a listing is one account's: it adds to the tool's actions and says anew those it lists, and ends nothing.
  */
-async function storeListing(db: Db, row: Row, asked: Date, values: Partial<Row>, same: (now: Row) => boolean): Promise<Row> {
+async function storeListing(db: Db, row: Row, asked: Date, listed: Partial<Row>, same: (now: Row) => boolean): Promise<Row> {
   const updated = await db.transaction(async (tx) => {
     const [now] = await tx.select().from(toolsTable).where(eq(toolsTable.id, row.id)).for("update");
     if (!now || !same(now) || (now.refreshedAt && now.refreshedAt > asked)) return now;
+    const values = row.signInMode === "each" ? addedTo(now, listed) : listed;
     // An action it drops is another one if it comes back: a list reviewed before, approved after, is refused (`attach`).
     const dropped = values.actions && now.actions.some((a) => !now.disabled.includes(a.name) && !values.actions!.some((b) => b.name === a.name));
     const listing = dropped ? { ...values, permissionRevision: sql`${toolsTable.permissionRevision} + 1` } : values;
@@ -390,6 +392,13 @@ async function storeListing(db: Db, row: Row, asked: Date, values: Partial<Row>,
   // Deleted meanwhile: what was listed belongs to nobody.
   if (!updated) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
   return updated;
+}
+
+/** One account's listing, added to what `now` has: an action it lists replaces the one of its name, and every other stays. */
+function addedTo(now: Row, listed: Partial<Row>): Partial<Row> {
+  const actions = [...new Map([...now.actions, ...(listed.actions ?? [])].map((a) => [a.name, a])).values()];
+  const leftOut = new Set([...now.actionsLeftOut, ...(listed.actionsLeftOut ?? [])]);
+  return { ...listed, actions, actionsLeftOut: [...leftOut].filter((name) => !actions.some((a) => a.name === name)) };
 }
 
 /**
@@ -410,7 +419,8 @@ export async function refreshActions(db: Db, secrets: SecretBox, connector: Tool
     if (row.signInMode === "each") throw error instanceof ToolError ? error : new ToolError("tools.fail.listFailed");
     values = { actionsError: error instanceof ToolError ? error.stored : stored("tools.fail.listFailed") };
   }
-  return storeListing(db, row, asked, values, (now) => sameTool(secrets, now, row));
+  // Switched to one account for everyone meanwhile, a person's listing isn't the tool's.
+  return storeListing(db, row, asked, values, (now) => now.signInMode === row.signInMode && sameTool(secrets, now, row));
 }
 
 /**
