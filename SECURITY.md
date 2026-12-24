@@ -381,14 +381,19 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "drafts wait in the mailbox and run unasked; sending carries the whole message, keeps a copy in Sent, and asks by default".
 - **A Web Push carries no content**: a sentence saying the item's kind (a question, a decision, a reached budget or limit per Job, a failed Job, never why it failed) and,
   when there is one, the agent or workflow it is for, how many items it announces, the newest one's id, and, for the app icon's
-  badge, how many items wait for its recipient in that workspace: a number, no words.
+  badge, how many items wait for its recipient in that workspace: a number, no words. A morning summary's (kind `summary`) says only
+  "Your morning summary is ready.", with the opaque id of the workspace it opens in the place of the item's: no figure, no age, no name.
   [`sender.test.ts`](packages/domain/src/push/sender.test.ts): "a new approval sends one payload of exactly the sentence, the count, the item's id and the number waiting, no question text",
   "a push's badge counts every item waiting in that workspace, those pushed before too, never one answered",
-  "a Job of theirs that failed sends one push naming its agent, never its error, and the Inbox item's run".
+  "a Job of theirs that failed sends one push naming its agent, never its error, and the Inbox item's run";
+  [`summary.test.ts`](packages/domain/src/notifications/summary.test.ts): "the push is exactly the kind, the sentence and the workspace's opaque id, in the person's language",
+  "a person removed from the workspace, or who turned it off, gets nothing".
 - **A notice e-mail carries no content either**: the push's sentence for the newest item, how many items wait, a link to the Inbox and to
   Your profile to turn it off, only to the person's verified address, at most one an hour, and only where the install gives a mail sender
-  (`noticeEmail`; none on a self-hosted install).
-  [`sender.test.ts`](packages/domain/src/push/sender.test.ts): "e-mail is off by default, can't be turned on unverified or where the install sends none, and the mail tells no content".
+  (`noticeEmail`; none on a self-hosted install). A morning summary's is its push's sentence with a link to its page and to Your profile, once a day
+  in each workspace, beside those hourly ones.
+  [`sender.test.ts`](packages/domain/src/push/sender.test.ts): "e-mail is off by default, can't be turned on unverified or where the install sends none, and the mail tells no content";
+  [`summary.test.ts`](packages/domain/src/notifications/summary.test.ts): "by e-mail only where the install sends it, the person turned it on and their address is verified; it leaves the hourly limit alone".
 
 ### [Secrets, logs and telemetry](docs/security/secrets-and-telemetry.md)
 

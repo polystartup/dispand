@@ -503,6 +503,18 @@
   subscription, so an item alerts once. Telemetry:
   a `push.flush` span, a `push.send` span per device, `dispand.push.sent` by `dispand.result`
   (`sent`, `gone`, `failed`), never the payload.
+- **The morning summary:** off by default, at the hour (5 to 11) and in the IANA zone the person chose
+  (`notification_settings.summary_hour`, `summary_time_zone`). `PushSender` sweeps every minute
+  (`summarize`, `notifications/summary.ts`): for each workspace a person may open where it is past
+  their hour and before 11:00 there (noon for 11:00) and no summary was claimed that day, it claims
+  the day, then reads `questions.away`'s function since the last summary (24 hours the first time).
+  Nothing to say keeps the claim and sends nothing; else a push of kind `summary` goes to each
+  device, and an e-mail where that is on. Reaching them nowhere gives the claim back, for the next
+  sweep; reaching them once is enough. The claim and the last period are a row of
+  `morning_summaries` per workspace and person, not of `workspace_members`, which an organization's
+  owner may have no row in. The push opens `/summary` (`routes/_app.summary.tsx`), which reads that
+  period (`questions.summary`), then `questions.away` over it: up to now on the day it went, up to
+  its end on a later one.
 - **Stopping a run:** `runs.stop` (`Engine.stopRun`) fails every step of the run still open
   with "Stopped" (a step that never started too), expires its pending questions and fails the
   run, in one transaction, then cuts what the run was doing: a Tool step's call under way is

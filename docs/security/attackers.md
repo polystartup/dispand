@@ -218,7 +218,8 @@ change. [agents.md](agents.md), [plugins.md](plugins.md), [sessions.md](sessions
   bounded and redacted of them, and its errors reach people as short reasons.
 - **A model provider** sees every prompt, tool result and attachment of the sessions sent to it.
 - **A push service** carries each notification, encrypted to the browser: a sentence saying the
-  item's kind and, when there is one, the agent or workflow it is for, a count and an item's id.
+  item's kind and, when there is one, the agent or workflow it is for, a count and an item's id; for a
+  morning summary, one fixed sentence and its workspace's id.
 - **A plugin, marketplace or skill source** serves files, fetched over https within bounds; a plugin's
   code runs only as [plugins.md](plugins.md) says.
 - **The skill directory** (skills.sh unless the server names another) sees each search's keywords,

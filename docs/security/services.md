@@ -132,13 +132,17 @@
   fetch), reads only the answer's status and gives up after 15 seconds. Signing out deletes that browser's subscription (`push.unsubscribe` needs only a session, never a workspace, and deletes only the person's own rows), and one the push
   service answers 404 or 410 for is deleted. The page's only worker is its own service worker
   (`worker-src 'self'`, `/sw.js`), which shows every push, sets the badge to its number, and opens `/inbox?item=<id>` on a
-  click. The push procedures and the Notifications settings (`notifications.get`, `notifications.update`) are no tool.
+  click. A morning summary's payload is exactly `{ kind: "summary", text, itemId }`: `text` one fixed sentence ("Your morning summary is ready."), `itemId`
+  the opaque id of the workspace whose summary it is, which a click opens (`/summary?w=<id>`); it says nothing of what is in it, and goes only to a
+  person who asked for it and may still open that workspace (`authorize`, at each send). The push procedures and the Notifications settings (`notifications.get`, `notifications.update`) are no tool.
 - **A notice e-mail carries the push's sentence, a count and two links, nothing else.** Only where the install gives a mail
   sender (`buildApp`'s `noticeEmail`; a self-hosted install has none, and Your profile offers no e-mail), only to a person who turned
   **E-mail** on, only to their address once it is verified (`user.email_verified`), and at most one an hour (`notification_settings.emailed_at`,
   claimed before it is sent, so two flushes never both send it; each item once, `email_deliveries` and `email_failure_deliveries`):
   the newest item's sentence as its push says it, how many items wait for the person, a link to the Inbox and one to Your profile to turn it off. Never a question's text, an answer, a proposal, an
   amount or why a Job failed. The mail sender sees the person's address and that text.
+  A morning summary's e-mail (`notifications/summary.ts`), under the same conditions, is its push's sentence, a link to `/summary` with the workspace's id
+  and the one to Your profile: at most one a day in each workspace (`morning_summaries.summarized_on`, claimed the same way), outside the hourly limit.
 - A cloud harness's key is sent only to its base URL, which must be `https://` when a key is
   set (plain http only to loopback); listing its models follows no redirect, and a provider's
   error reaches the owner as a short reason, never its body.
