@@ -27,4 +27,6 @@ test("a person makes an access token, sees it once, then revokes it", async ({ p
   await page.getByRole("button", { name: `Revoke Monthly report (${token.slice(0, 8)})` }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Revoke token" }).click();
   await expect(page.getByText("No access tokens. Make one to let a script read this workspace.")).toBeVisible();
+  // The row and its button are gone: focus is on the section heading, not lost on the page.
+  await expect(page.getByRole("heading", { name: "Access tokens" })).toBeFocused();
 });

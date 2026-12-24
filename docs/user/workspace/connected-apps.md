@@ -93,9 +93,9 @@ Press **New token** and fill in:
 
 Press **Make token**. Dispand shows the token once: press **Copy**, and keep it somewhere safe. Once you press
 **Done**, it can't be shown again, and if you lose it, make another. A script sends it as
-`Authorization: Bearer <token>`; the API reference (`reference/api.md`, added on another branch) says how to use it.
+`Authorization: Bearer <token>`; the [Read API](../reference/api.md) says how to use it.
 
-A Read-only person sees their tokens and can revoke them, but can't make one, and doesn't see the AI apps list.
+A Read-only person sees their tokens and can revoke them, but can't make one, and doesn't see the AI apps list. If the list can't be read again after a change, **Connected apps** keeps showing the older one and says it may be out of date: reload the page.
 
 The token follows your role. If you become Read-only, it stops working, and it works again if you
 become a member before it ends. When you lose access to the workspace, your tokens end with it.
