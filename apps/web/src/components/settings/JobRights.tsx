@@ -26,8 +26,9 @@ export function JobRights({
   const { bundles, dataTables } = rights;
   const toggleBundle = (bundle: Bundle, on: boolean) => onChange({ ...rights, bundles: BUNDLES.filter((b) => (b === bundle ? on : bundles.includes(b))) });
   const listed = dataTables === "all" ? [] : dataTables;
-  // A listed table that was deleted since stays visible, so the owner can untick it.
-  const gone = listed.filter((id) => !tables.some((x) => x.id === id));
+  // A listed table that was deleted since stays visible to a manager, who can untick it. To anyone else it may be one only
+  // managers open, so nothing is said of it: its id stays in `listed`, and so in what they save.
+  const gone = manager ? listed.filter((id) => !tables.some((x) => x.id === id)) : [];
   const toggleTable = (id: string, on: boolean) => onChange({ ...rights, dataTables: on ? [...listed, id] : listed.filter((x) => x !== id) });
   return (
     <fieldset className="space-y-3">
