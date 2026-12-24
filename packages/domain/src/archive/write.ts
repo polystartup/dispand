@@ -5,6 +5,8 @@ import {
   type ArchiveRow,
   checkCells,
   checkCount,
+  checkFiles,
+  checkParent,
   checkTables,
   FieldRecord,
   fileEntry,
@@ -41,8 +43,9 @@ The ids are the archive's own. It holds no password, key or token, and no one's 
 /**
  * Writes the model as an archive, its manifest last. Each record is made of the keys the format has, one by one, and
  * checked as the reader will check it, so nothing else an object carries is written. Tables and fields are checked against
- * each other before anything is written. What a row names (a row, a file) is the caller's to keep whole. Throws a
- * `SayError` on what the reader would refuse; what was added by then is no archive.
+ * each other before anything is written. That a row's id is its own, and that a row a reference names is there, is the
+ * caller's to ensure: it would take every row's id. Throws a `SayError` on what the reader would refuse; what was added by
+ * then is no archive.
  */
 export async function writeArchive(out: EntryWriter, model: ArchiveModel, writtenBy: string): Promise<void> {
   const entries = new Map<string, Manifest["entries"][number]>();
@@ -100,9 +103,13 @@ export async function writeArchive(out: EntryWriter, model: ArchiveModel, writte
   await add(README, once(encode(README_TEXT)));
   await addRecords("tables", tables.values());
   await addRecords("fields", fields.values());
+  const tableOfFile = new Map<string, string>();
   async function* rowParts() {
     for await (const row of model.rows) {
+      const table = tables.get(row.tableId) ?? refuse("archive.noTable", { record: row.id, id: row.tableId });
       checkCells(row, fields);
+      checkFiles(row, fields, files, tableOfFile);
+      checkParent(row, table, fields);
       for (const part of partsOf(row)) yield parseRecord(RowRecord, part, row.id);
     }
   }

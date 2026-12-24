@@ -207,7 +207,7 @@ test("properties a record doesn't have are never written", async () => {
 test("the writer refuses what the reader would refuse in a record: a database id, a cell of another type, a file of another size", async () => {
   await expect(written({ tables: [{ ...TABLES[0]!, id: "tbl_01JFZ3K8" }] })).rejects.toMatchObject({ say: { key: "archive.record" } });
   await expect(written({ rows: each([{ id: "r1", tableId: "t1", cells: { f3: "12" } }]) })).rejects.toMatchObject({ say: { key: "archive.cell" } });
-  await expect(written({ files: [{ ...FILES[0]!, size: 3, bytes: each([PNG]) }] })).rejects.toMatchObject({ say: { key: "archive.size" } });
+  await expect(written({ rows: each([]), files: [{ ...FILES[0]!, size: 3, bytes: each([PNG]) }] })).rejects.toMatchObject({ say: { key: "archive.size" } });
   await expect(written({ files: [FILES[1]!, FILES[1]!].map((f) => ({ ...f, bytes: each([f.bytes]) })) })).rejects.toMatchObject({
     say: { key: "archive.twice" },
   });
@@ -672,6 +672,19 @@ test("the writer refuses the tables and fields the reader would, before it write
     const archive = memoryArchive();
     await expect(writeArchive(archive, model(over), "dispand 0.1.0")).rejects.toMatchObject({ say });
     expect(archive.bytes.size).toBe(0);
+  }
+});
+
+test("the writer refuses a row of no table, without its required parent, or naming a file that is missing or of another table", async () => {
+  const fields = [...FIELDS, field("f12", "t2", 2, { type: "attachment" })];
+  const r3 = (cells: ArchiveRow["cells"], tableId = "t2") => ({ id: "r3", tableId, cells });
+  for (const [row, say] of [
+    [r3({}, "t9"), { key: "archive.noTable", values: { record: "r3", id: "t9" } }],
+    [r3({ f10: "x" }), { key: "archive.parentRequired", values: { record: "r3", field: "Field f11" } }],
+    [r3({ f11: "r1", f12: ["a9"] }), { key: "archive.noFile", values: { record: "r3", field: "Field f12", id: "a9" } }],
+    [r3({ f11: "r1", f12: ["a1"] }), { key: "archive.fileOfOther", values: { record: "r3", field: "Field f12", id: "a1" } }],
+  ] as [ArchiveRow, Message][]) {
+    await expect(written({ fields, rows: each([ROWS[0]!, row]) })).rejects.toMatchObject({ say });
   }
 });
 

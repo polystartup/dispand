@@ -197,6 +197,28 @@ export function checkCells(row: ArchiveRow, fields: Map<string, ArchiveField>): 
   }
 }
 
+/**
+ * Checks that each file the cells name is there, and in the rows of one table only. `tableOfFile` keeps the table whose
+ * rows first named each. The cells are checked.
+ */
+export function checkFiles(row: ArchiveRow, fields: Map<string, ArchiveField>, files: Map<string, unknown>, tableOfFile: Map<string, string>): void {
+  for (const [id, cell] of Object.entries(row.cells)) {
+    if (!Array.isArray(cell)) continue;
+    const { name: field, tableId } = fields.get(id)!;
+    for (const file of cell) {
+      if (!files.has(file)) refuse("archive.noFile", { record: row.id, field, id: file });
+      if ((tableOfFile.get(file) ?? tableId) !== tableId) refuse("archive.fileOfOther", { record: row.id, field, id: file });
+      tableOfFile.set(file, tableId);
+    }
+  }
+}
+
+/** Checks that a whole row names its parent, where its table asks for one. */
+export function checkParent(row: ArchiveRow, table: ArchiveTable, fields: Map<string, ArchiveField>): void {
+  const parent = table.parentRequired && table.parentFieldId !== null ? fields.get(table.parentFieldId) : undefined;
+  if (parent && (row.cells[parent.id] ?? null) === null) refuse("archive.parentRequired", { record: row.id, field: parent.name });
+}
+
 /** Runs one check, and says what to do with its problem: stop there, or keep it and go on. */
 export type Attempt = (check: () => void) => void;
 

@@ -10,6 +10,8 @@ import {
   type Attempt,
   checkCells,
   checkCount,
+  checkFiles,
+  checkParent,
   checkTables,
   FieldRecord,
   FileRecord,
@@ -122,7 +124,6 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     if (problems.length > 0) return;
 
     const tableOfRow = new Map<string, string>();
-    /** The table whose rows first named each file: a file is of one table. */
     const tableOfFile = new Map<string, string>();
     /** The row whose last part said another follows: its cells so far, and whether a part of it was wrong. */
     let open = undefined as (ArchiveRow & { wrong: boolean }) | undefined;
@@ -146,23 +147,15 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
         if (!table) return refuse("archive.noTable", { record: row.id, id: row.tableId });
         if (part.tableId !== row.tableId) refuse("archive.partOfOther", { record: row.id, id: part.tableId });
         checkCells(part, fields);
-        const cells = Object.entries(part.cells);
-        if ((more || !first) && cells.length === 0) refuse("archive.partEmpty", { record: row.id });
-        for (const [id, cell] of cells) {
-          const field = fields.get(id)!.name;
-          if (Object.hasOwn(row.cells, id)) refuse("archive.cellTwice", { record: row.id, field });
-          if (!Array.isArray(cell)) continue;
-          for (const file of cell) {
-            if (!files.has(file)) refuse("archive.noFile", { record: row.id, field, id: file });
-            if ((tableOfFile.get(file) ?? table.id) !== table.id) refuse("archive.fileOfOther", { record: row.id, field, id: file });
-            tableOfFile.set(file, table.id);
-          }
+        const ids = Object.keys(part.cells);
+        if ((more || !first) && ids.length === 0) refuse("archive.partEmpty", { record: row.id });
+        for (const id of ids) {
+          if (Object.hasOwn(row.cells, id)) refuse("archive.cellTwice", { record: row.id, field: fields.get(id)!.name });
         }
+        checkFiles(part, fields, files, tableOfFile);
         Object.assign(row.cells, part.cells);
         row.wrong = wrong;
-        if (more || wrong) return;
-        const parent = table.parentRequired && table.parentFieldId !== null ? fields.get(table.parentFieldId) : undefined;
-        if (parent && (row.cells[parent.id] ?? null) === null) refuse("archive.parentRequired", { record: row.id, field: parent.name });
+        if (!more && !wrong) checkParent(row, table, fields);
       });
     }
     const left = open?.id;
