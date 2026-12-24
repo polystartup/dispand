@@ -1,9 +1,10 @@
 import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import type { PendingAction } from "../db/jsonb.ts";
+import { recordAudit } from "../audit/record.ts";
 import { agents, runs, stepRuns, triggers } from "../db/schema.ts";
 import { inRunScope } from "../db/scope.ts";
-import { endStepGrants } from "../runners/grants.ts";
+import { byHand, endStepGrants } from "../runners/grants.ts";
 import {
   byOf,
   countPlanHold,
@@ -21,7 +22,7 @@ import { callHeld, type Held, heldBy, type StepHold } from "../spending/holds.ts
 import { closeRelieved } from "../spending/items.ts";
 import { callCost, decide, type Gate, type HeldCall, jobLimitOf } from "../spending/reservations.ts";
 import { agentNameOf, type Applying, exceeds, stepOf } from "../spending/scopes.ts";
-import { spanEvent } from "../telemetry/index.ts";
+import { emitLog, spanEvent } from "../telemetry/index.ts";
 import { limitHeldStep } from "./discovery.ts";
 import { CLOUD_SOURCE } from "./harness.ts";
 import { refusedOf, type Refused } from "./slots.ts";
@@ -43,7 +44,8 @@ type Host = {
  * What budgets, limits per Job and people's own plan limits hold: a cloud session's model call reserved or held at its gate
  * (`reserveCall`), a step held where a limit has no room (`hold`), and what they held going on once
  * none holds it (`releaseBudgets`, at once after a budget's change: `budgetChanged`). A plan limit holds a step only
- * before a turn on its person's subscription (`spending/plan-holds.ts`).
+ * before a turn on its person's subscription (`spending/plan-holds.ts`), and its person may let a run they started by
+ * hand go on past it (`continuePastPlanLimit`).
  */
 export class BudgetHolds {
   constructor(
@@ -155,6 +157,44 @@ export class BudgetHolds {
     for (const { ws, by, runIds } of going.values()) await recordResumed(this.db, ws, by, runIds.size, why);
     for (const { ws, userId, harness, runIds } of past.values()) await recordPlanResumed(this.db, ws, { userId, harness }, runIds.size, why);
     return resumed;
+  }
+
+  /**
+   * `userId` lets a run of theirs, started by hand and held at their own plan limit, go on past it until the reset it
+   * waits for (`runs.plan_override_until`), with what it consults (`planHold`): it goes on as a release lets it. False,
+   * changing nothing, for anyone else, any other run, or one that limit doesn't hold now.
+   */
+  async continuePastPlanLimit(runId: string, userId: string): Promise<boolean> {
+    const workspaceId = await this.db.transaction(async (tx) => {
+      const run = await lockRun(tx, runId);
+      if (!run || run.ownerId !== userId || !byHand(run)) return null;
+      const [step] = await tx
+        .select({ id: stepRuns.id })
+        .from(stepRuns)
+        .innerJoin(runs, eq(runs.id, stepRuns.runId))
+        .where(and(eq(runs.id, runId), eq(stepRuns.pendingPaused, "planLimit"), limitHeldStep));
+      const held = step && (await heldBy(tx, step.id));
+      if (held?.hold !== "planLimit") return null;
+      await tx
+        .update(runs)
+        .set({ planOverrideUntil: new Date(held.plan.until) })
+        .where(eq(runs.id, runId));
+      await recordAudit(tx, {
+        workspaceId: run.workspaceId,
+        ownerId: userId,
+        actor: { type: "user", userId },
+        agentId: run.agentId,
+        jobId: runId,
+        action: "budget.answered",
+        resource: { type: "budget" },
+        details: { setting: "plan-limit", answer: "continue" },
+      });
+      return run.workspaceId;
+    });
+    emitLog("spending", "info", "plan limit passed", { "dispand.run.id": runId, "dispand.result": workspaceId ? "ok" : "refused" });
+    if (!workspaceId) return false;
+    await this.releaseBudgets(workspaceId, "continue");
+    return true;
   }
 
   /**

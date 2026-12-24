@@ -1351,6 +1351,11 @@ export class Engine {
     return resumed;
   }
 
+  /** Its person lets a run they started by hand go on past their own plan limit (`BudgetHolds.continuePastPlanLimit`). */
+  continuePastPlanLimit(runId: string, userId: string): Promise<boolean> {
+    return this.budgets.continuePastPlanLimit(runId, userId);
+  }
+
   /** A budget of `workspaceId` changed in `tx`: returns what releases its work once `tx` commits (`BudgetHolds.budgetChanged`). */
   async budgetChanged(tx: Tx, workspaceId: string, why?: Exclude<ResumedWhy, "reset">): Promise<() => Promise<void>> {
     const release = await this.budgets.budgetChanged(tx, workspaceId, why);

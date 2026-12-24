@@ -1,11 +1,12 @@
 import { call } from "@orpc/server";
 import { asc, eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, harnesses, messages, personalGrants, questions, runners, stepRuns, subscriptionEnrollments, subscriptionLimits } from "../db/schema.ts";
+import { audit, harnesses, messages, personalGrants, questions, runners, runs, stepRuns, subscriptionEnrollments, subscriptionLimits } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { router } from "../rpc/router.ts";
 import { checkGrant, GRANT_TTL_MS } from "../runners/grants.ts";
 import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { captureTelemetry } from "../telemetry/testing.ts";
 import { Engine } from "./engine.ts";
 import { FakeAdapter } from "./test-support.ts";
 
@@ -81,6 +82,15 @@ async function setup() {
       firing: { type: "schedule", scheduledFor: AT },
     });
   };
+  /** A Job of the agent that `asker` consulted, as `openConsult` makes it. */
+  const consult = async (asker: string) =>
+    created({
+      ownerId: "mia",
+      agentId: one.agentId,
+      cause: { kind: "consult", questionId: newId("q"), jobId: asker, depth: 1 },
+      firing: { type: "consult", questionId: "q", outputs: {} },
+      rootId: (await db.select({ rootId: runs.rootId }).from(runs).where(eq(runs.id, asker)))[0]!.rootId!,
+    });
   const step = async (runId: string) => (await db.select().from(stepRuns).where(eq(stepRuns.runId, runId))).find((s) => s.harnessId)!;
   const startsOf = (runId: string) => adapter.starts.filter((s) => s.start.runKey.startsWith(`${runId}-`));
   /** What its page reads of its step. */
@@ -122,6 +132,10 @@ async function setup() {
     await call(router.runs.sendChat, { runId, text }, { context: as(mia) });
     await engine.idle();
   };
+  const goOn = async (runId: string, context: object = mia) => {
+    await call(router.jobs.continuePastPlanLimit, { runId }, { context: as(context) as never });
+    await engine.idle();
+  };
   /** Holding no slot and out of the queue, for the plan limit. */
   const waits = (until: number, kind = "start") => ({
     working: false,
@@ -142,6 +156,7 @@ async function setup() {
     created,
     job,
     scheduled,
+    consult,
     step,
     startsOf,
     shown,
@@ -152,6 +167,7 @@ async function setup() {
     chat,
     turn,
     say,
+    goOn,
     waits,
   };
 }
@@ -289,6 +305,109 @@ test("a start its runner never got waits when it would go again past the line", 
   expect(await s.step(runId)).toMatchObject({ working: true, pendingAction: null });
 });
 
+test("a chat waits, its person continues past the limit, its next turns go until the reset it waited for, then it holds again", async () => {
+  const s = await setup();
+  const runId = await s.chat();
+  await s.turn(runId, "t1");
+  const until = (await s.report(95))!;
+  await s.say(runId, "One");
+  expect(await s.shown(runId)).toMatchObject({ paused: "planLimit" });
+  const other = await s.scheduled();
+  await s.goOn(runId);
+  expect(s.adapter.starts.at(-1)!.start.prompt).toContain("One");
+  expect(s.startsOf(other)).toEqual([]);
+  const past = async () => (await s.db.select({ at: runs.planOverrideUntil }).from(runs).where(eq(runs.id, runId)))[0]!.at;
+  expect((await past())!.getTime()).toBe(until);
+  // Her own choice, in her own list alone.
+  expect((await s.rows("budget.answered")).map((r) => [r.ownerId, r.actor, r.jobId, r.details])).toEqual([
+    ["mia", { type: "user", userId: "mia" }, runId, { setting: "plan-limit", answer: "continue" }],
+  ]);
+  const listed = async (context: typeof s.max) => (await call(router.audit.list, { action: "budget" }, { context })).rows.map((r) => r.action);
+  expect(await listed(s.max)).toEqual([]);
+  // The next message goes too, asking nothing.
+  await s.turn(runId, "t2");
+  await s.say(runId, "Two");
+  expect(s.adapter.starts.at(-1)!.start.prompt).toContain("Two");
+  await s.turn(runId, "t3");
+  // Its time passed, a later window past its share holds it again.
+  await s.db
+    .update(runs)
+    .set({ planOverrideUntil: new Date(Date.now() - 1) })
+    .where(eq(runs.id, runId));
+  const starts = s.adapter.starts.length;
+  await s.say(runId, "Three");
+  expect(s.adapter.starts).toHaveLength(starts);
+  expect(await s.shown(runId)).toMatchObject({ paused: "planLimit" });
+  expect(await s.told(runId)).toHaveLength(2);
+});
+
+test("only the run's person continues past the limit, on a run they started by hand, while it is held for it", async () => {
+  const s = await setup();
+  const runId = await s.chat();
+  await s.turn(runId, "t1");
+  // Not held.
+  await expect(s.goOn(runId)).rejects.toMatchObject({ code: "CONFLICT" });
+  await s.report(95);
+  await s.say(runId, "One");
+  const byHand = await s.job();
+  const zoe = await personContext(s.context, "zoe", "member");
+  for (const id of [runId, byHand]) for (const person of [zoe, s.max, s.context]) await expect(s.goOn(id, person)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  // Never a Job, hers included.
+  const job = { runId, ownerId: "mia", workspaceId: s.context.workspaceId, agentId: s.one.agentId };
+  await expect(s.goOn(byHand, { ...s.mia, job })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  // Nor what she didn't start by hand: it waits.
+  const schedule = await s.scheduled();
+  await expect(s.goOn(schedule)).rejects.toMatchObject({ code: "CONFLICT" });
+  expect(await s.rows("budget.answered")).toEqual([]);
+  expect((await s.db.select({ at: runs.planOverrideUntil }).from(runs)).every((r) => r.at === null)).toBe(true);
+  expect([...s.startsOf(byHand), ...s.startsOf(schedule)]).toEqual([]);
+  await s.goOn(byHand);
+  expect(s.startsOf(byHand)).toHaveLength(1);
+});
+
+test("a consult under a chat that continued goes, one under a Job that didn't waits; one under a schedule never was on the subscription", async () => {
+  const s = await setup();
+  const chat = await s.chat();
+  await s.turn(chat, "t1");
+  const other = await s.job();
+  const schedule = await s.scheduled();
+  await s.report(95);
+  await s.say(chat, "One");
+  await s.goOn(chat);
+  const under = await s.consult(chat);
+  expect(s.startsOf(await s.consult(under))).toHaveLength(1);
+  expect(s.startsOf(under)).toHaveLength(1);
+  const waiting = await s.consult(other);
+  expect(s.startsOf(waiting)).toEqual([]);
+  expect(await s.shown(waiting)).toMatchObject({ paused: "planLimit" });
+  // Nobody continues a consult: it isn't a run its person started by hand.
+  await expect(s.goOn(waiting)).rejects.toMatchObject({ code: "CONFLICT" });
+  const scheduled = await s.consult(schedule);
+  expect((await s.step(scheduled)).placement).toEqual({ kind: "workspace" });
+  expect(s.startsOf(scheduled)[0]!.grant).toBeUndefined();
+});
+
+test("a workflow run she started waits as well, and is no conversation to continue", async () => {
+  const s = await setup();
+  await s.report(95);
+  const workflow = await call(router.workflows.create, { name: "Ship" }, { context: s.context });
+  const def = {
+    trigger: { type: "manual", field: { id: "n_go", key: "go", type: "button", label: "Go" } },
+    steps: [{ id: "n_note", key: "note", type: "agent", name: "Note", agentId: s.one.agentId, prompt: "Write a note." }],
+    edges: [{ from: "n_go", to: "n_note" }],
+  };
+  await call(router.workflows.update, { id: workflow.id, name: "Ship", def: def as never }, { context: s.context });
+  const { runId } = await call(router.runs.start, { workflowId: workflow.id }, { context: { ...s.mia, engine: s.engine } });
+  await s.engine.idle();
+  expect(await s.step(runId)).toMatchObject({ status: "pending", pendingAction: { paused: "planLimit" } });
+  await expect(s.goOn(runId)).rejects.toMatchObject({ code: "CONFLICT" });
+  // A workflow run writes no Job's Audit row.
+  expect(await s.rows("job.paused")).toEqual([]);
+  await s.limit(null);
+  await s.engine.idle();
+  expect(s.startsOf(runId)).toHaveLength(1);
+});
+
 test("a chat whose last worker left owed what it was started for waits for no limit, and no release finds it again", async () => {
   const s = await setup();
   const runId = await s.chat();
@@ -341,4 +460,17 @@ test("work on the workspace's credentials never waits for a person's plan limit"
   const runId = await s.job(s.one, "max");
   expect(s.startsOf(runId)).toHaveLength(1);
   expect(await s.step(runId)).toMatchObject({ placement: { kind: "workspace" }, pendingAction: null });
+});
+
+test("holds are counted by CLI and what became of them", async () => {
+  const s = await setup();
+  const t = await captureTelemetry();
+  onTestFinished(() => t.stop());
+  await s.report(95);
+  const byHand = await s.job();
+  await s.scheduled();
+  await s.goOn(byHand);
+  await s.limit(null);
+  const counted = (await t.metrics()).filter((m) => m.name === "dispand.plan_limit.holds").map((m) => m.attributes);
+  for (const result of ["held", "overridden", "released"]) expect(counted).toContainEqual({ "dispand.harness.kind": "codex", "dispand.result": result });
 });

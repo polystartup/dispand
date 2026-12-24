@@ -407,7 +407,7 @@ export const workflows = { create, update, save: saveProcedure, delete: remove, 
 // Runs
 
 /** Changing a run is its person's alone, whoever else reads it (`readableRun`). */
-async function requireOwnedRun(context: RunReader, runId: string) {
+export async function requireOwnedRun(context: RunReader, runId: string) {
   const [row] = await context.db
     .select()
     .from(runsTable)

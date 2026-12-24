@@ -74,6 +74,8 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "caller",
   ],
+  // The run's own person continues it past their own plan limit: nobody else may.
+  ["engine/budget-holds.ts", "BudgetHolds.continuePastPlanLimit", "if (!run || run.ownerId !== userId || !byHand(run)) return null;", 1, "caller"],
   // The name of the run's person, on its page.
   [
     "workflows/procedures.ts",
