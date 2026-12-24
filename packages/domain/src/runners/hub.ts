@@ -4,7 +4,9 @@ import type { Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import {
   type HarnessEvent,
+  MAX_PLAN_WINDOWS,
   type PlanLimits,
+  type PlanWindow,
   type SubscriptionStatus,
   OLDEST_PROTOCOL_VERSION,
   parseRunnerMessage,
@@ -19,6 +21,7 @@ import { prepared } from "../db/prepared.ts";
 import { detached, inScope, type Scope } from "../db/scope.ts";
 import { runners, stepRuns, subscriptionEnrollments, subscriptionLimits } from "../db/schema.ts";
 import { errorKind, logError } from "../log.ts";
+import { windowKey } from "../spending/plan-holds.ts";
 import { newId } from "../ids.ts";
 import { emitLog, meter, recordError, spanEvent, tracer } from "../telemetry/index.ts";
 
@@ -173,6 +176,13 @@ type RunnerState = {
  * whether the message was written, and keeps nothing for later. A connection is ready once
  * caught up after its `hello`; then the engine re-sends what wasn't delivered (`onCaughtUp`).
  */
+/** The stored windows a sparse report leaves out whose reset is still ahead, as many as fit beside its own. */
+function keptWindows<W extends PlanWindow>({ windows }: PlanLimits, stored: W[] = []): W[] {
+  const reported = new Set(windows.map(windowKey));
+  const now = Date.now();
+  return stored.filter((w) => !reported.has(windowKey(w)) && w.resetsAt !== undefined && w.resetsAt > now).slice(0, MAX_PLAN_WINDOWS - windows.length);
+}
+
 export class RunnerHub {
   /** Its runners' update states: this process's own unless replaced (`UpdateStates`). */
   updates: UpdateStates = new RunnerUpdates();
@@ -806,16 +816,29 @@ export class RunnerHub {
   }
 
   /**
-   * A CLI's plan limits after a turn: the latest replaces what came before, stamped as it arrives; none (a key login) clears them.
+   * A CLI's plan limits after a turn, stamped as they arrive; none (a key login) clears them. A CLI tells of some of its
+   * windows at a time: the stored ones a report leaves out stay until their reset (`keptWindows`).
    * A personal subscription's (`enrollmentId`) are kept for its subscriber only while that is the enrollment of this
    * runner's CLI, read in the write; any other is dropped, and the machine's own limits are never touched by it.
    */
   private async planLimits(conn: Connection, msg: Extract<RunnerToServer, { type: "plan.limits" }>) {
-    if (msg.enrollmentId !== undefined) return this.personalLimits(conn, msg.harness, msg.enrollmentId, msg.limits);
-    const planLimits = msg.limits
-      ? sql`${runners.planLimits} || ${JSON.stringify({ [msg.harness]: { ...msg.limits, reportedAt: new Date().toISOString() } })}::jsonb`
-      : sql`${runners.planLimits} - ${msg.harness}::text`;
-    await this.db.update(runners).set({ planLimits }).where(eq(runners.id, conn.runnerId));
+    const { harness, limits } = msg;
+    if (msg.enrollmentId !== undefined) return this.personalLimits(conn, harness, msg.enrollmentId, limits);
+    const own = eq(runners.id, conn.runnerId);
+    if (!limits) {
+      await this.db
+        .update(runners)
+        .set({ planLimits: sql`${runners.planLimits} - ${harness}::text` })
+        .where(own);
+      return;
+    }
+    await this.db.transaction(async (tx) => {
+      const [stored] = await tx.select({ planLimits: runners.planLimits }).from(runners).where(own).for("no key update");
+      if (!stored) return;
+      const windows = [...limits.windows, ...keptWindows(limits, stored.planLimits[harness]?.windows)];
+      const planLimits = { ...stored.planLimits, [harness]: { ...limits, windows, reportedAt: new Date().toISOString() } };
+      await tx.update(runners).set({ planLimits }).where(own);
+    });
   }
 
   private async personalLimits(conn: Connection, harness: SubscriptionStatus["harness"], enrollmentId: string, limits: PlanLimits | null) {
@@ -824,26 +847,27 @@ export class RunnerHub {
       eq(subscriptionEnrollments.runnerId, conn.runnerId),
       eq(subscriptionEnrollments.harness, harness),
     );
-    // One statement: an enrollment ended meanwhile matches nothing, and its row goes with it (`on delete cascade`).
-    const kept = limits
-      ? await this.db
+    // The enrollment is locked for the write: one ended meanwhile matches nothing, and its row goes with it (`on delete cascade`).
+    const kept =
+      limits !== null &&
+      (await this.db.transaction(async (tx) => {
+        const [enrollment] = await tx
+          .select({ workspaceId: subscriptionEnrollments.workspaceId, userId: subscriptionEnrollments.userId })
+          .from(subscriptionEnrollments)
+          .where(of)
+          .for("no key update");
+        if (!enrollment) return false;
+        const [stored] = await tx.select().from(subscriptionLimits).where(eq(subscriptionLimits.enrollmentId, enrollmentId));
+        // A kept window says when it came: another runner of the account may have a later one (`planAccounts`).
+        const older = keptWindows(limits, stored?.limits.windows).map((w) => ({ ...w, reportedAt: w.reportedAt ?? stored!.reportedAt.toISOString() }));
+        const row = { limits: { ...limits, windows: [...limits.windows, ...older] }, reportedAt: new Date() };
+        await tx
           .insert(subscriptionLimits)
-          .select(
-            this.db
-              .select({
-                enrollmentId: subscriptionEnrollments.id,
-                workspaceId: subscriptionEnrollments.workspaceId,
-                userId: subscriptionEnrollments.userId,
-                limits: sql`${JSON.stringify(limits)}::jsonb`.as("limits"),
-                reportedAt: sql`now()`.as("reported_at"),
-              })
-              .from(subscriptionEnrollments)
-              .where(of),
-          )
-          .onConflictDoUpdate({ target: subscriptionLimits.enrollmentId, set: { limits: sql`excluded.limits`, reportedAt: sql`excluded.reported_at` } })
-          .returning({ id: subscriptionLimits.enrollmentId })
-      : [];
-    const result = kept.length ? "ok" : "refused";
+          .values({ enrollmentId, ...enrollment, ...row })
+          .onConflictDoUpdate({ target: subscriptionLimits.enrollmentId, set: row });
+        return true;
+      }));
+    const result = kept ? "ok" : "refused";
     counts.counter("dispand.runner.personal_limits", { description: "Personal plan limits reported by runners" }).add(1, { "dispand.result": result });
     if (result === "refused") emitLog("runners", "info", "personal plan limits dropped", { "dispand.runner.id": conn.runnerId });
   }

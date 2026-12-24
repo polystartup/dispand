@@ -260,6 +260,78 @@ test("a personal subscription's plan limits are kept for its active enrollment a
   await vi.waitFor(async () => expect((await kept()).map((r) => r.enrollmentId)).toEqual(["enr_new"]));
 });
 
+test("a sparse report keeps the machine's windows it leaves out while their reset is ahead, and drops them once it passed", async () => {
+  const { context, runnerId, token, url } = await pairedRunner();
+  const ahead = Date.now() + 3_600_000;
+  const five = { minutes: 300, usedPercent: 40, resetsAt: ahead };
+  const weekly = { minutes: 10080, usedPercent: 24, resetsAt: ahead };
+  const opus = { ...weekly, model: "Opus" };
+  const past = { minutes: 60, usedPercent: 90, resetsAt: Date.now() - 1000 };
+  const runner = fakeRunner(url, token);
+  await runner.opened;
+  runner.send(hello);
+  runner.send({ type: "plan.limits", harness: "claude-code", limits: { windows: [five, weekly, opus, past], reached: true } });
+  runner.send({ type: "plan.limits", harness: "codex", limits: { windows: [weekly], reached: false } });
+  runner.send({ type: "plan.limits", harness: "claude-code", limits: { windows: [{ ...five, usedPercent: 50 }], reached: false } });
+  const limits = async () => (await context.db.select().from(runners).where(eq(runners.id, runnerId)))[0]!.planLimits;
+  await vi.waitFor(async () =>
+    expect(await limits()).toEqual({
+      "claude-code": { windows: [{ ...five, usedPercent: 50 }, weekly, opus], reached: false, reportedAt: expect.any(String) },
+      codex: { windows: [weekly], reached: false, reportedAt: expect.any(String) },
+    }),
+  );
+  // Never more windows than one report holds, the new ones first.
+  const many = Array.from({ length: 9 }, (_, i) => ({ minutes: i + 1, usedPercent: 1, resetsAt: ahead }));
+  runner.send({ type: "plan.limits", harness: "claude-code", limits: { windows: many, reached: false } });
+  await vi.waitFor(async () => expect((await limits())["claude-code"]?.windows).toEqual([...many, { ...five, usedPercent: 50 }]));
+});
+
+test("a sparse report keeps a personal subscription's windows it leaves out while their reset is ahead, with when they came", async () => {
+  const { context, runnerId, token, url } = await pairedRunner();
+  const identity = `sha256:${"a".repeat(64)}`;
+  await context.db
+    .insert(subscriptionEnrollments)
+    .values({ id: "enr_claude", workspaceId: context.workspaceId, runnerId, userId: context.ownerId, harness: "claude-code", identity });
+  const ahead = Date.now() + 3_600_000;
+  const five = { minutes: 300, usedPercent: 40, resetsAt: ahead };
+  const weekly = { minutes: 10080, usedPercent: 24, resetsAt: ahead };
+  const past = { minutes: 10080, model: "Opus", usedPercent: 90, resetsAt: Date.now() - 1000 };
+  const before = new Date(Date.now() - 60_000);
+  // What the server had before the runner restarted.
+  await context.db.insert(subscriptionLimits).values({
+    enrollmentId: "enr_claude",
+    workspaceId: context.workspaceId,
+    userId: context.ownerId,
+    limits: { windows: [five, weekly, past], reached: true },
+    reportedAt: before,
+  });
+  const runner = fakeRunner(url, token);
+  await runner.opened;
+  runner.send({ ...hello, clis: { claude: "2.1.0", subscriptions: [{ harness: "claude-code", identity, signInNeeded: false }] } });
+  const report = (usedPercent: number) =>
+    runner.send({
+      type: "plan.limits",
+      harness: "claude-code",
+      limits: { windows: [{ ...five, usedPercent }], reached: false },
+      enrollmentId: "enr_claude",
+    });
+  const kept = async () => (await context.db.select().from(subscriptionLimits))[0]!;
+  // The second report leaves the kept window its own time, not the first one's.
+  for (const usedPercent of [50, 55]) {
+    report(usedPercent);
+    await vi.waitFor(async () =>
+      expect((await kept()).limits).toEqual({
+        windows: [
+          { ...five, usedPercent },
+          { ...weekly, reportedAt: before.toISOString() },
+        ],
+        reached: false,
+      }),
+    );
+  }
+  expect((await kept()).reportedAt.getTime()).toBeGreaterThan(before.getTime());
+});
+
 test("hub acks and drops duplicate seq", async () => {
   const { context, runnerId, token, url } = await pairedRunner();
   const handled: [string, string, HarnessEvent, number][] = [];
