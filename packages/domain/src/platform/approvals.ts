@@ -30,14 +30,42 @@ export function canonicalHash(value: unknown): string {
   return createHash("sha256").update(canonical(value)).digest("hex");
 }
 
+const answeredByPerson = (person: string) => sql`${questions.answeredBy} ->> 'type' = 'user' and ${questions.answeredBy} ->> 'userId' = ${person}`;
+
+/** Whether `person` is who gave the cloud session its last approval of this action under `mark`: a call with their own sign-in is theirs alone to allow. */
+export async function approvedBy(db: Db, sessionId: string, mark: string, action: string, person: string): Promise<boolean> {
+  const [last] = await db
+    .select({ theirs: sql<boolean>`${answeredByPerson(person)}` })
+    .from(questions)
+    .where(
+      and(
+        eq(questions.sessionId, sessionId),
+        eq(questions.kind, "approval"),
+        eq(questions.status, "answered"),
+        sql`${questions.remember} ->> 'mark' = ${mark}`,
+        sql`${questions.remember} -> 'subject' ->> 'action' = ${action}`,
+      ),
+    )
+    .orderBy(desc(questions.answeredAt), desc(questions.id))
+    .limit(1);
+  return last?.theirs === true;
+}
+
 /**
  * Uses up one approval of the Job for `toolName` called with `input`: a question of the Job's
  * run, still going, that asked permission for that tool with the same input (key order aside),
  * was answered with an allowance, and wasn't used yet. An "always allow" answer counts once,
  * like an allowance. False when there is none: the call was not approved, or not with these
- * arguments, or the tool changed since it was asked about (`mark`: `toolMark` of the tool that will be called).
+ * arguments, or the tool changed since it was asked about (`mark`: `toolMark` of the tool that will be called), or,
+ * when the call would use a person's own sign-in (`person`), someone else answered.
  */
-export async function takeApproval(db: Db, job: JobIdentity, toolName: string, input: unknown, mark: string): Promise<boolean> {
+export async function takeApproval(
+  db: Db,
+  job: JobIdentity,
+  toolName: string,
+  input: unknown,
+  { mark, person }: { mark: string; person?: string },
+): Promise<boolean> {
   const candidates = await db
     .select({ id: questions.id, payload: questions.payload, answer: questions.answer })
     .from(questions)
@@ -55,6 +83,7 @@ export async function takeApproval(db: Db, job: JobIdentity, toolName: string, i
         // Only this tool's approvals are read: a long Job has many others.
         sql`${questions.payload} ->> 'toolName' = ${toolName}`,
         sql`${questions.remember} ->> 'mark' = ${mark}`,
+        person === undefined ? undefined : answeredByPerson(person),
       ),
     )
     .orderBy(desc(questions.answeredAt), desc(questions.id));

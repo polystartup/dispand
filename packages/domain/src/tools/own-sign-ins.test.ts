@@ -1,28 +1,34 @@
 import { call } from "@orpc/server";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { afterEach, expect, onTestFinished, test } from "vitest";
 import { givePermissions } from "../agents/test-support.ts";
-import { agentToolDecisions, agentTools, audit, organizationMembers, polls, tools, toolSignIns, user, workspaceMembers, workspaces } from "../db/schema.ts";
-import { Engine } from "../engine/engine.ts";
-import { Scheduler } from "../engine/scheduler.ts";
-import { FakeAdapter } from "../engine/test-support.ts";
+import {
+  agentToolDecisions,
+  agentTools,
+  audit,
+  organizationMembers,
+  tools,
+  toolSignInAgents,
+  toolSignIns,
+  user,
+  workspaceMembers,
+  workspaces,
+} from "../db/schema.ts";
 import { stored } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
+import { harnessIn, ownerContext, personContext, secondWorkspace, stemOf } from "../runners/test-support.ts";
 import { SecretError } from "../secrets.ts";
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { type Access, ORGANIZATION_HEADER } from "../workspace/authorize.ts";
-import { InstalledTools } from "./executor.ts";
 import { createMcpConnector, ToolError } from "./mcp.ts";
 import { finishToolAuthorization } from "./oauth.ts";
 import { openState, personStore } from "./oauth-store.ts";
-import { pollCaller } from "./poll.ts";
 import { views } from "./store.ts";
 import { startFakeAuthServer } from "./test-auth-server.ts";
 import { startFakeMcp, type FakeAction } from "./test-server.ts";
 
-// A tool of private accounts: everyone's own, kept apart, that no call uses yet.
+// A tool of private accounts: everyone's own, kept apart (its calls: `own-sign-in-calls.test.ts`).
 
 const APP = "https://dispand.test";
 const GIVEN = { clientId: "given-id", clientSecret: "given-s3cret" };
@@ -127,6 +133,24 @@ test("each person connects, renews and disconnects their own account only, and t
     ["pat", "tool.signedIn", { userId: "pat" }],
     ["pat", "tool.updated", { operation: "signed-out", userId: "pat" }],
   ]);
+});
+
+test("connecting again is another sign-in: no agent has used it, and it goes by an id of its own", async () => {
+  const { mcp } = await server();
+  const { owner, pat } = await people();
+  const { id } = await make(owner, mcp.url);
+  await connect(pat, id);
+  const [first] = await signIns(owner, id);
+  const { harnessId } = await harnessIn(owner.db, owner.workspaceId, owner.ownerId);
+  const { agentId } = await stemOf(owner, harnessId);
+  await owner.db.insert(toolSignInAgents).values({ signInId: first!.id, agentId, revision: 0 });
+  await connect(pat, id);
+  const [second] = await signIns(owner, id);
+  expect(second!.id).not.toBe(first!.id);
+  expect(await owner.db.select().from(toolSignInAgents)).toEqual([]);
+  // The new one works.
+  await call(router.tools.refresh, { id }, { context: pat });
+  expect(mcp.requests.at(-1)!.authorization).toBe(`Bearer ${await tokenOf(pat, id)}`);
 });
 
 test.each(["shared", "private"] as const)("the callback of a %s tool finishes a flow only for the person who started it", async (mode) => {
@@ -269,41 +293,6 @@ test("the client a manager entered stays the tool's: each person signs in with i
   // A refresh uses the tool's client too.
   as.expireAccessTokens();
   expect(await call(router.tools.refresh, { id }, { context: pat })).toMatchObject({ actionsError: null });
-});
-
-test("every call of a tool of private accounts fails closed, even for someone connected", async () => {
-  const { mcp } = await server();
-  const { owner } = await people();
-  const { id } = await make(owner, mcp.url);
-  await connect(owner, id);
-  await call(router.tools.refresh, { id }, { context: owner });
-  const sent = mcp.requests.length;
-  const called = await new InstalledTools(owner.db, owner.secrets, owner.tools).call(await toolRow(owner, id), "echo", {}, AbortSignal.timeout(5000));
-  expect(called).toEqual({ ok: false, error: stored("tools.fail.ownAccounts", { name: "Mail" }) });
-  expect(mcp.requests).toHaveLength(sent);
-});
-
-test("a poll of a tool of private accounts is skipped with the same reason", async () => {
-  const { mcp } = await server();
-  const { owner } = await people();
-  const { id } = await make(owner, mcp.url);
-  await connect(owner, id);
-  await call(router.tools.refresh, { id }, { context: owner });
-  const cloud = { type: "cloud" as const, name: "API", kind: "anthropic" as const, apiKey: "sk-ant-test", model: "claude-opus-5-5", systemPrompt: "" };
-  const harness = await call(router.harnesses.create, cloud, { context: owner });
-  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "", toolIds: [id] }, { context: owner });
-  await givePermissions(owner.db, agent.id, id, { unasked: ["echo"], denied: [], chosen: true });
-  const config = { kind: "poll" as const, toolId: id, action: "echo", arguments: {}, itemsPath: "items", idPath: "id", interval: 300 };
-  const trigger = await call(router.triggers.create, { agentId: agent.id, name: "New", instructions: "Read.", config }, { context: owner });
-  const engine = new Engine(owner.db, new FakeAdapter());
-  onTestFinished(() => engine.stop());
-  const caller = pollCaller(new InstalledTools(owner.db, owner.secrets, owner.tools), { call: () => Promise.reject(new Error("no runner")) });
-  const scheduler = new Scheduler(owner.db, engine, { now: () => new Date(Date.now() + 600_000), polls: caller });
-  const sent = mcp.requests.length;
-  await scheduler.poll();
-  const [last] = await owner.db.select().from(polls).where(eq(polls.triggerId, trigger.id)).orderBy(desc(polls.at));
-  expect(last).toMatchObject({ status: "skipped", message: stored("tools.fail.ownAccounts", { name: "Mail" }) });
-  expect(mcp.requests).toHaveLength(sent);
 });
 
 test("a listing uses the account of who asks, and is refused without one, leaving nothing on the tool", async () => {

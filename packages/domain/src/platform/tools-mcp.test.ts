@@ -322,7 +322,7 @@ test("an answer is never remembered for an account no key opens, as where a repl
   const questionId = await s.ask(`mcp__job_tools__${create}`, { title: "Bug" });
   const input = { questionId, decision: "allow", scope: "run", by: { type: "user", userId: s.context.ownerId } } as const;
   const askedWith = async (secrets: typeof s.context.secrets) => {
-    const mark = toolMark(secrets, await row());
+    const mark = toolMark(secrets, { tool: await row(), mine: null });
     await s.context.db
       .update(questions)
       .set({ remember: sql`${questions.remember} || ${JSON.stringify({ mark })}::jsonb` })

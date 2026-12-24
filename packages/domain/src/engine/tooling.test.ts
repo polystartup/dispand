@@ -53,7 +53,7 @@ const summary = (t: Awaited<ReturnType<typeof toolingOf>>) => ({
 
 test("a workflow run's session gets the agent's skills and tools as they are", async () => {
   const { context, runnerId, agent, review, skill, setAgent } = await setup();
-  const run = { ownerId: context.ownerId, workspaceId: context.workspaceId, snapshot: null };
+  const run = { id: "run_none", ownerId: context.ownerId, workspaceId: context.workspaceId, snapshot: null };
   const tooling = await toolingOf(context.db, run, agent.id);
   expect(summary(tooling)).toEqual({ skills: ["review"], runner: ["Fetch:fetch"], http: ["Firecrawl", "GitHub"] });
   expect(tooling.skills).toEqual([{ packageId: review, name: "review" }]);
@@ -96,7 +96,7 @@ test("a member's run gets the workspace's tools whoever installed them, and neve
   const { context, agent } = await setup();
   await context.db.insert(user).values({ id: "user_other", name: "Eve", email: "eve@example.com" });
   await context.db.update(tools).set({ ownerId: "user_other" }).where(eq(tools.id, "tool_gh"));
-  const members = await toolingOf(context.db, { workspaceId: context.workspaceId, snapshot: null }, agent.id);
+  const members = await toolingOf(context.db, { id: "run_none", workspaceId: context.workspaceId, snapshot: null }, agent.id);
   expect(summary(members).http).toEqual(["Firecrawl", "GitHub"]);
   // A tool of another workspace is none of this workspace's.
   await secondWorkspace(context);
@@ -109,9 +109,9 @@ test("a member's run gets the workspace's tools whoever installed them, and neve
     url: "https://example.com/elsewhere",
     transport: "streamable-http",
   });
-  const own = await toolingOf(context.db, { workspaceId: context.workspaceId, snapshot: null }, agent.id);
+  const own = await toolingOf(context.db, { id: "run_none", workspaceId: context.workspaceId, snapshot: null }, agent.id);
   expect(summary(own).http).toEqual(["Firecrawl", "GitHub"]);
-  expect(summary(await toolingOf(context.db, { workspaceId: "ws_b", snapshot: null }, agent.id)).http).toEqual([]);
+  expect(summary(await toolingOf(context.db, { id: "run_none", workspaceId: "ws_b", snapshot: null }, agent.id)).http).toEqual([]);
 });
 
 test("server names are unambiguous and never reserved", () => {
@@ -145,7 +145,7 @@ test("workspace-disabled names are absent from effective grants as well as actio
     .where(eq(tools.id, "tool_fetch"));
   await call(router.agents.setToolPermission, { agentId: agent.id, toolId: "tool_fetch", action: "read", permission: "run" }, { context });
   await call(router.tools.setActionEnabled, { toolId: "tool_fetch", action: "read", enabled: false }, { context });
-  const current = await toolingOf(context.db, { workspaceId: context.workspaceId, snapshot: null }, agent.id);
+  const current = await toolingOf(context.db, { id: "run_none", workspaceId: context.workspaceId, snapshot: null }, agent.id);
   expect(current.runnerTools[0]).toMatchObject({ actions: [], unasked: [], denied: ["read"] });
 });
 
@@ -156,12 +156,12 @@ test.each(["tool_gh", "tool_fc", "tool_fetch"])("run memory applies only to curr
   const [tool] = await s.context.db.select().from(tools).where(eq(tools.id, toolId));
   const subject = { kind: "tool" as const, agentId: s.agent.id, toolId, action: "read", target: toolPermissionTarget(tool!) };
   const remembered = { allow: [subject, { ...subject, toolId: "tool_not_chosen" }], deny: [{ ...subject, action: "send" }] };
-  const run = { ownerId: s.context.ownerId, workspaceId: s.context.workspaceId, snapshot: null, remembered };
+  const run = { id: "run_none", ownerId: s.context.ownerId, workspaceId: s.context.workspaceId, snapshot: null, remembered };
   const current = await toolingOf(s.context.db, run, s.agent.id);
   const given = [...current.httpTools, ...current.runnerTools];
   expect(given.find((t) => t.id === toolId)).toMatchObject({ actions: [actions[0]], unasked: ["read"] });
   expect(given.some((t) => t.id === "tool_not_chosen")).toBe(false);
-  const another = await toolingOf(s.context.db, { workspaceId: s.context.workspaceId, snapshot: null }, s.agent.id);
+  const another = await toolingOf(s.context.db, { id: "run_none", workspaceId: s.context.workspaceId, snapshot: null }, s.agent.id);
   expect([...another.httpTools, ...another.runnerTools].find((t) => t.id === toolId)).toMatchObject({ actions, unasked: [] });
   // Changing the target revision invalidates both kinds of remembered decision.
   await s.context.db.update(tools).set({ permissionRevision: 1 }).where(eq(tools.id, toolId));
@@ -178,6 +178,7 @@ test("current agent Off and workspace disable take precedence over run allows", 
     .where(eq(tools.id, "tool_fetch"));
   const [tool] = await s.context.db.select().from(tools).where(eq(tools.id, "tool_fetch"));
   const run = {
+    id: "run_none",
     ownerId: s.context.ownerId,
     workspaceId: s.context.workspaceId,
     snapshot: null,
@@ -207,6 +208,7 @@ test("workflow run memory remains scoped to its agent and run denial beats a per
   await call(router.agents.setToolPermission, { agentId: other.id, toolId: tool!.id, action: "send", permission: "run" }, { context: s.context });
   const subject = { kind: "tool" as const, agentId: s.agent.id, toolId: tool!.id, action: "read", target: toolPermissionTarget(tool!) };
   const run = {
+    id: "run_none",
     ownerId: s.context.ownerId,
     workspaceId: s.context.workspaceId,
     snapshot: null,
@@ -229,7 +231,7 @@ test("steered › a steered Job's tools ask before every action, whatever was sa
   const actions = [{ name: "read", description: "", inputSchema: {} }];
   await context.db.update(tools).set({ actions }).where(eq(tools.id, "tool_gh"));
   await givePermissions(context.db, agent.id, "tool_gh", { unasked: ["read"] });
-  const run = { workspaceId: context.workspaceId, snapshot: null, remembered: { allow: [], deny: [] } };
+  const run = { id: "run_none", workspaceId: context.workspaceId, snapshot: null, remembered: { allow: [], deny: [] } };
   const gh = (t: Awaited<ReturnType<typeof toolingOf>>) => t.httpTools.find((h) => h.id === "tool_gh")!;
   expect(gh(await toolingOf(context.db, run, agent.id))).toMatchObject({ unasked: ["read"], chosen: true });
   expect(gh(await toolingOf(context.db, { ...run, steeredAt: new Date() }, agent.id))).toMatchObject({ unasked: [], chosen: false });

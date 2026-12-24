@@ -321,7 +321,7 @@ class FakeTools implements ToolExecutor {
   /** The signal each call got: aborted when its call is cut. */
   signals: AbortSignal[] = [];
   constructor(private readonly answer?: (values: Map<string, ArgValue>) => Awaited<ReturnType<ToolExecutor["run"]>>) {}
-  run(_ownerId: string, step: ToolStep, values: Map<string, ArgValue>, signal: AbortSignal): ReturnType<ToolExecutor["run"]> {
+  run(_run: unknown, step: ToolStep, values: Map<string, ArgValue>, signal: AbortSignal): ReturnType<ToolExecutor["run"]> {
     this.calls.push({ step, values });
     this.signals.push(signal);
     if (this.answer) return Promise.resolve(this.answer(values));
@@ -3421,7 +3421,7 @@ test("run ceilings and denials are sent on Job and workflow permission updates a
       kind: "approval",
       payload: { kind: "permission", toolName: "mcp__fetch__read", input: {}, canAlwaysAllow: false },
       status: "pending",
-      remember: { scopes: ["run"], subject, mark: toolMark(context.secrets, tool!) },
+      remember: { scopes: ["run"], subject, mark: toolMark(context.secrets, { tool: tool!, mine: null }) },
     });
     const by = { type: "user" as const, userId: context.ownerId };
     expect(await remember(context.db, { questionId: `q_read_${i}`, secrets: context.secrets, decision: "allow", scope: "run", by })).toBe(true);

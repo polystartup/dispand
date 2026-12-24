@@ -4,7 +4,8 @@ import { recordSignedIn } from "../audit/tool-call.ts";
 import type { Auth } from "../auth.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
-import { runs, tools as toolsTable, toolSignIns, workspaces } from "../db/schema.ts";
+import { runs, tools as toolsTable, toolSignInAgents, toolSignIns, workspaces } from "../db/schema.ts";
+import { newId } from "../ids.ts";
 import { asMember } from "../workspace/authorize.ts";
 import { answerRefusal } from "../workspace/gate.ts";
 import { logError } from "../log.ts";
@@ -111,7 +112,12 @@ async function finishFlow(
   // What its agents send goes to this person's account from the moment its tokens are saved: it is connected, and told, in that write.
   const by = { workspaceId: row.workspaceId, ownerId, actor: { type: "user" as const, userId: ownerId } };
   const connectMine = async (tx: Tx) => {
-    await tx.update(toolSignIns).set({ oauthStatus: "connected" }).where(eq(toolSignIns.id, mine!.id));
+    // Another sign-in, under an id of its own: no agent has used it, and nothing remembered of the last one covers it.
+    await tx.delete(toolSignInAgents).where(eq(toolSignInAgents.signInId, mine!.id));
+    await tx
+      .update(toolSignIns)
+      .set({ id: newId("signin"), oauthStatus: "connected" })
+      .where(eq(toolSignIns.id, mine!.id));
     await recordSignedIn(tx, by, row.id, { userId: ownerId });
     done.connected = row;
   };

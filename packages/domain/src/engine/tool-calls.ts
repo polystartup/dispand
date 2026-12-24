@@ -95,7 +95,7 @@ export class ToolCalls {
     this.toolCalls.set(claimed.id, cut);
     const signal = AbortSignal.any([this.stopping, cut.signal]);
     const call = this.track(`tool:${claimed.id}`, async () => {
-      const result = await this.toolSteps.run(run.workspaceId, node, values, signal).catch((err: unknown) => {
+      const result = await this.toolSteps.run(run, node, values, signal).catch((err: unknown) => {
         logError("tool step failed", err, { ref: claimed.id });
         return { ok: false as const, error: stored("engine.fail.toolFailed") };
       });

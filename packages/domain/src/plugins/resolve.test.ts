@@ -374,7 +374,8 @@ test("a reset that points a skill's tool back at the plugin's server makes the c
     );
     await s.ctx.db.insert(schema.agentSkills).values({ agentId: s.agent.id, packageId });
     const unasked = async () =>
-      (await toolingOf(s.ctx.db, { workspaceId: s.ctx.workspaceId, snapshot: null }, s.agent.id)).httpTools.find((t) => t.id === "tool_echo")!.unasked;
+      (await toolingOf(s.ctx.db, { id: "run_none", workspaceId: s.ctx.workspaceId, snapshot: null }, s.agent.id)).httpTools.find((t) => t.id === "tool_echo")!
+        .unasked;
     expect(await rememberAllowedAction(s.ctx.db, s.ctx.workspaceId, { agentId: s.agent.id, toolId: "tool_echo", action: "echo" })).not.toBeNull();
     expect(await unasked()).toEqual(["echo"]);
     await s.ctx.db.insert(schema.pluginConflicts).values({

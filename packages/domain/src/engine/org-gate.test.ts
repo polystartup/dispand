@@ -21,7 +21,7 @@ import { Scheduler } from "./scheduler.ts";
 /** Answers every Tool step call at once, recording which. */
 class FakeTools implements ToolExecutor {
   calls: string[] = [];
-  async run(_workspaceId: string, step: ToolStep) {
+  async run(_run: unknown, step: ToolStep) {
     this.calls.push(step.id);
     return { ok: true as const, outputs: { result: "done" } };
   }

@@ -80,7 +80,9 @@ async function started({ context, agent }: Awaited<ReturnType<typeof setup>>) {
 test("community plugins › an agent granted only the native version runs steered, with no skill imported", async () => {
   const s = await setup();
   const native = async (steeredAt: Date | null) =>
-    (await toolingOf(s.context.db, { workspaceId: s.context.workspaceId, snapshot: null, steeredAt }, s.agent.id)).nativePlugins.map((p) => p.pluginId);
+    (await toolingOf(s.context.db, { id: "run_none", workspaceId: s.context.workspaceId, snapshot: null, steeredAt }, s.agent.id)).nativePlugins.map(
+      (p) => p.pluginId,
+    );
   expect(await native(null)).toEqual([]);
   const { start, steered } = await started(s);
   expect(start).toMatchObject({ steered: true });
@@ -99,7 +101,8 @@ test("community plugins › a plugin from a source the directory never gave star
 
 test("community plugins › an agent with its skills too gets neither while its Job is unsteered", async () => {
   const s = await setup({ skills: ["legal-research"] });
-  const tooling = (steeredAt: Date | null) => toolingOf(s.context.db, { workspaceId: s.context.workspaceId, snapshot: null, steeredAt }, s.agent.id);
+  const tooling = (steeredAt: Date | null) =>
+    toolingOf(s.context.db, { id: "run_none", workspaceId: s.context.workspaceId, snapshot: null, steeredAt }, s.agent.id);
   expect(await tooling(null)).toMatchObject({ skills: [], nativePlugins: [] });
   expect((await started(s)).start).toMatchObject({ steered: true });
 });

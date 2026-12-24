@@ -163,7 +163,13 @@ test("a Job's call of a catalog tool waiting for its key goes nowhere", async ()
   const w = await world();
   const tool = await call(router.tools.addFromCatalog, { catalogId: "fake-mail" }, { context: w.context });
   const [row] = await w.context.db.select().from(toolsTable).where(eq(toolsTable.id, tool.id));
-  const called = await new InstalledTools(w.context.db, w.context.secrets, w.context.tools).call(row!, "list_mail", {}, AbortSignal.timeout(5000));
+  const called = await new InstalledTools(w.context.db, w.context.secrets, w.context.tools).call(
+    row!,
+    { runId: "run_none", agentId: null },
+    "list_mail",
+    {},
+    { signal: AbortSignal.timeout(5000) },
+  );
   expect(called).toMatchObject({ ok: false, error: stored("tools.fail.needsSignIn", { name: "Fake mail" }) });
   // Refresh says why, and keeps the declared actions.
   const refreshed = await call(router.tools.refresh, { id: tool.id }, { context: w.context });

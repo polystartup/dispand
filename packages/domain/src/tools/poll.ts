@@ -6,6 +6,7 @@ import { runnerTarget } from "../plugins/runner-servers.ts";
 import { type RunnerHub, RunnerRequestFailed } from "../runners/hub.ts";
 import type { PollContinuation } from "../triggers/model.ts";
 import type { InstalledTools } from "./executor.ts";
+import type { Work } from "./sign-in-for.ts";
 
 // A poll trigger's call: one action of a tool, outside any Job, and the items of its result.
 
@@ -26,8 +27,8 @@ export const MAX_TOKEN = 8 * 1024;
  */
 export type PollCall = { ok: true; data: unknown; hasMore: boolean } | { ok: false; error: string; confirmation?: "accepted" | "declined" };
 
-/** Calls a tool's action for a poll, however the tool is reached. */
-export type PollCaller = { call(tool: ToolRow, action: string, args: Record<string, unknown>): Promise<PollCall> };
+/** Calls a tool's action for a poll of a trigger (`work`), however the tool is reached. */
+export type PollCaller = { call(tool: ToolRow, work: Work, action: string, args: Record<string, unknown>): Promise<PollCall> };
 
 /** Where no connector is configured: every poll fails, nothing is called. */
 export const noPolls: PollCaller = { call: async () => ({ ok: false, error: stored("tools.poll.noConnector") }) };
@@ -47,7 +48,7 @@ function parse(text: string, hasMore: boolean): PollCall {
  */
 export function pollCaller(installed: InstalledTools, hub: Pick<RunnerHub, "call">): PollCaller {
   return {
-    async call(tool, action, args) {
+    async call(tool, work, action, args) {
       if (tool.kind === "runner") {
         // Its runner's own server by name, or its plugin's stdio server, which the runner checks against its record.
         const target = tool.runnerId ? await runnerTarget(installed.db, tool) : { error: stored("tools.fail.notOnRunner") };
@@ -63,7 +64,7 @@ export function pollCaller(installed: InstalledTools, hub: Pick<RunnerHub, "call
           return { ok: false, error: stored(error.message === "timed out" ? "tools.fail.runnerTimeout" : "tools.fail.runnerOffline") };
         }
       }
-      const called = await installed.call(tool, action, args, AbortSignal.timeout(POLL_TIMEOUT_MS));
+      const called = await installed.call(tool, work, action, args, { signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
       if (!called.ok) return called;
       if (called.result.isError) return { ok: false, error: stored("tools.poll.actionError") };
       const hasMore = called.result.hasMore === true;

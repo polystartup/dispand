@@ -142,8 +142,17 @@
   entered or the install's for Google and Microsoft, which register none; any other server is taken to register one. Entering it from a
   setup card wakes that conversation (`tools.authorize`); a person's missing sign-in is theirs (`mine`), never the tool's step.
   A person picks the mode (`tools.create`, `installFromCatalog`): what an agent may propose names none.
-  No call uses a person's sign-in yet: `connectionTarget` refuses every tool in this mode, and its polls are
-  recorded `skipped` with that reason. `tools.get` and `list` give `signInMode`, `mine` (the caller's own
+  **Which sign-in a call uses** is one choice, `signInFor(db, tool, work)` (`tools/sign-in-for.ts`), read at each call: every
+  `InstalledTools.call` says whose work it is (`Work`: a run and the agent calling, or a poll's trigger), and `connectionTarget`
+  and `toolMark` take what it chose. `shared`: the tool's own. `private`: the row of the person whose own, private work the run is
+  (`ownWork`, `runners/grants.ts`: their unshared conversation, a connected AI app's Stem one included, or a consult whose whole chain is
+  theirs, up to one), while they may open the workspace (`authorize`); else none, with a stored sentence saying why
+  (`tools.fail.own*`), and nothing is sent: a shared conversation and what it consulted, a workflow at any step, a page's code, a button's or
+  any trigger's Job, a poll, someone with no sign-in. Never another person's, nor a shared account. A conversation shared while a call is under way gets neither its
+  result nor the server's words, only that the action may have been carried out (`tools.fail.ownSharedDuring`). A poll with none is recorded `skipped` with that sentence. A sign-in made
+  again is a new row id, so an approval's mark, an answer remembered for the run (`ToolSubject.signIn`; "always" isn't
+  offered, as it would be the agent's for everyone) and an approval someone else gave (`takeApproval`, `approvedBy`) never
+  cover it. `tools/call-sites.test.ts` lists every caller. `tools.get` and `list` give `signInMode`, `mine` (the caller's own
   status, or null) and, to a manager only, `people`: each member's name and whether they are
   connected, never to a Job. `connectedByMe` says whether the reader connected the shared account, so is the one to disconnect it. `tool_sign_in_agents` (the agents a person lets use their sign-in) is not read or written yet.
   The catalog (`tools/catalog.ts`) is a code constant: `github`

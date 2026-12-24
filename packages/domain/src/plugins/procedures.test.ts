@@ -765,7 +765,7 @@ test("a plugin update that moves a skill's tool makes the choice remembered for 
     { context: ctx },
   );
   const agent = await call(router.agents.create, { name: "Clerk", harnessId: h.id, systemPrompt: "", skillPackageIds: [packageId] }, { context: ctx });
-  const unasked = async () => (await toolingOf(ctx.db, { workspaceId: ctx.workspaceId, snapshot: null }, agent.id)).httpTools[0]!.unasked;
+  const unasked = async () => (await toolingOf(ctx.db, { id: "run_none", workspaceId: ctx.workspaceId, snapshot: null }, agent.id)).httpTools[0]!.unasked;
   expect(await rememberAllowedAction(ctx.db, ctx.workspaceId, { agentId: agent.id, toolId: toolIds[0]!, action: "echo" })).not.toBeNull();
   expect(await unasked()).toEqual(["echo"]);
   fx.plugin.commit({

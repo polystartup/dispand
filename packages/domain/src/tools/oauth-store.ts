@@ -36,10 +36,10 @@ export function openState(secrets: SecretBox, toolId: string, sealed: string | n
 /** A sign-in no key opens: nothing is sent with it, and one can't be told from another. */
 export const UNOPENED = "unopened";
 
-/** Which sign-in a tool's sealed state holds, its tokens refreshed or not. */
-export function signInMark(secrets: SecretBox, toolId: string, sealed: string | null): string | null {
+/** Which sign-in a tool's sealed state holds, its tokens refreshed or not; with `userId`, that person's own on it. */
+export function signInMark(secrets: SecretBox, toolId: string, sealed: string | null, userId?: string): string | null {
   try {
-    return signInIn(openState(secrets, toolId, sealed));
+    return signInIn(openState(secrets, toolId, sealed, userId));
   } catch (error) {
     if (error instanceof SecretError) return UNOPENED;
     throw error;

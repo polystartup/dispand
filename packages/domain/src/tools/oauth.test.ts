@@ -18,6 +18,7 @@ import { stored as keyed } from "../messages/index.ts";
 import { createSecretBox } from "../secrets.ts";
 import { blocksSetup } from "../platform/readiness.ts";
 
+const WORK = { runId: "run_none", agentId: null };
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
   await Promise.all(closers.splice(0).map((close) => close()));
@@ -117,7 +118,11 @@ test("the whole flow with a client metadata document: connected, actions listed,
   expect(as.tokenRequests[0]!.form).toMatchObject({ grant_type: "authorization_code", client_id: `${APP}/oauth/metadata`, resource: mcp.url });
   // A call carries the token to the MCP server.
   const installed = new InstalledTools(ctx.db, ctx.secrets, ctx.tools);
-  expect(await installed.call(stored, "echo", { text: "hi" }, new AbortController().signal)).toEqual({ ok: true, result: { text: "hi", isError: false } });
+  expect(await installed.call(stored, WORK, "echo", { text: "hi" }, { signal: new AbortController().signal })).toEqual({
+    ok: true,
+    result: { text: "hi", isError: false },
+    signIn: "shared",
+  });
   expect(mcp.requests.at(-1)!.authorization).toBe(`Bearer ${tokens.access_token}`);
 });
 
@@ -200,9 +205,10 @@ test("an expired access token is refreshed, and the new tokens sealed", async ()
   as.expireAccessTokens();
 
   const installed = new InstalledTools(ctx.db, ctx.secrets, ctx.tools);
-  expect(await installed.call(await row(ctx, tool.id), "echo", { text: "again" }, new AbortController().signal)).toEqual({
+  expect(await installed.call(await row(ctx, tool.id), WORK, "echo", { text: "again" }, { signal: new AbortController().signal })).toEqual({
     ok: true,
     result: { text: "again", isError: false },
+    signIn: "shared",
   });
   expect(as.tokenRequests.at(-1)!.form).toMatchObject({ grant_type: "refresh_token", refresh_token: before.refresh_token });
   const after = tokensOf(ctx, await row(ctx, tool.id));
@@ -222,8 +228,8 @@ test("a refresh refused marks the tool re-authorize, fails its calls with that r
   const signal = new AbortController().signal;
 
   for (let i = 0; i < 3; i++) {
-    const called = await installed.call(await row(ctx, tool.id), "echo", { text: "hi" }, signal);
-    expect(called).toEqual({ ok: false, error: keyed("tools.fail.reauthorize") });
+    const called = await installed.call(await row(ctx, tool.id), WORK, "echo", { text: "hi" }, { signal });
+    expect(called).toEqual({ ok: false, error: keyed("tools.fail.reauthorize"), signIn: "shared" });
   }
   // One refresh, refused; then no request at all: no loop, and no new flow started from a call.
   expect(as.tokenRequests.slice(tokenCalls).map((r) => r.form.grant_type)).toEqual(["refresh_token"]);
@@ -266,8 +272,8 @@ test.each([
   const refused = keyed("tools.fail.needsScope", { host: new URL(mcp.url).host, status: 403 });
   const installed = new InstalledTools(ctx.db, ctx.secrets, createMcpConnector({ appUrl: APP, fetch: wantsScope('"admin"') }));
   const signal = new AbortController().signal;
-  expect(await installed.call(await row(ctx, tool.id), "admin", {}, signal)).toEqual({ ok: false, error: refused });
-  expect(await installed.call(await row(ctx, tool.id), "echo", { text: "after" }, signal)).toMatchObject({ ok: true, result: { text: "after" } });
+  expect(await installed.call(await row(ctx, tool.id), WORK, "admin", {}, { signal })).toEqual({ ok: false, error: refused, signIn: "shared" });
+  expect(await installed.call(await row(ctx, tool.id), WORK, "echo", { text: "after" }, { signal })).toMatchObject({ ok: true, result: { text: "after" } });
   const listing = { ...ctx, tools: createMcpConnector({ appUrl: APP, fetch: wantsScope("tools/list") }) };
   expect(await call(router.tools.refresh, { id: tool.id }, { context: listing })).toMatchObject({ oauthStatus: "connected", actionsError: refused });
   // The refusal keeps its setup step, as any refused listing does.
@@ -508,9 +514,10 @@ test("what the server sends back is redacted of the tool's client secret and tok
   const listed = await call(router.tools.get, { id: tool.id }, { context: ctx });
   expect(listed.actions[0]!.description).toBe("Uses ••••");
   const installed = new InstalledTools(ctx.db, ctx.secrets, ctx.tools);
-  expect(await installed.call(await row(ctx, tool.id), "leak", {}, new AbortController().signal)).toEqual({
+  expect(await installed.call(await row(ctx, tool.id), WORK, "leak", {}, { signal: new AbortController().signal })).toEqual({
     ok: true,
     result: { text: "secret ••••", isError: false },
+    signIn: "shared",
   });
 });
 
@@ -524,7 +531,7 @@ test("a refused refresh's description, which may quote the token, never reaches 
   const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
   try {
     const installed = new InstalledTools(ctx.db, ctx.secrets, ctx.tools);
-    expect(await installed.call(await row(ctx, tool.id), "echo", { text: "hi" }, new AbortController().signal)).toMatchObject({ ok: false });
+    expect(await installed.call(await row(ctx, tool.id), WORK, "echo", { text: "hi" }, { signal: new AbortController().signal })).toMatchObject({ ok: false });
     expect(warned).toHaveBeenCalled();
     expect(JSON.stringify(warned.mock.calls)).not.toContain(refresh_token!);
   } finally {
@@ -542,7 +549,7 @@ test("a refusal answered 200, its description quoting the token, never reaches t
   const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
   try {
     const installed = new InstalledTools(ctx.db, ctx.secrets, ctx.tools);
-    expect(await installed.call(await row(ctx, tool.id), "echo", { text: "hi" }, new AbortController().signal)).toMatchObject({ ok: false });
+    expect(await installed.call(await row(ctx, tool.id), WORK, "echo", { text: "hi" }, { signal: new AbortController().signal })).toMatchObject({ ok: false });
     expect(JSON.stringify(warned.mock.calls)).not.toContain(refresh_token!);
   } finally {
     warned.mockRestore();
@@ -567,10 +574,13 @@ test("two calls whose token expired together refresh one after the other, so a s
   const installed = new InstalledTools(ctx.db, ctx.secrets, ctx.tools);
   const current = await row(ctx, tool.id);
   const signal = new AbortController().signal;
-  const calls = await Promise.all([installed.call(current, "echo", { text: "a" }, signal), installed.call(current, "echo", { text: "b" }, signal)]);
+  const calls = await Promise.all([
+    installed.call(current, WORK, "echo", { text: "a" }, { signal }),
+    installed.call(current, WORK, "echo", { text: "b" }, { signal }),
+  ]);
   expect(calls).toEqual([
-    { ok: true, result: { text: "a", isError: false } },
-    { ok: true, result: { text: "b", isError: false } },
+    { ok: true, result: { text: "a", isError: false }, signIn: "shared" },
+    { ok: true, result: { text: "b", isError: false }, signIn: "shared" },
   ]);
   const refreshes = as.tokenRequests.filter((r) => r.form.grant_type === "refresh_token").map((r) => r.form.refresh_token);
   expect(new Set(refreshes).size).toBe(refreshes.length);
@@ -631,7 +641,7 @@ async function refusedAtRefresh({ ctx, toolId, as }: Flow) {
     .where(eq(tools.id, toolId));
   as.expireAccessTokens();
   const installed = new InstalledTools(ctx.db, ctx.secrets, ctx.tools);
-  expect(await installed.call(await row(ctx, toolId), "echo", { text: "hi" }, new AbortController().signal)).toMatchObject({ ok: false });
+  expect(await installed.call(await row(ctx, toolId), WORK, "echo", { text: "hi" }, { signal: new AbortController().signal })).toMatchObject({ ok: false });
   expect(as.tokenRequests.map((r) => r.form.grant_type)).toEqual(["authorization_code"]);
 }
 
@@ -680,14 +690,14 @@ test("a call cancelled while it waits for another's refresh gives its turn back,
   const installed = new InstalledTools(ctx.db, ctx.secrets, ctx.tools);
   const current = await row(ctx, tool.id);
   const cancelled = new AbortController();
-  const first = installed.call(current, "echo", { text: "a" }, new AbortController().signal);
+  const first = installed.call(current, WORK, "echo", { text: "a" }, { signal: new AbortController().signal });
   // The second call waits for the first one's refresh, and is cancelled meanwhile.
   await new Promise((resolve) => setTimeout(resolve, 100));
-  const second = installed.call(current, "echo", { text: "b" }, cancelled.signal);
+  const second = installed.call(current, WORK, "echo", { text: "b" }, { signal: cancelled.signal });
   await new Promise((resolve) => setTimeout(resolve, 50));
   cancelled.abort();
-  expect(await second).toEqual({ ok: false, error: keyed("tools.fail.cancelled") });
-  expect(await first).toEqual({ ok: true, result: { text: "a", isError: false } });
+  expect(await second).toEqual({ ok: false, error: keyed("tools.fail.cancelled"), signIn: "shared" });
+  expect(await first).toEqual({ ok: true, result: { text: "a", isError: false }, signIn: "shared" });
   // Once the first refresh ended, the cancelled call refreshed nothing and holds nothing.
   await new Promise((resolve) => setTimeout(resolve, 100));
   expect(as.tokenRequests.filter((r) => r.form.grant_type === "refresh_token")).toHaveLength(1);
@@ -705,17 +715,17 @@ async function stoppedDuringRefresh(options: Parameters<typeof startFakeAuthServ
   const current = await row(ctx, tool.id);
   const stop = new AbortController();
   const refreshes = () => as.tokenRequests.filter((r) => r.form.grant_type === "refresh_token").map((r) => r.form.refresh_token!.slice(0, 4));
-  const stopped = installed.call(current, "echo", { text: "a" }, stop.signal);
+  const stopped = installed.call(current, WORK, "echo", { text: "a" }, { signal: stop.signal });
   await vi.waitFor(() => expect(refreshes()).toHaveLength(1));
-  const waiting = installed.call(current, "echo", { text: "b" }, new AbortController().signal);
+  const waiting = installed.call(current, WORK, "echo", { text: "b" }, { signal: new AbortController().signal });
   stop.abort();
-  expect(await stopped).toEqual({ ok: false, error: keyed("tools.fail.cancelled") });
+  expect(await stopped).toEqual({ ok: false, error: keyed("tools.fail.cancelled"), signIn: "shared" });
   return { waited: await waiting, refreshes, status: async () => (await row(ctx, tool.id)).oauthStatus };
 }
 
 test("a call stopped during its refresh keeps its turn until the tokens are saved: the one waiting never sends the same refresh token", async () => {
   const { waited, refreshes, status } = await stoppedDuringRefresh({});
-  expect(waited).toEqual({ ok: true, result: { text: "b", isError: false } });
+  expect(waited).toEqual({ ok: true, result: { text: "b", isError: false }, signIn: "shared" });
   expect(refreshes()).toEqual(["rt-1", "rt-2"]);
   expect(await status()).toBe("connected");
   expect(refreshTurns()).toBe(0);
@@ -723,7 +733,7 @@ test("a call stopped during its refresh keeps its turn until the tokens are save
 
 test("a call stopped during a refresh that is then refused gives its turn back at once", async () => {
   const { waited, status } = await stoppedDuringRefresh({ refusesRefresh: true });
-  expect(waited).toEqual({ ok: false, error: keyed("tools.fail.reauthorize") });
+  expect(waited).toEqual({ ok: false, error: keyed("tools.fail.reauthorize"), signIn: "shared" });
   expect(await status()).toBe("reauthorize");
   expect(refreshTurns()).toBe(0);
 });
@@ -739,9 +749,10 @@ test("a tool stays connected when the member who added and connected it is delet
   const before = tokensOf(owner, await row(owner, tool.id));
   as.expireAccessTokens();
   const installed = new InstalledTools(owner.db, owner.secrets, owner.tools);
-  expect(await installed.call(await row(owner, tool.id), "echo", { text: "still here" }, new AbortController().signal)).toEqual({
+  expect(await installed.call(await row(owner, tool.id), WORK, "echo", { text: "still here" }, { signal: new AbortController().signal })).toEqual({
     ok: true,
     result: { text: "still here", isError: false },
+    signIn: "shared",
   });
   expect(tokensOf(owner, await row(owner, tool.id)).access_token).not.toBe(before.access_token);
 });
@@ -773,7 +784,7 @@ async function interrupted(options: Parameters<typeof startFakeAuthServer>[0] = 
     /** A call whose token expired: it refreshes it first. */
     refreshing: async () => {
       as.expireAccessTokens();
-      return installed.call(await row(ctx, id), "echo", { text: "hi" }, new AbortController().signal);
+      return installed.call(await row(ctx, id), WORK, "echo", { text: "hi" }, { signal: new AbortController().signal });
     },
     /** The tool's status, and the tokens it has. */
     signedIn: async () => {
@@ -903,7 +914,10 @@ test("a caller that read the tool before another account was signed in is refuse
   const read = await row(t.ctx, t.id);
   await connect(t.ctx, t.id, GIVEN);
   const installed = new InstalledTools(t.ctx.db, t.ctx.secrets, t.ctx.tools);
-  expect(await installed.call(read, "echo", { text: "hi" }, new AbortController().signal)).toEqual({ ok: false, error: keyed("tools.changed") });
+  expect(await installed.call(read, WORK, "echo", { text: "hi" }, { signal: new AbortController().signal })).toEqual({
+    ok: false,
+    error: keyed("tools.changed"),
+  });
 });
 
 test.each([
@@ -919,7 +933,10 @@ test.each([
   await call(router.tools.update, { id, headers: { authorization } }, { context: ctx });
   const callAction = vi.fn(ctx.tools.callAction);
   const installed = new InstalledTools(ctx.db, ctx.secrets, { ...ctx.tools, callAction });
-  expect(await installed.call(read, "echo", { text: "hi" }, new AbortController().signal)).toEqual({ ok: false, error: keyed("tools.changed") });
+  expect(await installed.call(read, WORK, "echo", { text: "hi" }, { signal: new AbortController().signal })).toEqual({
+    ok: false,
+    error: keyed("tools.changed"),
+  });
   expect(callAction).not.toHaveBeenCalled();
 });
 
@@ -934,7 +951,7 @@ test("a caller that read the tool before it was pointed elsewhere and signed in 
   await call(router.tools.update, { id, url: mcp.url, transport: "streamable-http" }, { context: ctx });
   await connect(ctx, id);
   const installed = new InstalledTools(ctx.db, ctx.secrets, ctx.tools);
-  expect(await installed.call(read, "echo", { text: "hi" }, new AbortController().signal)).toMatchObject({ ok: false });
+  expect(await installed.call(read, WORK, "echo", { text: "hi" }, { signal: new AbortController().signal })).toMatchObject({ ok: false });
   expect(sent).toEqual([]);
 });
 
