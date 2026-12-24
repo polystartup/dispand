@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { audit, session, twoFactor, user, verification } from "./db/schema.ts";
 import { router } from "./rpc/router.ts";
-import { cookiesOf, enrollTwoFactor, failingAudit, ownerContext, totpCode } from "./runners/test-support.ts";
+import { cookiesOf, enrollTwoFactor, failingAudit, ownerContext, personContext, totpCode } from "./runners/test-support.ts";
 
 const PASSWORD = "correct horse battery";
 const EMAIL = "ada@example.com";
@@ -123,4 +123,21 @@ test("a reset that fails leaves the password, the sessions and two-factor as the
   expect(await owner.db.select().from(twoFactor)).toHaveLength(1);
   expect(await owner.auth.api.getSession({ headers })).toBeTruthy();
   expect((await passwordStep(owner)).response).toMatchObject({ twoFactorRedirect: true });
+});
+
+test("the people list says, to a manager and the owner, who has two-factor on", async () => {
+  const owner = await ownerContext();
+  const pat = await personContext(owner, "pat", "manager");
+  const scope = { organizationId: owner.organizationId, workspaceId: owner.workspaceId };
+  const list = async (context: typeof owner) =>
+    (await call(router.workspace.people, scope, { context })).map(({ userId, twoFactor: on }) => [userId, on]).sort();
+  const { headers } = await enrollTwoFactor(pat, "pat's password");
+  const expected = [
+    [owner.ownerId, false],
+    ["pat", true],
+  ].sort();
+  expect(await list(owner)).toEqual(expected);
+  expect(await list({ ...pat, headers })).toEqual(expected);
+  const eve = await personContext(owner, "eve", "member");
+  await expect(list(eve)).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
