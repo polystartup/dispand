@@ -2,19 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
-import {
-  agents,
-  eventFires,
-  fields,
-  plugins,
-  pollItems,
-  polls,
-  scheduleEdits,
-  tables,
-  triggerFires,
-  triggers as triggersTable,
-  WEBHOOK_SIGNATURES,
-} from "../db/schema.ts";
+import { agents, eventFires, fields, plugins, pollItems, polls, tables, triggerFires, triggers as triggersTable, WEBHOOK_SIGNATURES } from "../db/schema.ts";
 import { triggerHold } from "../spending/holds.ts";
 import { deleteTriggers } from "../spending/kept.ts";
 import { lockFires } from "../engine/step-rows.ts";
@@ -33,7 +21,7 @@ import { authorize } from "../workspace/authorize.ts";
 import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
 import { signingSecretAad } from "./signatures.ts";
-import { editorOf } from "../runners/grants.ts";
+import { ownershipAfter, ownershipChanges, personOfCall } from "../runners/grants.ts";
 
 /** The workspace's triggers: a trigger is its agent's. */
 const inWorkspace = (db: Db | Tx, workspaceId: string) =>
@@ -229,6 +217,12 @@ async function ownerOf({ db, actorId }: Caller, { ownerId, agentId }: Row) {
   return { name: found.name, you: ownerId === actorId };
 }
 
+/** Who changed it last, by name, and when; null once they are deleted. */
+async function changedByOf(db: Db, row: Row) {
+  const [found] = await db.select({ name: user.name }).from(user).where(eq(user.id, row.changedBy!));
+  return found ? { name: found.name, at: row.updatedAt } : null;
+}
+
 async function view(context: Caller, row: Row) {
   const { db } = context;
   const events =
@@ -255,9 +249,13 @@ async function view(context: Caller, row: Row) {
     rateCap,
     config,
     ...(nextFireAt ? { nextFireAt } : {}),
-    // Who its Jobs are, so who gets their approval requests first: whoever saved it last (`update`). A chat's or a
-    // button's are whoever starts them, so none is named.
+    // Who its Jobs are, so who gets their approval requests first: its owner, whoever edits it (`ownershipAfter`). A chat's or
+    // a button's are whoever starts them, so none is named.
     ...(kind === "manual" ? {} : { owner: await ownerOf(context, row) }),
+    // A schedule kept on the workspace's model key: its Jobs never use its owner's subscription.
+    ...(kind === "schedule" ? { workspaceKey: row.workspaceKey } : {}),
+    // Someone other than its owner changed it last: who, and when.
+    ...(kind !== "manual" && row.changedBy && row.changedBy !== row.ownerId ? { changedBy: await changedByOf(db, row) } : {}),
     // A budget holds its new Jobs now, read at use (`triggerHold`): its list row says it waits for a budget.
     waitingForBudget: !!(await triggerHold(db, { id: row.id, name: row.name, agentId: row.agentId })),
     lastFires: fires.map((f) => ({
@@ -293,7 +291,7 @@ export async function recordTrigger(
   context: Parameters<typeof calledBy>[0],
   action: Extract<AuditAction, `trigger.${string}`>,
   row: Pick<Row, "id" | "agentId" | "name" | "kind">,
-  { instructions = false, fields }: { instructions?: boolean; fields?: number } = {},
+  { instructions = false, fields, owned = {} }: { instructions?: boolean; fields?: number; owned?: ReturnType<typeof ownershipChanges> } = {},
 ) {
   await recordAudit(tx, {
     ...calledBy(context),
@@ -305,6 +303,7 @@ export async function recordTrigger(
       triggerKind: row.kind,
       ...(instructions ? { instructions: "changed" as const } : {}),
       ...(fields === undefined ? {} : { fields }),
+      ...owned,
     },
   });
 }
@@ -318,45 +317,52 @@ async function find(db: Db, workspaceId: string, id: string) {
   return row;
 }
 
-const create = memberProcedure.input(TriggerFields.extend({ agentId: z.string() })).handler(async ({ input, context }) => {
-  const agent = await requireAgent(context.db, context.access.workspaceId, input.agentId);
-  await checkConfig(context.db, agent, input.config);
-  checkInstructions(input.config, input.instructions);
-  const now = (context.now ?? (() => new Date()))();
-  const { agentId, name, instructions, concurrency, rateCap, config } = input;
-  const row = await context.db.transaction(async (tx) => {
-    // A plugin's trigger names its plugin: held before the agent, as the plugin's update and removal take them.
-    if (context.pluginElement) await tx.select({ id: plugins.id }).from(plugins).where(eq(plugins.id, context.pluginElement.pluginId)).for("key share");
-    const [created] = await tx
-      .insert(triggersTable)
-      .values({
-        id: newId("trigger"),
-        ownerId: context.actorId,
-        agentId,
-        kind: config.kind,
-        name,
-        instructions,
-        concurrency,
-        rateCap,
-        config,
-        ...scheduleColumns(config, null, true, now),
-        // Made as a plugin's element: these are the plugin's values, and a later change of one is an override.
-        ...(context.pluginElement
-          ? {
-              pluginId: context.pluginElement.pluginId,
-              pluginComponent: context.pluginElement.component,
-              upstream: { name, instructions, concurrency, rateCap, config },
-            }
-          : {}),
-      })
-      .returning();
-    // A Job's schedule another person approved, or nobody known: not its owner's save (`runners/grants.ts`).
-    if (created!.kind === "schedule" && editorOf(context) !== context.actorId) await tx.insert(scheduleEdits).values({ triggerId: created!.id });
-    await recordTrigger(tx, context, "trigger.created", created!, { instructions: config.kind === "manual" && instructions !== "" });
-    return created!;
+/** The explicit acts on its owner and key (`ownershipAfter`): only a schedule is kept on the workspace's key. */
+const Ownership = { takeOver: z.literal(true).optional(), workspaceKey: z.boolean().optional() };
+
+const create = memberProcedure
+  .input(TriggerFields.extend({ agentId: z.string(), workspaceKey: Ownership.workspaceKey }))
+  .handler(async ({ input, context }) => {
+    const agent = await requireAgent(context.db, context.access.workspaceId, input.agentId);
+    await checkConfig(context.db, agent, input.config);
+    checkInstructions(input.config, input.instructions);
+    const now = (context.now ?? (() => new Date()))();
+    const { agentId, name, instructions, concurrency, rateCap, config } = input;
+    const row = await context.db.transaction(async (tx) => {
+      // A plugin's trigger names its plugin: held before the agent, as the plugin's update and removal take them.
+      if (context.pluginElement) await tx.select({ id: plugins.id }).from(plugins).where(eq(plugins.id, context.pluginElement.pluginId)).for("key share");
+      // Its maker's (a Job's: its item's approver), on the workspace's key when no person approved it.
+      const { ownerId, workspaceKey } = await ownershipAfter(tx, context, null, { workspaceKey: input.workspaceKey });
+      const [created] = await tx
+        .insert(triggersTable)
+        .values({
+          id: newId("trigger"),
+          ownerId,
+          workspaceKey,
+          changedBy: personOfCall(context) ?? context.actorId,
+          agentId,
+          kind: config.kind,
+          name,
+          instructions,
+          concurrency,
+          rateCap,
+          config,
+          ...scheduleColumns(config, null, true, now),
+          // Made as a plugin's element: these are the plugin's values, and a later change of one is an override.
+          ...(context.pluginElement
+            ? {
+                pluginId: context.pluginElement.pluginId,
+                pluginComponent: context.pluginElement.component,
+                upstream: { name, instructions, concurrency, rateCap, config },
+              }
+            : {}),
+        })
+        .returning();
+      await recordTrigger(tx, context, "trigger.created", created!, { instructions: config.kind === "manual" && instructions !== "" });
+      return created!;
+    });
+    return view(context, row);
   });
-  return view(context, row);
-});
 
 const update = memberProcedure
   .input(
@@ -368,6 +374,7 @@ const update = memberProcedure
       concurrency: Concurrency.optional(),
       rateCap: RateCap.optional(),
       config: TriggerConfig.optional(),
+      ...Ownership,
     }),
   )
   .handler(async ({ input, context }) => {
@@ -400,6 +407,8 @@ const update = memberProcedure
           .set({ status: "refused", message: stored("engine.fire.changed") })
           .where(waiting);
       }
+      // Whoever saves it, it stays its owner's, but for the explicit acts (`ownershipAfter`).
+      const owned = await ownershipAfter(tx, context, previous, { takeOver: input.takeOver, workspaceKey: input.workspaceKey });
       const [updated] = await tx
         .update(triggersTable)
         .set({
@@ -418,24 +427,17 @@ const update = memberProcedure
             config: input.config,
           }),
           ...scheduleColumns(config, previous, enabled, now),
-          // Its Jobs run as whoever last changed it: no one makes an earlier author's Jobs run their words.
-          ownerId: context.actorId,
+          ...owned,
+          changedBy: personOfCall(context) ?? context.actorId,
           updatedAt: now,
         })
         .where(eq(triggersTable.id, input.id))
         .returning();
-      // Saved by its owner now: what others changed since is theirs to run (`runners/grants.ts`). A Job's save another person
-      // approved, or nobody known, is not theirs: it marks it.
-      if (editorOf(context) === context.actorId) await tx.delete(scheduleEdits).where(eq(scheduleEdits.triggerId, input.id));
-      else if (updated!.kind === "schedule")
-        await tx
-          .insert(scheduleEdits)
-          .values({ triggerId: input.id })
-          .onConflictDoUpdate({ target: scheduleEdits.triggerId, set: { triggerId: sql`excluded.trigger_id` } });
       // How many settings the call gave, never their values.
       await recordTrigger(tx, context, "trigger.updated", updated!, {
         instructions: config.kind === "manual" && updated!.instructions !== previous.instructions,
         fields: Object.keys(input).filter((k) => k !== "id" && input[k as keyof typeof input] !== undefined).length,
+        owned: ownershipChanges(previous, owned),
       });
       return updated!;
     });

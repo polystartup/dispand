@@ -3,9 +3,6 @@ import type { AuditDetails } from "../audit/model.ts";
 import { type AuditEntry, recordAudit } from "../audit/record.ts";
 import type { Tx } from "../db/client.ts";
 import { agentConsults, agentNativePlugins, agents, agentSkills, agentTables, agentTools, skillPackageTools } from "../db/schema.ts";
-import { calledBy } from "../audit/record.ts";
-import type { InitialContext } from "../rpc/context.ts";
-import { editorOf, markScheduledEdits } from "../runners/grants.ts";
 
 /** Which kinds of settings a save of an agent changed; none when it changed none of them (its name, its model). */
 export type AgentChanges = Pick<
@@ -13,24 +10,14 @@ export type AgentChanges = Pick<
   "instructions" | "access" | "permissions" | "toolId" | "harnessKind" | "reason" | "modelMode" | "classTags" | "providerTags" | "billingTags" | "harnessTags"
 >;
 
-/** `editorId`: whose change it is for the schedules' marks (`editorOf`); left out, the person acting, or nobody's for a Job. */
-type By = Pick<AuditEntry, "ownerId" | "actor"> & { workspaceId: string; jobId?: string | null; editorId?: string | null };
-
-/** A call's `By`: its Audit's who, and whose change it is for the schedules' marks. */
-export const editedBy = (context: Pick<InitialContext, "job" | "approvedBy"> & { actorId: string; access: { workspaceId: string } }): By => ({
-  ...calledBy(context),
-  editorId: editorOf(context),
-});
+type By = Pick<AuditEntry, "ownerId" | "actor"> & { workspaceId: string; jobId?: string | null };
 
 /**
  * Records that an agent was changed, in the change's transaction: who, which agent and which kinds of
- * settings, never their content. Every change of an agent passes here, so here it also marks the schedules
- * someone else owns that run it: they stop using their owner's subscription until the owner saves them again.
+ * settings, never their content.
  */
 export async function recordAgentUpdated(tx: Tx, by: By, agentId: string, details: AgentChanges = {}): Promise<void> {
-  const { editorId, ...entry } = by;
-  await recordAudit(tx, { ...entry, action: "agent.updated", resource: { type: "agent", id: agentId }, details });
-  await markScheduledEdits(tx, agentId, editorId !== undefined ? editorId : by.actor.type === "job" ? null : by.ownerId);
+  await recordAudit(tx, { ...by, action: "agent.updated", resource: { type: "agent", id: agentId }, details });
 }
 
 /**
@@ -70,8 +57,7 @@ export async function beforeRemoval(tx: Tx, gone: Partial<Record<"agents" | "ski
       // Its other ones: the plugin's own row, and this grant with it, may go last.
       const items = await tx.$count(agentNativePlugins, and(eq(agentNativePlugins.agentId, agent.id), notInArray(agentNativePlugins.pluginId, nativePlugins)));
       const details = { agentId: agent.id, items, access: "changed" } as const;
-      const { editorId: _, ...entry } = by;
-      await recordAudit(tx, { ...entry, action: "plugin.nativeGranted", resource: { type: "agent", id: agent.id }, details });
+      await recordAudit(tx, { ...by, action: "plugin.nativeGranted", resource: { type: "agent", id: agent.id }, details });
     }
   };
 }

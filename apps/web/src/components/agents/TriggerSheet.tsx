@@ -271,7 +271,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
   );
 }
 
-/** Who an automatic trigger's Jobs are, so who receives their approval requests first, and that saving makes them yours. */
+/** Who an automatic trigger's Jobs are, so who receives their approval requests first: saving leaves them theirs. */
 function Recipient({ trigger }: { trigger?: Trigger }) {
   const { t } = useTranslation("agents");
   const owner = trigger && "owner" in trigger ? trigger.owner : null;

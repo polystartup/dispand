@@ -39,6 +39,7 @@ import {
   questions,
   roots,
   runs,
+  schedules,
   spendingLimits,
   stepRuns,
   triggers,
@@ -491,7 +492,7 @@ export class Engine {
   /**
    * Inserts a run of the workflow's current version and its steps, in `tx`, without starting
    * anything: `continueRun` does once `tx` commits (or `recover`, after a restart). The run is
-   * `startedBy`'s, or, started by its schedule, the workflow's creator's.
+   * `startedBy`'s, or, started by its schedule, the schedule's owner's.
    */
   async createRun(tx: Tx, workflowId: string, trigger: RunTrigger, startedBy?: string, chatSelection?: ChatSelection): Promise<string> {
     // Shared with other starts, exclusive with a delete: the run never outlives its workflow.
@@ -507,7 +508,12 @@ export class Engine {
     const [issue] = await runIssues(tx, workflow.workspaceId, def);
     if (issue) throw new EngineError("INVALID", message(issue.message.key, issue.message.values));
     const runId = newId("run");
-    const ownerId = startedBy ?? workflow.ownerId;
+    // Its schedule's run is the schedule's owner's, whoever edited it since (`runners/grants.ts`, `ownershipAfter`).
+    const [schedule] =
+      !startedBy && trigger.type === "schedule"
+        ? await tx.select({ ownerId: schedules.ownerId }).from(schedules).where(eq(schedules.workflowId, workflowId))
+        : [];
+    const ownerId = startedBy ?? (schedule ? schedule.ownerId : workflow.ownerId);
     await tx.insert(runs).values({
       id: runId,
       workspaceId: workflow.workspaceId,

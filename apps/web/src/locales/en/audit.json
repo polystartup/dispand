@@ -106,7 +106,8 @@
       "created": "Trigger created",
       "updated": "Trigger changed",
       "deleted": "Trigger deleted",
-      "urlReplaced": "Webhook URL replaced"
+      "urlReplaced": "Webhook URL replaced",
+      "workflowSchedule": "Workflow schedule changed"
     },
     "page": {
       "renamed": "Page renamed",
@@ -197,7 +198,8 @@
     "workspace": "Workspace",
     "user": "Person",
     "budget": "Budget",
-    "connector": "Connected app"
+    "connector": "Connected app",
+    "workflow": "Workflow"
   },
   "detail": {
     "agentId": "Agent id",
@@ -217,6 +219,8 @@
     "grantId": "Grant",
     "enrollmentId": "Subscription enrollment",
     "elementId": "Plugin element",
+    "owner": "Owner",
+    "workspaceKey": "Workspace model key",
     "agentName": "Agent",
     "memories": "Memory entries erased",
     "privateMemories": "Private memory entries erased",

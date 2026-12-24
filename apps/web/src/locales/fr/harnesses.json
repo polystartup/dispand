@@ -297,7 +297,7 @@
   },
   "subscription": {
     "title": "Votre abonnement",
-    "hint": "En vous inscrivant, vous autorisez Dispand à utiliser votre abonnement {{cli}} sur ce runner pour le travail que vous lancez ou planifiez dans cet espace de travail, même en votre absence. Personne d’autre ne peut l’utiliser.",
+    "hint": "En vous inscrivant, vous autorisez Dispand à utiliser votre abonnement {{cli}} sur ce runner pour le travail que vous lancez ou planifiez dans cet espace de travail, même en votre absence. Vos planifications continuent de l’utiliser quand quelqu’un d’autre les modifie, ou modifie leur agent ou leur workflow, sans que vous en soyez averti. Personne d’autre ne peut y mettre son propre travail.",
     "runnerTools": "Les outils de ce runner ({{tools}}) lancent leurs commandes à côté de la connexion de l’abonnement, sur la machine : ne l’inscrivez que si vous leur faites confiance.",
     "notEnrolled": "Non enregistré.",
     "revoked": "Votre enregistrement a été révoqué.",

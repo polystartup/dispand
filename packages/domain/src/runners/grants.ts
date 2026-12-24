@@ -1,5 +1,6 @@
 import { MAX_GRANT_TTL_MS, type Grant } from "@dispand/runner-protocol";
-import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { ORPCError } from "@orpc/server";
+import { and, eq, inArray, type SQL } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import type { Paused } from "../db/jsonb.ts";
 import {
@@ -7,18 +8,17 @@ import {
   personalGrants,
   runs,
   type RunTrigger,
-  scheduleEdits,
   schedules,
   stepRuns,
   subscriptionEnrollments,
   triggers,
-  workflows,
-  workflowVersions,
   workspaces,
   type Placement,
 } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
+import { message } from "../messages/index.ts";
+import { authorize } from "../workspace/authorize.ts";
 import { liveEnrollments } from "./enrollments.ts";
 
 // Personal placement: which credential a step's session runs on, and the grants that let a runner
@@ -60,7 +60,6 @@ type RunFacts = {
   workspaceId: string;
   triggerId: string | null;
   workflowId: string | null;
-  version: number;
 };
 
 /** A Job its person started by hand (a chat's included): never a schedule, a trigger, an event, a poll, a consult or a page's code. */
@@ -70,14 +69,15 @@ const byHand = (run: RunFacts) => run.source === "agent" && run.cause?.kind === 
  * The person whose own work this run's action on CLI `kind` (one of `OPEN`) is, read now; null for anyone else's and
  * for no one's: a Job they started by hand, a workflow run they started themselves (not a page's code or a Job,
  * recorded as the run was made), a consult whose every Job up its chain is theirs and whose first one they
- * started by hand, and the Jobs and runs of a schedule they own, while no one else changed what it runs since they
- * last saved it (`othersEdited`). Never a trigger's, an event's, a poll's or a page's work, nor a consult under a schedule.
+ * started by hand, and the Jobs and runs of a schedule they own (whoever edited it or what it runs since) while it isn't
+ * kept on the workspace's model key (`workspaceKey`). Never a trigger's, an event's, a poll's or a page's work, nor a
+ * consult under a schedule.
  */
 export async function ownActor(db: Db | Tx, run: RunFacts, kind: string): Promise<string | null> {
   const person = run.ownerId;
   if (!personalSwitch.on || !OPEN.has(kind) || !person) return null;
   if (byHand(run)) return person;
-  if (run.trigger.type === "schedule") return (await scheduleOwner(db, run)) === person ? person : null;
+  if (run.trigger.type === "schedule") return (await onSubscription(db, run)) ? person : null;
   if (run.source === "workflow") return run.trigger.type === "manual" && run.trigger.own ? person : null;
   let at = run;
   // Each consult's asker was made before it: the walk ends.
@@ -91,7 +91,6 @@ export async function ownActor(db: Db | Tx, run: RunFacts, kind: string): Promis
         workspaceId: runs.workspaceId,
         triggerId: runs.triggerId,
         workflowId: runs.workflowId,
-        version: runs.version,
       })
       .from(runs)
       .where(eq(runs.id, at.cause.jobId));
@@ -101,65 +100,69 @@ export async function ownActor(db: Db | Tx, run: RunFacts, kind: string): Promis
   return at !== run && byHand(at) ? person : null;
 }
 
-/**
- * Who owns the schedule that made this run, read now: null once it is gone, while it is marked as changed by someone
- * else, or for a workflow run whose own version (a run keeps the one it started on) someone else saved.
- */
-async function scheduleOwner(db: Db | Tx, run: RunFacts): Promise<string | null> {
+/** Whether the schedule that made this run, read now, is still there and not kept on the workspace's model key. */
+async function onSubscription(db: Db | Tx, run: RunFacts): Promise<boolean> {
   const [s] =
     run.source === "workflow"
       ? await db
-          .select({
-            ownerId: schedules.ownerId,
-            othersEdited: sql<boolean>`${schedules.othersEdited} or ${workflowVersions.ownerId} is distinct from ${schedules.ownerId}`,
-          })
+          .select({ workspaceKey: schedules.workspaceKey })
           .from(schedules)
-          .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, schedules.workflowId), eq(workflowVersions.version, run.version)))
           .where(eq(schedules.workflowId, run.workflowId ?? ""))
       : await db
-          .select({ ownerId: triggers.ownerId, othersEdited: sql<boolean>`${scheduleEdits.triggerId} is not null` })
+          .select({ workspaceKey: triggers.workspaceKey })
           .from(triggers)
-          .leftJoin(scheduleEdits, eq(scheduleEdits.triggerId, triggers.id))
           .where(and(eq(triggers.id, run.triggerId ?? ""), eq(triggers.kind, "schedule")));
-  return s && !s.othersEdited ? s.ownerId : null;
+  return !!s && !s.workspaceKey;
 }
 
-/**
- * Whose change a call is, for the schedules' marks: a person's own call is theirs; a Job's is the person who approved the
- * proposal item it makes (`approvedBy`), never the Job's owner by default, so another's approval marks the owner's schedules;
- * with no approver known, nobody's (null), which marks them all.
- */
-export const editorOf = (context: { job?: unknown; approvedBy?: string; actorId: string }): string | null =>
+/** What a save changed of its owner and key, for its Audit row: kinds only. */
+export const ownershipChanges = (before: Ownership, after: Ownership) => ({
+  ...(before.ownerId === after.ownerId ? {} : { owner: "changed" as const }),
+  ...(before.workspaceKey === after.workspaceKey ? {} : { workspaceKey: after.workspaceKey ? ("on" as const) : ("off" as const) }),
+});
+
+/** The person a call acts as for the explicit acts below: their own call's, or a Job's approved item's approver; a Job's own call, nobody. */
+export const personOfCall = (context: { job?: unknown; approvedBy?: string; actorId: string }): string | null =>
   context.job ? (context.approvedBy ?? null) : context.actorId;
 
+/** A trigger's or a workflow schedule's owner, whose Jobs they are and whose subscription they use, unless kept on the workspace's model key. */
+export type Ownership = { ownerId: string | null; workspaceKey: boolean };
+/** What a save asks of it: `takeOver` makes it the caller's; `workspaceKey` keeps it on the workspace's key, or takes it off. */
+export type OwnershipAsk = { takeOver?: boolean; workspaceKey?: boolean };
+
 /**
- * Marks the schedules that run agent `agentId` and that someone other than `editorId` (null: no person) owns, in the
- * transaction that changes the agent: an agent trigger's schedule, and the schedule of every workflow whose current
- * version has a step of that agent. Only the owner's save of the schedule clears the mark.
+ * Its owner and key after a save, in the save's transaction (`now`: as stored, null for a new one). We decided whoever
+ * edits it leaves both alone: only these explicit acts change them, each refused here, from every door, when its person
+ * isn't the caller themselves (a Job's: the person who approved its item, read in this transaction; a Job's own call has
+ * none). Taking over makes it the caller's. Anyone who may edit it may keep it on the key; only its owner (after a take
+ * over: the caller) takes it off. A new one is its maker's, on the key when no person approved it; an owner gone, or no
+ * longer in the workspace, is replaced by whoever saves it, as their Jobs' questions fall back (`addresseeOf`).
  */
-export async function markScheduledEdits(tx: Tx, agentId: string, editorId: string | null) {
-  const others = (owner: typeof triggers.ownerId | typeof schedules.ownerId) => (editorId ? sql`${owner} is distinct from ${editorId}` : sql`true`);
-  // A plain read of its triggers, no lock: the caller may hold its runs already (`scheduleEdits`).
-  await tx
-    .insert(scheduleEdits)
-    .select(
-      tx
-        .select({ triggerId: triggers.id })
-        .from(triggers)
-        .where(and(eq(triggers.agentId, agentId), eq(triggers.kind, "schedule"), others(triggers.ownerId)))
-        .orderBy(triggers.id),
-    )
-    // Rewritten, not skipped, when it is there: the write holds the mark, so an owner's save clearing it waits for this change.
-    .onConflictDoUpdate({ target: scheduleEdits.triggerId, set: { triggerId: sql`excluded.trigger_id` } });
-  const running = tx
-    .select({ id: workflows.id })
-    .from(workflows)
-    .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion)))
-    .where(sql`${workflowVersions.def}->'steps' @> ${JSON.stringify([{ agentId }])}::jsonb`);
-  await tx
-    .update(schedules)
-    .set({ othersEdited: true })
-    .where(and(inArray(schedules.workflowId, running), others(schedules.ownerId)));
+export async function ownershipAfter(
+  tx: Tx,
+  context: {
+    job?: { runId: string; ownerId: string; workspaceId: string; agentId: string };
+    approvedBy?: string;
+    actorId: string;
+    access: { organizationId: string; workspaceId: string };
+  },
+  now: Ownership | null,
+  ask: OwnershipAsk,
+): Promise<Ownership> {
+  const { organizationId, workspaceId } = context.access;
+  let person = personOfCall(context);
+  // A Job's item's approver, read in the write's transaction: one who left approves nothing more.
+  if (context.job && person && !(await authorize(tx, person, organizationId, workspaceId))) person = null;
+  const refuse = () => {
+    throw new ORPCError("FORBIDDEN", message("triggers.ownOnly"));
+  };
+  if ((ask.takeOver || ask.workspaceKey !== undefined) && !person) refuse();
+  let ownerId = now?.ownerId ?? null;
+  if (!now || ask.takeOver) ownerId = person ?? context.actorId;
+  else if (!ownerId || !(await authorize(tx, ownerId, organizationId, workspaceId))) ownerId = person ?? ownerId;
+  const workspaceKey = ask.workspaceKey ?? now?.workspaceKey ?? !person;
+  if (!workspaceKey && (now ? now.workspaceKey : ask.workspaceKey === false) && ownerId !== person) refuse();
+  return { ownerId, workspaceKey };
 }
 
 async function placeOf(db: Db | Tx, workspaceId: string) {
@@ -224,7 +227,6 @@ export async function checkPlacement(db: Db | Tx, stepRunId: string): Promise<Ch
         workspaceId: runs.workspaceId,
         triggerId: runs.triggerId,
         workflowId: runs.workflowId,
-        version: runs.version,
       },
     })
     .from(stepRuns)

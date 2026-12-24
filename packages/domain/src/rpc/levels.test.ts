@@ -163,8 +163,10 @@ test("levels › a member triggers and starts another person's agent, and sees i
   );
   const theirs = await call(router.jobs.start, { triggerId: button.id }, { context: pat });
   expect((await owner.db.select({ ownerId: runs.ownerId }).from(runs).where(eq(runs.id, theirs.runId)))[0]!.ownerId).toBe("pat");
-  // Its Jobs run as whoever last changed it.
+  // Changed by someone else, it stays its owner's; taken over, it is theirs.
   await call(router.triggers.update, { id: button.id, instructions: "Work harder." }, { context: pat });
+  expect((await owner.db.select({ ownerId: triggers.ownerId }).from(triggers).where(eq(triggers.id, button.id)))[0]!.ownerId).toBe(owner.ownerId);
+  await call(router.triggers.update, { id: button.id, takeOver: true }, { context: pat });
   expect((await owner.db.select({ ownerId: triggers.ownerId }).from(triggers).where(eq(triggers.id, button.id)))[0]!.ownerId).toBe("pat");
 });
 

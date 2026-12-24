@@ -15,7 +15,7 @@ import {
   tools as toolsTable,
   triggers as triggersTable,
 } from "../db/schema.ts";
-import { beforeRemoval, editedBy } from "../agents/audit.ts";
+import { beforeRemoval } from "../agents/audit.ts";
 import { endRunsLostIn } from "../agents/tool-ask.ts";
 import { calledBy } from "../audit/record.ts";
 import { message } from "../messages/index.ts";
@@ -184,7 +184,7 @@ export async function removeElements(
   for (const id of of("trigger", true))
     await tx.update(triggersTable).set({ pluginId: null, pluginComponent: null, upstream: null, overridden: [] }).where(eq(triggersTable.id, id));
   await dropTriggers(tx, context, gone("trigger"));
-  await recordLoss(editedBy(context));
+  await recordLoss(calledBy(context));
   // What left is no longer the plugin's: its setup record forgets it, so a definition of that name can be set up again.
   const left = new Set(elements.map((e) => e.id));
   const [plugin] = await tx.select({ created: pluginsTable.created }).from(pluginsTable).where(eq(pluginsTable.id, row.id));

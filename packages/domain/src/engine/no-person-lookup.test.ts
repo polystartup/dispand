@@ -95,7 +95,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "platform/rights.ts",
     "joinCreatedTable",
-    'const by = { workspaceId: job.workspaceId, ownerId: job.ownerId, actor: { type: "job" as const, runId: job.runId }, jobId: job.runId, editorId };',
+    'const by = { workspaceId: job.workspaceId, ownerId: job.ownerId, actor: { type: "job" as const, runId: job.runId }, jobId: job.runId };',
     1,
     "identity",
   ],
