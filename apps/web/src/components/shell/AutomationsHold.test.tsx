@@ -26,7 +26,7 @@ const onHold = (over: Partial<OnHold> = {}): OnHold => ({
   held: false,
   automationsHeldAt: new Date(),
   automationsHeldBy: "Léa",
-  waiting: { count: 34, oldest: new Date(Date.now() - 40 * DAY), stoppedPolls: [] },
+  waiting: { count: 34, more: false, oldest: new Date(Date.now() - 40 * DAY), stoppedPolls: [] },
   ...over,
 });
 const Page = () => (
@@ -71,7 +71,7 @@ test("read again with more waiting, the count changes and nothing is announced a
 
 test("an older hold says its date, and its age from a week on; polls that stopped reading are named", async () => {
   const at = new Date(Date.now() - 8 * DAY - 1000);
-  await show(onHold({ automationsHeldAt: at, automationsHeldBy: null, waiting: { count: 1, oldest: at, stoppedPolls: ["Mail triage"] } }));
+  await show(onHold({ automationsHeldAt: at, automationsHeldBy: null, waiting: { count: 1, more: false, oldest: at, stoppedPolls: ["Mail triage"] } }));
   expect((await banner()).querySelector("p")!.textContent).toBe(
     `Automations are on hold since ${day(at)} (8 days). 1 thing waits. Mail triage stopped reading at 1,000 waiting: release to go on. Chats and Jobs you start yourself go on.`,
   );
@@ -144,8 +144,22 @@ test("a manager releases them, told how much waits and since when", async () => 
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("main")));
 });
 
+test("past 1,000 waiting, it says 1,000+, in the banner and as it is released", async () => {
+  const over = { waiting: { ...onHold().waiting, count: 1000, more: true } };
+  await show(onHold(over));
+  const region = await banner();
+  expect(region.textContent).toContain("1,000+ things wait.");
+  fireEvent.click(within(region).getByRole("button", { name: "Release them" }));
+  const dialog = await screen.findByRole("dialog", { name: "Release 1,000+ waiting?" });
+  expect(within(dialog).getByRole("button", { name: "Release 1,000+" })).toBeDefined();
+  cleanup();
+  await show(onHold(over), workspaceA, "fr");
+  // French groups digits with a narrow no-break space.
+  expect((await banner("Automatisations suspendues")).textContent).toContain("1\u202f000+ éléments en attente.");
+});
+
 test("with nothing waiting, it says so and the button only releases", async () => {
-  await show(onHold({ waiting: { count: 0, oldest: null, stoppedPolls: [] } }));
+  await show(onHold({ waiting: { count: 0, more: false, oldest: null, stoppedPolls: [] } }));
   const region = await banner();
   expect(region.textContent).toContain("Nothing waits.");
   fireEvent.click(within(region).getByRole("button", { name: "Release them" }));

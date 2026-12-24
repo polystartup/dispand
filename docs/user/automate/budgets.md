@@ -121,7 +121,7 @@ When a month passes 80% of the workspace's budget, managers get one notice in th
 
 To stop everything that starts by itself at once, whatever it spends, open **Spending** and select **Hold all automations**. You must be a manager. Dispand asks first: "Schedules, polls, webhooks and table changes keep what arrives and start nothing. Chats, and Jobs people start themselves, go on. Jobs already running go on: stop them on their page." Select **Hold all automations** again, or **Cancel**.
 
-Every page of the workspace then says at its top, to everyone, since when the automations are on hold, who held them and how many things wait: poll items, webhook deliveries, table changes and schedules that came due. From a week on, it shows the date and the age of the hold. The other managers get one notice in the Inbox. A hold has no end of its own: it lasts until a manager releases it. Nobody is kept from changing anything meanwhile.
+Every page of the workspace then says at its top, to everyone, since when the automations are on hold, who held them and how many things wait: poll items, webhook deliveries, table changes and schedules that came due. Past 1,000, it says "1,000+"; **See what waits** counts them all, by trigger. From a week on, it shows the date and the age of the hold. The other managers get one notice in the Inbox. A hold has no end of its own: it lasts until a manager releases it. Nobody is kept from changing anything meanwhile.
 
 From that banner, a manager can select:
 

@@ -129,8 +129,8 @@
     "dateAge_one": "le {{date}} ({{count}} jour)",
     "dateAge_other": "le {{date}} ({{count}} jours)",
     "waiting_zero": "Rien n’attend.",
-    "waiting_one": "{{count}} élément en attente.",
-    "waiting_other": "{{count}} éléments en attente.",
+    "waiting_one": "{{shown}} élément en attente.",
+    "waiting_other": "{{shown}} éléments en attente.",
     "stopped_one": "{{names}} a cessé de lire à 1 000 en attente : reprenez pour continuer.",
     "stopped_other": "{{names}} ont cessé de lire à 1 000 en attente chacun : reprenez pour continuer.",
     "goesOn": "Les conversations et les Jobs que vous lancez vous-même continuent.",
@@ -144,13 +144,13 @@
     "release": {
       "open": "Reprendre",
       "title_zero": "Reprendre les automatisations ?",
-      "title_one": "Reprendre {{count}} élément en attente ?",
-      "title_other": "Reprendre {{count}} éléments en attente ?",
+      "title_one": "Reprendre {{shown}} élément en attente ?",
+      "title_other": "Reprendre {{shown}} éléments en attente ?",
       "text": "Ils démarrent dans leur ordre habituel, dans la limite horaire de chaque déclencheur, et chacun coûte ce que coûte d’habitude un de ses Jobs. Le plus ancien attend depuis {{since}}.",
       "nothing": "Rien n’attend. Les planifications, les interrogations, les webhooks et les changements de table lancent à nouveau des Jobs.",
       "act_zero": "Reprendre",
-      "act_one": "Reprendre {{count}}",
-      "act_other": "Reprendre {{count}}",
+      "act_one": "Reprendre {{shown}}",
+      "act_other": "Reprendre {{shown}}",
       "keep": "Laisser suspendues",
       "failed": "Impossible de reprendre les automatisations. Réessayez."
     }

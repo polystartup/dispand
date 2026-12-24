@@ -129,8 +129,8 @@
     "dateAge_one": "{{date}} ({{count}} day)",
     "dateAge_other": "{{date}} ({{count}} days)",
     "waiting_zero": "Nothing waits.",
-    "waiting_one": "{{count}} thing waits.",
-    "waiting_other": "{{count}} things wait.",
+    "waiting_one": "{{shown}} thing waits.",
+    "waiting_other": "{{shown}} things wait.",
     "stopped_one": "{{names}} stopped reading at 1,000 waiting: release to go on.",
     "stopped_other": "{{names}} stopped reading at 1,000 waiting each: release to go on.",
     "goesOn": "Chats and Jobs you start yourself go on.",
@@ -144,13 +144,13 @@
     "release": {
       "open": "Release them",
       "title_zero": "Release the automations?",
-      "title_one": "Release {{count}} waiting?",
-      "title_other": "Release {{count}} waiting?",
+      "title_one": "Release {{shown}} waiting?",
+      "title_other": "Release {{shown}} waiting?",
       "text": "They start in their usual order, within each trigger's hourly cap, and each costs what a Job of it usually costs. The oldest waits since {{since}}.",
       "nothing": "Nothing waits. Schedules, polls, webhooks and table changes start Jobs again.",
       "act_zero": "Release",
-      "act_one": "Release {{count}}",
-      "act_other": "Release {{count}}",
+      "act_one": "Release {{shown}}",
+      "act_other": "Release {{shown}}",
       "keep": "Keep on hold",
       "failed": "Couldn't release the automations. Try again."
     }

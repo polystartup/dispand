@@ -78,6 +78,35 @@ export async function automationsWait(
   };
 }
 
+/** What the banner counts at most: past it, it says so and reads no more. */
+export const MAX_COUNTED = 1000;
+
+/**
+ * How many items and changes wait (`automationsWait`'s, one more than `MAX_COUNTED` at most) and since when the oldest does.
+ * Every open page asks: each kind is read oldest first, by its index, until there are enough, whatever waits beyond.
+ */
+export const waitingCounted = (workspaceId: string) => {
+  const enough = sql.raw(String(MAX_COUNTED + 1));
+  const ours = sql`select ${triggers.id} from ${triggers} join ${agents} on ${agents.id} = ${triggers.agentId}
+    where ${agents.workspaceId} = ${workspaceId} and ${triggers.enabled}`;
+  // The changes some trigger may watch, then each trigger that does: joined at once, the planner would sort them all.
+  const watchable = sql`select ${triggers.config}->>'tableId', operation from ${triggers} join ${agents} on ${agents.id} = ${triggers.agentId},
+      jsonb_array_elements_text(${triggers.config}->'operations') operation
+    where ${agents.workspaceId} = ${workspaceId} and ${triggers.enabled} and ${triggers.kind} = 'primitive'`;
+  return sql`select count(*)::int as n, (extract(epoch from min(at)) * 1000)::float8 as oldest from (select at from (
+    (select ${pollItems.firstSeen} as at from ${pollItems} where ${deferredPollItem} and ${pollItems.triggerId} in (${ours}) order by at limit ${enough})
+    union all
+    (select ${eventFires.createdAt} as at from ${eventFires} where ${deferredEventFire} and ${eventFires.triggerId} in (${ours}) order by at limit ${enough})
+    union all
+    (select ${events.createdAt} as at
+      from (select * from ${events} where ${events.workspaceId} = ${workspaceId} and ${events.processedAt} is null
+        and (${events.tableId}, ${events.operation}) in (${watchable}) order by ${events.createdAt} offset 0) ${events}
+      cross join lateral (select 1 from ${triggers} join ${agents} on ${agents.id} = ${triggers.agentId}
+        where ${agents.workspaceId} = ${workspaceId} and ${triggers.enabled} and ${triggers.kind} = 'primitive' and ${watched} offset 0) watching
+      order by at limit ${enough})
+  ) waiting order by at limit ${enough}) counted`;
+};
+
 /** The enabled schedules with a time missed since they were last looked at, and the latest one, for which each starts: due alone isn't enough, as a budget's change makes every one due (`BudgetHolds.budgetChanged`). */
 async function schedulesMissed(db: Db, workspaceId: string, now: Date): Promise<NonNullable<WhatWaits["schedules"]>> {
   const due = [
@@ -114,19 +143,23 @@ export async function automationsHold(db: Db, workspaceId: string, now = new Dat
     .leftJoin(user, and(eq(user.id, workspaces.automationsHeldBy), hasRole(db, user.id, workspaceId)))
     .where(eq(workspaces.id, workspaceId));
   if (!row?.at) return { automationsHeldAt: null, automationsHeldBy: null, waiting: null };
-  const { items, schedules } = await automationsWait(db, workspaceId, now);
+  const [counted] = ((await db.execute(waitingCounted(workspaceId))) as unknown as { rows: { n: number; oldest: number | null }[] }).rows;
+  const missed = await schedulesMissed(db, workspaceId, now);
   const stopped = await db
     .select({ name: triggers.name })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
     .where(and(eq(agents.workspaceId, workspaceId), eq(triggers.kind, "poll"), eq(triggers.enabled, true), pollFull))
     .orderBy(triggers.name);
-  const since = [...items.map((i) => i.firstSeen), ...schedules.map((s) => s.since)].map((d) => d.getTime());
+  const since = [...(counted!.oldest === null ? [] : [counted!.oldest]), ...missed.map((s) => s.since.getTime())];
+  const count = counted!.n + missed.length;
   return {
     automationsHeldAt: row.at,
     automationsHeldBy: row.by,
     waiting: {
-      count: items.reduce((n, i) => n + i.pollItems + i.tableChanges, 0) + schedules.length,
+      count: Math.min(count, MAX_COUNTED),
+      /** More wait than it counts. */
+      more: count > MAX_COUNTED,
       oldest: since.length ? new Date(Math.min(...since)) : null,
       stoppedPolls: stopped.map((t) => t.name),
     },

@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import {
   agentConsults,
@@ -28,6 +28,7 @@ import { asCli, jobIdentity, jobStepOf, ownerContext, personContext, runnerWithC
 import { MAX_HELD_POLL_ITEMS, MAX_WAITING_DELIVERIES, receiveDelivery } from "../triggers/webhooks.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "./authorize.ts";
+import { MAX_COUNTED, waitingCounted } from "./automations.ts";
 
 // The automations hold (`workspace/automations.ts`): what nobody starts waits and is lost nowhere, everything a person does goes on.
 
@@ -176,7 +177,7 @@ test("on hold, nothing starts by itself, polls are read, and all that came start
     { itemId: "m1", status: "baseline" },
     { itemId: "m2", status: "deferred", heldBy: null, message: null },
   ]);
-  expect((await banner(context)).waiting).toEqual({ count: 5, oldest: expect.any(Date), stoppedPolls: [] });
+  expect((await banner(context)).waiting).toEqual({ count: 5, more: false, oldest: expect.any(Date), stoppedPolls: [] });
   const waits = await call(router.spending.waits, { subject: { scope: "automations" } }, { context });
   expect(waits.items.map((i) => [i.name, i.pollItems, i.tableChanges, i.pollItemIds]).sort()).toEqual([
     ["Hook", 1, 0, []],
@@ -398,7 +399,7 @@ test("only a manager holds and releases them, each once in its Audit, and the ot
     held: false,
     automationsHeldAt: expect.any(Date),
     automationsHeldBy: name,
-    waiting: { count: 0, oldest: null, stoppedPolls: [] },
+    waiting: { count: 0, more: false, oldest: null, stoppedPolls: [] },
   });
   const notices = (context: Owner) => call(router.questions.notices, { status: "all" }, { context });
   expect(await notices(owner)).toMatchObject([
@@ -557,4 +558,53 @@ test("a budget changed during the hold makes no schedule look due: one that miss
   await release(context);
   await s.tick();
   expect(await db.select().from(runs).where(eq(runs.triggerId, id))).toEqual([]);
+});
+
+/** `n` changes of the desk's table not matched yet, a millisecond apart, the first at `from`. */
+const changes = (s: Awaited<ReturnType<typeof desk>>, n: number, from: Date, operation = "created") =>
+  s.db.execute(sql`insert into events (id, workspace_id, owner_id, table_id, row_id, operation, changed_field_ids, before, after, actor, created_at)
+    select ${operation} || i, ${s.context.workspaceId}, ${s.context.ownerId}, ${s.table.id}, 'row_' || i, ${operation}, '[]', '{}', '{}',
+      jsonb_build_object('type', 'user', 'userId', ${s.context.ownerId}::text), ${from.toISOString()}::timestamptz + i * interval '1 ms'
+    from generate_series(0, ${n - 1}::int) i`);
+
+test("the banner counts up to 1,000 of what waits, of every kind, with the oldest; See what waits counts all", async () => {
+  const s = await desk();
+  const { context, db } = s;
+  // The table's trigger watches from before every change here.
+  await db.update(triggers).set({ lastCheckedAt: null }).where(eq(triggers.id, s.ids.table));
+  await hold(context);
+  await s.deliver();
+  s.mailbox.push({ id: "m2" });
+  await s.tick("2026-11-05T09:20:00Z");
+  const first = new Date("2026-11-05T09:00:00Z");
+  await changes(s, MAX_COUNTED - 2, first);
+  // One no trigger watches.
+  await changes(s, 1, new Date("2026-11-05T08:00:00Z"), "deleted");
+  expect((await banner(context)).waiting).toEqual({ count: 1000, more: false, oldest: first, stoppedPolls: [] });
+  // The hourly schedule and the workflow's, due since.
+  s.at.now = new Date("2026-11-05T10:00:10Z");
+  expect((await banner(context)).waiting).toEqual({ count: 1000, more: true, oldest: first, stoppedPolls: [] });
+  s.at.now = new Date("2026-11-05T09:30:00Z");
+  await s.deliver();
+  expect((await banner(context)).waiting).toMatchObject({ count: 1000, more: true, oldest: first });
+  const waits = await call(router.spending.waits, { subject: { scope: "automations" } }, { context });
+  expect(waits.items.reduce((n, i) => n + i.pollItems + i.tableChanges, 0)).toBe(1001);
+});
+
+test("the banner reads at most 1,001 of the changes waiting", async () => {
+  const s = await desk();
+  const { context, db } = s;
+  await changes(s, 20_000, new Date(Date.now() + 60_000));
+  // As the server's autovacuum does: the planner knows how many there are.
+  await db.execute(sql`analyze`);
+  type Node = { "Relation Name"?: string; "Actual Rows": number; "Actual Loops": number; "Rows Removed by Filter"?: number; Plans?: Node[] };
+  const { rows } = (await db.execute(sql`explain (analyze, format json) ${waitingCounted(context.workspaceId)}`)) as unknown as {
+    rows: { "QUERY PLAN": [{ Plan: Node }] | string }[];
+  };
+  const plan = rows[0]!["QUERY PLAN"];
+  const nodes = (n: Node): Node[] => [n, ...(n.Plans ?? []).flatMap(nodes)];
+  const read = nodes((typeof plan === "string" ? (JSON.parse(plan) as [{ Plan: Node }]) : plan)[0].Plan)
+    .filter((n) => n["Relation Name"] === "events")
+    .map((n) => (n["Actual Rows"] + (n["Rows Removed by Filter"] ?? 0)) * n["Actual Loops"]);
+  expect(read).toEqual([MAX_COUNTED + 1]);
 });
