@@ -1,41 +1,16 @@
-import { UnauthorizedError, withOAuth } from "@modelcontextprotocol/client";
-import { McpServer } from "@modelcontextprotocol/server";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { SayError } from "../messages/index.ts";
 import type { InProcessServer } from "./mcp.ts";
 import { GRAPH_URL } from "./oauth-provider.ts";
+import { type Address, everyone, graphServer, Refusal, result, run, segment, who } from "./graph.ts";
 
-/**
- * The catalog's Microsoft mail tool: an MCP server Dispand runs itself over Microsoft Graph, for
- * the person who signed in (work, school or personal account). Its token goes to Graph alone: every
- * request is built here under `GRAPH_URL`, and a page token is accepted only under it. What Graph
- * says in an error never reaches the agent: each refusal is a short reason of Dispand's.
- */
+/** The catalog's Microsoft mail tool, served in process over Microsoft Graph (`graph.ts`). */
 
 export const PAGE_SIZE = 50;
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
 const SUMMARY = "id,conversationId,subject,from,toRecipients,receivedDateTime,bodyPreview,hasAttachments,isRead";
 const MESSAGE = `${SUMMARY},internetMessageId,ccRecipients,body`;
-
-/** A refusal said in Dispand's words. */
-class Refusal extends Error {}
-
-const refusalFor = (status: number) =>
-  status === 404
-    ? "Not found in this mailbox."
-    : status === 401 || status === 403
-      ? "Microsoft refused access to this mailbox: sign in again on the tool's page."
-      : status === 429 || status >= 500
-        ? "Microsoft is busy: try again in a moment."
-        : "Microsoft refused the request.";
-
-type Address = { emailAddress?: { name?: string; address?: string } };
-const who = (a: Address | undefined) => {
-  const { name, address } = a?.emailAddress ?? {};
-  return name && address && name !== address ? `${name} <${address}>` : (address ?? name ?? "");
-};
-const everyone = (list: Address[] | undefined) => (list ?? []).map(who);
 
 type GraphMessage = {
   id: string;
@@ -64,152 +39,105 @@ const summary = (m: GraphMessage) => ({
   isRead: m.isRead === true,
 });
 
-const result = (structured: Record<string, unknown>) => ({
-  content: [{ type: "text" as const, text: JSON.stringify(structured) }],
-  structuredContent: structured,
-});
-
-/** One segment of a Graph path, from an argument. */
-const segment = (value: string) => encodeURIComponent(value);
-
-type Attachment = { content: { type: "resource"; resource: { uri: string; mimeType: string; blob: string } }[] };
-
-/** Runs an action, its failures told in Dispand's words only. */
-const run =
-  <A>(work: (args: A) => Promise<ReturnType<typeof result> | Attachment>) =>
-  async (args: A) => {
-    try {
-      return await work(args);
-    } catch (error) {
-      const text = error instanceof Refusal || error instanceof SayError ? error.message : "Microsoft couldn't be reached: try again in a moment.";
-      return { content: [{ type: "text" as const, text }], isError: true };
-    }
-  };
-
 export function graphMailServer(): InProcessServer {
-  return {
-    catalogId: "microsoft-mail",
-    serves: (url) => url === GRAPH_URL,
-    open(_target, { signal, fetch, authProvider }) {
-      // The token is added here, and refreshed once on a 401, by the SDK's own middleware.
-      const authed = authProvider ? withOAuth(authProvider, GRAPH_URL)(fetch) : undefined;
-
-      async function graph(url: string, init: RequestInit = {}): Promise<Response> {
-        if (!authed) throw new Refusal("Sign in on the tool's page first.");
-        // The token goes to Graph alone, whatever an argument or a page token says.
-        if (!url.startsWith(`${GRAPH_URL}/`)) throw new Refusal("That page token isn't one of this mailbox's.");
-        let response: Response;
-        try {
-          response = await authed(url, { ...init, signal, redirect: "error" });
-        } catch (error) {
-          if (error instanceof UnauthorizedError) throw new Refusal("Microsoft refused access to this mailbox: sign in again on the tool's page.");
-          throw error;
-        }
-        if (!response.ok) throw new Refusal(refusalFor(response.status));
-        return response;
-      }
-      const json = async <T>(url: string, init?: RequestInit) => (await (await graph(url, init)).json()) as T;
-
-      const server = new McpServer({ name: "dispand-microsoft-mail", version: "1.0.0" }, { capabilities: { tools: {} } });
-      server.registerTool(
-        "search_messages",
-        {
-          description: `Search the mailbox, newest first, ${PAGE_SIZE} a page: a query searches every folder unless one is given; without a query, lists a folder (the inbox by default). \`since\` keeps messages received at or after that time. Pass \`next\` back as \`pageToken\` for the next page.`,
-          inputSchema: z.object({
-            query: z.string().max(500).optional().describe("Words to search for (subject, body, people)"),
-            folder: z.string().max(200).optional().describe("A folder: inbox (default), sentitems, drafts, archive, or a folder id"),
-            since: z.iso.datetime({ offset: true }).optional().describe("ISO time: only messages received at or after it"),
-            pageToken: z.string().max(4000).optional().describe("The `next` of the previous page"),
-          }),
-          annotations: { readOnlyHint: true },
-        },
-        run(async ({ query, folder, since, pageToken }) => {
-          let url = pageToken;
-          if (!url) {
-            const params = new URLSearchParams({ $top: String(PAGE_SIZE), $select: SUMMARY });
-            // Graph takes no `$orderby` or `$filter` with `$search`: its results come newest first, and `since` is applied below.
-            if (query) params.set("$search", `"${query.replaceAll('"', " ")}"`);
-            else {
-              params.set("$orderby", "receivedDateTime desc");
-              if (since) params.set("$filter", `receivedDateTime ge ${new Date(since).toISOString()}`);
-            }
-            // A query without a folder searches the whole mailbox; a listing without one is the inbox.
-            const where = folder === undefined && query ? "" : `/mailFolders/${segment(folder ?? "inbox")}`;
-            url = `${GRAPH_URL}${where}/messages?${params.toString()}`;
+  return graphServer("microsoft-mail", "mailbox", (server, { graph, json }) => {
+    server.registerTool(
+      "search_messages",
+      {
+        description: `Search the mailbox, newest first, ${PAGE_SIZE} a page: a query searches every folder unless one is given; without a query, lists a folder (the inbox by default). \`since\` keeps messages received at or after that time. Pass \`next\` back as \`pageToken\` for the next page.`,
+        inputSchema: z.object({
+          query: z.string().max(500).optional().describe("Words to search for (subject, body, people)"),
+          folder: z.string().max(200).optional().describe("A folder: inbox (default), sentitems, drafts, archive, or a folder id"),
+          since: z.iso.datetime({ offset: true }).optional().describe("ISO time: only messages received at or after it"),
+          pageToken: z.string().max(4000).optional().describe("The `next` of the previous page"),
+        }),
+        annotations: { readOnlyHint: true },
+      },
+      run(async ({ query, folder, since, pageToken }) => {
+        let url = pageToken;
+        if (!url) {
+          const params = new URLSearchParams({ $top: String(PAGE_SIZE), $select: SUMMARY });
+          // Graph takes no `$orderby` or `$filter` with `$search`: its results come newest first, and `since` is applied below.
+          if (query) params.set("$search", `"${query.replaceAll('"', " ")}"`);
+          else {
+            params.set("$orderby", "receivedDateTime desc");
+            if (since) params.set("$filter", `receivedDateTime ge ${new Date(since).toISOString()}`);
           }
-          const page = await json<{ value?: GraphMessage[]; "@odata.nextLink"?: string }>(url);
-          const from = since ? Date.parse(since) : undefined;
-          const messages = (page.value ?? []).filter((m) => from === undefined || Date.parse(m.receivedDateTime ?? "") >= from).map(summary);
-          const next = page["@odata.nextLink"];
-          return result({ messages, ...(next ? { next } : {}) });
-        }),
-      );
-      server.registerTool(
-        "get_message",
-        {
-          description: "One message: its headers, its body as text, and its attachments (name, type, size).",
-          inputSchema: z.object({ id: z.string().min(1).max(500) }),
-          annotations: { readOnlyHint: true },
-        },
-        run(async ({ id }) => {
-          const base = `${GRAPH_URL}/messages/${segment(id)}`;
-          const [message, attachments] = await Promise.all([
-            // Graph turns an HTML body into text when asked.
-            json<GraphMessage>(`${base}?$select=${MESSAGE}`, { headers: { prefer: 'outlook.body-content-type="text"' } }),
-            json<{ value?: { id: string; name?: string; contentType?: string; size?: number; isInline?: boolean }[] }>(
-              `${base}/attachments?$select=id,name,contentType,size,isInline`,
-            ),
-          ]);
-          return result({
-            ...summary(message),
-            internetMessageId: message.internetMessageId,
-            cc: everyone(message.ccRecipients),
-            body: message.body?.content ?? "",
-            attachments: (attachments.value ?? []).map((a) => ({
-              id: a.id,
-              name: a.name ?? "",
-              type: a.contentType ?? "",
-              size: a.size ?? 0,
-              inline: a.isInline === true,
-            })),
-          });
-        }),
-      );
-      server.registerTool(
-        "get_attachment",
-        {
-          description: `One attachment of a message, as a file; at most ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MiB.`,
-          inputSchema: z.object({ messageId: z.string().min(1).max(500), attachmentId: z.string().min(1).max(500) }),
-          annotations: { readOnlyHint: true },
-        },
-        run(async ({ messageId, attachmentId }) => {
-          const base = `${GRAPH_URL}/messages/${segment(messageId)}/attachments/${segment(attachmentId)}`;
-          const about = await json<{ "@odata.type"?: string; name?: string; contentType?: string; size?: number }>(`${base}?$select=id,name,contentType,size`);
-          if (about["@odata.type"] !== "#microsoft.graph.fileAttachment") throw new Refusal("That attachment isn't a file (an attached message or a link).");
-          if ((about.size ?? 0) > MAX_ATTACHMENT_BYTES) throw new Refusal(`That attachment is larger than ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MiB.`);
-          const bytes = Buffer.from(await (await graph(`${base}/$value`)).arrayBuffer());
-          if (bytes.length > MAX_ATTACHMENT_BYTES) throw new Refusal(`That attachment is larger than ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MiB.`);
-          const name = (about.name ?? "").replaceAll("/", "_") || "attachment";
-          return {
-            content: [
-              {
-                type: "resource" as const,
-                resource: {
-                  uri: `attachment:///${encodeURIComponent(name)}`,
-                  mimeType: about.contentType ?? "application/octet-stream",
-                  blob: bytes.toString("base64"),
-                },
+          // A query without a folder searches the whole mailbox; a listing without one is the inbox.
+          const where = folder === undefined && query ? "" : `/mailFolders/${segment(folder ?? "inbox")}`;
+          url = `${GRAPH_URL}${where}/messages?${params.toString()}`;
+        }
+        const page = await json<{ value?: GraphMessage[]; "@odata.nextLink"?: string }>(url);
+        const from = since ? Date.parse(since) : undefined;
+        const messages = (page.value ?? []).filter((m) => from === undefined || Date.parse(m.receivedDateTime ?? "") >= from).map(summary);
+        const next = page["@odata.nextLink"];
+        return result({ messages, ...(next ? { next } : {}) });
+      }),
+    );
+    server.registerTool(
+      "get_message",
+      {
+        description: "One message: its headers, its body as text, and its attachments (name, type, size).",
+        inputSchema: z.object({ id: z.string().min(1).max(500) }),
+        annotations: { readOnlyHint: true },
+      },
+      run(async ({ id }) => {
+        const base = `${GRAPH_URL}/messages/${segment(id)}`;
+        const [message, attachments] = await Promise.all([
+          // Graph turns an HTML body into text when asked.
+          json<GraphMessage>(`${base}?$select=${MESSAGE}`, { headers: { prefer: 'outlook.body-content-type="text"' } }),
+          json<{ value?: { id: string; name?: string; contentType?: string; size?: number; isInline?: boolean }[] }>(
+            `${base}/attachments?$select=id,name,contentType,size,isInline`,
+          ),
+        ]);
+        return result({
+          ...summary(message),
+          internetMessageId: message.internetMessageId,
+          cc: everyone(message.ccRecipients),
+          body: message.body?.content ?? "",
+          attachments: (attachments.value ?? []).map((a) => ({
+            id: a.id,
+            name: a.name ?? "",
+            type: a.contentType ?? "",
+            size: a.size ?? 0,
+            inline: a.isInline === true,
+          })),
+        });
+      }),
+    );
+    server.registerTool(
+      "get_attachment",
+      {
+        description: `One attachment of a message, as a file; at most ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MiB.`,
+        inputSchema: z.object({ messageId: z.string().min(1).max(500), attachmentId: z.string().min(1).max(500) }),
+        annotations: { readOnlyHint: true },
+      },
+      run(async ({ messageId, attachmentId }) => {
+        const base = `${GRAPH_URL}/messages/${segment(messageId)}/attachments/${segment(attachmentId)}`;
+        const about = await json<{ "@odata.type"?: string; name?: string; contentType?: string; size?: number }>(`${base}?$select=id,name,contentType,size`);
+        if (about["@odata.type"] !== "#microsoft.graph.fileAttachment") throw new Refusal("That attachment isn't a file (an attached message or a link).");
+        if ((about.size ?? 0) > MAX_ATTACHMENT_BYTES) throw new Refusal(`That attachment is larger than ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MiB.`);
+        const bytes = Buffer.from(await (await graph(`${base}/$value`)).arrayBuffer());
+        if (bytes.length > MAX_ATTACHMENT_BYTES) throw new Refusal(`That attachment is larger than ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MiB.`);
+        const name = (about.name ?? "").replaceAll("/", "_") || "attachment";
+        return {
+          content: [
+            {
+              type: "resource" as const,
+              resource: {
+                uri: `attachment:///${encodeURIComponent(name)}`,
+                mimeType: about.contentType ?? "application/octet-stream",
+                blob: bytes.toString("base64"),
               },
-            ],
-          };
-        }),
-      );
-      writeActions(server, (path, body) =>
-        graph(`${GRAPH_URL}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
-      );
-      return server.server;
-    },
-  };
+            },
+          ],
+        };
+      }),
+    );
+    writeActions(server, (path, body) =>
+      graph(`${GRAPH_URL}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+    );
+  });
 }
 
 const Recipients = z.array(z.email()).min(1).max(100);

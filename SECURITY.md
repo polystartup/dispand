@@ -350,11 +350,14 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`provided-client.test.ts`](packages/domain/src/tools/provided-client.test.ts): "a Gmail server naming another authorization server never gets the install's client",
   "a look-alike address, or a custom tool at Google's address, signs in without the install's client",
   "the install's client %s between sign-in and refresh: the tool asks to re-authorize, and no secret is sent".
-- **The install's Microsoft client goes only to Microsoft's sign-in, for the catalog's Microsoft mail tool, and that tool's tokens only to Graph.**
+- **The install's Microsoft client goes only to Microsoft's sign-in, for the catalog's Microsoft mail and calendar tools, and their tokens only to Graph.**
   [`microsoft-mail.test.ts`](packages/domain/src/tools/microsoft-mail.test.ts): "connecting with the install's client: Microsoft's fixed endpoints, its secret to the token endpoint alone, its tokens to Graph alone",
   "a look-alike address, or a custom tool at Graph's address, gets neither the install's client nor the in-process server",
   "Graph's own words never reach the agent, and a page token elsewhere gets no token",
   "drafts wait in the mailbox and run unasked; sending carries the whole message, keeps a copy in Sent, and asks by default".
+  [`microsoft-calendar.test.ts`](packages/domain/src/tools/microsoft-calendar.test.ts): "the calendar is its own entry: its own sign-in asks for the calendar alone, and the mail's never asks for it",
+  "a malformed event is refused before Graph is asked, and Graph's refusals in fixed words",
+  "a look-alike address gets neither the install's client nor the in-process server".
 - **A mail tool's password goes only to the servers its address names, over verified TLS.**
   [`imap.test.ts`](packages/domain/src/tools/mail/imap.test.ts): "refusals › Dispand's own addresses are refused, when any address of the name is one; the name is resolved once and the socket goes to the checked IP",
   "refusals › port 143 without STARTTLS is refused before the password is sent",

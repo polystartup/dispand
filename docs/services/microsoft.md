@@ -1,4 +1,4 @@
-# Microsoft mail
+# Microsoft mail and calendar
 
 The catalog's **Microsoft mail** entry (`microsoft-mail`) reaches Outlook.com and Microsoft 365
 mailboxes through Microsoft Graph. Dispand runs the MCP server itself, in process
@@ -21,10 +21,46 @@ polls as any HTTP tool. No runner, and no server of Microsoft's beyond Graph and
 - **Poll preset.** `search_messages` with `since: {{lastPoll}}`, items `messages`, id `id`,
   continuation `next` → `pageToken`. One Job per new message.
 
+## Calendar
+
+The catalog's **Microsoft calendar** entry (`microsoft-calendar`) is a second entry at the same
+address, served in process by `graph-calendar.ts` through the same shared code (`graph.ts`: the
+token added by the SDK, requests and page tokens only under the address, Graph's error text
+replaced by Dispand's). It has its own tool row and its own sign-in, so each asks for its own
+permissions: connecting mail never asks for the calendar, nor the reverse. The install's client,
+when set, serves both.
+
+- **Actions.** `list_calendars`, `list_events` (`calendarView` between two times, which expands
+  recurring events into occurrences, earliest first, 50 a page), `get_event` (attendees, the body
+  as text, the recurrence, the online meeting link) and `find_free_time` (the person's own
+  calendar, from at most 10 pages of `calendarView` over at most 62 days; events shown as free or
+  working elsewhere and cancelled ones don't count) only read. `create_event`, `update_event`,
+  `delete_event` and `respond_to_event` (`accept`, `tentativelyAccept`, `decline`) ask by default:
+  each may send something to other people (invitations, updates, cancellations, answers).
+- **Times.** Graph is always asked for UTC (`Prefer: outlook.timezone="UTC"`), and times are shown
+  as wall times in the IANA zone the agent names (UTC by default). Writes send wall times with the
+  given IANA zone, so recurring events follow that zone's daylight saving.
+- **All-day events** run from midnight to midnight in their own zone (`originalStartTimeZone`), and
+  are shown as those dates, the end exclusive. Graph may give the midnights moved into the zone
+  asked (2026-12-26 in Auckland as `2026-12-25T11:00` UTC): an event whose times aren't midnights
+  is read again with `Prefer` set to its own zone, once per zone and for 3 zones at most per call,
+  where they are; only the events of that zone are taken from it. Free time uses the instants Graph
+  selected the event by: its UTC reading when Graph moved the midnights, or the midnights placed in
+  the event's zone when Graph didn't (in the zone the agent names when the event's zone has a
+  Windows name, which isn't resolved). Which of the two Graph does is to be checked on a real
+  account; both are tested. A zone past the third, or one Graph refuses in `Prefer` (400), falls back to
+  the nearest day of the UTC reading, wrong more than 12 hours from UTC.
+- **Free time of other people** (`getSchedule`, `findMeetingTimes`) is left out: Microsoft
+  supports neither for personal accounts.
+- **No poll preset.** Graph's reliable change feed (`calendarView/delta`) hands a token, not a
+  time; filtering on `lastModifiedDateTime` misses changed occurrences; and an event's id changes
+  when it moves between calendars.
+
 ## Sign-in
 
-The sign-in asks for the delegated permissions `Mail.ReadWrite`, `Mail.Send`, `offline_access`
-and `User.Read` (with `prompt=select_account`). None needs an administrator's consent, and all work for personal
+The mail sign-in asks for the delegated permissions `Mail.ReadWrite`, `Mail.Send`, `offline_access`
+and `User.Read` (with `prompt=select_account`); the calendar's for `Calendars.ReadWrite` and
+`offline_access`, the narrowest that lets it create, change and answer events. None needs an administrator's consent, and all work for personal
 accounts, but a tenant may still require one (risk-based step-up consent asks it for a
 multi-tenant app that isn't publisher verified).
 
@@ -46,7 +82,7 @@ The callback is finished by calling the SDK directly, for every tool (no transpo
 
 An operator may set `MICROSOFT_OAUTH_CLIENT_ID` and `MICROSOFT_OAUTH_CLIENT_SECRET` (both or
 neither), as with Google's client (`docs/services/gmail.md`), with the same rules: a client the
-workspace enters wins; it is offered only to this entry at its address and handed only for the
+workspace enters wins; it is offered only to these entries at their address and handed only for the
 issuer above; it is never stored in a tool's state; refreshes use the client that signed in, or
 the tool asks to re-authorize; its secret is redacted and is never in a view, a log or an error.
 
@@ -56,7 +92,7 @@ To register one in Microsoft Entra (App registrations → New registration):
    (`AzureADandPersonalMicrosoftAccount`). In the manifest, `api.requestedAccessTokenVersion` is 2.
 2. Redirect URI: platform **Web**, `<app>/oauth/callback`.
 3. API permissions: Microsoft Graph, delegated: `Mail.ReadWrite`, `Mail.Send`, `offline_access`,
-   `User.Read`. Granting admin consent is not needed.
+   `User.Read`, and `Calendars.ReadWrite` for the calendar. Granting admin consent is not needed.
 4. Certificates & secrets: a client secret (24 months at most; an app of this audience holds two
    at a time, so rotate by adding the new one, switching, then deleting the old one).
 5. For people outside your organization to consent without their administrator, set a verified

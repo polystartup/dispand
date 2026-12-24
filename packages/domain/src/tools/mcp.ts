@@ -26,6 +26,7 @@ import type { ToolTransport } from "../db/schema.ts";
 import {
   createOAuthProvider,
   fixedDiscovery,
+  MICROSOFT_ISSUER,
   providedIssuer,
   providedKind,
   secureAddress,
@@ -474,7 +475,7 @@ export function httpsOnly(inner: typeof fetch): typeof fetch {
   };
 }
 
-/** `microsoftClient`: the install's client for the catalog's Microsoft mail entry, as `providedClient` is Google's. */
+/** `microsoftClient`: the install's client for the catalog's Microsoft entries (mail, calendar), as `providedClient` is Google's. */
 type ConnectorOptions = {
   fetch?: typeof fetch;
   appUrl?: string;
@@ -486,7 +487,7 @@ type ConnectorOptions = {
 /** The install's client a tool's sign-in is offered, bound to its entry's issuer; none for any other tool. */
 function boundClient(opts: ConnectorOptions, tool: { catalogId?: string | null; url: string | null }) {
   const kind = providedKind(tool);
-  const client = kind === "gmail" ? opts.providedClient : kind === "microsoft-mail" ? opts.microsoftClient : undefined;
+  const client = kind === "gmail" ? opts.providedClient : kind && providedIssuer(kind) === MICROSOFT_ISSUER ? opts.microsoftClient : undefined;
   return kind && client ? { ...client, issuer: providedIssuer(kind) } : undefined;
 }
 

@@ -6,6 +6,7 @@ import {
   createDb,
   createEngine,
   createMcpConnector,
+  graphCalendarServer,
   graphMailServer,
   createSecretBox,
   DatabaseLocked,
@@ -163,7 +164,11 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
     ...(config.googleClient ? { providedClient: config.googleClient } : {}),
     ...(config.microsoftClient ? { microsoftClient: config.microsoftClient } : {}),
     // The catalog entries Dispand serves itself; IMAP's connections are held to the same addresses as `fetch`.
-    inProcess: [graphMailServer(), imapServer({ blocked: config.mode === "production" ? ownAddresses() : new BlockList(), smtp: config.mailSmtp })],
+    inProcess: [
+      graphMailServer(),
+      graphCalendarServer(),
+      imapServer({ blocked: config.mode === "production" ? ownAddresses() : new BlockList(), smtp: config.mailSmtp }),
+    ],
   });
   // Tool steps call installed tools through the same connector as Settings → Tools. A cloud
   // Job's session gets Dispand's own tools, called in process (the app is read at call time).

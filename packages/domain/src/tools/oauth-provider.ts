@@ -199,6 +199,7 @@ export const MICROSOFT_DISCOVERY: OAuthDiscoveryState = {
 const PROVIDED_FOR = {
   gmail: { url: GMAIL_URL, issuer: GOOGLE_ISSUER },
   "microsoft-mail": { url: GRAPH_URL, issuer: MICROSOFT_ISSUER },
+  "microsoft-calendar": { url: GRAPH_URL, issuer: MICROSOFT_ISSUER },
 } as const;
 
 /** Which provided client a tool's sign-in is offered: the catalog's entry at its address, exactly; a custom tool, or one moved elsewhere, none. */
@@ -213,9 +214,11 @@ export const providedIssuer = (kind: keyof typeof PROVIDED_FOR) => PROVIDED_FOR[
 /** Whether a tool's sign-in is offered Google's provided client: the catalog's Gmail entry at its address, exactly. */
 export const providesClient = (tool: { catalogId?: string | null; url: string | null }) => providedKind(tool) === "gmail";
 
-/** The catalog's Microsoft mail entry at its address signs in at Microsoft's fixed endpoints, whatever client it uses; any other tool discovers. */
-export const fixedDiscovery = (tool: { catalogId?: string | null; url: string | null }) =>
-  providedKind(tool) === "microsoft-mail" ? MICROSOFT_DISCOVERY : undefined;
+/** The catalog's Microsoft entries at their address sign in at Microsoft's fixed endpoints, whatever client they use; any other tool discovers. */
+export function fixedDiscovery(tool: { catalogId?: string | null; url: string | null }) {
+  const kind = providedKind(tool);
+  return kind && providedIssuer(kind) === MICROSOFT_ISSUER ? MICROSOFT_DISCOVERY : undefined;
+}
 
 /** The issuer of the tokens saved last, or the one an SDK call names. */
 const issuerOf = (state: OAuthState, ctx?: OAuthClientInformationContext) => ctx?.issuer ?? state.current;

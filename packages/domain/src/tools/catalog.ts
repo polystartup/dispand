@@ -228,6 +228,29 @@ export const CATALOG: readonly CatalogEntry[] = [
     docs: "docs/services/microsoft.md",
   }),
   http({
+    id: "microsoft-calendar",
+    name: "Microsoft calendar",
+    description:
+      "List calendars and events, read an event and find free time, for Outlook.com and Microsoft 365 accounts, through Microsoft Graph, called by Dispand itself. Creates, changes and deletes events and answers invitations too; each of those asks by default. Signs in with the Microsoft client your install provides, if any, or with your own Microsoft Entra app.",
+    url: GRAPH_URL,
+    transport: "streamable-http",
+    headers: [],
+    settings: [],
+    oauth: { scopes: ["Calendars.ReadWrite", "offline_access"], params: { prompt: "select_account" } },
+    actions: [
+      read("list_calendars", "List calendars"),
+      read("list_events", "List events in a time range"),
+      read("get_event", "Get an event"),
+      read("find_free_time", "Find free time"),
+      write("create_event", "Create an event"),
+      write("update_event", "Change an event"),
+      write("delete_event", "Delete an event"),
+      write("respond_to_event", "Answer an invitation"),
+    ],
+    // No poll preset: Graph's change feed is a delta token, not a time, and an event's id changes when it moves.
+    docs: "docs/services/microsoft.md",
+  }),
+  http({
     id: "imap",
     name: "Mail (IMAP)",
     description:
