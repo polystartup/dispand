@@ -43,8 +43,8 @@ const specs = (...names: string[]) => {
  * pages in dark (`NOT_HERE`), "main-4" in light.
  */
 const CHAINS = [
-  ["skills", "tools", "widgets", "chat-motion", "chat-picker", "data", "touch", "yz-plugins-lifecycle"],
-  ["workflows", "y-journey", "yx-memory", "yx-memory-pages", "yz-axe"],
+  ["skills", "tools", "widgets", "chat-motion", "chat-picker", "data", "touch", "yx-memory-pages", "yz-plugins-lifecycle"],
+  ["workflows", "y-journey", "yx-memory", "yz-axe"],
   ["yy-data-steps", "yy-pages", "yz-assistant", "yz-axe"],
 ];
 /** What a chain's specs leave to another chain: a project matches its tests by file, then describe, then title. */
