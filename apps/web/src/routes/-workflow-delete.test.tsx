@@ -279,3 +279,34 @@ test("steps changed while the name is empty are saved under the last name", asyn
   await act(async () => {});
   expect(screen.getByRole("status").textContent).toBe("Edited");
 });
+
+test("a workflow with an issue says how many next to its status, and a failed save shows the failure alone", async () => {
+  const user = userEvent.setup();
+  const chat = { type: "chat" as const, field: { id: "start", key: "start", type: "chat" as const, label: "Ask", agentId: "agent_gone", prompt: "Hi" } };
+  fake.workflows.get.mockResolvedValue({ ...saved("wf_issue", 1, "Start"), def: { trigger: chat, steps: [], edges: [] } } as never);
+  fake.workflows.update.mockRejectedValue(Object.assign(new Error("changed"), { code: "CONFLICT" }));
+  show("wf_issue");
+  await vi.waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/1 issue to fix before it can run/), { timeout: 5000 });
+  await user.type(screen.getByRole("textbox", { name: "Workflow name" }), " 2");
+  await vi.waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/^Not saved/), { timeout: 5000 });
+  expect(screen.getByRole("status").textContent).not.toMatch(/issue/);
+});
+
+test.each([
+  ["a refusal as older", Object.assign(new Error("changed"), { code: "CONFLICT" }), /^Not saved/],
+  ["any other failure", new Error("boom"), /^Couldn't save/],
+])("taking a schedule over fails when its save fails: %s", async (_, failure, said) => {
+  const user = userEvent.setup();
+  const trigger = {
+    type: "schedule" as const,
+    field: { id: "start", key: "start", type: "schedule" as const, label: "Every day", cron: "0 9 * * *", timezone: "UTC" },
+  };
+  const workflow = { ...saved("wf_over", 1, "Start"), def: { trigger, steps: [], edges: [] } };
+  const schedule = { enabled: true, nextFireAt: null, workspaceKey: false, owner: { name: "Ada", you: false } };
+  fake.workflows.get.mockResolvedValue({ ...workflow, schedule } as never);
+  fake.workflows.update.mockReset().mockRejectedValue(failure);
+  show("wf_over");
+  await user.click(await screen.findByRole("button", { name: "Make it mine" }));
+  await vi.waitFor(() => expect(fake.workflows.update).toHaveBeenCalled(), { timeout: 5000 });
+  await vi.waitFor(() => expect(screen.getByRole("status").textContent).toMatch(said), { timeout: 15000 });
+});

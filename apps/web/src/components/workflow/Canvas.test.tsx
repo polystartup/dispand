@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { addStep, defaultWorkflowDef, type WorkflowDef } from "@dispand/domain/workflows/model";
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import { type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { INSERT } from "./insert-motion.ts";
@@ -9,10 +9,21 @@ import { INSERT } from "./insert-motion.ts";
 const view = { fitView: vi.fn(async () => true), setViewport: vi.fn(async () => true), getViewport: vi.fn(() => ({ x: 0, y: 0, zoom: 1 })) };
 // What the stand-in draws: the buttons and handles whose touch areas the canvas sizes.
 let drawing: ReactNode = null;
+// What the canvas gave React Flow last: its steps and links, and what a click or a key on them does.
+type Flow = {
+  nodes: { id: string; ariaLabel: string }[];
+  edges: { id: string; selected: boolean }[];
+  onNodeClick: (event: unknown, node: { id: string }) => void;
+  onEdgeClick: (event: unknown, edge: { id: string }) => void;
+  onPaneClick: () => void;
+  onKeyDown: (event: { target: Element; key: string; preventDefault: () => void }) => void;
+};
+let flow: Flow;
 vi.mock("@xyflow/react", async (actual) => ({
   ...(await actual<typeof import("@xyflow/react")>()),
-  ReactFlow: ({ onInit }: { onInit: (instance: typeof view) => void }) => {
-    useEffect(() => onInit(view), [onInit]);
+  ReactFlow: (props: Flow & { onInit: (instance: typeof view) => void }) => {
+    flow = props;
+    useEffect(() => props.onInit(view), [props.onInit]);
     return drawing;
   },
 }));
@@ -38,6 +49,7 @@ afterEach(() => {
 
 const one = addStep(defaultWorkflowDef("n_start"), { after: "n_start" }, "n_a", "agent");
 const inserted = addStep(one, { edge: { from: "n_start", to: "n_a" } }, "n_b", "agent");
+const onSelect = vi.fn();
 const canvas = (def: WorkflowDef) => (
   <div style={{ width: 800, height: 600 }}>
     <Canvas
@@ -46,7 +58,7 @@ const canvas = (def: WorkflowDef) => (
       tableNames={new Map()}
       selectedId={null}
       issueCounts={new Map()}
-      onSelect={() => {}}
+      onSelect={onSelect}
       onAdd={() => {}}
       onChange={() => {}}
     />
@@ -117,4 +129,56 @@ test("on a touch screen a button's area stops at the middle of the way to the ne
   expect(style.getPropertyValue("--up")).toBe("15px");
   expect(style.getPropertyValue("--left")).toBe("22px");
   expect(style.getPropertyValue("--right")).toBe("22px");
+});
+
+const focused = (tag: string, className: string, id?: string) => {
+  const element = document.createElement(tag);
+  element.className = className;
+  if (id) element.setAttribute("data-id", id);
+  return element;
+};
+const press = (target: Element, key: string) => {
+  const preventDefault = vi.fn();
+  act(() => flow.onKeyDown({ target, key, preventDefault }));
+  return preventDefault;
+};
+
+test("a click on a step selects it, and on a link or the empty pane selects no step", () => {
+  render(canvas(one));
+  act(() => flow.onNodeClick(null, { id: "n_a" }));
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith("n_a");
+  act(() => flow.onEdgeClick(null, { id: flow.edges[0]!.id }));
+  expect(flow.edges[0]!.selected).toBe(true);
+  act(() => flow.onPaneClick());
+  expect(flow.edges[0]!.selected).toBe(false);
+});
+
+test("Enter and Space on a focused step select it, and on a focused link select the link", () => {
+  render(canvas(one));
+  expect(press(focused("div", "react-flow__node", "n_a"), "Enter")).toHaveBeenCalledOnce();
+  expect(onSelect).toHaveBeenLastCalledWith("n_a");
+  expect(press(focused("div", "react-flow__node", "n_start"), " ")).toHaveBeenCalledOnce();
+  expect(onSelect).toHaveBeenLastCalledWith("n_start");
+  const link = flow.edges[0]!.id;
+  expect(press(focused("g", "react-flow__edge", link), "Enter")).toHaveBeenCalledOnce();
+  expect(flow.edges[0]!.selected).toBe(true);
+  // Selecting a step takes the link's selection away.
+  press(focused("div", "react-flow__node", "n_a"), "Enter");
+  expect(flow.edges[0]!.selected).toBe(false);
+});
+
+test("other keys, other places and a button inside a card keep their own keys", () => {
+  render(canvas(one));
+  onSelect.mockClear();
+  expect(press(focused("div", "react-flow__node", "n_a"), "a")).not.toHaveBeenCalled();
+  expect(press(focused("div", "react-flow__node"), "Enter")).not.toHaveBeenCalled();
+  expect(press(focused("button", "", "n_a"), "Enter")).not.toHaveBeenCalled();
+  expect(onSelect).not.toHaveBeenCalled();
+});
+
+test("every step has a name for screen readers: its own, or Untitled; a loop's too", () => {
+  const withLoop = addStep(one, { after: "n_a" }, "n_l", "loop");
+  render(canvas(withLoop));
+  expect(flow.nodes.map((n) => n.ariaLabel).every((label) => label.length > 0)).toBe(true);
+  expect(flow.nodes.find((n) => n.id === "n_l")!.ariaLabel).toBeTruthy();
 });
