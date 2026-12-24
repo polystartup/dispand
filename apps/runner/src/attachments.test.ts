@@ -1,8 +1,10 @@
+import { execFile } from "node:child_process";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
+import { promisify } from "node:util";
 import type { Options, query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { attachmentPath, type HarnessEvent } from "@dispand/runner-protocol";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
@@ -86,6 +88,23 @@ test("files named .mcp.json, CLAUDE.md or AGENTS.md land read-only under generat
   expect((await lstat(join(dir, ".dispand/attachments/att_2/file.md"))).mode & 0o777).toBe(0o444);
   // The same message again: what is there stays.
   await writeAttachments(dir, files);
+});
+
+test.each([
+  ["whose write failed", "trap '' XFSZ;"],
+  ["whose writer was killed", ""],
+])("a file %s part-way leaves nothing under its name, and is copied whole the next time", async (_name, trap) => {
+  const dir = await runDir();
+  const file = { attachmentId: "att_1", path: ".dispand/attachments/att_1/file.pdf" };
+  const bytes = Buffer.alloc(1024 * 1024, "x");
+  // A file size limit stops the write part-way, as a full disk does: an error, or the signal's end when nothing ignores it.
+  const script = `const { writeAttachments } = await import(${JSON.stringify(join(import.meta.dirname, "attachments.ts"))});
+    await writeAttachments(${JSON.stringify(dir)}, [{ file: ${JSON.stringify(file)}, bytes: Buffer.alloc(${bytes.length}, "x") }]).then(() => console.log("copied"), (err) => console.log(err.name));`;
+  const { stdout } = await promisify(execFile)("sh", ["-c", `${trap} ulimit -f 100; exec "$0" --input-type=module -e "$1"`, process.execPath, script]);
+  expect(stdout.trim()).toBe("AttachmentsRefused");
+  expect(await readdir(join(dir, ".dispand/attachments/att_1"))).not.toContain("file.pdf");
+  await writeAttachments(dir, [{ file, bytes }]);
+  expect(bytes.equals(await readFile(join(dir, file.path)))).toBe(true);
 });
 
 test("a crafted target path naming a control file is refused before anything is written", async () => {

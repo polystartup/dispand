@@ -1,0 +1,47 @@
+import fs from "node:fs";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { Sandbox } from "./worker.ts";
+
+const IMAGE = `worker@sha256:${"0".repeat(64)}`;
+
+async function scratch() {
+  const dir = await mkdtemp(join(tmpdir(), "worker-"));
+  onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+/** A stand-in for the docker client: `script` in sh, with its arguments. */
+async function dockerDouble(dir: string, script: string) {
+  const path = join(dir, "docker");
+  await writeFile(path, `#!/bin/sh\n${script}\n`);
+  await chmod(path, 0o755);
+  return path;
+}
+
+test("a supervisor id a full disk kept from being written leaves no empty file, and is made once there is room", async () => {
+  const dir = await scratch();
+  // A sandbox refuses to run as root, which a container's tests may.
+  const uid = vi.spyOn(process, "getuid").mockReturnValue(1000);
+  onTestFinished(() => uid.mockRestore());
+  const sandbox = new Sandbox({ image: IMAGE, runtime: "runc", stateDir: dir, stateSource: dir, docker: await dockerDouble(dir, "exit 0") });
+  const { writeFile: write } = fs.promises;
+  const restore = () => {
+    fs.promises.writeFile = write;
+    syncBuiltinESMExports();
+  };
+  onTestFinished(restore);
+  // As on a full disk: the file is created, its bytes don't fit.
+  fs.promises.writeFile = async (path, _data, options) => {
+    await write(path, "", options);
+    throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
+  };
+  syncBuiltinESMExports();
+  await expect(sandbox.sweep()).rejects.toThrow("ENOSPC");
+  restore();
+  expect(await sandbox.sweep()).toBe(0);
+  expect((await readFile(join(dir, ".supervisor-id"), "utf8")).trim()).toMatch(/^[0-9a-f-]{36}$/);
+});

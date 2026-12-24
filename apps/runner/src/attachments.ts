@@ -55,8 +55,9 @@ export async function fetchAttachment(server: string, token: string, attachmentI
 /**
  * Creates each file in the folder its process is in: that process `chdir`s into the folder, checks
  * that its real working folder (`getcwd`, which a link can't fake) is the one expected, then
- * creates the file by its bare name with `O_EXCL|O_NOFOLLOW` and makes it 0444 through its
- * descriptor. Once there, a folder swapped for a link changes nothing: the name is resolved from
+ * creates the file by a bare name of its own with `O_EXCL|O_NOFOLLOW`, makes it 0444 through its
+ * descriptor and renames it once whole: a write cut short (a full disk, a killed child) leaves
+ * nothing under the file's name. Once there, a folder swapped for a link changes nothing: the name is resolved from
  * the folder it is in. A child process, since `chdir` is the whole process's. One already there
  * (the same message sent again) is kept. Exits 3 when a folder isn't the one expected.
  */
@@ -67,16 +68,18 @@ process.stdin.on("data", (c) => chunks.push(c)).on("end", () => {
   for (const f of JSON.parse(Buffer.concat(chunks).toString("utf8"))) {
     process.chdir(f.dir);
     if (process.cwd() !== f.dir) process.exit(3);
-    let fd;
+    if (fs.lstatSync(f.name, { throwIfNoEntry: false })) continue;
+    const part = "." + f.name + "." + process.pid;
+    const fd = fs.openSync(part, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600);
     try {
-      fd = fs.openSync(f.name, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600);
+      fs.writeFileSync(fd, Buffer.from(f.base64, "base64"));
+      fs.fchmodSync(fd, 0o444);
+      fs.closeSync(fd);
+      fs.renameSync(part, f.name);
     } catch (err) {
-      if (err.code === "EEXIST") continue;
+      fs.unlinkSync(part);
       throw err;
     }
-    fs.writeFileSync(fd, Buffer.from(f.base64, "base64"));
-    fs.fchmodSync(fd, 0o444);
-    fs.closeSync(fd);
   }
 });`;
 
