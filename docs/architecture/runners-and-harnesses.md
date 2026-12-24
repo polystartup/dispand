@@ -130,7 +130,8 @@
   (`triggers.owner_id`, `schedules.owner_id`) while it isn't marked (`schedule_edits`, `schedules.others_edited`: a
   table of its own for a trigger, so marking one locks no trigger): any change of its agent by
   someone else marks it (`markScheduledEdits`, from `recordAgentUpdated`), as does someone else's change of its
-  workflow's steps, and only its owner's save clears it. Everything else (consults under a schedule, other people's
+  workflow's steps, and only its owner's save clears it. A Job's change counts as the change of the person who approved
+  its proposal item (`editorOf`), never its owner's by default: another's approval, or none known, marks the schedule. Everything else (consults under a schedule, other people's
   schedules, triggers, events, polls, pages, other people's work, no person) runs on the workspace's credential, and a CLI whose login is an enrolled subscription
   serves no workspace-credential step without a workspace model key (`engine.fail.personalOnly`).
   A container runner (`clis.sandboxed`) signs its workers in to no CLI: without the model key for

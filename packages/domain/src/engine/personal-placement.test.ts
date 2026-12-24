@@ -12,6 +12,7 @@ import {
   questions,
   runners,
   runs,
+  schedules,
   stepRuns,
   subscriptionEnrollments,
   triggers,
@@ -1480,6 +1481,58 @@ test("someone else's change to her scheduled agent or workflow keeps its runs of
   await context.db.update(runs).set({ version: 3 }).where(eq(runs.id, theirs));
   await o.engine.continueRun(theirs);
   expect(await o.placed(theirs)).toBe("workspace");
+});
+
+test("a Job's change counts as the change of whoever approved it: hers keeps her schedules, another's or nobody's marks them", async () => {
+  const o = await origins("codex");
+  const { context, mia, agent } = o;
+  const daily = await o.schedule();
+  const { job } = o.asJob(await o.job("mia"));
+  /** Her Job's call, as an item `approvedBy` approved (none: no approver known). */
+  const asApproved = (approvedBy?: string) => ({ ...mia, job, ...(approvedBy ? { approvedBy } : {}) });
+  const save = (def: object, by: object) => call(router.workflows.update, { id: o.scheduled.id, name: "Nightly", def: def as never }, { context: by as never });
+  const longer = { ...o.nightly, steps: [{ ...o.nightly.steps[0]!, prompt: "Write a long note." }] };
+  const marked = async () =>
+    (await context.db.select({ marked: schedules.othersEdited }).from(schedules).where(eq(schedules.workflowId, o.scheduled.id)))[0]!.marked;
+
+  // She approves her Job's save: still hers.
+  await save(longer, asApproved("mia"));
+  expect(await marked()).toBe(false);
+  expect(await o.placed(await o.nightlyRun())).toBe("personal");
+  // Another member approves it: marked, and the version isn't hers either.
+  await save(o.nightly, asApproved(context.ownerId));
+  expect(await marked()).toBe(true);
+  expect(await o.placed(await o.nightlyRun())).toBe("workspace");
+  // Her own save clears it, and makes the steps hers.
+  await save(o.nightly, mia);
+  expect(await marked()).toBe(false);
+  expect(await o.placed(await o.nightlyRun())).toBe("personal");
+  // Nobody known approved it: marked.
+  await save(longer, asApproved());
+  expect(await o.placed(await o.nightlyRun())).toBe("workspace");
+  await save(longer, mia);
+  expect(await o.placed(await o.nightlyRun())).toBe("personal");
+
+  // Her schedule trigger, saved by her Job as another approved it: marked until she saves it.
+  await call(router.triggers.update, { id: daily.id, name: "Daily" }, { context: asApproved(context.ownerId) as never });
+  expect(await o.placed(await o.fired(daily.id))).toBe("workspace");
+  await call(router.triggers.update, { id: daily.id, name: "Daily" }, { context: asApproved("mia") as never });
+  expect(await o.placed(await o.fired(daily.id))).toBe("personal");
+  // A schedule her Job makes as another approved it starts marked.
+  const made = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Weekly", instructions: "Sort.", config: { kind: "schedule", cron: "0 9 * * 1", timezone: "UTC" } },
+    { context: asApproved(context.ownerId) as never },
+  );
+  expect(await o.placed(await o.fired(made.id))).toBe("workspace");
+  // Her agent, changed by her Job as another approved it: her schedules of it are marked.
+  await call(
+    router.agents.update,
+    { id: agent.id, name: "Clerk", harnessId: o.harness.id, systemPrompt: "Be long." },
+    { context: asApproved(context.ownerId) as never },
+  );
+  expect(await o.placed(await o.fired(daily.id))).toBe("workspace");
+  expect(await marked()).toBe(true);
 });
 
 test("a consult's grant is denied at the next request once its chain is no longer all hers", async () => {
