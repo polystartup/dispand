@@ -145,16 +145,45 @@ test("a live session's folder stays however long it runs, and its start, each sw
   const before = Date.now();
   await sessions.handle({ type: "session.start", start: start("ses_1", "run_a", "cli-run_a") });
   await vi.waitFor(() => expect(m.release).toHaveLength(1), { timeout: 20_000 });
-  expect(m.lastUse().run_a).toBeGreaterThanOrEqual(before);
+  const started = m.lastUse().run_a!;
+  expect(started).toBeGreaterThanOrEqual(before);
+  await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(started));
+  m.release[0]!();
+  await vi.waitFor(() => expect(sessions.ids()).toEqual([]), { timeout: 20_000 });
+  expect(m.lastUse().run_a).toBeGreaterThan(started);
+  await sessions.handle({ type: "session.start", start: start("ses_2", "run_a", "cli-run_a") });
+  await vi.waitFor(() => expect(m.release).toHaveLength(2), { timeout: 20_000 });
   const later = Date.now() + 200 * DAY;
   await sessions.cleanUpRuns(later);
   expect(await m.left()).toEqual(["run_a"]);
   expect(m.lastUse().run_a).toBe(later);
+  m.release[1]!();
+  await vi.waitFor(() => expect(sessions.ids()).toEqual([]), { timeout: 20_000 });
+  // An end earlier than the last use saved never lowers it.
+  expect(m.lastUse().run_a).toBe(later);
+});
+
+test("a clock behind never lowers a last use: once it is right again, the folder still has its whole period", async () => {
+  // Used 10 days ahead of what the clock now says.
+  const ahead = Date.now() + 10 * DAY;
+  const m = await machine(90, { run_a: undefined });
+  await writeFile(join(m.state, "last-use.json"), JSON.stringify({ runs: { run_a: ahead } }));
+  const sessions = m.runner();
+  await sessions.handle({ type: "session.start", start: start("ses_1", "run_a", "cli-run_a") });
+  await vi.waitFor(() => expect(m.release).toHaveLength(1), { timeout: 20_000 });
+  expect(m.lastUse().run_a).toBe(ahead);
   m.release[0]!();
   await vi.waitFor(() => expect(sessions.ids()).toEqual([]), { timeout: 20_000 });
-  // Its end is its last use.
-  expect(m.lastUse().run_a).toBeGreaterThanOrEqual(before);
-  expect(m.lastUse().run_a).toBeLessThanOrEqual(Date.now());
+  await m.runner().cleanUpRuns(ahead + 90 * DAY);
+  expect(await m.left()).toEqual(["run_a"]);
+});
+
+test("a folder first seen while the clock is behind is given the newest last use saved: it stays once the clock is right", async () => {
+  const m = await machine(90, { recent: 0, unseen: undefined });
+  await m.runner().cleanUpRuns(NOW - 200 * DAY);
+  expect(m.lastUse()).toEqual({ recent: NOW, unseen: NOW });
+  await m.runner().cleanUpRuns(NOW);
+  expect(await m.left()).toEqual(["recent", "unseen"]);
 });
 
 test("a resume of a removed folder, or of one being removed, says it can't resume", async () => {

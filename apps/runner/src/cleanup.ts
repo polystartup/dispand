@@ -48,7 +48,10 @@ export class LastUse {
   /** Whether the use was saved: a start is refused when it wasn't (`Sessions.start`), as a restart would read the time before it. */
   touch(runKeys: string[], now = Date.now()): boolean {
     if (runKeys.length === 0) return true;
-    for (const key of runKeys) this.runs.set(key, now);
+    // The clock may be behind: a time saved is never lowered, and a key first seen gets at least the newest one saved.
+    let newest = now;
+    for (const at of this.runs.values()) newest = Math.max(newest, at);
+    for (const key of runKeys) this.runs.set(key, Math.max(now, this.runs.get(key) ?? newest));
     return this.save();
   }
 
@@ -99,7 +102,7 @@ const counted = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`
 
 /**
  * One sweep of `<root>/runs`: each run folder last used more than `keepDays` days before `now` goes, with its transcripts
- * (`<root>/cli/<run key>`). One a live session uses, or with no last use on record, is given `now`. With `keepDays` 0, it
+ * (`<root>/cli/<run key>`). One a live session uses, or with no last use on record, is used now (`LastUse.touch`). With `keepDays` 0, it
  * only says what it would remove. `removing` wraps each removal with that of the key's other records.
  */
 export async function sweepRuns(o: {
