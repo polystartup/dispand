@@ -116,8 +116,8 @@ test("two people who change the same agent's tags from one read: the second save
   const agent = await call(router.agents.create, { ...fields, modelRule: { v: 1, class: ["economy"] } }, { context });
   const read = { modelRule: agent.modelRule };
   const first = await call(router.agents.update, { ...fields, id: agent.id, modelRule: { v: 1, class: ["frontier"] }, read }, { context });
-  const second = { ...fields, id: agent.id, modelRule: { v: 1, class: ["premium"] }, read };
-  await expect(call(router.agents.update, second, { context })).rejects.toMatchObject({ code: "CONFLICT" });
+  const second = call(router.agents.update, { ...fields, id: agent.id, modelRule: { v: 1, class: ["premium"] }, read }, { context });
+  await expect(second).rejects.toMatchObject({ code: "CONFLICT" });
   // Switching to Fixed from the rule as read is refused too.
   await expect(call(router.agents.update, { ...fields, id: agent.id, modelRule: null, read }, { context })).rejects.toMatchObject({ code: "CONFLICT" });
   expect((await call(router.agents.get, { id: agent.id }, { context })).modelRule).toEqual(first.modelRule);
