@@ -1653,6 +1653,13 @@
       "when": 1798057690478,
       "tag": "0235_notification_email",
       "breakpoints": true
+    },
+    {
+      "idx": 236,
+      "version": "7",
+      "when": 1798108615021,
+      "tag": "0236_morning_summary",
+      "breakpoints": true
     }
   ]
 }

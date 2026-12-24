@@ -1,6 +1,6 @@
 {
-  "id": "0dfe8001-c6fb-458e-a7e0-2ed650f61673",
-  "prevId": "e03a5c93-e848-4922-8f29-04577d853ea6",
+  "id": "cbdc9856-8ca5-483c-a7f1-79f59a5ffb09",
+  "prevId": "1a28e2cb-a7e1-40fd-ba99-e139c47c5f0b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2200,6 +2200,172 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.email_deliveries": {
+      "name": "email_deliveries",
+      "schema": "",
+      "columns": {
+        "question_id": {
+          "name": "question_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sent_at": {
+          "name": "sent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "email_deliveries_user_idx": {
+          "name": "email_deliveries_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "email_deliveries_question_id_questions_id_fk": {
+          "name": "email_deliveries_question_id_questions_id_fk",
+          "tableFrom": "email_deliveries",
+          "tableTo": "questions",
+          "columnsFrom": [
+            "question_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "email_deliveries_user_id_user_id_fk": {
+          "name": "email_deliveries_user_id_user_id_fk",
+          "tableFrom": "email_deliveries",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "email_deliveries_question_id_user_id_pk": {
+          "name": "email_deliveries_question_id_user_id_pk",
+          "columns": [
+            "question_id",
+            "user_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.email_failure_deliveries": {
+      "name": "email_failure_deliveries",
+      "schema": "",
+      "columns": {
+        "run_id": {
+          "name": "run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sent_at": {
+          "name": "sent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "email_failure_deliveries_user_idx": {
+          "name": "email_failure_deliveries_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "email_failure_deliveries_run_id_runs_id_fk": {
+          "name": "email_failure_deliveries_run_id_runs_id_fk",
+          "tableFrom": "email_failure_deliveries",
+          "tableTo": "runs",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "email_failure_deliveries_user_id_user_id_fk": {
+          "name": "email_failure_deliveries_user_id_user_id_fk",
+          "tableFrom": "email_failure_deliveries",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "email_failure_deliveries_run_id_user_id_pk": {
+          "name": "email_failure_deliveries_run_id_user_id_pk",
+          "columns": [
+            "run_id",
+            "user_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.event_fires": {
       "name": "event_fires",
       "schema": "",
@@ -3873,6 +4039,100 @@
       },
       "isRLSEnabled": false
     },
+    "public.morning_summaries": {
+      "name": "morning_summaries",
+      "schema": "",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "summarized_on": {
+          "name": "summarized_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "summarized_from": {
+          "name": "summarized_from",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "summarized_at": {
+          "name": "summarized_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "morning_summaries_user_idx": {
+          "name": "morning_summaries_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "morning_summaries_workspace_id_workspaces_id_fk": {
+          "name": "morning_summaries_workspace_id_workspaces_id_fk",
+          "tableFrom": "morning_summaries",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "morning_summaries_user_id_user_id_fk": {
+          "name": "morning_summaries_user_id_user_id_fk",
+          "tableFrom": "morning_summaries",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "morning_summaries_workspace_id_user_id_pk": {
+          "name": "morning_summaries_workspace_id_user_id_pk",
+          "columns": [
+            "workspace_id",
+            "user_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.notification_settings": {
       "name": "notification_settings",
       "schema": "",
@@ -3904,6 +4164,37 @@
           "notNull": true,
           "default": true
         },
+        "email": {
+          "name": "email",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "email_on_at": {
+          "name": "email_on_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "emailed_at": {
+          "name": "emailed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "summary_hour": {
+          "name": "summary_hour",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "summary_time_zone": {
+          "name": "summary_time_zone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",
@@ -3931,7 +4222,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "notification_settings_summary": {
+          "name": "notification_settings_summary",
+          "value": "\"notification_settings\".\"summary_hour\" is null or (\"notification_settings\".\"summary_hour\" between 5 and 11 and \"notification_settings\".\"summary_time_zone\" is not null)"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.oauth_access_token": {

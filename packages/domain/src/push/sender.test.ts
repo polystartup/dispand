@@ -466,6 +466,8 @@ test("Your profile's switches: off for failures or for what waits stops that pus
     jobFailed: true,
     push: true,
     email: false,
+    summaryHour: null,
+    summaryTimeZone: null,
     mail: "noMail",
     address: "ada@example.com",
   });
@@ -484,6 +486,8 @@ test("Your profile's switches: off for failures or for what waits stops that pus
     jobFailed: true,
     push: false,
     email: false,
+    summaryHour: null,
+    summaryTimeZone: null,
   });
   await failed();
   await ask();

@@ -11,12 +11,14 @@ import {
   boolean,
   check,
   customType,
+  date,
   doublePrecision,
   index,
   integer,
   jsonb,
   pgTable,
   primaryKey,
+  smallint,
   text,
   timestamp,
   unique,
@@ -2870,24 +2872,53 @@ export const pushFailureDeliveries = pgTable(
  * What a person hears about and how (Your profile's Notifications, `push/settings.ts`). No row: the
  * defaults, the same as each column's.
  */
-export const notificationSettings = pgTable("notification_settings", {
-  userId: text("user_id")
-    .primaryKey()
-    .references(() => user.id, { onDelete: "cascade" }),
-  /** An approval, a question or a notice waits for them in the Inbox. */
-  waiting: boolean("waiting").notNull().default(true),
-  /** A Job of theirs (`runs.owner_id`) failed. */
-  jobFailed: boolean("job_failed").notNull().default(true),
-  /** By Web Push, on each device they turned notifications on for. */
-  push: boolean("push").notNull().default(true),
-  /** By e-mail to their verified address, where the install sends mail: at most one an hour (`notifications/email.ts`). */
-  email: boolean("email").notNull().default(false),
-  /** When e-mail was last turned on: only what comes after it is mailed. */
-  emailOnAt: timestamp("email_on_at", { withTimezone: true }),
-  /** When the last e-mail went (claimed before it is sent): the next one waits an hour. */
-  emailedAt: timestamp("emailed_at", { withTimezone: true }),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+export const notificationSettings = pgTable(
+  "notification_settings",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** An approval, a question or a notice waits for them in the Inbox. */
+    waiting: boolean("waiting").notNull().default(true),
+    /** A Job of theirs (`runs.owner_id`) failed. */
+    jobFailed: boolean("job_failed").notNull().default(true),
+    /** By Web Push, on each device they turned notifications on for. */
+    push: boolean("push").notNull().default(true),
+    /** By e-mail to their verified address, where the install sends mail: at most one an hour (`notifications/email.ts`). */
+    email: boolean("email").notNull().default(false),
+    /** When e-mail was last turned on: only what comes after it is mailed. */
+    emailOnAt: timestamp("email_on_at", { withTimezone: true }),
+    /** When the last e-mail went (claimed before it is sent): the next one waits an hour. */
+    emailedAt: timestamp("emailed_at", { withTimezone: true }),
+    /** The hour of their morning summary (`notifications/summary.ts`), null when off, and the IANA zone it is read in. */
+    summaryHour: smallint("summary_hour"),
+    summaryTimeZone: text("summary_time_zone"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("notification_settings_summary", sql`${t.summaryHour} is null or (${t.summaryHour} between 5 and 11 and ${t.summaryTimeZone} is not null)`)],
+);
+
+/**
+ * A person's last morning summary in a workspace (`notifications/summary.ts`). A row of its own, as an organization's owner
+ * has none in `workspace_members`.
+ */
+export const morningSummaries = pgTable(
+  "morning_summaries",
+  {
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** The day it was last claimed, in the person's zone: claimed before it is sent, and kept when there was nothing to say. */
+    summarizedOn: date("summarized_on", { mode: "string" }).notNull(),
+    /** The period of the last one that had something to say: the next starts where it ended. */
+    summarizedFrom: timestamp("summarized_from", { withTimezone: true }),
+    summarizedAt: timestamp("summarized_at", { withTimezone: true }),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.userId] }), index("morning_summaries_user_idx").on(t.userId)],
+);
 
 /** A waiting item a person was told of by e-mail (`notifications/email.ts`): it isn't mailed again. */
 export const emailDeliveries = pgTable(

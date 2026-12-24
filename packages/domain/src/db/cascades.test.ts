@@ -57,6 +57,7 @@ const PERSONAL = [
   "workspace_invitations",
   "push_subscriptions",
   "notification_settings",
+  "morning_summaries",
   "email_deliveries",
   "email_failure_deliveries",
   "agent_escalations",
