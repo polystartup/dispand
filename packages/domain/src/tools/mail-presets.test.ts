@@ -6,6 +6,7 @@ import { audit, pollItems, runners, runs, tools, triggers } from "../db/schema.t
 import { Engine } from "../engine/engine.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { Scheduler } from "../engine/scheduler.ts";
+import { strictInput } from "../platform/strict-input.ts";
 import { router } from "../rpc/router.ts";
 import type { RunnerHub } from "../runners/hub.ts";
 import { runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
@@ -66,6 +67,8 @@ test("every poll preset is a poll trigger on an action its entry lets polls read
   expect(presets.map((e) => e.id)).toEqual(["google-drive", "gmail", "microsoft-mail", "imap", "gmail-runner", "microsoft-365"]);
   for (const e of presets) {
     expect(TriggerConfig.safeParse({ kind: "poll", toolId: "tool_x", ...e.poll }).success).toBe(true);
+    // As an agent passes it to Dispand's own write tools, which refuse a field they don't have.
+    expect(strictInput(TriggerConfig).safeParse({ kind: "poll", toolId: "tool_x", ...e.poll }).success).toBe(true);
     expect(e.pollable).toEqual([e.poll!.action]);
     expect(e.unasked).toContain(e.poll!.action);
   }

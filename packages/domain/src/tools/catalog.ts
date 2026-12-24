@@ -19,21 +19,28 @@ export type PollPreset = {
   itemsPath: string;
   idPath: string;
   continuation?: PollContinuation;
-  /**
-   * The actions whose result is one new item (its id at `idPath`), such as Drive's create_file:
-   * one called by a Job this trigger started is recorded as the trigger's own, so it never starts
-   * another Job (`recordOwnItems`).
-   */
-  creates?: string[];
 };
 
 /**
  * What every entry may add to a tool. `unasked`: the actions that run without asking when a
  * person gives the tool to an agent; every other action asks, whatever the server
  * says of it. `disabled`: actions initially unavailable workspace-wide. `pollable`: the actions a poll may read, in place of the
- * read-only ones. `poll`: its poll preset. `docs`: the set-up steps, a file of Dispand's repository.
+ * read-only ones. `poll`: its poll preset, a trigger's config as it is. `creates`: the actions whose result is one new item
+ * of that poll (its id at the preset's `idPath`), such as Drive's create_file: one called by a Job the trigger started is
+ * recorded as the trigger's own, so it never starts another Job (`recordOwnItems`). `docs`: the set-up steps, a file of
+ * Dispand's repository.
  */
-type Shared = { id: string; name: string; description: string; unasked?: string[]; disabled?: string[]; pollable?: string[]; poll?: PollPreset; docs?: string };
+type Shared = {
+  id: string;
+  name: string;
+  description: string;
+  unasked?: string[];
+  disabled?: string[];
+  pollable?: string[];
+  poll?: PollPreset;
+  creates?: string[];
+  docs?: string;
+};
 
 /**
  * An action an HTTP entry's server offers, as its documentation describes it: whether it only
@@ -283,9 +290,9 @@ export const CATALOG: readonly CatalogEntry[] = [
       itemsPath: "files",
       idPath: "id",
       continuation: { path: "nextPageToken", argument: "pageToken" },
-      // Both return the new file: a Job that writes its result to Drive doesn't start itself again.
-      creates: ["create_file", "copy_file"],
     },
+    // Both return the new file: a Job that writes its result to Drive doesn't start itself again.
+    creates: ["create_file", "copy_file"],
     docs: "docs/services/google-workspace.md",
   }),
   http({

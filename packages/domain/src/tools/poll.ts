@@ -188,8 +188,9 @@ export async function recordOwnItems(
   action: string,
   called: { ok: true; result: ToolResult } | { ok: false },
 ): Promise<void> {
-  const preset = catalogEntry(tool.catalogId)?.poll;
-  if (!called.ok || called.result.isError || !preset?.creates?.includes(action)) return;
+  const entry = catalogEntry(tool.catalogId);
+  const preset = entry?.poll;
+  if (!called.ok || called.result.isError || !preset || !entry.creates?.includes(action)) return;
   const read = called.result.structured ? { ok: true as const, data: called.result.structured } : parse(called.result.text, false);
   if (!read.ok) return;
   const started = await db
