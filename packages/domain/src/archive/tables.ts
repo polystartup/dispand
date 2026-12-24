@@ -63,10 +63,14 @@ export const TABLES: Record<string, Place[]> = {
     { to: "setup", as: ["changes"], which: "Not yet matched with the triggers, or still waiting for a Job" },
     { to: "history", which: "Already processed" },
   ],
-  workflows: setup("workflows"),
+  // A deleted one stays for its runs, archived and without its schedule: in the setup, it would run again.
+  workflows: [
+    { to: "setup", as: ["workflows"], which: "Those not deleted (`archivedAt`)" },
+    { to: "history", which: "The deleted ones" },
+  ],
   workflow_versions: [
-    { to: "setup", as: ["workflows"], which: "The current version of each workflow" },
-    { to: "history", which: "The earlier versions" },
+    { to: "setup", as: ["workflows"], which: "The current version of each workflow not deleted" },
+    { to: "history", which: "The earlier versions, and those of a deleted workflow" },
   ],
   pages: [
     { to: "setup", as: ["pages"], which: "The workspace's, which have no owner" },
@@ -77,7 +81,11 @@ export const TABLES: Record<string, Place[]> = {
     { to: "setup", as: ["memories"], which: "Shared: the workspace's, a table's or an agent's" },
     { to: "history", which: "A person's private memory" },
   ],
-  spending_limits: setup("budgets"),
+  // A deleted trigger's budget holds the Jobs it started until its period ends.
+  spending_limits: [
+    { to: "setup", as: ["budgets"], which: "Those of the workspace, an agent or a trigger that is there" },
+    { to: "history", which: "A deleted trigger's (`endsAt`)" },
+  ],
   model_prices: setup("prices"),
   // Its name only.
   runners: setup("runners"),

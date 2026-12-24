@@ -142,6 +142,8 @@ Any other fits a line. They are split rather than moved to files: a file counts 
 - **Triggers go on from where they were.** `enabled`, `nextFireAt`, `lastCheckedAt`, `pollCursor` and every item seen travel
   as they are, so an import turns on what was on, with no new baseline and no item twice. What was waiting is an item with
   the status `deferred`, or a change: `matched: false` when no trigger was matched with it yet, else `waitingTriggerIds`.
+- **What was deleted but stays in the database** isn't in the setup: a workflow, kept for its runs (`archived_at`), which would
+  run again, and a deleted trigger's budget, kept until its period ends (`ends_at`).
 - **What is gone** is `null` or left out of its list, whichever keeps a thing from doing more than it did: a trigger's empty
   `fieldIds` watches no field, and `null` any.
 - **A page's code** calls tables and fields by their ids. Each is written `{{dispand:t1}}` in it, and an import puts the new
@@ -316,8 +318,8 @@ neither the setup's entries nor their counts reads as a workspace with none.
 `TABLES` (`tables.ts`) gives every table of the database its place, and a test fails for one it lacks:
 
 - **Format (tables, rows, files):** `tables`, `fields`, `rows`, `attachments`.
-- **Setup:** `user` (name, address, description; passwords never), `workspaces` (its name), `workspace_members` (roles), `workspace_invitations` (no token), `workspace_settings`, `harnesses`, `marketplaces`, `tools`, `plugins`, `plugin_files`, `plugin_native_files`, `skill_packages`, `skill_package_tools`, `skills`, `skill_files`, `skill_file_upstream`, `agents`, `agent_skills`, `agent_tools`, `agent_tables`, `agent_consults`, `agent_escalations`, `agent_native_plugins`, `agent_tool_decisions`, `triggers`, `schedules`, `poll_items`, `events` (those not yet matched or still waiting for a Job), `workflows` and their current `workflow_versions`, the workspace's `pages` and `page_versions`, shared `memories`, `spending_limits`, `model_prices`, `runners` (name only).
-- **History and private records (a later piece):** `events` already processed, earlier `workflow_versions`, a person's own `pages`, `widgets` (on those pages only), `page_pins`, private `memories`, `memory_revisions`, `runs`, `step_runs`, `messages`, `message_parts`, `artifacts`, `artifact_consents`, `conversation_reads`, `chat_queue`, `cloud_sessions`, `questions`, `proposals`, `setup_steps`, `plugin_conflicts`, `roots`, `trigger_fires`, `schedule_fires`, `event_fires`, `polls`, `audit`, `spending`, `spending_calls`.
+- **Setup:** `user` (name, address, description; passwords never), `workspaces` (its name), `workspace_members` (roles), `workspace_invitations` (no token), `workspace_settings`, `harnesses`, `marketplaces`, `tools`, `plugins`, `plugin_files`, `plugin_native_files`, `skill_packages`, `skill_package_tools`, `skills`, `skill_files`, `skill_file_upstream`, `agents`, `agent_skills`, `agent_tools`, `agent_tables`, `agent_consults`, `agent_escalations`, `agent_native_plugins`, `agent_tool_decisions`, `triggers`, `schedules`, `poll_items`, `events` (those not yet matched or still waiting for a Job), `workflows` not deleted and their current `workflow_versions`, the workspace's `pages` and `page_versions`, shared `memories`, `spending_limits` but those of deleted triggers, `model_prices`, `runners` (name only).
+- **History and private records (a later piece):** `events` already processed, deleted `workflows`, earlier `workflow_versions` and those of deleted workflows, `spending_limits` of deleted triggers, a person's own `pages`, `widgets` (on those pages only), `page_pins`, private `memories`, `memory_revisions`, `runs`, `step_runs`, `messages`, `message_parts`, `artifacts`, `artifact_consents`, `conversation_reads`, `chat_queue`, `cloud_sessions`, `questions`, `proposals`, `setup_steps`, `plugin_conflicts`, `roots`, `trigger_fires`, `schedule_fires`, `event_fires`, `polls`, `audit`, `spending`, `spending_calls`.
 - **Follow their runner or person (a later piece that moves runners):** `subscription_enrollments`, `subscription_limits`,
   `personal_grants`.
 - **Stay in the install:** `directory_skills` (a cache, read again by the next search: the community mark travels on each plugin and skill); `organizations`, `organization_members` (they belong to the install); `session`, `account`, `verification` (signed per install, and passwords never leave it); `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_refresh_token`, `oauth_access_token`, `oauth_consent`, `oauth_client_assertion`, `connector_grants` (connected AI apps connect again: tokens are bound to the old address and stored as hashes); `push_keys`, `push_subscriptions`, `push_deliveries` (bound to the old install's notification key); `runner_pair_requests`, `subscription_challenges`, `spending_reservations` (they last minutes, and die with their request or process).
@@ -342,6 +344,6 @@ What the product doesn't keep, an archive can't hold:
   update to the same commit at another folder. The files read there don't have the digest approved, so an import leaves the
   plugin without native files until a manager approves it again.
 
-Not in it yet: what happened (conversations, Jobs and runs, the changes of Jobs that a trigger on Jobs still has to see, a
-workflow's earlier versions, a memory's earlier revisions, polls, the Audit, spending), and each person's private things
-(their own pages with their widgets, their pins, their private memory).
+Not in it yet: what happened (conversations, Jobs and runs, deleted workflows, deleted triggers' budgets, the changes of
+Jobs that a trigger on Jobs still has to see, a workflow's earlier versions, a memory's earlier revisions, polls, the Audit,
+spending), and each person's private things (their own pages with their widgets, their pins, their private memory).

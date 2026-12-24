@@ -68,12 +68,12 @@ async function modelOf(context: Context) {
   const waiting = (event: typeof db.events.$inferSelect) =>
     event.tableId !== JOB && (!event.processedAt || fires.some((f) => f.eventId === event.id)) && numbered.tables.has(event.tableId);
   const changes = number("changes", (await at.select().from(db.events).orderBy(asc(db.events.createdAt))).filter(waiting));
-  const workflows = number("workflows", await at.select().from(db.workflows));
+  const workflows = number("workflows", await at.select().from(db.workflows).where(isNull(db.workflows.archivedAt)).orderBy(asc(db.workflows.createdAt)));
   const versions = await at.select().from(db.workflowVersions);
   const schedules = await at.select().from(db.schedules);
   const pages = number("pages", await at.select().from(db.pages).where(isNull(db.pages.ownerId)));
   const approvals = await at.select().from(db.pageVersions).orderBy(asc(db.pageVersions.version));
-  const budgets = number("budgets", await at.select().from(db.spendingLimits));
+  const budgets = number("budgets", await at.select().from(db.spendingLimits).where(isNull(db.spendingLimits.endsAt)));
   const runs = await at.select({ id: db.runs.id, agentId: db.runs.agentId }).from(db.runs);
 
   const made: ArchiveModel["files"] = [];
@@ -262,7 +262,7 @@ async function modelOf(context: Context) {
     settings: [],
     budgets: budgets.map((b) => ({
       ...{ id: its("budgets", b.id), kind: b.kind, period: b.period, cents: b.amountCents, setById: to("people", b.setBy) },
-      ...{ agentId: to("agents", b.agentId), triggerId: b.triggerId && (to("triggers", b.triggerId) ?? `tr${numbered.triggers.size + 1}`) },
+      ...{ agentId: to("agents", b.agentId), triggerId: to("triggers", b.triggerId) },
     })),
     prices: [],
     decisions: [],
@@ -548,4 +548,33 @@ test("a native plugin a manager approved, once a Job's update moved the plugin t
   expect(git.native).toMatchObject({ sha: plugin.sha, digest: approved.native!.digest, url: null, root: null });
   expect(contentDigest(files)).toBe(approved.native!.digest);
   expect(files.find((f) => f.path === "run.sh")!.content.toString()).toBe("echo approved\n");
+});
+
+test("deleted workflows, by hand and on a schedule, and a deleted trigger's budget, which stay in the database, are not in the setup", async () => {
+  const { context, agent } = await workspace();
+  const workflow = async (name: string, scheduled: boolean) => {
+    const { id, def } = await call(router.workflows.create, { name }, { context });
+    const field = { id: "at", key: "at", type: "schedule" as const, label: "Mondays", cron: "0 9 * * 1", timezone: "UTC" };
+    if (scheduled) await call(router.workflows.update, { id, name, def: { ...def, trigger: { type: "schedule", field }, edges: [] } }, { context });
+    return id;
+  };
+  const kept = [await workflow("By hand", false), await workflow("Weekly", true)];
+  const gone = [await workflow("Old by hand", false), await workflow("Old weekly", true)];
+  const trigger = (name: string) =>
+    call(router.triggers.create, { agentId: agent.id, name, instructions: "Go.", config: { kind: "manual", placement: "button" } }, { context });
+  const [live, old] = [await trigger("Live"), await trigger("Old")];
+  for (const { id } of [live, old])
+    await call(router.spending.setBudget, { scope: "trigger", triggerId: id, budget: { period: "month", cents: 500 } }, { context });
+  for (const id of gone) await call(router.workflows.delete, { id }, { context });
+  await call(router.triggers.delete, { id: old.id }, { context });
+  // Both stay: the runs of the ones are history, and the other holds the trigger's Jobs until its month ends.
+  expect(await context.db.select().from(db.workflows)).toHaveLength(4);
+  expect(await context.db.select().from(db.spendingLimits)).toHaveLength(3);
+
+  const { workflows, budgets, its } = await exported(context);
+  expect(workflows.map((w) => [w.id, w.name, w.schedule !== null])).toEqual([
+    [its("workflows", kept[0]!), "By hand", false],
+    [its("workflows", kept[1]!), "Weekly", true],
+  ]);
+  expect(budgets.map((b) => b.triggerId ?? b.agentId).toSorted()).toEqual([its("agents", agent.id), its("triggers", live.id)].toSorted());
 });
