@@ -5,7 +5,8 @@ import { runs } from "../db/schema.ts";
 import { inScope, refusalOf, refuses } from "../db/scope.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
 import { type Access, authorize, authorizeOrganization, ORGANIZATION_HEADER, placeOfRun, resolveWorkspace } from "../workspace/authorize.ts";
-import type { Auth } from "../auth.ts";
+import type { BetterAuthRateLimitStorage } from "better-auth";
+import type { Auth, providerNames } from "../auth.ts";
 import type { DataEvents } from "../data/events.ts";
 import type { FileStore } from "../data/file-store.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -34,6 +35,10 @@ export type InitialContext = {
   setupCode: string;
   /** False when another flow creates the people and organizations: `auth.setup` and `auth.resetPassword` are refused. Default true. */
   setup?: boolean;
+  /** The identity providers this install offers at sign-in, by id and name (`providerNames`); none when absent. */
+  providers?: ReturnType<typeof providerNames>;
+  /** Where password guesses through `profile.linkProvider` are counted; not counted when absent (tests). */
+  rateLimits?: BetterAuthRateLimitStorage;
   /** True where the install offers deleting a workspace (`organization.deleteWorkspace`); off by default: an install of one workspace never does. */
   deleteWorkspaces?: boolean;
   engine: Engine;

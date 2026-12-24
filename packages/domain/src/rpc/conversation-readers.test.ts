@@ -51,6 +51,7 @@ const OTHERS: Record<string, string[]> = {
       "auth.status",
       "auth.me",
       "profile.get",
+      "profile.linkProvider",
       "connectedApps.list",
       "agents.people",
       "runners.setup",

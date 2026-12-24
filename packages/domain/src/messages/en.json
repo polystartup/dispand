@@ -683,7 +683,10 @@
     "setupRefused": "Setup is not allowed.",
     "setupThrottled": "Too many wrong setup codes: wait a few minutes and try again.",
     "ownerOnly": "Only the owner can do this.",
-    "personOnly": "Only a person can do this, not an agent."
+    "personOnly": "Only a person can do this, not an agent.",
+    "wrongPassword": "That password isn't right.",
+    "passwordThrottled": "Too many tries: wait a few seconds and try again.",
+    "providerUnavailable": "This identity provider can't be reached or isn't set up here: try again later."
   },
   "audit": {
     "badCursor": "This cursor isn't valid: start the list again.",

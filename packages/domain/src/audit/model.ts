@@ -107,6 +107,8 @@ export const AUDIT_ACTIONS = [
   "profile.passwordReset",
   "profile.twoFactorEnabled",
   "profile.twoFactorDisabled",
+  "profile.providerLinked",
+  "profile.providerUnlinked",
   "budget.set",
   "budget.warned",
   "budget.reached",
@@ -122,6 +124,10 @@ export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
 /** An action's family: what comes before its dot (`job` for `job.created`). */
 export const AUDIT_FAMILIES = [...new Set(AUDIT_ACTIONS.map((a) => a.slice(0, a.indexOf("."))))] as [string, ...string[]];
+
+/** The identity providers a person may sign in with (`createAuth`'s `providers`), by the id their `account` rows hold. */
+export const PROVIDER_IDS = ["oidc", "google", "microsoft"] as const;
+export type ProviderId = (typeof PROVIDER_IDS)[number];
 
 /** What a row is about. */
 export const AUDIT_RESOURCES = [
@@ -340,6 +346,8 @@ export const AuditDetails = z
     timeZoneBefore: timeZone,
     /** Who turned a person's two-factor on or off: themself, or their organization's owner. */
     by: z.enum(["self", "owner"]),
+    /** The identity provider a person linked or unlinked: which one, never who they are there. */
+    provider: z.enum(PROVIDER_IDS),
     /** Why paused work went on (`budget.resumed`). */
     why: z.enum(["reset", "top-up", "raise", "removal"]),
     /** How a budget's or a limit per Job's item was answered. */

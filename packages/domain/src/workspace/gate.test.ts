@@ -359,6 +359,7 @@ test("every procedure called into a refused organization answers its refusal, bu
     "workspace.contacts",
     "profile.get",
     "profile.update",
+    "profile.linkProvider",
   ]);
   // Nothing was written into A meanwhile: the invitations are still there to accept once allowed, and no account was made from one.
   expect(

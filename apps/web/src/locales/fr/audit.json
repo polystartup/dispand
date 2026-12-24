@@ -157,7 +157,9 @@
       "updated": "Profil mis à jour",
       "passwordReset": "Mot de passe réinitialisé avec le code de configuration",
       "twoFactorEnabled": "Connexion en deux étapes activée",
-      "twoFactorDisabled": "Connexion en deux étapes désactivée"
+      "twoFactorDisabled": "Connexion en deux étapes désactivée",
+      "providerLinked": "Fournisseur d’identité associé",
+      "providerUnlinked": "Fournisseur d’identité dissocié"
     },
     "budget": {
       "set": "Réglage des dépenses modifié",
@@ -308,6 +310,7 @@
     "timeZone": "Fuseau horaire",
     "timeZoneBefore": "Fuseau horaire avant",
     "by": "Par",
+    "provider": "Fournisseur d’identité",
     "why": "Reprise après",
     "answer": "Réponse",
     "via": "Par"

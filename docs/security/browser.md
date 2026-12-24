@@ -161,6 +161,27 @@
   shared, and one owner must not lower another organization's protection; `organization.directory` tells the owner, and
   nobody else, that such a person belongs elsewhere, without naming where) and the setup code's reset, below.
   **Accepted:** a member whose two-factor the owner turned off signs in with the password alone until they turn it on again.
+- **A provider identity signs in only as the person who linked it.** An install may name identity providers
+  (`createAuth`'s `providers`; a self-hosted one names a single OpenID Connect provider, with `OIDC_*`), through Better Auth: PKCE, a
+  `state` tied to the browser's cookie, and an ID token whose signature, issuer, audience and nonce are checked. A sign-in finds
+  its person by an `account` row alone (the provider's id and the subject), never by address, and a provider makes no
+  account: an unknown identity, or one whose address is an account's that hasn't linked it, gets no session and no row.
+  Linking by address (implicit linking) is off because whoever can set an address at the provider, an administrator there
+  or someone given a reused mailbox, would open the account that has it. For the same reason no provider is trusted (`trustedProviders`).
+  - **Linking asks the password.** `profile.linkProvider` (a signed-in person's, never a Job's) checks it, three tries per
+    10 seconds, then starts Better Auth's link for that session. The link ends only if that session is still open and the
+    provider says the address is verified and it is the account's. Better Auth's own `/link-social`, which asks for no
+    password, isn't served.
+  - **Every account keeps its password**: unlinking it is refused. A provider can be unlinked. Each link and unlink writes a
+    `profile.providerLinked` or `profile.providerUnlinked` Audit row in each workspace the person can open, saying only which provider.
+  - **The provider changes nothing on the person**: not their name, their address or whether it is marked verified. Its
+    access and refresh tokens are stored encrypted ([cryptography.md](cryptography.md)), its ID token isn't stored, nothing
+    reads them, and the Better Auth paths that would answer them aren't served. The callback's code is in its URL: its requests make no span (`telemetry-requests.mjs`).
+  - **A provider that is down locks nobody out**: its discovery document is read at the first request that names it, for 10
+    seconds at most, never at start. Without its settings it is gone, and its `account` rows do nothing.
+  - **Two-factor:** a provider sign-in asks for no Dispand code. The link was made in a session that passed it, and the provider has its own second step or none.
+  - **Someone who leaves:** removing them at the provider only stops new sign-ins through it. Their sessions last up
+    to 7 days, renewed while they use the app, and their password still signs in. Removing them in **People** ends their access; an archived person gets no session through a provider either.
 - **The setup code also resets a password.** Whoever runs the server can already change any row of its
   database, so `auth.resetPassword` (public) gives the setup code's holder no new power: with it, an
   address and a new password, it replaces that account's password, ends its sessions and turns its two-factor off, in one transaction. It is the
