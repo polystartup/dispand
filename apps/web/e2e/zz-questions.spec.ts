@@ -1,6 +1,7 @@
 // Its "zz" prefix is historical: it asserts only the questions it makes, so it passes anywhere in its chain.
 import { expect, test } from "@playwright/test";
 import type { HarnessEvent } from "@dispand/runner-protocol";
+import { shoot } from "./budget-setup.ts";
 import { FakeRunner } from "./fake-runner.ts";
 import { openApp } from "./session.ts";
 import { expectBadgeMatchesCount, pendingIds, rpc } from "./fixtures.ts";
@@ -207,6 +208,84 @@ test("Codex native approvals remember Allow and keep Deny on the current call", 
     await denied.getByRole("button", { name: "Deny", exact: true }).click();
     expect((await local.waitFor("session.answer")).answer).toEqual({ kind: "permission", decision: "deny" });
     expect(await rpc(page, "agents/cliRules", { id: agent.id })).toEqual([{ cli: "codex", rule: payload.remembers, decision: "allow" }]);
+  } finally {
+    local.close();
+  }
+});
+
+test("Approvals of one agent for one action are answered in one go, once each was on screen", async ({ page }) => {
+  await openApp(page);
+  const local = await FakeRunner.pair(page, "Support mail", { claude: "2.1.248" }, ["gmail"]);
+  try {
+    const pending = rpc<{ id: string }>(page, "tools/create", { kind: "runner", name: "Gmail", runnerId: local.runnerId, runnerTool: "gmail" });
+    const discovery = await local.waitFor("tool.discover");
+    local.reply({
+      type: "tool.discovered",
+      requestId: discovery.requestId,
+      actions: [{ name: "send_message", description: "Sends a message", inputSchema: { type: "object" } }],
+    });
+    const tool = await pending;
+    const harness = await rpc<{ id: string }>(page, "harnesses/create", {
+      name: "Support harness",
+      runnerId: local.runnerId,
+      kind: "claude-code",
+      permissionMode: "default",
+    });
+    await rpc(page, "harnesses/setLimit", { id: harness.id, maxWorking: 4 });
+    const agent = await rpc<{ id: string }>(page, "agents/create", { name: "Support agent", harnessId: harness.id, systemPrompt: "", toolIds: [tool.id] });
+    const trigger = await rpc<{ id: string }>(page, "triggers/create", {
+      agentId: agent.id,
+      name: "Reply",
+      instructions: "Reply.",
+      config: { kind: "manual", placement: "button" },
+    });
+    const sessions: string[] = [];
+    for (const [index, to] of ["ana@example.com", "bo@example.com", "cleo@example.com"].entries()) {
+      await rpc(page, "jobs/start", { triggerId: trigger.id });
+      const { start } = await local.waitFor("session.start");
+      const server = start.mcpServers.find((s) => s.type === "runner")!;
+      sessions.push(start.sessionId);
+      local.emit(start.sessionId, {
+        type: "question",
+        questionId: `rq_group_${index}`,
+        payload: { kind: "permission", toolName: `mcp__${server.name}__send_message`, input: { to, subject: "Your order" }, canAlwaysAllow: false },
+      });
+    }
+
+    await page.setViewportSize({ width: 1100, height: 900 });
+    await page.goto("/inbox");
+    const group = page.getByRole("group", { name: "3 waiting: Gmail send_message, by Support agent" });
+    const allow = group.getByRole("button", { name: "Allow these 3" });
+    await expect(group.getByRole("article")).toHaveCount(3);
+    await expect(allow).toBeDisabled();
+    await page.evaluate(() => scrollTo(0, 0));
+    await shoot(page, "approvals-together");
+
+    // On a phone the heading stays under the app's bar while its cards scroll, its buttons as wide as it is.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await group.getByRole("article").first().getByRole("button", { name: "Deny" }).scrollIntoViewIfNeeded();
+    await expect(allow).toBeInViewport({ ratio: 1 });
+    expect((await allow.boundingBox())!.width).toBeGreaterThan(300);
+    // Opaque: the cards that scroll behind it don't show through.
+    await expect(group.getByRole("heading").locator("../..")).toHaveCSS("background-color", /^rgb\(/);
+    await expect(allow).toBeDisabled();
+    await page.screenshot({ path: test.info().outputPath("approvals-together-phone.png"), animations: "disabled" });
+
+    for (const card of await group.getByRole("listitem").all())
+      for (const edge of await card.locator("[data-edge]").all()) await edge.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await expect(allow).toBeEnabled();
+    await page.setViewportSize({ width: 1100, height: 900 });
+    await page.evaluate(() => scrollTo(0, 0));
+    await shoot(page, "approvals-together-ready");
+    await allow.click();
+    const answers = [await local.waitFor("session.answer"), await local.waitFor("session.answer"), await local.waitFor("session.answer")];
+    expect(answers.map((a) => a.sessionId).sort()).toEqual([...sessions].sort());
+    for (const { answer } of answers) expect(answer).toEqual({ kind: "permission", decision: "allow" });
+    const summary = page.getByText("Allowed 3.", { exact: true });
+    await expect(summary).toBeVisible();
+    await expect(summary.locator("..")).toBeFocused();
+    await expect(group).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath("approvals-together-answered.png"), animations: "disabled" });
   } finally {
     local.close();
   }

@@ -55,7 +55,7 @@ export type OnActed = (said: string, stays?: boolean) => void;
 const askedInWords = (payload: QuestionPayload) => payload.kind === "permission" && payload.toolName === "request_approval";
 
 /** The inbox's lines in the page's language: what was asked, and the answer in the owner's words. */
-function useInboxText() {
+export function useInboxText() {
   const { t } = useTranslation("questions");
   const format = useFormat();
   const list = (given: string | string[]) => (Array.isArray(given) ? format.list(given) : given);

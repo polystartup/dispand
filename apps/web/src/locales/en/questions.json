@@ -33,6 +33,38 @@
     "more_one": "{{count}} other tool",
     "more_other": "{{count}} other tools"
   },
+  "group": {
+    "title": "{{count}} waiting: {{tool}} {{action}}, by {{agent}}",
+    "showing": "Showing {{shown}} of {{count}}",
+    "allow": "Allow these {{count}}",
+    "decline": "Decline these {{count}}",
+    "lookFirst": "Look at all {{count}} first: the buttons work once each was on screen.",
+    "done": {
+      "allow_one": "Allowed {{count}}.",
+      "allow_other": "Allowed {{count}}.",
+      "deny_one": "Declined {{count}}.",
+      "deny_other": "Declined {{count}}."
+    },
+    "refused": {
+      "alreadyAnswered_one": "{{count}} was already answered.",
+      "alreadyAnswered_other": "{{count}} were already answered.",
+      "expired_one": "{{count}} expired.",
+      "expired_other": "{{count}} expired.",
+      "managerOnly_one": "{{count}} needs someone who manages the workspace.",
+      "managerOnly_other": "{{count}} need someone who manages the workspace.",
+      "notFound_one": "{{count}} is no longer yours to answer.",
+      "notFound_other": "{{count}} are no longer yours to answer.",
+      "failed_one": "{{count}} could not be answered.",
+      "failed_other": "{{count}} could not be answered."
+    },
+    "why": {
+      "alreadyAnswered": "Already answered: {{what}}",
+      "expired": "Expired: {{what}}",
+      "managerOnly": "Needs someone who manages the workspace: {{what}}",
+      "notFound": "No longer yours to answer: {{what}}",
+      "failed": "Not answered, try again: {{what}}"
+    }
+  },
   "openRun": "Open the run",
   "openJob": "Open its Job",
   "openAnsweringJob": "Open the Job answering it",

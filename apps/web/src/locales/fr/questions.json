@@ -33,6 +33,38 @@
     "more_one": "{{count}} autre outil",
     "more_other": "{{count}} autres outils"
   },
+  "group": {
+    "title": "{{count}} en attente : {{tool}} {{action}}, par {{agent}}",
+    "showing": "{{shown}} affichées sur {{count}}",
+    "allow": "Autoriser ces {{count}}",
+    "decline": "Refuser ces {{count}}",
+    "lookFirst": "Regardez d’abord les {{count}} : les boutons s’activent une fois chacune vue à l’écran.",
+    "done": {
+      "allow_one": "{{count}} autorisée.",
+      "allow_other": "{{count}} autorisées.",
+      "deny_one": "{{count}} refusée.",
+      "deny_other": "{{count}} refusées."
+    },
+    "refused": {
+      "alreadyAnswered_one": "{{count}} avait déjà reçu une réponse.",
+      "alreadyAnswered_other": "{{count}} avaient déjà reçu une réponse.",
+      "expired_one": "{{count}} a expiré.",
+      "expired_other": "{{count}} ont expiré.",
+      "managerOnly_one": "{{count}} demande un gestionnaire de l’espace de travail.",
+      "managerOnly_other": "{{count}} demandent un gestionnaire de l’espace de travail.",
+      "notFound_one": "{{count}} ne vous est plus adressée.",
+      "notFound_other": "{{count}} ne vous sont plus adressées.",
+      "failed_one": "{{count}} n’a pas pu recevoir de réponse.",
+      "failed_other": "{{count}} n’ont pas pu recevoir de réponse."
+    },
+    "why": {
+      "alreadyAnswered": "Déjà répondu : {{what}}",
+      "expired": "Expirée : {{what}}",
+      "managerOnly": "Demande un gestionnaire de l’espace de travail : {{what}}",
+      "notFound": "Ne vous est plus adressée : {{what}}",
+      "failed": "Sans réponse, réessayez : {{what}}"
+    }
+  },
   "openRun": "Ouvrir l’exécution",
   "openJob": "Ouvrir son Job",
   "openAnsweringJob": "Ouvrir le Job qui y répond",
