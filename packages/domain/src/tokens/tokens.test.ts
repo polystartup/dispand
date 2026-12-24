@@ -174,6 +174,36 @@ test("a member lists and revokes only their own; a manager also those of their w
   ]);
 });
 
+test("a reader lists and revokes only their own tokens, made before they only read, and makes none", async () => {
+  const owner = await ownerContext();
+  const pat = await personContext(owner, "pat", "member");
+  const rae = await personContext(owner, "rae", "manager");
+  const pats = await make(pat, "Pat's");
+  const raes = await make(rae, "Rae's", ["jobs", "audit"]);
+  const raes2 = await make(rae, "Rae's other");
+  await owner.db.update(workspaceMembers).set({ role: "reader" }).where(eq(workspaceMembers.userId, "rae"));
+  const seen = await list(rae);
+  expect([ids(seen.mine), seen.others]).toEqual([[raes.id, raes2.id].sort(), null]);
+  await expect(revoke(rae, pats.id)).rejects.toMatchObject(missing);
+  await expect(make(rae)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "workspace.readOnly" } });
+  expect(await revoke(rae, raes.id)).toEqual({ revoked: true });
+  expect(await held(owner.db)).toEqual([pats.id, raes2.id].sort());
+  expect((await tokenRows(owner.db)).filter((r) => r.action === "token.revoked")).toEqual([
+    {
+      action: "token.revoked",
+      id: raes.id,
+      workspaceId: owner.workspaceId,
+      ownerId: "rae",
+      actor: { type: "user", userId: "rae" },
+      details: { tokenName: "Rae's", groups: "jobs,audit", by: "self" },
+    },
+  ]);
+  // Out of the workspace, they are told nothing of it.
+  await owner.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "rae"));
+  await expect(list(rae)).rejects.toMatchObject(missing);
+  await expect(revoke(rae, raes2.id)).rejects.toMatchObject(missing);
+});
+
 test("a token of another workspace is neither listed nor revoked here, and never answers for this one", async () => {
   const owner = await ownerContext();
   const { a, b } = await secondWorkspace(owner);

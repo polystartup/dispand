@@ -4,7 +4,7 @@ import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { accessTokens, workspaces } from "../db/schema.ts";
-import { authorize, type Role } from "../workspace/authorize.ts";
+import { authorize, type ReadingRole, type Role } from "../workspace/authorize.ts";
 import { MANAGER_GROUPS, type TokenGroup } from "./model.ts";
 
 // Access tokens: a person's own credentials for scripts, each for one workspace and some read
@@ -16,7 +16,7 @@ export const TOKEN_PREFIX = "dpt_";
 const TOKEN_SHAPE = /^dpt_[A-Za-z0-9_-]{43}$/;
 const USED_EVERY_MS = 60_000;
 
-export const manages = (role: Role | null) => role === "owner" || role === "manager";
+export const manages = (role: ReadingRole | null) => role === "owner" || role === "manager";
 
 /** A token as it is stored: the SHA-256 of all of it. */
 export const digestOf = (token: string) => createHash("sha256").update(token).digest("hex");

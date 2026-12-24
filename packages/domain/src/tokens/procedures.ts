@@ -6,13 +6,14 @@ import { recordAudit } from "../audit/record.ts";
 import { accessTokens, organizationMembers, user, workspaceMembers } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
-import { memberProcedure, notJob } from "../rpc/context.ts";
+import { memberProcedure, notJob, readerProcedure } from "../rpc/context.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { MANAGER_GROUPS, TOKEN_DAYS, TOKEN_GROUPS } from "./model.ts";
 import { digestOf, endTokens, manages, TOKEN_PREFIX } from "./tokens.ts";
 
 // A person's access tokens in the workspace the request names: theirs to make, list and revoke, and
-// for a manager the workspace's others to list and revoke.
+// for a manager the workspace's others to list and revoke. A reader makes none, and lists and revokes
+// those they have left from before.
 
 const DAY = 24 * 3600_000;
 
@@ -78,7 +79,7 @@ const create = memberProcedure
     }),
   );
 
-const list = memberProcedure.use(notJob).handler(async ({ context }) => {
+const list = readerProcedure.use(notJob).handler(async ({ context }) => {
   const { role, workspaceId } = context.access;
   const here = eq(accessTokens.workspaceId, workspaceId);
   const mine = await context.db
@@ -86,7 +87,7 @@ const list = memberProcedure.use(notJob).handler(async ({ context }) => {
     .from(accessTokens)
     .where(and(here, eq(accessTokens.userId, context.actorId)))
     .orderBy(desc(accessTokens.createdAt), desc(accessTokens.id));
-  // Null for a member: the workspace's other tokens are a manager's to see.
+  // Null for a member or a reader: the workspace's other tokens are a manager's to see.
   const others = manages(role)
     ? await context.db
         .select({ ...shown, person: user.name })
@@ -99,7 +100,7 @@ const list = memberProcedure.use(notJob).handler(async ({ context }) => {
 });
 
 /** Ends a token of this workspace at once: the person's own or, for a manager, another person's. */
-const revoke = memberProcedure
+const revoke = readerProcedure
   .use(notJob)
   .input(z.object({ tokenId: z.string().min(1).max(100) }))
   .handler(({ input, context }) =>
