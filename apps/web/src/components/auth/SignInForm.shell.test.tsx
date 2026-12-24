@@ -10,7 +10,7 @@ import { failing } from "../../shell/fixture.tsx";
 
 vi.mock("@tanstack/react-router", () => ({
   // A shell's server makes its accounts its own way: no Forgot password link.
-  createFileRoute: () => (options: unknown) => ({ options, useSearch: () => undefined, useRouteContext: () => ({ auth: { enrollsAccounts: false } }) }),
+  createFileRoute: () => (options: unknown) => ({ options, useSearch: () => ({}), useRouteContext: () => ({ auth: { enrollsAccounts: false } }) }),
   redirect: vi.fn(),
   useNavigate: () => vi.fn(),
 }));

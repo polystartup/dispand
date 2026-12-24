@@ -3,9 +3,27 @@ import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Field, FormError, SubmitButton } from "./AuthCard.tsx";
 import { ShellPlace, useShellText } from "../shell/ShellPlace.tsx";
-import { authErrorMessage, codeErrorMessage, codesAreLocked, signIn, signInIsOver, signInWithCode } from "../../lib/auth-call.ts";
+import { authErrorMessage, codeErrorMessage, codesAreLocked, signIn, signInIsOver, signInWithCode, signInWithProvider } from "../../lib/auth-call.ts";
+import { returnPath } from "../../lib/return-path.ts";
 
-type SignInFormProps = { email?: string; onSuccess: () => Promise<void> | void; invitation?: string; returnTo?: string };
+type Provider = { id: string; name: string };
+type SignInFormProps = {
+  email?: string;
+  onSuccess: () => Promise<void> | void;
+  invitation?: string;
+  returnTo?: string;
+  /** The install's identity providers: a button each below the form. */
+  providers?: Provider[];
+  /** A provider sign-in that came back with Better Auth's error code. */
+  failed?: { provider: string; error: string };
+};
+
+/** Better Auth's callback error codes that have words of their own: no link for this identity, and a person who is archived. */
+const providerErrors: Record<string, "providerNotLinked" | "providerArchived"> = {
+  account_not_linked: "providerNotLinked",
+  signup_disabled: "providerNotLinked",
+  unable_to_create_session: "providerArchived",
+};
 
 /**
  * The sign-in form, or the build's shell's sign-in in its place (`signIn`), which gets the
@@ -36,10 +54,13 @@ function ShellSignIn({ Place, invitation, returnTo }: { Place: NonNullable<typeo
   );
 }
 
-function PasswordSignIn({ email, onSuccess }: SignInFormProps) {
+function PasswordSignIn({ email, onSuccess, providers = [], returnTo, failed }: SignInFormProps) {
   const { t } = useTranslation("auth");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // What the provider's return said, until the next try.
+  const [returned, setReturned] = useState(failed);
+  const name = providers.find((p) => p.id === returned?.provider)?.name;
   // The address of the last correct password that still needs a code, and whether its code is being asked.
   const [pending, setPending] = useState({ email, asksCode: false });
   // Whether the code step ended by itself: only the password is left to type again.
@@ -58,43 +79,79 @@ function PasswordSignIn({ email, onSuccess }: SignInFormProps) {
       />
     );
   return (
-    <form
-      method="post"
-      className="space-y-4"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        const form = new FormData(e.currentTarget);
-        setBusy(true);
-        setError(null);
-        setEnded(false);
-        try {
-          const address = form.get("email") as string;
-          const { needsCode } = await signIn(address, form.get("password") as string);
-          if (needsCode) setPending({ email: address, asksCode: true });
-          else await onSuccess();
-        } catch (error) {
-          setError(authErrorMessage(t, error));
-        } finally {
-          setBusy(false);
-        }
-      }}
-    >
-      <Field
-        label={t("signIn.email")}
-        name="email"
-        type="email"
-        autoComplete="email"
-        defaultValue={pending.email}
-        readOnly={!!email}
-        required
-        // eslint-disable-next-line jsx-a11y/no-autofocus -- the page holds only this form, so focus starts in it
-        autoFocus={!email && !ended}
-      />
-      {/* eslint-disable-next-line jsx-a11y/no-autofocus -- the page holds only this form, so focus starts in it */}
-      <Field label={t("signIn.password")} name="password" type="password" autoComplete="current-password" required autoFocus={!!email || ended} />
-      <FormError message={error} focus={!ended} />
-      <SubmitButton busy={busy}>{t("signIn.submit")}</SubmitButton>
-    </form>
+    <>
+      {returned && name && (
+        <p role="alert" className="mb-4 text-[13px] text-danger">
+          {t(`signIn.${providerErrors[returned.error] ?? "providerFailed"}`, { name })}
+        </p>
+      )}
+      <form
+        method="post"
+        className="space-y-4"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const form = new FormData(e.currentTarget);
+          setBusy(true);
+          setError(null);
+          setReturned(undefined);
+          setEnded(false);
+          try {
+            const address = form.get("email") as string;
+            const { needsCode } = await signIn(address, form.get("password") as string);
+            if (needsCode) setPending({ email: address, asksCode: true });
+            else await onSuccess();
+          } catch (error) {
+            setError(authErrorMessage(t, error));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <Field
+          label={t("signIn.email")}
+          name="email"
+          type="email"
+          autoComplete="email"
+          defaultValue={pending.email}
+          readOnly={!!email}
+          required
+          // eslint-disable-next-line jsx-a11y/no-autofocus -- the page holds only this form, so focus starts in it
+          autoFocus={!email && !ended}
+        />
+        {/* eslint-disable-next-line jsx-a11y/no-autofocus -- the page holds only this form, so focus starts in it */}
+        <Field label={t("signIn.password")} name="password" type="password" autoComplete="current-password" required autoFocus={!!email || ended} />
+        <FormError message={error} focus={!ended} />
+        <SubmitButton busy={busy}>{t("signIn.submit")}</SubmitButton>
+      </form>
+      {providers.length > 0 && (
+        <div className="mt-4 space-y-3">
+          <p className="flex items-center gap-3 text-[13px] text-muted before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
+            {t("signIn.or")}
+          </p>
+          {providers.map((provider) => (
+            <button
+              key={provider.id}
+              type="button"
+              className="min-h-11 w-full rounded-xl border border-input bg-bg py-2.5 text-[15px] font-medium transition hover:bg-hover"
+              onClick={async () => {
+                setError(null);
+                setReturned(undefined);
+                const redirect = returnPath(returnTo);
+                // Better Auth adds `&error=<code>` to the page it comes back to when the provider sign-in fails.
+                const back = `/login?provider=${provider.id}${redirect ? `&redirect=${encodeURIComponent(redirect)}` : ""}`;
+                try {
+                  await signInWithProvider(provider.id, redirect ?? "/", back);
+                } catch (error) {
+                  setError(authErrorMessage(t, error));
+                }
+              }}
+            >
+              {t("signIn.continueWith", { name: provider.name })}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 
