@@ -2117,6 +2117,42 @@ test("a tool, a trigger and a change with no element of its own, each cut once m
   expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made before", "made before", "made before"]);
 });
 
+test("a page and a change to it, each cut once made, are settled as made, and never as a page or a change the item didn't make", async () => {
+  const s = await setup();
+  const { db } = s.context;
+  const propose = async (code: string, changes?: { pageId: string; version: number }) => {
+    const shown = await s.tool("artifact_show", { title: "Stock", format: "html", code });
+    const { artifactId } = (shown as unknown as { output: { artifactId: string } }).output;
+    return approve(s, [{ tool: "pages_build", input: { artifactId, title: "Stock", ...(changes ? { changes } : {}) } }]);
+  };
+  const apply = async (id: string) => ((await s.tool("proposal_apply", { proposalId: id })) as Applied).output.items[0]!;
+  const settle = (id: string, page: string) => s.tool("setup_steps", { settle: { proposalId: id, item: 0, made: true, id: page } });
+  const cutIt = async (id: string) => {
+    await cut(s, id, 0);
+    await closeInterruptedItems(db);
+  };
+  const other = (await apply(await propose("<p>Other</p>"))).id!;
+  const first = await propose("<p>One</p>");
+  const page = (await apply(first)).id!;
+  await cutIt(first);
+  expect(await settle(first, other)).toMatchObject({ ok: false });
+  expect(await settle(first, page)).toMatchObject({ ok: true });
+
+  const change = await propose("<p>Two</p>", { pageId: page, version: 1 });
+  expect(await apply(change)).toMatchObject({ outcome: "made", id: page });
+  await cutIt(change);
+  expect(await s.tool("setup_readiness")).toMatchObject({ output: { ready: false, steps: [{ kind: "item-refused", interrupted: true }] } });
+  expect(await settle(change, other)).toMatchObject({ ok: false });
+  expect(await settle(change, page)).toMatchObject({ ok: true });
+  expect(await s.tool("setup_readiness")).toMatchObject({ output: { ready: true, steps: [] } });
+
+  // Cut before it made anything, then this agent made another change to the page: that one isn't it.
+  const never = await propose("<p>Never</p>", { pageId: page, version: 2 });
+  await cutIt(never);
+  expect(await apply(await propose("<p>Three</p>", { pageId: page, version: 2 }))).toMatchObject({ outcome: "made" });
+  expect(await settle(never, page)).toMatchObject({ ok: false });
+});
+
 test("applying again after a refusal never says every item is made", async () => {
   const s = await setup();
   await call(router.tables.create, { name: "Clients" }, { context: s.context });
