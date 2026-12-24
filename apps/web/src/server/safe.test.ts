@@ -4,19 +4,40 @@ import { ORPCError, os } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { redirect } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
+import { startTelemetry, stopTelemetry } from "@dispand/domain";
 import { safe } from "./safe.ts";
 
-afterEach(() => vi.restoreAllMocks());
+const logError = vi.hoisted(() => vi.fn());
+// Calls through, so the output checks see what the real logger prints.
+vi.mock("@dispand/domain", async (actual) => {
+  const domain = await actual<typeof import("@dispand/domain")>();
+  return { ...domain, logError: logError.mockImplementation(domain.logError) };
+});
 
-test("unexpected errors are logged and replaced by a generic one", async () => {
-  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await stopTelemetry();
+});
+
+test("unexpected errors are logged without their words and replaced by a generic one", async () => {
+  startTelemetry({ console: true });
+  const printed: unknown[] = [];
+  for (const method of ["log", "info", "warn", "error", "dir"] as const)
+    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => void printed.push(...args));
+  for (const stream of [process.stdout, process.stderr]) vi.spyOn(stream, "write").mockImplementation((chunk) => (printed.push(String(chunk)), true));
   const run = safe(async () => {
-    throw new Error('Failed query: select count(*) from "user"');
+    // A failed query's message holds its parameters: a session token here.
+    throw new Error('Failed query: select * from "session" where "token" = $1\nparams: tok_SECRET_0123456789');
   });
   const error = await run().catch((e: unknown) => e);
+  vi.restoreAllMocks();
   expect(error).toEqual(new Error("Something went wrong"));
   expect(String((error as Error).message)).not.toMatch(/query|select|user/i);
-  expect(log.mock.calls.flat().join(" ")).toContain("Failed query"); // kept server-side
+  const out = printed.map((p) => (p instanceof Error ? `${p.stack}` : typeof p === "object" ? JSON.stringify(p) : String(p))).join(" ");
+  expect(logError).toHaveBeenCalledWith("server function failed", expect.any(Error));
+  expect(out).toContain("server function failed");
+  expect(out).not.toContain("tok_SECRET");
+  expect(out).not.toContain("Failed query");
 });
 
 test("redirects and client-facing API errors pass through", async () => {
