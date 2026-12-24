@@ -234,6 +234,7 @@
   },
   "planLimitHold": {
     "yours": "En attente : la fenêtre {{window}} de votre abonnement {{subscription}} a dépassé les {{percent}} que vous avez fixés. Le travail reprend le {{time}}, ou dès que vous relevez la limite.",
-    "theirs": "En attente : la limite d’abonnement de son propriétaire. Le travail reprend d’ici le {{time}}."
+    "theirs": "En attente : la limite d’abonnement de son propriétaire. Le travail reprend d’ici le {{time}}.",
+    "login": "En attente : la fenêtre {{window}} de la connexion {{subscription}} de ce runner a dépassé la part fixée par un gestionnaire. Le travail reprend le {{time}}, ou dès qu’un gestionnaire relève la limite."
   }
 }

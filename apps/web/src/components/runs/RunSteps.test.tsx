@@ -449,3 +449,12 @@ test("a workflow run's paused step says each limit holding it and when it goes o
   rerender(<RunSteps state={{ ...snapshot([paused]), run: { source: "agent" } } as never} def={workflow()} agentNames={new Map()} held={held} zone={zone} />);
   expect(screen.queryByRole("status")).toBeNull();
 });
+
+test("a step held at the limit on a runner's login says it is the workspace's, never the reader's own nor its owner's", () => {
+  seconds = 0;
+  const step = held({ credential: "workspace", plan: { harness: "codex", window: "300", until: "2026-12-26T09:30:00.000Z" } });
+  render(<RunSteps state={snapshot([step])} def={workflow()} agentNames={new Map()} own={{ codex: { "300": 50 } }} />);
+  expect(screen.getByRole("status").textContent).toMatch(
+    /^Waiting: the 5-hour window of this runner's ChatGPT login is past the share a manager set\. It goes on at \w{3}, .+, or when a manager raises the limit\.$/,
+  );
+});

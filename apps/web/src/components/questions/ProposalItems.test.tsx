@@ -1087,6 +1087,13 @@ test("ProposalItems › before and after lines", () => {
             { change: { harnessId: "h_local", model: "llama-4", price: { free: true } }, before: null },
             { name: "Local", at: "openai-compatible, https://llm.test/v1", endpoint: "binding" },
           ),
+          ...[80, null].map((percent) =>
+            item(
+              "spending_set_runner_plan_limit",
+              { change: { runnerId: "runner_1", harness: "codex", window: "10080:gpt", percent }, before: percent ? null : 80 },
+              { name: "Workstation" },
+            ),
+          ),
         ],
       }}
     />,
@@ -1113,6 +1120,8 @@ test("ProposalItems › before and after lines", () => {
     "Set the price of llama-4 on Local (openai-compatible, https://llm.test/v1) to nothing: this endpoint doesn't charge (now the list price).",
   );
   expect(rows[7]).not.toContain("binding");
+  expect(rows[8]).toContain("On Workstation's ChatGPT login, stop work nobody waits for at 80% of the Weekly · gpt window (now none). Chats go on.");
+  expect(rows[9]).toContain("Remove the limit on the Weekly · gpt window of Workstation's ChatGPT login (now 80%).");
   // The change's raw input is never shown as a row of its own.
   expect(rows[0]).not.toContain("agent_mail");
 });

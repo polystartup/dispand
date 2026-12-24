@@ -51,7 +51,7 @@ function Spending() {
           {month.data && (
             <AgentsAndTriggers month={month.data} timeZone={spending.data.timeZone} monthEnd={spending.data.month.end} manages={manages} edit={edit} />
           )}
-          <SubscriptionUsage timeZone={spending.data.timeZone} />
+          <SubscriptionUsage timeZone={spending.data.timeZone} manages={manages} />
           <ThisWorkspace spending={spending.data} manages={manages} jobLimits={month.data && <JobLimits limits={month.data.jobLimits} />} />
           {prices.data && <Prices prices={prices.data} manages={manages} />}
         </div>

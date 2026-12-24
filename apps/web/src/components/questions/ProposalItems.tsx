@@ -8,6 +8,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
 import { lineDiff } from "../../lib/line-diff.ts";
 import { useText } from "../../lib/message.ts";
+import { usePlanLimitText } from "../spending/planLimitText.ts";
 import { LineDiff } from "./LineDiff.tsx";
 import { PagePowers, PagePreview } from "./PageProposal.tsx";
 import { PluginInstallItem } from "./PluginInstallItem.tsx";
@@ -688,7 +689,13 @@ type Price = { free: true } | { input: number; output: number; cacheRead: number
 type Pauses = { jobs: number } | { spentMicros: number; resetsAt: string };
 
 /** Proposals of what the workspace may spend: each is one line, the setting as it is now and as it becomes. */
-export const SPENDING = new Set(["spending_set_budget", "spending_set_job_limit", "spending_set_price", "spending_set_time_zone"]);
+export const SPENDING = new Set([
+  "spending_set_budget",
+  "spending_set_job_limit",
+  "spending_set_price",
+  "spending_set_time_zone",
+  "spending_set_runner_plan_limit",
+]);
 
 /** Whether an item is a change only someone who manages the workspace can approve: the checkpoint too, though it shows as any other item. */
 export const forManagers = (item: Items[number]) => SPENDING.has(item.tool) || item.tool === "workspace_set_checkpoint";
@@ -703,6 +710,7 @@ export function SpendingLine({ item }: { item: Items[number] }) {
   // Keys known only at run time: i18next types its result as a detailed one, but it is the text.
   const say = (key: string, values?: Record<string, unknown>) => t(`proposal.spending.${key}` as never, values as never) as unknown as string;
   const format = useFormat();
+  const plan = usePlanLimitText();
   const { change, before } = item.input as { change: Record<string, unknown>; before: unknown };
   const shown = (item.shown ?? {}) as { name?: string; agent?: string; inherits?: number; pauses?: Pauses };
   // A trigger with its agent and its id, as every other item names one: two agents' triggers may share a name.
@@ -756,6 +764,15 @@ export function SpendingLine({ item }: { item: Items[number] }) {
     const at = (item.shown as { at?: string } | undefined)?.at;
     const values = { model: String(change.model), harness: name, at, after: rates(change.price as Price), before: rates(before as Price) };
     line = say(at ? "priceAt" : "price", values);
+  } else if (item.tool === "spending_set_runner_plan_limit") {
+    const share = (n: unknown) => (typeof n === "number" ? plan.percent(n) : say("none"));
+    line = say(change.percent === null ? "runnerPlanLimitRemove" : "runnerPlanLimit", {
+      runner: name,
+      subscription: plan.subscription(String(change.harness)),
+      window: plan.window(String(change.window)),
+      after: share(change.percent),
+      before: share(before),
+    });
   } else {
     line = say("timeZone", { after: String(change.timeZone), before: String(before) });
   }

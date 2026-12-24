@@ -163,7 +163,11 @@
     "reached": "Limit reached: the CLI refuses work on this plan until a window resets.",
     "window": "Window",
     "used": "Used",
-    "resets": "Resets"
+    "resets": "Resets",
+    "stopsAt": "Dispand stops at: {{share}}",
+    "past": "Past your limit: work nobody waits for waits until {{reset}}.",
+    "pastRead": "Past the limit: work nobody waits for waits until {{reset}}.",
+    "note": "Work nobody waits for stops at this share. Chats go on."
   },
   "summary": {
     "title": "Workspace budget",
