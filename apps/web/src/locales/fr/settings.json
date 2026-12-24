@@ -212,5 +212,14 @@
     "confirm": "Déconnecter {{client}} ?",
     "effect": "Elle perd l’accès immédiatement. Les changements déjà faits restent.",
     "loadFailed": "Les applications connectées n’ont pas pu se charger. Rechargez la page."
+  },
+  "roleChoice": {
+    "legend": "Rôle",
+    "manager": "Manager",
+    "member": "Membre",
+    "reader": "Lecture seule",
+    "managerHelp": "Modifie les réglages, les personnes et les dépenses.",
+    "memberHelp": "Crée et modifie les agents, les tables, les déclencheurs et les pages.",
+    "readerHelp": "Peut consulter les tables, leurs fichiers et les pages. Ne peut rien modifier. Ne reçoit ni questions ni approbations."
   }
 }

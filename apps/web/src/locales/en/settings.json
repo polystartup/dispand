@@ -212,5 +212,14 @@
     "confirm": "Disconnect {{client}}?",
     "effect": "It loses access at once. Changes already made stay.",
     "loadFailed": "Connected apps couldn't load. Reload the page."
+  },
+  "roleChoice": {
+    "legend": "Role",
+    "manager": "Manager",
+    "member": "Member",
+    "reader": "Read-only",
+    "managerHelp": "Changes settings, people and spending.",
+    "memberHelp": "Makes and changes agents, tables, triggers and pages.",
+    "readerHelp": "Can read tables, their files and pages. Can’t change anything. Gets no questions or approvals."
   }
 }

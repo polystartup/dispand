@@ -108,7 +108,33 @@ function CreateInvitation(props: InviteProps) {
 }
 
 const selectClass = "h-11 w-full rounded-md border border-input bg-surface px-3 text-sm";
-const roleOf = (value: string): Role => (value === "manager" ? "manager" : "member");
+const roleOf = (value: string): Role => (value === "manager" || value === "reader" ? value : "member");
+
+/** The role to give, one choice with its one line of what it allows. */
+function RoleChoice({ name, value, disabled, onChange }: { name: string; value: Role; disabled: boolean; onChange: (role: Role) => void }) {
+  const { t } = useTranslation("settings");
+  return (
+    <fieldset className="space-y-2" disabled={disabled}>
+      <legend className="mb-2 text-sm font-medium">{t("roleChoice.legend")}</legend>
+      {(["manager", "member", "reader"] as const).map((role) => (
+        <label key={role} className="flex min-h-11 items-start gap-3 rounded-md border border-input px-3 py-2">
+          <input
+            type="radio"
+            name={name}
+            value={role}
+            checked={value === role}
+            onChange={() => onChange(role)}
+            className="mt-1 size-4 accent-[var(--accent)]"
+          />
+          <span className="grid">
+            <span className="text-sm font-medium">{t(`roleChoice.${role}`)}</span>
+            <span className="text-sm text-muted">{t(`roleChoice.${role}Help`)}</span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
 
 function InviteForm({ scope, names, choices, pending, onCreated }: InviteProps) {
   const { t } = useTranslation(["settings", "common"]);
@@ -226,18 +252,14 @@ function InviteForm({ scope, names, choices, pending, onCreated }: InviteProps) 
                   <option value="">{t("invitations.notInvited")}</option>
                   <option value="member">{t("people.role.member")}</option>
                   <option value="manager">{t("people.role.manager")}</option>
+                  <option value="reader">{t("people.role.reader")}</option>
                 </select>
               </FormField>
             ))}
             {!picked.length && <p className="text-sm text-muted">{t("invitations.pickOne")}</p>}
           </fieldset>
         ) : (
-          <FormField htmlFor="invite-role" label={t("invitations.role")}>
-            <select id="invite-role" className={selectClass} value={role} disabled={invite.isPending} onChange={(event) => setRole(roleOf(event.target.value))}>
-              <option value="member">{t("people.role.member")}</option>
-              <option value="manager">{t("people.role.manager")}</option>
-            </select>
-          </FormField>
+          <RoleChoice name="invite-role" value={role} disabled={invite.isPending} onChange={setRole} />
         )}
         <div className="flex justify-end gap-2">
           <DialogClose asChild>

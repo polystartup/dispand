@@ -363,11 +363,8 @@ test("the organization's owner invites to any of its workspaces; a manager of se
   ]);
   await user.click(await screen.findByRole("button", { name: "Invite person" }));
   dialog = screen.getByRole("dialog");
-  expect(
-    within(dialog)
-      .getAllByRole("combobox")
-      .map((c) => c.getAttribute("id")),
-  ).toEqual(["invite-role"]);
+  expect(within(dialog).queryAllByRole("combobox")).toEqual([]);
+  expect(within(within(dialog).getByRole("group", { name: "Role" })).getAllByRole("radio")).toHaveLength(3);
 });
 
 test("a manager renames the workspace, and the organization's owner the organization too; the names are read again", async () => {

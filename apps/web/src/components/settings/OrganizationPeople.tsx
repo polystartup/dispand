@@ -9,7 +9,7 @@ import { List } from "./parts.tsx";
 
 type Directory = Awaited<ReturnType<typeof api.organization.directory>>;
 type Member = Directory["people"][number];
-type Role = "manager" | "member";
+type Role = "manager" | "member" | "reader";
 
 const selectClass = "h-11 rounded-md border border-input bg-surface px-3 text-sm";
 
@@ -248,10 +248,11 @@ function MemberRow({
                 className={selectClass}
                 value={role}
                 disabled={busy}
-                onChange={(e) => setRole(e.target.value === "manager" ? "manager" : "member")}
+                onChange={(e) => setRole(e.target.value === "manager" || e.target.value === "reader" ? e.target.value : "member")}
               >
                 <option value="member">{t("people.role.member")}</option>
                 <option value="manager">{t("people.role.manager")}</option>
+                <option value="reader">{t("people.role.reader")}</option>
               </select>
               <SaveButton
                 pending={busy}
