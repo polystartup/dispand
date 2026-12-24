@@ -13,7 +13,10 @@ import { manages } from "../workspace/authorize.ts";
 
 /** Which table, and whether only managers open it: read in the statement that reads the table, never kept. */
 export const tableMark = { id: tables.id, managersOnly: tables.managersOnly };
-export type TableMark = { id: string; managersOnly: boolean };
+export type TableMark = { id: string; managersOnly: boolean; /** Deleted since: no row left to read its mark from. */ gone?: true };
+
+/** The mark of the table with this id, as its row was read: one deleted since, its mark with it, counts as managers only. */
+export const markOf = (id: string, row: TableMark | null | undefined): TableMark => row ?? { id, managersOnly: true, gone: true };
 
 /** Who asks: a person, by their role now, a Job, or an agent about to get a Job that works for `personId`. */
 export type TableCaller =
@@ -40,12 +43,13 @@ export async function markedTables(db: Db | Tx, workspaceId: string, ids?: strin
 /**
  * Of `marked`, tables only managers open, those the caller opens, read now: a person who manages the workspace, all; an agent's
  * Job, those the agent names one by one, while the person it works for manages it. Stem names none (`agents.update`), and opens
- * none it named before the table was marked.
+ * none it named before the table was marked. A deleted table took its name off every agent with it: what is left of it is told
+ * to any agent's Job but Stem's, for that same person.
  */
-async function opened(db: Db | Tx, caller: TableCaller, marked: string[]): Promise<string[]> {
+async function opened(db: Db | Tx, caller: TableCaller, marked: TableMark[]): Promise<string[]> {
   if (marked.length === 0) return [];
   const { workspaceId } = caller;
-  if (caller.type === "user") return (await manages(db, workspaceId, caller.userId)) ? marked : [];
+  if (caller.type === "user") return (await manages(db, workspaceId, caller.userId)) ? marked.map((t) => t.id) : [];
   const [works] =
     caller.type === "agent"
       ? [caller]
@@ -54,24 +58,25 @@ async function opened(db: Db | Tx, caller: TableCaller, marked: string[]): Promi
           .from(runs)
           .where(and(eq(runs.id, caller.runId), eq(runs.workspaceId, workspaceId)));
   if (!works?.agentId) return [];
-  const named = await db
-    .select({ id: agentTables.tableId })
-    .from(agentTables)
-    .innerJoin(agents, eq(agents.id, agentTables.agentId))
-    .where(
-      and(
-        eq(agents.id, works.agentId),
-        eq(agents.workspaceId, workspaceId),
-        not(agents.allTables),
-        isNull(agents.builtIn),
-        inArray(agentTables.tableId, marked),
-      ),
-    );
-  return named.length > 0 && (await manages(db, workspaceId, works.personId)) ? named.map((t) => t.id) : [];
+  const [agent] = await db
+    .select({ allTables: agents.allTables })
+    .from(agents)
+    .where(and(eq(agents.id, works.agentId), eq(agents.workspaceId, workspaceId), isNull(agents.builtIn)));
+  if (!agent) return [];
+  const here = marked.flatMap((t) => (t.gone ? [] : [t.id]));
+  const named =
+    agent.allTables || here.length === 0
+      ? []
+      : await db
+          .select({ id: agentTables.tableId })
+          .from(agentTables)
+          .where(and(eq(agentTables.agentId, works.agentId), inArray(agentTables.tableId, here)));
+  const ids = [...named.map((t) => t.id), ...marked.flatMap((t) => (t.gone ? [t.id] : []))];
+  return ids.length > 0 && (await manages(db, workspaceId, works.personId)) ? ids : [];
 }
 
 /** `opened`, for tables the caller is about to be told of or to write: a Job's run is marked first, so nothing of them reaches an unmarked one. */
-async function used(db: Db | Tx, caller: TableCaller, marked: string[]): Promise<string[]> {
+async function used(db: Db | Tx, caller: TableCaller, marked: TableMark[]): Promise<string[]> {
   const ids = await opened(db, caller, marked);
   if (ids.length > 0 && caller.type === "job") await markManagersOnly(db, caller.runId, { tableId: ids[0]! });
   return ids;
@@ -79,7 +84,7 @@ async function used(db: Db | Tx, caller: TableCaller, marked: string[]): Promise
 
 /** Whether the caller may open this table of its workspace: its fields, rows, files, and its name. None: no. A Job's yes is a use of it (`used`). */
 export async function mayOpenTable(db: Db | Tx, caller: TableCaller, table: TableMark | undefined): Promise<boolean> {
-  return !!table && (!table.managersOnly || (await used(db, caller, [table.id])).length > 0);
+  return !!table && (!table.managersOnly || (await used(db, caller, [table])).length > 0);
 }
 
 /** `mayOpenTable` of the table with this id: no for an id that names none of the workspace. */
@@ -91,16 +96,37 @@ export async function opensTable(db: Db | Tx, caller: TableCaller, id: string): 
   return mayOpenTable(db, caller, table);
 }
 
-/** Of these tables (of all of the workspace's, without `ids`), those the caller may not open; the others are told to it (`used`). An id of nothing isn't one. */
+/** The marks of these tables of the workspace, one with no row left included (`markOf`). */
+async function marksOf(db: Db | Tx, workspaceId: string, ids: string[]): Promise<TableMark[]> {
+  if (ids.length === 0) return [];
+  const found = await db
+    .select(tableMark)
+    .from(tables)
+    .where(and(inArray(tables.id, ids), eq(tables.workspaceId, workspaceId)));
+  return [...new Set(ids)].map((id) =>
+    markOf(
+      id,
+      found.find((t) => t.id === id),
+    ),
+  );
+}
+
+const asMarked = (ids: string[]): TableMark[] => ids.map((id) => ({ id, managersOnly: true }));
+
+/**
+ * Of these tables, those the caller may not open; the others are told to it (`used`). An id no table has is a deleted one's
+ * (`markOf`). Without `ids`: of the workspace's, as they are now.
+ */
 export async function hiddenTables(db: Db | Tx, caller: TableCaller, ids?: string[]): Promise<Set<string>> {
-  const marked = await markedTables(db, caller.workspaceId, ids);
+  const { workspaceId } = caller;
+  const marked = ids ? (await marksOf(db, workspaceId, ids)).filter((t) => t.managersOnly) : asMarked(await markedTables(db, workspaceId));
   const open = await used(db, caller, marked);
-  return new Set(marked.filter((id) => !open.includes(id)));
+  return new Set(marked.flatMap((t) => (open.includes(t.id) ? [] : [t.id])));
 }
 
 /** `mayOpenTable` as a condition of a statement that reads `tables`. What it gives a Job is a use once told: `tellTables` on it first. */
 export async function openTables(db: Db | Tx, caller: TableCaller): Promise<SQL> {
-  const open = await opened(db, caller, await markedTables(db, caller.workspaceId));
+  const open = await opened(db, caller, asMarked(await markedTables(db, caller.workspaceId)));
   return or(not(tables.managersOnly), inArray(tables.id, open))!;
 }
 
@@ -110,12 +136,15 @@ export async function tellTables(db: Db | Tx, caller: TableCaller, told: TableMa
   if (marked && caller.type === "job") await markManagersOnly(db, caller.runId, { tableId: marked.id });
 }
 
-/** Whether a scope of tables holds this one: "all" is every table but those only managers open, a list the tables it names. */
-export const inScope = (scope: TableScope, table: TableMark): boolean => (scope === "all" ? !table.managersOnly : scope.includes(table.id));
+/**
+ * Whether a scope of tables holds this one: "all" is every table but those only managers open, a list the tables it names. One
+ * deleted since is in "all": a change of its rows may still start a Job, which `mayOpenTable` then marks or refuses.
+ */
+export const inScope = (scope: TableScope, table: TableMark): boolean => (scope === "all" ? !table.managersOnly || !!table.gone : scope.includes(table.id));
 
-/** `inScope` as a condition of a statement, on the id of a table (one deleted since is in "all"). */
+/** The tables a statement tells of by their id (a column), narrowed to a scope: "all" leaves out those only managers open, one deleted since included (`markOf`). */
 export const idInScope = (scope: TableScope, id: SQLWrapper): SQL =>
-  Array.isArray(scope) ? inArray(sql`${id}`, scope) : sql`not exists (select 1 from "tables" t where t."id" = ${id} and t."managers_only")`;
+  Array.isArray(scope) ? inArray(sql`${id}`, scope) : sql`exists (select 1 from "tables" t where t."id" = ${id} and not t."managers_only")`;
 
 /** The tables a scope names one by one: none for "all". */
 export const namedTables = (scope: TableScope | undefined): string[] => (Array.isArray(scope) ? scope : []);

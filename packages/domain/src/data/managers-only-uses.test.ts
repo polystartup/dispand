@@ -386,3 +386,47 @@ test("managers only › a skill of an agent that names it is a manager's to chan
   await enabled([s.clients.id]);
   await update(s.member, "Pay them later.");
 });
+
+test("managers only › once it is deleted, what still names it tells a member no more than before, and a manager all of it", async () => {
+  const s = await setup();
+  await s.mark(true);
+  // Its workflow goes on to another table: the version its past runs started on still names it.
+  await call(router.workflows.update, { id: s.workflow.id, name: "Payday", def: s.defOn(s.clients.id, s.clients.fields[0]!.id) }, { context: s.manager });
+  await call(router.fields.delete, { id: s.link.id }, { context: s.manager });
+  await call(router.tables.delete, { id: s.salaries.id }, { context: s.manager });
+
+  const read = async (context: Ctx) => (await call(router.workflows.get, { id: s.workflow.id, version: 1 }, { context })).def;
+  expect((await read(s.member)).steps[0]).toMatchObject({ tableId: HIDDEN_TABLE, inputs: [{ source: { type: "value", value: "" } }] });
+  expect(await read(s.manager)).toEqual(s.def);
+
+  const page = async (context: Ctx) => (await call(router.pages.get, { id: "page_pay" }, { context })).built;
+  expect(await page(s.member)).toEqual({ version: 2, code: "", tableGone: true, managersOnly: true });
+  expect(await page(s.manager)).toEqual({ version: 2, code: "<p>Boss earns 9</p>", tableGone: true });
+
+  const values = { [s.nameId]: "Boss earns 8" };
+  const items = [
+    { tool: "rows_create", input: { tableId: s.salaries.id, values } },
+    { tool: "rows_update", input: { id: "row_gone", values } },
+    { tool: "fields_update", input: { id: s.nameId, name: "Boss" } },
+    { tool: "workflows_save", input: { name: "W", def: s.def } },
+    { tool: "rows_create", input: { tableId: s.clients.id, values: { [s.clients.fields[0]!.id]: "Acme" } } },
+  ];
+  const view = (context: Ctx) => itemsView(s.owner.db, s.owner.workspaceId, items as never, { userId: context.ownerId });
+  const shown = await view(s.member);
+  expect(shown.items.map((i) => "managersOnly" in i)).toEqual([true, true, true, false, false]);
+  for (const named of ["Boss", s.salaries.id]) expect(JSON.stringify(shown)).not.toContain(named);
+  expect(shown.items[4]!.cells).toEqual([{ field: "Name", value: "Acme" }]);
+  expect(JSON.stringify(await view(s.manager))).toContain("Boss earns 8");
+
+  // A deletion says no more than an id: once made, it reads as it did.
+  const deletions = [
+    { tool: "tables_delete", input: { id: s.salaries.id } },
+    { tool: "fields_delete", input: { id: s.link.id } },
+  ];
+  const made = await itemsView(s.owner.db, s.owner.workspaceId, deletions as never, { userId: s.member.ownerId });
+  expect(made.items.map((i) => i.input)).toEqual(deletions.map((d) => d.input));
+
+  // What named it is a member's to change again: nothing of the table is left to protect there.
+  await call(router.triggers.delete, { id: s.trigger.id }, { context: s.member });
+  await call(router.workflows.delete, { id: s.workflow.id }, { context: s.member });
+});

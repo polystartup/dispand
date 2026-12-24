@@ -19,13 +19,14 @@ type Context = Parameters<typeof tableCaller>[0] & { approvedBy?: string };
 const saverOf = (context: Context): TableCaller =>
   tableCaller(context.job && context.approvedBy ? { ...context, job: undefined, actorId: context.approvedBy } : context);
 
-/** Refuses with `key` a save that names a table the saver may not open, their role read in the transaction that writes (`db`). */
+/**
+ * Refuses with `key` a save that names a table the saver may not open, their role read in the transaction that writes (`db`).
+ * One deleted since refuses nobody: what still names it reaches nothing, and whoever made it may mend or delete it.
+ */
 export async function refuseNaming(db: Db | Tx, context: Context, tableIds: string[], key: MessageKey): Promise<void> {
-  const ids =
-    context.job && !context.approvedBy
-      ? await markedTables(db, context.access.workspaceId, tableIds)
-      : [...(await hiddenTables(db, saverOf(context), tableIds))];
-  if (ids.length > 0) throw new ORPCError("FORBIDDEN", message(key));
+  const marked = await markedTables(db, context.access.workspaceId, tableIds);
+  const refused = context.job && !context.approvedBy ? marked.length > 0 : (await hiddenTables(db, saverOf(context), marked)).size > 0;
+  if (refused) throw new ORPCError("FORBIDDEN", message(key));
 }
 
 /** The tables these agents of the workspace name one by one. */
