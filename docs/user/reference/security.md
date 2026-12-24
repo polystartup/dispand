@@ -31,7 +31,7 @@ On a self-hosted install, you are the operator.
 On app.dispand.com, the operator is the Dispand team. See [The hosted service](hosted-service.md).
 :::
 
-Dispand has no SOC 2 report. Sign-in is an e-mail address and a password, with [two-factor sign-in](../workspace/account.md#two-factor-sign-in) if the person turns it on. A self-hosted install can also offer one OpenID Connect provider, which signs in only a person who linked it with their password: it creates no account and trusts no address. See [Sign-in methods](../workspace/account.md#sign-in-methods).
+Dispand has no SOC 2 report. Sign-in is an e-mail address and a password, with [two-factor sign-in](../workspace/account.md#two-factor-sign-in) if the person turns it on. A self-hosted install can also offer one OpenID Connect provider, which signs in only a person who linked it. It creates an account only for a pending invitation made by the organization owner, whose address the provider confirms, and with a password the person chooses. See [Sign-in methods](../workspace/account.md#sign-in-methods).
 
 ## Who can do what
 

@@ -19,7 +19,7 @@ Open `/login` on your Dispand address, enter your **Email** and **Password**, an
 | Could not reach the server. Try again. | Check your connection or whether the server is up. |
 | Something went wrong. Try again. | Retry. |
 
-Self-hosted Dispand has no public sign-up. The first person creates the owner account on the setup screen of a new install (see [Install with Docker Compose](../self-hosting/install.md)). Everyone else joins through an [invitation](people.md#invite-someone).
+Self-hosted Dispand has no public sign-up. The first person creates the owner account on the setup screen of a new install (see [Install with Docker Compose](../self-hosting/install.md)). Everyone else joins through an [invitation](people.md#invite-someone). A new person always chooses a password, also when they continue with an identity provider (see [What the invited person does](people.md#what-the-invited-person-does)).
 
 If sign-in is refused for every account and the page loads fine, see [Troubleshooting](../self-hosting/troubleshooting.md).
 :::
@@ -63,10 +63,10 @@ A short, concrete profile works best: what you decide, which systems you know, w
 
 **Your profile** has a **Sign-in methods** section. The **Password** row has **Change password** (see below). Your password is never removed: it has no **Unlink**.
 
-When your install offers an identity provider, the section has one row for it. A provider never creates an account and never matches you by e-mail address: you link it yourself. If the section says "Sign-in methods couldn't load. Reload the page.", Dispand couldn't read which providers you linked: reload to see and change them.
+When your install offers an identity provider, the section has one row for it. A provider never matches you to an existing account by e-mail address: you link it yourself. If the section says "Sign-in methods couldn't load. Reload the page.", Dispand couldn't read which providers you linked: reload to see and change them.
 
 :::self-hosted
-The person who runs the server sets one OpenID Connect provider with the `OIDC_` variables. See [Configuration](../self-hosting/configuration.md#sign-in-with-an-identity-provider).
+The person who runs the server sets one OpenID Connect provider with the `OIDC_` variables. See [Configuration](../self-hosting/configuration.md#sign-in-with-an-identity-provider). If you created your account from an invitation with **Continue with Acme ID**, it is linked already.
 :::
 
 
