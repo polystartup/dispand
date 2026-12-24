@@ -479,6 +479,7 @@
     "triggerId": "Identifiant du déclencheur",
     "copyId": "Copier l’identifiant du déclencheur",
     "idCopied": "Identifiant du déclencheur copié",
+    "idManual": "Sélectionnez l’identifiant et copiez-le.",
     "url": "URL du webhook",
     "copy": "Copier",
     "copied": "Copiée.",
