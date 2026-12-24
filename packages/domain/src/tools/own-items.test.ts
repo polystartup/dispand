@@ -35,7 +35,8 @@ async function setup() {
     { name: "create_file", call: () => ({ content: [{ type: "text", text: "{}" }] }) },
   ]);
   onTestFinished(() => server.close());
-  let now = new Date("2026-12-24T09:00:00Z");
+  // After the trigger's creation, which the database stamps: with no item yet, the first `{{lastPoll}}`.
+  let now = new Date(Math.ceil(Date.now() / MINUTE) * MINUTE + MINUTE);
   const time = { now: () => now, add: (ms: number) => (now = new Date(now.getTime() + ms)) };
   const context = { ...(await ownerContext()), now: time.now };
   const created = await call(router.tools.create, { name: "Google Drive", url: server.url, transport: "streamable-http", headers: {} }, { context });
@@ -65,7 +66,8 @@ async function setup() {
   const add = (id: string) => drive.push({ id, name: id, createdTime: time.now().toISOString() });
   /** What a Job's create_file does: a new file in the Drive, its id in the result. */
   const summarize = async (runId: string, n: number) => {
-    const file = { id: `summary-${n}`, name: `Summary ${n}`, createdTime: time.now().toISOString() };
+    // Written while the Job runs, after the poll that started it.
+    const file = { id: `summary-${n}`, name: `Summary ${n}`, createdTime: new Date(time.now().getTime() + 30_000).toISOString() };
     drive.push(file);
     await recordOwnItems(context.db, runId, tool!, "create_file", { ok: true, result: { text: JSON.stringify(file), isError: false } });
   };
