@@ -1,3 +1,4 @@
+import { ORPCError } from "@orpc/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -35,10 +36,15 @@ export function AccessTokens() {
         <p role="status">{t("loading")}</p>
       ) : (
         <>
+          {tokens.error && (
+            <p role="alert" className="text-[14px] text-danger">
+              {t("accessTokens.stale")}
+            </p>
+          )}
           {/* One place for every state: a made token lives in this component's state, and a list read again must not unmount it. */}
           {reads && <NewToken />}
           {tokens.data.mine.length === 0 ? (
-            <Empty title={t("accessTokens.emptyTitle")} text={t("accessTokens.emptyText")}>
+            <Empty title={t("accessTokens.emptyTitle")} text={t(reads ? "accessTokens.emptyText" : "accessTokens.emptyReader")}>
               {null}
             </Empty>
           ) : (
@@ -98,14 +104,17 @@ function Revoke({ token }: Readonly<{ token: Token }>) {
   const { t } = useTranslation(["settings", "common"]);
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [revoked, setRevoked] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
   const label = { name: token.name, prefix: token.prefix, person: token.person };
   const end = useMutation(
     orpc.accessTokens.revoke.mutationOptions({
       onSuccess: async () => {
-        setRevoked(true);
         setOpen(false);
         await queryClient.invalidateQueries({ queryKey: orpc.accessTokens.list.key() });
+      },
+      // Already revoked from another window: the list says so, and the dialog has nothing left to ask.
+      onError: (error) => {
+        if (error instanceof ORPCError && error.code === "NOT_FOUND") setOpen(false);
       },
     }),
   );
@@ -120,6 +129,7 @@ function Revoke({ token }: Readonly<{ token: Token }>) {
     >
       <DialogTrigger asChild>
         <Button
+          ref={button}
           size="sm"
           variant="outline"
           className="self-start"
@@ -130,8 +140,8 @@ function Revoke({ token }: Readonly<{ token: Token }>) {
       </DialogTrigger>
       <DialogContent
         onCloseAutoFocus={(e) => {
-          // The row, and the Revoke button that had focus, are gone.
-          if (!revoked) return;
+          // A row revoked is gone, and its button with it.
+          if (button.current?.isConnected) return;
           e.preventDefault();
           document.getElementById("access-tokens")?.focus();
         }}

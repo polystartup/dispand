@@ -208,6 +208,7 @@
     "title": "Jetons d’accès",
     "emptyTitle": "Aucun jeton d’accès",
     "emptyText": "Aucun jeton d’accès. Créez-en un pour qu’un script puisse lire cet espace de travail.",
+    "emptyReader": "Aucun jeton d’accès. Un jeton est créé par une personne qui peut modifier cet espace de travail.",
     "new": "Nouveau jeton",
     "dialogTitle": "Nouveau jeton d’accès",
     "name": "Nom",
@@ -242,6 +243,7 @@
     "confirmBy": "Révoquer {{name}} de {{person}} ({{prefix}}) ?",
     "effect": "Les scripts qui l’utilisent s’arrêtent aussitôt.",
     "revokeToken": "Révoquer le jeton",
-    "loadFailed": "Les jetons d’accès n’ont pas pu se charger. Rechargez la page."
+    "loadFailed": "Les jetons d’accès n’ont pas pu se charger. Rechargez la page.",
+    "stale": "Cette liste est peut-être périmée. Rechargez la page."
   }
 }
