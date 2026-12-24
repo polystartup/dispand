@@ -296,7 +296,11 @@
       "json": "Les arguments ne sont pas du JSON",
       "jsonObject": "Les arguments sont un objet JSON : { … }",
       "idPath": "Indiquez où se trouve l’identifiant d’un élément",
-      "interval": "Une interrogation s’exécute toutes les 1 à 1440 minutes"
+      "interval": "Une interrogation s’exécute toutes les 1 à 1440 minutes",
+      "unsaved": {
+        "signature": "Le secret de signature n’est pas enregistré : choisissez Enregistrer le secret, ou effacez-le.",
+        "budget": "Les limites de dépenses ne sont pas appliquées : choisissez Appliquer les limites de dépenses, ou remettez-les comme avant."
+      }
     },
     "overridden": {
       "name": "Nom",
@@ -501,7 +505,7 @@
       "replace": "Remplacer le secret",
       "remove": "Retirer la vérification",
       "secret": "Secret de signature",
-      "save": "Enregistrer",
+      "save": "Enregistrer le secret",
       "cancel": "Annuler",
       "hint": {
         "github": "Le secret saisi dans les réglages du webhook sur GitHub.",

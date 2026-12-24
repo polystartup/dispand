@@ -117,6 +117,9 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
     if (!name.trim()) return setProblem(t("sheet.problem.name"));
     // The schedule panel keeps what is typed while it can't be saved: never save another schedule than the one shown.
     if (form.querySelector('[aria-invalid="true"]')) return setProblem(t("sheet.problem.schedule"));
+    // A signing secret or a spending limit typed in the sheet saves with its own button: never close on it unsaved.
+    const unsaved = form.querySelector<HTMLElement>("[data-unsaved]")?.dataset.unsaved;
+    if (unsaved === "signature" || unsaved === "budget") return setProblem(t(`sheet.problem.unsaved.${unsaved}`));
     if (starts === "webhook" && (!Number.isInteger(rateCap) || rateCap < 1 || rateCap > 1000)) return setProblem(t("sheet.problem.cap"));
     if (starts === "change") {
       if (!change.tableId) return setProblem(t("sheet.problem.table"));

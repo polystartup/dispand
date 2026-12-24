@@ -12,15 +12,22 @@ export type SignaturePreset = "github" | "stripe" | "hmac";
  * A webhook trigger's signature check: none, or a preset with the signing secret the person types. Once saved, the
  * secret is never shown again: the section says it is set, with Replace and Remove.
  */
-export function WebhookSignature({ triggerId, preset }: { triggerId: string; preset: SignaturePreset | null }) {
+export function WebhookSignature({ triggerId, preset: given }: { triggerId: string; preset: SignaturePreset | null }) {
   const { t } = useTranslation("agents");
   const queryClient = useQueryClient();
+  // What this section saved last, while the server's value is the one it saved over: a trigger just made isn't read
+  // again by its sheet, and a later change from elsewhere wins.
+  const [saved, setSaved] = useState<{ over: SignaturePreset | null; value: SignaturePreset | null }>();
+  if (saved && saved.over !== given) setSaved(undefined); // the server's own value is read: it wins from now on
+  const preset = saved && saved.over === given ? saved.value : given;
   const [editing, setEditing] = useState(false);
   const [choice, setChoice] = useState<SignaturePreset | "none">(preset ?? "none");
   const [secret, setSecret] = useState("");
   const save = useMutation(
     orpc.triggers.setSignature.mutationOptions({
-      onSuccess: () => {
+      onSuccess: (_result, { preset: now }) => {
+        setSaved({ over: given, value: now });
+        setChoice(now ?? "none");
         setEditing(false);
         setSecret("");
         void queryClient.invalidateQueries({ queryKey: orpc.triggers.key() });
@@ -37,8 +44,10 @@ export function WebhookSignature({ triggerId, preset }: { triggerId: string; pre
     { value: "hmac" as const, label: t("webhook.signature.hmac") },
   ];
 
+  // Typed but not saved: the sheet's own Save refuses, and says so, rather than close on it.
+  const unsaved = (!preset || editing) && choice !== "none" && secret.trim() !== "";
   return (
-    <div className="mt-2 grid gap-2">
+    <div className="mt-2 grid gap-2" data-unsaved={unsaved ? "signature" : undefined}>
       <p className="text-[13px] font-medium text-muted">{t("webhook.signature.label")}</p>
       {preset && !editing ? (
         <>
@@ -98,7 +107,15 @@ export function WebhookSignature({ triggerId, preset }: { triggerId: string; pre
               </Button>
             )}
             {preset && (
-              <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(false)}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setEditing(false);
+                  setSecret("");
+                }}
+              >
                 {t("webhook.signature.cancel")}
               </Button>
             )}

@@ -52,6 +52,8 @@ Any member can chat with any agent: if the agent has no enabled **Chat** trigger
   - **Table change**, **Poll** and **Webhook**: the change, item or delivery waits until the Job ends.
 - A **Spending** section, once the trigger exists, with the trigger's own budget and limit per Job. See [Budgets and spending](budgets.md).
 
+A signing secret and spending limits have their own buttons (**Save secret**, **Apply spending limits**). While one is typed but not yet saved, the sheet's **Save** refuses and says which, so nothing you typed is lost when the sheet closes.
+
 The list of triggers shows a line for each one: its kind, and for a schedule its next time and its last fire as "Last: {when}, {status}". The status is **started**, **skipped, a Job was still going** or **refused** (with the reason). **Waiting for a budget** shows while a budget holds the trigger.
 
 ## Chat
@@ -145,7 +147,7 @@ What the service gets back:
 
 A delivery sent again with the same id starts no second Job. Dispand reads the id from GitHub's `X-GitHub-Delivery` header, else from an `Idempotency-Key` header. Without either, every call is a new event, even with the same body: a service that sends the same body each time (a deploy hook, a ping) starts a Job each time. Such a service that retries after a lost answer can start a second Job for one event; to avoid it, have it send an `Idempotency-Key` header that stays the same across its retries of one event.
 
-**Check signatures** makes the trigger take only deliveries signed with a secret you share with the service, so a leaked URL alone starts nothing. Pick the service, type its **Signing secret**, and select **Save**:
+**Check signatures** makes the trigger take only deliveries signed with a secret you share with the service, so a leaked URL alone starts nothing. Pick the service, type its **Signing secret**, and select **Save secret**:
 
 - **GitHub**: the secret you typed in GitHub's webhook settings. GitHub signs each delivery in `X-Hub-Signature-256`.
 - **Stripe**: the endpoint's signing secret, starting with `whsec_`. A signature older or newer than 5 minutes is refused, and a delivery sent again with the same event id starts no second Job.
