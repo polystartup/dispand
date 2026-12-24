@@ -123,9 +123,9 @@ const get = readerProcedure.input(z.object({ id: z.string() })).handler(async ({
       .orderBy(desc(pageVersions.version))
       .limit(1);
     const { powers, ...version } = built!;
-    if ((await hiddenTables(context.db, tableCaller(context), tableIdsOf(powers))).size > 0)
-      return { id, ownerId, title, built: { version: version.version, code: "", tableGone: false, managersOnly: true as const }, widgets: [] };
     const tableGone = (await missingTable(context.db, context.access.workspaceId, powers)) !== undefined;
+    if ((await hiddenTables(context.db, tableCaller(context), tableIdsOf(powers))).size > 0)
+      return { id, ownerId, title, built: { version: version.version, code: "", tableGone, managersOnly: true as const }, widgets: [] };
     return { id, ownerId, title, built: { ...version, tableGone }, widgets: [] };
   }
   const rows = await context.db.select().from(widgetsTable).where(eq(widgetsTable.pageId, id)).orderBy(asc(widgetsTable.createdAt), asc(widgetsTable.id));

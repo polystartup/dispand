@@ -102,7 +102,7 @@ When you turn on a required parent, rows with no parent block the change: fill t
 
 ## Delete a table
 
-In the table's menu, choose **Delete table**. The dialog warns: "Its fields, rows, files and memory are deleted too. This can't be undone." A file that a conversation also lists stays available there. Its [memory](../agents/memory.md) is everything people and agents recorded in its **Memory** tab, with its history.
+In the table's menu, choose **Delete table**. The dialog warns: "Its fields, rows, files and memory are deleted too. This can't be undone." A file that a conversation also lists stays available there. Its [memory](../agents/memory.md) is everything people and agents recorded in its **Memory** tab, with its history. From then on, what still names it (a page, an earlier version of a workflow, a proposal) shows what it held only to managers, and a change that was waiting for a Table change trigger starts a Job only if the trigger's owner is a manager; only managers can read that Job.
 
 You cannot delete a table while a [trigger](../automate/triggers.md) that is on watches it. The error names each trigger and its agent: "“Clients” is watched by the trigger On change (Clerk). Change what it watches or turn it off first." A trigger that is off blocks nothing.
 

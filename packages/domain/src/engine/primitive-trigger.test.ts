@@ -760,3 +760,33 @@ test("managers only › a Job started by a row change of a managers' record, a J
       expect(job.managersOnly, `${kind} ${marked}`).toBe(marked);
     }
 });
+
+test("managers only › a change still waiting when its table is deleted starts a managers' record, and only for a trigger's owner who manages the workspace", async () => {
+  const s = await setup();
+  const trigger = await s.watch(s.clerk.id);
+  const members = await s.watch((await s.agent("Members")).id);
+  const member = await personContext(s.context, "mem", "member");
+  await s.context.db.update(triggers).set({ ownerId: "mem" }).where(eq(triggers.id, members.id));
+  const ada = await s.create({ [s.name.id]: "Ada" });
+  await s.scheduler.tick();
+  await call(router.tables.setManagersOnly, { id: s.clients.id, managersOnly: true }, { context: s.context });
+  await s.update(ada.id, { [s.city.id]: "Paris" });
+  // A table is deleted once its triggers are off; turned back on, the change waits for them all the same.
+  const both = inArray(triggers.id, [trigger.id, members.id]);
+  await s.context.db.update(triggers).set({ enabled: false }).where(both);
+  await call(router.tables.delete, { id: s.clients.id }, { context: s.context });
+  await s.context.db.update(triggers).set({ enabled: true }).where(both);
+  await s.scheduler.tick();
+  const [job] = await s.jobsOf(trigger.id);
+  expect(JSON.stringify(job!.trigger)).toContain("Paris");
+  expect(job).toMatchObject({ managersOnly: true, ownerId: s.context.ownerId });
+  await expect(call(router.runs.get, { runId: job!.id }, { context: member })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await call(router.runs.get, { runId: job!.id }, { context: s.context })).toBeDefined();
+  expect((await s.firesOf(members.id)).map((f) => f.status)).toEqual(["out-of-scope"]);
+  // Its start asks the same: one made before the mark was gone is marked too, and none goes on for a member.
+  await s.context.db.update(runs).set({ managersOnly: false }).where(eq(runs.id, job!.id));
+  expect(await lostScope(s.context.db, job!.id, null)).toBeNull();
+  expect((await s.jobsOf(trigger.id))[0]!.managersOnly).toBe(true);
+  await s.context.db.update(runs).set({ ownerId: "mem" }).where(eq(runs.id, job!.id));
+  expect(await lostScope(s.context.db, job!.id, null)).toBe(stored("engine.fail.scope.table"));
+});

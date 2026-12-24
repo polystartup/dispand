@@ -31,7 +31,7 @@ import { type AuditEntry, recordAudit, recordAuditAfter } from "../audit/record.
 import { errorKind, logError } from "../log.ts";
 import { say, stored } from "../messages/index.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
-import { inScope as tableInScope, mayOpenTable, tableMark } from "../data/table-access.ts";
+import { inScope as tableInScope, markOf, mayOpenTable, tableMark } from "../data/table-access.ts";
 import { markManagersOnly } from "./managers-mark.ts";
 import { tableScope } from "../platform/rights.ts";
 import { annotate, meter, recordError, spanEvent, tracer } from "../telemetry/index.ts";
@@ -1438,7 +1438,7 @@ export class Scheduler {
         .from(agents)
         .leftJoin(tables, eq(tables.id, event.tableId))
         .where(eq(agents.id, trigger.agentId));
-      const table = agent?.table ?? { id: event.tableId, managersOnly: false };
+      const table = markOf(event.tableId, agent?.table);
       // The Job will work for the trigger's owner: a table only managers open is there for it while they manage the workspace.
       const worksFor = { type: "agent" as const, agentId: trigger.agentId, personId: trigger.ownerId, workspaceId: agent?.workspaceId ?? "" };
       managersOnly = table.managersOnly;

@@ -58,7 +58,10 @@
   Known limits: a table's name is unique in the workspace, so whoever makes a table of that name is told it is taken;
   a plugin's own files say what fields it defines, to every member; the ids of an agent's tables are listed to every member, without names;
   what a run was told of the table before it was marked stays in its record, which its readers read as before.
-  Deleting the table deletes its mark: a change of its rows still waiting for a trigger then may start a Job of an agent on every table, unmarked.
+  **A deleted table counts as managers only** (`markOf`, `data/table-access.ts`), since its mark went with it: what still names it (a change of its rows waiting for a trigger, an
+  earlier version of a workflow, a built page, a proposal, a plugin update's Approval) is told to those who manage the workspace alone. A Job that such a change starts is marked,
+  and starts only for a trigger's owner who manages the workspace. This holds for a table that was never marked too: which it was isn't kept. Changing or deleting what
+  still names it is a member's again.
 - **A Read-only person has no role, but where the code asks for a reader by name.** The third workspace role (`reader`, shown as
   "Read-only") opens every table of the workspace but those only managers open, with its fields, rows, live view and the files in its cells, and the pages agents
   built; it changes nothing, starts nothing and is never asked anything. `authorize`, `hasRole`, `isManager`, `manages` and

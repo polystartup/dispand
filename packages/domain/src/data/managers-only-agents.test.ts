@@ -7,6 +7,7 @@ import { say } from "../messages/index.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { router } from "../rpc/router.ts";
+import { hiddenTables } from "./table-access.ts";
 import { approveAs, failingAudit, jobIdentity, ownerContext, personContext, stemOf } from "../runners/test-support.ts";
 
 // A table only managers open, for agents: a Job reads it when its agent was given it by name and the person it works for
@@ -287,4 +288,27 @@ test("managers only › what a deletion refused for it says to a Job doesn't nam
   expect(refused).toMatchObject({ ok: false });
   expect(JSON.stringify(refused)).not.toContain("Salaries");
   expect(await s.owner.db.select().from(tables).where(eq(tables.id, s.clients.id))).toHaveLength(1);
+});
+
+test("managers only › once it is deleted, a Job is told of what still names it only for a manager, marked first, and Stem never", async () => {
+  const s = await setup();
+  await s.owner.db.insert(pages).values({ id: "page_pay", workspaceId: s.owner.workspaceId, title: "Pay" });
+  await s.owner.db
+    .insert(pageVersions)
+    .values({ pageId: "page_pay", version: 1, code: "<p>Boss</p>", powers: { read: [s.salaries.id] }, agentId: s.clerk.id, approvedBy: s.owner.ownerId });
+  await call(router.fields.delete, { id: s.link.id }, { context: s.manager });
+  await call(router.tables.delete, { id: s.salaries.id }, { context: s.manager });
+  const [roamer, given, members] = [await s.start(s.manager, s.roamer.id), await s.start(s.manager), await s.start(s.member)];
+  const listed = await s.tool(roamer, "audit_list");
+  expect(listed).toMatchObject({ ok: true });
+  expect(JSON.stringify(listed).includes(s.salaries.id)).toBe(false);
+  // An id of nothing, asked for, is no use of a table.
+  expect(await s.tool(roamer, "tables_get", { id: s.salaries.id })).toMatchObject({ ok: false });
+  expect(await s.marked(roamer)).toBe(false);
+  expect(await s.tool(members, "pages_get", { id: "page_pay" })).toEqual(NOT_FOUND);
+  expect(await s.tool(given, "pages_get", { id: "page_pay" })).toMatchObject({ ok: true, output: { code: "<p>Boss</p>" } });
+  expect([await s.marked(members), await s.marked(given)]).toEqual([false, true]);
+  const stem = await stemOf(s.owner, s.harnessId);
+  const caller = { type: "agent" as const, agentId: stem.agentId, personId: s.owner.ownerId, workspaceId: s.owner.workspaceId };
+  expect([...(await hiddenTables(s.owner.db, caller, [s.salaries.id]))]).toEqual([s.salaries.id]);
 });
