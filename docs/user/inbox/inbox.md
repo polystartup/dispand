@@ -135,7 +135,7 @@ When an item waits on you and a colleague knows the answer, open **More for this
 
 Pick a person, then select **Pass to** and their name. The item leaves your Inbox and the page says **Passed to** and their name. No note goes with it: the Job's page already says what it is about. If the item was answered or moved while the dialog was open, the page says "This item was already answered, or it moved to someone else." If the pass fails, the dialog stays open with a line to try again. When the server refuses it, the dialog says why.
 
-The person who receives it gets a push, if they set one up, and an Inbox item that says "*name* passed this to you." They answer it as their own, and **Remember this decision** isn't offered. They may pass it on again, to anyone who may receive it but those already asked.
+The person who receives it gets a push, if they set one up, and an Inbox item that says "*name* passed this to you." They answer it as their own, and **Remember this decision** isn't offered. They may pass it on again, to anyone who may receive it.
 
 On the Job's page, under **Asked of**, a line says where the item is now: **Passed by** one person **to** another, or **Taken over by** a manager.
 
