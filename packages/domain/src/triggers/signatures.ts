@@ -1,12 +1,13 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { WebhookSignature } from "../db/schema.ts";
 import { secretAad } from "../secrets.ts";
+import { EVENT_NAME } from "./model.ts";
 
 // A webhook trigger's optional signature check, one preset per service whose docs we read. Each is an HMAC-SHA256 over
 // the body's raw bytes, as sent, with the signing secret the person typed. Anything missing or malformed fails.
 
-/** The headers a preset reads, as the request gave them. */
-export type SignatureHeaders = { github: string | null; stripe: string | null; hmac: string | null };
+/** The headers a preset reads, as the request gave them. `githubEvent` (`X-GitHub-Event`) names the event: no signature covers it. */
+export type SignatureHeaders = { github: string | null; githubEvent: string | null; stripe: string | null; hmac: string | null };
 
 /** How far a Stripe signature's time may be from now, in seconds: Stripe's own libraries' default. */
 export const STRIPE_TOLERANCE_SECONDS = 300;
@@ -48,12 +49,24 @@ export function verifySignature(preset: WebhookSignature, secret: string, raw: B
   return stripe(headers.stripe, secret, raw, now);
 }
 
-/** A Stripe event's own id (`evt_…`), the key of its repeats: read from a body whose signature was checked. */
-export function stripeEventId(body: string): string | null {
+/** A top-level text of a JSON body, or null. */
+function bodyText(body: string, key: string): string | null {
   try {
-    const id = (JSON.parse(body) as { id?: unknown } | null)?.id;
-    return typeof id === "string" && id.length > 0 && id.length <= 200 ? id : null;
+    const value = (JSON.parse(body) as Record<string, unknown> | null)?.[key];
+    return typeof value === "string" ? value : null;
   } catch {
     return null;
   }
+}
+
+/** A Stripe event's own id (`evt_…`), the key of its repeats: read from a body whose signature was checked. */
+export function stripeEventId(body: string): string | null {
+  const id = bodyText(body, "id");
+  return id && id.length <= 200 ? id : null;
+}
+
+/** The event a delivery whose signature was checked names, as its preset gives it; null when it gives none, or no name (`EVENT_NAME`). */
+export function eventName(preset: WebhookSignature | null, headers: SignatureHeaders, body: string): string | null {
+  const name = preset === "github" ? headers.githubEvent : preset === "stripe" ? bodyText(body, "type") : null;
+  return name !== null && EVENT_NAME.test(name) ? name : null;
 }

@@ -41,13 +41,17 @@ export const WEBHOOK_PROMPT = [
   "The delivery that started this Job:",
   "- Id: {{trigger.delivery_id}}",
   "- Content type: {{trigger.content_type}}",
+  "- Event: {{trigger.event}}",
   "- Body: {{trigger.body}}",
 ].join("\n");
 
-/** A webhook trigger node's outputs for one delivery: its key, its content type and its body as sent. */
+/** The event a stored delivery named; null for none, or one stored before names were read. */
+export const webhookEvent = (content: string) => (JSON.parse(content) as { event?: string | null }).event ?? null;
+
+/** A webhook trigger node's outputs for one delivery: its key, its content type, its event's name (empty for none) and its body as sent. */
 export function webhookOutputs(item: { itemId: string; content: string }): Record<string, string> {
   const { contentType, body } = JSON.parse(item.content) as { contentType: string; body: string };
-  return { delivery_id: item.itemId, content_type: contentType, body };
+  return { delivery_id: item.itemId, content_type: contentType, event: webhookEvent(item.content) ?? "", body };
 }
 
 /** A primitive trigger node's outputs for one event: ids as they are, the rest as JSON. */

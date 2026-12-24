@@ -1248,6 +1248,9 @@ export type TriggerConcurrency = (typeof TRIGGER_CONCURRENCIES)[number];
  */
 export type PollCursor = { lastPoll: string; startedAt: string; token: string | null; cutShort?: number; tokenLost?: number };
 
+/** What a webhook trigger's list filtered since it last changed: how many and the last time, by event name ("" for no name). */
+export type WebhookFiltered = Record<string, { count: number; at: string }>;
+
 /** What makes an agent work: each firing creates a Job. A schedule's next fire is claimed by the scheduler. */
 export const triggers = pgTable(
   "triggers",
@@ -1287,6 +1290,8 @@ export const triggers = pgTable(
     // person typed, sealed with the trigger's id (`signingSecretAad`). Written by a person only (`triggers.setSignature`).
     webhookSignature: text("webhook_signature", { enum: WEBHOOK_SIGNATURES }),
     webhookSigningSecretSealed: text("webhook_signing_secret_sealed"),
+    // The deliveries its event list filtered, counted by name (`countFiltered`).
+    webhookFiltered: jsonb("webhook_filtered").$type<WebhookFiltered>().notNull().default({}),
     // A schedule kept on the workspace's model key: its Jobs never use its owner's subscription (`runners/grants.ts`, `ownershipAfter`).
     workspaceKey: boolean("workspace_key").notNull().default(false),
     // Who changed it last (a Job's change: its approver, else its person), for its owner to see; null once they are deleted.

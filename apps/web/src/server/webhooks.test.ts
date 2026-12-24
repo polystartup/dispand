@@ -1,4 +1,7 @@
-import { ownerContext } from "@dispand/domain/test-support";
+import { createHmac } from "node:crypto";
+import { router } from "@dispand/domain";
+import { ownerContext, runnerWithClis } from "@dispand/domain/test-support";
+import { call } from "@orpc/server";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { admitAddress, BODY_DEADLINE_MS, handleWebhook, MAX_REQUESTS_PER_ADDRESS } from "./webhooks.ts";
 
@@ -47,4 +50,25 @@ test("a body not all there 10 s after the request is refused with 408, before it
   await vi.advanceTimersByTimeAsync(1);
   await new Promise((resolve) => setImmediate(resolve));
   expect(settled?.status).toBe(408);
+});
+
+test("a GitHub delivery's event is read from X-GitHub-Event: one the trigger's list leaves out gets 202 too, and stores nothing", async () => {
+  const context = await ownerContext();
+  const { runnerId } = await runnerWithClis(context);
+  const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context });
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context });
+  const config = { kind: "webhook" as const, events: ["issues"] };
+  const { id } = await call(router.triggers.create, { agentId: agent.id, name: "GitHub", instructions: "Triage.", config }, { context });
+  const { path } = await call(router.triggers.replaceUrl, { id }, { context });
+  await call(router.triggers.setSignature, { id, preset: "github", secret: "shared" }, { context });
+  const signature = `sha256=${createHmac("sha256", "shared").update("{}").digest("hex")}`;
+  const send = async (event: string) => {
+    const request = post("{}", { "x-hub-signature-256": signature, "x-github-event": event });
+    return (await handleWebhook(request, context.db, context.secrets, path.slice("/hooks/".length))).status;
+  };
+  expect(await send("ping")).toBe(202);
+  expect(await send("issues")).toBe(202);
+  const view = await call(router.triggers.get, { id }, { context });
+  expect(view.lastDeliveries).toHaveLength(1);
+  expect(view.webhookFiltered).toMatchObject([{ name: "ping", count: 1 }]);
 });

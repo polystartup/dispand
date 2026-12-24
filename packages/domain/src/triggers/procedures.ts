@@ -52,6 +52,7 @@ import {
   takesItems,
   TriggerConfig,
   TriggerFields,
+  webhookEvents,
 } from "./model.ts";
 import { doneWhenProblem } from "../engine/done-when.ts";
 import { watches } from "../engine/watch.ts";
@@ -334,6 +335,14 @@ async function deliveryView(context: Caller, triggerId: string) {
   }));
 }
 
+/** What a webhook trigger's event list filtered, newest first; `name` null: no name. The names are the sender's text: a Job is told none. */
+function filteredView(context: Caller, row: Row) {
+  if (context.job) return [];
+  return Object.entries(row.webhookFiltered)
+    .map(([name, { count, at }]) => ({ name: name || null, count, at: new Date(at) }))
+    .sort((a, b) => b.at.getTime() - a.at.getTime());
+}
+
 /**
  * The person a trigger's Jobs are, by name, and whether it is the caller; null once they may no longer open its workspace,
  * as their Jobs' questions then go to someone else (`addresseeOf`) and a former member is named no more.
@@ -448,7 +457,12 @@ async function view(context: Caller, row: Row) {
     // A webhook trigger's URL: when it was made (never the URL: it is shown once), and its latest deliveries.
     // Its signature check: the preset only, never the secret.
     ...(row.kind === "webhook"
-      ? { webhookUrlAt: row.webhookUrlAt, webhookSignature: row.webhookSignature, lastDeliveries: await deliveryView(context, row.id) }
+      ? {
+          webhookUrlAt: row.webhookUrlAt,
+          webhookSignature: row.webhookSignature,
+          lastDeliveries: await deliveryView(context, row.id),
+          webhookFiltered: filteredView(context, row),
+        }
       : {}),
     // A primitive trigger's latest events: what each did.
     lastEvents: events.map((f) => ({
@@ -672,6 +686,8 @@ const update = memberProcedure
             },
           ),
           ...scheduleColumns(config, previous, enabled, now),
+          // Its filtered counts are those of its event list.
+          ...(canonicalJson(webhookEvents(previous.config)) === canonicalJson(webhookEvents(config)) ? {} : { webhookFiltered: {} }),
           ...owned,
           changedBy: personOfCall(context) ?? context.actorId,
           updatedAt: now,

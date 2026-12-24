@@ -35,7 +35,7 @@ import { annotate, meter, recordError, spanEvent, tracer } from "../telemetry/in
 import { fillLastPoll, itemsOf, MAX_ITEM_BYTES, nextToken, noPolls, type PollCaller } from "../tools/poll.ts";
 import { pollProblemText } from "../tools/pollable.ts";
 import { signInOf } from "../tools/catalog.ts";
-import { canonicalJson, JOB, takesItems, type TriggerConfig } from "../triggers/model.ts";
+import { canonicalJson, JOB, leavesOut, takesItems, type TriggerConfig } from "../triggers/model.ts";
 import { MAX_HELD_POLL_ITEMS } from "../triggers/webhooks.ts";
 import { latestFireBetween, nextFireAfter } from "../workflows/schedule.ts";
 import {
@@ -67,7 +67,7 @@ import { EngineError } from "./errors.ts";
 import { runIssues } from "./problems.ts";
 import { newRoot, ROOT_STOPPED } from "./roots.ts";
 import { lockAgents, lockRoot, lockTriggers } from "./step-rows.ts";
-import { eventOutputs, jobOutputs, pollOutputs, webhookOutputs } from "./job-def.ts";
+import { eventOutputs, jobOutputs, pollOutputs, webhookEvent, webhookOutputs } from "./job-def.ts";
 import { staleReservationScopes } from "../spending/holds.ts";
 import { triggerHold } from "../spending/trigger-hold.ts";
 import { reconcileHeldJobLimits } from "../spending/job-items.ts";
@@ -995,7 +995,18 @@ export class Scheduler {
     // A webhook's delivery reads nothing on the agent's behalf: what it was sent is all its Job is told.
     if (config.kind === "webhook") {
       const started: string[] = [];
-      for (const item of items.slice(0, room)) {
+      // Stored before the trigger's event list left its event out: it starts nothing now.
+      const left = items.filter((i) => leavesOut(config, webhookEvent(i.content)));
+      for (const item of left)
+        await fired("webhook", item.firstSeen, now, async () => {
+          await tx
+            .update(pollItems)
+            .set({ status: "refused", message: stored("engine.fire.notWatching") })
+            .where(eq(pollItems.id, item.id));
+          return { runId: null, result: "refused" };
+        });
+      if (left.length) await skipped(tx, trigger, "webhook", "refused", { items: left.length });
+      for (const item of items.filter((i) => !left.includes(i)).slice(0, room)) {
         try {
           const runId = await fired("webhook", item.firstSeen, now, () => tx.transaction((sp) => this.fireItem(sp, trigger, config, item, now)));
           if (runId) started.push(runId);

@@ -214,6 +214,25 @@ test("a trigger's change shows its fields as they are now beside what they becom
   expect(view2!.before).toBeUndefined();
 });
 
+test("a proposal that removes a webhook's event list shows the old one beside it, and applying it empties the filtered counts", async () => {
+  const s = await setup();
+  const { context } = s;
+  const config = { kind: "webhook" as const, events: ["issues", "pull_request"] };
+  const hook = await call(router.triggers.create, { agentId: s.agent.id, name: "GitHub", instructions: "Triage.", config }, { context });
+  await context.db
+    .update(triggers)
+    .set({ webhookFiltered: { ping: { count: 1, at: "2026-12-24T09:00:00.000Z" } } })
+    .where(eq(triggers.id, hook.id));
+  const id = s.idOf(await s.propose([{ tool: "triggers_update", input: { id: hook.id, config: { kind: "webhook" } } }]));
+  expect((await proposalView(context.db, context.ownerId, id))!.items[0]).toMatchObject({ input: { config: { kind: "webhook" } }, before: { config } });
+  // The names are the sender's text: a Job reads the list, never what was filtered.
+  expect(JSON.stringify(await s.tool("triggers_list", { agentId: s.agent.id }))).not.toContain("ping");
+  await s.settle(id, "approved");
+  expect(await s.tool("proposal_apply", { proposalId: id })).toMatchObject({ ok: true });
+  const [row] = await context.db.select().from(triggers).where(eq(triggers.id, hook.id));
+  expect(row).toMatchObject({ config: { kind: "webhook" }, webhookFiltered: {} });
+});
+
 test("Runs on in a proposal: its owner approves their own subscription; someone else's approval can't set it, nor an agent alone", async () => {
   const s = await setup();
   const { context } = s;
