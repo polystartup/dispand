@@ -229,6 +229,7 @@ test("a row's times are ones the database stores, on its first part and no other
       "2026-02-30T00:00:00Z",
       "2026-01-02T03:04:05",
       "0000-01-01T00:00:00Z",
+      "0999-12-31T23:59:59Z",
       `2026-01-02T03:04:05.${"1".repeat(200)}Z`,
     ]) {
       const archive = await written();
@@ -468,6 +469,18 @@ test("a file's record must name its own entry, of its size, and every file has a
   const size = await written();
   forgeRecord(size, "files", "a1", (f) => (f.size = 7));
   expect(await problems(size)).toEqual([{ key: "archive.size", values: { entry: "files/a1" } }]);
+  for (const [id, mediaType] of [
+    ["a1", "image/gif"],
+    ["a2", "image/png"],
+  ]) {
+    const image = await written();
+    forgeRecord(image, "files", id!, (f) => (f.mediaType = mediaType));
+    expect(await problems(image), mediaType).toEqual([{ key: "archive.notImage", values: { entry: `files/${id}` } }]);
+  }
+  const script = { ...FILES[1]!, mediaType: "image/png" as const, size: 8, bytes: each([new TextEncoder().encode("<script>")]) };
+  await expect(written({ rows: each([]), files: [script] })).rejects.toMatchObject({ say: { key: "archive.notImage" } });
+  // A real image given as a plain file is only ever downloaded.
+  await written({ rows: each([]), files: [{ ...FILES[0]!, mediaType: "application/octet-stream", bytes: each([PNG]) }] });
   const orphan = await written();
   forgeRecord(orphan, "rows", "r1", (r) => (r.cells.f7 = ["a1"]));
   forge(orphan, "workspace/files.jsonl", (text) => `${text.split("\n")[0]}\n`);
