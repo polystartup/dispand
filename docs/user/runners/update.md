@@ -66,7 +66,7 @@ If the runner was installed with `install.sh` as a systemd user service, you can
 
 **From Dispand.** On the **Runners** tab the runner shows **Update available** when its build differs from the one your Dispand serves. Open it and choose **Update runner**. The sheet says `A runner update is available. The runner will restart; running sessions resume afterwards.` While it runs it says `Updating runner… It will reconnect when ready.`, and the list shows **Updating…**. Only managers and the organization owner can request an update.
 
-If the update fails or the runner does not reconnect, the sheet says `The update failed or the runner did not reconnect. You can retry.` Choose **Update runner** again. If it keeps failing, read the log on the machine:
+If the update fails or the runner does not reconnect, the sheet says `The update failed or the runner did not reconnect. You can retry.` If the new version can't be put in place, for example because the disk is full, the runner keeps the one it has: free some space first. Choose **Update runner** again. If it keeps failing, read the log on the machine:
 
 ```sh
 journalctl --user -u dispand-runner-update

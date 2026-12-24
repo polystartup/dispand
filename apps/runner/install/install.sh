@@ -114,14 +114,20 @@ manager_config="$(systemctl --user show-environment 2>/dev/null | sed -n 's/^XDG
 units="${manager_config:-$HOME/.config}/systemd/user"
 
 tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
+trap 'rm -rf "$tmp" "$dest.new"' EXIT
 trap 'trap "" INT TERM HUP; exit 1' INT TERM HUP # dash skips the EXIT trap when a signal kills it
 curl -fsSL --proto "$proto" --tlsv1.2 "$server/runner/dispand-runner.tgz" -o "$tmp/runner.tgz"
-tar -xzf "$tmp/runner.tgz" -C "$tmp"
-mkdir -p "$(dirname "$dest")"
+# Unpacked beside the installed build, so that a full disk fails here and both moves are renames.
+rm -rf "$dest.new"
+mkdir -p "$dest.new"
+tar -xzf "$tmp/runner.tgz" -C "$dest.new"
 rm -rf "$dest.old"
 if [ -e "$dest" ]; then mv "$dest" "$dest.old"; fi
-mv "$tmp/dispand-runner" "$dest"
+if ! mv "$dest.new/dispand-runner" "$dest"; then
+  rm -rf "$dest"
+  if [ -e "$dest.old" ]; then mv "$dest.old" "$dest"; fi
+  exit 1
+fi
 rm -rf "$dest.old"
 
 # Escapes a value for the right-hand side of a sed s|...|...| command.

@@ -240,5 +240,6 @@
   `apps/web/public/runner/` (gitignored), so the web app serves `/runner/install.sh` and
   `/runner/dispand-runner.tgz`. `apps/web` lists `@dispand/runner` as a dev
   dependency only so that the runner builds first. `install.sh` takes `--server` and runs
-  `pair`, which shows the link where a manager approves the machine. Add Runner no longer shows it:
+  `pair`, which shows the link where a manager approves the machine. It unpacks a build beside the
+  installed one and swaps them by renames, putting the installed one back if that fails. Add Runner no longer shows it:
   `runners.setup` gives the container runner's `pair` command.

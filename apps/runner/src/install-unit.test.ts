@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -172,6 +172,30 @@ test("install --update keeps config.json byte for byte, replaces the code and re
   expect(argv).toContain("curl -fsSL --proto =https --tlsv1.2 https://dispand.test/runner/dispand-runner.tgz");
   expect(argv).toContain("systemctl --user restart dispand-runner.service");
   expect(stdout).toContain("updated");
+});
+
+test("install --update that can't put the new build in place keeps the one that works", async () => {
+  const m = await machine(null);
+  await m.run();
+  await m.newRelease("v2");
+  await writeFile(join(m.base, "argv"), "");
+  // As on a full disk: moving a build into place writes part of it, then fails. Moving one back works.
+  const mv = join(m.base, "bin", "mv");
+  await writeFile(
+    mv,
+    `#!/bin/sh
+echo "mv $*" >> ${join(m.base, "argv")}
+if [ "$2" = ${m.dest} ] && [ "$1" != ${m.dest}.old ]; then mkdir "$2"; : > "$2/main.mjs"; echo "mv: No space left on device" >&2; exit 1; fi
+exec /bin/mv "$@"
+`,
+  );
+  await chmod(mv, 0o755);
+  await expect(m.run({}, ["--update"])).rejects.toMatchObject({ stderr: expect.stringContaining("No space left") });
+  expect(await readFile(join(m.dest, "main.mjs"), "utf8")).toContain("native-plugins");
+  // Unpacked beside the installed one, so that both moves are renames; nothing of it is left.
+  expect(await m.argv()).toContain(`mv ${m.dest}.new/dispand-runner ${m.dest}\n`);
+  expect(await readdir(dirname(m.dest))).toEqual(["dispand-runner"]);
+  expect(await m.argv()).not.toContain("restart");
 });
 
 test("install --update without a paired runner fails before downloading anything", async () => {
