@@ -473,6 +473,7 @@
     "offNotHeld": "This trigger is off: turn it on first, then put it on hold.",
     "notHeld": "This trigger is no longer on hold: nothing was dropped.",
     "heldByPerson": "A person put this trigger on hold: propose this change, for a person to approve.",
+    "moved": "This trigger changed since this change was proposed: read it again, then propose the change again.",
     "moreWaiting": "More arrived since you looked, so nothing was changed: check how many wait now, then choose again.",
     "droppedOnHold": "it was dropped while its trigger was on hold",
     "notWebhook": "Only a Webhook trigger has a URL."

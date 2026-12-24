@@ -422,7 +422,8 @@
   or approved, is theirs, and keeps everything that arrives: its release takes an item, and so does whatever would lose what waits
   (turning the trigger off, deleting it, changing what it reads, watches or when it fires). `triggers.update`, `delete` and `release` check it again under the
   trigger's lock (`refuseOnPersonsHold`), whatever path the Job came by. The proposal's card says how many waiting items such an item drops,
-  counted by the server at each reading (`wouldDrop`), never from the agent's words. Dropping what waits can't be undone, so no Job may (`notJob`). A field's dry run
+  counted by the server at each reading (`wouldDrop`), never from the agent's words. One proposed before the hold that stands, whenever it is approved, is refused there too
+  (`refuseDropOnPersonsHold`): the item keeps since when a person held the trigger as it was proposed (`overHold`), and another hold is the later word. Its card says so, and the agent proposes again. Dropping what waits can't be undone, so no Job may (`notJob`). A field's dry run
   (`fields_retype` with `dryRun: true`) only counts and changes nothing, so it runs without an
   item too, and can't be proposed. A person's direct chat with an agent (`agents.chat`) may
   make its chat trigger, with the right that starts its Jobs (`requireAgent`, as `triggers.create`

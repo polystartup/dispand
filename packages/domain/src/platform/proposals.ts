@@ -49,7 +49,7 @@ import { FieldWalk, madeId, type Shape } from "./proposal-fields.ts";
 import { tableScope } from "./rights.ts";
 import { splitSecretUrl } from "../tools/store.ts";
 import { configChecked, needsPrimitive, type TriggerConfig } from "../triggers/model.ts";
-import { wouldDrop } from "../triggers/procedures.ts";
+import { personsHoldOf, wouldDrop } from "../triggers/procedures.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
 import { agentIdsOf, type WorkflowDef, workflowEffects } from "../workflows/model.ts";
 import { toolIdsOf } from "../workflows/tool-steps.ts";
@@ -488,7 +488,7 @@ export async function createProposal(
   job: JobIdentity,
   { tools, scope }: Reach,
   input: unknown,
-  as: "agent" | "server" | { to: string; over: ManagerStep["items"][number]["current"][] } = "agent",
+  as: "agent" | "server" | { to: string; over: ManagerStep["items"] } = "agent",
 ): Promise<{ proposalId: string | null; managerStep?: ManagerStepMade } | { error: string }> {
   const { db } = app;
   const words = as === "agent" ? "agent" : "server";
@@ -585,8 +585,13 @@ export async function createProposal(
     const shown = tool.shown ? await tool.shown(app, job, kept) : undefined;
     if (typeof shown === "string") return { error: `${at}: ${shown}` };
     const over = typeof as === "object" ? as.over[i] : undefined;
-    if (over && canonical(over) !== canonical((shown as { current?: unknown } | undefined)?.current)) return { error: `${at}: ${english("workflows.moved")}` };
-    items.push(shown === undefined ? prepared : { ...prepared, shown });
+    if (over?.current && canonical(over.current) !== canonical((shown as { current?: unknown } | undefined)?.current))
+      return { error: `${at}: ${english("workflows.moved")}` };
+    const id = (kept as { id?: unknown }).id;
+    const changesTrigger = (tool.name === "triggers_update" || tool.name === "triggers_delete") && typeof id === "string";
+    // A manager's step keeps the hold its item was first proposed over.
+    const overHold = over ? over.overHold : changesTrigger ? await personsHoldOf(db, job.workspaceId, id) : undefined;
+    items.push({ ...prepared, ...(shown === undefined ? {} : { shown }), ...(overHold ? { overHold } : {}) });
     walk.apply(prepared, i);
   }
   let groups = parsed.data.groups;
@@ -752,6 +757,7 @@ export type ItemAt = {
   index: number;
   toolPermissions?: { toolId: string; unasked: string[]; target: string; strictTarget?: string }[];
   shown?: unknown;
+  overHold?: string;
   /** For a row whose values are keyed by field names: the fields they stand for (`rowNames`). */ named?: Map<string, string | undefined>;
 };
 
@@ -847,12 +853,13 @@ export async function takeItem(db: Db, job: JobIdentity, tool: string, input: un
           // Pending until its call ends (`recordOutcome`): an apply doesn't go past it meanwhile.
           const items = proposal.items.map((it, i) => (i === index ? { ...it, usedAt: new Date().toISOString(), pending: true as const } : it));
           await tx.update(proposals).set({ items }).where(eq(proposals.id, proposal.id));
-          const { toolPermissions: permissions, shown } = item;
+          const { toolPermissions: permissions, shown, overHold } = item;
           return {
             proposalId: proposal.id,
             index,
             ...(permissions ? { toolPermissions: resolveRefs(proposal.items, permissions) as ItemAt["toolPermissions"] } : {}),
             ...(shown !== undefined ? { shown } : {}),
+            ...(overHold ? { overHold } : {}),
             ...(named ? { named } : {}),
           };
         }
@@ -874,8 +881,12 @@ export async function approverOf(db: Db, proposalId: string): Promise<string | u
   return row?.by?.type === "user" ? row.by.userId : undefined;
 }
 
-/** Records how a used item's call ended: made (with what it created, for the items that name it), or failed. */
-export async function recordOutcome(db: Db, at: ItemAt, outcome: { createdId?: string; nameFieldId?: string } | { failed: true }): Promise<void> {
+/** Records how a used item's call ended: made (with what it created, for the items that name it), or failed (with why, when its person is told). */
+export async function recordOutcome(
+  db: Db,
+  at: ItemAt,
+  outcome: { createdId?: string; nameFieldId?: string } | { failed: true; reason?: Message },
+): Promise<void> {
   await db.transaction(async (tx) => {
     const [row] = await tx.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, at.proposalId)).for("update");
     if (!row) return;
@@ -1632,6 +1643,7 @@ function itemView(item: ProposalItem, before: Record<string, unknown> | undefine
     used: usedAt !== undefined,
     pending: item.pending === true,
     failed: failed === true,
+    ...(item.reason ? { reason: item.reason } : {}),
     refs: Object.keys(REFS[tool] ?? {}),
     creates: createsOf(tool) ?? null,
     createdId: createdId ?? null,

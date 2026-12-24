@@ -7,7 +7,7 @@ import type { TableView } from "../data/tables.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { tables } from "../db/schema.ts";
 import { logError } from "../log.ts";
-import { sentence } from "../messages/index.ts";
+import { say, sentence } from "../messages/index.ts";
 import { inputRefusal, type InitialContext } from "../rpc/context.ts";
 import { router } from "../rpc/router.ts";
 import { emitLog, meter, recordError, tracer } from "../telemetry/index.ts";
@@ -299,6 +299,7 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
         auditCall,
         approvedBy: taken ? await approverOf(app.db, taken.proposalId) : undefined,
         approvedOver: (taken?.shown as { current?: InitialContext["approvedOver"] } | undefined)?.current,
+        approvedOverHold: taken?.overHold,
         approvedToolTargets: taken?.toolPermissions?.map((p) => ({
           toolId: p.toolId,
           target: p.target,
@@ -324,8 +325,12 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     return { ok: true, output: tool.filter ? tool.filter(output, scope) : output };
   } catch (err) {
     // A used item whose call failed: shown so, and the items naming it can't run.
+    // One proposed before a person's hold says so on its card (`refuseDropOnPersonsHold`).
+    const moved = err instanceof ORPCError && (err.data as { key?: string } | undefined)?.key === "triggers.moved";
     if (taken)
-      await recordOutcome(app.db, taken, { failed: true }).catch((e: unknown) => logError("proposal item not recorded", e, { ref: taken!.proposalId }));
+      await recordOutcome(app.db, taken, { failed: true, ...(moved ? { reason: say("triggers.moved") } : {}) }).catch((e: unknown) =>
+        logError("proposal item not recorded", e, { ref: taken!.proposalId }),
+      );
     // A manager's procedure, called with no item of a proposal a current manager approved.
     if (err instanceof ORPCError && (err.data as { key?: string } | undefined)?.key === "workspace.managerOnly")
       return refuse("needs-proposal", NEEDS_PROPOSAL);

@@ -27,6 +27,7 @@ import { CLOUD_KINDS, EFFORTS, type ChatSelection } from "../harnesses/model.ts"
 import { type Cell, type Choice, FIELD_TYPES } from "../data/fields.ts";
 import type { MemoryTarget } from "../memory/model.ts";
 import type { Bundle } from "../platform/bundles.ts";
+import type { Message } from "../messages/index.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
 import type { WidgetConfig } from "../pages/config.ts";
 import type { WidgetLayout } from "../pages/layout.ts";
@@ -1581,6 +1582,10 @@ export type ProposalItem = {
   /** The Name field a table starts with, once `tables_create` made it: what a later row's “Name” stands for. */
   nameFieldId?: string;
   failed?: true;
+  /** Why its call was refused, for the person who approved it: what it changes was put on hold since it was proposed. */
+  reason?: Message;
+  /** A trigger's change or deletion: since when a person held it as it was proposed, none if none did. Another hold came later, and wins. */
+  overHold?: string;
   /** Its row values or memory entry went with its run's content (`retention/runs.ts`): `input` holds only ids and a memory's scope. */
   contentRemoved?: true;
   toolPermissions?: { toolId: string | { $item: number }; unasked: string[]; target: string; strictTarget?: string }[];
@@ -1630,10 +1635,10 @@ export const proposals = pgTable(
  */
 /**
  * `stopped`: its approved items were not all made (one refused): it may be sent again. `current`: the workflow a
- * `workflows_save` was proposed over, which must still be the one saved when it is sent and when it is made.
+ * `workflows_save` was proposed over, which must still be the one saved when it is sent and when it is made. `overHold`: as its item's.
  */
 export type ManagerStep = {
-  items: { tool: string; input: unknown; current?: { version: number; name: string } }[];
+  items: { tool: string; input: unknown; current?: { version: number; name: string }; overHold?: string }[];
   from: string | null;
   plugin: string | null;
   proposalId?: string;

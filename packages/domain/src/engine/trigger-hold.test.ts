@@ -419,6 +419,69 @@ test("trigger hold › the card of a proposal says how many waiting items it wou
   expect(await shown(off)).toEqual({ drops: undefined, lost: 0 });
 });
 
+test("trigger hold › a change proposed before a person's hold isn't applied after it: nothing is dropped, its item says so, and a new proposal applies", async () => {
+  const s = await setup();
+  const { tool, propose } = await s.job();
+  const { ownerId } = s.context;
+  const itemOf = async (proposalId: string) => (await proposalView(s.db, ownerId, proposalId))!.items[0]!;
+  const apply = async (proposalId: string) => ((await tool("proposal_apply", { proposalId })) as { output: { items: { outcome: string }[] } }).output.items[0]!;
+  for (const [name, input] of [
+    ["triggers_update", { enabled: false }],
+    ["triggers_delete", {}],
+  ] as const) {
+    const hook = await s.watch("webhook");
+    const send = await s.sender(hook.id);
+    // Proposed with no hold, over the agent's own, then under a person's hold since released: each before the hold that stands.
+    const early = [await propose(name, { id: hook.id, ...input })];
+    await tool("triggers_hold", { id: hook.id });
+    early.push(await propose(name, { id: hook.id, ...input }));
+    await s.hold(hook.id);
+    early.push(await propose(name, { id: hook.id, ...input }));
+    await s.release(hook.id);
+    s.time.add(MINUTE);
+    // One approved before the hold, the others after it.
+    await approveAs(s.db, early[0]!, ownerId);
+    await s.hold(hook.id);
+    for (const body of ["a", "b", "c"]) await send(body);
+    for (const id of early.slice(1)) await approveAs(s.db, id, ownerId);
+    for (const id of early) {
+      expect(await apply(id)).toMatchObject({ outcome: "refused", error: expect.stringMatching(/^This trigger changed since this change was proposed/) });
+      expect(await itemOf(id)).toMatchObject({ used: true, failed: true, reason: { key: "triggers.moved" } });
+    }
+    expect(await s.get(hook.id)).toMatchObject({ enabled: true, heldAt: expect.any(Date), waiting: 3 });
+    // Refused, it is used up: the same call again needs a new proposal, made knowing the hold.
+    expect(await tool(name, { id: hook.id, ...input })).toMatchObject({ ok: false, error: expect.stringMatching(/needs the owner's approval/) });
+    const again = await propose(name, { id: hook.id, ...input });
+    await approveAs(s.db, again, ownerId);
+    expect(await apply(again)).toMatchObject({ outcome: "made" });
+    expect(await itemOf(again)).toMatchObject({ used: true, failed: false });
+    expect(await itemOf(again)).not.toHaveProperty("reason");
+    expect((await s.rowOf(hook.id))?.enabled ?? false).toBe(false);
+  }
+});
+
+test("trigger hold › a dropping change proposed before a person's hold isn't applied after it; one that drops nothing is, and so is any under the agent's own hold", async () => {
+  const s = await setup();
+  const { tool, propose } = await s.job();
+  const poll = await s.watch("poll");
+  await s.scheduler.tick();
+  const elsewhere = { id: poll.id, config: { ...poll.config, itemsPath: "items" } };
+  const [drops, keeps] = [await propose("triggers_update", elsewhere), await propose("triggers_update", { id: poll.id, name: "Mail" })];
+  for (const id of [drops, keeps]) await approveAs(s.db, id, s.context.ownerId);
+  await s.hold(poll.id);
+  s.mailbox.push({ id: "m1" });
+  s.time.add(2 * MINUTE);
+  await s.scheduler.tick();
+  expect(await tool("triggers_update", elsewhere)).toMatchObject({ ok: false, error: expect.stringMatching(/^This trigger changed since/) });
+  expect(await s.get(poll.id)).toMatchObject({ waiting: 1, config: { itemsPath: "" } });
+  expect(await tool("triggers_update", { id: poll.id, name: "Mail" })).toMatchObject({ ok: true, output: { name: "Mail", waiting: 1 } });
+  await s.release(poll.id);
+  const own = await propose("triggers_update", elsewhere);
+  await approveAs(s.db, own, s.context.ownerId);
+  await tool("triggers_hold", { id: poll.id });
+  expect(await tool("triggers_update", elsewhere)).toMatchObject({ ok: true, output: { config: { itemsPath: "items" } } });
+});
+
 test("trigger hold › a person's turn-off about fewer than wait now changes nothing; about as many, what waits goes", async () => {
   const s = await setup();
   const hook = await s.watch("webhook");

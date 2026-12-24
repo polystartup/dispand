@@ -1161,3 +1161,10 @@ test.each([
     expect(container.textContent).not.toContain(words.slice(0, 12));
   },
 );
+
+test("proposals › an item refused because its trigger changed since says so", () => {
+  const item = { tool: "triggers_delete", input: { id: "trg_1" }, refs: ["id"], used: true, failed: true, reason: say("triggers.moved") };
+  render(<ProposalItems proposal={{ id: "prop_moved", status: "approved", names: { trg_1: { kind: "trigger", name: "Calls" } }, items: [item] }} />);
+  expect(screen.getByText("refused")).toBeTruthy();
+  expect(screen.getByText("This trigger changed since this change was proposed: read it again, then propose the change again.")).toBeTruthy();
+});

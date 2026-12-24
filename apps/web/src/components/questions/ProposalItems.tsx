@@ -33,6 +33,7 @@ export type ProposalView = {
     createdId?: string | null;
     nameFieldId?: string;
     failed?: boolean;
+    /** Why it was refused, when the server says it. */ reason?: Text;
     tools?: { toolId: string | { $item: number }; runs: string[] }[];
     shown?: unknown;
     /** Retention removed the row values or the memory entry it held: its input is only where it wrote. */ contentRemoved?: boolean;
@@ -735,6 +736,7 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
   const word = useWord();
   const format = useFormat();
   const fieldType = useFieldTypeLabel();
+  const text = useText();
   return (
     <>
       {proposal.plugin && !only && (
@@ -758,6 +760,7 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
                 )}
               </p>
               {SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} items={proposal.items} names={names} />}
+              {item.reason && <p className="mt-1 text-[13px] text-danger">{text(item.reason)}</p>}
               {(item.tool === "triggers_delete" || item.tool === "agents_delete") && <DeletionHolds item={item} />}
               <ItemDrops item={item} />
               {item.tool === "agents_draft" && notKept(item).length > 0 && (

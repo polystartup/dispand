@@ -180,6 +180,7 @@ export async function leaveOut(
       tool: items[i]!.tool,
       input: mapRefs(items[i]!.input, (ref) => (stepAt.has(ref.$item) ? { ...ref, $item: stepAt.get(ref.$item)! } : { $kept: keptAt.get(ref.$item)! })),
       ...(current ? { current } : {}),
+      ...(items[i]!.overHold ? { overHold: items[i]!.overHold } : {}),
     };
   });
   const regrouped = groups?.map((g) => ({ ...g, items: g.items.flatMap((n) => (keptAt.has(n) ? [keptAt.get(n)!] : [])) })).filter((g) => g.items.length > 0);

@@ -157,6 +157,28 @@ function refuseOnPersonsHold(context: Pick<InitialContext, "job" | "approvedBy">
   if (context.job && !context.approvedBy && row.heldAt && !row.heldByAgent) throw new ORPCError("FORBIDDEN", message("triggers.heldByPerson"));
 }
 
+/**
+ * Refuses an agent what loses what a person's hold keeps: unasked, or by an item proposed before that hold, whose person hadn't
+ * put the trigger on hold yet: the later word wins, and the agent proposes again. Read under the trigger's lock.
+ */
+function refuseDropOnPersonsHold(context: Pick<InitialContext, "job" | "approvedBy" | "approvedOverHold">, row: Pick<Row, "heldAt" | "heldByAgent">) {
+  refuseOnPersonsHold(context, row);
+  const hold = personsHold(row);
+  if (context.job && hold && context.approvedOverHold !== hold) throw new ORPCError("CONFLICT", message("triggers.moved"));
+}
+
+/** Since when a person holds the trigger, as a proposal's item keeps it; none while nobody or only its agent does. */
+const personsHold = (row: Pick<Row, "heldAt" | "heldByAgent">) => (row.heldAt && !row.heldByAgent ? row.heldAt.toISOString() : undefined);
+
+/** `personsHold` of a trigger of the workspace, for the item that proposes its change or its deletion. */
+export async function personsHoldOf(db: Db, workspaceId: string, id: string): Promise<string | undefined> {
+  const [row] = await db
+    .select({ heldAt: triggersTable.heldAt, heldByAgent: triggersTable.heldByAgent })
+    .from(triggersTable)
+    .where(and(eq(triggersTable.id, id), inWorkspace(db, workspaceId)));
+  return row && personsHold(row);
+}
+
 type Caller = Pick<InitialContext, "db" | "job"> & Pick<Admitted, "actorId">;
 
 /** Of the runs `fires` started, those the caller can open: a Job a trigger started may be someone's own. */
@@ -467,7 +489,7 @@ const update = memberProcedure
         await checkConfig(tx, await requireAgent(tx, context.access.workspaceId, previous.agentId), config);
       checkInstructions(config, input.instructions ?? previous.instructions);
       const enabled = input.enabled ?? previous.enabled;
-      if (dropsWaiting(previous, config, enabled)) refuseOnPersonsHold(context, previous);
+      if (dropsWaiting(previous, config, enabled)) refuseDropOnPersonsHold(context, previous);
       if (input.expected !== undefined) await refuseMoreWaiting(tx, previous, input.expected);
       // Items a poll found waiting under the trigger's old source are never told under the new one.
       if (rebaselines(previous, config, enabled)) {
@@ -634,7 +656,7 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
   // Its budget goes on holding its Jobs until its period ends, and its limit per Job stays theirs (`deleteTriggers`).
   await context.db.transaction(async (tx) => {
     const [locked] = await tx.select().from(triggersTable).where(eq(triggersTable.id, row.id)).for("update");
-    if (locked) refuseOnPersonsHold(context, locked);
+    if (locked) refuseDropOnPersonsHold(context, locked);
     // What this call deleted: a concurrent delete or rename isn't recorded as this one's.
     const [gone] = await deleteTriggers(tx, context.access.workspaceId, [input.id]);
     if (gone) await recordTrigger(tx, context, "trigger.deleted", { ...row, name: gone.name });
