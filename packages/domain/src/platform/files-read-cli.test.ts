@@ -8,6 +8,7 @@ import { router } from "../rpc/router.ts";
 import { handleRunnerAttachment } from "../runners/attachments.ts";
 import { RunnerRequestFailed } from "../runners/hub.ts";
 import { asCli, liveSession, ownerContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
+import { cellText, docx, ole, wordP, xlsx, zipOf } from "../cloud/test-office.ts";
 import { callPlatformTool } from "./call.ts";
 
 // `files_read` on Claude Code or Codex: the Job's runner copies the file into the session's run folder, fetching it as
@@ -21,8 +22,8 @@ async function setup() {
   const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
   const table = await call(router.tables.create, { name: "Invoices" }, { context });
   const other = await call(router.tables.create, { name: "Payroll" }, { context });
-  const upload = async (tableId: string, name: string, text: string) =>
-    (await call(router.files.upload, { tableId, file: new File([text], name) }, { context })).id;
+  const upload = async (tableId: string, name: string, text: string | Buffer) =>
+    (await call(router.files.upload, { tableId, file: new File([typeof text === "string" ? text : new Uint8Array(text)], name) }, { context })).id;
   const agent = await call(
     router.agents.create,
     { name: "Clerk", harnessId: harness.id, systemPrompt: "", bundles: ["data"], dataTables: [table.id] },
@@ -63,6 +64,27 @@ test("on a CLI, the runner is asked to copy the file into the session's folder, 
     s.runnerId,
     expect.objectContaining({ type: "files.fetch", sessionId: "ses_cli", files: [{ attachmentId: id, path }] }),
   );
+});
+
+test("on a CLI, a Word or Excel file's text comes in the result beside its path, cut like a model call's", async () => {
+  const s = await setup();
+  const job = await s.job("ses_cli");
+  const content = async (name: string, bytes: Buffer) => {
+    const id = await s.upload(s.table.id, name, bytes);
+    const result = await callPlatformTool(s.context, job, "files_read", { attachmentId: id });
+    const { path, content } = (result as unknown as { output: { path: string; content: string } }).output;
+    const said = `The file is at ${path} in your working folder, read-only.`;
+    expect(content.startsWith(said)).toBe(true);
+    return content.slice(said.length);
+  };
+  const sheet = xlsx([["Invoices", `<row r="1">${cellText("Acme")}<c><v>120</v></c></row>`]]);
+  expect(await content("invoices.xlsx", sheet)).toBe("\n\nThe attached file “invoices.xlsx” (Excel workbook):\nSheet: Invoices\nAcme\t120\n");
+  const long = await content("long.docx", docx(wordP("x".repeat(100_004))));
+  expect(long.endsWith("x\n\n[Cut here: the file goes on for 5 more characters, past what one model call takes.]")).toBe(true);
+  expect(await content("locked.xlsx", ole(true))).toBe("\n\nThe attached file “locked.xlsx” can't be read: it is protected by a password.");
+  // Neither: its path alone, as before.
+  expect(await content("old.xls", ole(false))).toBe("");
+  expect(await content("source.zip", zipOf({ "a.txt": "hi" }))).toBe("");
 });
 
 test("a file outside the Job's reach is refused before any runner is asked", async () => {
