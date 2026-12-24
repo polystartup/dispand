@@ -73,7 +73,16 @@
     "deleteConfirm": "Delete {{name}}?",
     "deleteEffect": "{{email}} can’t sign in any more and leaves the organization. What they made stays. Their account and data are deleted for good after {{days}} days; until then you can restore them.",
     "deleting": "Deleting {{name}}…",
-    "deleted": "{{name}} deleted."
+    "deleted": "{{name}} deleted.",
+    "twoFactor": "Two-factor",
+    "twoFactorOn": "On",
+    "twoFactorOff": "Off",
+    "turnOffTwoFactor": "Turn off two-factor",
+    "turnOffTwoFactorPerson": "Turn off two-factor for {{name}}",
+    "turnOffTwoFactorConfirm": "Turn off two-factor for {{name}}?",
+    "turnOffTwoFactorEffect": "{{name}} will sign in with their password only until they turn it on again. Do this only once you know it is them asking.",
+    "twoFactorTurningOff": "Turning off two-factor for {{name}}…",
+    "twoFactorTurnedOff": "Two-factor turned off for {{name}}."
   },
   "invitations": {
     "title": "Pending invitations",

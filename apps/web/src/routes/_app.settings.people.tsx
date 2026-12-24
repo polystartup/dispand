@@ -10,7 +10,7 @@ import { DataRetention } from "../components/settings/DataRetention.tsx";
 import { DeleteWorkspace } from "../components/settings/DeleteWorkspace.tsx";
 import { DeletedPeople } from "../components/settings/DeletedPeople.tsx";
 import { Names } from "../components/settings/Names.tsx";
-import { OrganizationPeople } from "../components/settings/OrganizationPeople.tsx";
+import { Confirm, OrganizationPeople } from "../components/settings/OrganizationPeople.tsx";
 import { WorkspaceInvitations } from "../components/settings/WorkspaceInvitations.tsx";
 import { focusOnMount, List } from "../components/settings/parts.tsx";
 import { orpc, type api } from "../lib/api.ts";
@@ -57,6 +57,7 @@ function People() {
           <WorkspacePeople
             key={scope.workspaceId}
             scope={scope}
+            owner={current?.role === "owner"}
             choices={owned.length > 1 ? owned.map(({ workspaceId, name }) => ({ workspaceId, name })) : undefined}
           />
         </>
@@ -84,21 +85,24 @@ function OwnerSections({ onTransferred }: { onTransferred: (name: string, noWork
 
 function WorkspacePeople({
   scope: workspace,
+  owner,
   choices,
 }: {
   scope: Awaited<ReturnType<typeof api.workspace.managed>>[number];
+  owner: boolean;
   choices?: { workspaceId: string; name: string }[];
 }) {
   const scope = { workspaceId: workspace.workspaceId, organizationId: workspace.organizationId };
   return (
     <>
-      <Directory scope={scope} />
+      <Directory scope={scope} owner={owner} />
       <WorkspaceInvitations scope={scope} names={workspace} choices={choices} />
     </>
   );
 }
 
-function Directory({ scope }: { scope: Scope }) {
+/** `owner`: the reader owns the organization, so may turn a member's two-factor off. */
+function Directory({ scope, owner }: { scope: Scope; owner: boolean }) {
   const { t } = useTranslation("settings");
   const people = useQuery(
     orpc.workspace.people.queryOptions({
@@ -111,7 +115,21 @@ function Directory({ scope }: { scope: Scope }) {
   );
   const status = useRef<HTMLParagraphElement>(null);
   const remove = useMutation(orpc.workspace.removePerson.mutationOptions());
+  const disable = useMutation(orpc.organization.disableTwoFactor.mutationOptions());
   const [name, setName] = useState("");
+  // One outcome is said at a time: the last action's.
+  const act = (person: Person, run: () => void) => {
+    remove.reset();
+    disable.reset();
+    setName(person.name);
+    run();
+  };
+  const said = () => {
+    if (remove.isPending) return t("people.removing", { name });
+    if (disable.isPending) return t("people.twoFactorTurningOff", { name });
+    if (remove.isSuccess) return t("people.removed", { name });
+    return disable.isSuccess && t("people.twoFactorTurnedOff", { name });
+  };
   if (people.isError || people.fetchStatus === "paused") return <p role="alert">{t("people.loadFailed")}</p>;
   if (!people.data || !people.isFetchedAfterMount) return <p role="status">{t("loading")}</p>;
 
@@ -119,20 +137,19 @@ function Directory({ scope }: { scope: Scope }) {
     <>
       <PeopleList
         people={people.data}
-        busy={remove.isPending}
+        owner={owner}
+        busy={remove.isPending || disable.isPending}
         focusStatus={() => status.current?.focus()}
-        onRemove={(person) => {
-          setName(person.name);
-          remove.mutate({ ...scope, userId: person.userId });
-        }}
+        onRemove={(person) => act(person, () => remove.mutate({ ...scope, userId: person.userId }))}
+        onDisableTwoFactor={(person) => act(person, () => disable.mutate({ userId: person.userId }))}
       />
-      {remove.isError && (
+      {(remove.isError || disable.isError) && (
         <p role="alert" className="mt-3 text-sm text-danger">
-          {t("people.removeFailed")}
+          {remove.isError ? t("people.removeFailed") : disable.error?.message}
         </p>
       )}
       <p ref={status} tabIndex={-1} role="status" className="mt-3 text-sm text-muted">
-        {remove.isPending ? t("people.removing", { name }) : remove.isSuccess && t("people.removed", { name })}
+        {said()}
       </p>
     </>
   );
@@ -140,7 +157,21 @@ function Directory({ scope }: { scope: Scope }) {
 
 type Person = Awaited<ReturnType<typeof api.workspace.people>>[number];
 
-function PeopleList({ people, busy, focusStatus, onRemove }: { people: Person[]; busy: boolean; focusStatus: () => void; onRemove: (person: Person) => void }) {
+function PeopleList({
+  people,
+  owner,
+  busy,
+  focusStatus,
+  onRemove,
+  onDisableTwoFactor,
+}: {
+  people: Person[];
+  owner: boolean;
+  busy: boolean;
+  focusStatus: () => void;
+  onRemove: (person: Person) => void;
+  onDisableTwoFactor: (person: Person) => void;
+}) {
   const { t } = useTranslation(["settings", "common"]);
   const { person: target } = Route.useSearch();
   const submitted = useRef(false);
@@ -159,6 +190,28 @@ function PeopleList({ people, busy, focusStatus, onRemove }: { people: Person[];
             <p className="break-all text-[13px] text-muted">{person.email}</p>
           </div>
           <span className="text-sm text-muted">{t(`people.role.${person.role}`)}</span>
+          <span className="flex gap-1 text-sm text-muted">
+            <span>{t("people.twoFactor")}</span>
+            {person.twoFactor ? (
+              <span className="text-foreground">{t("people.twoFactorOn")}</span>
+            ) : (
+              <>
+                <span aria-hidden>—</span>
+                <span className="sr-only">{t("people.twoFactorOff")}</span>
+              </>
+            )}
+          </span>
+          {owner && person.role !== "owner" && person.twoFactor && (
+            <Confirm
+              label={t("people.turnOffTwoFactor")}
+              aria={t("people.turnOffTwoFactorPerson", { name: person.name })}
+              title={t("people.turnOffTwoFactorConfirm", { name: person.name })}
+              effect={t("people.turnOffTwoFactorEffect", { name: person.name })}
+              busy={busy}
+              focusStatus={focusStatus}
+              onConfirm={() => onDisableTwoFactor(person)}
+            />
+          )}
           {person.role !== "owner" && (
             <Dialog
               open={selected === person.userId}

@@ -73,7 +73,16 @@
     "deleteConfirm": "Supprimer {{name}} ?",
     "deleteEffect": "{{email}} ne pourra plus se connecter et quitte l’organisation. Ce que cette personne a créé reste. Son compte et ses données sont supprimés définitivement après {{days}} jours ; d’ici là, vous pouvez la rétablir.",
     "deleting": "Suppression de {{name}}…",
-    "deleted": "{{name}} supprimé(e)."
+    "deleted": "{{name}} supprimé(e).",
+    "twoFactor": "Deux étapes",
+    "twoFactorOn": "Activée",
+    "twoFactorOff": "Désactivée",
+    "turnOffTwoFactor": "Désactiver les deux étapes",
+    "turnOffTwoFactorPerson": "Désactiver la connexion en deux étapes de {{name}}",
+    "turnOffTwoFactorConfirm": "Désactiver la connexion en deux étapes de {{name}} ?",
+    "turnOffTwoFactorEffect": "{{name}} se connectera avec son seul mot de passe jusqu’à ce que cette personne la réactive. Ne le faites que si vous savez que la demande vient bien d’elle.",
+    "twoFactorTurningOff": "Désactivation de la connexion en deux étapes de {{name}}…",
+    "twoFactorTurnedOff": "Connexion en deux étapes désactivée pour {{name}}."
   },
   "invitations": {
     "title": "Invitations en attente",
