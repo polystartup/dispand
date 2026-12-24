@@ -265,6 +265,37 @@ test("a trigger's condition on a field its table doesn't have is a problem", () 
   expect(problemsOf(draft)).toEqual([{ path: "triggers.1.config.conditions.1.fieldId", problem: "“Phone” isn't a field of “Matters”" }]);
 });
 
+test("a trigger watches, conditions on and checks the Name field its table is made with", () => {
+  const d = withDraft((x) => {
+    const named = { fieldId: "name", op: "not-empty" };
+    x.triggers[1] = {
+      ...x.triggers[1]!,
+      config: { kind: "primitive", table: "Matters", operations: ["updated"], fields: ["Name", "Stage"], conditions: [named] },
+      doneWhen: { rowMeets: [named] },
+    } as never;
+  });
+  const { items } = ok(previewDraft(d, harnessOf));
+  const at = (tool: string, name: string) => items.findIndex((i) => i.tool === tool && (i.input as { name?: string }).name === name);
+  const name = { $item: at("tables_create", "Matters"), $field: "Name" };
+  expect(items[at("triggers_create", "Stage change")]!.input).toMatchObject({
+    config: { fields: [name, { $item: at("fields_create", "Stage") }], conditions: [{ fieldId: name }] },
+    doneWhen: { rowMeets: [{ fieldId: name }] },
+  });
+});
+
+test("a workflow drafted off is saved with its schedule paused; on or left out, its item doesn't say", () => {
+  const saved = (enabled?: boolean) =>
+    ok(
+      previewDraft(
+        withWorkflow((w) => Object.assign(w, enabled === undefined ? {} : { enabled })),
+        harnessOf,
+      ),
+    ).items.at(-1)!.input as { enabled?: boolean };
+  expect(saved(false).enabled).toBe(false);
+  expect(saved(true)).not.toHaveProperty("enabled");
+  expect(saved()).not.toHaveProperty("enabled");
+});
+
 test("a trigger's check names one of the draft's tables, and on the row only a field of its table and only on a Table change", () => {
   const draft = withDraft((d) => {
     (d.triggers[1]!.config as { conditions?: unknown }).conditions = undefined;

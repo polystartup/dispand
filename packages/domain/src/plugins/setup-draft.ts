@@ -84,7 +84,13 @@ const DraftWorkflowDef = WorkflowDef.extend({
     )
     .max(50),
 });
-const DraftWorkflow = z.object({ name: SaveInput.shape.name, def: DraftWorkflowDef }).strict();
+const DraftWorkflow = z
+  .object({
+    name: SaveInput.shape.name,
+    def: DraftWorkflowDef,
+    enabled: z.boolean().optional().describe("false: its schedule starts paused, until a person resumes it. Left out, it is on"),
+  })
+  .strict();
 
 // A page as planned: Stem writes its code once the setup is in, then proposes it alone, as it does its own
 // (`pages_build`). Its powers are a page's powers on the draft's tables, by name: never "all", which reaches
@@ -292,7 +298,7 @@ function draftProblems(draft: SetupDraft): DraftProblem[] {
       else if (!watched.primitive) add(`${at}.config.table`, `“${watched.name}” isn't primitive: no trigger watches it`);
       else
         fieldNames(config, t.doneWhen).forEach((name, j) => {
-          if (!has(watched.fields, name)) add(`${at}.${namedPath(config, j)}`, `“${name}” isn't a field of “${watched.name}”`);
+          if (!same(name, "Name") && !has(watched.fields, name)) add(`${at}.${namedPath(config, j)}`, `“${name}” isn't a field of “${watched.name}”`);
         });
     }
     for (const [path, problem] of checkProblems(t, (name) => !!table(name))) add(`${at}.${path}`, problem);
@@ -367,7 +373,7 @@ function draftProblems(draft: SetupDraft): DraftProblem[] {
   return problems;
 }
 
-type Ref = string | { $item: number };
+type Ref = string | { $item: number; $field?: "Name" };
 
 /** The agents, each after the ones it consults, so it can name them; or the loop that keeps one from going first. */
 function consultOrder(agents: DraftAgent[]): DraftAgent[] | { problems: DraftProblem[] } {
@@ -536,21 +542,15 @@ function draftItems(
     items.push({ tool: "agents_create", input });
   }
 
+  // A table's Name field is made with the table: its item stands for it with `$field`.
+  const fieldRef = (table: string, field: string): Ref =>
+    same(field, "Name") ? { ...(tableNamed(table) as { $item: number }), $field: "Name" } : fieldOf.get(fieldKey(table, field))!;
   for (const t of triggersMade)
     items.push({
       tool: "triggers_create",
-      input: triggerInput(
-        t,
-        agentOf.get(t.agent.toLowerCase())!,
-        tableNamed,
-        (table, f) => fieldOf.get(fieldKey(table, f))!,
-        (key) => toolOf.get(key)!,
-      ),
+      input: triggerInput(t, agentOf.get(t.agent.toLowerCase())!, tableNamed, fieldRef, (key) => toolOf.get(key)!),
     });
 
-  // A table's Name field is made with the table: its item stands for it with `$field`.
-  const fieldRef = (table: string, field: string) =>
-    same(field, "Name") ? { ...(tableNamed(table) as { $item: number }), $field: "Name" } : fieldOf.get(fieldKey(table, field))!;
   for (const w of workflowsMade) {
     const agentRef = (name: string) => agentOf.get(name.toLowerCase())!;
     const { trigger } = w.def;
@@ -563,7 +563,8 @@ function draftItems(
       return s.action === "find-rows" ? { ...s, tableId, filters: s.filters.map(named) } : { ...s, tableId, inputs: s.inputs.map(named) };
     });
     const field = trigger.field.type === "chat" ? { ...trigger.field, agentId: agentRef(trigger.field.agentId) } : trigger.field;
-    items.push({ tool: "workflows_save", input: { name: w.name, def: { ...w.def, trigger: { ...trigger, field }, steps } } });
+    const paused = w.enabled === false ? { enabled: false } : {};
+    items.push({ tool: "workflows_save", input: { name: w.name, def: { ...w.def, trigger: { ...trigger, field }, steps }, ...paused } });
   }
 
   const pages: ProposalItem[] = draft.pages.map((p) => {

@@ -114,6 +114,10 @@ const rich = {
       concurrency: "one-at-a-time",
       config: { kind: "schedule", cron: "0 9 * * 1", timezone: "UTC" },
     },
+    { name: "Paused", agent: "Research", instructions: "Digest.", enabled: false, config: { kind: "schedule", cron: "0 9 * * 2", timezone: "UTC" } },
+    { name: "Tidy", agent: "Research", instructions: "Tidy up.", config: { kind: "manual", placement: "button" } },
+    { name: "Old button", agent: "Research", instructions: "Tidy up.", enabled: false, config: { kind: "manual", placement: "button" } },
+    { name: "Old chat", agent: "Research", enabled: false, config: { kind: "manual", placement: "chat" } },
     {
       name: "Stage change",
       agent: "Intake",
@@ -123,19 +127,34 @@ const rich = {
         kind: "primitive",
         table: "Matters",
         operations: ["updated"],
-        fields: ["Stage", "Due"],
+        fields: ["Name", "Stage", "Due"],
         conditions: [
           { fieldId: "Stage", op: "is", value: "closed" },
           { fieldId: "Notes", op: "not-empty" },
+          { fieldId: "Name", op: "contains", value: "2026" },
         ],
       },
-      doneWhen: { wroteIn: "Clients", rowMeets: [{ fieldId: "Notes", op: "contains", value: "Closed" }] },
+      doneWhen: {
+        wroteIn: "Clients",
+        rowMeets: [
+          { fieldId: "Notes", op: "contains", value: "Closed" },
+          { fieldId: "Name", op: "not-empty" },
+        ],
+      },
     },
     {
       name: "Mail",
       agent: "Intake",
       instructions: "Read it.",
-      config: { kind: "poll", catalog: "gmail", action: "search_threads", arguments: { query: "after:{{lastPollEpoch}}" }, itemsPath: "threads", idPath: "id" },
+      config: {
+        kind: "poll",
+        catalog: "gmail",
+        action: "search_threads",
+        arguments: { query: "after:{{lastPollEpoch}}" },
+        itemsPath: "threads",
+        idPath: "id",
+        interval: 900,
+      },
     },
   ],
   workflows: [
@@ -196,6 +215,15 @@ const rich = {
         ],
       },
     },
+    {
+      name: "Nightly",
+      enabled: false,
+      def: {
+        trigger: { type: "schedule", field: { id: "t", key: "night", type: "schedule", label: "Night", cron: "0 2 * * *", timezone: "UTC" } },
+        steps: [{ id: "a", key: "sum", type: "agent", name: "Sum up", agentId: "Research", prompt: "Sum up the day." }],
+        edges: [{ from: "t", to: "a" }],
+      },
+    },
   ],
 };
 
@@ -209,8 +237,16 @@ test("a setup exported gives back the items that made it, and makes the same set
   expect(itemsOf(result.draft)).toEqual(itemsOf(rich));
   // The hint of the harness each ran on, which no item holds.
   expect(result.draft.agents.map((x) => x.harness)).toEqual(["cloud", "cloud"]);
+  // Off here is off in the file; on here, the file doesn't say.
+  expect(result.draft.triggers.filter((t) => t.enabled !== undefined).map((t) => [t.name, t.enabled])).toEqual([
+    ["Paused", false],
+    ["Old button", false],
+    ["Old chat", false],
+  ]);
 
   await apply(b, result.draft, await harness(b));
+  const [nightly] = (await call(router.workflows.list, undefined, { context: b })).filter((w) => w.name === "Nightly");
+  expect((await call(router.workflows.get, { id: nightly!.id }, { context: b })).schedule).toMatchObject({ enabled: false });
   expect((await exported(b)).draft).toEqual(result.draft);
 });
 
@@ -277,7 +313,8 @@ test("nothing private goes out: what a draft doesn't carry is left behind by nam
   expect(leftBehind(result)).toEqual({
     signIns: ["Billing", "Gmail", "Other mailbox"],
     addresses: ["Billing"],
-    tools: ["Other mailbox", "Unused", "Local files"],
+    urlTools: ["Unused"],
+    tools: ["Other mailbox", "Local files"],
     skills: ["house-style"],
     pages: ["Overview"],
     webhooks: ["Payment hook"],
@@ -324,6 +361,232 @@ test("a value that looks like a key is flagged with its path, its text unchanged
   const result = await exported(context);
   expect(result.flags).toEqual([{ path: "agents.0.systemPrompt" }, { path: "agents.1.systemPrompt" }]);
   expect(result.draft.agents.map((a) => a.systemPrompt)).toEqual(prompts);
+});
+
+test("a key in base64 is flagged, and so is a tool's address with a token in its path", async () => {
+  const { context, harnessId } = await workspace();
+  const add = (name: string, url: string) => call(router.tools.add, { name, url, transport: "streamable-http" }, { context });
+  const plain = await add("Plain", "https://plain.example/v1/mcp");
+  const token = await add("Token", "https://token.example/s/a1B2c3D4e5F6g7H8/mcp");
+  // Each run between two of +, / and = is short: only the whole reads as a key.
+  const systemPrompt = "Use a1B2c3D4+e5F6g7H8/a1B2c3D4+e5F6g7H8== to sign in.";
+  await call(router.agents.create, { name: "Clerk", harnessId, systemPrompt, toolIds: [plain.id, token.id] }, { context });
+  expect((await exported(context)).flags).toEqual([{ path: "tools.1.url" }, { path: "agents.0.systemPrompt" }]);
+});
+
+/** A workspace with an agent on every table, and what makes triggers, workflows and fields in it. */
+async function office() {
+  const { context, harnessId } = await workspace();
+  const at = { context };
+  const agent = (name: string, more: object = {}) =>
+    call(router.agents.create, { name, harnessId, systemPrompt: "Work.", bundles: ["data"], dataTables: "all", ...more } as never, at);
+  const trigger = (agentId: string, name: string, config: object, more: object = {}) =>
+    call(router.triggers.create, { agentId, name, instructions: "Go.", config, ...more } as never, at);
+  const table = async (name: string, more: object = {}) => {
+    const made = await call(router.tables.create, { name }, at);
+    await call(router.tables.setPrimitive, { id: made.id, primitive: true, ...more }, at);
+    return { id: made.id, nameId: made.fields[0]!.id };
+  };
+  const field = async (tableId: string, name: string, type: string, more: object = {}) =>
+    (await call(router.fields.create, { tableId, name, type, ...more } as never, at)).id;
+  /** A workflow of one step after a button. */
+  const workflow = (name: string, step: object) =>
+    call(
+      router.workflows.save,
+      {
+        name,
+        def: {
+          trigger: { type: "manual", field: { id: "t", key: "go", type: "button", label: "Go" } },
+          steps: [{ id: "s", key: "step", name: "Step", ...step }],
+          edges: [{ from: "t", to: "s" }],
+        },
+      } as never,
+      at,
+    );
+  return { context, at, harnessId, agent, trigger, table, field, workflow };
+}
+
+test("a row named by its id never goes out: its condition stays behind and its trigger arrives off, and a workflow stays whole", async () => {
+  const o = await office();
+  const clients = await o.table("Clients");
+  const matters = await o.table("Matters");
+  const client = await o.field(matters.id, "Client", "reference", { referencesTableId: clients.id });
+  const row = await call(router.rows.create, { tableId: clients.id, values: { [clients.nameId]: "Acme" } }, o.at);
+  const { id } = await o.agent("Clerk");
+  const watch = { kind: "primitive", tableId: matters.id, operations: ["created"] };
+  const isRow = { fieldId: client, op: "is", value: row.id };
+  const named = { fieldId: matters.nameId, op: "not-empty" };
+  await o.trigger(id, "One client", { ...watch, conditions: [isRow, named] });
+  await o.trigger(id, "Only it", { ...watch, conditions: [isRow] });
+  await o.trigger(id, "Checked", watch, { doneWhen: { rowMeets: [isRow] } });
+  await o.trigger(id, "Any", { ...watch, conditions: [named] });
+  const value = { type: "value", value: row.id };
+  await o.workflow("Find", { type: "data", action: "find-rows", tableId: matters.id, limit: 5, filters: [{ fieldId: client, op: "is", value }] });
+  await o.workflow("Change", { type: "data", action: "update-row", tableId: clients.id, rowId: value, inputs: [] });
+  await o.workflow("Ask", { type: "agent", agentId: id, prompt: "Go." });
+
+  const result = await exported(o.context);
+  expect(result.problems).toEqual([]);
+  expect(JSON.stringify(result)).not.toContain(row.id);
+  const kept = { fieldId: "Name", op: "not-empty" };
+  const config = { kind: "primitive", table: "Matters", operations: ["created"] };
+  expect(result.draft.triggers.map((t) => [t.name, t.enabled, t.config, t.doneWhen])).toEqual([
+    ["One client", false, { ...config, conditions: [kept] }, undefined],
+    ["Only it", false, config, undefined],
+    ["Checked", false, config, undefined],
+    ["Any", undefined, { ...config, conditions: [kept] }, undefined],
+  ]);
+  expect(result.draft.workflows.map((w) => w.name)).toEqual(["Ask"]);
+  const refs = leftBehind(result).rowRefs!;
+  expect(refs.toSorted()).toEqual(["Change", "Checked", "Find", "One client", "Only it"]);
+});
+
+test("a table whose first field isn't Name as made is listed, and what is on a Name of another type stays behind", async () => {
+  const o = await office();
+  const [renamed, retyped, moved, deleted] = [await o.table("Renamed"), await o.table("Retyped"), await o.table("Moved"), await o.table("Deleted")];
+  await o.table("Plain");
+  const { id } = await o.agent("Clerk");
+  await call(router.fields.update, { id: renamed.nameId, name: "Client" }, o.at);
+  await call(router.fields.retype, { id: retyped.nameId, type: "number", dryRun: false }, o.at);
+  const other = await o.field(moved.id, "Code", "text");
+  await call(router.fields.reorder, { tableId: moved.id, fieldIds: [other, moved.nameId] }, o.at);
+  await o.field(deleted.id, "Code", "text");
+  await call(router.fields.delete, { id: deleted.nameId }, o.at);
+  const on = (tableId: string, condition: object) => ({ kind: "primitive", tableId, operations: ["created"], conditions: [condition] });
+  await o.trigger(id, "New client", on(renamed.id, { fieldId: renamed.nameId, op: "contains", value: "x" }));
+  await o.trigger(id, "Large", on(retyped.id, { fieldId: retyped.nameId, op: ">", value: "10" }));
+  await o.workflow("Number", {
+    type: "data",
+    action: "create-row",
+    tableId: retyped.id,
+    inputs: [{ fieldId: retyped.nameId, source: { type: "value", value: "1" } }],
+  });
+
+  const result = await exported(o.context);
+  expect(result.problems).toEqual([]);
+  expect(leftBehind(result)).toMatchObject({ nameField: ["Renamed", "Retyped", "Moved", "Deleted"], remake: ["Large", "Number"] });
+  expect(result.draft.tables.map((t) => t.fields.map((f) => f.name))).toEqual([["Client"], [], ["Code"], ["Code"], []]);
+  expect(result.draft.triggers).toMatchObject([{ name: "New client", config: { conditions: [{ fieldId: "Client" }] } }]);
+});
+
+test("choices about actions that aren't the defaults are listed by agent and tool", async () => {
+  const o = await office();
+  const add = (catalogId: string, name?: string) => call(router.tools.addFromCatalog, { catalogId, ...(name ? { name } : {}) }, o.at);
+  const [mail, code] = [await add("gmail", "Support mailbox"), await add("github")];
+  await o.agent("As made", { toolIds: [mail.id, code.id] });
+  const off = await o.agent("Off", { toolIds: [mail.id] });
+  const ask = await o.agent("Ask", { toolIds: [code.id] });
+  expect(leftBehind(await exported(o.context))).toMatchObject({ renamedTools: ["Support mailbox (Gmail)"] });
+  expect(leftBehind(await exported(o.context))).not.toHaveProperty("permissions");
+
+  await call(router.agents.setToolPermission, { agentId: off.id, toolId: mail.id, action: "create_draft", permission: "off" }, o.at);
+  await call(router.agents.setToolPermission, { agentId: ask.id, toolId: code.id, action: "get_me", permission: "ask" }, o.at);
+  await call(router.tools.setPollable, { id: mail.id, action: "get_thread", allowed: true }, o.at);
+  expect(leftBehind(await exported(o.context)).permissions).toEqual(["Off", "Ask", "Support mailbox"]);
+  await call(router.tools.setPollable, { id: mail.id, action: "get_thread", allowed: false }, o.at);
+  await call(router.tools.setActionEnabled, { toolId: code.id, action: "issue_write", enabled: false }, o.at);
+  expect(leftBehind(await exported(o.context)).permissions).toEqual(["Off", "Ask", "GitHub"]);
+});
+
+test("picking some items keeps a second tool of an entry and what nothing uses as they are with all of them", async () => {
+  const o = await office();
+  const table = await o.table("Clients");
+  const add = (name: string) => call(router.tools.addFromCatalog, { catalogId: "gmail", name }, o.at);
+  const [one, two] = [await add("Gmail"), await add("Other mailbox")];
+  await call(router.tools.add, { name: "Unused", url: "https://unused.example/mcp", transport: "streamable-http" }, o.at);
+  const { id } = await o.agent("Clerk", { toolIds: [one.id, two.id] });
+  const all = await exported(o.context);
+  expect(leftBehind(all)).toMatchObject({ tools: ["Other mailbox"], urlTools: ["Unused"] });
+  // The two tools an export never offers to pick aren't named.
+  expect(await exported(o.context, [table.id, one.id, id])).toEqual(all);
+  expect((await exported(o.context, [table.id, id])).problems).not.toEqual([]);
+});
+
+test("agents that consult each other in a loop go out without the later-made one's consult that closes it", async () => {
+  const o = await office();
+  const [one, two, three] = [await o.agent("One"), await o.agent("Two"), await o.agent("Three")];
+  const consult = (a: typeof one, ids: string[]) =>
+    call(
+      router.agents.update,
+      {
+        id: a.id,
+        name: a.name,
+        harnessId: a.harnessId,
+        systemPrompt: "",
+        skillPackageIds: [],
+        toolIds: [],
+        consultMode: "whitelist",
+        consults: ids.map((agentId) => ({ agentId })),
+      },
+      o.at,
+    );
+  await consult(one, [two.id]);
+  await consult(two, [one.id, three.id]);
+  await consult(three, [one.id]);
+  const result = await exported(o.context);
+  expect(result.problems).toEqual([]);
+  expect(result.draft.agents.map((a) => a.consults)).toEqual([[{ agent: "Two" }], [{ agent: "Three" }], []]);
+  expect(leftBehind(result).consults).toEqual(["Two → One", "Three → One"]);
+});
+
+test("triggers and workflows the other workspace would refuse stay behind by name, with the URL tool only they used", async () => {
+  const o = await office();
+  const { db } = o.context;
+  const stem = await ensureAssistant(db, o.context.ownerId, o.harnessId, o.context.workspaceId);
+  const clients = await o.table("Clients");
+  const mail = await call(router.tools.addFromCatalog, { catalogId: "gmail" }, o.at);
+  const used = await call(router.tools.add, { name: "Case law", url: "https://case-law.example/mcp", transport: "streamable-http" }, o.at);
+  const alone = await call(router.tools.add, { name: "Rates", url: "https://rates.example/mcp", transport: "streamable-http" }, o.at);
+  for (const { id } of [used, alone])
+    await db
+      .update(tools)
+      .set({ actions: [{ name: "latest", description: "", inputSchema: { type: "object" }, readOnly: true }] })
+      .where(eq(tools.id, id));
+  await call(router.tools.setPollable, { id: mail.id, action: "get_thread", allowed: true }, o.at);
+  const { id } = await o.agent("Clerk", { toolIds: [mail.id, used.id] });
+  const poll = (toolId: string, action: string) => ({ kind: "poll", toolId, action, idPath: "id", interval: 600 });
+  await o.trigger(id, "Threads", poll(mail.id, "search_threads"));
+  await o.trigger(id, "Allowed here", poll(mail.id, "get_thread"));
+  await o.trigger(id, "Cases", poll(used.id, "latest"));
+  await o.trigger(id, "New client", { kind: "primitive", tableId: clients.id, operations: ["created"] });
+  await o.trigger(id, "Writes", { kind: "manual", placement: "button" }, { doneWhen: { wroteIn: clients.id } });
+  await o.workflow("Rate", { type: "tool", toolId: alone.id, action: "latest", inputs: [] });
+  await o.workflow("Ask Stem", { type: "agent", agentId: stem.agentId, prompt: "Go." });
+  // Its tables narrowed since: the two on Clients no longer hold.
+  const { name, harnessId } = await call(router.agents.get, { id }, o.at);
+  await call(
+    router.agents.update,
+    { id, name, harnessId, systemPrompt: "", skillPackageIds: [], toolIds: [mail.id, used.id], bundles: ["data"], dataTables: [] },
+    o.at,
+  );
+
+  const result = await exported(o.context);
+  expect(result.problems).toEqual([]);
+  expect(result.draft.triggers).toMatchObject([{ name: "Threads", config: { catalog: "gmail", interval: 600 } }]);
+  expect(result.draft.workflows).toEqual([]);
+  expect(result.draft.tools.map((t) => t.name)).toEqual(["Case law"]);
+  const left = leftBehind(result);
+  expect(left.remake!.toSorted()).toEqual(["Allowed here", "Cases", "New client", "Rate", "Writes"]);
+  expect(left.urlTools).toEqual(["Rates"]);
+  expect(left.stem).toContain("Ask Stem");
+  // What goes out is taken there.
+  const { b } = await secondWorkspace(o.context);
+  await apply(b, result.draft, await harness(b));
+});
+
+test("a parent field goes before the table's other references to the same table", async () => {
+  const o = await office();
+  const clients = await o.table("Clients");
+  const matters = await o.table("Matters");
+  await o.field(matters.id, "Notes", "text");
+  const first = await o.field(matters.id, "Client", "reference", { referencesTableId: clients.id });
+  await call(router.tables.setPrimitive, { id: matters.id, primitive: true, parent: { tableId: clients.id, required: true } }, o.at);
+  const second = await o.field(matters.id, "Referred by", "reference", { referencesTableId: clients.id });
+  const notes = (await call(router.tables.get, { id: matters.id }, o.at)).fields.find((f) => f.name === "Notes")!.id;
+  await call(router.fields.reorder, { tableId: matters.id, fieldIds: [matters.nameId, notes, second, first] }, o.at);
+  const result = await exported(o.context);
+  expect(result.problems).toEqual([]);
+  expect(result.draft.tables[1]).toMatchObject({ fields: [{ name: "Notes" }, { name: "Client" }, { name: "Referred by" }], parent: { field: "Client" } });
 });
 
 test("unticking what another item needs is the reader's own problem; unticking the rest exports what is left", async () => {
@@ -407,8 +670,8 @@ test("only a manager exports, which writes one Audit row of counts and changes n
     tables: 3,
     tools: 3,
     agents: 2,
-    triggers: 4,
-    workflows: 1,
+    triggers: 8,
+    workflows: 2,
     leftBehind: result.leftBehind.reduce((n, l) => n + l.names.length, 0),
     flagged: 0,
   });

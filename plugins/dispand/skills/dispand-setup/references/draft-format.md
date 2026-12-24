@@ -1518,6 +1518,10 @@ Its JSON Schema:
               "steps",
               "edges"
             ]
+          },
+          "enabled": {
+            "description": "false: its schedule starts paused, until a person resumes it. Left out, it is on",
+            "type": "boolean"
           }
         },
         "required": [
