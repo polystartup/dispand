@@ -1,4 +1,4 @@
-import { authorize } from "../workspace/authorize.ts";
+import { authorizeReading } from "../workspace/authorize.ts";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -7,7 +7,7 @@ import { type EventActor, events, fields as fieldsTable, rows as rowsTable, runs
 import { newId } from "../ids.ts";
 import { recordAudit } from "../audit/record.ts";
 import { isMessageKey, type Message, message, say } from "../messages/index.ts";
-import { inStreamScope, untilRefused, validationKey, memberProcedure } from "../rpc/context.ts";
+import { inStreamScope, untilRefused, validationKey, memberProcedure, readerProcedure } from "../rpc/context.ts";
 import { type Cell, CELL_LIMITS, cellSchema, cellText, type FieldSchema, takes } from "./fields.ts";
 import { adoptAttachments, attachmentsById, lockAttachments, type AttachmentView } from "./files.ts";
 import { type Filter, filterValue, queryProblem, RowQuery, type Sort } from "./query.ts";
@@ -408,7 +408,7 @@ const AnyCell = z.union(
 // Keys: field ids here. An agent may give names (`platform/field-names.ts`), so as long as a name may be.
 const Values = z.record(z.string().max(100), AnyCell).refine((v) => Object.keys(v).length <= MAX_FIELDS, `At most ${MAX_FIELDS} values`);
 
-const list = memberProcedure
+const list = readerProcedure
   .input(
     z.object({
       tableId: z.string(),
@@ -442,7 +442,7 @@ const list = memberProcedure
     };
   });
 
-const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
+const get = readerProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const row = await requireRow(context.db, context.access.workspaceId, input.id);
   const fields = (await context.db.select().from(fieldsTable).where(eq(fieldsTable.tableId, row.tableId)).orderBy(asc(fieldsTable.position))).map(schemaOf);
   const visible = fields
@@ -657,7 +657,7 @@ const remove = memberProcedure.input(z.object({ ids: z.array(z.string()).min(1).
 });
 
 /** Every change of these tables (the owner's), as it is published. */
-const stream = memberProcedure.input(z.object({ tableIds: z.array(z.string()).min(1).max(20) })).handler(async function* ({ input, context, signal }) {
+const stream = readerProcedure.input(z.object({ tableIds: z.array(z.string()).min(1).max(20) })).handler(async function* ({ input, context, signal }) {
   const ids = [...new Set(input.tableIds)];
   // Subscribed before anything waits, so no change made once the stream is read is missed;
   // nothing is yielded unless every table is the owner's.
@@ -665,7 +665,7 @@ const stream = memberProcedure.input(z.object({ tableIds: z.array(z.string()).mi
   const { organizationId, workspaceId } = context.access;
   // Before every event, the person's role there, read again: removed, the stream ends.
   const admit = async () => {
-    if (!context.job && !(await authorize(context.db, context.actorId, organizationId, workspaceId)))
+    if (!context.job && !(await authorizeReading(context.db, context.actorId, organizationId, workspaceId)))
       throw new ORPCError("FORBIDDEN", message("workspace.membershipNotFound"));
     return { organizationId, workspaceId };
   };

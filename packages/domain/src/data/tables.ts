@@ -7,7 +7,7 @@ import { beforeRemoval } from "../agents/audit.ts";
 import { calledBy } from "../audit/record.ts";
 import { newId } from "../ids.ts";
 import { type MessageKey, message } from "../messages/index.ts";
-import { memberProcedure } from "../rpc/context.ts";
+import { memberProcedure, readerProcedure } from "../rpc/context.ts";
 import { tableIdsOf, type TableSchema } from "../workflows/data-steps.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { StorableText } from "../workflows/model.ts";
@@ -198,7 +198,7 @@ const create = memberProcedure.input(z.object({ name: Name })).handler(async ({ 
   return table;
 });
 
-const list = memberProcedure.handler(async ({ context }) => {
+const list = readerProcedure.handler(async ({ context }) => {
   return context.db
     .select({
       id: tablesTable.id,
@@ -217,7 +217,7 @@ const list = memberProcedure.handler(async ({ context }) => {
     .orderBy(sql`lower(${tablesTable.name})`, asc(tablesTable.id));
 });
 
-const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
+const get = readerProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const [table] = await context.db
     .select()
     .from(tablesTable)

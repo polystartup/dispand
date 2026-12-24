@@ -18,7 +18,8 @@ import { calledBy, recordAudit } from "../audit/record.ts";
 import { queryProblem } from "../data/query.ts";
 import { message, type MessageKey, type MessageValues } from "../messages/index.ts";
 import { newId } from "../ids.ts";
-import { memberProcedure } from "../rpc/context.ts";
+import type { ReadingRole } from "../workspace/authorize.ts";
+import { type Admitted, memberProcedure, readerProcedure } from "../rpc/context.ts";
 import { StorableText } from "../text.ts";
 import { GridConfig, TableConfig } from "./config.ts";
 import { BREAKPOINTS, fits, GridPos, placeBelow } from "./layout.ts";
@@ -37,11 +38,14 @@ function toWidget(w: typeof widgetsTable.$inferSelect) {
   return { ...base, type: "table" as const, tableId: w.tableId!, config: w.config as TableConfig };
 }
 
-/** The pages a person sees in a workspace: their own, and the workspace's, which every member opens, renames and deletes. */
-const visible = (userId: string, workspaceId: string) =>
-  and(eq(pagesTable.workspaceId, workspaceId), or(eq(pagesTable.ownerId, userId), isNull(pagesTable.ownerId)));
+/** The pages a person sees in a workspace: their own, and the workspace's, which every member opens, renames and deletes. With no person (a reader), the workspace's alone. */
+const visible = (userId: string | null, workspaceId: string) =>
+  and(eq(pagesTable.workspaceId, workspaceId), or(userId === null ? undefined : eq(pagesTable.ownerId, userId), isNull(pagesTable.ownerId)));
 
-async function requirePage(db: Db, userId: string, workspaceId: string, id: string) {
+/** Whose own pages the caller sees: none for a reader, who opens only built ones. */
+const own = ({ actorId, access }: Admitted<ReadingRole>) => (access.role === "reader" ? null : actorId);
+
+async function requirePage(db: Db, userId: string | null, workspaceId: string, id: string) {
   const [row] = await db
     .select()
     .from(pagesTable)
@@ -78,26 +82,26 @@ const builder = (column: typeof agents.name | typeof agents.id) => sql<
 >`(select ${column} from ${pageVersions} left join ${agents} on ${agents.id} = ${pageVersions.agentId}
   where ${pageVersions.pageId} = ${pagesTable.id} order by ${pageVersions.version} desc limit 1)`;
 
-/** The pages a person sees, in the order they were made, each with whether an agent built it and when they pinned it to their sidebar (null: not pinned). */
-const list = memberProcedure.handler(({ context }) =>
+/** The pages a person sees, in the order they were made, each with whether an agent built it (which one, not told to a reader) and when they pinned it to their sidebar (null: not pinned). */
+const list = readerProcedure.handler(({ context }) =>
   context.db
     .select({
       id: pagesTable.id,
       title: pagesTable.title,
       built: sql<boolean>`${pagesTable.ownerId} is null`,
-      builtBy: builder(agents.name),
-      builtById: builder(agents.id),
+      builtBy: context.access.role === "reader" ? sql<null>`null` : builder(agents.name),
+      builtById: context.access.role === "reader" ? sql<null>`null` : builder(agents.id),
       pinnedAt: pagePins.createdAt,
     })
     .from(pagesTable)
     .leftJoin(pagePins, and(eq(pagePins.pageId, pagesTable.id), eq(pagePins.userId, context.actorId)))
-    .where(visible(context.actorId, context.access.workspaceId))
+    .where(visible(own(context), context.access.workspaceId))
     .orderBy(asc(pagesTable.createdAt), asc(pagesTable.id)),
 );
 
 /** A page: its widgets, or the version of it that runs (`built`), with whether a table it names is gone (`tableGone`). */
-const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  const { id, ownerId, title } = await requirePage(context.db, context.actorId, context.access.workspaceId, input.id);
+const get = readerProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
+  const { id, ownerId, title } = await requirePage(context.db, own(context), context.access.workspaceId, input.id);
   if (ownerId === null) {
     const [built] = await context.db
       .select({ version: pageVersions.version, code: pageVersions.code, powers: pageVersions.powers })
