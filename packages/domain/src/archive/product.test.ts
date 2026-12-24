@@ -1687,6 +1687,27 @@ test("marks a member types in a chat and a page's code holds, of a long text's i
   expect(repairs.map((r) => `${r.kind} ${r.at}`)).toEqual(expect.arrayContaining(["pages approvals.0.code", "messages text"]));
 });
 
+test("calls a model names with ids and tools of any length, answered and waiting for an approval", async () => {
+  const [name, id, waits] = ["n".repeat(5_000), "i".repeat(1_100_000), "w".repeat(5_000)];
+  const { context, engine, chat } = await working(
+    () => ({ toolCalls: [{ id, name, args: {} }], usage }),
+    () => ({ toolCalls: [{ id: waits, name: "Mail_send", args: {} }], usage }),
+  );
+  const { runId } = await call(router.jobs.start, { triggerId: chat.id }, { context });
+  await call(router.runs.sendChat, { runId, text: "Send it" }, { context });
+  await pendingQuestion(engine, runId);
+  await engine.stop();
+  const { history, archive, repairs } = await exported(context);
+  expect(repairs).toEqual([]);
+  const [first, second] = history.transcript.filter((i) => i.role === "assistant");
+  const answered = history.transcript.find((i) => i.role === "tool")!;
+  expect([first!.toolCalls[0]!.name === name, answered.name === name, second!.toolCalls[0]!.callId === waits]).toEqual([true, true, true]);
+  expect(history.sessions[0]!.pending!.callId === waits).toBe(true);
+  // Past what a record keeps, it is a text of its own.
+  for (const { callId } of [first!.toolCalls[0]!, answered])
+    expect(Buffer.from(archive.bytes.get(`texts/${(callId as unknown as { textId: string }).textId}`)!).toString() === id).toBe(true);
+});
+
 test("a finished Job with a question answered, a shared conversation, and what they spent under budgets, one of a trigger deleted since", async () => {
   const ask = { questions: [{ question: "Which?", header: "Pick", options: [{ label: "A" }, { label: "B" }], multiSelect: false }] };
   const { context, engine, agent, trigger, chat, once } = await working(
